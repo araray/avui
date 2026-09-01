@@ -444,6 +444,13 @@ class SelectionManager:
         self._ensure_open()
         return self._by_id.get(identifier)
 
+    @property
+    def identifiers(self) -> tuple[str, ...]:
+        """Return every named selection ID in deterministic order."""
+
+        self._ensure_open()
+        return tuple(sorted(self._by_id))
+
     def find_by_name(self, name: str) -> SelectionSet | None:
         if not isinstance(name, str):
             raise TypeError("selection name must be a string")

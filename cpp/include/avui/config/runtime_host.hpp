@@ -47,6 +47,9 @@ class FramePipeline;
 namespace style {
 class StyleEngine;
 }
+namespace tags {
+class SelectionManager;
+}
 namespace widgets {
 class AgentCompletionRegistry;
 class ClipboardService;
@@ -199,6 +202,7 @@ class DeclarativeRuntimeHost {
     control::ControlDispatcher& control() noexcept;
     focus::FocusManager& focus() noexcept;
     commands::CommandRegistry& commands() noexcept;
+    tags::SelectionManager& selections() noexcept;
     InterruptController& interrupts() noexcept;
     RuntimeWidgetForest& widgets() noexcept;
     RuntimeModelGraph& models() noexcept;

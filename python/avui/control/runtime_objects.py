@@ -5,8 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final, Protocol, runtime_checkable
 
+from avui.commands import CommandRegistry
 from avui.core import canonicalize_address, encode_segment, parse_address
+from avui.data import BindingEngine, ModelRegistry, ProviderManager
 from avui.runtime import Application
+from avui.tags import SelectionManager, TagIndex
 from avui.widget import Widget, WidgetTree
 
 _OBJECT_CLASSES: Final = frozenset(
@@ -95,13 +98,20 @@ class ControlObjectResolver(Protocol):
 
 
 class RuntimeControlObjectResolver:
-    """Expose the live application, its views, and the selected widget tree."""
+    """Resolve the runtime's application-owned registries on the UI writer."""
 
     def __init__(
         self,
         application: Application,
         tree: WidgetTree,
         selected_view_id: str,
+        *,
+        providers: ProviderManager | None = None,
+        models: ModelRegistry | None = None,
+        bindings: BindingEngine | None = None,
+        commands: CommandRegistry | None = None,
+        tags: TagIndex | None = None,
+        selections: SelectionManager | None = None,
     ) -> None:
         if not isinstance(application, Application):
             raise TypeError("runtime control resolver requires an Application")
@@ -115,6 +125,16 @@ class RuntimeControlObjectResolver:
             raise ControlObjectResolverError("selected view id must be bounded text")
         if not application.views.contains(selected_view_id):
             raise ControlObjectResolverError("selected view is not registered")
+        for value, expected, label in (
+            (providers, ProviderManager, "provider manager"),
+            (models, ModelRegistry, "model registry"),
+            (bindings, BindingEngine, "binding engine"),
+            (commands, CommandRegistry, "command registry"),
+            (tags, TagIndex, "tag index"),
+            (selections, SelectionManager, "selection manager"),
+        ):
+            if value is not None and not isinstance(value, expected):
+                raise TypeError(f"runtime control resolver {label} has the wrong type")
         app_address = f"avui://app/{encode_segment(application.app_id)}"
         view_address = f"{app_address}/view/{encode_segment(selected_view_id)}"
         if tree.address_prefix != f"{view_address}/widget/":
@@ -126,9 +146,91 @@ class RuntimeControlObjectResolver:
         self._selected_view_id = selected_view_id
         self._app_address = app_address
         self._view_address = view_address
+        self._providers = providers
+        self._models = models
+        self._bindings = bindings
+        self._commands = commands
+        self._tags = tags
+        self._selections = selections
 
     def _view_address_for(self, identifier: str) -> str:
         return f"{self._app_address}/view/{encode_segment(identifier)}"
+
+    def _address_for(self, object_class: str, identifier: str) -> str:
+        return (
+            f"{self._app_address}/{object_class}/{encode_segment(identifier)}"
+        )
+
+    @staticmethod
+    def _bounded_summary(value: str) -> str:
+        return value[:1024]
+
+    def _command_ids(self) -> tuple[str, ...]:
+        if self._commands is None:
+            return ()
+        return tuple(
+            sorted(
+                {metadata.id for metadata in self._commands.metadata}
+                | {metadata.id for metadata in self._commands.aliases}
+            )
+        )
+
+    def _application_children(self, *, bounded: bool) -> tuple[str, ...]:
+        addresses = [
+            self._view_address_for(identifier)
+            for identifier in self._application.views.identifiers
+        ]
+        if self._providers is not None:
+            addresses.extend(
+                self._address_for("provider", identifier)
+                for identifier in self._providers.provider_ids
+            )
+        if self._models is not None:
+            addresses.extend(
+                self._address_for("model", identifier)
+                for identifier in self._models.model_ids
+            )
+        if self._bindings is not None:
+            addresses.extend(
+                self._address_for("binding", identifier)
+                for identifier in self._bindings.binding_ids
+            )
+        addresses.extend(
+            self._address_for("command", identifier)
+            for identifier in self._command_ids()
+        )
+        if self._tags is not None:
+            addresses.extend(
+                self._address_for("tag", identifier)
+                for identifier in self._tags.tag_names
+            )
+        if self._selections is not None:
+            addresses.extend(
+                self._address_for("selection", identifier)
+                for identifier in self._selections.identifiers
+            )
+        normalized = tuple(sorted(set(addresses)))
+        return normalized[:10_000] if bounded else normalized
+
+    def _tag_children(self, identifier: str, *, bounded: bool) -> tuple[str, ...]:
+        assert self._tags is not None
+        addresses = tuple(
+            widget.address
+            for node in self._tags.tag_members(identifier)
+            if (widget := self._tree.find(node.identifier)) is not None
+        )
+        normalized = tuple(dict.fromkeys(addresses))
+        return normalized[:10_000] if bounded else normalized
+
+    def _selection_children(
+        self, identifier: str, *, bounded: bool
+    ) -> tuple[str, ...]:
+        assert self._selections is not None
+        selection = self._selections.find_by_id(identifier)
+        if selection is None:
+            return ()
+        normalized = tuple(dict.fromkeys(member.address for member in selection.members))
+        return normalized[:10_000] if bounded else normalized
 
     @staticmethod
     def _widget_children(widget: Widget) -> tuple[str, ...]:
@@ -141,10 +243,7 @@ class RuntimeControlObjectResolver:
         if address.app != self._application.app_id:
             return None
         if not address.chain:
-            children = tuple(
-                self._view_address_for(identifier)
-                for identifier in sorted(self._application.views.identifiers)
-            )
+            children = self._application_children(bounded=True)
             return InspectionReport(
                 "app",
                 self._application.app_id,
@@ -184,6 +283,89 @@ class RuntimeControlObjectResolver:
                 f"{widget.type_name} widget {identifier} [{widget.lifecycle.value}]",
                 self._widget_children(widget),
             )
+        if len(address.chain) != 1:
+            return None
+        object_class, identifier = address.chain[0]
+        if object_class == "provider" and self._providers is not None:
+            provider = self._providers.lookup(identifier)
+            if provider is None or provider.address != canonical_target:
+                return None
+            return InspectionReport(
+                "provider",
+                identifier,
+                self._bounded_summary(
+                    f"provider {identifier} [{provider.state.value}]"
+                ),
+            )
+        if object_class == "model" and self._models is not None:
+            model = self._models.lookup(identifier)
+            if model is None or model.address != canonical_target:
+                return None
+            return InspectionReport(
+                "model",
+                identifier,
+                self._bounded_summary(
+                    f"{model.kind.value} model {identifier} "
+                    f"[revision {model.version}]"
+                ),
+            )
+        if object_class == "binding" and self._bindings is not None:
+            binding = self._bindings.lookup(identifier)
+            if binding is None or binding.address != canonical_target:
+                return None
+            binding_state = "enabled" if binding.enabled else "disabled"
+            return InspectionReport(
+                "binding",
+                identifier,
+                self._bounded_summary(
+                    f"binding {identifier} [{binding_state}]"
+                ),
+            )
+        if object_class == "command" and self._commands is not None:
+            alias = self._commands.alias_metadata(identifier)
+            metadata = self._commands.lookup(identifier)
+            if alias is None and metadata is None:
+                return None
+            if alias is not None:
+                title = (
+                    alias.title
+                    or alias.description
+                    or f"alias of {alias.target}"
+                )
+            else:
+                assert metadata is not None
+                title = metadata.title
+            return InspectionReport(
+                "command",
+                identifier,
+                self._bounded_summary(f"command {identifier} [{title}]"),
+            )
+        if object_class == "tag" and self._tags is not None:
+            if identifier not in self._tags.tag_names:
+                return None
+            children = self._tag_children(identifier, bounded=True)
+            return InspectionReport(
+                "tag",
+                identifier,
+                self._bounded_summary(
+                    f"tag {identifier} [{self._tags.tag_cardinality(identifier)} members]"
+                ),
+                children,
+            )
+        if object_class == "selection" and self._selections is not None:
+            selection = self._selections.find_by_id(identifier)
+            if selection is None or selection.address != canonical_target:
+                return None
+            members = selection.members
+            return InspectionReport(
+                "selection",
+                identifier,
+                self._bounded_summary(
+                    f"{selection.mode.value} selection {identifier} "
+                    f"[revision {selection.revision}; {len(members)} members]"
+                ),
+                self._selection_children(identifier, bounded=True),
+            )
         return None
 
     def list(self, canonical_scope: str) -> tuple[str, ...] | None:
@@ -191,15 +373,16 @@ class RuntimeControlObjectResolver:
         if report is None:
             return None
         if report.object_class == "app":
-            return tuple(
-                self._view_address_for(identifier)
-                for identifier in sorted(self._application.views.identifiers)
-            )
+            return self._application_children(bounded=False)
         if (
             report.object_class == "view"
             and report.identifier == self._selected_view_id
         ):
             return tuple(widget.address for widget in self._tree.preorder())
+        if report.object_class == "tag":
+            return self._tag_children(report.identifier, bounded=False)
+        if report.object_class == "selection":
+            return self._selection_children(report.identifier, bounded=False)
         if report.object_class in {
             "view",
             "overlay",

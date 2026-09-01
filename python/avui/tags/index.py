@@ -116,6 +116,25 @@ class TagIndex:
             raise TypeError("normalized tag must be a string")
         return len(self._by_tag.get(normalized_tag, ()))
 
+    @property
+    def tag_names(self) -> tuple[str, ...]:
+        """Return every live normalized tag in deterministic order."""
+
+        return tuple(sorted(self._by_tag))
+
+    def tag_members(self, normalized_tag: str) -> tuple[TaggableNode, ...]:
+        """Return the live holders of one normalized tag in document order."""
+
+        if not isinstance(normalized_tag, str):
+            raise TypeError("normalized tag must be a string")
+        self._ensure_order()
+        return tuple(
+            sorted(
+                self._by_tag.get(normalized_tag, ()),
+                key=lambda node: self._rank[id(node)],
+            )
+        )
+
     def _index_tag(self, node: TaggableNode, tag: Tag) -> None:
         holders = self._by_tag.setdefault(tag.text, [])
         if _identity_contains(holders, node):

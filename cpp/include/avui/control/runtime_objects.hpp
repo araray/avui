@@ -12,6 +12,18 @@
 namespace avui {
 class Application;
 class WidgetTree;
+namespace commands {
+class CommandRegistry;
+}
+namespace data {
+class BindingEngine;
+class ModelRegistry;
+class ProviderManager;
+}
+namespace tags {
+class SelectionManager;
+class TagIndex;
+}
 } // namespace avui
 
 namespace avui::control {
@@ -42,13 +54,22 @@ public:
   list(std::string_view canonical_scope) const = 0;
 };
 
-// Production resolver for the application, every registered View, and the
-// selected View's live widget tree. Other object-class adapters can join the
-// composite resolver without changing envelope or dispatcher semantics.
+struct RuntimeControlObjectSources {
+  data::ProviderManager *providers = nullptr;
+  data::ModelRegistry *models = nullptr;
+  data::BindingEngine *bindings = nullptr;
+  commands::CommandRegistry *commands = nullptr;
+  tags::TagIndex *tags = nullptr;
+  tags::SelectionManager *selections = nullptr;
+};
+
+// Production resolver for the application, its registries, every registered
+// View, and the selected View's live widget tree.
 class RuntimeControlObjectResolver final : public ControlObjectResolver {
 public:
   RuntimeControlObjectResolver(Application &application, WidgetTree &tree,
-                               std::string selected_view_id);
+                               std::string selected_view_id,
+                               RuntimeControlObjectSources sources = {});
 
   std::optional<InspectionReport>
   inspect(std::string_view canonical_target) const override;
@@ -57,9 +78,18 @@ public:
 
 private:
   std::string view_address(std::string_view identifier) const;
+  std::string object_address(std::string_view object_class,
+                             std::string_view identifier) const;
+  std::vector<std::string> application_children(bool bounded) const;
+  std::vector<std::string> command_ids() const;
+  std::vector<std::string> tag_children(std::string_view identifier,
+                                        bool bounded) const;
+  std::vector<std::string> selection_children(std::string_view identifier,
+                                              bool bounded) const;
 
   Application *application_ = nullptr;
   WidgetTree *tree_ = nullptr;
+  RuntimeControlObjectSources sources_;
   std::string selected_view_id_;
   std::string app_address_;
   std::string selected_view_address_;

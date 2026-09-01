@@ -106,6 +106,11 @@ public:
     // Exact-tag candidate count — maintained by the index, so the planner's
     // driving-term choice is free (§9.3.1, AVUI-TAG-014).
     std::size_t tag_cardinality(std::string_view normalized_tag) const;
+    // Deterministic live registry projections used by the inspector/control
+    // plane. Tags are normalized names; members follow document order.
+    std::vector<std::string> tag_names() const;
+    std::vector<const TaggableNode*>
+    tag_members(std::string_view normalized_tag) const;
 
     // Evaluate a compiled matcher against the current generation; results in
     // deterministic document order (AVUI-DOM-008, AVUI-TAG-009).

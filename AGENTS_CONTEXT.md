@@ -13381,3 +13381,39 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   and **1642 Python tests passed with 18 expected platform skips**; Ruff is
   clean across package/tests and strict mypy is clean over **193 package
   files**. No CI/workflow file was touched.
+
+### R15 — live registry introspection and named-selection ownership (AVUI-CTL-011/015)
+
+- The production resolver now reads the authoritative provider manager, model
+  registry, binding engine, command registry (semantic commands plus
+  declarative aliases), live tag index, and named-selection manager in addition
+  to the existing application/View/widget graph. Inspection remains writer-only
+  through the same central queue and returns identity/state summaries without
+  provider/model payloads, command arguments, or other application data.
+- Application inspection/listing now projects the union of live direct object
+  addresses. Tag inspection/listing resolves current holders through the live
+  widget tree; named live/frozen selections expose current member addresses.
+  Inspection child projections cap at 10,000 while list sources retain the
+  complete bounded registry so the dispatcher, rather than the resolver,
+  rejects an oversized list instead of silently truncating it.
+- `TagIndex` and `SelectionManager` gained deterministic read-only enumeration
+  surfaces in both runtimes. Declarative hosts now own exactly one
+  `SelectionManager`, expose it to library consumers, give it a mounted-widget
+  address resolver, and close it after control dispatch but before the widget
+  tree. This makes selection control objects real host state rather than test-
+  only registry instances.
+- Mirrored host tests inspect provider, model (native plan), binding, command,
+  tag, and selection addresses, verify those objects appear below the
+  application scope, and exercise paginated tag/selection membership listing.
+  Full verification is green at **1464/1464 CTest** and **1642 Python tests
+  passed with 18 expected platform skips**; Ruff is clean across package/tests
+  and strict mypy is clean over **193 package files**. No CI/workflow file was
+  touched.
+- Capability truthfulness is unchanged: `inspect` still lacks session, overlay,
+  snapshot, approval, diagnostic, and semantic-tree sources; `list` still lacks
+  overlay and snapshot scopes. Neither operation is advertised until its whole
+  Table 11.5 target row is served. MCP/AHP remain absent and no listener exists.
+- Next: turn the host's real overlay, persistence snapshot, approval, and
+  diagnostic lifecycles into stable addressable registries, then implement the
+  semantic tree and control-session registry needed to finish the two read-only
+  catalog rows.

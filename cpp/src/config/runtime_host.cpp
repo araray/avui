@@ -34,6 +34,7 @@
 #include <avui/render/pipeline.hpp>
 #include <avui/style/engine.hpp>
 #include <avui/tags/index.hpp>
+#include <avui/tags/selection.hpp>
 #include <avui/widget/registry.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_composer.hpp>
@@ -513,6 +514,7 @@ class DeclarativeRuntimeHost::Impl {
             owned_confirmations_->detach();
         }
         control_.reset();
+        selections_.reset();
         tree_.reset();
         owned_confirmations_.reset();
         forest_.reset();
@@ -1064,10 +1066,18 @@ class DeclarativeRuntimeHost::Impl {
             "avui://app/" + encode_segment(app_.app_id()) + "/view/" +
             encode_segment(selected_view_id_) + "/widget/";
         tree_ = std::make_unique<WidgetTree>(std::move(tree_config));
+        selections_ = std::make_unique<tags::SelectionManager>(
+            app_, tag_index_, [](const tags::TaggableNode& node) {
+                return static_cast<const Widget&>(node).address();
+            });
         control_ = std::make_unique<control::ControlDispatcher>(
             app_.queue(), app_.clock(),
             std::make_shared<control::RuntimeControlObjectResolver>(
-                app_, *tree_, selected_view_id_));
+                app_, *tree_, selected_view_id_,
+                control::RuntimeControlObjectSources{
+                    &provider_graph_->manager(), &model_graph_->registry(),
+                    &binding_graph_->engine(), &commands_, &tag_index_,
+                    selections_.get()}));
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->attach(*tree_);
         }
@@ -1405,6 +1415,7 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<widgets::ComposerExternalEditorService>
         owned_composer_editor_;
     std::unique_ptr<WidgetTree> tree_;
+    std::unique_ptr<tags::SelectionManager> selections_;
     std::unique_ptr<control::ControlDispatcher> control_;
     std::unique_ptr<InterruptController> interrupts_;
     std::unique_ptr<RuntimeCommandGraph> command_graph_;
@@ -1482,6 +1493,10 @@ focus::FocusManager& DeclarativeRuntimeHost::focus() noexcept {
 
 commands::CommandRegistry& DeclarativeRuntimeHost::commands() noexcept {
     return impl_->commands_;
+}
+
+tags::SelectionManager& DeclarativeRuntimeHost::selections() noexcept {
+    return *impl_->selections_;
 }
 
 InterruptController& DeclarativeRuntimeHost::interrupts() noexcept {

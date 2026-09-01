@@ -4,8 +4,15 @@
 #include <set>
 #include <utility>
 
+#include <avui/commands/commands.hpp>
 #include <avui/core/address.hpp>
+#include <avui/data/binding.hpp>
+#include <avui/data/manager.hpp>
+#include <avui/data/models.hpp>
+#include <avui/data/provider.hpp>
 #include <avui/runtime/application.hpp>
+#include <avui/tags/index.hpp>
+#include <avui/tags/selection.hpp>
 #include <avui/text/utf8.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -31,6 +38,42 @@ void require_text(std::string_view value, std::size_t maximum,
       !text::is_valid_utf8(value) ||
       text::decode_to_utf32(value).size() > maximum) {
     fail(std::string(field) + " must be bounded non-empty text");
+  }
+}
+
+std::string bounded_summary(std::string value) {
+  const std::u32string decoded = text::decode_to_utf32(value);
+  if (decoded.size() <= 1024) {
+    return value;
+  }
+  std::string result;
+  for (std::size_t index = 0; index < 1024; ++index) {
+    text::encode_one(decoded[index], result);
+  }
+  return result;
+}
+
+void normalize_addresses(std::vector<std::string> &addresses, bool bounded) {
+  std::sort(addresses.begin(), addresses.end());
+  addresses.erase(std::unique(addresses.begin(), addresses.end()),
+                  addresses.end());
+  if (bounded && addresses.size() > 10'000) {
+    addresses.resize(10'000);
+  }
+}
+
+void deduplicate_addresses(std::vector<std::string> &addresses, bool bounded) {
+  std::set<std::string> seen;
+  std::vector<std::string> unique;
+  unique.reserve(addresses.size());
+  for (std::string &address : addresses) {
+    if (seen.insert(address).second) {
+      unique.push_back(std::move(address));
+    }
+  }
+  addresses = std::move(unique);
+  if (bounded && addresses.size() > 10'000) {
+    addresses.resize(10'000);
   }
 }
 
@@ -67,8 +110,10 @@ nlohmann::json InspectionReport::to_json() const {
 }
 
 RuntimeControlObjectResolver::RuntimeControlObjectResolver(
-    Application &application, WidgetTree &tree, std::string selected_view_id)
+    Application &application, WidgetTree &tree, std::string selected_view_id,
+    RuntimeControlObjectSources sources)
     : application_(&application), tree_(&tree),
+      sources_(sources),
       selected_view_id_(std::move(selected_view_id)),
       app_address_("avui://app/" + encode_segment(application.app_id())) {
   require_text(application.app_id(), 256, "application id");
@@ -87,6 +132,98 @@ RuntimeControlObjectResolver::view_address(std::string_view identifier) const {
   return app_address_ + "/view/" + encode_segment(identifier);
 }
 
+std::string RuntimeControlObjectResolver::object_address(
+    std::string_view object_class, std::string_view identifier) const {
+  return app_address_ + "/" + std::string(object_class) + "/" +
+         encode_segment(identifier);
+}
+
+std::vector<std::string> RuntimeControlObjectResolver::command_ids() const {
+  if (sources_.commands == nullptr) {
+    return {};
+  }
+  std::set<std::string> identifiers;
+  for (const auto &metadata : sources_.commands->metadata()) {
+    identifiers.insert(metadata.id);
+  }
+  for (const auto &metadata : sources_.commands->alias_metadata()) {
+    identifiers.insert(metadata.id);
+  }
+  return {identifiers.begin(), identifiers.end()};
+}
+
+std::vector<std::string>
+RuntimeControlObjectResolver::application_children(bool bounded) const {
+  std::vector<std::string> addresses;
+  for (const std::string &identifier : application_->views().ids()) {
+    addresses.push_back(view_address(identifier));
+  }
+  if (sources_.providers != nullptr) {
+    for (const std::string &identifier : sources_.providers->provider_ids()) {
+      addresses.push_back(object_address("provider", identifier));
+    }
+  }
+  if (sources_.models != nullptr) {
+    for (const std::string &identifier : sources_.models->model_ids()) {
+      addresses.push_back(object_address("model", identifier));
+    }
+  }
+  if (sources_.bindings != nullptr) {
+    for (const std::string &identifier : sources_.bindings->binding_ids()) {
+      addresses.push_back(object_address("binding", identifier));
+    }
+  }
+  for (const std::string &identifier : command_ids()) {
+    addresses.push_back(object_address("command", identifier));
+  }
+  if (sources_.tags != nullptr) {
+    for (const std::string &identifier : sources_.tags->tag_names()) {
+      addresses.push_back(object_address("tag", identifier));
+    }
+  }
+  if (sources_.selections != nullptr) {
+    for (const std::string &identifier : sources_.selections->ids()) {
+      addresses.push_back(object_address("selection", identifier));
+    }
+  }
+  normalize_addresses(addresses, bounded);
+  return addresses;
+}
+
+std::vector<std::string> RuntimeControlObjectResolver::tag_children(
+    std::string_view identifier, bool bounded) const {
+  std::vector<std::string> children;
+  if (sources_.tags == nullptr) {
+    return children;
+  }
+  for (const tags::TaggableNode *node :
+       sources_.tags->tag_members(identifier)) {
+    Widget *widget = tree_->find(node->id());
+    if (widget != nullptr) {
+      children.push_back(widget->address());
+    }
+  }
+  deduplicate_addresses(children, bounded);
+  return children;
+}
+
+std::vector<std::string> RuntimeControlObjectResolver::selection_children(
+    std::string_view identifier, bool bounded) const {
+  std::vector<std::string> children;
+  if (sources_.selections == nullptr) {
+    return children;
+  }
+  tags::SelectionSet *selection = sources_.selections->find_by_id(identifier);
+  if (selection == nullptr) {
+    return children;
+  }
+  for (const tags::SelectionMember &member : selection->members()) {
+    children.push_back(member.address);
+  }
+  deduplicate_addresses(children, bounded);
+  return children;
+}
+
 std::optional<InspectionReport>
 RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
   Address address;
@@ -102,10 +239,7 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
     return std::nullopt;
   }
   if (address.chain.empty()) {
-    std::vector<std::string> children;
-    for (const std::string &identifier : application_->views().ids()) {
-      children.push_back(view_address(identifier));
-    }
+    std::vector<std::string> children = application_children(true);
     return InspectionReport{"app", application_->app_id(),
                             "application " + application_->app_id() + " [" +
                                 std::string(to_string(application_->state())) +
@@ -156,6 +290,99 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
             std::string(to_string(widget->lifecycle())) + "]",
         std::move(children)};
   }
+  if (address.chain.size() != 1) {
+    return std::nullopt;
+  }
+  const std::string &object_class = address.chain[0].first;
+  const std::string &identifier = address.chain[0].second;
+  if (object_class == "provider" && sources_.providers != nullptr) {
+    data::Provider *provider = sources_.providers->lookup(identifier);
+    if (provider == nullptr || provider->address() != canonical_target) {
+      return std::nullopt;
+    }
+    return InspectionReport{
+        "provider", identifier,
+        bounded_summary("provider " + identifier + " [" +
+                        std::string(data::to_string(provider->state())) + "]"),
+        {}};
+  }
+  if (object_class == "model" && sources_.models != nullptr) {
+    data::Model *model = sources_.models->lookup(identifier);
+    if (model == nullptr || model->address() != canonical_target) {
+      return std::nullopt;
+    }
+    return InspectionReport{
+        "model", identifier,
+        bounded_summary(std::string(data::to_string(model->kind())) + " model " +
+                        identifier + " [revision " +
+                        std::to_string(model->version()) + "]"),
+        {}};
+  }
+  if (object_class == "binding" && sources_.bindings != nullptr) {
+    data::Binding *binding = sources_.bindings->lookup(identifier);
+    if (binding == nullptr || binding->address() != canonical_target) {
+      return std::nullopt;
+    }
+    return InspectionReport{
+        "binding", identifier,
+        bounded_summary("binding " + identifier + " [" +
+                        (binding->enabled() ? "enabled" : "disabled") + "]"),
+        {}};
+  }
+  if (object_class == "command" && sources_.commands != nullptr) {
+    const commands::CommandRegistry::AliasMetadata *alias =
+        sources_.commands->alias_metadata(identifier);
+    const commands::CommandRegistry::Metadata *metadata =
+        sources_.commands->lookup(identifier);
+    if (alias == nullptr && metadata == nullptr) {
+      return std::nullopt;
+    }
+    std::string title;
+    if (alias != nullptr) {
+      if (!alias->title.empty()) {
+        title = alias->title;
+      } else if (!alias->description.empty()) {
+        title = alias->description;
+      } else {
+        title = "alias of " + alias->target;
+      }
+    } else {
+      title = metadata->title;
+    }
+    return InspectionReport{
+        "command", identifier,
+        bounded_summary("command " + identifier + " [" + title + "]"), {}};
+  }
+  if (object_class == "tag" && sources_.tags != nullptr) {
+    const std::vector<std::string> names = sources_.tags->tag_names();
+    if (!std::binary_search(names.begin(), names.end(), identifier)) {
+      return std::nullopt;
+    }
+    std::vector<std::string> children = tag_children(identifier, true);
+    return InspectionReport{
+        "tag", identifier,
+        bounded_summary("tag " + identifier + " [" +
+                        std::to_string(
+                            sources_.tags->tag_cardinality(identifier)) +
+                        " members]"),
+        std::move(children)};
+  }
+  if (object_class == "selection" && sources_.selections != nullptr) {
+    tags::SelectionSet *selection =
+        sources_.selections->find_by_id(identifier);
+    if (selection == nullptr || selection->address() != canonical_target) {
+      return std::nullopt;
+    }
+    std::vector<std::string> children = selection_children(identifier, true);
+    return InspectionReport{
+        "selection", identifier,
+        bounded_summary(std::string(tags::to_string(selection->mode())) +
+                        " selection " + identifier + " [revision " +
+                        std::to_string(selection->revision()) + "; " +
+                        std::to_string(selection->members().size()) +
+                        " members]"),
+        std::move(children)};
+  }
   return std::nullopt;
 }
 
@@ -166,11 +393,7 @@ RuntimeControlObjectResolver::list(std::string_view canonical_scope) const {
     return std::nullopt;
   }
   if (report->object_class == "app") {
-    std::vector<std::string> addresses;
-    for (const std::string &identifier : application_->views().ids()) {
-      addresses.push_back(view_address(identifier));
-    }
-    return addresses;
+    return application_children(false);
   }
   if (report->object_class == "view" &&
       report->identifier == selected_view_id_) {
@@ -179,6 +402,12 @@ RuntimeControlObjectResolver::list(std::string_view canonical_scope) const {
       addresses.push_back(widget->address());
     }
     return addresses;
+  }
+  if (report->object_class == "tag") {
+    return tag_children(report->identifier, false);
+  }
+  if (report->object_class == "selection") {
+    return selection_children(report->identifier, false);
   }
   static const std::set<std::string> empty_list_classes = {
       "view",    "overlay", "provider",  "model",

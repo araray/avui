@@ -310,6 +310,16 @@ SelectionSet& SelectionManager::at_name(std::string_view name) const {
     return *selection;
 }
 
+std::vector<std::string> SelectionManager::ids() const {
+    std::vector<std::string> result;
+    result.reserve(by_id_.size());
+    for (const auto& [identifier, ignored] : by_id_) {
+        (void)ignored;
+        result.push_back(identifier);
+    }
+    return result;
+}
+
 bool SelectionManager::remove_by_id(std::string_view id) {
     const auto it = by_id_.find(std::string(id));
     if (it == by_id_.end())

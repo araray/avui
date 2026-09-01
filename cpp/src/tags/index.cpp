@@ -237,6 +237,32 @@ std::size_t TagIndex::tag_cardinality(std::string_view normalized_tag) const {
     return it == by_tag_.end() ? 0 : it->second.size();
 }
 
+std::vector<std::string> TagIndex::tag_names() const {
+    std::vector<std::string> result;
+    result.reserve(by_tag_.size());
+    for (const auto& [name, ignored] : by_tag_) {
+        (void)ignored;
+        result.push_back(name);
+    }
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
+std::vector<const TaggableNode*>
+TagIndex::tag_members(std::string_view normalized_tag) const {
+    const auto found = by_tag_.find(std::string(normalized_tag));
+    if (found == by_tag_.end()) {
+        return {};
+    }
+    ensure_order();
+    std::vector<const TaggableNode*> result = found->second;
+    std::sort(result.begin(), result.end(), [this](const TaggableNode* left,
+                                                   const TaggableNode* right) {
+        return rank_of(*left) < rank_of(*right);
+    });
+    return result;
+}
+
 // --- document order (AVUI-DOM-008) ---
 
 void TagIndex::ensure_order() const {

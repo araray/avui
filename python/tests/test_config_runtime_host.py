@@ -225,6 +225,75 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
                 "avui://app/com.example.avui-hello/view/main/widget/quit",
             ],
         }
+
+        host.selections.freeze("labels", "label")
+
+        def inspect(target: str) -> dict[str, object]:
+            selected: list[ControlOutcome] = []
+            request = ControlEnvelope.from_json(
+                {
+                    "envelope": "avui.control/v1",
+                    "id": f"inspect-{target.rsplit('/', 1)[-1]}",
+                    "method": "inspect",
+                    "target": target,
+                    "arguments": {},
+                    "traceId": f"trace-{target.rsplit('/', 1)[-1]}",
+                }
+            )
+            assert host.control.submit(request, selected.append)
+            host.application.queue.drain(4096)
+            assert len(selected) == 1 and selected[0].ok
+            result = selected[0].to_json()["result"]
+            assert isinstance(result, dict)
+            return result
+
+        app = "avui://app/com.example.avui-hello"
+        assert inspect(f"{app}/provider/greeting") == {
+            "class": "provider",
+            "id": "greeting",
+            "summary": "provider greeting [CREATED]",
+            "childAddresses": [],
+        }
+        assert inspect(f"{app}/binding/greeting-text")["class"] == "binding"
+        assert inspect(f"{app}/command/quit")["summary"] == "command quit [quit]"
+        assert inspect(f"{app}/tag/label")["childAddresses"] == [
+            f"{app}/view/main/widget/title",
+            f"{app}/view/main/widget/greeting",
+        ]
+        assert inspect(f"{app}/selection/labels")["childAddresses"] == [
+            f"{app}/view/main/widget/title",
+            f"{app}/view/main/widget/greeting",
+        ]
+        listed: list[ControlOutcome] = []
+        assert host.control.submit(
+            ControlEnvelope.from_json(
+                {
+                    "envelope": "avui.control/v1",
+                    "id": "list-label-tag",
+                    "method": "list",
+                    "target": f"{app}/tag/label",
+                    "arguments": {"pageSize": 10},
+                    "traceId": "trace-list-label-tag",
+                }
+            ),
+            listed.append,
+        )
+        host.application.queue.drain(4096)
+        assert listed[0].to_json()["result"] == {
+            "addresses": [
+                f"{app}/view/main/widget/greeting",
+                f"{app}/view/main/widget/title",
+            ],
+            "cursor": None,
+        }
+        root_report = inspect(app)
+        root_children = root_report["childAddresses"]
+        assert isinstance(root_children, list)
+        assert f"{app}/provider/greeting" in root_children
+        assert f"{app}/binding/greeting-text" in root_children
+        assert f"{app}/command/quit" in root_children
+        assert f"{app}/tag/label" in root_children
+        assert f"{app}/selection/labels" in root_children
     finally:
         host.close()
 

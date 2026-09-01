@@ -23,6 +23,7 @@
 #include <avui/focus/focus_manager.hpp>
 #include <avui/persistence/snapshot.hpp>
 #include <avui/style/engine.hpp>
+#include <avui/tags/selection.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_composer.hpp>
 #include <avui/widgets/agent_diff_view.hpp>
@@ -339,6 +340,90 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     ASSERT_TRUE(control_outcomes.front().ok());
     EXPECT_EQ(control_outcomes.front().result->at("class"), "widget");
     EXPECT_EQ(control_outcomes.front().result->at("id"), "root");
+
+    host.selections().freeze("labels", "label");
+    const auto inspect = [&host](std::string target, std::string id) {
+        std::vector<control::ControlOutcome> outcomes;
+        const bool admitted = host.control().submit(
+            control::ControlEnvelope::from_json(
+                {{"envelope", "avui.control/v1"},
+                 {"id", std::move(id)},
+                 {"method", "inspect"},
+                 {"target", std::move(target)},
+                 {"arguments", nlohmann::json::object()},
+                 {"traceId", "trace-runtime-registry-inspect"}}),
+            [&outcomes](control::ControlOutcome outcome) {
+                outcomes.push_back(std::move(outcome));
+            });
+        EXPECT_TRUE(admitted);
+        host.application().queue().drain(4096);
+        EXPECT_EQ(outcomes.size(), 1u);
+        if (outcomes.size() != 1 || !outcomes.front().ok()) {
+            return nlohmann::json::object();
+        }
+        return *outcomes.front().result;
+    };
+
+    const std::string app = "avui://app/com.example.runtime-host";
+    EXPECT_EQ(inspect(app + "/provider/live-number", "inspect-provider"),
+              (nlohmann::json{{"class", "provider"},
+                              {"id", "live-number"},
+                              {"summary", "provider live-number [READY]"},
+                              {"childAddresses", nlohmann::json::array()}}));
+    EXPECT_EQ(inspect(app + "/model/status", "inspect-model").at("class"),
+              "model");
+    EXPECT_EQ(
+        inspect(app + "/binding/live-progress", "inspect-binding").at("class"),
+        "binding");
+    EXPECT_EQ(inspect(app + "/command/quit-now", "inspect-command")
+                  .at("summary"),
+              "command quit-now [quit-now]");
+    EXPECT_EQ(inspect(app + "/tag/label", "inspect-tag").at("childAddresses"),
+              nlohmann::json::array(
+                  {app + "/view/main/widget/title"}));
+    EXPECT_EQ(
+        inspect(app + "/selection/labels", "inspect-selection")
+            .at("childAddresses"),
+        nlohmann::json::array({app + "/view/main/widget/title"}));
+    std::vector<control::ControlOutcome> listed;
+    ASSERT_TRUE(host.control().submit(
+        control::ControlEnvelope::from_json(
+            {{"envelope", "avui.control/v1"},
+             {"id", "list-label-selection"},
+             {"method", "list"},
+             {"target", app + "/selection/labels"},
+             {"arguments", {{"pageSize", 10}}},
+             {"traceId", "trace-list-label-selection"}}),
+        [&listed](control::ControlOutcome outcome) {
+            listed.push_back(std::move(outcome));
+        }));
+    host.application().queue().drain(4096);
+    ASSERT_EQ(listed.size(), 1u);
+    ASSERT_TRUE(listed.front().ok());
+    EXPECT_EQ(*listed.front().result,
+              (nlohmann::json{
+                  {"addresses", {app + "/view/main/widget/title"}},
+                  {"cursor", nullptr}}));
+    const nlohmann::json root_inspection = inspect(app, "inspect-application");
+    const auto& root_children = root_inspection.at("childAddresses");
+    EXPECT_NE(std::find(root_children.begin(), root_children.end(),
+                        app + "/provider/live-number"),
+              root_children.end());
+    EXPECT_NE(std::find(root_children.begin(), root_children.end(),
+                        app + "/model/status"),
+              root_children.end());
+    EXPECT_NE(std::find(root_children.begin(), root_children.end(),
+                        app + "/binding/live-progress"),
+              root_children.end());
+    EXPECT_NE(std::find(root_children.begin(), root_children.end(),
+                        app + "/command/quit-now"),
+              root_children.end());
+    EXPECT_NE(std::find(root_children.begin(), root_children.end(),
+                        app + "/tag/label"),
+              root_children.end());
+    EXPECT_NE(std::find(root_children.begin(), root_children.end(),
+                        app + "/selection/labels"),
+              root_children.end());
 
     commands::CommandContext context;
     const commands::CommandResult snapshot = host.commands().invoke(

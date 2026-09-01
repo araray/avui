@@ -62,7 +62,7 @@ from avui.runtime import (
     ThreadExecutor,
 )
 from avui.style import CompiledTheme, StyleEngine
-from avui.tags import TagIndex
+from avui.tags import SelectionError, SelectionManager, TagIndex
 from avui.widget import (
     ClipboardService,
     ConfirmationRequest,
@@ -842,6 +842,21 @@ class DeclarativeRuntimeHost:
                 diagnostic_sink=self.diagnose,
             )
         )
+        def selection_address(node: object) -> str:
+            identifier = getattr(node, "identifier", None)
+            widget = self.tree.find(identifier) if isinstance(identifier, str) else None
+            if widget is not node:
+                raise SelectionError(
+                    "selection.registry: member is not mounted in the runtime tree"
+                )
+            assert widget is not None
+            return widget.address
+
+        self.selections = SelectionManager(
+            self.application,
+            self.tags,
+            selection_address,
+        )
         self.control = ControlDispatcher(
             self.application.queue,
             self.application.clock,
@@ -849,6 +864,12 @@ class DeclarativeRuntimeHost:
                 self.application,
                 self.tree,
                 self.view.id,
+                providers=self.providers.manager,
+                models=self.models.registry,
+                bindings=self.bindings.engine,
+                commands=self.commands,
+                tags=self.tags,
+                selections=self.selections,
             ),
         )
         if isinstance(self.confirmations, DialogConfirmationService):
@@ -1712,6 +1733,7 @@ class DeclarativeRuntimeHost:
             self._confirmation_attached = False
             attempt(self.confirmations.detach)
         attempt(self.control.close)
+        attempt(self.selections.close)
         attempt(self.bindings.close)
         attempt(self.providers.close)
         persistence_timer = self._persistence_timer

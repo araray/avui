@@ -152,6 +152,7 @@ public:
     SelectionSet& at_id(std::string_view id) const;
     SelectionSet& at_name(std::string_view name) const;
     bool remove_by_id(std::string_view id);
+    std::vector<std::string> ids() const;
     std::size_t size() const noexcept { return by_id_.size(); }
 
 private:
