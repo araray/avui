@@ -1,6 +1,7 @@
 #include <avui/control/approval.hpp>
 #include <avui/control/audit.hpp>
 #include <avui/control/dispatcher.hpp>
+#include <avui/control/policy.hpp>
 #include <avui/control/runtime_objects.hpp>
 #include <avui/control/session.hpp>
 
@@ -951,6 +952,271 @@ TEST_F(ControlDispatcherFixture, ApprovalDecisionRejectsSelfDelegation) {
   ASSERT_EQ(outcomes.size(), 1u);
   ASSERT_TRUE(outcomes[0].error.has_value());
   EXPECT_EQ(outcomes[0].error->code, ControlErrorCode::CapabilityDenied);
+}
+
+TEST_F(ControlDispatcherFixture,
+       ConsentRequiredParksAndAllowOnceResumesOnlyOneEnvelope) {
+  using namespace avui::control;
+  sessions.connect("requester", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"}, "trace-connect");
+  sessions.authenticate("requester", "trace-auth");
+  const std::string token =
+      sessions.activate("requester", {"2026-07-28"}, {}, "trace-active")
+          .token.value;
+  auto policy = std::make_shared<CapabilityPolicyEngine>(
+      [](const CapabilityPolicyRequest &request) {
+        if (request.grant == GrantId::StateRead &&
+            request.authorization == AuthorizationResult::Denied) {
+          return CapabilityPolicyDecision::consent(
+              ApprovalRisk::Moderate, "Reads the selected live widget state.");
+        }
+        return request.authorization == AuthorizationResult::Granted
+                   ? CapabilityPolicyDecision::granted()
+                   : CapabilityPolicyDecision::denied();
+      });
+  const auto redacted =
+      policy->redact_arguments({{"apiToken", "secret"}, {"plain", "visible"}});
+  EXPECT_EQ(redacted.at("apiToken"), "***REDACTED***");
+  EXPECT_EQ(redacted.at("plain"), "visible");
+  dispatcher->close();
+  dispatcher = std::make_unique<ControlDispatcher>(
+      application.queue(), application.scheduler(), resolver, &sessions,
+      &approvals, &audit, policy);
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/view/main/widget/root", {}, "get-once",
+               std::nullopt, "requester", token),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes[0].error.has_value());
+  EXPECT_EQ(outcomes[0].error->code, ControlErrorCode::ConsentRequired);
+  ASSERT_TRUE(outcomes[0].error->context.has_value());
+  EXPECT_EQ(outcomes[0].error->context->at("approval"),
+            "avui://app/demo/approval/control-1");
+  EXPECT_EQ(dispatcher->counters().active_parked, 1u);
+
+  const auto requested = approvals.find("control-1");
+  ASSERT_TRUE(requested.has_value());
+  EXPECT_EQ(requested->request.risk, ApprovalRisk::Moderate);
+  EXPECT_EQ(requested->request.session_id, "requester");
+  approvals.present("control-1");
+  approvals.decide_operator("control-1", ApprovalVerdict::Allow,
+                            ApprovalScope::Once);
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 2u);
+  EXPECT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(sessions.authorize("requester", token, GrantId::StateRead,
+                               "avui://app/demo/view/main/widget/root"),
+            AuthorizationResult::Denied);
+
+  std::vector<ControlOutcome> repeated;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/view/main/widget/root", {}, "get-again",
+               std::nullopt, "requester", token),
+      [&repeated](ControlOutcome outcome) {
+        repeated.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(repeated.size(), 1u);
+  ASSERT_TRUE(repeated[0].error.has_value());
+  EXPECT_EQ(repeated[0].error->code, ControlErrorCode::ConsentRequired);
+  approvals.present("control-2");
+  approvals.decide_operator("control-2", ApprovalVerdict::Deny);
+  application.queue().drain(4096);
+  ASSERT_EQ(repeated.size(), 2u);
+  ASSERT_TRUE(repeated.back().error.has_value());
+  EXPECT_EQ(repeated.back().error->code, ControlErrorCode::ConsentDenied);
+
+  std::vector<AuditRecord> correlated;
+  for (const AuditRecord &entry : audit.records()) {
+    if (entry.trace_id == "trace-get-once") {
+      correlated.push_back(entry);
+    }
+  }
+  ASSERT_EQ(correlated.size(), 6u);
+  EXPECT_EQ(correlated[0].event, "operation.invoke");
+  EXPECT_EQ(correlated[1].event, "capability.check");
+  ASSERT_TRUE(correlated[1].capability_check.has_value());
+  EXPECT_EQ(correlated[1].capability_check->result, "consent-required");
+  EXPECT_EQ(correlated[2].event, "approval.requested");
+  EXPECT_EQ(correlated[3].event, "approval.presented");
+  EXPECT_EQ(correlated[4].event, "approval.decided");
+  EXPECT_EQ(correlated[5].event, "operation.result");
+  EXPECT_EQ(correlated[5].approval_ref, "avui://app/demo/approval/control-1");
+  const ControlDispatcherCounters counters = dispatcher->counters();
+  EXPECT_EQ(counters.active_parked, 0u);
+  EXPECT_EQ(counters.consent_required, 2u);
+  EXPECT_EQ(counters.consent_resumed, 1u);
+  EXPECT_EQ(counters.consent_denied, 1u);
+}
+
+TEST_F(ControlDispatcherFixture,
+       ConsentTimeoutAndCloseRaceFinishParkedEnvelopeExactlyOnce) {
+  using namespace avui::control;
+  sessions.connect("requester", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"}, "trace-connect");
+  sessions.authenticate("requester", "trace-auth");
+  const std::string token =
+      sessions.activate("requester", {"2026-07-28"}, {}, "trace-active")
+          .token.value;
+  auto policy = std::make_shared<CapabilityPolicyEngine>(
+      [](const CapabilityPolicyRequest &) {
+        return CapabilityPolicyDecision::consent(
+            ApprovalRisk::Low, "Reads one live object.",
+            "operator consent is required", {}, false, 1'000);
+      });
+  dispatcher->close();
+  dispatcher = std::make_unique<ControlDispatcher>(
+      application.queue(), application.scheduler(), resolver, &sessions,
+      &approvals, &audit, std::move(policy));
+
+  std::vector<ControlOutcome> timed;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/view/main/widget/root", {}, "timed",
+               std::nullopt, "requester", token),
+      [&timed](ControlOutcome outcome) {
+        timed.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(timed.size(), 1u);
+  clock.advance_ms(1'000);
+  EXPECT_EQ(application.scheduler().run_due(), 1u);
+  application.queue().drain(4096);
+  ASSERT_EQ(timed.size(), 2u);
+  ASSERT_TRUE(timed.back().error.has_value());
+  EXPECT_EQ(timed.back().error->code, ControlErrorCode::ConsentDenied);
+  const auto timed_record = approvals.find("control-1");
+  ASSERT_TRUE(timed_record.has_value());
+  EXPECT_EQ(timed_record->state, ApprovalState::TimedOut);
+
+  std::vector<ControlOutcome> raced;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/view/main/widget/root", {}, "raced",
+               std::nullopt, "requester", token),
+      [&raced](ControlOutcome outcome) {
+        raced.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  approvals.present("control-2");
+  approvals.decide_operator("control-2", ApprovalVerdict::Allow,
+                            ApprovalScope::Once);
+  dispatcher->close();
+  ASSERT_EQ(raced.size(), 2u);
+  ASSERT_TRUE(raced.back().error.has_value());
+  EXPECT_EQ(raced.back().error->code, ControlErrorCode::OperationCancelled);
+  application.queue().drain(4096);
+  EXPECT_EQ(raced.size(), 2u);
+  EXPECT_EQ(dispatcher->counters().cancelled_on_close, 1u);
+}
+
+TEST_F(ControlDispatcherFixture,
+       ConsentContinuationRejectionFinishesParkedEnvelopeExactlyOnce) {
+  using namespace avui::control;
+  sessions.connect("requester", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"}, "trace-connect");
+  sessions.authenticate("requester", "trace-auth");
+  const std::string token =
+      sessions.activate("requester", {"2026-07-28"}, {}, "trace-active")
+          .token.value;
+  dispatcher->close();
+  dispatcher = std::make_unique<ControlDispatcher>(
+      application.queue(), application.scheduler(), resolver, &sessions,
+      &approvals, &audit,
+      std::make_shared<CapabilityPolicyEngine>(
+          [](const CapabilityPolicyRequest &) {
+            return CapabilityPolicyDecision::consent(ApprovalRisk::Low,
+                                                     "Reads one live object.");
+          }));
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/view/main/widget/root", {}, "rejected",
+               std::nullopt, "requester", token),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  for (std::size_t index = 0; index < avui::lane_capacity(avui::Lane::Internal);
+       ++index) {
+    ASSERT_EQ(application.queue().post(
+                  {[] {}, avui::Lane::Internal, "", false, 0, false}),
+              avui::PostResult::Accepted);
+  }
+  approvals.present("control-1");
+  approvals.decide_operator("control-1", ApprovalVerdict::Allow,
+                            ApprovalScope::Once);
+  ASSERT_EQ(outcomes.size(), 2u);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::OperationCancelled);
+  EXPECT_EQ(dispatcher->counters().active_parked, 0u);
+  EXPECT_EQ(dispatcher->counters().consent_continuation_rejected, 1u);
+  while (application.queue().depth(avui::Lane::Internal) != 0) {
+    application.queue().drain(4096);
+  }
+  EXPECT_EQ(outcomes.size(), 2u);
+}
+
+TEST_F(ControlDispatcherFixture, ConsentParkingHasAHardBound) {
+  using namespace avui::control;
+  sessions.connect("requester", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"}, "trace-connect");
+  sessions.authenticate("requester", "trace-auth");
+  const std::string token =
+      sessions.activate("requester", {"2026-07-28"}, {}, "trace-active")
+          .token.value;
+  dispatcher->close();
+  dispatcher = std::make_unique<ControlDispatcher>(
+      application.queue(), application.scheduler(), resolver, &sessions,
+      &approvals, &audit,
+      std::make_shared<CapabilityPolicyEngine>(
+          [](const CapabilityPolicyRequest &) {
+            return CapabilityPolicyDecision::consent(ApprovalRisk::Low,
+                                                     "Reads one live object.");
+          }));
+
+  std::vector<std::vector<ControlOutcome>> outcomes(kMaximumPendingApprovals +
+                                                    1);
+  for (std::size_t index = 0; index < kMaximumPendingApprovals; ++index) {
+    ASSERT_TRUE(dispatcher->submit(
+        envelope("get", "avui://app/demo/view/main/widget/root", {},
+                 "bounded-" + std::to_string(index), std::nullopt, "requester",
+                 token),
+        [&selected = outcomes[index]](ControlOutcome outcome) {
+          selected.push_back(std::move(outcome));
+        }));
+    application.queue().drain(4096);
+    ASSERT_EQ(outcomes[index].size(), 1u);
+    ASSERT_TRUE(outcomes[index][0].error.has_value());
+    EXPECT_EQ(outcomes[index][0].error->code,
+              ControlErrorCode::ConsentRequired);
+  }
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/view/main/widget/root", {},
+               "bounded-overflow", std::nullopt, "requester", token),
+      [&selected = outcomes.back()](ControlOutcome outcome) {
+        selected.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.back().size(), 1u);
+  ASSERT_TRUE(outcomes.back()[0].error.has_value());
+  EXPECT_EQ(outcomes.back()[0].error->code, ControlErrorCode::ConsentDenied);
+  const ControlDispatcherCounters counters = dispatcher->counters();
+  EXPECT_EQ(counters.active_parked, kMaximumPendingApprovals);
+  EXPECT_EQ(counters.consent_required, kMaximumPendingApprovals);
+  EXPECT_EQ(counters.consent_denied, 1u);
+  EXPECT_FALSE(approvals.find("control-65").has_value());
+  dispatcher->close();
+  for (std::size_t index = 0; index < kMaximumPendingApprovals; ++index) {
+    ASSERT_EQ(outcomes[index].size(), 2u);
+    ASSERT_TRUE(outcomes[index].back().error.has_value());
+    EXPECT_EQ(outcomes[index].back().error->code,
+              ControlErrorCode::OperationCancelled);
+  }
 }
 
 TEST_F(ControlDispatcherFixture, LivenessAndDeadlineAreCheckedAtExecution) {

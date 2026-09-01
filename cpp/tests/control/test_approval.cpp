@@ -100,6 +100,35 @@ TEST(ApprovalRegistry, PolicyAndTimeoutProduceDistinctTerminalStates) {
     EXPECT_EQ(harness.events.back().type, "approval.timed_out");
 }
 
+TEST(ApprovalRegistry, TerminalSinkRunsExactlyOnceBeforeOrAfterDecision) {
+    Harness harness;
+    harness.registry.create(Harness::request("observed"));
+    harness.registry.present("observed");
+    std::vector<ApprovalRecord> observed;
+    harness.registry.set_terminal_sink(
+        "observed", [&observed](const ApprovalRecord& record) {
+            observed.push_back(record);
+        });
+    harness.registry.decide_operator("observed", ApprovalVerdict::Deny);
+    ASSERT_EQ(observed.size(), 1u);
+    EXPECT_EQ(observed[0].state, ApprovalState::Decided);
+
+    harness.registry.create(Harness::request("already-terminal"));
+    const ApprovalRecord terminal = harness.registry.decide_policy(
+        "already-terminal", ApprovalVerdict::Deny);
+    std::size_t late_calls = 0;
+    harness.registry.set_terminal_sink(
+        "already-terminal",
+        [&late_calls, &terminal](const ApprovalRecord& record) {
+            EXPECT_EQ(record.updated_ms, terminal.updated_ms);
+            ++late_calls;
+        });
+    EXPECT_EQ(late_calls, 1u);
+    EXPECT_THROW(harness.registry.set_terminal_sink(
+                     "observed", [](const ApprovalRecord&) {}),
+                 ApprovalError);
+}
+
 TEST(ApprovalRegistry, RequesterTeardownWithdrawsWithoutGrant) {
     Harness harness;
     Scope requester(ScopeKind::Command, "write");

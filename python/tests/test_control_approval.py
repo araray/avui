@@ -10,6 +10,7 @@ from avui.control import (
     ApprovalOriginKind,
     ApprovalRegistry,
     ApprovalRequest,
+    ApprovalRecord,
     ApprovalRisk,
     ApprovalScope,
     ApprovalState,
@@ -137,6 +138,25 @@ def test_policy_decision_and_timeout_default_are_distinct_terminal_states() -> N
     assert harness.events[-1].type == "approval.timed_out"
 
 
+def test_terminal_sink_runs_exactly_once_before_or_after_decision() -> None:
+    harness = Harness()
+    harness.registry.create(harness.request("observed"))
+    harness.registry.present("observed")
+    observed: list[ApprovalRecord] = []
+    harness.registry.set_terminal_sink("observed", observed.append)
+    harness.registry.decide_operator("observed", ApprovalVerdict.DENY)
+    assert len(observed) == 1
+    assert observed[0].state is ApprovalState.DECIDED
+
+    harness.registry.create(harness.request("already-terminal"))
+    terminal = harness.registry.decide_policy("already-terminal", ApprovalVerdict.DENY)
+    late: list[ApprovalRecord] = []
+    harness.registry.set_terminal_sink("already-terminal", late.append)
+    assert late == [terminal]
+    with pytest.raises(ApprovalError, match="already installed"):
+        harness.registry.set_terminal_sink("observed", lambda _record: None)
+
+
 def test_requester_scope_teardown_withdraws_and_no_grant_is_issued() -> None:
     harness = Harness()
     requester = Scope(ScopeKind.COMMAND, "write")
@@ -155,9 +175,7 @@ def test_trust_bounds_allow_on_timeout_and_remembered_scope() -> None:
     untrusted = Harness()
     with pytest.raises(ApprovalError, match="allow-on-timeout"):
         untrusted.registry.create(
-            untrusted.request(
-                "unsafe-timeout", timeout_default=ApprovalVerdict.ALLOW
-            )
+            untrusted.request("unsafe-timeout", timeout_default=ApprovalVerdict.ALLOW)
         )
     untrusted.registry.create(untrusted.request("remember"))
     untrusted.registry.present("remember")

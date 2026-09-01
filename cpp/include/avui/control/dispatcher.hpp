@@ -22,6 +22,7 @@ class ControlObjectResolver;
 class SessionRegistry;
 class ApprovalRegistry;
 class AuditLog;
+class CapabilityPolicyEngine;
 
 struct StructuredControlError {
   ControlErrorCode code = ControlErrorCode::ValidationFailed;
@@ -62,6 +63,11 @@ struct ControlDispatcherCounters {
   std::uint64_t watch_events_coalesced = 0;
   std::uint64_t watch_expired = 0;
   std::uint64_t watch_cancelled = 0;
+  std::uint64_t active_parked = 0;
+  std::uint64_t consent_required = 0;
+  std::uint64_t consent_resumed = 0;
+  std::uint64_t consent_denied = 0;
+  std::uint64_t consent_continuation_rejected = 0;
 };
 
 class ControlDispatcher {
@@ -72,7 +78,8 @@ public:
                     std::shared_ptr<ControlObjectResolver> resolver,
                     SessionRegistry *sessions = nullptr,
                     ApprovalRegistry *approvals = nullptr,
-                    AuditLog *audit = nullptr);
+                    AuditLog *audit = nullptr,
+                    std::shared_ptr<CapabilityPolicyEngine> policy = nullptr);
   ~ControlDispatcher();
 
   ControlDispatcher(const ControlDispatcher &) = delete;
@@ -80,8 +87,10 @@ public:
 
   // Validates operation arguments synchronously, then posts one
   // non-coalescible Lane::Internal admission callback. Ordinary operations
-  // complete once; watch retains the completion for its bounded stream until
-  // cancel, expiry, authorization loss, target loss, or dispatcher close.
+  // complete once. A consent-gated operation first emits consent.required,
+  // then retains the completion until the approval reaches a terminal state
+  // and emits its final result. Watch retains the completion for its bounded
+  // stream until cancel, expiry, authorization loss, target loss, or close.
   // False means queue backpressure; no completion is retained or invoked.
   bool submit(ControlEnvelope envelope, Completion completion);
   bool cancel(std::string cancellation_token);

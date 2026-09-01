@@ -14,9 +14,14 @@ from avui.control import (
     ApprovalRegistry,
     ApprovalRequest,
     ApprovalRisk,
+    ApprovalScope,
+    ApprovalVerdict,
     AuditLog,
     AuthorizationResult,
     CapabilityGrant,
+    CapabilityPolicyDecision,
+    CapabilityPolicyEngine,
+    CapabilityPolicyRequest,
     ControlDispatcher,
     ControlEnvelope,
     ControlEnvelopeError,
@@ -99,9 +104,7 @@ class RuntimeFixture:
             return self.event_sequence
 
         self.emitter = EventEmitter(next_event_sequence, self.clock, "control-test")
-        self.audit = AuditLog(
-            timestamp_factory=lambda: "2026-09-01T10:14:03.512Z"
-        )
+        self.audit = AuditLog(timestamp_factory=lambda: "2026-09-01T10:14:03.512Z")
         self.approvals = ApprovalRegistry(
             "avui://app/demo",
             self.application.scheduler,
@@ -204,9 +207,7 @@ def test_resolver_exposes_live_view_and_widget_hierarchy(
     semantic = runtime.resolver.inspect("avui://app/demo/semantree/main")
     assert semantic is not None
     assert semantic.summary == "semantic tree main [2 nodes]"
-    assert semantic.child_addresses == (
-        "avui://app/demo/view/main/widget/root",
-    )
+    assert semantic.child_addresses == ("avui://app/demo/view/main/widget/root",)
     assert runtime.resolver.inspect("avui://app/demo/semantree/metrics") is None
 
 
@@ -246,9 +247,7 @@ def test_resolver_exposes_live_overlay_scope_and_bounded_diagnostics(
         "avui://app/demo/overlay/palette/widget/palette",
         "avui://app/demo/overlay/palette/widget/choice",
     )
-    choice = runtime.resolver.inspect(
-        "avui://app/demo/overlay/palette/widget/choice"
-    )
+    choice = runtime.resolver.inspect("avui://app/demo/overlay/palette/widget/choice")
     assert choice is not None
     assert choice.object_class == "widget"
     diagnostic = runtime.resolver.inspect("avui://app/demo/diagnostic/d1")
@@ -389,9 +388,7 @@ def test_external_session_rechecks_state_and_filters_all_read_membership(
         "trace-connect",
     )
     runtime.sessions.authenticate("external", "trace-auth")
-    runtime.sessions.activate(
-        "external", ("2026-07-28",), (), "trace-active"
-    )
+    runtime.sessions.activate("external", ("2026-07-28",), (), "trace-active")
 
     outcomes: list[ControlOutcome] = []
     assert runtime.dispatcher.submit(
@@ -448,9 +445,7 @@ def test_external_session_rechecks_state_and_filters_all_read_membership(
     runtime.application.queue.drain(4096)
     result = outcomes[0].to_json()["result"]
     assert isinstance(result, dict)
-    assert result["childAddresses"] == [
-        "avui://app/demo/view/main/widget/root"
-    ]
+    assert result["childAddresses"] == ["avui://app/demo/view/main/widget/root"]
 
     outcomes.clear()
     assert runtime.dispatcher.submit(
@@ -885,9 +880,10 @@ def test_watch_coalesces_to_latest_state_under_queue_backpressure(
     root = runtime.tree.find("root")
     assert root is not None
     for _index in range(lane_capacity(Lane.INTERNAL)):
-        assert runtime.application.queue.post(
-            Message(Lane.INTERNAL, lambda: None)
-        ) is PostResult.ACCEPTED
+        assert (
+            runtime.application.queue.post(Message(Lane.INTERNAL, lambda: None))
+            is PostResult.ACCEPTED
+        )
 
     assert root.set_availability(Availability.LOADING)
     runtime.clock.advance_ms(50)
@@ -914,9 +910,10 @@ def test_watch_coalesces_to_latest_state_under_queue_backpressure(
     assert latest["diff"]["value"]["state"]["visibility"] == "COLLAPSED"
 
     for _index in range(lane_capacity(Lane.INTERNAL)):
-        assert runtime.application.queue.post(
-            Message(Lane.INTERNAL, lambda: None)
-        ) is PostResult.ACCEPTED
+        assert (
+            runtime.application.queue.post(Message(Lane.INTERNAL, lambda: None))
+            is PostResult.ACCEPTED
+        )
     assert root.set_availability(Availability.AVAILABLE)
     runtime.clock.advance_ms(50)
     assert runtime.application.scheduler.run_due() == 1
@@ -1029,9 +1026,9 @@ def test_approval_decide_is_scoped_idempotent_and_issues_live_grant(
         "scope": "scoped",
         "traceId": "trace-request",
     }
-    Draft202012Validator(
-        approval_schema["$defs"]["ApprovalResult"]
-    ).validate(decisions[0].to_json()["result"])
+    Draft202012Validator(approval_schema["$defs"]["ApprovalResult"]).validate(
+        decisions[0].to_json()["result"]
+    )
     assert (
         runtime.sessions.authorize(
             "requester",
@@ -1137,6 +1134,337 @@ def test_approval_decide_rejects_self_approval_and_wrong_capability_scope(
         runtime.application.queue.drain(4096)
         assert outcomes[0].error is not None
         assert outcomes[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+
+
+def test_consent_required_parks_and_allow_once_resumes_only_one_envelope(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "requester",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect",
+    )
+    runtime.sessions.authenticate("requester", "trace-auth")
+    activation = runtime.sessions.activate(
+        "requester", ("2026-07-28",), (), "trace-active"
+    )
+
+    def resolve(request: CapabilityPolicyRequest) -> CapabilityPolicyDecision:
+        if (
+            request.grant is GrantId.STATE_READ
+            and request.authorization is AuthorizationResult.DENIED
+        ):
+            return CapabilityPolicyDecision.consent(
+                ApprovalRisk.MODERATE,
+                "Reads the selected live widget state.",
+            )
+        return (
+            CapabilityPolicyDecision.granted()
+            if request.authorization is AuthorizationResult.GRANTED
+            else CapabilityPolicyDecision.denied()
+        )
+
+    policy = CapabilityPolicyEngine(resolve)
+    assert policy.redact_arguments({"apiToken": "secret", "plain": "visible"}) == {
+        "apiToken": "***REDACTED***",
+        "plain": "visible",
+    }
+    runtime.dispatcher.close()
+    runtime.dispatcher = ControlDispatcher(
+        runtime.application.queue,
+        runtime.application.scheduler,
+        runtime.resolver,
+        runtime.sessions,
+        runtime.approvals,
+        runtime.audit,
+        policy,
+    )
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/view/main/widget/root",
+            identifier="get-once",
+            session_id="requester",
+            capability_token=activation.token.value,
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert len(outcomes) == 1
+    assert outcomes[0].error is not None
+    assert outcomes[0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    assert outcomes[0].error.context is not None
+    assert outcomes[0].error.context["approval"] == "avui://app/demo/approval/control-1"
+    assert runtime.dispatcher.counters.active_parked == 1
+    requested = runtime.approvals.find("control-1")
+    assert requested is not None
+    assert requested.request.risk is ApprovalRisk.MODERATE
+    assert requested.request.session_id == "requester"
+
+    runtime.approvals.present("control-1")
+    runtime.approvals.decide_operator(
+        "control-1", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
+    )
+    runtime.application.queue.drain(4096)
+    assert len(outcomes) == 2
+    assert outcomes[-1].ok
+    assert (
+        runtime.sessions.authorize(
+            "requester",
+            activation.token.value,
+            GrantId.STATE_READ,
+            "avui://app/demo/view/main/widget/root",
+        )
+        is AuthorizationResult.DENIED
+    )
+
+    repeated: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/view/main/widget/root",
+            identifier="get-again",
+            session_id="requester",
+            capability_token=activation.token.value,
+        ),
+        repeated.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert len(repeated) == 1
+    assert repeated[0].error is not None
+    assert repeated[0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    runtime.approvals.present("control-2")
+    runtime.approvals.decide_operator("control-2", ApprovalVerdict.DENY)
+    runtime.application.queue.drain(4096)
+    assert len(repeated) == 2
+    assert repeated[-1].error is not None
+    assert repeated[-1].error.code is ControlErrorCode.CONSENT_DENIED
+
+    correlated = [
+        record
+        for record in runtime.audit.records
+        if record.trace_id == "trace-get-once"
+    ]
+    assert [record.event for record in correlated] == [
+        "operation.invoke",
+        "capability.check",
+        "approval.requested",
+        "approval.presented",
+        "approval.decided",
+        "operation.result",
+    ]
+    assert correlated[1].capability_check is not None
+    assert correlated[1].capability_check.result == "consent-required"
+    assert correlated[-1].approval_ref == "avui://app/demo/approval/control-1"
+    counters = runtime.dispatcher.counters
+    assert counters.active_parked == 0
+    assert counters.consent_required == 2
+    assert counters.consent_resumed == 1
+    assert counters.consent_denied == 1
+
+
+def test_consent_timeout_and_close_race_finish_parked_envelope_once(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "requester",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect",
+    )
+    runtime.sessions.authenticate("requester", "trace-auth")
+    activation = runtime.sessions.activate(
+        "requester", ("2026-07-28",), (), "trace-active"
+    )
+    runtime.dispatcher.close()
+    runtime.dispatcher = ControlDispatcher(
+        runtime.application.queue,
+        runtime.application.scheduler,
+        runtime.resolver,
+        runtime.sessions,
+        runtime.approvals,
+        runtime.audit,
+        CapabilityPolicyEngine(
+            lambda _request: CapabilityPolicyDecision.consent(
+                ApprovalRisk.LOW,
+                "Reads one live object.",
+                timeout_ms=1_000,
+            )
+        ),
+    )
+    timed: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/view/main/widget/root",
+            identifier="timed",
+            session_id="requester",
+            capability_token=activation.token.value,
+        ),
+        timed.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert len(timed) == 1
+    runtime.clock.advance_ms(1_000)
+    assert runtime.application.scheduler.run_due() == 1
+    runtime.application.queue.drain(4096)
+    assert len(timed) == 2
+    assert timed[-1].error is not None
+    assert timed[-1].error.code is ControlErrorCode.CONSENT_DENIED
+    timed_record = runtime.approvals.find("control-1")
+    assert timed_record is not None
+    assert timed_record.state.value == "TIMED_OUT"
+
+    raced: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/view/main/widget/root",
+            identifier="raced",
+            session_id="requester",
+            capability_token=activation.token.value,
+        ),
+        raced.append,
+    )
+    runtime.application.queue.drain(4096)
+    runtime.approvals.present("control-2")
+    runtime.approvals.decide_operator(
+        "control-2", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
+    )
+    runtime.dispatcher.close()
+    assert len(raced) == 2
+    assert raced[-1].error is not None
+    assert raced[-1].error.code is ControlErrorCode.OPERATION_CANCELLED
+    runtime.application.queue.drain(4096)
+    assert len(raced) == 2
+    assert runtime.dispatcher.counters.cancelled_on_close == 1
+
+
+def test_consent_continuation_rejection_finishes_parked_envelope_once(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "requester",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect",
+    )
+    runtime.sessions.authenticate("requester", "trace-auth")
+    activation = runtime.sessions.activate(
+        "requester", ("2026-07-28",), (), "trace-active"
+    )
+    runtime.dispatcher.close()
+    runtime.dispatcher = ControlDispatcher(
+        runtime.application.queue,
+        runtime.application.scheduler,
+        runtime.resolver,
+        runtime.sessions,
+        runtime.approvals,
+        runtime.audit,
+        CapabilityPolicyEngine(
+            lambda _request: CapabilityPolicyDecision.consent(
+                ApprovalRisk.LOW,
+                "Reads one live object.",
+            )
+        ),
+    )
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/view/main/widget/root",
+            identifier="rejected-continuation",
+            session_id="requester",
+            capability_token=activation.token.value,
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert len(outcomes) == 1
+    for _ in range(lane_capacity(Lane.INTERNAL)):
+        assert (
+            runtime.application.queue.post(Message(Lane.INTERNAL))
+            is PostResult.ACCEPTED
+        )
+    runtime.approvals.present("control-1")
+    runtime.approvals.decide_operator(
+        "control-1", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
+    )
+    assert len(outcomes) == 2
+    assert outcomes[-1].error is not None
+    assert outcomes[-1].error.code is ControlErrorCode.OPERATION_CANCELLED
+    counters = runtime.dispatcher.counters
+    assert counters.active_parked == 0
+    assert counters.consent_continuation_rejected == 1
+    while runtime.application.queue.depth(Lane.INTERNAL):
+        runtime.application.queue.drain(4096)
+    assert len(outcomes) == 2
+
+
+def test_consent_parking_has_a_hard_bound(runtime: RuntimeFixture) -> None:
+    runtime.sessions.connect(
+        "requester",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect",
+    )
+    runtime.sessions.authenticate("requester", "trace-auth")
+    activation = runtime.sessions.activate(
+        "requester", ("2026-07-28",), (), "trace-active"
+    )
+    runtime.dispatcher.close()
+    runtime.dispatcher = ControlDispatcher(
+        runtime.application.queue,
+        runtime.application.scheduler,
+        runtime.resolver,
+        runtime.sessions,
+        runtime.approvals,
+        runtime.audit,
+        CapabilityPolicyEngine(
+            lambda _request: CapabilityPolicyDecision.consent(
+                ApprovalRisk.LOW,
+                "Reads one live object.",
+            )
+        ),
+    )
+    maximum = 64
+    outcomes: list[list[ControlOutcome]] = [[] for _ in range(maximum + 1)]
+    for index in range(maximum):
+        assert runtime.dispatcher.submit(
+            _envelope(
+                "get",
+                "avui://app/demo/view/main/widget/root",
+                identifier=f"bounded-{index}",
+                session_id="requester",
+                capability_token=activation.token.value,
+            ),
+            outcomes[index].append,
+        )
+        runtime.application.queue.drain(4096)
+        assert len(outcomes[index]) == 1
+        assert outcomes[index][0].error is not None
+        assert outcomes[index][0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/view/main/widget/root",
+            identifier="bounded-overflow",
+            session_id="requester",
+            capability_token=activation.token.value,
+        ),
+        outcomes[-1].append,
+    )
+    runtime.application.queue.drain(4096)
+    assert len(outcomes[-1]) == 1
+    assert outcomes[-1][0].error is not None
+    assert outcomes[-1][0].error.code is ControlErrorCode.CONSENT_DENIED
+    counters = runtime.dispatcher.counters
+    assert counters.active_parked == maximum
+    assert counters.consent_required == maximum
+    assert counters.consent_denied == 1
+    assert runtime.approvals.find("control-65") is None
 
 
 def test_live_resolution_and_deadline_are_checked_when_queue_executes(

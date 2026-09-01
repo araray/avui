@@ -68,7 +68,9 @@ class ApprovalOriginKind(str, Enum):
     EXTERNAL = "external"
 
 
-def _bounded_text(value: object, field: str, maximum: int, *, empty: bool = False) -> str:
+def _bounded_text(
+    value: object, field: str, maximum: int, *, empty: bool = False
+) -> str:
     if not isinstance(value, str) or (not empty and not value):
         raise ApprovalError(f"approval {field} must be bounded text")
     try:
@@ -149,9 +151,7 @@ class ApprovalRequest:
             raise TypeError("approval data-leaving flag must be a boolean")
         if (
             type(self.timeout_ms) is not int
-            or not MIN_APPROVAL_TIMEOUT_MS
-            <= self.timeout_ms
-            <= MAX_APPROVAL_TIMEOUT_MS
+            or not MIN_APPROVAL_TIMEOUT_MS <= self.timeout_ms <= MAX_APPROVAL_TIMEOUT_MS
         ):
             raise ApprovalError("approval timeout is outside the supported bounds")
         selected = exact_json_value(
@@ -161,11 +161,14 @@ class ApprovalRequest:
             raise ApprovalError("approval arguments must be an object")
         import json
 
-        if len(
-            json.dumps(selected, ensure_ascii=False, separators=(",", ":")).encode(
-                "utf-8"
+        if (
+            len(
+                json.dumps(selected, ensure_ascii=False, separators=(",", ":")).encode(
+                    "utf-8"
+                )
             )
-        ) > MAX_APPROVAL_ARGUMENT_BYTES:
+            > MAX_APPROVAL_ARGUMENT_BYTES
+        ):
             raise ApprovalError("approval arguments exceed the byte bound")
         object.__setattr__(self, "arguments", deepcopy(selected))
 
@@ -196,9 +199,12 @@ class _ApprovalEntry:
     timer_id: int
     requester_scope: Scope | None
     cleanup_id: int
+    terminal_sink: ApprovalTerminalSink | None = None
+    terminal_sink_installed: bool = False
 
 
 ApprovalEventSink = Callable[[Event], None]
+ApprovalTerminalSink = Callable[[ApprovalRecord], None]
 
 
 class ApprovalRegistry:
@@ -217,7 +223,9 @@ class ApprovalRegistry:
         max_pending: int = MAX_PENDING_APPROVALS,
         max_retained: int = MAX_RETAINED_APPROVALS,
     ) -> None:
-        if canonicalize_address(app_address) != app_address or "/" in app_address.removeprefix("avui://app/"):
+        if canonicalize_address(
+            app_address
+        ) != app_address or "/" in app_address.removeprefix("avui://app/"):
             raise ApprovalError("approval registry requires an application address")
         if not isinstance(scheduler, Scheduler):
             raise TypeError("approval registry requires a Scheduler")
@@ -466,8 +474,39 @@ class ApprovalRegistry:
             scope=scope,
             via=via,
         )
-        self._emit(entry.record, event_type)
+        terminal_sink = entry.terminal_sink
+        entry.terminal_sink = None
+        errors: list[BaseException] = []
+        try:
+            self._emit(entry.record, event_type)
+        except BaseException as error:
+            errors.append(error)
+        if terminal_sink is not None:
+            try:
+                terminal_sink(entry.record)
+            except BaseException as error:
+                errors.append(error)
+        if errors:
+            if len(errors) == 1:
+                raise errors[0]
+            raise BaseExceptionGroup("approval terminal delivery failed", errors)
         return entry.record
+
+    def set_terminal_sink(
+        self,
+        identifier: str,
+        sink: ApprovalTerminalSink,
+    ) -> None:
+        if not callable(sink):
+            raise TypeError("approval terminal sink must be callable")
+        entry = self._entry(identifier)
+        if entry.terminal_sink_installed:
+            raise ApprovalError("approval terminal sink is already installed")
+        entry.terminal_sink_installed = True
+        if entry.record.terminal:
+            sink(entry.record)
+            return
+        entry.terminal_sink = sink
 
     def decide_policy(
         self,

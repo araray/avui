@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R25; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R26; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -80,7 +80,7 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- **Specification recovery/reconciliation is active.** Files 10–16 have been
+- **Specification recovery and structural reconciliation are complete.** Files 10–16 have been
   restored into `docs/specs/`, completing the 17-chapter master set. A
   structural inventory finds **669 unique canonical requirement IDs in 38
   areas**, zero duplicate definitions, and complete file-15 traceability for
@@ -121,9 +121,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   inspect/list/get/watch/approval-decision schemas, session/grant registries,
   approval lifecycle, and central-queue dispatcher now match in both runtimes.
   Initial grant checks and audit records occur safely before queue admission,
-  while execution and watch delivery retain live authority rechecks. The next
-  control slice is the unified `consent-required` verdict and bounded parked-
-  envelope continuation. CI remains out of scope at the owner's request.
+  while execution and watch delivery retain live authority rechecks. Both
+  runtimes now also own the unified `granted` / `denied` /
+  `consent-required` policy point, redacted approval creation, bounded parked
+  continuations, and exact allow-once resume semantics. The next control slice
+  is the registered `agent-approval` widget, followed by guarded mutation
+  handlers. CI remains out of scope at the owner's request.
 - Durable protocol/operator audit storage now matches in C++ and Python.
   Persistence-enabled declarative hosts attach their live Schema 11.2 tail to
   a private, single-writer `audit/` segment store; hosts without persistent
@@ -135,8 +138,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   available through the existing audit-log API. Valid requests and their
   initial grant decisions are now recorded before queue submission, queue
   rejection is terminally audited, and execution/delivery still rechecks live
-  authority. The next control gap is consent-required parking/continuation,
-  not audit admission or durable storage.
+  authority. Consent-required parking/continuation is now complete; the next
+  control gap is the operator-facing `agent-approval` widget, not audit
+  admission or durable storage.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -13880,3 +13884,48 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: implement the unified `consent-required` verdict with bounded parked-
   envelope continuation (especially allow-once), then register the
   `agent-approval` widget before remaining mutations or MCP/AHP adapters.
+
+### R26 — unified consent policy and bounded parked continuations (AVUI-CTL-021…023, AVUI-AGT-009…012, partial AVUI-SEC-004/005/016)
+
+- Reconciled the complete restored 17-chapter specification against the live
+  control implementation. The inventory is stable at **669 unique canonical
+  requirements in 38 areas**, with zero duplicate definitions and complete
+  file-15 traceability for every requirement defined in files 00–14. The
+  recovered consent contract exposed a real implementation gap rather than a
+  document conflict.
+- Added matching public C++ and Python capability-policy APIs with the exact
+  `granted`, `denied`, and `consent-required` verdict vocabulary. Their safe
+  default preserves the existing deny-by-default grant behavior. A custom
+  resolver can request consent, but cannot promote inactive, invalid, or
+  expired sessions, cannot grant without live scoped authority, and cannot
+  bootstrap `approval.manage` through self-approval. Policy requests and
+  decisions validate bounded exact-JSON arguments and bounded metadata.
+- Integrated the policy point into the dispatcher's immutable pre-admission
+  authorization path. Consent creates a redacted, correlated `ApprovalRequest`
+  with origin identity, adapter, risk, consequences, preview/data-egress
+  metadata, timeout, and requester session. The completion first receives the
+  interim `consent.required` outcome and is then retained until one terminal
+  approval outcome produces its final result.
+- Added a single-owner terminal callback to the approval registry. It works
+  whether installed before or after a terminal decision, runs exactly once
+  after the lifecycle event is published, and does not lose the continuation
+  if an event sink fails. The dispatcher caps parked work at the same hard
+  **64-request** limit as pending approvals. Bound overflow fails closed.
+- Allow-once now resumes exactly the original envelope with an ephemeral
+  grant/resource override and does not mint reusable authority. Session and
+  scoped decisions issue the normal live grant, then re-enter the ordinary
+  execution authorization path. Approval waiting does not consume the
+  operation's execution timeout. Deny, timeout, withdrawal, disappearing
+  authority, dispatcher close, close/decision races, and continuation-queue
+  rejection all finish the original request exactly once with correlated
+  audit output and explicit counters.
+- Mirrored tests cover policy redaction, allow-once non-reuse, repeat consent,
+  denial, timeout, close races, exact audit order, terminal-callback timing,
+  continuation backpressure, and the 64-request ceiling. Verification is
+  green at **1508/1508 CTest registrations** and **1687 Python tests with 18
+  expected platform skips**. Repository Ruff is clean, strict mypy is green
+  over **199 source files**, the native build is warning-clean, and
+  `git diff --check` is clean. No CI/workflow file was touched.
+- Next: register the `agent-approval` widget and its keyboard flow, then route
+  the remaining guarded mutation handlers through this same policy/approval
+  continuation path before implementing MCP or AHP adapters.

@@ -75,6 +75,13 @@ from .operation_catalog import (
     TimeoutPolicy,
     operation_catalog,
 )
+from .policy import (
+    CapabilityPolicyDecision,
+    CapabilityPolicyEngine,
+    CapabilityPolicyRequest,
+    CapabilityPolicyResolver,
+    CapabilityPolicyVerdict,
+)
 from .envelope import (
     ControlEnvelope,
     ControlEnvelopeError,
@@ -154,6 +161,11 @@ __all__ = [
     "OPERATION_CATALOG_SCHEMA",
     "CancellationMode",
     "CapabilityMode",
+    "CapabilityPolicyDecision",
+    "CapabilityPolicyEngine",
+    "CapabilityPolicyRequest",
+    "CapabilityPolicyResolver",
+    "CapabilityPolicyVerdict",
     "OperationCatalog",
     "OperationCatalogError",
     "OperationDescriptor",

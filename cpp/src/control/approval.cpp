@@ -489,8 +489,43 @@ ApprovalRecord ApprovalRegistry::finish(Entry &selected, ApprovalState state,
   selected.record.verdict = verdict;
   selected.record.scope = scope;
   selected.record.via = via;
-  emit(selected.record, std::move(event_type));
+  TerminalSink terminal_sink = std::move(selected.terminal_sink);
+  std::exception_ptr first_error;
+  try {
+    emit(selected.record, std::move(event_type));
+  } catch (...) {
+    first_error = std::current_exception();
+  }
+  if (terminal_sink) {
+    try {
+      terminal_sink(selected.record);
+    } catch (...) {
+      if (!first_error) {
+        first_error = std::current_exception();
+      }
+    }
+  }
+  if (first_error) {
+    std::rethrow_exception(first_error);
+  }
   return selected.record;
+}
+
+void ApprovalRegistry::set_terminal_sink(std::string_view identifier,
+                                         TerminalSink sink) {
+  if (!sink) {
+    fail("terminal sink must not be empty");
+  }
+  Entry &selected = entry(identifier);
+  if (selected.terminal_sink_installed) {
+    fail("terminal sink is already installed");
+  }
+  selected.terminal_sink_installed = true;
+  if (selected.record.terminal()) {
+    sink(selected.record);
+    return;
+  }
+  selected.terminal_sink = std::move(sink);
 }
 
 ApprovalRecord ApprovalRegistry::decide(Entry &selected,

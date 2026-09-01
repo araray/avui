@@ -114,6 +114,7 @@ struct ApprovalRegistryOptions {
 class ApprovalRegistry {
 public:
   using EventSink = std::function<void(const Event &)>;
+  using TerminalSink = std::function<void(const ApprovalRecord &)>;
 
   ApprovalRegistry(std::string app_address, Scheduler &scheduler,
                    const EventEmitter &emitter, EventSink event_sink = {},
@@ -134,6 +135,10 @@ public:
   decide_operator(std::string_view identifier, ApprovalVerdict verdict,
                   std::optional<ApprovalScope> scope = std::nullopt);
   ApprovalRecord withdraw(std::string_view identifier);
+  // Installs the single owner callback for a parked requester. If the record
+  // is already terminal, the callback is invoked immediately. A terminal
+  // transition consumes the callback exactly once after publishing its event.
+  void set_terminal_sink(std::string_view identifier, TerminalSink sink);
 
   std::optional<ApprovalRecord> find(std::string_view identifier) const;
   std::optional<ApprovalRecord>
@@ -154,6 +159,8 @@ private:
     Scheduler::TimerId timer_id = 0;
     Scope *requester_scope = nullptr;
     Scope::CleanupId cleanup_id = 0;
+    TerminalSink terminal_sink;
+    bool terminal_sink_installed = false;
   };
 
   std::string approval_address(std::string_view identifier) const;

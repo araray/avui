@@ -16,8 +16,12 @@ from avui.core.persistence import JsonValue
 from avui.runtime import Lane, Message, PostResult, RuntimeQueue, Scheduler
 
 from .approval import (
+    MAX_PENDING_APPROVALS,
+    ApprovalOrigin,
+    ApprovalOriginKind,
     ApprovalRecord,
     ApprovalRegistry,
+    ApprovalRequest,
     ApprovalScope,
     ApprovalState,
     ApprovalVerdict,
@@ -38,6 +42,13 @@ from .runtime_objects import (
     ControlObjectResolver,
     ControlObjectResolverError,
     InspectionReport,
+)
+from .operation_catalog import operation_catalog
+from .policy import (
+    CapabilityPolicyDecision,
+    CapabilityPolicyEngine,
+    CapabilityPolicyRequest,
+    CapabilityPolicyVerdict,
 )
 from .session import (
     AuthorizationResult,
@@ -63,6 +74,7 @@ _MAX_LIST_MEMBERS: Final = 10_000
 _DEFAULT_PAGE_SIZE: Final = 100
 _MAX_PAGE_SIZE: Final = 1000
 _MAX_SUBSCRIPTIONS_PER_SESSION: Final = 64
+_MAX_PARKED_ENVELOPES: Final = MAX_PENDING_APPROVALS
 _WATCH_POLL_INTERVAL_MS: Final = 50
 
 
@@ -177,6 +189,11 @@ class ControlDispatcherCounters:
     watch_events_coalesced: int = 0
     watch_expired: int = 0
     watch_cancelled: int = 0
+    active_parked: int = 0
+    consent_required: int = 0
+    consent_resumed: int = 0
+    consent_denied: int = 0
+    consent_continuation_rejected: int = 0
 
 
 ControlCompletion = Callable[[ControlOutcome], None]
@@ -206,6 +223,22 @@ class _DispatchArguments:
     page_size: int = _DEFAULT_PAGE_SIZE
     approval_verdict: ApprovalVerdict | None = None
     approval_scope: ApprovalScope | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _ConsentAdmission:
+    grant: GrantId
+    resource: str
+    decision: CapabilityPolicyDecision
+
+
+@dataclass(slots=True)
+class _ParkedEnvelope:
+    envelope: ControlEnvelope
+    completion: ControlCompletion
+    arguments: _DispatchArguments
+    grant: GrantId
+    resource: str
 
 
 def _error(
@@ -329,7 +362,9 @@ def _approval_result(record: ApprovalRecord) -> dict[str, object]:
     outcome = (
         "withdrawn"
         if record.state is ApprovalState.WITHDRAWN
-        else None if record.verdict is None else record.verdict.value
+        else None
+        if record.verdict is None
+        else record.verdict.value
     )
     return {
         "outcome": outcome,
@@ -406,11 +441,7 @@ def _audit_capability(
     *,
     approval_ref: str | None = None,
 ) -> None:
-    result = (
-        "granted"
-        if authorization is AuthorizationResult.GRANTED
-        else "denied"
-    )
+    result = "granted" if authorization is AuthorizationResult.GRANTED else "denied"
     _audit_append(
         audit,
         sessions,
@@ -428,11 +459,48 @@ def _audit_capability(
     )
 
 
+def _audit_policy(
+    audit: AuditLog | None,
+    sessions: SessionRegistry | None,
+    envelope: ControlEnvelope,
+    grant: GrantId,
+    authorization: AuthorizationResult,
+    verdict: CapabilityPolicyVerdict,
+    *,
+    approval_ref: str | None = None,
+) -> None:
+    _audit_append(
+        audit,
+        sessions,
+        envelope,
+        "capability.check",
+        verdict.value,
+        payload=cast(JsonValue, envelope.to_json()),
+        capability_check=AuditCapabilityCheck(grant.value, verdict.value),
+        approval_ref=approval_ref,
+        error_code=(
+            None
+            if verdict is CapabilityPolicyVerdict.GRANTED
+            else (
+                ControlErrorCode.CONSENT_REQUIRED.value
+                if verdict is CapabilityPolicyVerdict.CONSENT_REQUIRED
+                else (
+                    ControlErrorCode.CAPABILITY_DENIED.value
+                    if authorization is AuthorizationResult.GRANTED
+                    else authorization.value
+                )
+            )
+        ),
+    )
+
+
 def _audit_result(
     audit: AuditLog | None,
     sessions: SessionRegistry | None,
     envelope: ControlEnvelope,
     outcome: ControlOutcome,
+    *,
+    approval_ref: str | None = None,
 ) -> None:
     _audit_append(
         audit,
@@ -442,9 +510,13 @@ def _audit_result(
         "succeeded" if outcome.ok else "failed",
         payload=cast(JsonValue, outcome.to_json()),
         approval_ref=(
-            envelope.target
-            if parse_address(envelope.target).object_class == "approval"
-            else None
+            approval_ref
+            if approval_ref is not None
+            else (
+                envelope.target
+                if parse_address(envelope.target).object_class == "approval"
+                else None
+            )
         ),
         error_code=None if outcome.error is None else outcome.error.code.value,
     )
@@ -459,6 +531,7 @@ def _execute(
     envelope: ControlEnvelope,
     submitted_ms: int,
     arguments: _DispatchArguments,
+    one_shot: tuple[GrantId, str] | None = None,
 ) -> ControlOutcome:
     if scheduler.now_ms >= submitted_ms + envelope.effective_timeout_ms:
         return _error(
@@ -538,7 +611,12 @@ def _execute(
                     required,
                     envelope.target,
                 )
-                if authorization is not AuthorizationResult.GRANTED:
+                allowed = authorization is AuthorizationResult.GRANTED or (
+                    one_shot == (required, envelope.target)
+                    and authorization
+                    in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+                )
+                if not allowed:
                     _audit_capability(
                         audit,
                         sessions,
@@ -546,7 +624,7 @@ def _execute(
                         required,
                         authorization,
                     )
-                if authorization is not AuthorizationResult.GRANTED:
+                if not allowed:
                     return _error(
                         envelope,
                         (
@@ -694,7 +772,9 @@ def _execute(
             grant: CapabilityGrant | None = None
             recipient = record.request.session_id
             if verdict is ApprovalVerdict.ALLOW and recipient:
-                recipient_record = sessions.find(recipient) if sessions is not None else None
+                recipient_record = (
+                    sessions.find(recipient) if sessions is not None else None
+                )
                 if recipient_record is None or recipient_record.state not in {
                     SessionState.ACTIVE,
                     SessionState.PAUSED,
@@ -720,7 +800,9 @@ def _execute(
                         )
                     grant = CapabilityGrant(
                         grant_id,
-                        "*" if scope is ApprovalScope.SESSION else record.request.target,
+                        "*"
+                        if scope is ApprovalScope.SESSION
+                        else record.request.target,
                     )
             decided = approvals.decide_operator(
                 record.request.identifier,
@@ -774,9 +856,7 @@ def _execute(
                 "list cursor is outside the current address page",
                 {"cursor": str(arguments.offset)},
             )
-        selected = canonical[
-            arguments.offset : arguments.offset + arguments.page_size
-        ]
+        selected = canonical[arguments.offset : arguments.offset + arguments.page_size]
         next_offset = arguments.offset + len(selected)
         return ControlOutcome(
             envelope.id,
@@ -811,10 +891,13 @@ class _DispatcherState:
         "lock",
         "next_request",
         "pending",
+        "parked",
+        "next_approval",
         "resolver",
         "sessions",
         "approvals",
         "audit",
+        "policy",
         "watches",
         "watches_by_cancellation",
         "next_subscription",
@@ -823,6 +906,10 @@ class _DispatcherState:
         "watch_events_coalesced",
         "watch_expired",
         "watch_cancelled",
+        "consent_required",
+        "consent_resumed",
+        "consent_denied",
+        "consent_continuation_rejected",
         "closed",
     )
 
@@ -834,17 +921,21 @@ class _DispatcherState:
         sessions: SessionRegistry | None,
         approvals: ApprovalRegistry | None,
         audit: AuditLog | None,
+        policy: CapabilityPolicyEngine,
     ) -> None:
         self.queue = queue
         self.resolver: ControlObjectResolver | None = resolver
         self.sessions: SessionRegistry | None = sessions
         self.approvals: ApprovalRegistry | None = approvals
         self.audit: AuditLog | None = audit
+        self.policy = policy
         self.scheduler = scheduler
         self.lock = Lock()
         self.closed = False
         self.next_request = 0
         self.pending: dict[int, tuple[ControlEnvelope, ControlCompletion]] = {}
+        self.parked: dict[str, _ParkedEnvelope] = {}
+        self.next_approval = 0
         self.accepted = 0
         self.rejected = 0
         self.cancelled_on_close = 0
@@ -859,6 +950,10 @@ class _DispatcherState:
         self.watch_events_coalesced = 0
         self.watch_expired = 0
         self.watch_cancelled = 0
+        self.consent_required = 0
+        self.consent_resumed = 0
+        self.consent_denied = 0
+        self.consent_continuation_rejected = 0
 
     def deliver(self, completion: ControlCompletion, outcome: ControlOutcome) -> None:
         with self.lock:
@@ -917,9 +1012,7 @@ def _watch_authorization(
     if sessions is None:
         return AuthorizationResult.SESSION_NOT_ACTIVE
     target_class = parse_address(envelope.target).object_class
-    required = (
-        GrantId.TREE_READ if target_class == "semantree" else GrantId.STATE_READ
-    )
+    required = GrantId.TREE_READ if target_class == "semantree" else GrantId.STATE_READ
     return sessions.authorize(
         session_id,
         envelope.capability_token,
@@ -968,9 +1061,193 @@ def _deliver_outcome(
     envelope: ControlEnvelope,
     completion: ControlCompletion,
     outcome: ControlOutcome,
+    *,
+    approval_ref: str | None = None,
 ) -> None:
-    _audit_result(state.audit, state.sessions, envelope, outcome)
+    _audit_result(
+        state.audit,
+        state.sessions,
+        envelope,
+        outcome,
+        approval_ref=approval_ref,
+    )
     state.deliver(completion, outcome)
+
+
+def _notify_outcome(
+    state: _DispatcherState,
+    completion: ControlCompletion,
+    outcome: ControlOutcome,
+) -> None:
+    try:
+        completion(outcome)
+    except Exception:
+        with state.lock:
+            state.completion_failures += 1
+
+
+def _approval_terminal(state: _DispatcherState, record: ApprovalRecord) -> None:
+    identifier = record.request.identifier
+    with state.lock:
+        if identifier not in state.parked:
+            return
+    owner = weakref.ref(state)
+
+    def continue_parked() -> None:
+        selected = owner()
+        if selected is None:
+            return
+        with selected.lock:
+            parked = selected.parked.pop(identifier, None)
+        if parked is None:
+            return
+        envelope = parked.envelope
+        allowed = (
+            record.verdict is ApprovalVerdict.ALLOW
+            and record.scope is not None
+            and record.state in {ApprovalState.DECIDED, ApprovalState.TIMED_OUT}
+        )
+        if not allowed:
+            with selected.lock:
+                selected.consent_denied += 1
+            _deliver_outcome(
+                selected,
+                envelope,
+                parked.completion,
+                _error(
+                    envelope,
+                    ControlErrorCode.CONSENT_DENIED,
+                    "capability",
+                    False,
+                    "operator consent was not granted",
+                    {
+                        "approval": record.address,
+                        "state": record.state.value,
+                        "target": envelope.target,
+                    },
+                ),
+                approval_ref=record.address,
+            )
+            return
+
+        one_shot: tuple[GrantId, str] | None = None
+        if record.scope is ApprovalScope.ONCE:
+            one_shot = (parked.grant, parked.resource)
+        else:
+            with selected.lock:
+                sessions = selected.sessions
+            try:
+                if sessions is None or not record.request.session_id:
+                    raise RuntimeError("approval requester session is unavailable")
+                sessions.grant(
+                    record.request.session_id,
+                    CapabilityGrant(
+                        parked.grant,
+                        "*"
+                        if record.scope is ApprovalScope.SESSION
+                        else parked.resource,
+                    ),
+                )
+            except (RuntimeError, ValueError, TypeError):
+                with selected.lock:
+                    selected.consent_denied += 1
+                _deliver_outcome(
+                    selected,
+                    envelope,
+                    parked.completion,
+                    _error(
+                        envelope,
+                        ControlErrorCode.CONSENT_DENIED,
+                        "capability",
+                        True,
+                        "approved capability could not be issued to the requester",
+                        {
+                            "approval": record.address,
+                            "sessionId": record.request.session_id,
+                            "target": envelope.target,
+                        },
+                    ),
+                    approval_ref=record.address,
+                )
+                return
+
+        with selected.lock:
+            closed = selected.closed
+            resolver = selected.resolver
+            sessions = selected.sessions
+            approvals = selected.approvals
+            audit = selected.audit
+            if not closed and resolver is not None:
+                selected.consent_resumed += 1
+        if closed or resolver is None:
+            _deliver_outcome(
+                selected,
+                envelope,
+                parked.completion,
+                _error(
+                    envelope,
+                    ControlErrorCode.OPERATION_CANCELLED,
+                    "protocol",
+                    False,
+                    "control dispatcher closed before consent continuation",
+                    {"approval": record.address, "target": envelope.target},
+                ),
+                approval_ref=record.address,
+            )
+            return
+        resumed_ms = selected.scheduler.now_ms
+        if envelope.method == "watch":
+            _execute_watch(
+                selected,
+                envelope,
+                resumed_ms,
+                parked.completion,
+                one_shot,
+            )
+            return
+        outcome = _execute(
+            resolver,
+            sessions,
+            approvals,
+            audit,
+            selected.scheduler,
+            envelope,
+            resumed_ms,
+            parked.arguments,
+            one_shot,
+        )
+        _deliver_outcome(
+            selected,
+            envelope,
+            parked.completion,
+            outcome,
+            approval_ref=record.address,
+        )
+
+    posted = state.queue.post(Message(Lane.INTERNAL, continue_parked))
+    if posted is PostResult.REJECTED:
+        with state.lock:
+            state.consent_continuation_rejected += 1
+            parked = state.parked.pop(identifier, None)
+        if parked is None:
+            return
+        _deliver_outcome(
+            state,
+            parked.envelope,
+            parked.completion,
+            _error(
+                parked.envelope,
+                ControlErrorCode.OPERATION_CANCELLED,
+                "protocol",
+                True,
+                "control queue rejected the consent continuation",
+                {
+                    "approval": record.address,
+                    "target": parked.envelope.target,
+                },
+            ),
+            approval_ref=record.address,
+        )
 
 
 def _post_watch_delivery(state: _DispatcherState, identifier: str) -> None:
@@ -1005,9 +1282,7 @@ def _post_watch_delivery(state: _DispatcherState, identifier: str) -> None:
             return
         session_id = envelope.session_id
         if session_id is not None and session_id != "internal":
-            record = (
-                None if sessions is None else sessions.find(session_id)
-            )
+            record = None if sessions is None else sessions.find(session_id)
             if record is not None and record.state is SessionState.PAUSED:
                 with selected.lock:
                     subscription = selected.watches.get(identifier)
@@ -1200,9 +1475,7 @@ def _poll_watch(state: _DispatcherState, identifier: str) -> None:
             selected.snapshot = document
             selected.fingerprint = fingerprint
             kind = "changed"
-        should_retry = (
-            selected.pending is not None and not selected.delivery_posted
-        )
+        should_retry = selected.pending is not None and not selected.delivery_posted
     if kind is not None:
         _queue_watch_event(state, identifier, kind)
     elif should_retry:
@@ -1214,6 +1487,7 @@ def _execute_watch(
     envelope: ControlEnvelope,
     submitted_ms: int,
     completion: ControlCompletion,
+    one_shot: tuple[GrantId, str] | None = None,
 ) -> None:
     if state.scheduler.now_ms >= submitted_ms + envelope.effective_timeout_ms:
         _deliver_outcome(
@@ -1236,7 +1510,12 @@ def _execute_watch(
         if parse_address(envelope.target).object_class == "semantree"
         else GrantId.STATE_READ
     )
-    if authorization is not AuthorizationResult.GRANTED:
+    allowed = authorization is AuthorizationResult.GRANTED or (
+        one_shot == (required, envelope.target)
+        and authorization
+        in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+    )
+    if not allowed:
         _audit_capability(
             state.audit,
             state.sessions,
@@ -1244,7 +1523,7 @@ def _execute_watch(
             required,
             authorization,
         )
-    if authorization is not AuthorizationResult.GRANTED:
+    if not allowed:
         _deliver_outcome(
             state,
             envelope,
@@ -1254,12 +1533,8 @@ def _execute_watch(
         return
     assert envelope.cancellation_token is not None
     with state.lock:
-        existing_id = state.watches_by_cancellation.get(
-            envelope.cancellation_token
-        )
-        existing = (
-            None if existing_id is None else state.watches.get(existing_id)
-        )
+        existing_id = state.watches_by_cancellation.get(envelope.cancellation_token)
+        existing = None if existing_id is None else state.watches.get(existing_id)
     if existing is not None:
         if (
             existing.session_key
@@ -1284,9 +1559,7 @@ def _execute_watch(
             selected = state.watches.get(existing.identifier)
             if selected is None:
                 return
-            selected.expires_ms = (
-                state.scheduler.now_ms + envelope.effective_timeout_ms
-            )
+            selected.expires_ms = state.scheduler.now_ms + envelope.effective_timeout_ms
             outcome = _watch_event(selected, "renewed")
             state.watch_events += 1
         _deliver_outcome(state, envelope, completion, outcome)
@@ -1320,9 +1593,7 @@ def _execute_watch(
     session_key = envelope.session_id if envelope.session_id is not None else "internal"
     document = snapshot.to_json()
     with state.lock:
-        count = sum(
-            item.session_key == session_key for item in state.watches.values()
-        )
+        count = sum(item.session_key == session_key for item in state.watches.values())
         if count >= _MAX_SUBSCRIPTIONS_PER_SESSION:
             full = True
         else:
@@ -1373,6 +1644,7 @@ class ControlDispatcher:
         sessions: SessionRegistry | None = None,
         approvals: ApprovalRegistry | None = None,
         audit: AuditLog | None = None,
+        policy: CapabilityPolicyEngine | None = None,
     ) -> None:
         if not isinstance(queue, RuntimeQueue):
             raise TypeError("control dispatcher requires a RuntimeQueue")
@@ -1387,6 +1659,8 @@ class ControlDispatcher:
             raise TypeError("control approvals must be an ApprovalRegistry")
         if audit is not None and not isinstance(audit, AuditLog):
             raise TypeError("control audit must be an AuditLog")
+        if policy is not None and not isinstance(policy, CapabilityPolicyEngine):
+            raise TypeError("control policy must be a CapabilityPolicyEngine")
         self._state = _DispatcherState(
             queue,
             resolver,
@@ -1394,6 +1668,7 @@ class ControlDispatcher:
             sessions,
             approvals,
             audit,
+            policy or CapabilityPolicyEngine(),
         )
 
     def submit(
@@ -1413,6 +1688,7 @@ class ControlDispatcher:
             sessions = state.sessions
             approvals = state.approvals
             audit = state.audit
+            policy = state.policy
         approval_ref = (
             envelope.target
             if parse_address(envelope.target).object_class == "approval"
@@ -1439,6 +1715,7 @@ class ControlDispatcher:
             if envelope.session_id not in {None, "internal"}
             else None
         )
+        consent: _ConsentAdmission | None = None
         if external_session is not None:
             session = (
                 None
@@ -1487,9 +1764,7 @@ class ControlDispatcher:
                     )
                     return True
                 capability_approval_ref = retained.address
-                requested_grant = _CAPABILITY_GRANTS.get(
-                    retained.request.capability
-                )
+                requested_grant = _CAPABILITY_GRANTS.get(retained.request.capability)
                 if (
                     retained.request.session_id == external_session
                     or requested_grant is GrantId.APPROVAL_MANAGE
@@ -1530,15 +1805,38 @@ class ControlDispatcher:
                         state.scheduler.now_ms,
                     )
                 )
-                _audit_capability(
+                try:
+                    descriptor = operation_catalog().descriptor(envelope.method)
+                    decision = policy.evaluate(
+                        CapabilityPolicyRequest(
+                            required,
+                            authorization,
+                            resource,
+                            envelope.method,
+                            descriptor.side_effect,
+                            envelope.target,
+                            cast(Mapping[str, JsonValue], envelope.arguments),
+                            external_session,
+                            session.adapter,
+                            session.identity,
+                        )
+                    )
+                except Exception:
+                    decision = CapabilityPolicyDecision.denied(
+                        "capability policy failed closed"
+                    )
+                _audit_policy(
                     audit,
                     sessions,
                     envelope,
                     required,
                     authorization,
+                    decision.verdict,
                     approval_ref=capability_approval_ref,
                 )
-                if authorization is not AuthorizationResult.GRANTED:
+                if decision.verdict is CapabilityPolicyVerdict.CONSENT_REQUIRED:
+                    consent = _ConsentAdmission(required, resource, decision)
+                elif decision.verdict is not CapabilityPolicyVerdict.GRANTED:
                     complete_before_queue(
                         _error(
                             envelope,
@@ -1550,7 +1848,7 @@ class ControlDispatcher:
                             ),
                             "capability",
                             authorization is AuthorizationResult.TOKEN_EXPIRED,
-                            "control request failed pre-admission authorization",
+                            decision.reason,
                             {
                                 "target": envelope.target,
                                 "authorization": authorization.value,
@@ -1596,6 +1894,156 @@ class ControlDispatcher:
             if pending is None or resolver is None:
                 return
             _pending_envelope, callback = pending
+            if consent is not None:
+                if approvals is None:
+                    with selected.lock:
+                        selected.consent_denied += 1
+                    _deliver_outcome(
+                        selected,
+                        envelope,
+                        callback,
+                        _error(
+                            envelope,
+                            ControlErrorCode.CONSENT_DENIED,
+                            "capability",
+                            False,
+                            "approval service is unavailable",
+                            {
+                                "target": envelope.target,
+                                "capability": consent.grant.value,
+                            },
+                        ),
+                    )
+                    return
+                with selected.lock:
+                    parked_full = len(selected.parked) >= _MAX_PARKED_ENVELOPES
+                    if parked_full:
+                        approval_identifier = ""
+                    else:
+                        while True:
+                            selected.next_approval += 1
+                            approval_identifier = f"control-{selected.next_approval}"
+                            if (
+                                approval_identifier not in selected.parked
+                                and approvals.find(approval_identifier) is None
+                            ):
+                                break
+                        selected.parked[approval_identifier] = _ParkedEnvelope(
+                            envelope,
+                            callback,
+                            arguments,
+                            consent.grant,
+                            consent.resource,
+                        )
+                if parked_full:
+                    with selected.lock:
+                        selected.consent_denied += 1
+                    _deliver_outcome(
+                        selected,
+                        envelope,
+                        callback,
+                        _error(
+                            envelope,
+                            ControlErrorCode.CONSENT_DENIED,
+                            "capability",
+                            True,
+                            "parked consent-request bound is full",
+                            {
+                                "target": envelope.target,
+                                "maxParked": _MAX_PARKED_ENVELOPES,
+                            },
+                        ),
+                    )
+                    return
+                session_record = (
+                    None
+                    if sessions is None or envelope.session_id is None
+                    else sessions.find(envelope.session_id)
+                )
+                try:
+                    if session_record is None or envelope.session_id is None:
+                        raise RuntimeError("approval requester session disappeared")
+                    identity = session_record.identity
+                    record = approvals.create(
+                        ApprovalRequest(
+                            approval_identifier,
+                            consent.grant.value,
+                            envelope.method,
+                            envelope.target,
+                            selected.policy.redact_arguments(
+                                cast(
+                                    Mapping[str, JsonValue],
+                                    envelope.arguments,
+                                )
+                            ),
+                            ApprovalOrigin(
+                                ApprovalOriginKind.EXTERNAL,
+                                identity.name,
+                                identity.version,
+                                identity.transport,
+                                session_record.adapter.value,
+                                identity.origin,
+                            ),
+                            consent.decision.risk,
+                            envelope.trace_id,
+                            consent.decision.consequences,
+                            preview_ref=consent.decision.preview_ref,
+                            data_leaving=consent.decision.data_leaving,
+                            timeout_ms=consent.decision.timeout_ms,
+                            timeout_default=consent.decision.timeout_default,
+                            session_id=envelope.session_id,
+                        )
+                    )
+                    parked_owner = weakref.ref(selected)
+
+                    def terminal(terminal_record: ApprovalRecord) -> None:
+                        owner_state = parked_owner()
+                        if owner_state is not None:
+                            _approval_terminal(owner_state, terminal_record)
+
+                    approvals.set_terminal_sink(approval_identifier, terminal)
+                    with selected.lock:
+                        selected.consent_required += 1
+                    _notify_outcome(
+                        selected,
+                        callback,
+                        _error(
+                            envelope,
+                            ControlErrorCode.CONSENT_REQUIRED,
+                            "capability",
+                            True,
+                            consent.decision.reason,
+                            {
+                                "approval": record.address,
+                                "capability": consent.grant.value,
+                                "risk": consent.decision.risk.value,
+                                "target": envelope.target,
+                            },
+                        ),
+                    )
+                except Exception:
+                    with selected.lock:
+                        parked = selected.parked.pop(approval_identifier, None)
+                        if parked is not None:
+                            selected.consent_denied += 1
+                    if parked is not None:
+                        _deliver_outcome(
+                            selected,
+                            envelope,
+                            parked.completion,
+                            _error(
+                                envelope,
+                                ControlErrorCode.CONSENT_DENIED,
+                                "capability",
+                                True,
+                                "approval request could not be created",
+                                {
+                                    "target": envelope.target,
+                                    "capability": consent.grant.value,
+                                },
+                            ),
+                        )
+                return
             if envelope.method == "watch":
                 _execute_watch(selected, envelope, submitted_ms, callback)
             else:
@@ -1650,6 +2098,11 @@ class ControlDispatcher:
                 watch_events_coalesced=state.watch_events_coalesced,
                 watch_expired=state.watch_expired,
                 watch_cancelled=state.watch_cancelled,
+                active_parked=len(state.parked),
+                consent_required=state.consent_required,
+                consent_resumed=state.consent_resumed,
+                consent_denied=state.consent_denied,
+                consent_continuation_rejected=(state.consent_continuation_rejected),
             )
 
     def cancel(self, cancellation_token: str) -> bool:
@@ -1695,7 +2148,10 @@ class ControlDispatcher:
                 ),
             )
 
-        return state.queue.post(Message(Lane.INTERNAL, cancel_watch)) is not PostResult.REJECTED
+        return (
+            state.queue.post(Message(Lane.INTERNAL, cancel_watch))
+            is not PostResult.REJECTED
+        )
 
     def close(self) -> None:
         state = self._state
@@ -1705,6 +2161,8 @@ class ControlDispatcher:
             state.closed = True
             pending = tuple(state.pending.values())
             state.pending.clear()
+            parked = tuple(state.parked.items())
+            state.parked.clear()
             watches = tuple(state.watches.values())
             state.watches.clear()
             state.watches_by_cancellation.clear()
@@ -1712,11 +2170,12 @@ class ControlDispatcher:
             state.watch_timer_id = 0
             state.resolver = None
             sessions = state.sessions
+            approvals = state.approvals
             audit = state.audit
             state.sessions = None
             state.approvals = None
             state.audit = None
-            state.cancelled_on_close += len(pending) + len(watches)
+            state.cancelled_on_close += len(pending) + len(parked) + len(watches)
         if watch_timer_id:
             state.scheduler.cancel(watch_timer_id)
         for envelope, completion in pending:
@@ -1732,6 +2191,36 @@ class ControlDispatcher:
             )
             _audit_result(audit, sessions, envelope, outcome)
             state.deliver(completion, outcome)
+        for identifier, parked_request in parked:
+            approval_ref: str | None = None
+            if approvals is not None:
+                try:
+                    record = approvals.find(identifier)
+                    if record is not None:
+                        approval_ref = record.address
+                        if not record.terminal:
+                            approvals.withdraw(identifier)
+                except (RuntimeError, ValueError, TypeError):
+                    pass
+            outcome = _error(
+                parked_request.envelope,
+                ControlErrorCode.OPERATION_CANCELLED,
+                "protocol",
+                False,
+                "control dispatcher closed parked consent request",
+                {
+                    "approval": approval_ref,
+                    "target": parked_request.envelope.target,
+                },
+            )
+            _audit_result(
+                audit,
+                sessions,
+                parked_request.envelope,
+                outcome,
+                approval_ref=approval_ref,
+            )
+            state.deliver(parked_request.completion, outcome)
         for subscription in watches:
             outcome = ControlOutcome(
                 subscription.envelope.id,
