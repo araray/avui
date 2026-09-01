@@ -723,6 +723,16 @@ def test_reparent_preserves_lifecycle_indexes_paths_visibility_and_order() -> No
     with pytest.raises(WidgetError):
         owner.reparent(root, child)
 
+    view_address = child.address
+    overlay = owner.mount_overlay_root(RecordingWidget("palette", log))
+    assert overlay.address == "avui://app/avui/overlay/palette/widget/palette"
+    assert owner.reparent(child, overlay)
+    assert child.address == view_address
+    assert owner.reparent(child, root)
+    assert child.address == view_address
+    with pytest.raises(WidgetError, match="overlay-owned subtree"):
+        owner.reparent(overlay, root)
+
     root.set_visibility(Visibility.HIDDEN)
     queue.drain()
     assert log[-2:] == ["hide:a", "hide:b"]

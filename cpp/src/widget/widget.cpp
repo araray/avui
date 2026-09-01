@@ -636,12 +636,13 @@ void Widget::set_focusable(bool v) {
 }
 
 std::string Widget::address() const {
-    // avui:// app/view/widget chain (Schema 3.1, Table 3.10); the ID is
-    // percent-encoded exactly once (producer rule, AVUI-CTL-004).
-    const std::string& prefix = tree_ != nullptr
-                                    ? tree_->address_prefix()
-                                    : "avui://app/avui/view/main/widget/";
-    return prefix + encode_segment(id_);
+    // Address scope is fixed at mount: overlay-owned subtrees use the
+    // app/overlay/widget chain, while view-owned widgets retain their
+    // app/view/widget identity through temporary overlay reparenting.
+    if (tree_ != nullptr) {
+        return tree_->widget_address(*this);
+    }
+    return "avui://app/avui/view/main/widget/" + encode_segment(id_);
 }
 
 // --- style ---

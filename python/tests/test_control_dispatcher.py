@@ -14,6 +14,7 @@ from avui.control import (
     ControlErrorCode,
     ControlOutcome,
     RuntimeControlObjectResolver,
+    RuntimeSnapshotRecord,
 )
 from avui.runtime import (
     Application,
@@ -65,10 +66,14 @@ class RuntimeFixture:
         root.add_child(Widget(WidgetConfig("child", type_name="Label")))
         self.tree.mount_root(root)
         self.application.queue.drain(4096)
+        self.diagnostics: list[str] = []
+        self.snapshots: list[RuntimeSnapshotRecord] = []
         self.resolver = RuntimeControlObjectResolver(
             self.application,
             self.tree,
             "main",
+            diagnostics=self.diagnostics,
+            snapshots=self.snapshots,
         )
         self.dispatcher = ControlDispatcher(
             self.application.queue,
@@ -140,6 +145,58 @@ def test_resolver_exposes_live_view_and_widget_hierarchy(
         "avui://app/demo/view/main/widget/child",
     )
     assert runtime.resolver.inspect("avui://app/other") is None
+
+
+def test_resolver_exposes_live_overlay_scope_and_bounded_diagnostics(
+    runtime: RuntimeFixture,
+) -> None:
+    overlay = Widget(WidgetConfig("palette", type_name="Dialog"))
+    overlay.add_child(Widget(WidgetConfig("choice", type_name="Label")))
+    runtime.tree.mount_overlay_root(overlay)
+    runtime.diagnostics.append("provider payload was excluded")
+    runtime.snapshots.append(RuntimeSnapshotRecord("snap-1", 42, 1))
+    runtime.application.queue.drain(4096)
+
+    app = runtime.resolver.inspect("avui://app/demo")
+    assert app is not None
+    assert "avui://app/demo/overlay/palette" in app.child_addresses
+    assert "avui://app/demo/diagnostic/d1" in app.child_addresses
+    assert "avui://app/demo/snapshot/snap-1" in app.child_addresses
+
+    view = runtime.resolver.inspect("avui://app/demo/view/main")
+    assert view is not None
+    assert view.child_addresses == ("avui://app/demo/view/main/widget/root",)
+    assert runtime.resolver.list("avui://app/demo/view/main") == (
+        "avui://app/demo/view/main/widget/root",
+        "avui://app/demo/view/main/widget/child",
+    )
+
+    report = runtime.resolver.inspect("avui://app/demo/overlay/palette")
+    assert report is not None
+    assert report.to_json() == {
+        "class": "overlay",
+        "id": "palette",
+        "summary": "overlay palette [mounted]",
+        "childAddresses": ["avui://app/demo/overlay/palette/widget/palette"],
+    }
+    assert runtime.resolver.list("avui://app/demo/overlay/palette") == (
+        "avui://app/demo/overlay/palette/widget/palette",
+        "avui://app/demo/overlay/palette/widget/choice",
+    )
+    choice = runtime.resolver.inspect(
+        "avui://app/demo/overlay/palette/widget/choice"
+    )
+    assert choice is not None
+    assert choice.object_class == "widget"
+    diagnostic = runtime.resolver.inspect("avui://app/demo/diagnostic/d1")
+    assert diagnostic is not None
+    assert diagnostic.summary == "diagnostic d1 [recorded]"
+    assert "payload" not in diagnostic.summary
+    assert runtime.resolver.inspect("avui://app/demo/diagnostic/d01") is None
+    snapshot = runtime.resolver.inspect("avui://app/demo/snapshot/snap-1")
+    assert snapshot is not None
+    assert snapshot.summary == "snapshot snap-1 [created 42; 1 sections]"
+    assert runtime.resolver.list("avui://app/demo/snapshot/snap-1") == ()
 
 
 def test_list_is_sorted_paginated_and_schema_valid(runtime: RuntimeFixture) -> None:

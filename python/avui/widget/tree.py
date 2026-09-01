@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
+from urllib.parse import quote
 import weakref
 
 from avui.commands import CommandRegistry
@@ -269,11 +270,13 @@ class WidgetTreeConfig:
             raise TypeError("widget tree parent scope must be a Scope or None")
         if (
             not isinstance(self.address_prefix, str)
-            or not self.address_prefix.startswith("avui://")
-            or not self.address_prefix.endswith("/")
+            or not self.address_prefix.startswith("avui://app/")
+            or "/view/" not in self.address_prefix
+            or not self.address_prefix.endswith("/widget/")
         ):
             raise ValueError(
-                "widget tree address prefix must be an avui:// address ending in '/'"
+                "widget tree address prefix must be a canonical "
+                "avui://app/{app}/view/{view}/widget/ prefix"
             )
         for name in (
             "event_factory",
@@ -540,6 +543,25 @@ class WidgetTree:
     def address_prefix(self) -> str:
         return self._config.address_prefix
 
+    def widget_address(self, widget: Widget) -> str:
+        """Return the stable view- or overlay-scoped address of a mounted widget."""
+
+        if not isinstance(widget, Widget):
+            raise TypeError("widget tree address target must be a Widget")
+        if widget.tree is not self:
+            raise WidgetError(
+                "widget.tree: cannot address a widget owned by another tree"
+            )
+        prefix = widget._address_scope_prefix or self.address_prefix
+        return prefix + quote(widget.identifier, safe="-._~")
+
+    def _overlay_widget_prefix(self, identifier: str) -> str:
+        app_address = self.address_prefix.split("/view/", 1)[0]
+        return (
+            f"{app_address}/overlay/"
+            f"{quote(identifier, safe='-._~')}/widget/"
+        )
+
     @property
     def tag_index(self) -> TagIndex | None:
         return self._config.tag_index
@@ -555,6 +577,20 @@ class WidgetTree:
     @property
     def roots(self) -> Sequence[Widget]:
         return tuple(self._roots)
+
+    @property
+    def base_roots(self) -> tuple[Widget, ...]:
+        return tuple(
+            root
+            for root in self._roots
+            if root.identifier not in self._overlay_roots
+        )
+
+    @property
+    def overlay_roots(self) -> tuple[Widget, ...]:
+        return tuple(
+            root for root in self._roots if root.identifier in self._overlay_roots
+        )
 
     @property
     def mounted_count(self) -> int:
@@ -608,13 +644,14 @@ class WidgetTree:
             output.extend(WidgetTree._collect_subtree(child))
         return output
 
-    def _attach_recursive(self, widget: Widget) -> None:
+    def _attach_recursive(self, widget: Widget, address_prefix: str) -> None:
         widget._tree = self
+        widget._address_scope_prefix = address_prefix
         widget._scope = self._parent_scope.create_child(
             ScopeKind.WIDGET, widget.identifier
         )
         for child in widget._children:
-            self._attach_recursive(child)
+            self._attach_recursive(child, address_prefix)
 
     @staticmethod
     def _detach_recursive(widget: Widget) -> None:
@@ -773,7 +810,16 @@ class WidgetTree:
                 f"failed: {error} (source: {source})"
             ) from error
 
-        self._attach_recursive(widget)
+        address_prefix = (
+            parent._address_scope_prefix
+            if parent is not None
+            else (
+                self._overlay_widget_prefix(widget.identifier)
+                if overlay is not None
+                else self.address_prefix
+            )
+        )
+        self._attach_recursive(widget, address_prefix)
         if parent is None:
             self._roots.append(widget)
             if overlay is not None:
@@ -996,6 +1042,20 @@ class WidgetTree:
             )
         if widget.parent is new_parent:
             return False
+
+        target_prefix = (
+            self.address_prefix
+            if new_parent is None
+            else new_parent._address_scope_prefix
+        )
+        if (
+            widget._address_scope_prefix != self.address_prefix
+            and widget._address_scope_prefix != target_prefix
+        ):
+            raise WidgetError(
+                "widget.tree.reparent: an overlay-owned subtree cannot escape "
+                "its address lifetime (AVUI-CTL-005)"
+            )
 
         before = self._effective_visibility(widget)
         was_root = widget.parent is None

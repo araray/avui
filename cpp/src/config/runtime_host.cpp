@@ -616,6 +616,9 @@ class DeclarativeRuntimeHost::Impl {
                      std::string(persistence::to_string(diagnostic.code)) +
                      "]: " + diagnostic.message);
         }
+        if (loaded.snapshot.has_value()) {
+            remember_snapshot(*loaded.snapshot);
+        }
         persistence_state_ = prepare_runtime_restore(plan_, loaded.snapshot);
         for (const auto& diagnostic :
              persistence_state_.migration_diagnostics) {
@@ -632,9 +635,29 @@ class DeclarativeRuntimeHost::Impl {
             persistence_coalescer_ =
                 std::make_unique<persistence::SnapshotSaveCoalescer>(
                     [this](const persistence::SnapshotEnvelope& snapshot) {
-                        return persistence_store_->write(snapshot);
+                        persistence::WriteResult result =
+                            persistence_store_->write(snapshot);
+                        if (result.written()) {
+                            remember_snapshot(snapshot);
+                        }
+                        return result;
                     },
                     persistence_write_interval_ms(plan_));
+        }
+    }
+
+    void remember_snapshot(const persistence::SnapshotEnvelope& snapshot) {
+        control_snapshots_.erase(
+            std::remove_if(
+                control_snapshots_.begin(), control_snapshots_.end(),
+                [&snapshot](const control::RuntimeSnapshotRecord& record) {
+                    return record.identifier == snapshot.snapshot_id;
+                }),
+            control_snapshots_.end());
+        control_snapshots_.push_back(control::RuntimeSnapshotRecord{
+            snapshot.snapshot_id, snapshot.created_ms, snapshot.sections.size()});
+        while (control_snapshots_.size() > 2) {
+            control_snapshots_.erase(control_snapshots_.begin());
         }
     }
 
@@ -1077,7 +1100,7 @@ class DeclarativeRuntimeHost::Impl {
                 control::RuntimeControlObjectSources{
                     &provider_graph_->manager(), &model_graph_->registry(),
                     &binding_graph_->engine(), &commands_, &tag_index_,
-                    selections_.get()}));
+                    selections_.get(), &diagnostics_, &control_snapshots_}));
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->attach(*tree_);
         }
@@ -1425,6 +1448,7 @@ class DeclarativeRuntimeHost::Impl {
     std::string mounted_root_id_;
     std::array<Application::StepHookId, 9> hooks_{};
     std::vector<std::string> diagnostics_;
+    std::vector<control::RuntimeSnapshotRecord> control_snapshots_;
 };
 
 DeclarativeRuntimeHost::DeclarativeRuntimeHost(ConstructionPlan plan,

@@ -26,7 +26,11 @@ from avui.commands import (
     KeyBinding,
     KeymapLayer,
 )
-from avui.control import ControlDispatcher, RuntimeControlObjectResolver
+from avui.control import (
+    ControlDispatcher,
+    RuntimeControlObjectResolver,
+    RuntimeSnapshotRecord,
+)
 from avui.core import PersistenceField
 from avui.events import ChannelHub, EventRouter
 from avui.focus import FocusManager, ScopeConfig, SuspendedStack
@@ -609,6 +613,7 @@ class DeclarativeRuntimeHost:
         if not isinstance(self.backend, Backend):
             raise TypeError("runtime host backend has the wrong type")
         self.diagnostics: list[str] = []
+        self.control_snapshots: list[RuntimeSnapshotRecord] = []
         self.persistence_store: SnapshotStore | None = None
         self.persistence_coalescer: SnapshotSaveCoalescer | None = None
         self._persistence_timer = 0
@@ -870,6 +875,8 @@ class DeclarativeRuntimeHost:
                 commands=self.commands,
                 tags=self.tags,
                 selections=self.selections,
+                diagnostics=self.diagnostics,
+                snapshots=self.control_snapshots,
             ),
         )
         if isinstance(self.confirmations, DialogConfirmationService):
@@ -1147,6 +1154,8 @@ class DeclarativeRuntimeHost:
                 f"persistence load [{diagnostic.code.value}]: "
                 f"{diagnostic.message}"
             )
+        if loaded.snapshot is not None:
+            self._remember_snapshot(loaded.snapshot)
         self.persistence_state = prepare_runtime_restore(self.plan, loaded.snapshot)
         for migration_diagnostic in self.persistence_state.migration_diagnostics:
             self.diagnose(
@@ -1159,10 +1168,31 @@ class DeclarativeRuntimeHost:
                 f"{restore_diagnostic.message}"
             )
         if store.active:
+            def write_snapshot(snapshot: SnapshotEnvelope) -> WriteResult:
+                result = store.write(snapshot)
+                if result.written:
+                    self._remember_snapshot(snapshot)
+                return result
+
             self.persistence_coalescer = SnapshotSaveCoalescer(
-                store.write,
+                write_snapshot,
                 interval_ms=_persistence_write_interval_ms(self.plan),
             )
+
+    def _remember_snapshot(self, snapshot: SnapshotEnvelope) -> None:
+        record = RuntimeSnapshotRecord(
+            snapshot.snapshot_id,
+            snapshot.created_ms,
+            len(snapshot.sections),
+        )
+        self.control_snapshots[:] = [
+            item
+            for item in self.control_snapshots
+            if item.identifier != record.identifier
+        ]
+        self.control_snapshots.append(record)
+        if len(self.control_snapshots) > 2:
+            del self.control_snapshots[:-2]
 
     def _capture_persistence_section(self) -> SnapshotSection:
         grouped: dict[

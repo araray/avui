@@ -13417,3 +13417,51 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   diagnostic lifecycles into stable addressable registries, then implement the
   semantic tree and control-session registry needed to finish the two read-only
   catalog rows.
+
+### R16 — recovered-spec overlay, snapshot, and diagnostic reconciliation (AVUI-CTL-003/005/011/015)
+
+- Rechecked the active control slice against the complete master set restored
+  by `3936fca`, specifically file 02 Tables 3.9–3.10, file 10 Table 11.5, and
+  file 13 snapshot retention. The earlier shortcut that left overlay widgets
+  under a View address was incompatible with the recovered grammar and has
+  been removed in both runtimes.
+- Widget address scope is now assigned once at mount. A subtree mounted as an
+  overlay root receives `app/overlay/{overlay}/widget/{id}` addresses; ordinary
+  View widgets retain `app/view/{view}/widget/{id}` across same-run reparenting.
+  This preserves the required identity of a View-owned dialog body while it is
+  temporarily composed inside an overlay. Overlay-owned subtrees cannot escape
+  the overlay lifetime that makes their addresses valid. Base-View and overlay
+  roots have explicit deterministic projections, and the live resolver accepts
+  widget chains under either legal scope.
+- Overlay objects are live only while their root is mounted. App inspection
+  exposes their direct addresses, View inspection/listing excludes overlay
+  roots, and overlay inspection/listing returns only that composed subtree.
+  Mirrored tests cover the exact overlay widget chains and the borrowed-widget
+  address-stability case.
+- Declarative hosts now expose their bounded append-only diagnostics as stable
+  `diagnostic/dN` records. Inspect-only summaries reveal existence and record ID
+  but never message content; later `get` remains responsible for `state.read`
+  enforcement and redacted content.
+- Added value-free retained-snapshot records (ID, creation time, section count).
+  A successfully loaded snapshot is registered before runtime construction and
+  every successful coalesced/clean-exit write refreshes the live catalog; failed,
+  disabled, or oversize writes do not create addresses. The catalog is bounded
+  to two records to mirror the storage layer's primary-plus-backup policy; it
+  tracks the snapshot selected by load and successful writes made by this host,
+  without separately decoding an unselected pre-existing backup. Snapshot
+  inspect is metadata-only and immutable snapshot listing is empty.
+- The neutral resolver now covers **12 of 15** addressable classes: application,
+  View, overlay, widget, provider, model, binding, command, selection, tag,
+  snapshot, and diagnostic. The remaining inspect sources are the real control
+  session registry, approval registry/FSM, and semantic tree. Every target class
+  named by the Table 11.5 `list` row now has a live source, but `list` is still
+  incomplete until a real session grant set filters membership. Capability
+  profiles therefore remain deliberately empty; MCP/AHP remain absent and no
+  listener is opened.
+- Full local verification is green at **1465/1465 CTest** and **1643 Python
+  tests passed with 18 expected platform skips**. Ruff is clean across package
+  and tests; strict mypy is clean over **193 package files**. No CI/workflow file
+  was touched.
+- Next: implement the serializable semantic tree, then the approval and session/
+  token/grant core needed for grant-filtered listing and honest read-operation
+  advertisement.

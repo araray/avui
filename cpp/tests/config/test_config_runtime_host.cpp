@@ -478,6 +478,30 @@ TEST(ConfigRuntimeHost, RestoresBuilderAndMountedStateBeforeFirstFrame) {
     EXPECT_EQ(table->capture_persistence_field("columns"),
               nlohmann::json({{"name", 17}}));
     EXPECT_TRUE(table->capture_persistence_field("selection_keys").empty());
+    std::vector<control::ControlOutcome> snapshot_outcomes;
+    ASSERT_TRUE(host.control().submit(
+        control::ControlEnvelope::from_json(
+            {{"envelope", "avui.control/v1"},
+             {"id", "inspect-restored-snapshot"},
+             {"method", "inspect"},
+             {"target",
+              "avui://app/com.example.persistence-host/snapshot/"
+              "snapshot-restore"},
+             {"arguments", nlohmann::json::object()},
+             {"traceId", "trace-inspect-restored-snapshot"}}),
+        [&snapshot_outcomes](control::ControlOutcome outcome) {
+            snapshot_outcomes.push_back(std::move(outcome));
+        }));
+    host.application().queue().drain(4096);
+    ASSERT_EQ(snapshot_outcomes.size(), 1u);
+    ASSERT_TRUE(snapshot_outcomes.front().ok());
+    EXPECT_EQ(*snapshot_outcomes.front().result,
+              (nlohmann::json{
+                  {"class", "snapshot"},
+                  {"id", "snapshot-restore"},
+                  {"summary",
+                   "snapshot snapshot-restore [created 1; 1 sections]"},
+                  {"childAddresses", nlohmann::json::array()}}));
 
     host.start();
 

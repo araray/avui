@@ -1,6 +1,8 @@
 // Live writer-owned control-object inspection and listing.
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -43,6 +45,12 @@ struct InspectionReport {
   nlohmann::json to_json() const;
 };
 
+struct RuntimeSnapshotRecord {
+  std::string identifier;
+  std::uint64_t created_ms = 0;
+  std::size_t section_count = 0;
+};
+
 class ControlObjectResolver {
 public:
   virtual ~ControlObjectResolver() = default;
@@ -61,6 +69,8 @@ struct RuntimeControlObjectSources {
   commands::CommandRegistry *commands = nullptr;
   tags::TagIndex *tags = nullptr;
   tags::SelectionManager *selections = nullptr;
+  const std::vector<std::string> *diagnostics = nullptr;
+  const std::vector<RuntimeSnapshotRecord> *snapshots = nullptr;
 };
 
 // Production resolver for the application, its registries, every registered
@@ -78,6 +88,7 @@ public:
 
 private:
   std::string view_address(std::string_view identifier) const;
+  std::string overlay_address(std::string_view identifier) const;
   std::string object_address(std::string_view object_class,
                              std::string_view identifier) const;
   std::vector<std::string> application_children(bool bounded) const;

@@ -208,6 +208,7 @@ class Widget(Paintable):
         self._parent: Widget | None = None
         self._children: list[Widget] = []
         self._tree: WidgetTree | None = None
+        self._address_scope_prefix = ""
         self._scope: Scope | None = None
 
         self._box = BoxModel()
@@ -757,12 +758,11 @@ class Widget(Paintable):
 
     @property
     def address(self) -> str:
-        prefix = (
-            self._tree.address_prefix
-            if self._tree is not None
-            else "avui://app/avui/view/main/widget/"
+        if self._tree is not None:
+            return self._tree.widget_address(self)
+        return "avui://app/avui/view/main/widget/" + quote(
+            self._identifier, safe="-._~"
         )
-        return prefix + quote(self._identifier, safe="-._~")
 
     def measure(self, available: Size) -> Size:
         return self._measure_layout(LayoutContext(), available)

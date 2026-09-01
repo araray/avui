@@ -431,6 +431,7 @@ class Widget : public tags::TaggableNode,
     Widget* parent_ = nullptr;
     std::vector<std::unique_ptr<Widget>> children_;
     WidgetTree* tree_ = nullptr;
+    std::string address_scope_prefix_;
     Scope* scope_ = nullptr;
     std::shared_ptr<AliveToken> alive_ = std::make_shared<AliveToken>();
 

@@ -1,6 +1,7 @@
 #include <avui/control/runtime_objects.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <set>
 #include <utility>
 
@@ -77,6 +78,22 @@ void deduplicate_addresses(std::vector<std::string> &addresses, bool bounded) {
   }
 }
 
+std::vector<std::string> widget_subtree(Widget &root) {
+  std::vector<std::string> addresses;
+  std::vector<Widget *> stack{&root};
+  while (!stack.empty()) {
+    Widget *widget = stack.back();
+    stack.pop_back();
+    addresses.push_back(widget->address());
+    for (std::size_t index = widget->child_count(); index-- > 0;) {
+      if (Widget *child = widget->child_widget(index); child != nullptr) {
+        stack.push_back(child);
+      }
+    }
+  }
+  return addresses;
+}
+
 } // namespace
 
 void InspectionReport::validate() const {
@@ -125,11 +142,25 @@ RuntimeControlObjectResolver::RuntimeControlObjectResolver(
   if (tree_->address_prefix() != selected_view_address_ + "/widget/") {
     fail("widget tree address scope does not match the selected view");
   }
+  if (sources_.snapshots != nullptr) {
+    for (const RuntimeSnapshotRecord &record : *sources_.snapshots) {
+      require_text(record.identifier, 256, "snapshot id");
+      if (record.identifier == "." || record.identifier == ".." ||
+          record.section_count > 1024) {
+        fail("snapshot record is not addressable or exceeds section bounds");
+      }
+    }
+  }
 }
 
 std::string
 RuntimeControlObjectResolver::view_address(std::string_view identifier) const {
   return app_address_ + "/view/" + encode_segment(identifier);
+}
+
+std::string RuntimeControlObjectResolver::overlay_address(
+    std::string_view identifier) const {
+  return object_address("overlay", identifier);
 }
 
 std::string RuntimeControlObjectResolver::object_address(
@@ -158,6 +189,9 @@ RuntimeControlObjectResolver::application_children(bool bounded) const {
   for (const std::string &identifier : application_->views().ids()) {
     addresses.push_back(view_address(identifier));
   }
+  for (Widget *root : tree_->overlay_roots()) {
+    addresses.push_back(overlay_address(root->id()));
+  }
   if (sources_.providers != nullptr) {
     for (const std::string &identifier : sources_.providers->provider_ids()) {
       addresses.push_back(object_address("provider", identifier));
@@ -184,6 +218,17 @@ RuntimeControlObjectResolver::application_children(bool bounded) const {
   if (sources_.selections != nullptr) {
     for (const std::string &identifier : sources_.selections->ids()) {
       addresses.push_back(object_address("selection", identifier));
+    }
+  }
+  if (sources_.diagnostics != nullptr) {
+    for (std::size_t index = 0; index < sources_.diagnostics->size(); ++index) {
+      addresses.push_back(
+          object_address("diagnostic", "d" + std::to_string(index + 1)));
+    }
+  }
+  if (sources_.snapshots != nullptr) {
+    for (const RuntimeSnapshotRecord &record : *sources_.snapshots) {
+      addresses.push_back(object_address("snapshot", record.identifier));
     }
   }
   normalize_addresses(addresses, bounded);
@@ -253,7 +298,7 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
     }
     std::vector<std::string> children;
     if (identifier == selected_view_id_) {
-      for (const auto &root : tree_->roots()) {
+      for (Widget *root : tree_->base_roots()) {
         children.push_back(root->address());
       }
     }
@@ -267,10 +312,20 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
             "]",
         std::move(children)};
   }
-  if (address.chain.size() == 2 &&
-      address.chain[0] ==
-          std::make_pair(std::string("view"), selected_view_id_) &&
-      address.chain[1].first == "widget") {
+  if (address.chain.size() == 2 && address.chain[1].first == "widget") {
+    bool valid_scope = address.chain[0] ==
+                       std::make_pair(std::string("view"), selected_view_id_);
+    if (!valid_scope && address.chain[0].first == "overlay") {
+      for (Widget *root : tree_->overlay_roots()) {
+        if (root->id() == address.chain[0].second) {
+          valid_scope = true;
+          break;
+        }
+      }
+    }
+    if (!valid_scope) {
+      return std::nullopt;
+    }
     const std::string &identifier = address.chain[1].second;
     Widget *widget = tree_->find(identifier);
     if (widget == nullptr || widget->address() != canonical_target) {
@@ -295,6 +350,17 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
   }
   const std::string &object_class = address.chain[0].first;
   const std::string &identifier = address.chain[0].second;
+  if (object_class == "overlay") {
+    for (Widget *root : tree_->overlay_roots()) {
+      if (root->id() == identifier) {
+        return InspectionReport{
+            "overlay", identifier,
+            bounded_summary("overlay " + identifier + " [mounted]"),
+            {root->address()}};
+      }
+    }
+    return std::nullopt;
+  }
   if (object_class == "provider" && sources_.providers != nullptr) {
     data::Provider *provider = sources_.providers->lookup(identifier);
     if (provider == nullptr || provider->address() != canonical_target) {
@@ -383,6 +449,38 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
                         " members]"),
         std::move(children)};
   }
+  if (object_class == "diagnostic" && sources_.diagnostics != nullptr) {
+    if (identifier.size() < 2 || identifier.front() != 'd' ||
+        identifier[1] == '0') {
+      return std::nullopt;
+    }
+    std::size_t ordinal = 0;
+    const char *begin = identifier.data() + 1;
+    const char *end = identifier.data() + identifier.size();
+    const auto parsed = std::from_chars(begin, end, ordinal);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || ordinal == 0 ||
+        ordinal > sources_.diagnostics->size()) {
+      return std::nullopt;
+    }
+    return InspectionReport{"diagnostic", identifier,
+                            "diagnostic " + identifier + " [recorded]", {}};
+  }
+  if (object_class == "snapshot" && sources_.snapshots != nullptr) {
+    const auto record = std::find_if(
+        sources_.snapshots->begin(), sources_.snapshots->end(),
+        [&identifier](const RuntimeSnapshotRecord &candidate) {
+          return candidate.identifier == identifier;
+        });
+    if (record == sources_.snapshots->end()) {
+      return std::nullopt;
+    }
+    return InspectionReport{
+        "snapshot", identifier,
+        bounded_summary("snapshot " + identifier + " [created " +
+                        std::to_string(record->created_ms) + "; " +
+                        std::to_string(record->section_count) + " sections]"),
+        {}};
+  }
   return std::nullopt;
 }
 
@@ -398,10 +496,19 @@ RuntimeControlObjectResolver::list(std::string_view canonical_scope) const {
   if (report->object_class == "view" &&
       report->identifier == selected_view_id_) {
     std::vector<std::string> addresses;
-    for (const Widget *widget : tree_->preorder()) {
-      addresses.push_back(widget->address());
+    for (Widget *root : tree_->base_roots()) {
+      std::vector<std::string> subtree = widget_subtree(*root);
+      addresses.insert(addresses.end(), subtree.begin(), subtree.end());
     }
     return addresses;
+  }
+  if (report->object_class == "overlay") {
+    for (Widget *root : tree_->overlay_roots()) {
+      if (root->id() == report->identifier) {
+        return widget_subtree(*root);
+      }
+    }
+    return std::vector<std::string>{};
   }
   if (report->object_class == "tag") {
     return tag_children(report->identifier, false);

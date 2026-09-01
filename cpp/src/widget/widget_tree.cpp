@@ -20,6 +20,16 @@ WidgetTree::WidgetTree(Config config)
             "widget.tree: a runtime queue is required (Table 6.1 hooks "
             "dispatch on the runtime queue, AVUI-WID-003)");
     }
+    const std::string_view prefix(config_.address_prefix);
+    if (prefix.rfind("avui://app/", 0) != 0 ||
+        prefix.find("/view/") == std::string_view::npos ||
+        prefix.size() < std::string_view("/widget/").size() ||
+        prefix.substr(prefix.size() - std::string_view("/widget/").size()) !=
+            "/widget/") {
+        throw WidgetError(
+            "widget.tree: address prefix must be a canonical "
+            "avui://app/{app}/view/{view}/widget/ prefix");
+    }
     if (config_.parent_scope == nullptr) {
         config_.parent_scope = &owned_view_scope_;
     }
@@ -34,6 +44,18 @@ WidgetTree::WidgetTree(Config config)
                     }
                 });
     }
+}
+
+std::string WidgetTree::widget_address(const Widget& widget) const {
+    if (widget.tree_ != this) {
+        throw WidgetError(
+            "widget.tree: cannot address a widget owned by another tree");
+    }
+    const std::string encoded_id = encode_segment(widget.id());
+    const std::string& prefix = widget.address_scope_prefix_.empty()
+                                    ? config_.address_prefix
+                                    : widget.address_scope_prefix_;
+    return prefix + encoded_id;
 }
 
 void WidgetTree::apply_reduced_motion(bool on) {
@@ -116,12 +138,14 @@ void WidgetTree::collect_subtree(Widget& root, std::vector<Widget*>& out) {
     }
 }
 
-void WidgetTree::attach_recursive(Widget& widget, Widget* parent) {
+void WidgetTree::attach_recursive(Widget& widget, Widget* parent,
+                                  std::string_view address_prefix) {
     (void)parent;
     widget.tree_ = this;
+    widget.address_scope_prefix_ = std::string(address_prefix);
     widget.scope_ = &create_widget_scope(std::string(widget.id()));
     for (std::size_t i = 0; i < widget.child_count(); ++i) {
-        attach_recursive(*widget.child_widget(i), &widget);
+        attach_recursive(*widget.child_widget(i), &widget, address_prefix);
     }
 }
 
@@ -292,7 +316,18 @@ Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget,
     // Link, attach, register (structural mutation on the UI thread; the
     // hooks dispatch through the queue — Table 6.1).
     Widget& ref = *widget;
-    attach_recursive(*widget, parent);
+    std::string address_scope_prefix;
+    if (parent != nullptr) {
+        address_scope_prefix = parent->address_scope_prefix_;
+    } else if (overlay.has_value()) {
+        const std::size_t view = config_.address_prefix.find("/view/");
+        address_scope_prefix =
+            config_.address_prefix.substr(0, view) + "/overlay/" +
+            encode_segment(widget->id()) + "/widget/";
+    } else {
+        address_scope_prefix = config_.address_prefix;
+    }
+    attach_recursive(*widget, parent, address_scope_prefix);
     if (parent != nullptr) {
         widget->parent_ = parent;
         parent->children_.push_back(std::move(widget));
@@ -563,11 +598,20 @@ void WidgetTree::reparent(Widget& widget, Widget* new_parent) {
         return; // already in place
     }
 
+    const std::string& target_prefix =
+        new_parent == nullptr ? config_.address_prefix
+                              : new_parent->address_scope_prefix_;
+    if (widget.address_scope_prefix_ != config_.address_prefix &&
+        widget.address_scope_prefix_ != target_prefix) {
+        throw WidgetError(
+            "widget.tree.reparent: an overlay-owned subtree cannot escape "
+            "its address lifetime (AVUI-CTL-005)");
+    }
+
     const auto before = effective_visibility(widget);
     const bool was_root = widget.parent_ == nullptr;
     const bool becomes_root = new_parent == nullptr;
-    // Reparenting an overlay root into the base tree intentionally ends its
-    // overlay-stack membership.
+    // Same-scope reparenting preserves the widget's control-plane address.
     overlay_roots_.erase(std::string(widget.id()));
     overlay_owners_.erase(std::string(widget.id()));
 
@@ -651,6 +695,28 @@ std::vector<Widget*> WidgetTree::preorder() const {
         out.insert(out.end(), subtree.begin(), subtree.end());
     }
     return out;
+}
+
+std::vector<Widget*> WidgetTree::base_roots() const {
+    std::vector<Widget*> result;
+    for (const auto& root : roots_) {
+        if (overlay_roots_.find(std::string(root->id())) ==
+            overlay_roots_.end()) {
+            result.push_back(root.get());
+        }
+    }
+    return result;
+}
+
+std::vector<Widget*> WidgetTree::overlay_roots() const {
+    std::vector<Widget*> result;
+    for (const auto& root : roots_) {
+        if (overlay_roots_.find(std::string(root->id())) !=
+            overlay_roots_.end()) {
+            result.push_back(root.get());
+        }
+    }
+    return result;
 }
 
 void WidgetTree::sync_router_roots() {

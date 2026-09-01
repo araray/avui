@@ -254,6 +254,17 @@ TEST_F(LifecycleFixture, ReparentIsExplicitAndKeepsMounted) {
     EXPECT_EQ(b->parent_widget(), &root_ref);
     EXPECT_EQ(tree.roots().size(), 1u);
 
+    const std::string view_address = b->address();
+    Widget& overlay = tree.mount_overlay_root(
+        std::make_unique<RecordingWidget>("palette", log));
+    EXPECT_EQ(overlay.address(),
+              "avui://app/avui/overlay/palette/widget/palette");
+    tree.reparent(*b, &overlay);
+    EXPECT_EQ(b->address(), view_address);
+    tree.reparent(*b, &root_ref);
+    EXPECT_EQ(b->address(), view_address);
+    EXPECT_THROW(tree.reparent(overlay, &root_ref), WidgetError);
+
     // Cycle guard: a widget cannot be reparented under its own subtree.
     EXPECT_THROW(tree.reparent(root_ref, b), WidgetError);
 }

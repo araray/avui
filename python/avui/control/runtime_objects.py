@@ -50,6 +50,7 @@ class InspectionReport:
         if (
             not isinstance(self.identifier, str)
             or not self.identifier
+            or self.identifier in {".", ".."}
             or "\x00" in self.identifier
             or len(self.identifier) > 256
         ):
@@ -88,6 +89,31 @@ class InspectionReport:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class RuntimeSnapshotRecord:
+    """Value-free metadata for one retained immutable snapshot object."""
+
+    identifier: str
+    created_ms: int
+    section_count: int
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.identifier, str)
+            or not self.identifier
+            or "\x00" in self.identifier
+            or len(self.identifier) > 256
+        ):
+            raise ControlObjectResolverError("snapshot id must be bounded text")
+        if type(self.created_ms) is not int or not 0 <= self.created_ms < 2**63:
+            raise ControlObjectResolverError("snapshot timestamp is outside int64")
+        if (
+            type(self.section_count) is not int
+            or not 0 <= self.section_count <= 1024
+        ):
+            raise ControlObjectResolverError("snapshot section count is invalid")
+
+
 @runtime_checkable
 class ControlObjectResolver(Protocol):
     """Resolve one writer-owned runtime snapshot; methods run on the UI queue."""
@@ -112,6 +138,8 @@ class RuntimeControlObjectResolver:
         commands: CommandRegistry | None = None,
         tags: TagIndex | None = None,
         selections: SelectionManager | None = None,
+        diagnostics: list[str] | None = None,
+        snapshots: list[RuntimeSnapshotRecord] | None = None,
     ) -> None:
         if not isinstance(application, Application):
             raise TypeError("runtime control resolver requires an Application")
@@ -135,6 +163,15 @@ class RuntimeControlObjectResolver:
         ):
             if value is not None and not isinstance(value, expected):
                 raise TypeError(f"runtime control resolver {label} has the wrong type")
+        if diagnostics is not None and not isinstance(diagnostics, list):
+            raise TypeError("runtime control resolver diagnostics must be a list")
+        if snapshots is not None and (
+            not isinstance(snapshots, list)
+            or any(not isinstance(item, RuntimeSnapshotRecord) for item in snapshots)
+        ):
+            raise TypeError(
+                "runtime control resolver snapshots must be a snapshot-record list"
+            )
         app_address = f"avui://app/{encode_segment(application.app_id)}"
         view_address = f"{app_address}/view/{encode_segment(selected_view_id)}"
         if tree.address_prefix != f"{view_address}/widget/":
@@ -152,6 +189,8 @@ class RuntimeControlObjectResolver:
         self._commands = commands
         self._tags = tags
         self._selections = selections
+        self._diagnostics = diagnostics
+        self._snapshots = snapshots
 
     def _view_address_for(self, identifier: str) -> str:
         return f"{self._app_address}/view/{encode_segment(identifier)}"
@@ -160,6 +199,9 @@ class RuntimeControlObjectResolver:
         return (
             f"{self._app_address}/{object_class}/{encode_segment(identifier)}"
         )
+
+    def _overlay_address_for(self, identifier: str) -> str:
+        return self._address_for("overlay", identifier)
 
     @staticmethod
     def _bounded_summary(value: str) -> str:
@@ -180,6 +222,10 @@ class RuntimeControlObjectResolver:
             self._view_address_for(identifier)
             for identifier in self._application.views.identifiers
         ]
+        addresses.extend(
+            self._overlay_address_for(root.identifier)
+            for root in self._tree.overlay_roots
+        )
         if self._providers is not None:
             addresses.extend(
                 self._address_for("provider", identifier)
@@ -209,6 +255,16 @@ class RuntimeControlObjectResolver:
                 self._address_for("selection", identifier)
                 for identifier in self._selections.identifiers
             )
+        if self._diagnostics is not None:
+            addresses.extend(
+                self._address_for("diagnostic", f"d{index + 1}")
+                for index in range(len(self._diagnostics))
+            )
+        if self._snapshots is not None:
+            addresses.extend(
+                self._address_for("snapshot", record.identifier)
+                for record in self._snapshots
+            )
         normalized = tuple(sorted(set(addresses)))
         return normalized[:10_000] if bounded else normalized
 
@@ -236,6 +292,24 @@ class RuntimeControlObjectResolver:
     def _widget_children(widget: Widget) -> tuple[str, ...]:
         return tuple(child.address for child in widget.children)
 
+    @staticmethod
+    def _widget_subtree(root: Widget) -> tuple[str, ...]:
+        output: list[str] = []
+        stack = [root]
+        while stack:
+            widget = stack.pop()
+            output.append(widget.address)
+            stack.extend(reversed(widget.children))
+        return tuple(output)
+
+    @classmethod
+    def _widget_forest(cls, roots: tuple[Widget, ...]) -> tuple[str, ...]:
+        return tuple(
+            address
+            for root in roots
+            for address in cls._widget_subtree(root)
+        )
+
     def inspect(self, canonical_target: str) -> InspectionReport | None:
         if canonicalize_address(canonical_target) != canonical_target:
             raise ControlObjectResolverError("resolver target must be canonical")
@@ -256,7 +330,7 @@ class RuntimeControlObjectResolver:
             if not self._application.views.contains(identifier):
                 return None
             children = (
-                tuple(root.address for root in self._tree.roots)
+                tuple(root.address for root in self._tree.base_roots)
                 if identifier == self._selected_view_id
                 else ()
             )
@@ -268,11 +342,20 @@ class RuntimeControlObjectResolver:
                 f"view {identifier} [{state.value}; {availability.value}]",
                 children,
             )
-        if (
-            len(address.chain) == 2
-            and address.chain[0] == ("view", self._selected_view_id)
-            and address.chain[1][0] == "widget"
-        ):
+        if len(address.chain) == 2 and address.chain[1][0] == "widget":
+            scope_class, scope_identifier = address.chain[0]
+            valid_scope = (
+                scope_class == "view"
+                and scope_identifier == self._selected_view_id
+            ) or (
+                scope_class == "overlay"
+                and any(
+                    root.identifier == scope_identifier
+                    for root in self._tree.overlay_roots
+                )
+            )
+            if not valid_scope:
+                return None
             identifier = address.chain[1][1]
             widget = self._tree.find(identifier)
             if widget is None or widget.address != canonical_target:
@@ -286,6 +369,23 @@ class RuntimeControlObjectResolver:
         if len(address.chain) != 1:
             return None
         object_class, identifier = address.chain[0]
+        if object_class == "overlay":
+            root = next(
+                (
+                    candidate
+                    for candidate in self._tree.overlay_roots
+                    if candidate.identifier == identifier
+                ),
+                None,
+            )
+            if root is None:
+                return None
+            return InspectionReport(
+                "overlay",
+                identifier,
+                self._bounded_summary(f"overlay {identifier} [mounted]"),
+                (root.address,),
+            )
         if object_class == "provider" and self._providers is not None:
             provider = self._providers.lookup(identifier)
             if provider is None or provider.address != canonical_target:
@@ -366,6 +466,36 @@ class RuntimeControlObjectResolver:
                 ),
                 self._selection_children(identifier, bounded=True),
             )
+        if object_class == "diagnostic" and self._diagnostics is not None:
+            if (
+                not identifier.startswith("d")
+                or not identifier[1:].isdigit()
+                or identifier[1:].startswith("0")
+            ):
+                return None
+            index = int(identifier[1:]) - 1
+            if index < 0 or index >= len(self._diagnostics):
+                return None
+            return InspectionReport(
+                "diagnostic",
+                identifier,
+                f"diagnostic {identifier} [recorded]",
+            )
+        if object_class == "snapshot" and self._snapshots is not None:
+            record = next(
+                (item for item in self._snapshots if item.identifier == identifier),
+                None,
+            )
+            if record is None:
+                return None
+            return InspectionReport(
+                "snapshot",
+                identifier,
+                self._bounded_summary(
+                    f"snapshot {identifier} [created {record.created_ms}; "
+                    f"{record.section_count} sections]"
+                ),
+            )
         return None
 
     def list(self, canonical_scope: str) -> tuple[str, ...] | None:
@@ -378,7 +508,17 @@ class RuntimeControlObjectResolver:
             report.object_class == "view"
             and report.identifier == self._selected_view_id
         ):
-            return tuple(widget.address for widget in self._tree.preorder())
+            return self._widget_forest(self._tree.base_roots)
+        if report.object_class == "overlay":
+            root = next(
+                (
+                    candidate
+                    for candidate in self._tree.overlay_roots
+                    if candidate.identifier == report.identifier
+                ),
+                None,
+            )
+            return () if root is None else self._widget_subtree(root)
         if report.object_class == "tag":
             return self._tag_children(report.identifier, bounded=False)
         if report.object_class == "selection":

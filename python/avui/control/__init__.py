@@ -38,6 +38,7 @@ from .runtime_objects import (
     ControlObjectResolverError,
     InspectionReport,
     RuntimeControlObjectResolver,
+    RuntimeSnapshotRecord,
 )
 from .dispatcher import (
     ControlDispatcher,
@@ -82,4 +83,5 @@ __all__ = [
     "encode_control_envelope",
     "operation_catalog",
     "RuntimeControlObjectResolver",
+    "RuntimeSnapshotRecord",
 ]

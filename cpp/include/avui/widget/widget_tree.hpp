@@ -163,6 +163,7 @@ class WidgetTree {
 
     Queue& queue() { return *config_.queue; }
     const std::string& address_prefix() const { return config_.address_prefix; }
+    std::string widget_address(const Widget& widget) const;
     tags::TagIndex* tag_index() const { return config_.tag_index; }
     style::StyleEngine* style_engine() const { return config_.style_engine; }
     focus::FocusManager* focus_manager() const { return config_.focus; }
@@ -290,6 +291,8 @@ class WidgetTree {
     std::size_t mounted_count() const { return id_index_.size(); }
     // Document order (preorder, roots in mount order — AVUI-DOM-008).
     std::vector<Widget*> preorder() const;
+    std::vector<Widget*> base_roots() const;
+    std::vector<Widget*> overlay_roots() const;
     const std::vector<std::unique_ptr<Widget>>& roots() const { return roots_; }
 
     // --- frame/lifecycle seams ---
@@ -348,7 +351,8 @@ class WidgetTree {
 
     Widget& mount_at(Widget* parent, std::unique_ptr<Widget> widget,
                      std::optional<render::OverlayOptions> overlay);
-    void attach_recursive(Widget& widget, Widget* parent);
+    void attach_recursive(Widget& widget, Widget* parent,
+                          std::string_view address_prefix);
     void detach_recursive(Widget& widget);
     static void collect_subtree(Widget& root, std::vector<Widget*>& out);
     void register_subtree(Widget& root);

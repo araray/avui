@@ -823,6 +823,30 @@ views:
     assert isinstance(table, Table)
     assert table.capture_persistence_field("columns") == {"name": 17}
     assert table.capture_persistence_field("selection_keys") == []
+    snapshot_outcomes: list[ControlOutcome] = []
+    assert host.control.submit(
+        ControlEnvelope.from_json(
+            {
+                "envelope": "avui.control/v1",
+                "id": "inspect-restored-snapshot",
+                "method": "inspect",
+                "target": (
+                    "avui://app/com.example.persistence-host/"
+                    "snapshot/snapshot-restore"
+                ),
+                "arguments": {},
+                "traceId": "trace-inspect-restored-snapshot",
+            }
+        ),
+        snapshot_outcomes.append,
+    )
+    host.application.queue.drain(4096)
+    assert snapshot_outcomes[0].to_json()["result"] == {
+        "class": "snapshot",
+        "id": "snapshot-restore",
+        "summary": "snapshot snapshot-restore [created 1; 1 sections]",
+        "childAddresses": [],
+    }
 
     host.start()
 

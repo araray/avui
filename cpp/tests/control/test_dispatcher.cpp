@@ -1,6 +1,7 @@
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/runtime_objects.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -57,7 +58,10 @@ protected:
     tree->mount_root(std::move(root));
     application.queue().drain(4096);
     resolver = std::make_shared<avui::control::RuntimeControlObjectResolver>(
-        application, *tree, "main");
+        application, *tree, "main",
+        avui::control::RuntimeControlObjectSources{
+            nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+            &diagnostics, &snapshots});
     dispatcher = std::make_unique<avui::control::ControlDispatcher>(
         application.queue(), clock, resolver);
   }
@@ -71,6 +75,8 @@ protected:
   avui::VirtualClock clock;
   avui::Application application;
   std::unique_ptr<avui::WidgetTree> tree;
+  std::vector<std::string> diagnostics;
+  std::vector<avui::control::RuntimeSnapshotRecord> snapshots;
   std::shared_ptr<avui::control::RuntimeControlObjectResolver> resolver;
   std::unique_ptr<avui::control::ControlDispatcher> dispatcher;
 };
@@ -97,6 +103,71 @@ TEST_F(ControlDispatcherFixture, ResolvesLiveHierarchy) {
       root->child_addresses,
       (std::vector<std::string>{"avui://app/demo/view/main/widget/child"}));
   EXPECT_FALSE(resolver->inspect("avui://app/other").has_value());
+}
+
+TEST_F(ControlDispatcherFixture, ResolvesOverlayAndDiagnosticLiveness) {
+  auto overlay =
+      std::make_unique<avui::Widget>(widget_config("palette", "Dialog"));
+  overlay->add_child(
+      std::make_unique<avui::Widget>(widget_config("choice", "Label")));
+  tree->mount_overlay_root(std::move(overlay));
+  diagnostics.push_back("provider payload was excluded");
+  snapshots.push_back({"snap-1", 42, 1});
+  application.queue().drain(4096);
+
+  const auto app = resolver->inspect("avui://app/demo");
+  ASSERT_TRUE(app.has_value());
+  EXPECT_NE(std::find(app->child_addresses.begin(), app->child_addresses.end(),
+                      "avui://app/demo/overlay/palette"),
+            app->child_addresses.end());
+  EXPECT_NE(std::find(app->child_addresses.begin(), app->child_addresses.end(),
+                      "avui://app/demo/diagnostic/d1"),
+            app->child_addresses.end());
+  EXPECT_NE(std::find(app->child_addresses.begin(), app->child_addresses.end(),
+                      "avui://app/demo/snapshot/snap-1"),
+            app->child_addresses.end());
+
+  const auto view = resolver->inspect("avui://app/demo/view/main");
+  ASSERT_TRUE(view.has_value());
+  EXPECT_EQ(view->child_addresses,
+            (std::vector<std::string>{
+                "avui://app/demo/view/main/widget/root"}));
+  EXPECT_EQ(resolver->list("avui://app/demo/view/main"),
+            (std::vector<std::string>{
+                "avui://app/demo/view/main/widget/root",
+                "avui://app/demo/view/main/widget/child"}));
+
+  const auto report = resolver->inspect("avui://app/demo/overlay/palette");
+  ASSERT_TRUE(report.has_value());
+  EXPECT_EQ(report->to_json(),
+            (nlohmann::json{
+                {"class", "overlay"},
+                {"id", "palette"},
+                {"summary", "overlay palette [mounted]"},
+                {"childAddresses",
+                 {"avui://app/demo/overlay/palette/widget/palette"}}}));
+  EXPECT_EQ(resolver->list("avui://app/demo/overlay/palette"),
+            (std::vector<std::string>{
+                "avui://app/demo/overlay/palette/widget/palette",
+                "avui://app/demo/overlay/palette/widget/choice"}));
+  const auto choice =
+      resolver->inspect("avui://app/demo/overlay/palette/widget/choice");
+  ASSERT_TRUE(choice.has_value());
+  EXPECT_EQ(choice->object_class, "widget");
+  const auto diagnostic =
+      resolver->inspect("avui://app/demo/diagnostic/d1");
+  ASSERT_TRUE(diagnostic.has_value());
+  EXPECT_EQ(diagnostic->summary, "diagnostic d1 [recorded]");
+  EXPECT_EQ(diagnostic->summary.find("payload"), std::string::npos);
+  EXPECT_FALSE(
+      resolver->inspect("avui://app/demo/diagnostic/d01").has_value());
+  const auto snapshot =
+      resolver->inspect("avui://app/demo/snapshot/snap-1");
+  ASSERT_TRUE(snapshot.has_value());
+  EXPECT_EQ(snapshot->summary,
+            "snapshot snap-1 [created 42; 1 sections]");
+  EXPECT_EQ(resolver->list("avui://app/demo/snapshot/snap-1"),
+            (std::vector<std::string>{}));
 }
 
 TEST_F(ControlDispatcherFixture, InspectionRunsOnlyThroughCentralQueue) {
