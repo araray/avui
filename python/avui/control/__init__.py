@@ -75,6 +75,7 @@ from .runtime_objects import (
     ObjectState,
     RuntimeControlObjectResolver,
     RuntimeSnapshotRecord,
+    WatchSnapshot,
 )
 from .dispatcher import (
     ControlDispatcher,
@@ -124,6 +125,7 @@ __all__ = [
     "GrantId",
     "InspectionReport",
     "ObjectState",
+    "WatchSnapshot",
     "OPERATION_CATALOG_SCHEMA",
     "CancellationMode",
     "CapabilityMode",

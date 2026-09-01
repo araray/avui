@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+import json
 from threading import Lock
 from types import MappingProxyType
 from typing import Final, cast
 import weakref
 
 from avui.core import canonicalize_address, parse_address
-from avui.runtime import Clock, Lane, Message, PostResult, RuntimeQueue
+from avui.runtime import Lane, Message, PostResult, RuntimeQueue, Scheduler
 
 from .envelope import (
     ControlEnvelope,
@@ -45,6 +46,8 @@ _ERROR_CATEGORIES: Final = frozenset(
 _MAX_LIST_MEMBERS: Final = 10_000
 _DEFAULT_PAGE_SIZE: Final = 100
 _MAX_PAGE_SIZE: Final = 1000
+_MAX_SUBSCRIPTIONS_PER_SESSION: Final = 64
+_WATCH_POLL_INTERVAL_MS: Final = 50
 
 
 def _freeze_json(value: object) -> object:
@@ -153,9 +156,32 @@ class ControlDispatcherCounters:
     failed: int = 0
     cancelled_on_close: int = 0
     completion_failures: int = 0
+    active_subscriptions: int = 0
+    watch_events: int = 0
+    watch_events_coalesced: int = 0
+    watch_expired: int = 0
+    watch_cancelled: int = 0
 
 
 ControlCompletion = Callable[[ControlOutcome], None]
+
+
+@dataclass(slots=True)
+class _WatchSubscription:
+    identifier: str
+    envelope: ControlEnvelope
+    completion: ControlCompletion
+    session_key: str
+    cancellation_token: str
+    expires_ms: int
+    snapshot: dict[str, object]
+    fingerprint: str
+    sequence: int = 1
+    generation: int = 0
+    suspended: bool = False
+    pending: ControlOutcome | None = None
+    delivery_posted: bool = False
+    dropped_events: int = 0
 
 
 def _error(
@@ -175,11 +201,16 @@ def _error(
 
 def _validate_dispatch_arguments(envelope: ControlEnvelope) -> tuple[int, int]:
     arguments = dict(envelope.arguments)
-    if envelope.method in {"inspect", "get"}:
+    if envelope.method in {"inspect", "get", "watch"}:
         if arguments:
             raise ControlEnvelopeError(
                 ControlErrorCode.VALIDATION_FAILED,
                 f"{envelope.method} arguments must be empty",
+            )
+        if envelope.method == "watch" and envelope.cancellation_token is None:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "watch requires a cancellationToken for subscribe, renew, and cancel",
             )
         return 0, _DEFAULT_PAGE_SIZE
     if envelope.method != "list":
@@ -220,13 +251,13 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> tuple[int, int]:
 def _execute(
     resolver: ControlObjectResolver,
     sessions: SessionRegistry | None,
-    clock: Clock,
+    scheduler: Scheduler,
     envelope: ControlEnvelope,
     submitted_ms: int,
     offset: int,
     page_size: int,
 ) -> ControlOutcome:
-    if clock.now_ms >= submitted_ms + envelope.effective_timeout_ms:
+    if scheduler.now_ms >= submitted_ms + envelope.effective_timeout_ms:
         return _error(
             envelope,
             ControlErrorCode.OPERATION_TIMEOUT,
@@ -397,7 +428,8 @@ def _execute(
 class _DispatcherState:
     __slots__ = (
         "__weakref__",
-        "clock",
+        "queue",
+        "scheduler",
         "accepted",
         "rejected",
         "cancelled_on_close",
@@ -409,18 +441,28 @@ class _DispatcherState:
         "pending",
         "resolver",
         "sessions",
+        "watches",
+        "watches_by_cancellation",
+        "next_subscription",
+        "watch_timer_id",
+        "watch_events",
+        "watch_events_coalesced",
+        "watch_expired",
+        "watch_cancelled",
         "closed",
     )
 
     def __init__(
         self,
+        queue: RuntimeQueue,
         resolver: ControlObjectResolver,
-        clock: Clock,
+        scheduler: Scheduler,
         sessions: SessionRegistry | None,
     ) -> None:
+        self.queue = queue
         self.resolver: ControlObjectResolver | None = resolver
         self.sessions: SessionRegistry | None = sessions
-        self.clock = clock
+        self.scheduler = scheduler
         self.lock = Lock()
         self.closed = False
         self.next_request = 0
@@ -431,6 +473,14 @@ class _DispatcherState:
         self.completed = 0
         self.failed = 0
         self.completion_failures = 0
+        self.watches: dict[str, _WatchSubscription] = {}
+        self.watches_by_cancellation: dict[str, str] = {}
+        self.next_subscription = 0
+        self.watch_timer_id = 0
+        self.watch_events = 0
+        self.watch_events_coalesced = 0
+        self.watch_expired = 0
+        self.watch_cancelled = 0
 
     def deliver(self, completion: ControlCompletion, outcome: ControlOutcome) -> None:
         with self.lock:
@@ -445,26 +495,454 @@ class _DispatcherState:
                 self.completion_failures += 1
 
 
+def _watch_fingerprint(snapshot: Mapping[str, object]) -> str:
+    return json.dumps(
+        dict(snapshot),
+        allow_nan=False,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
+def _watch_event(
+    subscription: _WatchSubscription,
+    kind: str,
+) -> ControlOutcome:
+    return ControlOutcome(
+        subscription.envelope.id,
+        subscription.envelope.trace_id,
+        {
+            "subscriptionId": subscription.identifier,
+            "target": subscription.envelope.target,
+            "sequence": subscription.sequence,
+            "generation": subscription.generation,
+            "kind": kind,
+            "diff": {
+                "op": "replace",
+                "path": "",
+                "value": deepcopy(subscription.snapshot),
+            },
+            "droppedEvents": subscription.dropped_events,
+            "leaseExpiresMs": subscription.expires_ms,
+        },
+    )
+
+
+def _watch_authorization(
+    sessions: SessionRegistry | None,
+    envelope: ControlEnvelope,
+) -> AuthorizationResult:
+    session_id = envelope.session_id
+    if session_id is None or session_id == "internal":
+        return AuthorizationResult.GRANTED
+    if sessions is None:
+        return AuthorizationResult.SESSION_NOT_ACTIVE
+    target_class = parse_address(envelope.target).object_class
+    required = (
+        GrantId.TREE_READ if target_class == "semantree" else GrantId.STATE_READ
+    )
+    return sessions.authorize(
+        session_id,
+        envelope.capability_token,
+        required,
+        envelope.target,
+    )
+
+
+def _watch_denied(
+    envelope: ControlEnvelope,
+    authorization: AuthorizationResult,
+) -> ControlOutcome:
+    return _error(
+        envelope,
+        (
+            ControlErrorCode.SESSION_NOT_ACTIVE
+            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+            else ControlErrorCode.CAPABILITY_DENIED
+        ),
+        "capability",
+        authorization is AuthorizationResult.TOKEN_EXPIRED,
+        "control session cannot watch this object state",
+        {
+            "target": envelope.target,
+            "authorization": authorization.value,
+        },
+    )
+
+
+def _end_watch(
+    state: _DispatcherState,
+    identifier: str,
+    outcome: ControlOutcome,
+) -> None:
+    with state.lock:
+        subscription = state.watches.pop(identifier, None)
+        if subscription is None:
+            return
+        state.watches_by_cancellation.pop(subscription.cancellation_token, None)
+    state.deliver(subscription.completion, outcome)
+
+
+def _post_watch_delivery(state: _DispatcherState, identifier: str) -> None:
+    owner = weakref.ref(state)
+
+    def deliver() -> None:
+        selected = owner()
+        if selected is None:
+            return
+        with selected.lock:
+            subscription = selected.watches.get(identifier)
+            if subscription is None:
+                return
+            envelope = subscription.envelope
+            expires_ms = subscription.expires_ms
+            sessions = selected.sessions
+        if selected.scheduler.now_ms >= expires_ms:
+            with selected.lock:
+                selected.watch_expired += 1
+            _end_watch(
+                selected,
+                identifier,
+                _error(
+                    envelope,
+                    ControlErrorCode.OPERATION_CANCELLED,
+                    "protocol",
+                    True,
+                    "watch subscription lease expired before delivery",
+                    {"subscriptionId": identifier, "target": envelope.target},
+                ),
+            )
+            return
+        session_id = envelope.session_id
+        if session_id is not None and session_id != "internal":
+            record = (
+                None if sessions is None else sessions.find(session_id)
+            )
+            if record is not None and record.state is SessionState.PAUSED:
+                with selected.lock:
+                    subscription = selected.watches.get(identifier)
+                    if subscription is not None:
+                        if subscription.pending is not None:
+                            subscription.dropped_events += 1
+                            selected.watch_events_coalesced += 1
+                        subscription.pending = None
+                        subscription.delivery_posted = False
+                        subscription.suspended = True
+                return
+            authorization = _watch_authorization(sessions, envelope)
+            if authorization is not AuthorizationResult.GRANTED:
+                _end_watch(
+                    selected,
+                    identifier,
+                    _watch_denied(envelope, authorization),
+                )
+                return
+        with selected.lock:
+            subscription = selected.watches.get(identifier)
+            if subscription is None:
+                return
+            outcome = subscription.pending
+            subscription.pending = None
+            subscription.delivery_posted = False
+            callback = subscription.completion
+            if outcome is not None:
+                selected.watch_events += 1
+        if outcome is None:
+            return
+        try:
+            callback(outcome)
+        except Exception:
+            with selected.lock:
+                selected.completion_failures += 1
+
+    posted = state.queue.post(Message(Lane.INTERNAL, deliver))
+    if posted is PostResult.REJECTED:
+        return
+    with state.lock:
+        subscription = state.watches.get(identifier)
+        if subscription is not None:
+            subscription.delivery_posted = True
+
+
+def _queue_watch_event(
+    state: _DispatcherState,
+    identifier: str,
+    kind: str,
+) -> None:
+    with state.lock:
+        subscription = state.watches.get(identifier)
+        if subscription is None:
+            return
+        if subscription.pending is not None:
+            subscription.dropped_events += 1
+            state.watch_events_coalesced += 1
+        subscription.pending = _watch_event(subscription, kind)
+        should_post = not subscription.delivery_posted
+    if should_post:
+        _post_watch_delivery(state, identifier)
+
+
+def _schedule_watch_tick(state: _DispatcherState) -> None:
+    with state.lock:
+        if state.closed or state.watch_timer_id or not state.watches:
+            return
+    owner = weakref.ref(state)
+
+    def tick() -> None:
+        selected = owner()
+        if selected is None:
+            return
+        with selected.lock:
+            selected.watch_timer_id = 0
+            identifiers = tuple(selected.watches)
+        for identifier in identifiers:
+            _poll_watch(selected, identifier)
+        _schedule_watch_tick(selected)
+
+    timer_id = state.scheduler.call_later(_WATCH_POLL_INTERVAL_MS, tick)
+    with state.lock:
+        if state.closed or not state.watches:
+            state.scheduler.cancel(timer_id)
+        else:
+            state.watch_timer_id = timer_id
+
+
+def _poll_watch(state: _DispatcherState, identifier: str) -> None:
+    with state.lock:
+        subscription = state.watches.get(identifier)
+        resolver = state.resolver
+        sessions = state.sessions
+        if subscription is None or resolver is None:
+            return
+        envelope = subscription.envelope
+        expires_ms = subscription.expires_ms
+    if state.scheduler.now_ms >= expires_ms:
+        with state.lock:
+            state.watch_expired += 1
+        _end_watch(
+            state,
+            identifier,
+            _error(
+                envelope,
+                ControlErrorCode.OPERATION_CANCELLED,
+                "protocol",
+                True,
+                "watch subscription lease expired",
+                {"subscriptionId": identifier, "target": envelope.target},
+            ),
+        )
+        return
+    session_id = envelope.session_id
+    if session_id is not None and session_id != "internal":
+        assert sessions is not None
+        record = sessions.find(session_id)
+        if record is not None and record.state is SessionState.PAUSED:
+            with state.lock:
+                selected = state.watches.get(identifier)
+                if selected is not None:
+                    selected.suspended = True
+            return
+        authorization = _watch_authorization(sessions, envelope)
+        if authorization is not AuthorizationResult.GRANTED:
+            _end_watch(state, identifier, _watch_denied(envelope, authorization))
+            return
+    try:
+        snapshot = resolver.watch_snapshot(envelope.target)
+    except (ControlObjectResolverError, ValueError, TypeError):
+        snapshot = None
+    if snapshot is None:
+        _end_watch(
+            state,
+            identifier,
+            _error(
+                envelope,
+                ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                "protocol",
+                False,
+                "watched control target is no longer live",
+                {"subscriptionId": identifier, "target": envelope.target},
+            ),
+        )
+        return
+    document = snapshot.to_json()
+    fingerprint = _watch_fingerprint(document)
+    kind: str | None = None
+    should_retry = False
+    with state.lock:
+        selected = state.watches.get(identifier)
+        if selected is None:
+            return
+        if selected.suspended:
+            selected.suspended = False
+            if fingerprint != selected.fingerprint:
+                selected.generation += 1
+            selected.sequence += 1
+            selected.snapshot = document
+            selected.fingerprint = fingerprint
+            kind = "resumed"
+        elif fingerprint != selected.fingerprint:
+            selected.sequence += 1
+            selected.generation += 1
+            selected.snapshot = document
+            selected.fingerprint = fingerprint
+            kind = "changed"
+        should_retry = (
+            selected.pending is not None and not selected.delivery_posted
+        )
+    if kind is not None:
+        _queue_watch_event(state, identifier, kind)
+    elif should_retry:
+        _post_watch_delivery(state, identifier)
+
+
+def _execute_watch(
+    state: _DispatcherState,
+    envelope: ControlEnvelope,
+    submitted_ms: int,
+    completion: ControlCompletion,
+) -> None:
+    if state.scheduler.now_ms >= submitted_ms + envelope.effective_timeout_ms:
+        state.deliver(
+            completion,
+            _error(
+                envelope,
+                ControlErrorCode.OPERATION_TIMEOUT,
+                "protocol",
+                True,
+                "control operation exceeded its timeout",
+                {"target": envelope.target, "method": envelope.method},
+            ),
+        )
+        return
+    authorization = _watch_authorization(state.sessions, envelope)
+    if authorization is not AuthorizationResult.GRANTED:
+        state.deliver(completion, _watch_denied(envelope, authorization))
+        return
+    assert envelope.cancellation_token is not None
+    with state.lock:
+        existing_id = state.watches_by_cancellation.get(
+            envelope.cancellation_token
+        )
+        existing = (
+            None if existing_id is None else state.watches.get(existing_id)
+        )
+    if existing is not None:
+        if (
+            existing.session_key
+            != (envelope.session_id if envelope.session_id is not None else "internal")
+            or existing.envelope.target != envelope.target
+        ):
+            state.deliver(
+                completion,
+                _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "protocol",
+                    False,
+                    "cancellationToken already identifies another watch",
+                    {"cancellationToken": envelope.cancellation_token},
+                ),
+            )
+            return
+        with state.lock:
+            selected = state.watches.get(existing.identifier)
+            if selected is None:
+                return
+            selected.expires_ms = (
+                state.scheduler.now_ms + envelope.effective_timeout_ms
+            )
+            outcome = _watch_event(selected, "renewed")
+            state.watch_events += 1
+        state.deliver(completion, outcome)
+        _schedule_watch_tick(state)
+        return
+    resolver = state.resolver
+    if resolver is None:
+        return
+    try:
+        snapshot = resolver.watch_snapshot(envelope.target)
+    except (ControlObjectResolverError, ValueError, TypeError):
+        snapshot = None
+    if snapshot is None:
+        state.deliver(
+            completion,
+            _error(
+                envelope,
+                ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                "protocol",
+                False,
+                "control target is no longer live",
+                {
+                    "target": envelope.target,
+                    "class": parse_address(envelope.target).object_class,
+                },
+            ),
+        )
+        return
+    session_key = envelope.session_id if envelope.session_id is not None else "internal"
+    document = snapshot.to_json()
+    with state.lock:
+        count = sum(
+            item.session_key == session_key for item in state.watches.values()
+        )
+        if count >= _MAX_SUBSCRIPTIONS_PER_SESSION:
+            full = True
+        else:
+            full = False
+            state.next_subscription += 1
+            identifier = f"sub-{state.next_subscription}"
+            subscription = _WatchSubscription(
+                identifier,
+                envelope,
+                completion,
+                session_key,
+                envelope.cancellation_token,
+                state.scheduler.now_ms + envelope.effective_timeout_ms,
+                document,
+                _watch_fingerprint(document),
+            )
+            state.watches[identifier] = subscription
+            state.watches_by_cancellation[envelope.cancellation_token] = identifier
+            state.watch_events += 1
+            outcome = _watch_event(subscription, "snapshot")
+    if full:
+        state.deliver(
+            completion,
+            _error(
+                envelope,
+                ControlErrorCode.VALIDATION_FAILED,
+                "protocol",
+                True,
+                "session watch-subscription bound is full",
+                {"maxSubscriptionsPerSession": _MAX_SUBSCRIPTIONS_PER_SESSION},
+            ),
+        )
+        return
+    state.deliver(completion, outcome)
+    _schedule_watch_tick(state)
+
+
 class ControlDispatcher:
-    """Validate before admission and execute inspect/list on Lane.INTERNAL."""
+    """Run neutral operations and bounded watch streams on the runtime queue."""
 
     def __init__(
         self,
         queue: RuntimeQueue,
-        clock: Clock,
+        scheduler: Scheduler,
         resolver: ControlObjectResolver,
         sessions: SessionRegistry | None = None,
     ) -> None:
         if not isinstance(queue, RuntimeQueue):
             raise TypeError("control dispatcher requires a RuntimeQueue")
-        if type(clock.now_ms) is not int:
-            raise TypeError("control dispatcher clock must expose integer now_ms")
+        if not isinstance(scheduler, Scheduler):
+            raise TypeError("control dispatcher requires a Scheduler")
         if not isinstance(resolver, ControlObjectResolver):
             raise TypeError("control dispatcher resolver does not satisfy its protocol")
         self._queue = queue
         if sessions is not None and not isinstance(sessions, SessionRegistry):
             raise TypeError("control sessions must be a SessionRegistry")
-        self._state = _DispatcherState(resolver, clock, sessions)
+        self._state = _DispatcherState(queue, resolver, scheduler, sessions)
 
     def submit(
         self,
@@ -483,7 +961,7 @@ class ControlDispatcher:
             state.next_request += 1
             request = state.next_request
             state.pending[request] = (envelope, completion)
-            submitted_ms = state.clock.now_ms
+            submitted_ms = state.scheduler.now_ms
         owner = weakref.ref(state)
 
         def execute() -> None:
@@ -497,16 +975,19 @@ class ControlDispatcher:
             if pending is None or resolver is None:
                 return
             _pending_envelope, callback = pending
-            outcome = _execute(
-                resolver,
-                sessions,
-                selected.clock,
-                envelope,
-                submitted_ms,
-                offset,
-                page_size,
-            )
-            selected.deliver(callback, outcome)
+            if envelope.method == "watch":
+                _execute_watch(selected, envelope, submitted_ms, callback)
+            else:
+                outcome = _execute(
+                    resolver,
+                    sessions,
+                    selected.scheduler,
+                    envelope,
+                    submitted_ms,
+                    offset,
+                    page_size,
+                )
+                selected.deliver(callback, outcome)
 
         posted = self._queue.post(Message(Lane.INTERNAL, execute))
         if posted is PostResult.REJECTED:
@@ -529,7 +1010,57 @@ class ControlDispatcher:
                 failed=state.failed,
                 cancelled_on_close=state.cancelled_on_close,
                 completion_failures=state.completion_failures,
+                active_subscriptions=len(state.watches),
+                watch_events=state.watch_events,
+                watch_events_coalesced=state.watch_events_coalesced,
+                watch_expired=state.watch_expired,
+                watch_cancelled=state.watch_cancelled,
             )
+
+    def cancel(self, cancellation_token: str) -> bool:
+        if (
+            not isinstance(cancellation_token, str)
+            or not cancellation_token
+            or "\x00" in cancellation_token
+            or len(cancellation_token) > 256
+        ):
+            raise ValueError("control cancellation token must be bounded text")
+        state = self._state
+        with state.lock:
+            if state.closed:
+                return False
+            identifier = state.watches_by_cancellation.get(cancellation_token)
+            if identifier is None:
+                return False
+            subscription = state.watches.get(identifier)
+            if subscription is None:
+                return False
+            envelope = subscription.envelope
+        owner = weakref.ref(state)
+
+        def cancel_watch() -> None:
+            selected = owner()
+            if selected is None:
+                return
+            with selected.lock:
+                current = selected.watches_by_cancellation.get(cancellation_token)
+                if current != identifier:
+                    return
+                selected.watch_cancelled += 1
+            _end_watch(
+                selected,
+                identifier,
+                _error(
+                    envelope,
+                    ControlErrorCode.OPERATION_CANCELLED,
+                    "protocol",
+                    False,
+                    "watch subscription cancelled",
+                    {"subscriptionId": identifier, "target": envelope.target},
+                ),
+            )
+
+        return state.queue.post(Message(Lane.INTERNAL, cancel_watch)) is not PostResult.REJECTED
 
     def close(self) -> None:
         state = self._state
@@ -539,9 +1070,16 @@ class ControlDispatcher:
             state.closed = True
             pending = tuple(state.pending.values())
             state.pending.clear()
+            watches = tuple(state.watches.values())
+            state.watches.clear()
+            state.watches_by_cancellation.clear()
+            watch_timer_id = state.watch_timer_id
+            state.watch_timer_id = 0
             state.resolver = None
             state.sessions = None
-            state.cancelled_on_close += len(pending)
+            state.cancelled_on_close += len(pending) + len(watches)
+        if watch_timer_id:
+            state.scheduler.cancel(watch_timer_id)
         for envelope, completion in pending:
             outcome = ControlOutcome(
                 envelope.id,
@@ -554,6 +1092,24 @@ class ControlDispatcher:
                 ),
             )
             state.deliver(completion, outcome)
+        for subscription in watches:
+            state.deliver(
+                subscription.completion,
+                ControlOutcome(
+                    subscription.envelope.id,
+                    subscription.envelope.trace_id,
+                    error=StructuredControlError(
+                        ControlErrorCode.OPERATION_CANCELLED,
+                        "protocol",
+                        False,
+                        "control dispatcher closed watch subscription",
+                        {
+                            "subscriptionId": subscription.identifier,
+                            "target": subscription.envelope.target,
+                        },
+                    ),
+                ),
+            )
 
     def __enter__(self) -> ControlDispatcher:
         return self

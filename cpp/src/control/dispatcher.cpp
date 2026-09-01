@@ -22,6 +22,8 @@ namespace {
 constexpr std::size_t kMaximumListMembers = 10'000;
 constexpr std::size_t kDefaultPageSize = 100;
 constexpr std::size_t kMaximumPageSize = 1000;
+constexpr std::size_t kMaximumSubscriptionsPerSession = 64;
+constexpr std::int64_t kWatchPollIntervalMs = 50;
 
 [[noreturn]] void envelope_fail(const std::string &message) {
   throw ControlEnvelopeError(ControlErrorCode::ValidationFailed, message);
@@ -76,9 +78,14 @@ std::size_t parse_cursor(const std::string &cursor) {
 }
 
 DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
-  if (envelope.method == "inspect" || envelope.method == "get") {
+  if (envelope.method == "inspect" || envelope.method == "get" ||
+      envelope.method == "watch") {
     if (!envelope.arguments.empty()) {
       envelope_fail(envelope.method + " arguments must be empty");
+    }
+    if (envelope.method == "watch" && !envelope.cancellation_token) {
+      envelope_fail(
+          "watch requires a cancellationToken for subscribe, renew, and cancel");
     }
     return {};
   }
@@ -118,10 +125,10 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
 
 ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                        SessionRegistry *sessions,
-                       Clock &clock, const ControlEnvelope &envelope,
+                       Scheduler &scheduler, const ControlEnvelope &envelope,
                        std::int64_t submitted_ms,
                        const DispatchArguments &arguments) {
-  const std::int64_t now = clock.now_ms();
+  const std::int64_t now = scheduler.now_ms();
   if (now >= submitted_ms && static_cast<std::uint64_t>(now - submitted_ms) >=
                                  envelope.effective_timeout_ms()) {
     return ControlOutcome::failure(
@@ -349,33 +356,543 @@ ControlOutcome ControlOutcome::failure(const ControlEnvelope &envelope,
   return output;
 }
 
-struct ControlDispatcher::State {
+struct ControlDispatcher::State
+    : public std::enable_shared_from_this<ControlDispatcher::State> {
   struct Pending {
     ControlEnvelope envelope;
     Completion completion;
   };
 
-  State(Clock &selected_clock,
+  struct Watch {
+    std::string identifier;
+    ControlEnvelope envelope;
+    Completion completion;
+    std::string session_key;
+    std::string cancellation_token;
+    std::int64_t expires_ms = 0;
+    nlohmann::json snapshot = nlohmann::json::object();
+    std::string fingerprint;
+    std::uint64_t sequence = 1;
+    std::uint64_t generation = 0;
+    bool suspended = false;
+    std::optional<ControlOutcome> pending;
+    bool delivery_posted = false;
+    std::uint64_t dropped_events = 0;
+  };
+
+  State(Queue &selected_queue, Scheduler &selected_scheduler,
         std::shared_ptr<ControlObjectResolver> selected_resolver,
         SessionRegistry *selected_sessions)
-      : clock(&selected_clock), resolver(std::move(selected_resolver)),
+      : queue(&selected_queue), scheduler(&selected_scheduler),
+        resolver(std::move(selected_resolver)),
         sessions(selected_sessions) {}
 
+  ControlOutcome watch_event(const Watch &watch, std::string_view kind) const;
+  AuthorizationResult watch_authorization(const ControlEnvelope &envelope);
+  ControlOutcome watch_denied(const ControlEnvelope &envelope,
+                              AuthorizationResult authorization) const;
+  void deliver(Completion &completion, ControlOutcome outcome);
+  void deliver_stream(Completion &completion, ControlOutcome outcome);
+  void end_watch(const std::string &identifier, ControlOutcome outcome);
+  void post_watch_delivery(const std::string &identifier);
+  void queue_watch_event(const std::string &identifier, std::string_view kind);
+  void schedule_watch_tick();
+  void poll_watch(const std::string &identifier);
+  void execute_watch(const ControlEnvelope &envelope, std::int64_t submitted_ms,
+                     Completion completion);
+
   mutable std::mutex mutex;
-  Clock *clock = nullptr;
+  Queue *queue = nullptr;
+  Scheduler *scheduler = nullptr;
   std::shared_ptr<ControlObjectResolver> resolver;
   SessionRegistry *sessions = nullptr;
   bool closed = false;
   std::uint64_t next_request = 0;
+  std::uint64_t next_subscription = 0;
+  Scheduler::TimerId watch_timer_id = 0;
   std::map<std::uint64_t, Pending> pending;
+  std::map<std::string, Watch> watches;
+  std::map<std::string, std::string> watches_by_cancellation;
   ControlDispatcherCounters counters;
 };
 
+ControlOutcome ControlDispatcher::State::watch_event(
+    const Watch &watch, std::string_view kind) const {
+  return ControlOutcome::success(
+      watch.envelope,
+      {{"subscriptionId", watch.identifier},
+       {"target", watch.envelope.target},
+       {"sequence", watch.sequence},
+       {"generation", watch.generation},
+       {"kind", std::string(kind)},
+       {"diff",
+        {{"op", "replace"}, {"path", ""}, {"value", watch.snapshot}}},
+       {"droppedEvents", watch.dropped_events},
+       {"leaseExpiresMs", watch.expires_ms}});
+}
+
+AuthorizationResult ControlDispatcher::State::watch_authorization(
+    const ControlEnvelope &envelope) {
+  if (!envelope.session_id || *envelope.session_id == "internal") {
+    return AuthorizationResult::Granted;
+  }
+  if (sessions == nullptr) {
+    return AuthorizationResult::SessionNotActive;
+  }
+  const GrantId required = parse(envelope.target).object_class() == "semantree"
+                               ? GrantId::TreeRead
+                               : GrantId::StateRead;
+  return sessions->authorize(
+      *envelope.session_id,
+      envelope.capability_token
+          ? std::optional<std::string_view>(*envelope.capability_token)
+          : std::nullopt,
+      required, envelope.target);
+}
+
+ControlOutcome ControlDispatcher::State::watch_denied(
+    const ControlEnvelope &envelope,
+    AuthorizationResult authorization) const {
+  return ControlOutcome::failure(
+      envelope,
+      error(authorization == AuthorizationResult::SessionNotActive
+                ? ControlErrorCode::SessionNotActive
+                : ControlErrorCode::CapabilityDenied,
+            "capability", authorization == AuthorizationResult::TokenExpired,
+            "control session cannot watch this object state",
+            nlohmann::json{{"target", envelope.target},
+                           {"authorization", to_string(authorization)}}));
+}
+
+void ControlDispatcher::State::deliver(Completion &completion,
+                                       ControlOutcome outcome) {
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (outcome.ok()) {
+      ++counters.completed;
+    } else {
+      ++counters.failed;
+    }
+  }
+  try {
+    completion(std::move(outcome));
+  } catch (...) {
+    std::lock_guard<std::mutex> lock(mutex);
+    ++counters.completion_failures;
+  }
+}
+
+void ControlDispatcher::State::deliver_stream(Completion &completion,
+                                              ControlOutcome outcome) {
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    ++counters.watch_events;
+  }
+  try {
+    completion(std::move(outcome));
+  } catch (...) {
+    std::lock_guard<std::mutex> lock(mutex);
+    ++counters.completion_failures;
+  }
+}
+
+void ControlDispatcher::State::end_watch(const std::string &identifier,
+                                         ControlOutcome outcome) {
+  std::optional<Watch> selected;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = watches.find(identifier);
+    if (found == watches.end()) {
+      return;
+    }
+    selected = std::move(found->second);
+    watches_by_cancellation.erase(selected->cancellation_token);
+    watches.erase(found);
+  }
+  deliver(selected->completion, std::move(outcome));
+}
+
+void ControlDispatcher::State::post_watch_delivery(
+    const std::string &identifier) {
+  const std::weak_ptr<State> owner = weak_from_this();
+  Message message;
+  message.lane = Lane::Internal;
+  message.fn = [owner, identifier] {
+    const std::shared_ptr<State> selected = owner.lock();
+    if (selected == nullptr) {
+      return;
+    }
+    ControlEnvelope envelope;
+    std::int64_t expires_ms = 0;
+    {
+      std::lock_guard<std::mutex> lock(selected->mutex);
+      const auto found = selected->watches.find(identifier);
+      if (found == selected->watches.end()) {
+        return;
+      }
+      envelope = found->second.envelope;
+      expires_ms = found->second.expires_ms;
+    }
+    if (selected->scheduler->now_ms() >= expires_ms) {
+      {
+        std::lock_guard<std::mutex> lock(selected->mutex);
+        ++selected->counters.watch_expired;
+      }
+      selected->end_watch(
+          identifier,
+          ControlOutcome::failure(
+              envelope,
+              error(ControlErrorCode::OperationCancelled, "protocol", true,
+                    "watch subscription lease expired before delivery",
+                    nlohmann::json{{"subscriptionId", identifier},
+                                   {"target", envelope.target}})));
+      return;
+    }
+    if (envelope.session_id && *envelope.session_id != "internal") {
+      const auto record =
+          selected->sessions == nullptr
+              ? std::optional<SessionRecord>{}
+              : selected->sessions->find(*envelope.session_id);
+      if (record && record->state == SessionState::Paused) {
+        std::lock_guard<std::mutex> lock(selected->mutex);
+        const auto found = selected->watches.find(identifier);
+        if (found != selected->watches.end()) {
+          if (found->second.pending) {
+            ++found->second.dropped_events;
+            ++selected->counters.watch_events_coalesced;
+          }
+          found->second.pending.reset();
+          found->second.delivery_posted = false;
+          found->second.suspended = true;
+        }
+        return;
+      }
+      const AuthorizationResult authorization =
+          selected->watch_authorization(envelope);
+      if (authorization != AuthorizationResult::Granted) {
+        selected->end_watch(
+            identifier, selected->watch_denied(envelope, authorization));
+        return;
+      }
+    }
+    std::optional<ControlOutcome> outcome;
+    Completion completion;
+    {
+      std::lock_guard<std::mutex> lock(selected->mutex);
+      const auto found = selected->watches.find(identifier);
+      if (found == selected->watches.end()) {
+        return;
+      }
+      outcome = std::move(found->second.pending);
+      found->second.pending.reset();
+      found->second.delivery_posted = false;
+      completion = found->second.completion;
+    }
+    if (outcome) {
+      selected->deliver_stream(completion, std::move(*outcome));
+    }
+  };
+  if (queue->post(std::move(message)) == PostResult::Rejected) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex);
+  const auto found = watches.find(identifier);
+  if (found != watches.end()) {
+    found->second.delivery_posted = true;
+  }
+}
+
+void ControlDispatcher::State::queue_watch_event(
+    const std::string &identifier, std::string_view kind) {
+  bool should_post = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = watches.find(identifier);
+    if (found == watches.end()) {
+      return;
+    }
+    if (found->second.pending) {
+      ++found->second.dropped_events;
+      ++counters.watch_events_coalesced;
+    }
+    found->second.pending = watch_event(found->second, kind);
+    should_post = !found->second.delivery_posted;
+  }
+  if (should_post) {
+    post_watch_delivery(identifier);
+  }
+}
+
+void ControlDispatcher::State::schedule_watch_tick() {
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (closed || watch_timer_id != 0 || watches.empty()) {
+      return;
+    }
+  }
+  const std::weak_ptr<State> owner = weak_from_this();
+  const Scheduler::TimerId timer_id = scheduler->call_later(
+      kWatchPollIntervalMs, [owner] {
+        const std::shared_ptr<State> selected = owner.lock();
+        if (selected == nullptr) {
+          return;
+        }
+        std::vector<std::string> identifiers;
+        {
+          std::lock_guard<std::mutex> lock(selected->mutex);
+          selected->watch_timer_id = 0;
+          identifiers.reserve(selected->watches.size());
+          for (const auto &[identifier, watch] : selected->watches) {
+            (void)watch;
+            identifiers.push_back(identifier);
+          }
+        }
+        for (const std::string &identifier : identifiers) {
+          selected->poll_watch(identifier);
+        }
+        selected->schedule_watch_tick();
+      });
+  std::lock_guard<std::mutex> lock(mutex);
+  if (closed || watches.empty()) {
+    scheduler->cancel(timer_id);
+  } else {
+    watch_timer_id = timer_id;
+  }
+}
+
+void ControlDispatcher::State::poll_watch(const std::string &identifier) {
+  ControlEnvelope envelope;
+  std::int64_t expires_ms = 0;
+  std::shared_ptr<ControlObjectResolver> selected_resolver;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = watches.find(identifier);
+    if (found == watches.end() || resolver == nullptr) {
+      return;
+    }
+    envelope = found->second.envelope;
+    expires_ms = found->second.expires_ms;
+    selected_resolver = resolver;
+  }
+  if (scheduler->now_ms() >= expires_ms) {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      ++counters.watch_expired;
+    }
+    end_watch(
+        identifier,
+        ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::OperationCancelled, "protocol", true,
+                  "watch subscription lease expired",
+                  nlohmann::json{{"subscriptionId", identifier},
+                                 {"target", envelope.target}})));
+    return;
+  }
+  if (envelope.session_id && *envelope.session_id != "internal") {
+    const auto record =
+        sessions == nullptr ? std::optional<SessionRecord>{}
+                            : sessions->find(*envelope.session_id);
+    if (record && record->state == SessionState::Paused) {
+      std::lock_guard<std::mutex> lock(mutex);
+      const auto found = watches.find(identifier);
+      if (found != watches.end()) {
+        found->second.suspended = true;
+      }
+      return;
+    }
+    const AuthorizationResult authorization = watch_authorization(envelope);
+    if (authorization != AuthorizationResult::Granted) {
+      end_watch(identifier, watch_denied(envelope, authorization));
+      return;
+    }
+  }
+  std::optional<WatchSnapshot> snapshot;
+  try {
+    snapshot = selected_resolver->watch_snapshot(envelope.target);
+  } catch (const std::exception &) {
+    snapshot.reset();
+  }
+  if (!snapshot) {
+    end_watch(
+        identifier,
+        ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::AddressUnresolvable, "protocol", false,
+                  "watched control target is no longer live",
+                  nlohmann::json{{"subscriptionId", identifier},
+                                 {"target", envelope.target}})));
+    return;
+  }
+  const nlohmann::json document = snapshot->to_json();
+  const std::string fingerprint = document.dump();
+  std::string kind;
+  bool should_retry = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = watches.find(identifier);
+    if (found == watches.end()) {
+      return;
+    }
+    Watch &watch = found->second;
+    if (watch.suspended) {
+      watch.suspended = false;
+      if (watch.fingerprint != fingerprint) {
+        ++watch.generation;
+      }
+      ++watch.sequence;
+      watch.snapshot = document;
+      watch.fingerprint = fingerprint;
+      kind = "resumed";
+    } else if (watch.fingerprint != fingerprint) {
+      ++watch.sequence;
+      ++watch.generation;
+      watch.snapshot = document;
+      watch.fingerprint = fingerprint;
+      kind = "changed";
+    }
+    should_retry = watch.pending && !watch.delivery_posted;
+  }
+  if (!kind.empty()) {
+    queue_watch_event(identifier, kind);
+  } else if (should_retry) {
+    post_watch_delivery(identifier);
+  }
+}
+
+void ControlDispatcher::State::execute_watch(const ControlEnvelope &envelope,
+                                              std::int64_t submitted_ms,
+                                              Completion completion) {
+  if (scheduler->now_ms() >= submitted_ms &&
+      static_cast<std::uint64_t>(scheduler->now_ms() - submitted_ms) >=
+          envelope.effective_timeout_ms()) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope,
+        error(ControlErrorCode::OperationTimeout, "protocol", true,
+              "control operation exceeded its timeout",
+              nlohmann::json{{"target", envelope.target},
+                             {"method", envelope.method}}));
+    deliver(completion, std::move(outcome));
+    return;
+  }
+  const AuthorizationResult authorization = watch_authorization(envelope);
+  if (authorization != AuthorizationResult::Granted) {
+    ControlOutcome outcome = watch_denied(envelope, authorization);
+    deliver(completion, std::move(outcome));
+    return;
+  }
+  const std::string &cancellation_token = *envelope.cancellation_token;
+  std::string existing_identifier;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = watches_by_cancellation.find(cancellation_token);
+    if (found != watches_by_cancellation.end()) {
+      existing_identifier = found->second;
+    }
+  }
+  if (!existing_identifier.empty()) {
+    std::optional<ControlOutcome> outcome;
+    bool conflict = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      const auto found = watches.find(existing_identifier);
+      if (found == watches.end()) {
+        return;
+      }
+      const std::string session_key = envelope.session_id.value_or("internal");
+      if (found->second.session_key != session_key ||
+          found->second.envelope.target != envelope.target) {
+        conflict = true;
+      } else {
+        found->second.expires_ms =
+            scheduler->now_ms() + envelope.effective_timeout_ms();
+        outcome = watch_event(found->second, "renewed");
+        ++counters.watch_events;
+      }
+    }
+    if (conflict) {
+      ControlOutcome denied = ControlOutcome::failure(
+          envelope,
+          error(ControlErrorCode::ValidationFailed, "protocol", false,
+                "cancellationToken already identifies another watch",
+                nlohmann::json{{"cancellationToken", cancellation_token}}));
+      deliver(completion, std::move(denied));
+      return;
+    }
+    deliver(completion, std::move(*outcome));
+    schedule_watch_tick();
+    return;
+  }
+  std::optional<WatchSnapshot> snapshot;
+  try {
+    snapshot = resolver->watch_snapshot(envelope.target);
+  } catch (const std::exception &) {
+    snapshot.reset();
+  }
+  if (!snapshot) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope,
+        error(ControlErrorCode::AddressUnresolvable, "protocol", false,
+              "control target is no longer live",
+              nlohmann::json{
+                  {"target", envelope.target},
+                  {"class", parse(envelope.target).object_class()}}));
+    deliver(completion, std::move(outcome));
+    return;
+  }
+  const std::string session_key = envelope.session_id.value_or("internal");
+  ControlOutcome outcome;
+  bool full = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const std::size_t count = static_cast<std::size_t>(std::count_if(
+        watches.begin(), watches.end(),
+        [&session_key](const auto &entry) {
+          return entry.second.session_key == session_key;
+        }));
+    if (count >= kMaximumSubscriptionsPerSession) {
+      full = true;
+    } else {
+      Watch watch;
+      watch.identifier = "sub-" + std::to_string(++next_subscription);
+      watch.envelope = envelope;
+      watch.completion = completion;
+      watch.session_key = session_key;
+      watch.cancellation_token = cancellation_token;
+      watch.expires_ms =
+          scheduler->now_ms() + envelope.effective_timeout_ms();
+      watch.snapshot = snapshot->to_json();
+      watch.fingerprint = watch.snapshot.dump();
+      outcome = watch_event(watch, "snapshot");
+      watches_by_cancellation.emplace(cancellation_token, watch.identifier);
+      watches.emplace(watch.identifier, std::move(watch));
+    }
+  }
+  if (full) {
+    ControlOutcome denied = ControlOutcome::failure(
+        envelope,
+        error(ControlErrorCode::ValidationFailed, "protocol", true,
+              "session watch-subscription bound is full",
+              nlohmann::json{{"maxSubscriptionsPerSession",
+                              kMaximumSubscriptionsPerSession}}));
+    deliver(completion, std::move(denied));
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    ++counters.watch_events;
+  }
+  deliver(completion, std::move(outcome));
+  schedule_watch_tick();
+}
+
 ControlDispatcher::ControlDispatcher(
-    Queue &queue, Clock &clock, std::shared_ptr<ControlObjectResolver> resolver,
+    Queue &queue, Scheduler &scheduler,
+    std::shared_ptr<ControlObjectResolver> resolver,
     SessionRegistry *sessions)
     : queue_(&queue),
-      state_(std::make_shared<State>(clock, std::move(resolver), sessions)) {
+      state_(std::make_shared<State>(queue, scheduler, std::move(resolver),
+                                     sessions)) {
   if (state_->resolver == nullptr) {
     throw std::invalid_argument("control dispatcher resolver must not be null");
   }
@@ -398,7 +915,7 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
       throw std::logic_error("control dispatcher is closed");
     }
     request = ++state->next_request;
-    submitted_ms = state->clock->now_ms();
+    submitted_ms = state->scheduler->now_ms();
     state->pending.emplace(request,
                            State::Pending{envelope, std::move(completion)});
   }
@@ -425,9 +942,14 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                         resolver = selected->resolver;
                         sessions = selected->sessions;
                       }
-                      ControlOutcome outcome =
-                          execute(resolver, sessions, *selected->clock, envelope,
-                                  submitted_ms, arguments);
+                      if (envelope.method == "watch") {
+                        selected->execute_watch(envelope, submitted_ms,
+                                                std::move(completion));
+                        return;
+                      }
+                      ControlOutcome outcome = execute(
+                          resolver, sessions, *selected->scheduler, envelope,
+                          submitted_ms, arguments);
                       {
                         std::lock_guard<std::mutex> lock(selected->mutex);
                         if (outcome.ok()) {
@@ -457,12 +979,73 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
   return true;
 }
 
+bool ControlDispatcher::cancel(std::string cancellation_token) {
+  if (cancellation_token.empty() ||
+      cancellation_token.find('\0') != std::string::npos ||
+      !text::is_valid_utf8(cancellation_token) ||
+      text::decode_to_utf32(cancellation_token).size() > 256) {
+    throw std::invalid_argument(
+        "control cancellation token must be bounded text");
+  }
+  const std::shared_ptr<State> state = state_;
+  std::string identifier;
+  ControlEnvelope envelope;
+  {
+    std::lock_guard<std::mutex> lock(state->mutex);
+    if (state->closed) {
+      return false;
+    }
+    const auto found =
+        state->watches_by_cancellation.find(cancellation_token);
+    if (found == state->watches_by_cancellation.end()) {
+      return false;
+    }
+    identifier = found->second;
+    const auto watch = state->watches.find(identifier);
+    if (watch == state->watches.end()) {
+      return false;
+    }
+    envelope = watch->second.envelope;
+  }
+  const std::weak_ptr<State> owner = state;
+  Message message;
+  message.lane = Lane::Internal;
+  message.fn = [owner, cancellation_token = std::move(cancellation_token),
+                identifier, envelope = std::move(envelope)] {
+    const std::shared_ptr<State> selected = owner.lock();
+    if (selected == nullptr) {
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(selected->mutex);
+      const auto found =
+          selected->watches_by_cancellation.find(cancellation_token);
+      if (found == selected->watches_by_cancellation.end() ||
+          found->second != identifier) {
+        return;
+      }
+      ++selected->counters.watch_cancelled;
+    }
+    selected->end_watch(
+        identifier,
+        ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::OperationCancelled, "protocol", false,
+                  "watch subscription cancelled",
+                  nlohmann::json{{"subscriptionId", identifier},
+                                 {"target", envelope.target}})));
+  };
+  return queue_->post(std::move(message)) != PostResult::Rejected;
+}
+
 void ControlDispatcher::close() noexcept {
   const std::shared_ptr<State> state = state_;
   if (state == nullptr) {
     return;
   }
   std::vector<State::Pending> pending;
+  std::vector<State::Watch> watches;
+  Scheduler::TimerId watch_timer_id = 0;
   {
     std::lock_guard<std::mutex> lock(state->mutex);
     if (state->closed) {
@@ -475,9 +1058,21 @@ void ControlDispatcher::close() noexcept {
       pending.push_back(std::move(entry));
     }
     state->pending.clear();
+    watches.reserve(state->watches.size());
+    for (auto &[identifier, watch] : state->watches) {
+      (void)identifier;
+      watches.push_back(std::move(watch));
+    }
+    state->watches.clear();
+    state->watches_by_cancellation.clear();
+    watch_timer_id = state->watch_timer_id;
+    state->watch_timer_id = 0;
     state->resolver.reset();
     state->sessions = nullptr;
-    state->counters.cancelled_on_close += pending.size();
+    state->counters.cancelled_on_close += pending.size() + watches.size();
+  }
+  if (watch_timer_id != 0) {
+    state->scheduler->cancel(watch_timer_id);
   }
   for (State::Pending &entry : pending) {
     ControlOutcome outcome = ControlOutcome::failure(
@@ -495,12 +1090,23 @@ void ControlDispatcher::close() noexcept {
       ++state->counters.completion_failures;
     }
   }
+  for (State::Watch &watch : watches) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        watch.envelope,
+        error(ControlErrorCode::OperationCancelled, "protocol", false,
+              "control dispatcher closed watch subscription",
+              nlohmann::json{{"subscriptionId", watch.identifier},
+                             {"target", watch.envelope.target}}));
+    state->deliver(watch.completion, std::move(outcome));
+  }
 }
 
 ControlDispatcherCounters ControlDispatcher::counters() const {
   const std::shared_ptr<State> state = state_;
   std::lock_guard<std::mutex> lock(state->mutex);
-  return state->counters;
+  ControlDispatcherCounters result = state->counters;
+  result.active_subscriptions = state->watches.size();
+  return result;
 }
 
 } // namespace avui::control

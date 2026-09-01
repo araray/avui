@@ -58,6 +58,16 @@ struct ObjectState {
   nlohmann::json to_json() const;
 };
 
+struct WatchSnapshot {
+  std::string object_class;
+  std::string identifier;
+  std::string address;
+  nlohmann::json state = nlohmann::json::object();
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
 struct RuntimeSnapshotRecord {
   std::string identifier;
   std::uint64_t created_ms = 0;
@@ -75,6 +85,8 @@ public:
   list(std::string_view canonical_scope) const = 0;
   virtual std::optional<ObjectState>
   get(std::string_view canonical_target) const = 0;
+  virtual std::optional<WatchSnapshot>
+  watch_snapshot(std::string_view canonical_target) const = 0;
 };
 
 struct RuntimeControlObjectSources {
@@ -104,6 +116,8 @@ public:
   list(std::string_view canonical_scope) const override;
   std::optional<ObjectState>
   get(std::string_view canonical_target) const override;
+  std::optional<WatchSnapshot>
+  watch_snapshot(std::string_view canonical_target) const override;
 
 private:
   std::string view_address(std::string_view identifier) const;

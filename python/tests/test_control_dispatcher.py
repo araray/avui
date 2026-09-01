@@ -35,6 +35,7 @@ from avui.runtime import (
     VirtualClock,
     lane_capacity,
 )
+from avui.core import Availability, Visibility
 from avui.widget import Widget, WidgetConfig, WidgetTree, WidgetTreeConfig
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +50,7 @@ def _envelope(
     timeout_ms: int | None = None,
     session_id: str | None = None,
     capability_token: str | None = None,
+    cancellation_token: str | None = None,
 ) -> ControlEnvelope:
     document: dict[str, object] = {
         "envelope": "avui.control/v1",
@@ -64,6 +66,8 @@ def _envelope(
         document["sessionId"] = session_id
     if capability_token is not None:
         document["capabilityToken"] = capability_token
+    if cancellation_token is not None:
+        document["cancellationToken"] = cancellation_token
     return ControlEnvelope.from_json(document)
 
 
@@ -114,7 +118,7 @@ class RuntimeFixture:
         )
         self.dispatcher = ControlDispatcher(
             self.application.queue,
-            self.clock,
+            self.application.scheduler,
             self.resolver,
             self.sessions,
         )
@@ -567,6 +571,277 @@ def test_get_requires_live_scoped_token_and_returns_typed_object_state(
         )
     )
     Draft202012Validator(schema["$defs"]["ObjectState"]).validate(result)
+
+
+def test_watch_stream_renews_suspends_resumes_and_rechecks_grants(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "watcher",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect",
+    )
+    runtime.sessions.authenticate("watcher", "trace-auth")
+    activation = runtime.sessions.activate(
+        "watcher",
+        ("2026-07-28",),
+        (
+            CapabilityGrant(
+                GrantId.STATE_READ,
+                "avui://app/demo/view/main/widget/*",
+            ),
+        ),
+        "trace-active",
+    )
+    stream: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "watch",
+            "avui://app/demo/view/main/widget/root",
+            identifier="watch-root",
+            timeout_ms=500,
+            session_id="watcher",
+            capability_token=activation.token.value,
+            cancellation_token="cancel-watch-root",
+        ),
+        stream.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert len(stream) == 1
+    initial = stream[0].to_json()["result"]
+    assert isinstance(initial, dict)
+    assert initial["kind"] == "snapshot"
+    assert initial["sequence"] == 1
+    assert initial["generation"] == 0
+    assert initial["diff"]["value"]["class"] == "widget"
+    schema = json.loads(
+        (ROOT / "schemas/avui.control.introspection.v1.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    Draft202012Validator(
+        {"$ref": "#/$defs/ChangeEvent", "$defs": schema["$defs"]}
+    ).validate(initial)
+
+    root = runtime.tree.find("root")
+    assert root is not None
+    assert root.set_availability(Availability.UNAVAILABLE)
+    runtime.clock.advance_ms(50)
+    assert runtime.application.scheduler.run_due() == 1
+    runtime.application.queue.drain(4096)
+    assert len(stream) == 2
+    changed = stream[-1].to_json()["result"]
+    assert isinstance(changed, dict)
+    assert changed["kind"] == "changed"
+    assert changed["sequence"] == 2
+    assert changed["generation"] == 1
+    assert changed["diff"]["value"]["state"]["availability"] == "UNAVAILABLE"
+
+    renewals: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "watch",
+            "avui://app/demo/view/main/widget/root",
+            identifier="renew-root",
+            timeout_ms=1_000,
+            session_id="watcher",
+            capability_token=activation.token.value,
+            cancellation_token="cancel-watch-root",
+        ),
+        renewals.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert len(renewals) == 1
+    renewal = renewals[0].to_json()["result"]
+    assert isinstance(renewal, dict)
+    assert renewal["kind"] == "renewed"
+    assert renewal["subscriptionId"] == initial["subscriptionId"]
+    assert runtime.dispatcher.counters.active_subscriptions == 1
+
+    runtime.sessions.pause("watcher", "trace-pause", "operator")
+    assert root.set_visibility(Visibility.HIDDEN)
+    runtime.clock.advance_ms(50)
+    assert runtime.application.scheduler.run_due() == 1
+    runtime.application.queue.drain(4096)
+    assert len(stream) == 2
+
+    runtime.sessions.resume("watcher", "trace-resume")
+    runtime.clock.advance_ms(50)
+    assert runtime.application.scheduler.run_due() == 1
+    runtime.application.queue.drain(4096)
+    resumed = stream[-1].to_json()["result"]
+    assert isinstance(resumed, dict)
+    assert resumed["kind"] == "resumed"
+    assert resumed["sequence"] == 3
+    assert resumed["generation"] == 2
+    assert resumed["diff"]["value"]["state"]["visibility"] == "HIDDEN"
+
+    assert root.set_availability(Availability.ERROR)
+    runtime.clock.advance_ms(50)
+    assert runtime.application.scheduler.run_due() == 1
+    assert runtime.application.queue.drain(1) == 1
+    assert runtime.sessions.revoke("watcher", GrantId.STATE_READ)
+    runtime.application.queue.drain(4096)
+    assert stream[-1].error is not None
+    assert stream[-1].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert runtime.dispatcher.counters.active_subscriptions == 0
+
+
+def test_watch_requires_cancel_key_and_ends_on_cancel_or_expiry(
+    runtime: RuntimeFixture,
+) -> None:
+    with pytest.raises(ControlEnvelopeError, match="cancellationToken"):
+        runtime.dispatcher.submit(
+            _envelope(
+                "watch",
+                "avui://app/demo/view/main",
+                identifier="missing-cancel",
+                capability_token="internal",
+                session_id="internal",
+            ),
+            lambda _outcome: None,
+        )
+
+    cancelled: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "watch",
+            "avui://app/demo/view/main",
+            identifier="cancelled-watch",
+            timeout_ms=500,
+            capability_token="internal",
+            session_id="internal",
+            cancellation_token="cancel-view",
+        ),
+        cancelled.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert cancelled[0].ok
+    assert runtime.dispatcher.cancel("cancel-view")
+    runtime.application.queue.drain(4096)
+    assert cancelled[-1].error is not None
+    assert cancelled[-1].error.code is ControlErrorCode.OPERATION_CANCELLED
+
+    expired: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "watch",
+            "avui://app/demo/semantree/main",
+            identifier="expired-watch",
+            timeout_ms=500,
+            capability_token="internal",
+            session_id="internal",
+            cancellation_token="expire-tree",
+        ),
+        expired.append,
+    )
+    runtime.application.queue.drain(4096)
+    runtime.clock.advance_ms(500)
+    assert runtime.application.scheduler.run_due() == 1
+    runtime.application.queue.drain(4096)
+    assert expired[-1].error is not None
+    assert expired[-1].error.code is ControlErrorCode.OPERATION_CANCELLED
+    assert expired[-1].error.retryable
+    counters = runtime.dispatcher.counters
+    assert counters.watch_cancelled == 1
+    assert counters.watch_expired == 1
+    assert counters.active_subscriptions == 0
+
+
+def test_watch_coalesces_to_latest_state_under_queue_backpressure(
+    runtime: RuntimeFixture,
+) -> None:
+    stream: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "watch",
+            "avui://app/demo/view/main/widget/root",
+            identifier="backpressured-watch",
+            capability_token="internal",
+            session_id="internal",
+            cancellation_token="cancel-backpressured-watch",
+        ),
+        stream.append,
+    )
+    runtime.application.queue.drain(4096)
+    root = runtime.tree.find("root")
+    assert root is not None
+    for _index in range(lane_capacity(Lane.INTERNAL)):
+        assert runtime.application.queue.post(
+            Message(Lane.INTERNAL, lambda: None)
+        ) is PostResult.ACCEPTED
+
+    assert root.set_availability(Availability.LOADING)
+    runtime.clock.advance_ms(50)
+    assert runtime.application.scheduler.run_due() == 1
+    assert runtime.application.queue.drain(65) == 65
+    assert len(stream) == 1
+
+    assert root.set_visibility(Visibility.COLLAPSED)
+    runtime.clock.advance_ms(50)
+    assert runtime.application.scheduler.run_due() == 1
+    assert runtime.application.queue.drain(65) == 65
+    assert len(stream) == 1
+    assert runtime.dispatcher.counters.watch_events_coalesced == 1
+
+    while runtime.application.queue.drain(4096):
+        pass
+    assert len(stream) == 2
+    latest = stream[-1].to_json()["result"]
+    assert isinstance(latest, dict)
+    assert latest["sequence"] == 3
+    assert latest["generation"] == 2
+    assert latest["droppedEvents"] == 1
+    assert latest["diff"]["value"]["state"]["availability"] == "LOADING"
+    assert latest["diff"]["value"]["state"]["visibility"] == "COLLAPSED"
+
+    for _index in range(lane_capacity(Lane.INTERNAL)):
+        assert runtime.application.queue.post(
+            Message(Lane.INTERNAL, lambda: None)
+        ) is PostResult.ACCEPTED
+    assert root.set_availability(Availability.AVAILABLE)
+    runtime.clock.advance_ms(50)
+    assert runtime.application.scheduler.run_due() == 1
+    assert runtime.application.queue.drain(65) == 65
+    runtime.clock.advance_ms(50)
+    assert runtime.application.scheduler.run_due() == 1
+    assert runtime.application.queue.drain(65) == 65
+    while runtime.application.queue.drain(4096):
+        pass
+    assert len(stream) == 3
+    recovered = stream[-1].to_json()["result"]
+    assert isinstance(recovered, dict)
+    assert recovered["sequence"] == 4
+    assert recovered["generation"] == 3
+    assert recovered["droppedEvents"] == 1
+    assert recovered["diff"]["value"]["state"]["availability"] == "AVAILABLE"
+
+
+def test_watch_enforces_the_per_session_subscription_bound(
+    runtime: RuntimeFixture,
+) -> None:
+    outcomes: list[ControlOutcome] = []
+    for index in range(65):
+        assert runtime.dispatcher.submit(
+            _envelope(
+                "watch",
+                "avui://app/demo/view/main",
+                identifier=f"bounded-watch-{index}",
+                capability_token="internal",
+                session_id="internal",
+                cancellation_token=f"cancel-bounded-watch-{index}",
+            ),
+            outcomes.append,
+        )
+    while runtime.application.queue.drain(4096):
+        pass
+    assert len(outcomes) == 65
+    assert sum(outcome.ok for outcome in outcomes) == 64
+    assert outcomes[-1].error is not None
+    assert outcomes[-1].error.code is ControlErrorCode.VALIDATION_FAILED
+    assert outcomes[-1].error.retryable
+    assert runtime.dispatcher.counters.active_subscriptions == 64
 
 
 def test_live_resolution_and_deadline_are_checked_when_queue_executes(

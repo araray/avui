@@ -388,6 +388,35 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
         }
         return outcomes.front().result->at("state");
     };
+    const auto watch_state = [&host](std::string target, std::string id) {
+        std::vector<control::ControlOutcome> outcomes;
+        const std::string token = "cancel-" + id;
+        const bool admitted = host.control().submit(
+            control::ControlEnvelope::from_json(
+                {{"envelope", "avui.control/v1"},
+                 {"id", "watch-" + id},
+                 {"method", "watch"},
+                 {"target", std::move(target)},
+                 {"arguments", nlohmann::json::object()},
+                 {"capabilityToken", "internal"},
+                 {"sessionId", "internal"},
+                 {"traceId", "trace-runtime-registry-watch"},
+                 {"cancellationToken", token}}),
+            [&outcomes](control::ControlOutcome outcome) {
+                outcomes.push_back(std::move(outcome));
+            });
+        EXPECT_TRUE(admitted);
+        host.application().queue().drain(4096);
+        EXPECT_EQ(outcomes.size(), 1u);
+        if (outcomes.size() != 1 || !outcomes.front().ok()) {
+            return nlohmann::json::object();
+        }
+        const nlohmann::json state =
+            outcomes.front().result->at("diff").at("value").at("state");
+        EXPECT_TRUE(host.control().cancel(token));
+        host.application().queue().drain(4096);
+        return state;
+    };
 
     const std::string app = "avui://app/com.example.runtime-host";
     control::ApprovalRequest approval;
@@ -458,6 +487,22 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
                   .at("arguments"),
               (nlohmann::json{{"value", "[redacted]"}}));
     EXPECT_EQ(get_state(app + "/semantree/main", "get-semantree")
+                  .at("nodeCount"),
+              4);
+    EXPECT_TRUE(watch_state(app + "/view/main", "view").at("selected"));
+    EXPECT_EQ(watch_state(app + "/view/main/widget/root", "widget").at("id"),
+              "root");
+    EXPECT_EQ(watch_state(app + "/provider/live-number", "provider")
+                  .at("status"),
+              "READY");
+    EXPECT_EQ(watch_state(app + "/model/status", "model").at("value"),
+              "Ready");
+    EXPECT_EQ(watch_state(app + "/selection/labels", "selection")
+                  .at("$schema"),
+              "avui.selection/v1");
+    EXPECT_EQ(watch_state(app + "/tag/label", "tag").at("memberAddresses"),
+              nlohmann::json::array({app + "/view/main/widget/title"}));
+    EXPECT_EQ(watch_state(app + "/semantree/main", "semantree")
                   .at("nodeCount"),
               4);
     std::vector<control::ControlOutcome> listed;

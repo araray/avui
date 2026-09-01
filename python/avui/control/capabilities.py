@@ -559,14 +559,14 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
         ),
         control_plane=ControlPlaneCapabilities(
             envelope_versions=(CONTROL_ENVELOPE,),
-            operations=("inspect", "list", "get"),
+            operations=("inspect", "list", "get", "watch"),
         ),
         mcp=McpCapabilities(),
         ahp=AhpCapabilities(),
         grants=CONTROL_GRANTS,
         limits=CapabilityLimits(
             max_sessions=8,
-            max_subscriptions_per_session=0,
+            max_subscriptions_per_session=64,
         ),
         deviations=deviations,
     )

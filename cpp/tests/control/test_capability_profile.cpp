@@ -59,9 +59,10 @@ TEST(ControlCapabilityProfile, CurrentBuildAdvertisesOnlyCompleteRows) {
   EXPECT_EQ(profile.at("controlPlane").at("envelopeVersions"),
             nlohmann::json::array({"avui.control/v1"}));
   EXPECT_EQ(profile.at("controlPlane").at("operations"),
-            nlohmann::json::array({"inspect", "list", "get"}));
+            nlohmann::json::array({"inspect", "list", "get", "watch"}));
   EXPECT_EQ(profile.at("grants"), avui::control::control_grants());
   EXPECT_EQ(profile.at("limits").at("maxSessions"), 8);
+  EXPECT_EQ(profile.at("limits").at("maxSubscriptionsPerSession"), 64);
   EXPECT_FALSE(profile.at("protocols").at("mcp").at("present").get<bool>());
   EXPECT_FALSE(profile.at("protocols").at("ahp").at("present").get<bool>());
 #ifdef _WIN32

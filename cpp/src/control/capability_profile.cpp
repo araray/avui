@@ -427,10 +427,10 @@ ImplementationCapabilityProfile current_implementation_capability_profile() {
   ImplementationCapabilityProfile profile;
   profile.implementation = {"AVUI/C++", "0.0.0", "C++17"};
   profile.control_plane.envelope_versions = {std::string(kControlEnvelope)};
-  profile.control_plane.operations = {"inspect", "list", "get"};
+  profile.control_plane.operations = {"inspect", "list", "get", "watch"};
   profile.control_plane.max_envelope_bytes = kDefaultMaxEnvelopeBytes;
   profile.grants = control_grants();
-  profile.limits = {8, 0, kDefaultMinimumTimeoutMs, kDefaultMaximumTimeoutMs};
+  profile.limits = {8, 64, kDefaultMinimumTimeoutMs, kDefaultMaximumTimeoutMs};
 #ifdef _WIN32
   profile.deviations.push_back(
       {"PLATFORM-SER-013",

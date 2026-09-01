@@ -13628,3 +13628,48 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   target-class row, including renew/cancel, per-session bounds, pause/resume,
   grant revocation, ordered sequence/diff/generation delivery, and
   backpressure, before advertising it.
+
+### R21 — complete bounded `watch` lifecycle (AVUI-CTL-011/014/015/017/021, AVUI-A11Y-004)
+
+- Implemented the complete Table 11.5 `watch` target row in matching C++ and
+  Python control resolvers and dispatchers: view, widget, provider, model,
+  selection, tag, and semantic tree. Each subscription begins with an isolated
+  exact-JSON snapshot and then emits `ChangeEvent` records with a stable
+  subscription ID, target, monotonic sequence and generation, event kind,
+  full-root replacement diff, cumulative dropped-event count, and monotonic
+  lease expiry.
+- Kept the neutral surface deliberately small and aligned with the recovered
+  catalog. Watch arguments are empty; the envelope's bounded timeout is the
+  renewable lease (500 ms through 60 seconds), and the required
+  `cancellationToken` is the stable subscribe/renew/cancel key. Reissuing the
+  same session/target/key renews the existing subscription idempotently.
+  `ControlDispatcher.cancel()` ends the stream through the central queue.
+- Both implementations enforce exactly 64 active subscriptions per session,
+  including the reserved internal consumer. A single writer-owned 50 ms
+  scheduler pass exists only while subscriptions are live. It compares exact
+  snapshots and never creates an idle repaint path. Pending state changes use
+  a one-event latest-state mailbox: queue saturation cannot grow memory,
+  replacement increments an explicit loss counter, and the next delivered
+  full-root diff deterministically catches the consumer up. Mirrored
+  saturation tests prove a visible sequence gap and the newest combined state.
+- External streams recheck ACTIVE/PAUSED state, the exact opaque bearer,
+  expiry, the current independently revocable `state.read` or `tree.read`
+  grant, and its qualifier both when sampling and immediately before delivery.
+  PAUSED sessions retain but suspend subscriptions; resume emits a complete
+  `resumed` snapshot. Revocation between sampling and delivery terminates
+  with bounded `capability.denied` instead of leaking the queued state.
+  Lease expiry, explicit cancellation, disappearing targets, quarantine,
+  disconnect, and dispatcher shutdown all converge on bounded stream teardown.
+- Extended the shared packaged `avui.control.introspection/v1` artifact with
+  closed `WatchArguments`, `WatchSnapshot`, and `ChangeEvent` definitions.
+  Capability profiles now truthfully advertise exactly `inspect`, `list`,
+  `get`, and `watch`, with `maxSubscriptionsPerSession: 64`; MCP, AHP,
+  and mutations remain absent.
+- Full verification is green at **1488/1488 CTest** and **1667 Python tests
+  passed with 18 expected platform skips**. Ruff is clean across the repository,
+  strict mypy is green over **196 package files**, and the native build plus
+  focused host/profile/doctor/watch suites are green. No CI/workflow file was
+  touched.
+- Next: connect the completed approval FSM to grant issuance, implement the
+  registered `agent-approval` widget and consent audit, then add the remaining
+  mutation handlers through the same dispatcher before any MCP/AHP adapter.

@@ -279,6 +279,36 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
             assert isinstance(state, dict)
             return state
 
+        def watch_state(target: str) -> dict[str, object]:
+            selected: list[ControlOutcome] = []
+            token = f"cancel-{target.rsplit('/', 1)[-1]}"
+            request = ControlEnvelope.from_json(
+                {
+                    "envelope": "avui.control/v1",
+                    "id": f"watch-{target.rsplit('/', 1)[-1]}",
+                    "method": "watch",
+                    "target": target,
+                    "arguments": {},
+                    "capabilityToken": "internal",
+                    "sessionId": "internal",
+                    "traceId": f"trace-watch-{target.rsplit('/', 1)[-1]}",
+                    "cancellationToken": token,
+                }
+            )
+            assert host.control.submit(request, selected.append)
+            host.application.queue.drain(4096)
+            assert len(selected) == 1 and selected[0].ok
+            result = selected[0].to_json()["result"]
+            assert isinstance(result, dict)
+            assert result["kind"] == "snapshot"
+            value = result["diff"]["value"]
+            assert isinstance(value, dict)
+            state = value["state"]
+            assert isinstance(state, dict)
+            assert host.control.cancel(token)
+            host.application.queue.drain(4096)
+            return state
+
         app = "avui://app/com.example.avui-hello"
         host.approvals.create(
             ApprovalRequest(
@@ -335,6 +365,17 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
             "value": "[redacted]"
         }
         assert get_state(f"{app}/semantree/main")["nodeCount"] == 4
+        assert watch_state(f"{app}/view/main")["selected"] is True
+        assert watch_state(f"{app}/view/main/widget/root")["id"] == "root"
+        assert watch_state(f"{app}/provider/greeting")["status"] == "CREATED"
+        assert watch_state(f"{app}/selection/labels")["$schema"] == (
+            "avui.selection/v1"
+        )
+        assert watch_state(f"{app}/tag/label")["memberAddresses"] == [
+            f"{app}/view/main/widget/title",
+            f"{app}/view/main/widget/greeting",
+        ]
+        assert watch_state(f"{app}/semantree/main")["nodeCount"] == 4
         listed: list[ControlOutcome] = []
         assert host.control.submit(
             ControlEnvelope.from_json(
@@ -406,6 +447,33 @@ def test_control_get_reads_typed_model_state() -> None:
         assert state["kind"] == "table"
         assert isinstance(state["revision"], int) and state["revision"] >= 0
         assert isinstance(state["value"], dict)
+        watched: list[ControlOutcome] = []
+        assert host.control.submit(
+            ControlEnvelope.from_json(
+                {
+                    "envelope": "avui.control/v1",
+                    "id": "watch-account-model",
+                    "method": "watch",
+                    "target": (
+                        "avui://app/com.example.avui-user-accounts/"
+                        "model/account-rows"
+                    ),
+                    "arguments": {},
+                    "capabilityToken": "internal",
+                    "sessionId": "internal",
+                    "traceId": "trace-watch-account-model",
+                    "cancellationToken": "cancel-account-model",
+                }
+            ),
+            watched.append,
+        )
+        host.application.queue.drain(4096)
+        assert len(watched) == 1 and watched[0].ok
+        watched_result = watched[0].to_json()["result"]
+        assert isinstance(watched_result, dict)
+        assert watched_result["diff"]["value"]["class"] == "model"
+        assert host.control.cancel("cancel-account-model")
+        host.application.queue.drain(4096)
     finally:
         host.close()
 

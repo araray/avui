@@ -26,7 +26,8 @@ envelope(std::string method, std::string target,
          std::string id = "request-1",
          std::optional<std::uint32_t> timeout_ms = std::nullopt,
          std::optional<std::string> session_id = std::nullopt,
-         std::optional<std::string> capability_token = std::nullopt) {
+         std::optional<std::string> capability_token = std::nullopt,
+         std::optional<std::string> cancellation_token = std::nullopt) {
   if (arguments.is_null()) {
     arguments = nlohmann::json::object();
   }
@@ -42,6 +43,9 @@ envelope(std::string method, std::string target,
   }
   if (capability_token) {
     document["capabilityToken"] = *capability_token;
+  }
+  if (cancellation_token) {
+    document["cancellationToken"] = *cancellation_token;
   }
   return avui::control::ControlEnvelope::from_json(document);
 }
@@ -78,7 +82,7 @@ protected:
             nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &approvals,
             &sessions, &diagnostics, &snapshots});
     dispatcher = std::make_unique<avui::control::ControlDispatcher>(
-        application.queue(), clock, resolver, &sessions);
+        application.queue(), application.scheduler(), resolver, &sessions);
   }
 
   void TearDown() override {
@@ -475,6 +479,272 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_TRUE(outcomes.back().error->retryable);
   EXPECT_EQ(outcomes.back().error->context->at("authorization"),
             "token-expired");
+}
+
+TEST_F(ControlDispatcherFixture,
+       WatchRenewsSuspendsResumesAndRechecksGrantAtDelivery) {
+  sessions.connect("watcher", avui::control::SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"}, "trace-connect");
+  sessions.authenticate("watcher", "trace-auth");
+  const auto activation = sessions.activate(
+      "watcher", {"2026-07-28"},
+      {{avui::control::GrantId::StateRead,
+        "avui://app/demo/view/main/widget/*"}},
+      "trace-active");
+
+  std::vector<avui::control::ControlOutcome> stream;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("watch", "avui://app/demo/view/main/widget/root", {},
+               "watch-root", 500, "watcher", activation.token.value,
+               "cancel-watch-root"),
+      [&stream](avui::control::ControlOutcome outcome) {
+        stream.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(stream.size(), 1u);
+  ASSERT_TRUE(stream.back().ok());
+  const nlohmann::json initial = *stream.back().result;
+  EXPECT_EQ(initial.at("kind"), "snapshot");
+  EXPECT_EQ(initial.at("sequence"), 1);
+  EXPECT_EQ(initial.at("generation"), 0);
+  EXPECT_EQ(initial.at("diff").at("value").at("class"), "widget");
+
+  avui::Widget *root = tree->find("root");
+  ASSERT_NE(root, nullptr);
+  root->set_availability(avui::Availability::UNAVAILABLE);
+  clock.advance_ms(50);
+  EXPECT_EQ(application.scheduler().run_due(), 1u);
+  application.queue().drain(4096);
+  ASSERT_EQ(stream.size(), 2u);
+  ASSERT_TRUE(stream.back().ok());
+  EXPECT_EQ(stream.back().result->at("kind"), "changed");
+  EXPECT_EQ(stream.back().result->at("sequence"), 2);
+  EXPECT_EQ(stream.back().result->at("generation"), 1);
+  EXPECT_EQ(stream.back()
+                .result->at("diff")
+                .at("value")
+                .at("state")
+                .at("availability"),
+            "UNAVAILABLE");
+
+  std::vector<avui::control::ControlOutcome> renewals;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("watch", "avui://app/demo/view/main/widget/root", {},
+               "renew-root", 1'000, "watcher", activation.token.value,
+               "cancel-watch-root"),
+      [&renewals](avui::control::ControlOutcome outcome) {
+        renewals.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(renewals.size(), 1u);
+  ASSERT_TRUE(renewals.back().ok());
+  EXPECT_EQ(renewals.back().result->at("kind"), "renewed");
+  EXPECT_EQ(renewals.back().result->at("subscriptionId"),
+            initial.at("subscriptionId"));
+  EXPECT_EQ(dispatcher->counters().active_subscriptions, 1u);
+
+  sessions.pause("watcher", "trace-pause", "operator");
+  root->set_visibility(avui::Visibility::HIDDEN);
+  clock.advance_ms(50);
+  EXPECT_EQ(application.scheduler().run_due(), 1u);
+  application.queue().drain(4096);
+  EXPECT_EQ(stream.size(), 2u);
+
+  sessions.resume("watcher", "trace-resume");
+  clock.advance_ms(50);
+  EXPECT_EQ(application.scheduler().run_due(), 1u);
+  application.queue().drain(4096);
+  ASSERT_EQ(stream.size(), 3u);
+  ASSERT_TRUE(stream.back().ok());
+  EXPECT_EQ(stream.back().result->at("kind"), "resumed");
+  EXPECT_EQ(stream.back().result->at("sequence"), 3);
+  EXPECT_EQ(stream.back().result->at("generation"), 2);
+  EXPECT_EQ(stream.back()
+                .result->at("diff")
+                .at("value")
+                .at("state")
+                .at("visibility"),
+            "HIDDEN");
+
+  root->set_availability(avui::Availability::ERROR);
+  clock.advance_ms(50);
+  EXPECT_EQ(application.scheduler().run_due(), 1u);
+  EXPECT_EQ(application.queue().drain(1), 1u);
+  ASSERT_TRUE(sessions.revoke("watcher",
+                              avui::control::GrantId::StateRead));
+  application.queue().drain(4096);
+  ASSERT_EQ(stream.size(), 4u);
+  ASSERT_TRUE(stream.back().error.has_value());
+  EXPECT_EQ(stream.back().error->code,
+            avui::control::ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(dispatcher->counters().active_subscriptions, 0u);
+}
+
+TEST_F(ControlDispatcherFixture, WatchRequiresCancelKeyAndEndsOnCancelOrExpiry) {
+  EXPECT_THROW(
+      dispatcher->submit(
+          envelope("watch", "avui://app/demo/view/main", {},
+                   "missing-cancel", std::nullopt, "internal", "internal"),
+          [](avui::control::ControlOutcome) {}),
+      avui::control::ControlEnvelopeError);
+
+  std::vector<avui::control::ControlOutcome> cancelled;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("watch", "avui://app/demo/view/main", {}, "cancelled-watch",
+               500, "internal", "internal", "cancel-view"),
+      [&cancelled](avui::control::ControlOutcome outcome) {
+        cancelled.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(cancelled.size(), 1u);
+  EXPECT_TRUE(cancelled.front().ok());
+  ASSERT_TRUE(dispatcher->cancel("cancel-view"));
+  application.queue().drain(4096);
+  ASSERT_EQ(cancelled.size(), 2u);
+  ASSERT_TRUE(cancelled.back().error.has_value());
+  EXPECT_EQ(cancelled.back().error->code,
+            avui::control::ControlErrorCode::OperationCancelled);
+
+  std::vector<avui::control::ControlOutcome> expired;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("watch", "avui://app/demo/semantree/main", {},
+               "expired-watch", 500, "internal", "internal", "expire-tree"),
+      [&expired](avui::control::ControlOutcome outcome) {
+        expired.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  clock.advance_ms(500);
+  EXPECT_EQ(application.scheduler().run_due(), 1u);
+  application.queue().drain(4096);
+  ASSERT_EQ(expired.size(), 2u);
+  ASSERT_TRUE(expired.back().error.has_value());
+  EXPECT_EQ(expired.back().error->code,
+            avui::control::ControlErrorCode::OperationCancelled);
+  EXPECT_TRUE(expired.back().error->retryable);
+  const auto counters = dispatcher->counters();
+  EXPECT_EQ(counters.watch_cancelled, 1u);
+  EXPECT_EQ(counters.watch_expired, 1u);
+  EXPECT_EQ(counters.active_subscriptions, 0u);
+}
+
+TEST_F(ControlDispatcherFixture,
+       WatchCoalescesLatestStateUnderQueueBackpressure) {
+  std::vector<avui::control::ControlOutcome> stream;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("watch", "avui://app/demo/view/main/widget/root", {},
+               "backpressured-watch", std::nullopt, "internal", "internal",
+               "cancel-backpressured-watch"),
+      [&stream](avui::control::ControlOutcome outcome) {
+        stream.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  avui::Widget *root = tree->find("root");
+  ASSERT_NE(root, nullptr);
+  for (std::size_t index = 0;
+       index < avui::lane_capacity(avui::Lane::Internal); ++index) {
+    avui::Message filler;
+    filler.fn = [] {};
+    filler.lane = avui::Lane::Internal;
+    EXPECT_EQ(application.queue().post(std::move(filler)),
+              avui::PostResult::Accepted);
+  }
+
+  root->set_availability(avui::Availability::LOADING);
+  clock.advance_ms(50);
+  EXPECT_EQ(application.scheduler().run_due(), 1u);
+  EXPECT_EQ(application.queue().drain(65), 65u);
+  EXPECT_EQ(stream.size(), 1u);
+
+  root->set_visibility(avui::Visibility::COLLAPSED);
+  clock.advance_ms(50);
+  EXPECT_EQ(application.scheduler().run_due(), 1u);
+  EXPECT_EQ(application.queue().drain(65), 65u);
+  EXPECT_EQ(stream.size(), 1u);
+  EXPECT_EQ(dispatcher->counters().watch_events_coalesced, 1u);
+
+  while (application.queue().drain(4096) != 0) {
+  }
+  ASSERT_EQ(stream.size(), 2u);
+  ASSERT_TRUE(stream.back().ok());
+  const nlohmann::json &latest = *stream.back().result;
+  EXPECT_EQ(latest.at("sequence"), 3);
+  EXPECT_EQ(latest.at("generation"), 2);
+  EXPECT_EQ(latest.at("droppedEvents"), 1);
+  EXPECT_EQ(latest.at("diff")
+                .at("value")
+                .at("state")
+                .at("availability"),
+            "LOADING");
+  EXPECT_EQ(latest.at("diff")
+                .at("value")
+                .at("state")
+                .at("visibility"),
+            "COLLAPSED");
+
+  for (std::size_t index = 0;
+       index < avui::lane_capacity(avui::Lane::Internal); ++index) {
+    avui::Message filler;
+    filler.fn = [] {};
+    filler.lane = avui::Lane::Internal;
+    EXPECT_EQ(application.queue().post(std::move(filler)),
+              avui::PostResult::Accepted);
+  }
+  root->set_availability(avui::Availability::AVAILABLE);
+  clock.advance_ms(50);
+  EXPECT_EQ(application.scheduler().run_due(), 1u);
+  EXPECT_EQ(application.queue().drain(65), 65u);
+  clock.advance_ms(50);
+  EXPECT_EQ(application.scheduler().run_due(), 1u);
+  EXPECT_EQ(application.queue().drain(65), 65u);
+  while (application.queue().drain(4096) != 0) {
+  }
+  ASSERT_EQ(stream.size(), 3u);
+  ASSERT_TRUE(stream.back().ok());
+  const nlohmann::json &recovered = *stream.back().result;
+  EXPECT_EQ(recovered.at("sequence"), 4);
+  EXPECT_EQ(recovered.at("generation"), 3);
+  EXPECT_EQ(recovered.at("droppedEvents"), 1);
+  EXPECT_EQ(recovered.at("diff")
+                .at("value")
+                .at("state")
+                .at("availability"),
+            "AVAILABLE");
+  ASSERT_TRUE(dispatcher->cancel("cancel-backpressured-watch"));
+  application.queue().drain(4096);
+}
+
+TEST_F(ControlDispatcherFixture, WatchEnforcesPerSessionSubscriptionBound) {
+  std::vector<avui::control::ControlOutcome> outcomes;
+  for (std::size_t index = 0; index < 65; ++index) {
+    ASSERT_TRUE(dispatcher->submit(
+        envelope("watch", "avui://app/demo/view/main", {},
+                 "bounded-watch-" + std::to_string(index), std::nullopt,
+                 "internal", "internal",
+                 "cancel-bounded-watch-" + std::to_string(index)),
+        [&outcomes](avui::control::ControlOutcome outcome) {
+          outcomes.push_back(std::move(outcome));
+        }));
+  }
+  while (application.queue().drain(4096) != 0) {
+  }
+  ASSERT_EQ(outcomes.size(), 65u);
+  EXPECT_EQ(static_cast<std::size_t>(std::count_if(
+                outcomes.begin(), outcomes.end(),
+                [](const avui::control::ControlOutcome &outcome) {
+                  return outcome.ok();
+                })),
+            64u);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code,
+            avui::control::ControlErrorCode::ValidationFailed);
+  EXPECT_TRUE(outcomes.back().error->retryable);
+  EXPECT_EQ(dispatcher->counters().active_subscriptions, 64u);
+  for (std::size_t index = 0; index < 64; ++index) {
+    EXPECT_TRUE(
+        dispatcher->cancel("cancel-bounded-watch-" + std::to_string(index)));
+  }
+  while (application.queue().drain(4096) != 0) {
+  }
 }
 
 TEST_F(ControlDispatcherFixture, LivenessAndDeadlineAreCheckedAtExecution) {

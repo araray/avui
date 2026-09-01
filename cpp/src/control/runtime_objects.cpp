@@ -45,6 +45,13 @@ bool readable_class(std::string_view value) {
   return classes.count(std::string(value)) != 0;
 }
 
+bool watchable_class(std::string_view value) {
+  static const std::set<std::string> classes = {
+      "view", "widget", "provider", "model", "selection", "tag",
+      "semantree"};
+  return classes.count(std::string(value)) != 0;
+}
+
 const char *provider_mode(data::ProviderMode value) noexcept {
   return value == data::ProviderMode::Pull ? "pull" : "push";
 }
@@ -234,6 +241,36 @@ void ObjectState::validate() const {
 }
 
 nlohmann::json ObjectState::to_json() const {
+  validate();
+  return {{"class", object_class},
+          {"id", identifier},
+          {"address", address},
+          {"state", state}};
+}
+
+void WatchSnapshot::validate() const {
+  if (!watchable_class(object_class)) {
+    fail("watch snapshot class is not watchable");
+  }
+  require_text(identifier, 256, "watch snapshot id");
+  require_text(address, 4096, "watch snapshot address");
+  try {
+    const Address parsed = parse(address);
+    if (canonicalize(address) != address ||
+        parsed.object_class() != object_class || parsed.chain.empty() ||
+        parsed.chain.back().second != identifier) {
+      fail("watch snapshot address does not identify its object");
+    }
+  } catch (const AddressError &) {
+    fail("watch snapshot address must be canonical");
+  }
+  if (!state.is_object()) {
+    fail("watch snapshot payload must be an object");
+  }
+  require_exact_json(state);
+}
+
+nlohmann::json WatchSnapshot::to_json() const {
   validate();
   return {{"class", object_class},
           {"id", identifier},
@@ -791,6 +828,41 @@ RuntimeControlObjectResolver::get(std::string_view canonical_target) const {
   }
   ObjectState result{object_class, identifier, std::string(canonical_target),
                      std::move(state)};
+  result.validate();
+  return result;
+}
+
+std::optional<WatchSnapshot> RuntimeControlObjectResolver::watch_snapshot(
+    std::string_view canonical_target) const {
+  const auto report = inspect(canonical_target);
+  if (!report || !watchable_class(report->object_class)) {
+    return std::nullopt;
+  }
+  nlohmann::json state = nlohmann::json::object();
+  if (report->object_class == "view") {
+    nlohmann::json roots = nlohmann::json::array();
+    if (report->identifier == selected_view_id_) {
+      for (Widget *root : tree_->base_roots()) {
+        roots.push_back(root->address());
+      }
+    }
+    state = {{"state", to_string(application_->views().state(report->identifier))},
+             {"availability",
+              to_string(application_->views().availability(report->identifier))},
+             {"selected", report->identifier == selected_view_id_},
+             {"rootAddresses", std::move(roots)}};
+  } else if (report->object_class == "tag") {
+    state = {{"indexGeneration", sources_.tags->generation()},
+             {"memberAddresses", tag_children(report->identifier, false)}};
+  } else {
+    const auto readable = get(canonical_target);
+    if (!readable) {
+      return std::nullopt;
+    }
+    state = readable->state;
+  }
+  WatchSnapshot result{report->object_class, report->identifier,
+                       std::string(canonical_target), std::move(state)};
   result.validate();
   return result;
 }

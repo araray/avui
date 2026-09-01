@@ -889,7 +889,7 @@ class DeclarativeRuntimeHost:
         )
         self.control = ControlDispatcher(
             self.application.queue,
-            self.application.clock,
+            self.application.scheduler,
             RuntimeControlObjectResolver(
                 self.application,
                 self.tree,

@@ -12,8 +12,8 @@
 #include <avui/control/envelope.hpp>
 
 namespace avui {
-class Clock;
 class Queue;
+class Scheduler;
 } // namespace avui
 
 namespace avui::control {
@@ -55,13 +55,18 @@ struct ControlDispatcherCounters {
   std::uint64_t failed = 0;
   std::uint64_t cancelled_on_close = 0;
   std::uint64_t completion_failures = 0;
+  std::uint64_t active_subscriptions = 0;
+  std::uint64_t watch_events = 0;
+  std::uint64_t watch_events_coalesced = 0;
+  std::uint64_t watch_expired = 0;
+  std::uint64_t watch_cancelled = 0;
 };
 
 class ControlDispatcher {
 public:
   using Completion = std::function<void(ControlOutcome)>;
 
-  ControlDispatcher(Queue &queue, Clock &clock,
+  ControlDispatcher(Queue &queue, Scheduler &scheduler,
                     std::shared_ptr<ControlObjectResolver> resolver,
                     SessionRegistry *sessions = nullptr);
   ~ControlDispatcher();
@@ -69,10 +74,13 @@ public:
   ControlDispatcher(const ControlDispatcher &) = delete;
   ControlDispatcher &operator=(const ControlDispatcher &) = delete;
 
-  // Validates operation arguments synchronously, then posts exactly one
-  // non-coalescible Lane::Internal callback. False means queue backpressure;
-  // no completion is retained or invoked in that case.
+  // Validates operation arguments synchronously, then posts one
+  // non-coalescible Lane::Internal admission callback. Ordinary operations
+  // complete once; watch retains the completion for its bounded stream until
+  // cancel, expiry, authorization loss, target loss, or dispatcher close.
+  // False means queue backpressure; no completion is retained or invoked.
   bool submit(ControlEnvelope envelope, Completion completion);
+  bool cancel(std::string cancellation_token);
   void close() noexcept;
   ControlDispatcherCounters counters() const;
 

@@ -1109,7 +1109,7 @@ class DeclarativeRuntimeHost::Impl {
             },
             approvals_.get());
         control_ = std::make_unique<control::ControlDispatcher>(
-            app_.queue(), app_.clock(),
+            app_.queue(), app_.scheduler(),
             std::make_shared<control::RuntimeControlObjectResolver>(
                 app_, *tree_, selected_view_id_,
                 control::RuntimeControlObjectSources{

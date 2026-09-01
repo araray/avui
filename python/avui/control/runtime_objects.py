@@ -49,6 +49,9 @@ _GET_OBJECT_CLASSES: Final = frozenset(
         "semantree",
     }
 )
+_WATCH_OBJECT_CLASSES: Final = frozenset(
+    {"view", "widget", "provider", "model", "selection", "tag", "semantree"}
+)
 
 
 class ControlObjectResolverError(ValueError):
@@ -173,6 +176,71 @@ class ObjectState:
 
 
 @dataclass(frozen=True, slots=True)
+class WatchSnapshot:
+    """One isolated exact-JSON snapshot for a watchable live object."""
+
+    object_class: str
+    identifier: str
+    address: str
+    state: dict[str, object]
+
+    def __post_init__(self) -> None:
+        if self.object_class not in _WATCH_OBJECT_CLASSES:
+            raise ControlObjectResolverError("watch snapshot class is not watchable")
+        if (
+            not isinstance(self.identifier, str)
+            or not self.identifier
+            or self.identifier in {".", ".."}
+            or "\x00" in self.identifier
+            or len(self.identifier) > 256
+        ):
+            raise ControlObjectResolverError("watch snapshot id must be bounded text")
+        if not isinstance(self.address, str) or len(self.address) > 4096:
+            raise ControlObjectResolverError("watch snapshot address must be bounded")
+        try:
+            parsed = parse_address(self.address)
+            if (
+                canonicalize_address(self.address) != self.address
+                or parsed.object_class != self.object_class
+                or not parsed.chain
+                or parsed.chain[-1][1] != self.identifier
+            ):
+                raise ControlObjectResolverError(
+                    "watch snapshot address does not identify its object"
+                )
+        except (TypeError, ValueError) as error:
+            if isinstance(error, ControlObjectResolverError):
+                raise
+            raise ControlObjectResolverError(
+                "watch snapshot address must be canonical"
+            ) from error
+        if not isinstance(self.state, dict):
+            raise TypeError("watch snapshot payload must be an object")
+        try:
+            isolated = json.loads(
+                json.dumps(
+                    self.state,
+                    allow_nan=False,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+        except (TypeError, ValueError, UnicodeError) as error:
+            raise ControlObjectResolverError(
+                "watch snapshot payload must be exact JSON"
+            ) from error
+        object.__setattr__(self, "state", isolated)
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "class": self.object_class,
+            "id": self.identifier,
+            "address": self.address,
+            "state": deepcopy(self.state),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeSnapshotRecord:
     """Value-free metadata for one retained immutable snapshot object."""
 
@@ -206,6 +274,8 @@ class ControlObjectResolver(Protocol):
     def list(self, canonical_scope: str) -> tuple[str, ...] | None: ...
 
     def get(self, canonical_target: str) -> ObjectState | None: ...
+
+    def watch_snapshot(self, canonical_target: str) -> WatchSnapshot | None: ...
 
 
 class RuntimeControlObjectResolver:
@@ -802,6 +872,39 @@ class RuntimeControlObjectResolver:
             assert object_class == "semantree"
             state = cast(dict[str, object], self._semantic_tree.snapshot())
         return ObjectState(object_class, identifier, canonical_target, state)
+
+    def watch_snapshot(self, canonical_target: str) -> WatchSnapshot | None:
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class not in _WATCH_OBJECT_CLASSES:
+            return None
+        object_class = report.object_class
+        identifier = report.identifier
+        state: dict[str, object]
+        if object_class == "view":
+            state = {
+                "state": self._application.views.state(identifier).value,
+                "availability": self._application.views.availability(identifier).value,
+                "selected": identifier == self._selected_view_id,
+                "rootAddresses": (
+                    [root.address for root in self._tree.base_roots]
+                    if identifier == self._selected_view_id
+                    else []
+                ),
+            }
+        elif object_class == "tag":
+            assert self._tags is not None
+            state = {
+                "indexGeneration": self._tags.generation,
+                "memberAddresses": list(
+                    self._tag_children(identifier, bounded=False)
+                ),
+            }
+        else:
+            readable = self.get(canonical_target)
+            if readable is None:
+                return None
+            state = readable.state
+        return WatchSnapshot(object_class, identifier, canonical_target, state)
 
     def list(self, canonical_scope: str) -> tuple[str, ...] | None:
         report = self.inspect(canonical_scope)
