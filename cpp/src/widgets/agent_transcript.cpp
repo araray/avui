@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <avui/control/audit.hpp>
 #include <avui/text/grapheme.hpp>
 #include <avui/text/sanitize.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -967,9 +968,23 @@ AgentTranscript::AgentTranscript(
               return value;
           };
           return declaration;
+      }()),
+      persist_content_(&properties(), "persist_content", [enabled = model.config().persist_content] {
+          PropertyDeclaration<bool> declaration;
+          declaration.initial = enabled;
+          declaration.invalidation = InvalidationClass::Semantics;
+          declaration.config_eligible = true;
+          return declaration;
       }()) {
     timestamp_mode_.add_observer(
         [this](const std::string&, const std::string&) { update_all_headers(); });
+    persist_content_.add_observer([this](bool, bool enabled) {
+        if (!enabled) {
+            persist_content_audited_ = false;
+            return;
+        }
+        audit_persist_content_enabled();
+    });
     model_observer_ = model_.add_observer(
         [this](const TranscriptChange& change) { note_model_change(change); });
     rebuild_projection();
@@ -1292,9 +1307,36 @@ void AgentTranscript::detach_transcript_commands() {
     transcript_commands_ = nullptr;
 }
 
+void AgentTranscript::audit_persist_content_enabled() {
+    WidgetTree* owner = tree();
+    if (owner == nullptr || persist_content_audited_) {
+        return;
+    }
+    control::AuditLog* audit = owner->operator_audit_log();
+    if (audit == nullptr) {
+        return;
+    }
+    control::AuditEntry entry;
+    entry.session_id = "internal";
+    entry.adapter = "host";
+    entry.client_identity = control::internal_audit_identity();
+    entry.trace_id = "transcript-persistence-" + std::string(id()) + "-" +
+                     std::to_string(++persist_content_audit_sequence_);
+    entry.event = "operation.invoke";
+    entry.status = "completed";
+    entry.payload = nlohmann::json{{"persist_content", true}};
+    entry.operation = "transcript.persistence.enable";
+    entry.target = address();
+    audit->append(std::move(entry));
+    persist_content_audited_ = true;
+}
+
 void AgentTranscript::on_mount() {
     TextView::on_mount();
     register_transcript_commands();
+    if (persist_content()) {
+        audit_persist_content_enabled();
+    }
 }
 
 void AgentTranscript::on_unmount() {

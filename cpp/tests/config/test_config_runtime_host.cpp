@@ -241,6 +241,18 @@ views:
 )yaml");
 }
 
+ConstructionPlan agent_content_plan() {
+    return plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Agent Content Host, id: com.example.agent-content-host, profile: agent-repl}
+settings: {target_fps: 60}
+views:
+  main:
+    children:
+      - {type: agent-transcript, id: root, persist_content: true}
+)yaml");
+}
+
 ConstructionPlan composer_plan() {
     return plan_from(R"yaml(
 schema: avui.app/v1
@@ -1043,6 +1055,142 @@ TEST(ConfigRuntimeHost,
     backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
     DeclarativeRuntimeHost restarted(agent_plan(), backend, clock, config());
     EXPECT_EQ(restarted.agent_session_id(), "sess_second");
+}
+
+TEST(ConfigRuntimeHost,
+     AgentTranscriptSnapshotDefaultsToMetadataOnlyAndRestoresHonestly) {
+    RuntimeStateDirectory state;
+    const auto config = [&] {
+        RuntimeHostConfig selected;
+        selected.activate_providers = false;
+        selected.state_path = state.path();
+        selected.persistence_instance_id = "agent-transcript-test";
+        selected.agent_session_id_factory = [] { return "sess_transcript"; };
+        selected.persistence_redactor =
+            [](const persistence::CaptureContext&,
+               const nlohmann::json& value) {
+                return persistence::RedactionResult::keep(value);
+            };
+        return selected;
+    };
+
+    {
+        VirtualClock clock;
+        backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+        DeclarativeRuntimeHost host(agent_plan(), backend, clock, config());
+        host.start();
+        auto* transcript = dynamic_cast<widgets::AgentTranscript*>(
+            host.widgets().find("root"));
+        ASSERT_NE(transcript, nullptr);
+        transcript->model().append_block(widgets::TranscriptRole::User,
+                                         "not persisted", 1000);
+        host.application().drain(4096);
+        ASSERT_NE(host.request_shutdown("save transcript metadata"),
+                  PostResult::Rejected);
+        while (host.application().state() != AppState::TERMINATED) {
+            (void)host.run_cycle();
+        }
+        EXPECT_TRUE(std::filesystem::exists(state.path()))
+            << nlohmann::json(host.diagnostics()).dump();
+    }
+
+    const auto persisted = state.read("com.example.agent-host")
+                               .sections.at("agent-session")
+                               .fields.at("transcript");
+    EXPECT_FALSE(persisted.at("persist_content").get<bool>());
+    EXPECT_EQ(persisted.at("meta").at("block_count"), 1);
+    EXPECT_FALSE(persisted.contains("content"));
+
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost resumed(agent_plan(), backend, clock, config());
+    resumed.start();
+    auto* restored = dynamic_cast<widgets::AgentTranscript*>(
+        resumed.widgets().find("root"));
+    ASSERT_NE(restored, nullptr);
+    ASSERT_EQ(restored->model().blocks().size(), 1u);
+    EXPECT_TRUE(restored->model().blocks()[0].content.empty());
+    EXPECT_FALSE(restored->model().blocks()[0].content_available);
+    EXPECT_NE(restored->export_text().find("[content unavailable]"),
+              std::string::npos);
+    ASSERT_NE(resumed.request_shutdown("metadata restore complete"),
+              PostResult::Rejected);
+    while (resumed.application().state() != AppState::TERMINATED) {
+        (void)resumed.run_cycle();
+    }
+}
+
+TEST(ConfigRuntimeHost,
+     AgentTranscriptOptInContentIsSavedRestoredAndAudited) {
+    RuntimeStateDirectory state;
+    const auto config = [&] {
+        RuntimeHostConfig selected;
+        selected.activate_providers = false;
+        selected.state_path = state.path();
+        selected.persistence_instance_id = "agent-content-test";
+        selected.agent_session_id_factory = [] { return "sess_content"; };
+        selected.persistence_redactor =
+            [](const persistence::CaptureContext&,
+               const nlohmann::json& value) {
+                return persistence::RedactionResult::keep(value);
+            };
+        return selected;
+    };
+
+    {
+        VirtualClock clock;
+        backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+        DeclarativeRuntimeHost host(agent_content_plan(), backend, clock,
+                                    config());
+        host.start();
+        auto* transcript = dynamic_cast<widgets::AgentTranscript*>(
+            host.widgets().find("root"));
+        ASSERT_NE(transcript, nullptr);
+        const auto records = host.control_audit().records();
+        EXPECT_NE(std::find_if(
+                      records.begin(), records.end(),
+                      [transcript](const control::AuditRecord& record) {
+                          return record.operation ==
+                                     "transcript.persistence.enable" &&
+                                 record.target == transcript->address();
+                      }),
+                  records.end());
+        transcript->model().append_block(widgets::TranscriptRole::Assistant,
+                                         "saved answer", 1000);
+        host.application().drain(4096);
+        ASSERT_NE(host.request_shutdown("save transcript content"),
+                  PostResult::Rejected);
+        while (host.application().state() != AppState::TERMINATED) {
+            (void)host.run_cycle();
+        }
+        EXPECT_TRUE(std::filesystem::exists(state.path()))
+            << nlohmann::json(host.diagnostics()).dump();
+    }
+
+    const auto persisted = state.read("com.example.agent-content-host")
+                               .sections.at("agent-session")
+                               .fields.at("transcript");
+    EXPECT_TRUE(persisted.at("persist_content").get<bool>());
+    EXPECT_EQ(persisted.at("content"),
+              (nlohmann::json::array(
+                  {{{"id", 1}, {"text", "saved answer"}}})));
+
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost resumed(agent_content_plan(), backend, clock,
+                                   config());
+    resumed.start();
+    auto* restored = dynamic_cast<widgets::AgentTranscript*>(
+        resumed.widgets().find("root"));
+    ASSERT_NE(restored, nullptr);
+    ASSERT_EQ(restored->model().blocks().size(), 1u);
+    EXPECT_EQ(restored->model().blocks()[0].content, "saved answer");
+    EXPECT_TRUE(restored->model().blocks()[0].content_available);
+    ASSERT_NE(resumed.request_shutdown("content restore complete"),
+              PostResult::Rejected);
+    while (resumed.application().state() != AppState::TERMINATED) {
+        (void)resumed.run_cycle();
+    }
 }
 
 TEST(ConfigRuntimeHost, SessionNewIsDisabledOutsideAgentProfile) {

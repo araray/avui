@@ -55,6 +55,7 @@ struct AgentTranscriptConfig {
     std::size_t max_block_bytes = kDefaultTranscriptBlockBytes;
     std::size_t max_total_bytes = kDefaultTranscriptTotalBytes;
     std::size_t max_total_lines = kDefaultTranscriptTotalLines;
+    bool persist_content = false;
 };
 
 struct TranscriptBlock {
@@ -232,6 +233,8 @@ class AgentTranscript final : public TextView {
     const AgentTranscriptModel& model() const noexcept { return model_; }
     TranscriptTimestampMode timestamp_mode() const noexcept;
     void set_timestamp_mode(TranscriptTimestampMode mode);
+    bool persist_content() const noexcept { return persist_content_.get(); }
+    void set_persist_content(bool enabled) { persist_content_.set(enabled); }
 
     std::vector<std::string> style_parts() const override;
     nlohmann::json inspect() const override;
@@ -261,12 +264,16 @@ class AgentTranscript final : public TextView {
     void update_all_headers();
     void register_transcript_commands();
     void detach_transcript_commands();
+    void audit_persist_content_enabled();
 
     std::shared_ptr<AgentTranscriptModel> owned_model_;
     AgentTranscriptModel& model_;
     std::uint64_t model_observer_ = 0;
     std::map<std::uint64_t, std::uint64_t> header_lines_;
     Property<std::string> timestamp_mode_;
+    Property<bool> persist_content_;
+    bool persist_content_audited_ = false;
+    std::uint64_t persist_content_audit_sequence_ = 0;
     commands::CommandRegistry* transcript_commands_ = nullptr;
     std::vector<std::uint64_t> transcript_command_handlers_;
     std::shared_ptr<int> transcript_alive_ = std::make_shared<int>(0);

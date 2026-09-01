@@ -527,6 +527,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
                 "timestamp_mode": _bindable(
                     _enum(["absolute", "relative"], "absolute")
                 ),
+                "persist_content": _bindable(_boolean(False)),
                 "highlight": _defaulted({"type": "array"}, []),
             },
         ),

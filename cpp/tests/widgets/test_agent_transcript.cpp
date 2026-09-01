@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <avui/commands/commands.hpp>
+#include <avui/control/audit.hpp>
 #include <avui/events/channels.hpp>
 #include <avui/runtime/interrupt.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -140,6 +141,36 @@ TEST(AgentTranscriptModel,
     EXPECT_THROW(exact.restore_persistence(broken, content),
                  std::invalid_argument);
     EXPECT_EQ(exact.inspect(), before);
+}
+
+TEST(AgentTranscript, ContentPersistenceDefaultsOffAndAuditsEnableEdges) {
+    EXPECT_FALSE(AgentTranscript(config("default")).persist_content());
+
+    Application app("transcript-persistence-audit");
+    WidgetTree::Config tree_config;
+    tree_config.queue = &app.queue();
+    WidgetTree tree(std::move(tree_config));
+    AgentTranscriptConfig transcript_config;
+    transcript_config.persist_content = true;
+    auto transcript = std::make_unique<AgentTranscript>(
+        config("transcript"), transcript_config);
+    AgentTranscript* mounted = transcript.get();
+    tree.mount_root(std::move(transcript));
+    app.drain(4096);
+
+    const auto initial = tree.operator_audit_log()->records();
+    ASSERT_EQ(initial.size(), 1u);
+    EXPECT_EQ(initial[0].event, "operation.invoke");
+    EXPECT_EQ(initial[0].operation,
+              std::optional<std::string>("transcript.persistence.enable"));
+    EXPECT_EQ(initial[0].target,
+              std::optional<std::string>(mounted->address()));
+
+    mounted->set_persist_content(false);
+    mounted->set_persist_content(true);
+    EXPECT_EQ(tree.operator_audit_log()->records().size(), 2u);
+    tree.shutdown_unmount_all();
+    app.run_shutdown("test complete");
 }
 
 TEST(AgentTranscript, ProjectsStatusesCollapseTimestampsAndAccessibility) {

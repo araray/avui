@@ -46,7 +46,7 @@ from avui.control import (
     SnapshotControlService,
     SnapshotRestoreResult,
 )
-from avui.core import PersistenceField
+from avui.core import PersistenceField, Sensitivity
 from avui.core.persistence import JsonValue
 from avui.events import ChannelHub, EventRouter
 from avui.focus import FocusManager, ScopeConfig, SuspendedStack
@@ -68,6 +68,7 @@ from avui.persistence import (
     SnapshotStore,
     WriteResult,
     capture_snapshot_section,
+    capture_declared_fields,
 )
 from avui.render import FramePipeline, PipelineConfig
 from avui.runtime import (
@@ -112,6 +113,7 @@ from avui.widgets import (
     DialogConfirmationService,
     DiffReviewActionService,
     PromptTemplateRegistry,
+    AgentTranscript,
     Tabs,
     ToolActionService,
 )
@@ -833,6 +835,7 @@ class DeclarativeRuntimeHost:
         self.persistence_coalescer: SnapshotSaveCoalescer | None = None
         self._persistence_timer = 0
         self._last_persistence_fields: dict[str, object] | None = None
+        self._last_agent_profile_fields: dict[str, object] | None = None
         self._shutdown_snapshot: SnapshotEnvelope | None = None
         self._persistence_tracking = False
         self._loaded_persistence_snapshot: SnapshotEnvelope | None = None
@@ -1638,6 +1641,74 @@ class DeclarativeRuntimeHost:
             pending.extend(widget.children)
         return identifiers
 
+    def _agent_transcript(self) -> AgentTranscript | None:
+        matches = tuple(
+            widget
+            for identifier in self.forest.widget_ids
+            if isinstance((widget := self.forest.find(identifier)), AgentTranscript)
+        )
+        if len(matches) > 1:
+            self.diagnose(
+                "agent-session found multiple transcripts; using the first "
+                f"stable widget ID {matches[0].identifier!r}"
+            )
+        return matches[0] if matches else None
+
+    def _agent_profile_fields_for_snapshot(self) -> dict[str, object]:
+        if _application_value(self.plan, "profile") != "agent-repl":
+            return {}
+        transcript = self._agent_transcript()
+        if transcript is None:
+            return {}
+        declarations = [
+            PersistenceField(
+                "persist_content", "boolean", False, Sensitivity.INTERNAL
+            ),
+            PersistenceField("meta", "object", {}, Sensitivity.INTERNAL),
+        ]
+        values: dict[str, object] = {
+            "persist_content": transcript.persist_content,
+            "meta": transcript.model.persistence_metadata(),
+        }
+        if transcript.persist_content:
+            declarations.append(
+                PersistenceField("content", "array", [], Sensitivity.SENSITIVE)
+            )
+            values["content"] = transcript.model.persistence_content()
+        redactor = self.config.persistence_redactor or _exclude_sensitive
+        projected = capture_declared_fields(
+            PersistenceObject(
+                "agent-session.transcript", tuple(declarations), values
+            ),
+            redactor=redactor,
+        )
+        return {"transcript": projected}
+
+    def _apply_agent_session_persistence(self) -> None:
+        raw = self._retained_agent_session_fields.get("transcript")
+        if raw is None:
+            return
+        transcript = self._agent_transcript()
+        if transcript is None:
+            self.diagnose(
+                "agent-session restore ignored transcript state because no "
+                "agent-transcript widget exists"
+            )
+            return
+        if (
+            not isinstance(raw, dict)
+            or not {"persist_content", "meta"} <= set(raw)
+            or not set(raw) <= {"persist_content", "meta", "content"}
+            or type(raw.get("persist_content")) is not bool
+            or ("content" in raw and raw.get("persist_content") is not True)
+        ):
+            self.diagnose("agent-session restore ignored invalid transcript fields")
+            return
+        try:
+            transcript.model.restore_persistence(raw["meta"], raw.get("content"))
+        except (TypeError, ValueError) as error:
+            self.diagnose(f"agent-session transcript restore ignored: {error}")
+
     def _capture_persistence_section(
         self, view_scope: str | None = None
     ) -> SnapshotSection:
@@ -1781,6 +1852,7 @@ class DeclarativeRuntimeHost:
         self, last_active_ms: int
     ) -> dict[str, object]:
         fields = dict(self._retained_agent_session_fields)
+        fields.update(self._agent_profile_fields_for_snapshot())
         if self._agent_session_id:
             fields["session"] = {
                 "id": self._agent_session_id,
@@ -1943,9 +2015,14 @@ class DeclarativeRuntimeHost:
         try:
             section = self._capture_persistence_section()
             fields = dict(section.fields)
-            if self._last_persistence_fields == fields:
+            profile_fields = self._agent_profile_fields_for_snapshot()
+            if (
+                self._last_persistence_fields == fields
+                and self._last_agent_profile_fields == profile_fields
+            ):
                 return
             self._last_persistence_fields = fields
+            self._last_agent_profile_fields = profile_fields
             coalescer.notify(
                 self._make_persistence_snapshot(section),
                 now_ms=self.application.clock.now_ms,
@@ -1974,6 +2051,7 @@ class DeclarativeRuntimeHost:
             self._last_persistence_fields = dict(
                 self._capture_persistence_section().fields
             )
+            self._last_agent_profile_fields = self._agent_profile_fields_for_snapshot()
             self._persistence_tracking = True
         except Exception as error:
             self.diagnose(f"persistence baseline capture failed: {error}")
@@ -2419,6 +2497,7 @@ class DeclarativeRuntimeHost:
             self.application.views.activate(self.view.id, "declarative startup")
             self.application.drain(4096)
             self._apply_mounted_persistence()
+            self._apply_agent_session_persistence()
             self.application.drain(4096)
             self._establish_persistence_baseline()
 

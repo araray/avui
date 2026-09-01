@@ -74,11 +74,13 @@ from avui.widget import ConfirmationRequest, ItemRendererRegistry, TextValidator
 from avui.widgets import (
     AgentCompletionRegistry,
     AgentComposer,
+    AgentTranscript,
     Button,
     CanvasRendererRegistry,
     Dialog,
     PromptTemplateRegistry,
     Table,
+    TranscriptRole,
 )
 import avui.config.runtime_host as runtime_host_module
 
@@ -1362,6 +1364,138 @@ views:
     restarted = make_host()
     assert restarted.agent_session_id == "sess_second"
     restarted.close()
+
+
+def test_agent_transcript_snapshot_defaults_to_metadata_only_and_restores_honestly(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "agent-transcript-session.yaml"
+    config_path.write_text(
+        """\
+schema: avui.app/v1
+application: {name: Transcript session, id: com.example.transcript-session, profile: agent-repl}
+views:
+  main:
+    children:
+      - {type: agent-transcript, id: transcript}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    state_path = tmp_path / "transcript-state.json"
+
+    def make_host() -> DeclarativeRuntimeHost:
+        return DeclarativeRuntimeHost(
+            loaded.plan,
+            loaded.source.document,
+            config_path,
+            RuntimeHostConfig(
+                activate_providers=False,
+                force_ascii=True,
+                state_path=state_path,
+                persistence_instance_id="transcript-session-test",
+                agent_session_id_factory=lambda: "sess_transcript",
+                persistence_redactor=lambda _context, value: RedactionResult.keep(
+                    value
+                ),
+            ),
+            HeadlessBackend(HeadlessConfig(Size(60, 12))),
+        )
+
+    first = make_host()
+    first.start()
+    transcript = first.tree.find("transcript")
+    assert isinstance(transcript, AgentTranscript)
+    transcript.model.append_block(TranscriptRole.USER, "not persisted", 1000)
+    first.application.drain(4096)
+    first.close()
+
+    saved = decode_snapshot(
+        state_path.read_bytes(), expected_app="com.example.transcript-session"
+    )
+    persisted = saved.sections["agent-session"].fields["transcript"]
+    assert persisted["persist_content"] is False
+    assert persisted["meta"]["block_count"] == 1
+    assert "content" not in persisted
+
+    resumed = make_host()
+    resumed.start()
+    restored = resumed.tree.find("transcript")
+    assert isinstance(restored, AgentTranscript)
+    assert len(restored.model.blocks) == 1
+    assert restored.model.blocks[0].content == ""
+    assert not restored.model.blocks[0].content_available
+    assert "[content unavailable]" in restored.export_text
+    resumed.close()
+
+
+def test_agent_transcript_opt_in_content_is_saved_restored_and_audited(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "agent-transcript-content.yaml"
+    config_path.write_text(
+        """\
+schema: avui.app/v1
+application: {name: Transcript content, id: com.example.transcript-content, profile: agent-repl}
+views:
+  main:
+    children:
+      - {type: agent-transcript, id: transcript, persist_content: true}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    state_path = tmp_path / "transcript-content-state.json"
+
+    def make_host() -> DeclarativeRuntimeHost:
+        return DeclarativeRuntimeHost(
+            loaded.plan,
+            loaded.source.document,
+            config_path,
+            RuntimeHostConfig(
+                activate_providers=False,
+                force_ascii=True,
+                state_path=state_path,
+                persistence_instance_id="transcript-content-test",
+                agent_session_id_factory=lambda: "sess_content",
+                persistence_redactor=lambda _context, value: RedactionResult.keep(
+                    value
+                ),
+            ),
+            HeadlessBackend(HeadlessConfig(Size(60, 12))),
+        )
+
+    first = make_host()
+    first.start()
+    transcript = first.tree.find("transcript")
+    assert isinstance(transcript, AgentTranscript)
+    assert any(
+        record.operation == "transcript.persistence.enable"
+        and record.target == transcript.address
+        for record in first.control_audit.records
+    )
+    transcript.model.append_block(TranscriptRole.ASSISTANT, "saved answer", 1000)
+    first.application.drain(4096)
+    first.close()
+
+    saved = decode_snapshot(
+        state_path.read_bytes(), expected_app="com.example.transcript-content"
+    )
+    persisted = saved.sections["agent-session"].fields["transcript"]
+    assert persisted["persist_content"] is True
+    assert persisted["content"] == [{"id": 1, "text": "saved answer"}]
+
+    resumed = make_host()
+    resumed.start()
+    restored = resumed.tree.find("transcript")
+    assert isinstance(restored, AgentTranscript)
+    assert restored.model.blocks[0].content == "saved answer"
+    assert restored.model.blocks[0].content_available
+    resumed.close()
 
 
 def test_session_new_is_queryably_disabled_outside_agent_profile() -> None:

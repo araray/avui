@@ -14813,3 +14813,32 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: connect these projections to the version-3 agent-session section in
   both hosts, add the default-off declarative `persist_content` switch and its
   operator audit record, then adapt composer/layout/model/viewport fields.
+
+### R50 — end-to-end transcript session persistence (AVUI-AGT-018…020 / AVUI-SER-019…020 PARTIAL)
+
+- Added the bindable `agent-transcript.persist_content` property and closed
+  declarative schema member in both runtimes. Its normalized default is
+  `false`; direct and declarative construction expose the same value.
+- Every false-to-true edge appends a host-origin `operation.invoke` audit
+  record for `transcript.persistence.enable` against the transcript's
+  canonical address. Initial `true` configuration is audited on mount, and a
+  disable/re-enable sequence produces a new record. The ordinary host audit
+  store makes these records durable whenever persistence is active.
+- Both hosts now adapt the first stable-ID transcript into Table 10.10's
+  `transcript` field: `persist_content` and content-free `meta` are always
+  captured; `content` is declared sensitive and reaches the snapshot only
+  after explicit opt-in and the configured persistence redactor. The safe
+  default redactor excludes it.
+- Startup validates the exact transcript field shape and restores the model
+  after tree mount but before the first frame. Invalid profile state is ignored
+  with a bounded diagnostic; valid metadata-only state renders explicit
+  unavailable markers, while retained content restores exact IDs and text.
+- Profile projections participate in persistence change detection separately
+  from generic widget fields, so transcript mutations schedule coalesced saves
+  even when no ordinary persistence field changed.
+- Verification: **76 Python runtime-host/transcript/configuration tests** pass
+  with Ruff and strict mypy clean. The warning-clean native build succeeds and
+  **59 native runtime-host/transcript/configuration tests** pass. Diff hygiene
+  is clean. No CI/workflow file was touched.
+- Next: adapt composer history/default-disable/draft opt-in, then layout,
+  model, viewport, and session index fields.

@@ -158,6 +158,31 @@ def test_persistence_restores_exact_content_or_honest_metadata_only_state() -> N
     assert exact.inspect() == before
 
 
+def test_content_persistence_is_default_off_and_audits_each_enable_edge() -> None:
+    assert not AgentTranscript(WidgetConfig("default")).persist_content
+
+    app = Application("transcript-persistence-audit")
+    tree = WidgetTree(WidgetTreeConfig(app.queue))
+    transcript = AgentTranscript(
+        WidgetConfig("transcript"),
+        model_config=AgentTranscriptConfig(persist_content=True),
+    )
+    tree.mount_root(transcript)
+    app.drain(4096)
+
+    records = tree.operator_audit.records
+    assert len(records) == 1
+    assert records[0].event == "operation.invoke"
+    assert records[0].operation == "transcript.persistence.enable"
+    assert records[0].target == transcript.address
+
+    assert transcript.set_persist_content(False)
+    assert transcript.set_persist_content(True)
+    assert len(tree.operator_audit.records) == 2
+    tree.close()
+    app.run_shutdown("test complete")
+
+
 def test_widget_projects_collapse_timestamps_and_accessibility() -> None:
     model = AgentTranscriptModel()
     user = model.append_block(TranscriptRole.USER, "hello", 1000)

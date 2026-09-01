@@ -10,6 +10,7 @@ from enum import Enum
 from typing import Any
 import weakref
 
+from avui.control import AuditEntry, INTERNAL_AUDIT_IDENTITY
 from avui.commands import (
     ArgField,
     ArgKind,
@@ -77,6 +78,7 @@ class AgentTranscriptConfig:
     max_block_bytes: int = DEFAULT_TRANSCRIPT_BLOCK_BYTES
     max_total_bytes: int = DEFAULT_TRANSCRIPT_TOTAL_BYTES
     max_total_lines: int = DEFAULT_TRANSCRIPT_TOTAL_LINES
+    persist_content: bool = False
 
     def __post_init__(self) -> None:
         for name in (
@@ -103,6 +105,8 @@ class AgentTranscriptConfig:
             )
         if not 1 <= self.max_total_lines <= _MAX_TRANSCRIPT_LINES:
             raise ValueError("agent transcript max_total_lines must be in [1, 1000000]")
+        if type(self.persist_content) is not bool:
+            raise TypeError("agent transcript persist_content must be a boolean")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1005,9 +1009,22 @@ class AgentTranscript(TextView):
                 config_eligible=True,
             ),
         )
+        self._persist_content = Property(
+            self.properties,
+            "persist_content",
+            PropertyDeclaration(
+                bool,
+                self._model.config.persist_content,
+                invalidation=InvalidationClass.SEMANTICS,
+                config_eligible=True,
+            ),
+        )
         self._header_lines: dict[int, int] = {}
         self._transcript_command_handlers: list[int] = []
+        self._persist_content_audited = False
+        self._persist_content_audit_sequence = 0
         self._timestamp_mode.add_observer(lambda _old, _new: self._update_all_headers())
+        self._persist_content.add_observer(self._persist_content_changed)
         owner = weakref.ref(self)
 
         def model_changed(change: TranscriptChange) -> None:
@@ -1037,6 +1054,42 @@ class AgentTranscript(TextView):
         if not isinstance(mode, TranscriptTimestampMode):
             raise TypeError("agent transcript timestamp mode must be typed")
         return self._timestamp_mode.set(mode.value)
+
+    @property
+    def persist_content(self) -> bool:
+        return self._persist_content.get()
+
+    def set_persist_content(self, enabled: bool) -> bool:
+        if type(enabled) is not bool:
+            raise TypeError("agent transcript persist_content must be a boolean")
+        return self._persist_content.set(enabled)
+
+    def _persist_content_changed(self, _old: bool, enabled: bool) -> None:
+        if not enabled:
+            self._persist_content_audited = False
+            return
+        self._audit_persist_content_enabled()
+
+    def _audit_persist_content_enabled(self) -> None:
+        owner = self.tree
+        if owner is None or self._persist_content_audited:
+            return
+        self._persist_content_audit_sequence += 1
+        owner.operator_audit.append(
+            AuditEntry(
+                "internal",
+                "host",
+                INTERNAL_AUDIT_IDENTITY,
+                f"transcript-persistence-{self.identifier}-"
+                f"{self._persist_content_audit_sequence}",
+                "operation.invoke",
+                "completed",
+                {"persist_content": True},
+                operation="transcript.persistence.enable",
+                target=self.address,
+            )
+        )
+        self._persist_content_audited = True
 
     @staticmethod
     def _render_timestamp(
@@ -1286,6 +1339,8 @@ class AgentTranscript(TextView):
     def on_mount(self) -> None:
         super().on_mount()
         self._register_transcript_commands()
+        if self.persist_content:
+            self._audit_persist_content_enabled()
 
     def on_unmount(self) -> None:
         errors: list[BaseException] = []
@@ -1328,6 +1383,7 @@ class AgentTranscript(TextView):
         output = super().inspect()
         transcript = self._model.inspect()
         transcript["timestamp_mode"] = self.timestamp_mode.value
+        transcript["persist_content"] = self.persist_content
         output["agent_transcript"] = transcript
         output["accessibility"] = {
             "role": "log",

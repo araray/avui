@@ -48,6 +48,7 @@
 #include <avui/widget/registry.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_composer.hpp>
+#include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/agent_approval.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/containers.hpp>
@@ -1074,6 +1075,86 @@ class DeclarativeRuntimeHost::Impl {
         return identifiers;
     }
 
+    widgets::AgentTranscript* agent_transcript() const {
+        if (forest_ == nullptr) {
+            return nullptr;
+        }
+        for (const std::string& identifier : forest_->widget_ids()) {
+            if (auto* transcript =
+                    dynamic_cast<widgets::AgentTranscript*>(
+                        forest_->find(identifier))) {
+                return transcript;
+            }
+        }
+        return nullptr;
+    }
+
+    nlohmann::json agent_profile_fields_for_snapshot() const {
+        if (!agent_repl_profile(plan_)) {
+            return nlohmann::json::object();
+        }
+        widgets::AgentTranscript* transcript = agent_transcript();
+        if (transcript == nullptr) {
+            return nlohmann::json::object();
+        }
+        persistence::PersistenceObject object;
+        object.stable_id = "agent-session.transcript";
+        object.declarations = {
+            PersistenceField{"persist_content", "boolean", false,
+                             Sensitivity::Internal, {}},
+            PersistenceField{"meta", "object", nlohmann::json::object(),
+                             Sensitivity::Internal, {}}};
+        object.values = {
+            {"persist_content", transcript->persist_content()},
+            {"meta", transcript->model().persistence_metadata()}};
+        if (transcript->persist_content()) {
+            object.declarations.push_back(PersistenceField{
+                "content", "array", nlohmann::json::array(),
+                Sensitivity::Sensitive, {}});
+            object.values["content"] =
+                transcript->model().persistence_content();
+        }
+        return {{"transcript",
+                 persistence::capture_declared_fields(
+                     object, persistence_redactor())}};
+    }
+
+    void apply_agent_session_persistence() {
+        const auto selected =
+            retained_agent_session_fields_.find("transcript");
+        if (selected == retained_agent_session_fields_.end()) {
+            return;
+        }
+        widgets::AgentTranscript* transcript = agent_transcript();
+        if (transcript == nullptr) {
+            diagnose("agent-session restore ignored transcript state because "
+                     "no agent-transcript widget exists");
+            return;
+        }
+        const nlohmann::json& raw = *selected;
+        const bool valid_shape =
+            raw.is_object() &&
+            (raw.size() == 2 ||
+             (raw.size() == 3 && raw.contains("content"))) &&
+            raw.contains("persist_content") && raw.contains("meta") &&
+            raw.at("persist_content").is_boolean() &&
+            (!raw.contains("content") ||
+             raw.at("persist_content").get<bool>());
+        if (!valid_shape) {
+            diagnose("agent-session restore ignored invalid transcript fields");
+            return;
+        }
+        try {
+            transcript->model().restore_persistence(
+                raw.at("meta"), raw.contains("content")
+                                    ? raw.at("content")
+                                    : nlohmann::json(nullptr));
+        } catch (const std::exception& error) {
+            diagnose(std::string("agent-session transcript restore ignored: ") +
+                     error.what());
+        }
+    }
+
     persistence::SnapshotSection capture_persistence_section(
         std::optional<std::string_view> view_scope = std::nullopt) const {
         const std::set<std::string> selected =
@@ -1255,6 +1336,11 @@ class DeclarativeRuntimeHost::Impl {
     nlohmann::json
     agent_session_fields_for_snapshot(std::uint64_t last_active_ms) const {
         nlohmann::json fields = retained_agent_session_fields_;
+        const nlohmann::json profile_fields =
+            agent_profile_fields_for_snapshot();
+        for (const auto& [key, value] : profile_fields.items()) {
+            fields[key] = value;
+        }
         if (!agent_session_id_.empty()) {
             fields["session"] = {
                 {"id", agent_session_id_},
@@ -1440,11 +1526,16 @@ class DeclarativeRuntimeHost::Impl {
         }
         try {
             auto section = capture_persistence_section();
+            const nlohmann::json profile_fields =
+                agent_profile_fields_for_snapshot();
             if (last_persistence_fields_.has_value() &&
-                *last_persistence_fields_ == section.fields) {
+                *last_persistence_fields_ == section.fields &&
+                last_agent_profile_fields_.has_value() &&
+                *last_agent_profile_fields_ == profile_fields) {
                 return;
             }
             last_persistence_fields_ = section.fields;
+            last_agent_profile_fields_ = profile_fields;
             persistence_coalescer_->notify(
                 make_persistence_snapshot(std::move(section)),
                 persistence_now_ms());
@@ -1476,6 +1567,7 @@ class DeclarativeRuntimeHost::Impl {
         }
         try {
             last_persistence_fields_ = capture_persistence_section().fields;
+            last_agent_profile_fields_ = agent_profile_fields_for_snapshot();
             persistence_tracking_ = true;
         } catch (const std::exception& error) {
             diagnose(std::string("persistence baseline capture failed: ") +
@@ -1957,6 +2049,7 @@ class DeclarativeRuntimeHost::Impl {
                                         "declarative startup");
             drain_initialization("mount lifecycle");
             apply_mounted_persistence();
+            apply_agent_session_persistence();
             drain_initialization("mounted persistence restore");
             establish_persistence_baseline();
         });
@@ -2335,6 +2428,7 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<persistence::SnapshotSaveCoalescer> persistence_coalescer_;
     Scheduler::TimerId persistence_timer_ = 0;
     std::optional<nlohmann::json> last_persistence_fields_;
+    std::optional<nlohmann::json> last_agent_profile_fields_;
     std::optional<persistence::SnapshotEnvelope> shutdown_snapshot_;
     bool persistence_tracking_ = false;
     std::unique_ptr<RuntimeProviderGraph> provider_graph_;

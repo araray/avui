@@ -259,6 +259,7 @@ json agent_transcript_schema() {
          {"selectable", bindable(boolean_rule(true))},
          {"timestamp_mode",
           bindable(enum_rule({"absolute", "relative"}, "absolute"))},
+         {"persist_content", bindable(boolean_rule(false))},
          {"highlight", defaulted({{"type", "array"}}, json::array())}});
 }
 
