@@ -705,6 +705,25 @@ class TreeView(DataWidget):
         self._announce_selection()
         return True
 
+    def replace_selection(self, keys: Sequence[object]) -> bool:
+        if isinstance(keys, (str, bytes)) or not isinstance(keys, Sequence):
+            raise TypeError("tree selection replacement must be a sequence")
+        if len(keys) > SelectionSet.MAX_SELECTIONS:
+            raise WidgetError("tree-view.selection: selection bound exceeded")
+        selected = SelectionSet()
+        for key in keys:
+            if not self._model.contains_key(key):
+                raise WidgetError("tree-view.selection: key is unavailable")
+            if not selected.select(key):
+                raise WidgetError("tree-view.selection: duplicate key")
+        if self._selection.keys == selected.keys:
+            return False
+        self._selection.clear()
+        for key in selected.keys:
+            self._selection.select(key)
+        self._announce_selection()
+        return True
+
     def scroll_to(self, row: int) -> None:
         if type(row) is not int or row < 0:
             raise TypeError("tree scroll row must be a non-negative integer")

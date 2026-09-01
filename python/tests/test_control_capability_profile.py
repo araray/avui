@@ -96,6 +96,7 @@ def test_current_profile_advertises_only_the_complete_control_rows() -> None:
         "watch",
         "property.set",
         "focus.set",
+        "selection.apply",
         "scroll.to",
         "provider.refresh",
         "approval.decide",

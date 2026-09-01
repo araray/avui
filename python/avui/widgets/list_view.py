@@ -950,6 +950,29 @@ class ListView(DataWidget):
         self._announce_selection()
         return True
 
+    def replace_selection(self, keys: Sequence[object]) -> bool:
+        if isinstance(keys, (str, bytes)) or not isinstance(keys, Sequence):
+            raise TypeError("list selection replacement must be a sequence")
+        if len(keys) > SelectionSet.MAX_SELECTIONS:
+            raise WidgetError("list-view.selection: selection bound exceeded")
+        if self._selection_mode_value is ListSelectionMode.NONE and keys:
+            raise WidgetError("list-view.selection: selection is disabled")
+        if self._selection_mode_value is ListSelectionMode.SINGLE and len(keys) > 1:
+            raise WidgetError("list-view.selection: single mode accepts one key")
+        selected = SelectionSet()
+        for key in keys:
+            if not self._model.contains_key(key):
+                raise WidgetError("list-view.selection: key is unavailable")
+            if not selected.select(key):
+                raise WidgetError("list-view.selection: duplicate key")
+        if self._selection.keys == selected.keys:
+            return False
+        self._selection.clear()
+        for key in selected.keys:
+            self._selection.select(key)
+        self._announce_selection()
+        return True
+
     def activate_cursor(self) -> bool:
         key = self._cursor.key
         if key is None or not self.mounted:

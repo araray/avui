@@ -383,6 +383,42 @@ class ScrollResult:
 
 
 @dataclass(frozen=True, slots=True)
+class SelectionResult:
+    """Applied normalized selection ranges and successful member count."""
+
+    ranges: tuple[JsonValue, ...]
+    member_count: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.ranges, tuple) or len(self.ranges) > 4096:
+            raise ControlObjectResolverError("selection result ranges are invalid")
+        if type(self.member_count) is not int or not 0 <= self.member_count < 2**32:
+            raise ControlObjectResolverError(
+                "selection result member count is invalid"
+            )
+        try:
+            isolated = json.loads(
+                json.dumps(
+                    list(self.ranges),
+                    allow_nan=False,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+        except (TypeError, ValueError, UnicodeError) as error:
+            raise ControlObjectResolverError(
+                "selection result ranges must be exact JSON"
+            ) from error
+        object.__setattr__(self, "ranges", tuple(isolated))
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "ranges": deepcopy(list(self.ranges)),
+            "memberCount": self.member_count,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeSnapshotRecord:
     """Value-free metadata for one retained immutable snapshot object."""
 
@@ -436,6 +472,10 @@ class ControlObjectResolver(Protocol):
         column: int,
         anchor: JsonValue | None,
     ) -> ScrollResult | None: ...
+
+    def selection_apply(
+        self, canonical_target: str, ranges: tuple[JsonValue, ...]
+    ) -> SelectionResult | None: ...
 
 
 class RuntimeControlObjectResolver:
@@ -686,6 +726,299 @@ class RuntimeControlObjectResolver:
                 cast(JsonValue, target.scroll_anchor),
             )
         raise ControlObjectResolverError("target widget is not scrollable")
+
+    def selection_apply(
+        self, canonical_target: str, ranges: tuple[JsonValue, ...]
+    ) -> SelectionResult | None:
+        from avui.text import GraphemeIndex, grapheme_count
+        from avui.widgets import (
+            ListSelectionMode,
+            ListView,
+            Table,
+            TableCellKey,
+            TableSelectionMode,
+            TextArea,
+            TextInput,
+            TextLocation,
+            TextView,
+            TreeView,
+        )
+
+        if not isinstance(ranges, tuple) or len(ranges) > 4096:
+            raise ControlObjectResolverError(
+                "selection request ranges must be a bounded tuple"
+            )
+        try:
+            isolated = json.loads(
+                json.dumps(
+                    list(ranges),
+                    allow_nan=False,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+        except (TypeError, ValueError, UnicodeError) as error:
+            raise ControlObjectResolverError(
+                "selection request ranges must be exact JSON"
+            ) from error
+        selected_ranges = tuple(cast(JsonValue, item) for item in isolated)
+
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class not in {
+            "selection",
+            "view",
+            "widget",
+        }:
+            return None
+
+        selectable_types = (ListView, Table, TreeView, TextInput, TextArea, TextView)
+
+        def is_selectable(widget: Widget) -> bool:
+            if isinstance(widget, ListView):
+                return widget.selection_mode is not ListSelectionMode.NONE
+            if isinstance(widget, Table):
+                return widget.selection_mode is not TableSelectionMode.NONE
+            if isinstance(widget, (TextArea, TextView)):
+                return widget.selectable
+            return isinstance(widget, (TreeView, TextInput))
+
+        def first_selectable(widget: Widget) -> Widget | None:
+            if isinstance(widget, selectable_types) and is_selectable(widget):
+                return widget
+            for child in widget.children:
+                selected = first_selectable(child)
+                if selected is not None:
+                    return selected
+            return None
+
+        def exact_object(
+            value: JsonValue, keys: set[str], label: str
+        ) -> dict[str, JsonValue]:
+            if not isinstance(value, dict) or set(value) != keys:
+                raise ControlObjectResolverError(
+                    f"{label} must contain exactly {', '.join(sorted(keys))}"
+                )
+            return value
+
+        def unsigned(value: JsonValue, maximum: int, label: str) -> int:
+            if type(value) is not int or not 0 <= value <= maximum:
+                raise ControlObjectResolverError(
+                    f"{label} must be a bounded unsigned integer"
+                )
+            return value
+
+        def text_location(value: JsonValue, label: str) -> TextLocation:
+            location = exact_object(value, {"lineId", "grapheme"}, label)
+            return TextLocation(
+                unsigned(location["lineId"], 2**64 - 1, f"{label}.lineId"),
+                unsigned(location["grapheme"], 2**32 - 1, f"{label}.grapheme"),
+            )
+
+        def location_json(location: TextLocation) -> dict[str, int]:
+            return {"lineId": location.line_id, "grapheme": location.grapheme}
+
+        def current_multiline_range(
+            widget: TextArea | TextView,
+        ) -> tuple[JsonValue, ...]:
+            if not widget.has_selection:
+                return ()
+            start, end = widget.selection
+            return cast(
+                tuple[JsonValue, ...],
+                (
+                    {
+                        "start": location_json(start),
+                        "end": location_json(end),
+                    },
+                ),
+            )
+
+        def apply_widget(widget: Widget) -> tuple[JsonValue, ...]:
+            if isinstance(widget, ListView):
+                keys = [
+                    exact_object(value, {"key"}, "list selection range")["key"]
+                    for value in selected_ranges
+                ]
+                widget.replace_selection(keys)
+                return cast(
+                    tuple[JsonValue, ...],
+                    tuple({"key": key} for key in widget.selection.keys),
+                )
+            if isinstance(widget, TreeView):
+                keys = [
+                    exact_object(value, {"key"}, "tree selection range")["key"]
+                    for value in selected_ranges
+                ]
+                widget.replace_selection(keys)
+                return cast(
+                    tuple[JsonValue, ...],
+                    tuple({"key": key} for key in widget.selection.keys),
+                )
+            if isinstance(widget, Table):
+                if widget.selection_mode in {
+                    TableSelectionMode.ROW,
+                    TableSelectionMode.MULTI_ROW,
+                }:
+                    rows = [
+                        exact_object(value, {"row"}, "table row selection range")[
+                            "row"
+                        ]
+                        for value in selected_ranges
+                    ]
+                    widget.replace_row_selection(rows)
+                    return cast(
+                        tuple[JsonValue, ...],
+                        tuple({"row": row} for row in widget.row_selection),
+                    )
+                if widget.selection_mode is TableSelectionMode.CELL:
+                    cells: list[TableCellKey] = []
+                    for value in selected_ranges:
+                        cell = exact_object(
+                            value,
+                            {"row", "column"},
+                            "table cell selection range",
+                        )
+                        column = cell["column"]
+                        if (
+                            not isinstance(column, str)
+                            or not column
+                            or "\x00" in column
+                            or len(column) > 256
+                        ):
+                            raise ControlObjectResolverError(
+                                "table selection column must be bounded text"
+                            )
+                        cells.append(TableCellKey(cell["row"], column))
+                    widget.replace_cell_selection(cells)
+                    return cast(
+                        tuple[JsonValue, ...],
+                        tuple(
+                            {"row": cell.row, "column": cell.column}
+                            for cell in widget.cell_selection
+                        ),
+                    )
+                raise ControlObjectResolverError("table selection is disabled")
+            if isinstance(widget, TextInput):
+                if not selected_ranges:
+                    widget.clear_selection()
+                    return ()
+                if len(selected_ranges) != 1:
+                    raise ControlObjectResolverError(
+                        "text-input selection requires exactly one range"
+                    )
+                value = exact_object(
+                    selected_ranges[0], {"start", "end"}, "text-input range"
+                )
+                start = unsigned(value["start"], 2**32 - 1, "selection start")
+                end = unsigned(value["end"], 2**32 - 1, "selection end")
+                if start > end or end > grapheme_count(widget.value):
+                    raise ControlObjectResolverError(
+                        "text-input selection range is invalid or unavailable"
+                    )
+                widget.set_cursor(GraphemeIndex(start))
+                widget.set_cursor(GraphemeIndex(end), True)
+                if not widget.has_selection:
+                    return ()
+                applied_start, applied_end = widget.selection
+                return cast(
+                    tuple[JsonValue, ...],
+                    (
+                        {
+                            "start": applied_start.value,
+                            "end": applied_end.value,
+                        },
+                    ),
+                )
+            if isinstance(widget, (TextArea, TextView)):
+                if not selected_ranges:
+                    widget.clear_selection()
+                    return ()
+                if len(selected_ranges) != 1:
+                    raise ControlObjectResolverError(
+                        "multiline text selection requires exactly one range"
+                    )
+                value = exact_object(
+                    selected_ranges[0], {"start", "end"}, "text selection range"
+                )
+                text_start = text_location(value["start"], "selection start")
+                text_end = text_location(value["end"], "selection end")
+                start_line = widget.buffer.find_line(text_start.line_id)
+                end_line = widget.buffer.find_line(text_end.line_id)
+                if (
+                    start_line is None
+                    or end_line is None
+                    or text_start.grapheme
+                    > grapheme_count(widget.buffer.plain_line(start_line))
+                    or text_end.grapheme
+                    > grapheme_count(widget.buffer.plain_line(end_line))
+                    or start_line > end_line
+                    or (
+                        start_line == end_line
+                        and text_start.grapheme > text_end.grapheme
+                    )
+                ):
+                    raise ControlObjectResolverError(
+                        "text selection range is invalid or unavailable"
+                )
+                if isinstance(widget, TextArea):
+                    widget.set_cursor(text_start)
+                    widget.set_cursor(text_end, True)
+                else:
+                    widget.set_selection(text_start, text_end)
+                return current_multiline_range(widget)
+            raise ControlObjectResolverError("target widget is not selectable")
+
+        if report.object_class == "widget":
+            widget = self._tree.find(report.identifier)
+            if widget is None or widget.address != canonical_target:
+                return None
+            if not is_selectable(widget):
+                raise ControlObjectResolverError("target widget is not selectable")
+            return SelectionResult(apply_widget(widget), 1)
+
+        if report.object_class == "view":
+            if report.identifier != self._selected_view_id:
+                raise ControlObjectResolverError(
+                    "selection target view is not selected"
+                )
+            target = None
+            for root in self._tree.base_roots:
+                target = first_selectable(root)
+                if target is not None:
+                    break
+            if target is None:
+                raise ControlObjectResolverError(
+                    "selection target view has no selectable widget"
+                )
+            return SelectionResult(apply_widget(target), 1)
+
+        if self._selections is None:
+            return None
+        selection = self._selections.find_by_id(report.identifier)
+        if selection is None or selection.address != canonical_target:
+            return None
+        applied: tuple[JsonValue, ...] = ()
+        member_count = 0
+        for member in selection.members:
+            widget = self._tree.find(member.widget)
+            if (
+                widget is None
+                or widget.address != member.address
+                or not is_selectable(widget)
+            ):
+                continue
+            try:
+                member_ranges = apply_widget(widget)
+            except Exception:
+                continue
+            if member_count == 0:
+                applied = member_ranges
+            member_count += 1
+        if selected_ranges and member_count == 0:
+            raise ControlObjectResolverError(
+                "no live selection member accepts the requested ranges"
+            )
+        return SelectionResult(applied, member_count)
 
     def _view_address_for(self, identifier: str) -> str:
         return f"{self._app_address}/view/{encode_segment(identifier)}"

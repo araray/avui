@@ -884,6 +884,34 @@ std::pair<TextLocation, TextLocation> TextView::selection() const {
                : std::make_pair(*selection_anchor_, *selection_cursor_);
 }
 
+bool TextView::set_selection(TextLocation start, TextLocation end) {
+    if (!selectable_.get()) {
+        throw WidgetError("text-view.selection: selection is disabled");
+    }
+    const auto start_line = line_index(start.line_id);
+    const auto end_line = line_index(end.line_id);
+    if (!start_line.has_value() || !end_line.has_value() ||
+        start.grapheme > text::grapheme_count(buffer_->plain_line(*start_line)) ||
+        end.grapheme > text::grapheme_count(buffer_->plain_line(*end_line)) ||
+        location_less(end, start)) {
+        throw WidgetError("text-view.selection: range is invalid or unavailable");
+    }
+    if (start == end) {
+        const bool changed = has_selection();
+        clear_selection();
+        return changed;
+    }
+    if (selection_anchor_ == start && selection_cursor_ == end) {
+        return false;
+    }
+    selection_anchor_ = start;
+    selection_cursor_ = end;
+    pointer_selecting_ = false;
+    set_interaction("selecting", "selecting");
+    mark_invalidated(InvalidationClass::Paint);
+    return true;
+}
+
 void TextView::clear_selection() {
     selection_anchor_.reset();
     selection_cursor_.reset();

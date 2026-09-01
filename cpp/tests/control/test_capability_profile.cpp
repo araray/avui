@@ -58,10 +58,11 @@ TEST(ControlCapabilityProfile, CurrentBuildAdvertisesOnlyCompleteRows) {
   EXPECT_EQ(profile.at("profile"), "avui.capability/v1");
   EXPECT_EQ(profile.at("controlPlane").at("envelopeVersions"),
             nlohmann::json::array({"avui.control/v1"}));
-  EXPECT_EQ(profile.at("controlPlane").at("operations"),
-            nlohmann::json::array({"inspect", "list", "get", "watch",
-                                   "property.set", "focus.set", "scroll.to",
-                                   "provider.refresh", "approval.decide"}));
+  EXPECT_EQ(
+      profile.at("controlPlane").at("operations"),
+      nlohmann::json::array({"inspect", "list", "get", "watch", "property.set",
+                             "focus.set", "selection.apply", "scroll.to",
+                             "provider.refresh", "approval.decide"}));
   EXPECT_EQ(profile.at("grants"), avui::control::control_grants());
   EXPECT_EQ(profile.at("limits").at("maxSessions"), 8);
   EXPECT_EQ(profile.at("limits").at("maxSubscriptionsPerSession"), 64);

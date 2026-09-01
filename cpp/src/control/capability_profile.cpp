@@ -428,8 +428,9 @@ ImplementationCapabilityProfile current_implementation_capability_profile() {
   profile.implementation = {"AVUI/C++", "0.0.0", "C++17"};
   profile.control_plane.envelope_versions = {std::string(kControlEnvelope)};
   profile.control_plane.operations = {
-      "inspect",        "list",      "get",       "watch",
-      "property.set",   "focus.set", "scroll.to", "provider.refresh",
+      "inspect",         "list",         "get",
+      "watch",           "property.set", "focus.set",
+      "selection.apply", "scroll.to",    "provider.refresh",
       "approval.decide"};
   profile.control_plane.max_envelope_bytes = kDefaultMaxEnvelopeBytes;
   profile.grants = control_grants();

@@ -55,6 +55,7 @@ from avui.data import (
     TreeModel,
 )
 from avui.focus import FocusManager, ScopeConfig
+from avui.tags import Provenance, SelectionManager, SelectionMode, TagIndex
 from avui.widget import (
     Property,
     PropertyDeclaration,
@@ -63,7 +64,19 @@ from avui.widget import (
     WidgetTree,
     WidgetTreeConfig,
 )
-from avui.widgets import ListView, ScrollView, Table, TextView, TextWrap, TreeView
+from avui.widgets import (
+    ListSelectionMode,
+    ListView,
+    ScrollView,
+    Table,
+    TableSelectionMode,
+    TextArea,
+    TextInput,
+    TextLocation,
+    TextView,
+    TextWrap,
+    TreeView,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -1091,6 +1104,433 @@ def test_scroll_to_applies_offsets_and_stable_anchors_across_view_surfaces(
     runtime.application.queue.drain(4096)
     assert outcomes[-1].error is not None
     assert outcomes[-1].error.code is ControlErrorCode.VALIDATION_FAILED
+
+
+def test_selection_apply_replaces_every_widget_shape(
+    runtime: RuntimeFixture,
+) -> None:
+    overlay = TextView(WidgetConfig("overlay-selection", type_name="TextView"))
+    overlay.set_selectable(True)
+    overlay.set_text("overlay")
+    overlay_line = overlay.buffer.line(0).id
+    overlay.set_selection(TextLocation(overlay_line), TextLocation(overlay_line, 1))
+    runtime.tree.mount_overlay_root(overlay)
+
+    list_model = KeyedListModel("selection-items", "id")
+    list_model.replace_all([{"id": "a"}, {"id": "b"}, {"id": "c"}])
+    listing = ListView(
+        WidgetConfig("selection-list", type_name="ListView"), list_model
+    )
+    listing.set_selection_mode(ListSelectionMode.MULTI)
+    runtime.tree.mount_root(listing)
+
+    table_model = TableModel(
+        "selection-rows",
+        "id",
+        (
+            ColumnMeta("id", "string", "fixed(3)", True, True),
+            ColumnMeta("name", "string", "fixed(8)", True, True),
+        ),
+        buffer_capacity=100,
+    )
+    assert table_model.apply_merge(
+        [{"id": "a", "name": "alpha"}, {"id": "b", "name": "beta"}],
+        MergePolicy.REPLACE,
+    ).ok
+    table = Table(WidgetConfig("selection-table", type_name="Table"), table_model)
+    table.set_selection_mode(TableSelectionMode.CELL)
+    runtime.tree.mount_root(table)
+
+    tree_model = TreeModel("selection-tree-model", "id")
+    assert tree_model.add_node({"id": "a", "label": "alpha"})
+    assert tree_model.add_node({"id": "c", "label": "gamma"})
+    tree = TreeView(
+        WidgetConfig("selection-tree", type_name="TreeView"), tree_model
+    )
+    runtime.tree.mount_root(tree)
+
+    text_input = TextInput(
+        WidgetConfig("selection-input", type_name="TextInput")
+    )
+    text_input.set_value("A👍B")
+    runtime.tree.mount_root(text_input)
+
+    area = TextArea(WidgetConfig("selection-area", type_name="TextArea"))
+    area.set_selectable(True)
+    area.set_text("first\nsecond")
+    runtime.tree.mount_root(area)
+
+    text = TextView(WidgetConfig("selection-text", type_name="TextView"))
+    text.set_selectable(True)
+    text.set_text("zero\none")
+    runtime.tree.mount_root(text)
+
+    runtime.application.queue.drain(4096)
+
+    with pytest.raises(ControlEnvelopeError, match="exactly ranges"):
+        runtime.dispatcher.submit(
+            _envelope(
+                "selection.apply",
+                listing.address,
+                {"ranges": [], "unexpected": True},
+                session_id="internal",
+                capability_token="internal",
+            ),
+            lambda _outcome: None,
+        )
+
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            listing.address,
+            {"ranges": [{"key": "c"}, {"key": "a"}]},
+            identifier="selection-list",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "ranges": [{"key": "a"}, {"key": "c"}],
+        "memberCount": 1,
+    }
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            "avui://app/demo/view/main",
+            {"ranges": [{"key": "b"}]},
+            identifier="selection-view",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert listing.selection.keys == ("b",)
+    assert overlay.has_selection
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            listing.address,
+            {"ranges": [{"key": "missing"}]},
+            identifier="selection-invalid",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].error is not None
+    assert outcomes[-1].error.code is ControlErrorCode.VALIDATION_FAILED
+    assert listing.selection.keys == ("b",)
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            table.address,
+            {"ranges": [{"row": "b", "column": "name"}]},
+            identifier="selection-table",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"]["ranges"] == [
+        {"row": "b", "column": "name"}
+    ]
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            tree.address,
+            {"ranges": [{"key": "c"}]},
+            identifier="selection-tree",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert tree.selection.keys == ("c",)
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            text_input.address,
+            {"ranges": [{"start": 1, "end": 2}]},
+            identifier="selection-input",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"]["ranges"] == [
+        {"start": 1, "end": 2}
+    ]
+
+    area_first = area.buffer.line(0).id
+    area_second = area.buffer.line(1).id
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            area.address,
+            {
+                "ranges": [
+                    {
+                        "start": {"lineId": area_first, "grapheme": 1},
+                        "end": {"lineId": area_second, "grapheme": 2},
+                    }
+                ]
+            },
+            identifier="selection-area",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert area.selection == (
+        TextLocation(area_first, 1),
+        TextLocation(area_second, 2),
+    )
+
+    text_first = text.buffer.line(0).id
+    text_second = text.buffer.line(1).id
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            text.address,
+            {
+                "ranges": [
+                    {
+                        "start": {"lineId": text_first, "grapheme": 1},
+                        "end": {"lineId": text_second, "grapheme": 2},
+                    }
+                ]
+            },
+            identifier="selection-text",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert text.selection == (
+        TextLocation(text_first, 1),
+        TextLocation(text_second, 2),
+    )
+
+def test_selection_apply_isolates_heterogeneous_named_set_members(
+    runtime: RuntimeFixture,
+) -> None:
+    local_tags = TagIndex()
+    local_tree = WidgetTree(
+        WidgetTreeConfig(
+            runtime.application.queue,
+            address_prefix="avui://app/demo/view/main/widget/",
+            tag_index=local_tags,
+        )
+    )
+    first_model = KeyedListModel("named-first-model", "id")
+    first_model.replace_all([{"id": "a"}, {"id": "b"}])
+    first = ListView(WidgetConfig("named-first", type_name="ListView"), first_model)
+    first.set_selection_mode(ListSelectionMode.MULTI)
+    local_tree.mount_root(first)
+    second_model = KeyedListModel("named-second-model", "id")
+    second_model.replace_all([{"id": "b"}, {"id": "c"}])
+    second = ListView(
+        WidgetConfig("named-second", type_name="ListView"), second_model
+    )
+    second.set_selection_mode(ListSelectionMode.MULTI)
+    local_tree.mount_root(second)
+    text = TextView(WidgetConfig("named-text", type_name="TextView"))
+    text.set_selectable(True)
+    text.set_text("named")
+    local_tree.mount_root(text)
+    for widget in (first, second, text):
+        widget.assign_tag("selection-batch", Provenance.CODE)
+    runtime.application.queue.drain(4096)
+
+    selections = SelectionManager(
+        runtime.application,
+        local_tags,
+        lambda node: node.address,  # type: ignore[attr-defined]
+    )
+    named = selections.create(
+        "selection-set",
+        "selection-set",
+        SelectionMode.FROZEN,
+        "selection-batch",
+    )
+    resolver = RuntimeControlObjectResolver(
+        runtime.application,
+        local_tree,
+        "main",
+        tags=local_tags,
+        selections=selections,
+        approvals=runtime.approvals,
+        sessions=runtime.sessions,
+        diagnostics=runtime.diagnostics,
+        snapshots=runtime.snapshots,
+    )
+    dispatcher = ControlDispatcher(
+        runtime.application.queue,
+        runtime.application.scheduler,
+        resolver,
+        runtime.sessions,
+        runtime.approvals,
+        runtime.audit,
+    )
+    outcomes: list[ControlOutcome] = []
+    try:
+        assert dispatcher.submit(
+            _envelope(
+                "selection.apply",
+                named.address,
+                {"ranges": [{"key": "b"}]},
+                identifier="selection-named",
+                session_id="internal",
+                capability_token="internal",
+            ),
+            outcomes.append,
+        )
+        runtime.application.queue.drain(4096)
+        assert outcomes[-1].to_json()["result"]["memberCount"] == 2
+        assert first.selection.keys == ("b",)
+        assert second.selection.keys == ("b",)
+
+        assert dispatcher.submit(
+            _envelope(
+                "selection.apply",
+                named.address,
+                {"ranges": [{"key": "missing"}]},
+                identifier="selection-named-invalid",
+                session_id="internal",
+                capability_token="internal",
+            ),
+            outcomes.append,
+        )
+        runtime.application.queue.drain(4096)
+        assert outcomes[-1].error is not None
+        assert outcomes[-1].error.code is ControlErrorCode.VALIDATION_FAILED
+        assert first.selection.keys == ("b",)
+
+        assert dispatcher.submit(
+            _envelope(
+                "selection.apply",
+                named.address,
+                {"ranges": []},
+                identifier="selection-named-clear",
+                session_id="internal",
+                capability_token="internal",
+            ),
+            outcomes.append,
+        )
+        runtime.application.queue.drain(4096)
+        assert outcomes[-1].to_json()["result"]["memberCount"] == 3
+        assert first.selection.empty
+        assert second.selection.empty
+    finally:
+        dispatcher.close()
+        selections.close()
+        local_tree.close()
+        runtime.application.queue.drain(4096)
+
+
+def test_selection_apply_requires_scoped_write_grant_and_rechecks_at_execution(
+    runtime: RuntimeFixture,
+) -> None:
+    model = KeyedListModel("selection-auth-items", "id")
+    model.replace_all([{"id": "a"}, {"id": "b"}])
+    listing = ListView(
+        WidgetConfig("selection-auth-list", type_name="ListView"), model
+    )
+    listing.set_selection_mode(ListSelectionMode.MULTI)
+    runtime.tree.mount_root(listing)
+    runtime.application.queue.drain(4096)
+    tokens: dict[str, str] = {}
+    for identifier, grants in (
+        ("denied-selection", ()),
+        (
+            "selection-writer",
+            (CapabilityGrant(GrantId.PROPERTY_WRITE, listing.address),),
+        ),
+    ):
+        runtime.sessions.connect(
+            identifier,
+            SessionAdapter.MCP,
+            ClientIdentity("agent", "1", "stdio", "same-user"),
+            f"trace-connect-{identifier}",
+        )
+        runtime.sessions.authenticate(identifier, f"trace-auth-{identifier}")
+        tokens[identifier] = runtime.sessions.activate(
+            identifier,
+            ("2026-07-28",),
+            grants,
+            f"trace-active-{identifier}",
+        ).token.value
+
+    denied: list[ControlOutcome] = []
+    depth_before = runtime.application.queue.depth(Lane.INTERNAL)
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            listing.address,
+            {"ranges": [{"key": "a"}]},
+            identifier="selection-denied",
+            session_id="denied-selection",
+            capability_token=tokens["denied-selection"],
+        ),
+        denied.append,
+    )
+    assert runtime.application.queue.depth(Lane.INTERNAL) == depth_before
+    assert denied[0].error is not None
+    assert denied[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert listing.selection.empty
+
+    revoked: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            listing.address,
+            {"ranges": [{"key": "a"}]},
+            identifier="selection-revoked",
+            session_id="selection-writer",
+            capability_token=tokens["selection-writer"],
+        ),
+        revoked.append,
+    )
+    assert runtime.sessions.revoke("selection-writer", GrantId.PROPERTY_WRITE)
+    runtime.application.queue.drain(4096)
+    assert revoked[0].error is not None
+    assert revoked[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert listing.selection.empty
+
+    runtime.sessions.grant(
+        "selection-writer",
+        CapabilityGrant(GrantId.PROPERTY_WRITE, listing.address),
+    )
+    granted: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "selection.apply",
+            listing.address,
+            {"ranges": [{"key": "b"}]},
+            identifier="selection-granted",
+            session_id="selection-writer",
+            capability_token=tokens["selection-writer"],
+        ),
+        granted.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert granted[0].ok
+    assert listing.selection.keys == ("b",)
 
 
 def test_scroll_to_requires_scoped_write_grant_and_rechecks_at_execution(

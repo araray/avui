@@ -581,6 +581,31 @@ bool TreeView::clear_selection() {
     return true;
 }
 
+bool TreeView::replace_selection(std::vector<nlohmann::json> keys) {
+    if (keys.size() > SelectionSet::kMaxSelections) {
+        throw WidgetError("tree-view.selection: selection bound exceeded");
+    }
+    std::set<nlohmann::json> validated;
+    for (const auto& key : keys) {
+        if (!model_.contains_key(key)) {
+            throw WidgetError("tree-view.selection: key is unavailable");
+        }
+        if (!validated.insert(key).second) {
+            throw WidgetError("tree-view.selection: duplicate key");
+        }
+    }
+    const std::vector<nlohmann::json> next(validated.begin(), validated.end());
+    if (selection_.keys() == next) {
+        return false;
+    }
+    selection_.clear();
+    for (const auto& key : next) {
+        selection_.select(key);
+    }
+    announce_selection();
+    return true;
+}
+
 void TreeView::scroll_to(RowIndex row) {
     scroll_.scroll_to(row, projection_.size(),
                       [this](RowIndex at) { return key_at(at); });

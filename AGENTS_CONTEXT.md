@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R31; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R32; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -127,13 +127,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   continuations, and exact allow-once resume semantics. The real registered
   `agent-approval` overlay is now connected to that registry and dispatcher in
   both runtimes. The first guarded mutations now perform real typed
-  widget/focus/scroll changes through `property.set`, `focus.set`, and
-  `scroll.to`, and real provider acquisition requests through
-  `provider.refresh`, under their exact scoped grants, live rechecks, and the
-  shared policy path. Scroll mutation is reconciled across ScrollView,
+  widget/focus/selection/scroll changes through `property.set`, `focus.set`,
+  `selection.apply`, and `scroll.to`, plus real provider acquisition requests
+  through `provider.refresh`, under their exact scoped grants, live rechecks,
+  and the shared policy path. Scroll mutation is reconciled across ScrollView,
   ListView, Table, TreeView, and TextView, including stable anchors and
-  base-view-only resolution. The next control slice is the remaining eight
-  operation handlers,
+  base-view-only resolution. Selection replacement is reconciled across
+  ListView, Table, TreeView, TextInput, TextArea, and TextView, plus selected
+  views and heterogeneous named sets. The next control slice is the remaining
+  seven operation handlers,
   followed by remembered-policy persistence/revocation. CI remains out of
   scope at the owner's request.
 - Durable protocol/operator audit storage now matches in C++ and Python.
@@ -14126,3 +14128,46 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `selection.apply`, `input.inject`, `binding.update`, `model.export`,
   `snapshot.capture`, `snapshot.restore`, and `lifecycle.control`; remembered
   policy persistence/revalidation remains separate work.
+
+### R32 — guarded cross-widget `selection.apply` (AVUI-CTL-011/015/017/021)
+
+- Reconciled recovered Table 11.5 with the existing widget and file-08 named-
+  selection owners. The recovered catalog fixed the target classes, S1 level,
+  `property.write` grant, and `SelectionResult`, but did not define a complete
+  cross-widget wire representation. File 10 now records one exact replacement
+  contract: stable JSON keys for list/tree, row or row/column keys for table,
+  grapheme offsets for TextInput, and retained line-ID/grapheme locations for
+  TextArea/TextView. Requests are bounded to 4,096 ranges; empty clears.
+- Added atomic public replacement adapters to ListView, Table, TreeView, and
+  TextView in both runtimes, while TextInput and TextArea reuse their existing
+  grapheme-safe cursor/selection owners after complete prevalidation. Every
+  key, column, retained line, and grapheme boundary is validated before a
+  widget mutates, and normalized results are deterministic.
+- Widget targets resolve exactly. View targets choose the first selectable
+  base-view widget in preorder and never an overlay. Named live/frozen sets
+  apply in member order with per-member isolation: dangling, disabled,
+  incompatible, or invalid members do not count, successful peers remain
+  applied, and a non-empty request accepted by no member fails. Empty requests
+  clear every compatible member and may validly return a zero count.
+- Both dispatchers now reject non-exact argument shapes before audit or queue
+  admission, execute only on the central writer, return exact
+  `{ranges, memberCount}`, require target-scoped `property.write` externally,
+  and repeat authorization at execution. `selection.apply` is now truthfully
+  advertised by both current-build capability profiles.
+- Mirrored control tests exercise all six widget families, normalized output,
+  invalid-request atomicity, base-view preorder with a selectable overlay,
+  heterogeneous named-set isolation and clearing, immediate ungranted denial,
+  grant revocation between admission and execution, and successful scoped
+  execution. The work also fixed a latent native test lifetime bug: the
+  externally owned fixture property is now released before its widget subtree
+  is deliberately destroyed. The full gate passes **1527/1527 CTest
+  registrations** and **1707 Python tests with 18 expected skips**; both
+  dispatcher suites contain 35 tests. The warning-clean native build,
+  repository Ruff check, strict mypy over **200 package files**, generated
+  config-schema drift check, capability-schema copy parity, and diff hygiene
+  are green. No CI/workflow file was touched.
+- Next: implement `command.invoke` against the existing typed command router.
+  The seven remaining handlers are `command.invoke`, `input.inject`,
+  `binding.update`, `model.export`, `snapshot.capture`, `snapshot.restore`, and
+  `lifecycle.control`; remembered policy persistence/revalidation remains
+  separate work.

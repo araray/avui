@@ -97,6 +97,7 @@ class ListView final : public DataWidget {
     bool toggle_selection();
     bool select_all();
     bool clear_selection();
+    bool replace_selection(std::vector<nlohmann::json> keys);
     bool activate_cursor();
     bool click_row(RowIndex visible_row);
     void scroll_to(RowIndex row);

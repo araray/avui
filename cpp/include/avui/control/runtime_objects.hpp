@@ -102,6 +102,14 @@ struct ScrollResult {
   nlohmann::json to_json() const;
 };
 
+struct SelectionResult {
+  nlohmann::json ranges = nlohmann::json::array();
+  std::uint32_t member_count = 0;
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
 struct RuntimeSnapshotRecord {
   std::string identifier;
   std::uint64_t created_ms = 0;
@@ -133,6 +141,9 @@ public:
   scroll_to(std::string_view canonical_target,
             std::optional<std::uint64_t> row, std::uint32_t column,
             std::optional<nlohmann::json> anchor) = 0;
+  virtual std::optional<SelectionResult>
+  selection_apply(std::string_view canonical_target,
+                  const nlohmann::json &ranges) = 0;
 };
 
 struct RuntimeControlObjectSources {
@@ -176,6 +187,9 @@ public:
   scroll_to(std::string_view canonical_target,
             std::optional<std::uint64_t> row, std::uint32_t column,
             std::optional<nlohmann::json> anchor) override;
+  std::optional<SelectionResult>
+  selection_apply(std::string_view canonical_target,
+                  const nlohmann::json &ranges) override;
 
 private:
   std::string view_address(std::string_view identifier) const;

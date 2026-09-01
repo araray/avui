@@ -817,6 +817,37 @@ bool ListView::clear_selection() {
     return true;
 }
 
+bool ListView::replace_selection(std::vector<nlohmann::json> keys) {
+    if (keys.size() > SelectionSet::kMaxSelections) {
+        throw WidgetError("list-view.selection: selection bound exceeded");
+    }
+    if (selection_mode_value_ == ListSelectionMode::None && !keys.empty()) {
+        throw WidgetError("list-view.selection: selection is disabled");
+    }
+    if (selection_mode_value_ == ListSelectionMode::Single && keys.size() > 1) {
+        throw WidgetError("list-view.selection: single mode accepts one key");
+    }
+    std::set<nlohmann::json> validated;
+    for (const auto& key : keys) {
+        if (!model_.contains_key(key)) {
+            throw WidgetError("list-view.selection: key is unavailable");
+        }
+        if (!validated.insert(key).second) {
+            throw WidgetError("list-view.selection: duplicate key");
+        }
+    }
+    const std::vector<nlohmann::json> next(validated.begin(), validated.end());
+    if (selection_.keys() == next) {
+        return false;
+    }
+    selection_.clear();
+    for (const auto& key : next) {
+        selection_.select(key);
+    }
+    announce_selection();
+    return true;
+}
+
 bool ListView::activate_cursor() {
     if (!cursor_.key().has_value() || !mounted()) {
         return false;

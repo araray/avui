@@ -1085,6 +1085,34 @@ class TextView(DataWidget):
             return self._selection_cursor, self._selection_anchor
         return self._selection_anchor, self._selection_cursor
 
+    def set_selection(self, start: TextLocation, end: TextLocation) -> bool:
+        if not isinstance(start, TextLocation) or not isinstance(end, TextLocation):
+            raise TypeError("text view selection requires TextLocation values")
+        if not self.selectable:
+            raise WidgetError("text-view.selection: selection is disabled")
+        start_line = self._line_index(start.line_id)
+        end_line = self._line_index(end.line_id)
+        if (
+            start_line is None
+            or end_line is None
+            or start.grapheme > grapheme_count(self._buffer.plain_line(start_line))
+            or end.grapheme > grapheme_count(self._buffer.plain_line(end_line))
+            or self._location_less(end, start)
+        ):
+            raise WidgetError("text-view.selection: range is invalid or unavailable")
+        if start == end:
+            changed = self.has_selection
+            self.clear_selection()
+            return changed
+        if self._selection_anchor == start and self._selection_cursor == end:
+            return False
+        self._selection_anchor = start
+        self._selection_cursor = end
+        self._pointer_selecting = False
+        self.set_interaction("selecting", "selecting")
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
     def clear_selection(self) -> None:
         self._selection_anchor = None
         self._selection_cursor = None

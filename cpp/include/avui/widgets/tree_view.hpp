@@ -72,6 +72,7 @@ class TreeView : public DataWidget {
     bool move_cursor_child();
     bool toggle_selection();
     bool clear_selection();
+    bool replace_selection(std::vector<nlohmann::json> keys);
     void scroll_to(RowIndex row);
     bool scroll_to_anchor(const nlohmann::json& key);
     bool scroll_rows(std::int64_t delta);

@@ -22,11 +22,15 @@
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/queue.hpp>
 #include <avui/runtime/scheduler.hpp>
+#include <avui/tags/index.hpp>
+#include <avui/tags/selection.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/containers.hpp>
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/table.hpp>
+#include <avui/widgets/text_area.hpp>
+#include <avui/widgets/text_input.hpp>
 #include <avui/widgets/text_view.hpp>
 #include <avui/widgets/tree_view.hpp>
 
@@ -682,6 +686,383 @@ TEST_F(ControlDispatcherFixture,
   ASSERT_EQ(granted.size(), 1u);
   EXPECT_TRUE(granted[0].ok());
   EXPECT_EQ(focus.focused(), child);
+}
+
+TEST_F(ControlDispatcherFixture, SelectionApplyReplacesEveryWidgetShape) {
+  using namespace avui::control;
+  auto overlay_owner = std::make_unique<avui::widgets::TextView>(
+      widget_config("overlay-selection", "TextView"));
+  overlay_owner->set_selectable(true);
+  overlay_owner->set_text("overlay");
+  const auto overlay_line = overlay_owner->buffer().line(0).id;
+  overlay_owner->set_selection({overlay_line, 0}, {overlay_line, 1});
+  auto *overlay = static_cast<avui::widgets::TextView *>(
+      &tree->mount_overlay_root(std::move(overlay_owner)));
+
+  avui::data::KeyedListModel list_model("selection-items", "id");
+  list_model.replace_all({{{"id", "a"}}, {{"id", "b"}}, {{"id", "c"}}});
+  auto list_owner = std::make_unique<avui::widgets::ListView>(
+      widget_config("selection-list", "ListView"), list_model);
+  list_owner->set_selection_mode(avui::widgets::ListSelectionMode::Multi);
+  auto *list = static_cast<avui::widgets::ListView *>(
+      &tree->mount_root(std::move(list_owner)));
+
+  avui::data::TableModel table_model(
+      "selection-rows", "id",
+      {{"id", "string", "fixed(3)", true, true},
+       {"name", "string", "fixed(8)", true, true}},
+      100);
+  ASSERT_TRUE(table_model
+                  .apply_merge({{{"id", "a"}, {"name", "alpha"}},
+                                {{"id", "b"}, {"name", "beta"}}},
+                               avui::data::MergePolicy::Replace)
+                  .ok());
+  auto table_owner = std::make_unique<avui::widgets::Table>(
+      widget_config("selection-table", "Table"), table_model);
+  table_owner->set_selection_mode(avui::widgets::TableSelectionMode::Cell);
+  auto *table = static_cast<avui::widgets::Table *>(
+      &tree->mount_root(std::move(table_owner)));
+
+  avui::data::TreeModel tree_model("selection-tree-model", "id");
+  std::string tree_error;
+  ASSERT_TRUE(tree_model.add_node({{"id", "a"}, {"label", "alpha"}}, nullptr,
+                                  tree_error));
+  ASSERT_TRUE(tree_model.add_node({{"id", "c"}, {"label", "gamma"}}, nullptr,
+                                  tree_error));
+  auto tree_owner = std::make_unique<avui::widgets::TreeView>(
+      widget_config("selection-tree", "TreeView"), tree_model);
+  auto *tree_view = static_cast<avui::widgets::TreeView *>(
+      &tree->mount_root(std::move(tree_owner)));
+
+  auto input_owner = std::make_unique<avui::widgets::TextInput>(
+      widget_config("selection-input", "TextInput"));
+  input_owner->set_value("A\xF0\x9F\x91\x8D"
+                         "B");
+  auto *input = static_cast<avui::widgets::TextInput *>(
+      &tree->mount_root(std::move(input_owner)));
+
+  auto area_owner = std::make_unique<avui::widgets::TextArea>(
+      widget_config("selection-area", "TextArea"));
+  area_owner->set_selectable(true);
+  area_owner->set_text("first\nsecond");
+  auto *area = static_cast<avui::widgets::TextArea *>(
+      &tree->mount_root(std::move(area_owner)));
+
+  auto text_owner = std::make_unique<avui::widgets::TextView>(
+      widget_config("selection-text", "TextView"));
+  text_owner->set_selectable(true);
+  text_owner->set_text("zero\none");
+  auto *text = static_cast<avui::widgets::TextView *>(
+      &tree->mount_root(std::move(text_owner)));
+
+  application.queue().drain(4096);
+
+  EXPECT_THROW(
+      dispatcher->submit(
+          envelope("selection.apply", list->address(),
+                   {{"ranges", nlohmann::json::array()}, {"unexpected", true}},
+                   "selection-bad-shape", std::nullopt, "internal", "internal"),
+          [](ControlOutcome) {}),
+      ControlEnvelopeError);
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("selection.apply", list->address(),
+               {{"ranges", {{{"key", "c"}}, {{"key", "a"}}}}}, "selection-list",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"ranges", {{{"key", "a"}}, {{"key", "c"}}}},
+                            {"memberCount", 1}}));
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("selection.apply", "avui://app/demo/view/main",
+               {{"ranges", {{{"key", "b"}}}}}, "selection-view", std::nullopt,
+               "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(list->selection().keys(), std::vector<nlohmann::json>({"b"}));
+  EXPECT_TRUE(overlay->has_selection());
+
+  ASSERT_TRUE(dispatcher->submit(envelope("selection.apply", list->address(),
+                                          {{"ranges", {{{"key", "missing"}}}}},
+                                          "selection-invalid", std::nullopt,
+                                          "internal", "internal"),
+                                 [&outcomes](ControlOutcome outcome) {
+                                   outcomes.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::ValidationFailed);
+  EXPECT_EQ(list->selection().keys(), std::vector<nlohmann::json>({"b"}));
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("selection.apply", table->address(),
+               {{"ranges", {{{"row", "b"}, {"column", "name"}}}}},
+               "selection-table", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(outcomes.back().result->at("ranges"),
+            nlohmann::json::array({{{"row", "b"}, {"column", "name"}}}));
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("selection.apply", tree_view->address(),
+               {{"ranges", {{{"key", "c"}}}}}, "selection-tree", std::nullopt,
+               "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(tree_view->selection().keys(), std::vector<nlohmann::json>({"c"}));
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("selection.apply", input->address(),
+               {{"ranges", {{{"start", 1}, {"end", 2}}}}}, "selection-input",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(outcomes.back().result->at("ranges"),
+            nlohmann::json::array({{{"start", 1}, {"end", 2}}}));
+
+  const auto area_first = area->buffer().line(0).id;
+  const auto area_second = area->buffer().line(1).id;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("selection.apply", area->address(),
+               {{"ranges",
+                 {{{"start", {{"lineId", area_first}, {"grapheme", 1}}},
+                   {"end", {{"lineId", area_second}, {"grapheme", 2}}}}}}},
+               "selection-area", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(area->selection().first,
+            (avui::widgets::TextLocation{area_first, 1}));
+  EXPECT_EQ(area->selection().second,
+            (avui::widgets::TextLocation{area_second, 2}));
+
+  const auto text_first = text->buffer().line(0).id;
+  const auto text_second = text->buffer().line(1).id;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("selection.apply", text->address(),
+               {{"ranges",
+                 {{{"start", {{"lineId", text_first}, {"grapheme", 1}}},
+                   {"end", {{"lineId", text_second}, {"grapheme", 2}}}}}}},
+               "selection-text", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(text->selection().first,
+            (avui::widgets::TextLocation{text_first, 1}));
+  EXPECT_EQ(text->selection().second,
+            (avui::widgets::TextLocation{text_second, 2}));
+
+  std::vector<std::unique_ptr<avui::Widget>> detached;
+  for (const char *identifier :
+       {"overlay-selection", "selection-list", "selection-table",
+        "selection-tree", "selection-input", "selection-area",
+        "selection-text"}) {
+    detached.push_back(tree->unmount(identifier));
+  }
+  application.queue().drain(4096);
+  detached.clear();
+}
+
+TEST_F(ControlDispatcherFixture,
+       SelectionApplyIsolatesHeterogeneousNamedSetMembers) {
+  using namespace avui::control;
+  avui::tags::TagIndex local_tags;
+  avui::WidgetTree::Config config;
+  config.queue = &application.queue();
+  config.tag_index = &local_tags;
+  config.address_prefix = "avui://app/demo/view/main/widget/";
+  avui::WidgetTree local_tree(config);
+
+  avui::data::KeyedListModel first_model("named-first-model", "id");
+  first_model.replace_all({{{"id", "a"}}, {{"id", "b"}}});
+  auto first_owner = std::make_unique<avui::widgets::ListView>(
+      widget_config("named-first", "ListView"), first_model);
+  first_owner->set_selection_mode(avui::widgets::ListSelectionMode::Multi);
+  auto *first = static_cast<avui::widgets::ListView *>(
+      &local_tree.mount_root(std::move(first_owner)));
+
+  avui::data::KeyedListModel second_model("named-second-model", "id");
+  second_model.replace_all({{{"id", "b"}}, {{"id", "c"}}});
+  auto second_owner = std::make_unique<avui::widgets::ListView>(
+      widget_config("named-second", "ListView"), second_model);
+  second_owner->set_selection_mode(avui::widgets::ListSelectionMode::Multi);
+  auto *second = static_cast<avui::widgets::ListView *>(
+      &local_tree.mount_root(std::move(second_owner)));
+
+  auto text_owner = std::make_unique<avui::widgets::TextView>(
+      widget_config("named-text", "TextView"));
+  text_owner->set_selectable(true);
+  text_owner->set_text("named");
+  auto *text = static_cast<avui::widgets::TextView *>(
+      &local_tree.mount_root(std::move(text_owner)));
+  for (avui::Widget *widget :
+       std::vector<avui::Widget *>{first, second, text}) {
+    widget->assign_tag("selection-batch", avui::tags::Provenance::Code);
+  }
+  application.queue().drain(4096);
+
+  avui::tags::SelectionManager local_selections(
+      application, local_tags, [](const avui::tags::TaggableNode &node) {
+        return std::string(static_cast<const avui::Widget &>(node).address());
+      });
+  auto &named = local_selections.freeze("selection-set", "selection-batch");
+  auto local_resolver =
+      std::make_shared<avui::control::RuntimeControlObjectResolver>(
+          application, local_tree, "main",
+          avui::control::RuntimeControlObjectSources{
+              nullptr, nullptr, nullptr, nullptr, &local_tags,
+              &local_selections, &approvals, &sessions, &diagnostics,
+              &snapshots});
+  avui::control::ControlDispatcher local_dispatcher(
+      application.queue(), application.scheduler(), local_resolver, &sessions,
+      &approvals, &audit);
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(local_dispatcher.submit(
+      envelope("selection.apply", named.address(),
+               {{"ranges", {{{"key", "b"}}}}}, "selection-named", std::nullopt,
+               "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(outcomes.back().result->at("memberCount"), 2);
+  EXPECT_EQ(first->selection().keys(), std::vector<nlohmann::json>({"b"}));
+  EXPECT_EQ(second->selection().keys(), std::vector<nlohmann::json>({"b"}));
+
+  ASSERT_TRUE(local_dispatcher.submit(
+      envelope("selection.apply", named.address(),
+               {{"ranges", {{{"key", "missing"}}}}}, "selection-named-invalid",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::ValidationFailed);
+  EXPECT_EQ(first->selection().keys(), std::vector<nlohmann::json>({"b"}));
+
+  ASSERT_TRUE(local_dispatcher.submit(
+      envelope("selection.apply", named.address(),
+               {{"ranges", nlohmann::json::array()}}, "selection-named-clear",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(outcomes.back().result->at("memberCount"), 3);
+  EXPECT_TRUE(first->selection().empty());
+  EXPECT_TRUE(second->selection().empty());
+
+  local_dispatcher.close();
+  std::vector<std::unique_ptr<avui::Widget>> detached;
+  for (const char *identifier : {"named-first", "named-second", "named-text"}) {
+    detached.push_back(local_tree.unmount(identifier));
+  }
+  application.queue().drain(4096);
+  detached.clear();
+}
+
+TEST_F(ControlDispatcherFixture,
+       SelectionApplyRequiresScopedWriteGrantAndRechecksAtExecution) {
+  using namespace avui::control;
+  avui::data::KeyedListModel model("selection-auth-items", "id");
+  model.replace_all({{{"id", "a"}}, {{"id", "b"}}});
+  auto owner = std::make_unique<avui::widgets::ListView>(
+      widget_config("selection-auth-list", "ListView"), model);
+  owner->set_selection_mode(avui::widgets::ListSelectionMode::Multi);
+  auto *list = static_cast<avui::widgets::ListView *>(
+      &tree->mount_root(std::move(owner)));
+  application.queue().drain(4096);
+  std::map<std::string, std::string> tokens;
+  for (const auto &entry :
+       std::vector<std::pair<std::string, std::vector<CapabilityGrant>>>{
+           {"denied-selection", {}},
+           {"selection-writer",
+            {{GrantId::PropertyWrite, std::string(list->address())}}}}) {
+    sessions.connect(entry.first, SessionAdapter::Mcp,
+                     {"agent", "1", "stdio", "same-user"},
+                     "trace-connect-" + entry.first);
+    sessions.authenticate(entry.first, "trace-auth-" + entry.first);
+    tokens.emplace(entry.first,
+                   sessions
+                       .activate(entry.first, {"2026-07-28"}, entry.second,
+                                 "trace-active-" + entry.first)
+                       .token.value);
+  }
+
+  std::vector<ControlOutcome> denied;
+  const auto depth_before = application.queue().depth(avui::Lane::Internal);
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("selection.apply", list->address(),
+               {{"ranges", {{{"key", "a"}}}}}, "selection-denied", std::nullopt,
+               "denied-selection", tokens["denied-selection"]),
+      [&denied](ControlOutcome outcome) {
+        denied.push_back(std::move(outcome));
+      }));
+  EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth_before);
+  ASSERT_EQ(denied.size(), 1u);
+  ASSERT_TRUE(denied[0].error.has_value());
+  EXPECT_EQ(denied[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_TRUE(list->selection().empty());
+
+  std::vector<ControlOutcome> revoked;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("selection.apply", list->address(),
+               {{"ranges", {{{"key", "a"}}}}}, "selection-revoked",
+               std::nullopt, "selection-writer", tokens["selection-writer"]),
+      [&revoked](ControlOutcome outcome) {
+        revoked.push_back(std::move(outcome));
+      }));
+  ASSERT_TRUE(sessions.revoke("selection-writer", GrantId::PropertyWrite));
+  application.queue().drain(4096);
+  ASSERT_EQ(revoked.size(), 1u);
+  ASSERT_TRUE(revoked[0].error.has_value());
+  EXPECT_EQ(revoked[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_TRUE(list->selection().empty());
+
+  sessions.grant("selection-writer",
+                 {GrantId::PropertyWrite, std::string(list->address())});
+  std::vector<ControlOutcome> granted;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("selection.apply", list->address(),
+               {{"ranges", {{{"key", "b"}}}}}, "selection-granted",
+               std::nullopt, "selection-writer", tokens["selection-writer"]),
+      [&granted](ControlOutcome outcome) {
+        granted.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(granted.size(), 1u);
+  EXPECT_TRUE(granted[0].ok());
+  EXPECT_EQ(list->selection().keys(), std::vector<nlohmann::json>({"b"}));
+
+  auto detached = tree->unmount("selection-auth-list");
+  application.queue().drain(4096);
+  detached.reset();
 }
 
 TEST_F(ControlDispatcherFixture,
@@ -1945,6 +2326,7 @@ TEST_F(ControlDispatcherFixture, LivenessAndDeadlineAreCheckedAtExecution) {
       [&outcomes](avui::control::ControlOutcome outcome) {
         outcomes.push_back(std::move(outcome));
       }));
+  child_text.reset();
   ASSERT_NE(tree->unmount("root"), nullptr);
   application.queue().drain(4096);
   ASSERT_EQ(outcomes.size(), 1u);

@@ -153,6 +153,24 @@ Table 11.5 is the closed 1.0 operation catalog [SRC-C N-48]. Side-effect levels 
 | `approval.decide` | approval | S2 mutating | `approval.manage` | yes (first decision wins) | 2 s (0.5–10 s) | none (decision is atomic) | `ApprovalResult` (outcome, scope, trace ID) |
 | `lifecycle.control` | application, view, session | S3 critical | `lifecycle.control` | no | 10 s (1–60 s) | pre-dispatch only | `LifecycleResult` (state transition emitted, per [file 03, §4.3]) |
 
+`selection.apply` replaces the target's current selection and has the exact
+argument shape `{ "ranges": [Range] }`, bounded to 4,096 ranges; an empty
+array clears selection. List/tree ranges are `{ "key": exact-json }`. Table
+ranges follow the widget's active selection mode and are either
+`{ "row": exact-json }` or `{ "row": exact-json, "column": string }`.
+Text-input ranges are `{ "start": uint32, "end": uint32 }` grapheme offsets;
+text-area/text-view ranges are
+`{ "start": { "lineId": uint64, "grapheme": uint32 }, "end": { "lineId":
+uint64, "grapheme": uint32 } }`. Text widgets accept at most one ordered
+range. Every referenced key, column, line, and grapheme boundary must exist;
+validation failure leaves that widget's prior selection unchanged. A view
+target selects the first selectable widget in base-view preorder and never an
+overlay. A named selection-set target applies the same replacement in member
+order with per-member failure isolation; dangling, non-selectable, or
+range-incompatible members do not contribute to `memberCount`, and a non-empty
+request that no live member accepts is a validation failure. `SelectionResult`
+is exactly `{ "ranges": [Range], "memberCount": uint32 }`.
+
 `scroll.to` has one closed cross-widget position contract. Its arguments are
 exactly either
 `{ "offset": { "row": integer[0, 2^63-1], "column"?: uint32 } }` or

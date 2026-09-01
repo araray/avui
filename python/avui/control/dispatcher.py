@@ -225,6 +225,7 @@ class _DispatchArguments:
     approval_scope: ApprovalScope | None = None
     property_name: str | None = None
     property_value: JsonValue | None = None
+    selection_ranges: tuple[JsonValue, ...] | None = None
     scroll_row: int | None = None
     scroll_column: int = 0
     scroll_anchor: JsonValue | None = None
@@ -342,6 +343,23 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArgument
         return _DispatchArguments(
             property_name=property_name,
             property_value=cast(JsonValue, _thaw_json(arguments["value"])),
+        )
+    if envelope.method == "selection.apply":
+        if set(arguments) != {"ranges"}:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "selection.apply arguments must contain exactly ranges",
+            )
+        ranges = arguments["ranges"]
+        if not isinstance(ranges, (list, tuple)) or len(ranges) > 4096:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "selection.apply ranges must be a bounded array",
+            )
+        return _DispatchArguments(
+            selection_ranges=tuple(
+                cast(JsonValue, _thaw_json(value)) for value in ranges
+            )
         )
     if envelope.method == "scroll.to":
         if set(arguments).difference({"offset", "anchor", "column"}):
@@ -829,6 +847,78 @@ def _execute(
                     "widget",
                     False,
                     "focus target rejected the requested focus change",
+                    {"target": envelope.target, "diagnostic": str(failure)},
+                )
+
+        if envelope.method == "selection.apply":
+            required = GrantId.PROPERTY_WRITE
+            if external_session is not None:
+                assert sessions is not None
+                authorization = sessions.authorize(
+                    external_session,
+                    envelope.capability_token,
+                    required,
+                    envelope.target,
+                )
+                allowed = authorization is AuthorizationResult.GRANTED or (
+                    one_shot == (required, envelope.target)
+                    and authorization
+                    in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+                )
+                if not allowed:
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        required,
+                        authorization,
+                    )
+                    return _error(
+                        envelope,
+                        (
+                            ControlErrorCode.SESSION_NOT_ACTIVE
+                            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                            else ControlErrorCode.CAPABILITY_DENIED
+                        ),
+                        "capability",
+                        authorization is AuthorizationResult.TOKEN_EXPIRED,
+                        "control session cannot change selection for this target",
+                        {
+                            "target": envelope.target,
+                            "authorization": authorization.value,
+                        },
+                    )
+            try:
+                if arguments.selection_ranges is None:
+                    raise RuntimeError("selection ranges were not validated")
+                selection_result = resolver.selection_apply(
+                    envelope.target,
+                    arguments.selection_ranges,
+                )
+                if selection_result is None:
+                    return _error(
+                        envelope,
+                        ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                        "protocol",
+                        False,
+                        "control target is no longer live",
+                        {
+                            "target": envelope.target,
+                            "class": parse_address(envelope.target).object_class,
+                        },
+                    )
+                return ControlOutcome(
+                    envelope.id,
+                    envelope.trace_id,
+                    selection_result.to_json(),
+                )
+            except Exception as failure:
+                return _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "widget",
+                    False,
+                    "selection target rejected the requested ranges",
                     {"target": envelope.target, "diagnostic": str(failure)},
                 )
 

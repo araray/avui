@@ -20,12 +20,14 @@
 #include <avui/tags/index.hpp>
 #include <avui/tags/selection.hpp>
 #include <avui/text/utf8.hpp>
-#include <avui/widget/widget.hpp>
 #include <avui/widget/semantic_tree.hpp>
+#include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/containers.hpp>
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/table.hpp>
+#include <avui/widgets/text_area.hpp>
+#include <avui/widgets/text_input.hpp>
 #include <avui/widgets/text_view.hpp>
 #include <avui/widgets/tree_view.hpp>
 
@@ -58,6 +60,9 @@ bool watchable_class(std::string_view value) {
   return classes.count(std::string(value)) != 0;
 }
 
+void require_text(std::string_view value, std::size_t maximum,
+                  std::string_view field);
+
 bool is_scrollable_widget(const Widget& widget) {
   return dynamic_cast<const widgets::ScrollView*>(&widget) != nullptr ||
          dynamic_cast<const widgets::ListView*>(&widget) != nullptr ||
@@ -81,6 +86,256 @@ Widget* first_scrollable_widget(Widget& root) {
     }
   }
   return nullptr;
+}
+
+bool is_selectable_widget(const Widget &widget) {
+  if (const auto *list = dynamic_cast<const widgets::ListView *>(&widget)) {
+    return list->selection_mode() != widgets::ListSelectionMode::None;
+  }
+  if (const auto *table = dynamic_cast<const widgets::Table *>(&widget)) {
+    return table->selection_mode() != widgets::TableSelectionMode::None;
+  }
+  if (dynamic_cast<const widgets::TreeView *>(&widget) != nullptr ||
+      dynamic_cast<const widgets::TextInput *>(&widget) != nullptr) {
+    return true;
+  }
+  if (const auto *area = dynamic_cast<const widgets::TextArea *>(&widget)) {
+    return area->selectable();
+  }
+  if (const auto *view = dynamic_cast<const widgets::TextView *>(&widget)) {
+    return view->selectable();
+  }
+  return false;
+}
+
+Widget *first_selectable_widget(Widget &root) {
+  if (is_selectable_widget(root)) {
+    return &root;
+  }
+  for (std::size_t index = 0; index < root.child_count(); ++index) {
+    Widget *child = root.child_widget(index);
+    if (child == nullptr) {
+      continue;
+    }
+    if (Widget *selected = first_selectable_widget(*child)) {
+      return selected;
+    }
+  }
+  return nullptr;
+}
+
+std::uint64_t require_unsigned(const nlohmann::json &value,
+                               std::uint64_t maximum, std::string_view field) {
+  if (value.is_number_unsigned()) {
+    const std::uint64_t selected = value.get<std::uint64_t>();
+    if (selected <= maximum) {
+      return selected;
+    }
+  } else if (value.is_number_integer()) {
+    const std::int64_t selected = value.get<std::int64_t>();
+    if (selected >= 0 && static_cast<std::uint64_t>(selected) <= maximum) {
+      return static_cast<std::uint64_t>(selected);
+    }
+  }
+  fail(std::string(field) + " must be a bounded unsigned integer");
+}
+
+widgets::TextLocation require_text_location(const nlohmann::json &value,
+                                            std::string_view field) {
+  if (!value.is_object() || value.size() != 2 || !value.contains("lineId") ||
+      !value.contains("grapheme")) {
+    fail(std::string(field) + " must contain exactly lineId and grapheme");
+  }
+  return {require_unsigned(value.at("lineId"),
+                           std::numeric_limits<std::uint64_t>::max(),
+                           std::string(field) + ".lineId"),
+          static_cast<std::size_t>(require_unsigned(
+              value.at("grapheme"), std::numeric_limits<std::uint32_t>::max(),
+              std::string(field) + ".grapheme"))};
+}
+
+nlohmann::json text_location_json(widgets::TextLocation value) {
+  return {{"lineId", value.line_id}, {"grapheme", value.grapheme}};
+}
+
+bool text_location_less(const widgets::TextBuffer &buffer,
+                        widgets::TextLocation left,
+                        widgets::TextLocation right) {
+  const auto left_line = buffer.find_line(left.line_id);
+  const auto right_line = buffer.find_line(right.line_id);
+  if (!left_line.has_value() || !right_line.has_value()) {
+    fail("selection range references an unavailable text line");
+  }
+  return *left_line < *right_line ||
+         (*left_line == *right_line && left.grapheme < right.grapheme);
+}
+
+nlohmann::json current_text_range(const widgets::TextArea &area) {
+  if (!area.has_selection()) {
+    return nlohmann::json::array();
+  }
+  const auto [start, end] = area.selection();
+  return nlohmann::json::array({{{"start", text_location_json(start)},
+                                 {"end", text_location_json(end)}}});
+}
+
+nlohmann::json current_text_range(const widgets::TextView &view) {
+  if (!view.has_selection()) {
+    return nlohmann::json::array();
+  }
+  const auto [start, end] = view.selection();
+  return nlohmann::json::array({{{"start", text_location_json(start)},
+                                 {"end", text_location_json(end)}}});
+}
+
+nlohmann::json apply_widget_selection(Widget &widget,
+                                      const nlohmann::json &ranges) {
+  if (auto *list = dynamic_cast<widgets::ListView *>(&widget)) {
+    std::vector<nlohmann::json> keys;
+    keys.reserve(ranges.size());
+    for (const auto &range : ranges) {
+      if (!range.is_object() || range.size() != 1 || !range.contains("key")) {
+        fail("list selection range must contain exactly key");
+      }
+      keys.push_back(range.at("key"));
+    }
+    list->replace_selection(std::move(keys));
+    nlohmann::json applied = nlohmann::json::array();
+    for (const auto &key : list->selection().keys()) {
+      applied.push_back({{"key", key}});
+    }
+    return applied;
+  }
+  if (auto *tree = dynamic_cast<widgets::TreeView *>(&widget)) {
+    std::vector<nlohmann::json> keys;
+    keys.reserve(ranges.size());
+    for (const auto &range : ranges) {
+      if (!range.is_object() || range.size() != 1 || !range.contains("key")) {
+        fail("tree selection range must contain exactly key");
+      }
+      keys.push_back(range.at("key"));
+    }
+    tree->replace_selection(std::move(keys));
+    nlohmann::json applied = nlohmann::json::array();
+    for (const auto &key : tree->selection().keys()) {
+      applied.push_back({{"key", key}});
+    }
+    return applied;
+  }
+  if (auto *table = dynamic_cast<widgets::Table *>(&widget)) {
+    if (table->selection_mode() == widgets::TableSelectionMode::Row ||
+        table->selection_mode() == widgets::TableSelectionMode::MultiRow) {
+      std::vector<nlohmann::json> rows;
+      rows.reserve(ranges.size());
+      for (const auto &range : ranges) {
+        if (!range.is_object() || range.size() != 1 || !range.contains("row")) {
+          fail("table row selection range must contain exactly row");
+        }
+        rows.push_back(range.at("row"));
+      }
+      table->replace_row_selection(std::move(rows));
+      nlohmann::json applied = nlohmann::json::array();
+      for (const auto &row : table->row_selection().keys()) {
+        applied.push_back({{"row", row}});
+      }
+      return applied;
+    }
+    if (table->selection_mode() == widgets::TableSelectionMode::Cell) {
+      std::vector<widgets::TableCellKey> cells;
+      cells.reserve(ranges.size());
+      for (const auto &range : ranges) {
+        if (!range.is_object() || range.size() != 2 || !range.contains("row") ||
+            !range.contains("column") || !range.at("column").is_string()) {
+          fail(
+              "table cell selection range must contain exactly row and column");
+        }
+        const std::string column = range.at("column").get<std::string>();
+        require_text(column, 256, "table selection column");
+        cells.push_back({range.at("row"), column});
+      }
+      table->replace_cell_selection(std::move(cells));
+      nlohmann::json applied = nlohmann::json::array();
+      for (const auto &cell : table->cell_selection()) {
+        applied.push_back({{"row", cell.row}, {"column", cell.column}});
+      }
+      return applied;
+    }
+    fail("table selection is disabled");
+  }
+  if (auto *input = dynamic_cast<widgets::TextInput *>(&widget)) {
+    if (ranges.empty()) {
+      input->clear_selection();
+      return nlohmann::json::array();
+    }
+    const auto &range = ranges.front();
+    if (ranges.size() != 1 || !range.is_object() || range.size() != 2 ||
+        !range.contains("start") || !range.contains("end")) {
+      fail("text-input selection requires exactly one start/end range");
+    }
+    const std::uint64_t start = require_unsigned(
+        range.at("start"), std::numeric_limits<std::uint32_t>::max(),
+        "text-input selection start");
+    const std::uint64_t end = require_unsigned(
+        range.at("end"), std::numeric_limits<std::uint32_t>::max(),
+        "text-input selection end");
+    if (start > end || end > text::grapheme_count(input->value())) {
+      fail("text-input selection range is invalid or unavailable");
+    }
+    input->set_cursor(text::GraphemeIndex{static_cast<std::size_t>(start)});
+    input->set_cursor(text::GraphemeIndex{static_cast<std::size_t>(end)}, true);
+    if (!input->has_selection()) {
+      return nlohmann::json::array();
+    }
+    const auto [applied_start, applied_end] = input->selection();
+    return nlohmann::json::array(
+        {{{"start", applied_start.value()}, {"end", applied_end.value()}}});
+  }
+  if (auto *area = dynamic_cast<widgets::TextArea *>(&widget)) {
+    if (ranges.empty()) {
+      area->clear_selection();
+      return nlohmann::json::array();
+    }
+    const auto &range = ranges.front();
+    if (ranges.size() != 1 || !range.is_object() || range.size() != 2 ||
+        !range.contains("start") || !range.contains("end")) {
+      fail("text-area selection requires exactly one start/end range");
+    }
+    const widgets::TextLocation start =
+        require_text_location(range.at("start"), "text-area selection start");
+    const widgets::TextLocation end =
+        require_text_location(range.at("end"), "text-area selection end");
+    const auto start_line = area->buffer().find_line(start.line_id);
+    const auto end_line = area->buffer().find_line(end.line_id);
+    if (!start_line.has_value() || !end_line.has_value() ||
+        start.grapheme >
+            text::grapheme_count(area->buffer().plain_line(*start_line)) ||
+        end.grapheme >
+            text::grapheme_count(area->buffer().plain_line(*end_line)) ||
+        text_location_less(area->buffer(), end, start)) {
+      fail("text-area selection range is invalid or unavailable");
+    }
+    area->set_cursor(start);
+    area->set_cursor(end, true);
+    return current_text_range(*area);
+  }
+  if (auto *view = dynamic_cast<widgets::TextView *>(&widget)) {
+    if (ranges.empty()) {
+      view->clear_selection();
+      return nlohmann::json::array();
+    }
+    const auto &range = ranges.front();
+    if (ranges.size() != 1 || !range.is_object() || range.size() != 2 ||
+        !range.contains("start") || !range.contains("end")) {
+      fail("text-view selection requires exactly one start/end range");
+    }
+    const widgets::TextLocation start =
+        require_text_location(range.at("start"), "text-view selection start");
+    const widgets::TextLocation end =
+        require_text_location(range.at("end"), "text-view selection end");
+    view->set_selection(start, end);
+    return current_text_range(*view);
+  }
+  fail("target widget is not selectable");
 }
 
 const char *provider_mode(data::ProviderMode value) noexcept {
@@ -385,6 +640,18 @@ nlohmann::json ScrollResult::to_json() const {
           {"anchor", anchor}};
 }
 
+void SelectionResult::validate() const {
+  if (!ranges.is_array() || ranges.size() > 4096) {
+    fail("selection result ranges are invalid");
+  }
+  require_exact_json(ranges);
+}
+
+nlohmann::json SelectionResult::to_json() const {
+  validate();
+  return {{"ranges", ranges}, {"memberCount", member_count}};
+}
+
 RuntimeControlObjectResolver::RuntimeControlObjectResolver(
     Application &application, WidgetTree &tree, std::string selected_view_id,
     RuntimeControlObjectSources sources)
@@ -602,6 +869,87 @@ std::optional<ScrollResult> RuntimeControlObjectResolver::scroll_to(
   } else {
     fail("target widget is not scrollable");
   }
+  result.validate();
+  return result;
+}
+
+std::optional<SelectionResult>
+RuntimeControlObjectResolver::selection_apply(std::string_view canonical_target,
+                                              const nlohmann::json &ranges) {
+  if (!ranges.is_array() || ranges.size() > 4096) {
+    fail("selection request ranges must be a bounded array");
+  }
+  require_exact_json(ranges);
+  const auto report = inspect(canonical_target);
+  if (!report ||
+      (report->object_class != "selection" && report->object_class != "view" &&
+       report->object_class != "widget")) {
+    return std::nullopt;
+  }
+
+  if (report->object_class == "widget") {
+    Widget *widget = tree_->find(report->identifier);
+    if (widget == nullptr || widget->address() != canonical_target) {
+      return std::nullopt;
+    }
+    if (!is_selectable_widget(*widget)) {
+      fail("target widget is not selectable");
+    }
+    SelectionResult result{apply_widget_selection(*widget, ranges), 1};
+    result.validate();
+    return result;
+  }
+
+  if (report->object_class == "view") {
+    if (report->identifier != selected_view_id_) {
+      fail("selection target view is not selected");
+    }
+    Widget *widget = nullptr;
+    for (Widget *root : tree_->base_roots()) {
+      widget = first_selectable_widget(*root);
+      if (widget != nullptr) {
+        break;
+      }
+    }
+    if (widget == nullptr) {
+      fail("selection target view has no selectable widget");
+    }
+    SelectionResult result{apply_widget_selection(*widget, ranges), 1};
+    result.validate();
+    return result;
+  }
+
+  if (sources_.selections == nullptr) {
+    return std::nullopt;
+  }
+  tags::SelectionSet *selection =
+      sources_.selections->find_by_id(report->identifier);
+  if (selection == nullptr || selection->address() != canonical_target) {
+    return std::nullopt;
+  }
+  nlohmann::json applied = nlohmann::json::array();
+  std::uint32_t member_count = 0;
+  for (const tags::SelectionMember &member : selection->members()) {
+    Widget *widget = tree_->find(member.widget);
+    if (widget == nullptr || widget->address() != member.address ||
+        !is_selectable_widget(*widget)) {
+      continue;
+    }
+    try {
+      nlohmann::json member_ranges = apply_widget_selection(*widget, ranges);
+      if (member_count == 0) {
+        applied = std::move(member_ranges);
+      }
+      ++member_count;
+    } catch (const std::exception &) {
+      // Named sets can contain heterogeneous or dangling widgets. Apply to
+      // each compatible live member without rolling back successful peers.
+    }
+  }
+  if (!ranges.empty() && member_count == 0) {
+    fail("no live selection member accepts the requested ranges");
+  }
+  SelectionResult result{std::move(applied), member_count};
   result.validate();
   return result;
 }

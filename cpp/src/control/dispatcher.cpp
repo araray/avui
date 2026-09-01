@@ -66,6 +66,7 @@ struct DispatchArguments {
   std::optional<ApprovalScope> approval_scope;
   std::optional<std::string> property_name;
   std::optional<nlohmann::json> property_value;
+  std::optional<nlohmann::json> selection_ranges;
   std::optional<std::uint64_t> scroll_row;
   std::uint32_t scroll_column = 0;
   std::optional<nlohmann::json> scroll_anchor;
@@ -189,6 +190,19 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
     DispatchArguments result;
     result.property_name = property_name;
     result.property_value = *value;
+    return result;
+  }
+  if (envelope.method == "selection.apply") {
+    if (envelope.arguments.size() != 1 ||
+        !envelope.arguments.contains("ranges")) {
+      envelope_fail("selection.apply arguments must contain exactly ranges");
+    }
+    const auto &ranges = envelope.arguments.at("ranges");
+    if (!ranges.is_array() || ranges.size() > 4096) {
+      envelope_fail("selection.apply ranges must be a bounded array");
+    }
+    DispatchArguments result;
+    result.selection_ranges = ranges;
     return result;
   }
   if (envelope.method == "scroll.to") {
@@ -602,6 +616,60 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
         return ControlOutcome::failure(
             envelope, error(ControlErrorCode::ValidationFailed, "widget", false,
                             "focus target rejected the requested focus change",
+                            nlohmann::json{{"target", envelope.target},
+                                           {"diagnostic", failure.what()}}));
+      }
+    }
+
+    if (envelope.method == "selection.apply") {
+      const GrantId required = GrantId::PropertyWrite;
+      if (external_session) {
+        const AuthorizationResult authorization = sessions->authorize(
+            *external_session,
+            envelope.capability_token
+                ? std::optional<std::string_view>(*envelope.capability_token)
+                : std::nullopt,
+            required, envelope.target);
+        const bool allowed =
+            authorization == AuthorizationResult::Granted ||
+            (one_shot && one_shot->matches(required, envelope.target) &&
+             (authorization == AuthorizationResult::Denied ||
+              authorization == AuthorizationResult::OutOfScope));
+        if (!allowed) {
+          audit_capability(audit, sessions, envelope, required, authorization);
+          return ControlOutcome::failure(
+              envelope,
+              error(
+                  authorization == AuthorizationResult::SessionNotActive
+                      ? ControlErrorCode::SessionNotActive
+                      : ControlErrorCode::CapabilityDenied,
+                  "capability",
+                  authorization == AuthorizationResult::TokenExpired,
+                  "control session cannot change selection for this target",
+                  nlohmann::json{{"target", envelope.target},
+                                 {"authorization", to_string(authorization)}}));
+        }
+      }
+      try {
+        if (!arguments.selection_ranges.has_value()) {
+          throw std::logic_error("selection ranges were not validated");
+        }
+        const auto result = resolver->selection_apply(
+            envelope.target, *arguments.selection_ranges);
+        if (!result) {
+          return ControlOutcome::failure(
+              envelope,
+              error(ControlErrorCode::AddressUnresolvable, "protocol", false,
+                    "control target is no longer live",
+                    nlohmann::json{
+                        {"target", envelope.target},
+                        {"class", parse(envelope.target).object_class()}}));
+        }
+        return ControlOutcome::success(envelope, result->to_json());
+      } catch (const std::exception &failure) {
+        return ControlOutcome::failure(
+            envelope, error(ControlErrorCode::ValidationFailed, "widget", false,
+                            "selection target rejected the requested ranges",
                             nlohmann::json{{"target", envelope.target},
                                            {"diagnostic", failure.what()}}));
       }

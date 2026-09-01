@@ -197,6 +197,8 @@ class Table final : public DataWidget {
     bool toggle_selection();
     bool select_all();
     bool clear_selection();
+    bool replace_row_selection(std::vector<nlohmann::json> rows);
+    bool replace_cell_selection(std::vector<TableCellKey> cells);
     bool activate_cursor();
     bool click_cell(RowIndex row, std::string_view column);
     void scroll_to(RowIndex row, std::int32_t column = 0);

@@ -1666,6 +1666,69 @@ bool Table::clear_selection() {
     return true;
 }
 
+bool Table::replace_row_selection(std::vector<nlohmann::json> rows) {
+    if (selection_mode_value_ != TableSelectionMode::Row &&
+        selection_mode_value_ != TableSelectionMode::MultiRow) {
+        if (rows.empty()) {
+            return clear_selection();
+        }
+        throw WidgetError("table.selection: row ranges do not match selection mode");
+    }
+    if (rows.size() > SelectionSet::kMaxSelections ||
+        (selection_mode_value_ == TableSelectionMode::Row && rows.size() > 1)) {
+        throw WidgetError("table.selection: row selection bound exceeded");
+    }
+    std::set<nlohmann::json> validated;
+    for (const auto& row : rows) {
+        if (!contains_row_key(row)) {
+            throw WidgetError("table.selection: row key is unavailable");
+        }
+        if (!validated.insert(row).second) {
+            throw WidgetError("table.selection: duplicate row key");
+        }
+    }
+    const std::vector<nlohmann::json> next(validated.begin(), validated.end());
+    if (row_selection_.keys() == next && cell_selection_.empty()) {
+        return false;
+    }
+    row_selection_.clear();
+    cell_selection_.clear();
+    for (const auto& row : next) {
+        row_selection_.select(row);
+    }
+    announce_selection();
+    return true;
+}
+
+bool Table::replace_cell_selection(std::vector<TableCellKey> cells) {
+    if (selection_mode_value_ != TableSelectionMode::Cell) {
+        if (cells.empty()) {
+            return clear_selection();
+        }
+        throw WidgetError("table.selection: cell ranges do not match selection mode");
+    }
+    if (cells.size() > SelectionSet::kMaxSelections) {
+        throw WidgetError("table.selection: cell selection bound exceeded");
+    }
+    std::set<TableCellKey> validated;
+    for (auto& cell : cells) {
+        if (!contains_row_key(cell.row) ||
+            !find_visible_column(cell.column).has_value()) {
+            throw WidgetError("table.selection: cell is unavailable");
+        }
+        if (!validated.insert(std::move(cell)).second) {
+            throw WidgetError("table.selection: duplicate cell");
+        }
+    }
+    if (cell_selection_ == validated && row_selection_.empty()) {
+        return false;
+    }
+    row_selection_.clear();
+    cell_selection_ = std::move(validated);
+    announce_selection();
+    return true;
+}
+
 bool Table::activate_cursor() {
     if (!mounted() || !cursor_.key().has_value() || cursor_column_.empty()) {
         return false;

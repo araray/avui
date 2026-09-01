@@ -138,6 +138,7 @@ class TextView : public DataWidget {
 
     bool has_selection() const;
     std::pair<TextLocation, TextLocation> selection() const;
+    bool set_selection(TextLocation start, TextLocation end);
     void clear_selection();
     bool copy_selection();
     std::string selected_text() const;

@@ -2065,6 +2065,82 @@ class Table(DataWidget):
         self._announce_selection()
         return True
 
+    def replace_row_selection(self, rows: Sequence[object]) -> bool:
+        if isinstance(rows, (str, bytes)) or not isinstance(rows, Sequence):
+            raise TypeError("table row selection replacement must be a sequence")
+        if self._selection_mode_value not in {
+            TableSelectionMode.ROW,
+            TableSelectionMode.MULTI_ROW,
+        }:
+            if not rows:
+                return self.clear_selection()
+            raise WidgetError(
+                "table.selection: row ranges do not match selection mode"
+            )
+        if len(rows) > MAX_SELECTIONS or (
+            self._selection_mode_value is TableSelectionMode.ROW and len(rows) > 1
+        ):
+            raise WidgetError("table.selection: row selection bound exceeded")
+        selected: dict[_IdentityToken, _RowIdentity] = {}
+        for row in rows:
+            public = _public_identity(row)
+            identity: _RowIdentity = (
+                _SequenceKey(cast(int, public["$seq"]))
+                if isinstance(public, dict)
+                else cast(StableKey, public)
+            )
+            token = _identity_token(identity)
+            if not self._contains_row_identity(identity):
+                raise WidgetError("table.selection: row key is unavailable")
+            if token in selected:
+                raise WidgetError("table.selection: duplicate row key")
+            selected[token] = identity
+        current = tuple(_identity_token(value) for value in self._row_selection.values)
+        if current == tuple(sorted(selected)) and not self._cell_selection:
+            return False
+        self._row_selection.clear()
+        self._cell_selection.clear()
+        for token in sorted(selected):
+            self._row_selection.select(selected[token])
+        self._announce_selection()
+        return True
+
+    def replace_cell_selection(self, cells: Sequence[TableCellKey]) -> bool:
+        if isinstance(cells, (str, bytes)) or not isinstance(cells, Sequence):
+            raise TypeError("table cell selection replacement must be a sequence")
+        if self._selection_mode_value is not TableSelectionMode.CELL:
+            if not cells:
+                return self.clear_selection()
+            raise WidgetError(
+                "table.selection: cell ranges do not match selection mode"
+            )
+        if len(cells) > MAX_SELECTIONS:
+            raise WidgetError("table.selection: cell selection bound exceeded")
+        selected: dict[tuple[_IdentityToken, str], _RowIdentity] = {}
+        for cell in cells:
+            if not isinstance(cell, TableCellKey):
+                raise TypeError("table cell selection requires TableCellKey values")
+            public = _public_identity(cell.row)
+            identity: _RowIdentity = (
+                _SequenceKey(cast(int, public["$seq"]))
+                if isinstance(public, dict)
+                else cast(StableKey, public)
+            )
+            token = (_identity_token(identity), cell.column)
+            if not self._contains_row_identity(identity) or self._find_visible_column(
+                cell.column
+            ) is None:
+                raise WidgetError("table.selection: cell is unavailable")
+            if token in selected:
+                raise WidgetError("table.selection: duplicate cell")
+            selected[token] = identity
+        if self._cell_selection == selected and self._row_selection.empty:
+            return False
+        self._row_selection.clear()
+        self._cell_selection = selected
+        self._announce_selection()
+        return True
+
     def activate_cursor(self) -> bool:
         if not self.mounted or self._cursor.identity is None or not self._cursor_column:
             return False
