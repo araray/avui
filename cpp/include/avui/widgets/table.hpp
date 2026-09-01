@@ -178,6 +178,9 @@ class Table final : public DataWidget {
     RowIndex cursor_row() const { return cursor_.row(); }
     const std::string& cursor_column() const { return cursor_column_; }
     RowIndex scroll_row() const { return scroll_.row(); }
+    const std::optional<nlohmann::json>& scroll_anchor() const {
+        return scroll_.key();
+    }
     std::int32_t horizontal_scroll() const { return horizontal_scroll_; }
 
     std::size_t visible_row_count() const { return indices_.size(); }
@@ -196,6 +199,9 @@ class Table final : public DataWidget {
     bool clear_selection();
     bool activate_cursor();
     bool click_cell(RowIndex row, std::string_view column);
+    void scroll_to(RowIndex row, std::int32_t column = 0);
+    bool scroll_to_anchor(const nlohmann::json& key,
+                          std::int32_t column = 0);
     bool scroll_rows(std::int64_t delta);
     bool scroll_columns(std::int64_t delta_cells);
 

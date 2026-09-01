@@ -93,6 +93,15 @@ struct ProviderResult {
   nlohmann::json to_json() const;
 };
 
+struct ScrollResult {
+  std::uint64_t row = 0;
+  std::uint32_t column = 0;
+  nlohmann::json anchor = nullptr;
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
 struct RuntimeSnapshotRecord {
   std::string identifier;
   std::uint64_t created_ms = 0;
@@ -120,6 +129,10 @@ public:
   virtual std::optional<ProviderResult>
   provider_refresh(std::string_view canonical_target,
                    std::string_view run_id) = 0;
+  virtual std::optional<ScrollResult>
+  scroll_to(std::string_view canonical_target,
+            std::optional<std::uint64_t> row, std::uint32_t column,
+            std::optional<nlohmann::json> anchor) = 0;
 };
 
 struct RuntimeControlObjectSources {
@@ -159,6 +172,10 @@ public:
   std::optional<ProviderResult>
   provider_refresh(std::string_view canonical_target,
                    std::string_view run_id) override;
+  std::optional<ScrollResult>
+  scroll_to(std::string_view canonical_target,
+            std::optional<std::uint64_t> row, std::uint32_t column,
+            std::optional<nlohmann::json> anchor) override;
 
 private:
   std::string view_address(std::string_view identifier) const;

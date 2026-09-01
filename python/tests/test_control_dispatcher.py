@@ -44,7 +44,16 @@ from avui.runtime import (
     lane_capacity,
 )
 from avui.core import Availability, Visibility
-from avui.data import ProviderConfig, ProviderManager, StaticProvider
+from avui.data import (
+    ColumnMeta,
+    KeyedListModel,
+    MergePolicy,
+    ProviderConfig,
+    ProviderManager,
+    StaticProvider,
+    TableModel,
+    TreeModel,
+)
 from avui.focus import FocusManager, ScopeConfig
 from avui.widget import (
     Property,
@@ -54,6 +63,7 @@ from avui.widget import (
     WidgetTree,
     WidgetTreeConfig,
 )
+from avui.widgets import ListView, ScrollView, Table, TextView, TextWrap, TreeView
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -889,6 +899,284 @@ def test_focus_set_requires_scoped_write_grant_and_rechecks_at_execution(
     runtime.application.queue.drain(4096)
     assert granted[0].ok
     assert runtime.focus.focused is child
+
+
+def test_scroll_to_applies_offsets_and_stable_anchors_across_view_surfaces(
+    runtime: RuntimeFixture,
+) -> None:
+    overlay = TextView(WidgetConfig("overlay-log", type_name="TextView"))
+    overlay.set_text("overlay-zero\noverlay-one\noverlay-two")
+    runtime.tree.mount_overlay_root(overlay)
+    text = TextView(WidgetConfig("log", type_name="TextView"))
+    text.set_wrap(TextWrap.NONE)
+    text.set_text("zero\none\ntwo\nthree")
+    runtime.tree.mount_root(text)
+    model = KeyedListModel("items", "id")
+    model.replace_all([{"id": "a"}, {"id": "b"}, {"id": "c"}])
+    listing = ListView(WidgetConfig("items", type_name="ListView"), model)
+    runtime.tree.mount_root(listing)
+    table_model = TableModel(
+        "rows",
+        "id",
+        (
+            ColumnMeta("id", "string", "fixed(3)", True, True),
+            ColumnMeta("name", "string", "fixed(8)", True, True),
+        ),
+        buffer_capacity=100,
+    )
+    assert table_model.apply_merge(
+        [
+            {"id": "a", "name": "alpha"},
+            {"id": "b", "name": "beta"},
+            {"id": "c", "name": "gamma"},
+        ],
+        MergePolicy.REPLACE,
+    ).ok
+    table = Table(WidgetConfig("rows", type_name="Table"), table_model)
+    runtime.tree.mount_root(table)
+    tree_model = TreeModel("nodes", "id")
+    assert tree_model.add_node({"id": "a", "label": "alpha"})
+    assert tree_model.add_node({"id": "b", "label": "beta"})
+    assert tree_model.add_node({"id": "c", "label": "gamma"})
+    tree_view = TreeView(WidgetConfig("nodes", type_name="TreeView"), tree_model)
+    runtime.tree.mount_root(tree_view)
+    runtime.application.queue.drain(4096)
+
+    with pytest.raises(ControlEnvelopeError, match="exactly one offset or anchor"):
+        runtime.dispatcher.submit(
+            _envelope(
+                "scroll.to",
+                text.address,
+                {"offset": {"row": 1}, "anchor": "a"},
+                session_id="internal",
+                capability_token="internal",
+            ),
+            lambda _outcome: None,
+        )
+
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            "avui://app/demo/view/main",
+            {"offset": {"row": 2, "column": 4}},
+            identifier="scroll-view",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    result = outcomes[-1].to_json()["result"]
+    assert result["offset"] == {"row": 2, "column": 4}
+    assert result["anchor"] == text.scroll_anchor
+    assert overlay.scroll_line == 0
+
+    plain_scroll = ScrollView(WidgetConfig("plain-scroll", type_name="ScrollView"))
+    runtime.tree.mount_root(plain_scroll)
+    runtime.application.queue.drain(4096)
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            plain_scroll.address,
+            {"offset": {"row": 8, "column": 5}},
+            identifier="scroll-plain",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "offset": {"row": 0, "column": 0},
+        "anchor": None,
+    }
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            listing.address,
+            {"anchor": "c"},
+            identifier="scroll-list-anchor",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "offset": {"row": 2, "column": 0},
+        "anchor": "c",
+    }
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            listing.address,
+            {"anchor": "missing"},
+            identifier="scroll-list-missing-anchor",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].error is not None
+    assert outcomes[-1].error.code is ControlErrorCode.VALIDATION_FAILED
+    assert listing.scroll_row == 2
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            table.address,
+            {"anchor": "b", "column": 3},
+            identifier="scroll-table-anchor",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "offset": {"row": 1, "column": 3},
+        "anchor": "b",
+    }
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            tree_view.address,
+            {"anchor": "c"},
+            identifier="scroll-tree-anchor",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "offset": {"row": 2, "column": 0},
+        "anchor": "c",
+    }
+
+    first_line = text.buffer.line(0).id
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            text.address,
+            {"anchor": {"lineId": first_line, "wrapRow": 0}, "column": 2},
+            identifier="scroll-text-anchor",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"]["offset"] == {
+        "row": 0,
+        "column": 2,
+    }
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            "avui://app/demo/view/main/widget/root",
+            {"offset": {"row": 1}},
+            identifier="scroll-not-scrollable",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].error is not None
+    assert outcomes[-1].error.code is ControlErrorCode.VALIDATION_FAILED
+
+
+def test_scroll_to_requires_scoped_write_grant_and_rechecks_at_execution(
+    runtime: RuntimeFixture,
+) -> None:
+    text = TextView(WidgetConfig("log", type_name="TextView"))
+    text.set_wrap(TextWrap.NONE)
+    text.set_text("zero\none\ntwo")
+    runtime.tree.mount_root(text)
+    runtime.application.queue.drain(4096)
+    tokens: dict[str, str] = {}
+    for identifier, grants in (
+        ("denied-scroll", ()),
+        (
+            "scroll-writer",
+            (CapabilityGrant(GrantId.PROPERTY_WRITE, text.address),),
+        ),
+    ):
+        runtime.sessions.connect(
+            identifier,
+            SessionAdapter.MCP,
+            ClientIdentity("agent", "1", "stdio", "same-user"),
+            f"trace-connect-{identifier}",
+        )
+        runtime.sessions.authenticate(identifier, f"trace-auth-{identifier}")
+        tokens[identifier] = runtime.sessions.activate(
+            identifier,
+            ("2026-07-28",),
+            grants,
+            f"trace-active-{identifier}",
+        ).token.value
+
+    denied: list[ControlOutcome] = []
+    depth_before = runtime.application.queue.depth(Lane.INTERNAL)
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            text.address,
+            {"offset": {"row": 1}},
+            identifier="scroll-denied",
+            session_id="denied-scroll",
+            capability_token=tokens["denied-scroll"],
+        ),
+        denied.append,
+    )
+    assert runtime.application.queue.depth(Lane.INTERNAL) == depth_before
+    assert denied[0].error is not None
+    assert denied[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert text.scroll_line == 0
+
+    revoked: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            text.address,
+            {"offset": {"row": 1}},
+            identifier="scroll-revoked",
+            session_id="scroll-writer",
+            capability_token=tokens["scroll-writer"],
+        ),
+        revoked.append,
+    )
+    assert runtime.sessions.revoke("scroll-writer", GrantId.PROPERTY_WRITE)
+    runtime.application.queue.drain(4096)
+    assert revoked[0].error is not None
+    assert revoked[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert text.scroll_line == 0
+
+    runtime.sessions.grant(
+        "scroll-writer", CapabilityGrant(GrantId.PROPERTY_WRITE, text.address)
+    )
+    granted: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "scroll.to",
+            text.address,
+            {"offset": {"row": 2}},
+            identifier="scroll-granted",
+            session_id="scroll-writer",
+            capability_token=tokens["scroll-writer"],
+        ),
+        granted.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert granted[0].ok
+    assert text.scroll_line == 2
 
 
 def test_provider_refresh_returns_typed_run_status_and_rejects_bad_targets(

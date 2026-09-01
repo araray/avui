@@ -1002,6 +1002,11 @@ class Table(DataWidget):
         return self._scroll.row
 
     @property
+    def scroll_anchor(self) -> JsonValue:
+        identity = self._scroll.identity
+        return None if identity is None else _identity_json(identity)
+
+    @property
     def horizontal_scroll(self) -> int:
         return self._horizontal_scroll
 
@@ -2095,6 +2100,29 @@ class Table(DataWidget):
         if self._selection_mode_value is not TableSelectionMode.NONE:
             self.toggle_selection()
         self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
+    def scroll_to(self, row: int, column: int = 0) -> None:
+        if type(row) is not int or row < 0 or type(column) is not int or column < 0:
+            raise TypeError("table scroll position must contain non-negative integers")
+        self._scroll.scroll_to(row, len(self._indices), self._identity_at)
+        self.scroll_columns(column - self._horizontal_scroll)
+        self._note_visible_overflow()
+        self.mark_invalidated(InvalidationClass.PAINT)
+
+    def scroll_to_anchor(self, anchor: object, column: int = 0) -> bool:
+        if type(column) is not int or column < 0:
+            raise TypeError("table scroll column must be a non-negative integer")
+        public = _public_identity(anchor)
+        identity: _RowIdentity
+        if isinstance(public, dict):
+            identity = _SequenceKey(cast(int, public["$seq"]))
+        else:
+            identity = cast(StableKey, public)
+        row = self._find_visible_identity(identity)
+        if row is None:
+            return False
+        self.scroll_to(row, column)
         return True
 
     def scroll_rows(self, delta: int) -> bool:

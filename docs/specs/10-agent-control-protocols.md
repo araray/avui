@@ -153,6 +153,20 @@ Table 11.5 is the closed 1.0 operation catalog [SRC-C N-48]. Side-effect levels 
 | `approval.decide` | approval | S2 mutating | `approval.manage` | yes (first decision wins) | 2 s (0.5–10 s) | none (decision is atomic) | `ApprovalResult` (outcome, scope, trace ID) |
 | `lifecycle.control` | application, view, session | S3 critical | `lifecycle.control` | no | 10 s (1–60 s) | pre-dispatch only | `LifecycleResult` (state transition emitted, per [file 03, §4.3]) |
 
+`scroll.to` has one closed cross-widget position contract. Its arguments are
+exactly either
+`{ "offset": { "row": integer[0, 2^63-1], "column"?: uint32 } }` or
+`{ "anchor": exact-json, "column"?: uint32 }`; `row` is an absolute logical
+vertical row, `column` is an absolute horizontal cell offset and defaults to
+zero, and the implementation bound for `column` is 1,000,000 cells. The result
+is `{ "offset": { "row": integer[0, 2^63-1], "column": uint32 }, "anchor":
+exact-json|null }` after widget-specific clamping. List, table, and tree anchors
+are their stable model keys; a text-view anchor is `{ "lineId": uint64,
+"wrapRow": uint }`; a plain scroll-view has cell offsets but no stable record
+anchor. A view target selects the first scrollable widget in base-view preorder
+and never selects an overlay. An unavailable anchor or a target that is not
+scrollable is a validation failure and leaves the prior position unchanged.
+
 Two catalog rows lean on file 08 semantics: `watch` on a `tag` target re-evaluates the tag query of [file 08, §9.2] against the live tag index of [file 08, §9.3], and `watch`/`selection.apply` on a `selection` target operate on the named live and frozen selection sets of [file 08, §9.4].
 
 Every operation's result schema is published as part of the control-plane JSON Schema set (republished in [file 16]) and is shared verbatim by both implementations per §11.8.3. Errors use the structured taxonomy `{ code, category, retryable, message, context? }` — the same shape as the structured error objects of the stable C ABI [RAT §7]; the normative error model behind it, including classification by scope, error boundaries, and the user-safe context schema, is owned by [file 14, §15.1] (forward reference). The closed 1.0 code set includes `address.unresolvable`, `capability.denied`, `consent.required`, `consent.denied`, `session.not-active`, `operation.timeout`, `operation.cancelled`, `validation.failed`, and `envelope.unsupported-version`; the AHP adapter adds `action.stale` (§11.5.3), the structured stale-action rejection that carries the current authoritative head sequence in its context and is retryable after the client rebases onto that head and resubmits.

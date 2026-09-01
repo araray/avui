@@ -66,6 +66,9 @@ struct DispatchArguments {
   std::optional<ApprovalScope> approval_scope;
   std::optional<std::string> property_name;
   std::optional<nlohmann::json> property_value;
+  std::optional<std::uint64_t> scroll_row;
+  std::uint32_t scroll_column = 0;
+  std::optional<nlohmann::json> scroll_anchor;
 };
 
 struct CapabilityOverride {
@@ -186,6 +189,66 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
     DispatchArguments result;
     result.property_name = property_name;
     result.property_value = *value;
+    return result;
+  }
+  if (envelope.method == "scroll.to") {
+    for (const auto &[key, value] : envelope.arguments.items()) {
+      (void)value;
+      if (key != "offset" && key != "anchor" && key != "column") {
+        envelope_fail("scroll.to arguments contain an unknown field");
+      }
+    }
+    const auto offset = envelope.arguments.find("offset");
+    const auto anchor = envelope.arguments.find("anchor");
+    if ((offset == envelope.arguments.end()) ==
+        (anchor == envelope.arguments.end())) {
+      envelope_fail("scroll.to requires exactly one offset or anchor");
+    }
+    DispatchArguments result;
+    const auto parse_nonnegative = [](const nlohmann::json &value,
+                                      std::uint64_t maximum,
+                                      std::string_view field) {
+      if ((!value.is_number_unsigned() && !value.is_number_integer()) ||
+          (value.is_number_integer() && value.get<std::int64_t>() < 0)) {
+        envelope_fail(std::string(field) +
+                      " must be a bounded non-negative integer");
+      }
+      const std::uint64_t selected =
+          value.is_number_unsigned()
+              ? value.get<std::uint64_t>()
+              : static_cast<std::uint64_t>(value.get<std::int64_t>());
+      if (selected > maximum) {
+        envelope_fail(std::string(field) +
+                      " must be a bounded non-negative integer");
+      }
+      return selected;
+    };
+    if (offset != envelope.arguments.end()) {
+      if (envelope.arguments.contains("column") || !offset->is_object() ||
+          !offset->contains("row") || offset->size() > 2 ||
+          (offset->size() == 2 && !offset->contains("column"))) {
+        envelope_fail(
+            "scroll.to offset must be {row, column?} with no other fields");
+      }
+      result.scroll_row = parse_nonnegative(
+          offset->at("row"),
+          static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()),
+          "scroll.to offset.row");
+      if (offset->contains("column")) {
+        result.scroll_column = static_cast<std::uint32_t>(parse_nonnegative(
+            offset->at("column"), 1'000'000, "scroll.to offset.column"));
+      }
+      return result;
+    }
+    if (anchor->is_null()) {
+      envelope_fail("scroll.to anchor must be a non-null exact JSON value");
+    }
+    result.scroll_anchor = *anchor;
+    if (const auto column = envelope.arguments.find("column");
+        column != envelope.arguments.end()) {
+      result.scroll_column = static_cast<std::uint32_t>(
+          parse_nonnegative(*column, 1'000'000, "scroll.to column"));
+    }
     return result;
   }
   if (envelope.method != "list") {
@@ -539,6 +602,58 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
         return ControlOutcome::failure(
             envelope, error(ControlErrorCode::ValidationFailed, "widget", false,
                             "focus target rejected the requested focus change",
+                            nlohmann::json{{"target", envelope.target},
+                                           {"diagnostic", failure.what()}}));
+      }
+    }
+
+    if (envelope.method == "scroll.to") {
+      const GrantId required = GrantId::PropertyWrite;
+      if (external_session) {
+        const AuthorizationResult authorization = sessions->authorize(
+            *external_session,
+            envelope.capability_token
+                ? std::optional<std::string_view>(*envelope.capability_token)
+                : std::nullopt,
+            required, envelope.target);
+        const bool allowed =
+            authorization == AuthorizationResult::Granted ||
+            (one_shot && one_shot->matches(required, envelope.target) &&
+             (authorization == AuthorizationResult::Denied ||
+              authorization == AuthorizationResult::OutOfScope));
+        if (!allowed) {
+          audit_capability(audit, sessions, envelope, required, authorization);
+          return ControlOutcome::failure(
+              envelope,
+              error(
+                  authorization == AuthorizationResult::SessionNotActive
+                      ? ControlErrorCode::SessionNotActive
+                      : ControlErrorCode::CapabilityDenied,
+                  "capability",
+                  authorization == AuthorizationResult::TokenExpired,
+                  "control session cannot scroll this target",
+                  nlohmann::json{{"target", envelope.target},
+                                 {"authorization", to_string(authorization)}}));
+        }
+      }
+      try {
+        const auto result = resolver->scroll_to(
+            envelope.target, arguments.scroll_row, arguments.scroll_column,
+            arguments.scroll_anchor);
+        if (!result) {
+          return ControlOutcome::failure(
+              envelope,
+              error(ControlErrorCode::AddressUnresolvable, "protocol", false,
+                    "control target is no longer live",
+                    nlohmann::json{
+                        {"target", envelope.target},
+                        {"class", parse(envelope.target).object_class()}}));
+        }
+        return ControlOutcome::success(envelope, result->to_json());
+      } catch (const std::exception &failure) {
+        return ControlOutcome::failure(
+            envelope, error(ControlErrorCode::ValidationFailed, "widget", false,
+                            "scroll target rejected the requested position",
                             nlohmann::json{{"target", envelope.target},
                                            {"diagnostic", failure.what()}}));
       }

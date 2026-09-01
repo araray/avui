@@ -581,6 +581,21 @@ bool TreeView::clear_selection() {
     return true;
 }
 
+void TreeView::scroll_to(RowIndex row) {
+    scroll_.scroll_to(row, projection_.size(),
+                      [this](RowIndex at) { return key_at(at); });
+    mark_invalidated(InvalidationClass::Paint);
+}
+
+bool TreeView::scroll_to_anchor(const nlohmann::json& key) {
+    const auto row = find_visible_key(key);
+    if (!row.has_value()) {
+        return false;
+    }
+    scroll_to(*row);
+    return true;
+}
+
 bool TreeView::scroll_rows(std::int64_t delta) {
     if (projection_.empty() || delta == 0) {
         return false;

@@ -358,6 +358,10 @@ class TreeView(DataWidget):
         return self._scroll.row
 
     @property
+    def scroll_anchor(self) -> StableKey | None:
+        return self._scroll.key
+
+    @property
     def selection(self) -> SelectionSet:
         return self._selection
 
@@ -699,6 +703,19 @@ class TreeView(DataWidget):
             return False
         self._selection.clear()
         self._announce_selection()
+        return True
+
+    def scroll_to(self, row: int) -> None:
+        if type(row) is not int or row < 0:
+            raise TypeError("tree scroll row must be a non-negative integer")
+        self._scroll.scroll_to(row, len(self._projection), self._key_at)
+        self.mark_invalidated(InvalidationClass.PAINT)
+
+    def scroll_to_anchor(self, anchor: StableKey) -> bool:
+        row = self._find_visible_key(anchor)
+        if row is None:
+            return False
+        self.scroll_to(row)
         return True
 
     def scroll_rows(self, delta: int) -> bool:

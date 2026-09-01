@@ -1702,6 +1702,24 @@ bool Table::click_cell(RowIndex row, std::string_view column) {
     return true;
 }
 
+void Table::scroll_to(RowIndex row, std::int32_t column) {
+    scroll_.scroll_to(row, indices_.size(),
+                      [this](RowIndex at) { return key_at(at); });
+    scroll_columns(static_cast<std::int64_t>(column) - horizontal_scroll_);
+    note_visible_overflow();
+    mark_invalidated(InvalidationClass::Paint);
+}
+
+bool Table::scroll_to_anchor(const nlohmann::json& key,
+                             std::int32_t column) {
+    const auto row = find_visible_key(key);
+    if (!row.has_value()) {
+        return false;
+    }
+    scroll_to(*row, column);
+    return true;
+}
+
 bool Table::scroll_rows(std::int64_t delta) {
     if (indices_.empty() || delta == 0) {
         return false;

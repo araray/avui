@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R30; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R31; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -127,10 +127,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   continuations, and exact allow-once resume semantics. The real registered
   `agent-approval` overlay is now connected to that registry and dispatcher in
   both runtimes. The first guarded mutations now perform real typed
-  widget/focus changes through `property.set` and `focus.set`, and real
-  provider acquisition requests through `provider.refresh`, under their exact
-  scoped grants, live rechecks, and the shared policy path. The next control
-  slice is the remaining nine operation handlers,
+  widget/focus/scroll changes through `property.set`, `focus.set`, and
+  `scroll.to`, and real provider acquisition requests through
+  `provider.refresh`, under their exact scoped grants, live rechecks, and the
+  shared policy path. Scroll mutation is reconciled across ScrollView,
+  ListView, Table, TreeView, and TextView, including stable anchors and
+  base-view-only resolution. The next control slice is the remaining eight
+  operation handlers,
   followed by remembered-policy persistence/revocation. CI remains out of
   scope at the owner's request.
 - Durable protocol/operator audit storage now matches in C++ and Python.
@@ -14088,3 +14091,38 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   adapter, then `selection.apply`; do not advertise either until its recovered
   result contract and real mutation owner are both served. Eight S2/S3 rows and
   remembered-policy persistence remain explicit work.
+
+### R31 — guarded cross-widget `scroll.to` (AVUI-CTL-011/015/017/021)
+
+- Reconciled recovered Table 11.5's underspecified offset/anchor result with
+  the existing scroll owners and recorded one closed cross-runtime contract:
+  either an absolute `{row, column?}` offset or a stable anchor plus optional
+  absolute column, never both. The result reports the applied clamped offset
+  and current stable anchor. Missing anchors and non-scrollable targets fail
+  without position drift.
+- Added matching public adapters for all five core scroll surfaces. ScrollView
+  uses cell offsets and no anchor; ListView, Table, and TreeView use their
+  existing stable model keys; TextView uses retained `{lineId, wrapRow}`
+  anchors and absolute line/column offsets. View targets select the first
+  scrollable base-view widget in preorder and explicitly exclude overlays.
+- Both dispatchers perform synchronous closed-shape/range validation before
+  audit or queue admission, execute on the central writer queue, return the
+  typed `ScrollResult`, require target-scoped `property.write` for external
+  sessions, and repeat that authorization at execution. The operation is now
+  truthfully advertised in both capability profiles.
+- Mirrored tests cover conflicting arguments, base-view resolution with a
+  scrollable overlay present, plain ScrollView clamping, absolute text offsets,
+  stable list/table/tree and text anchors, unavailable-anchor atomicity,
+  non-scrollable rejection,
+  immediate ungranted denial, revocation between admission and execution, and
+  successful scoped authority. The full gate passes **1524/1524 CTest
+  registrations** and **1704 Python tests with 18 expected skips**; both
+  dispatcher suites contain 32 tests. The native build, repository Ruff,
+  strict mypy over **200 source files**, generated-schema drift, capability
+  schema-copy parity, focused native formatting, and diff hygiene are green.
+  No CI/workflow file was touched.
+- Next: implement `selection.apply` against the existing widget and named-set
+  selection owners. The eight remaining handlers are `command.invoke`,
+  `selection.apply`, `input.inject`, `binding.update`, `model.export`,
+  `snapshot.capture`, `snapshot.restore`, and `lifecycle.control`; remembered
+  policy persistence/revalidation remains separate work.

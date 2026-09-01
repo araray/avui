@@ -85,6 +85,9 @@ class ListView final : public DataWidget {
     RowIndex cursor_row() const { return cursor_.row(); }
     const SelectionSet& selection() const { return selection_; }
     RowIndex scroll_row() const { return scroll_.row(); }
+    const std::optional<nlohmann::json>& scroll_anchor() const {
+        return scroll_.key();
+    }
     const std::string& filter_error() const { return filter_error_; }
     VisibleRange visible_range() const;
 
@@ -96,6 +99,8 @@ class ListView final : public DataWidget {
     bool clear_selection();
     bool activate_cursor();
     bool click_row(RowIndex visible_row);
+    void scroll_to(RowIndex row);
+    bool scroll_to_anchor(const nlohmann::json& key);
     bool scroll_rows(std::int64_t delta);
     bool type_ahead(std::string text);
 

@@ -49,6 +49,9 @@ class TreeView : public DataWidget {
     }
     RowIndex cursor_row() const { return cursor_.row(); }
     RowIndex scroll_row() const { return scroll_.row(); }
+    const std::optional<nlohmann::json>& scroll_anchor() const {
+        return scroll_.key();
+    }
     const SelectionSet& selection() const { return selection_; }
     std::vector<nlohmann::json> expanded_keys() const;
     bool is_expanded(const nlohmann::json& key) const;
@@ -69,6 +72,8 @@ class TreeView : public DataWidget {
     bool move_cursor_child();
     bool toggle_selection();
     bool clear_selection();
+    void scroll_to(RowIndex row);
+    bool scroll_to_anchor(const nlohmann::json& key);
     bool scroll_rows(std::int64_t delta);
     bool click_row(RowIndex visible_row, std::int32_t content_x);
 

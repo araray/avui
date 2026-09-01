@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <set>
 #include <utility>
 
@@ -22,6 +23,11 @@
 #include <avui/widget/widget.hpp>
 #include <avui/widget/semantic_tree.hpp>
 #include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/containers.hpp>
+#include <avui/widgets/list_view.hpp>
+#include <avui/widgets/table.hpp>
+#include <avui/widgets/text_view.hpp>
+#include <avui/widgets/tree_view.hpp>
 
 namespace avui::control {
 namespace {
@@ -50,6 +56,31 @@ bool watchable_class(std::string_view value) {
       "view", "widget", "provider", "model", "selection", "tag",
       "semantree"};
   return classes.count(std::string(value)) != 0;
+}
+
+bool is_scrollable_widget(const Widget& widget) {
+  return dynamic_cast<const widgets::ScrollView*>(&widget) != nullptr ||
+         dynamic_cast<const widgets::ListView*>(&widget) != nullptr ||
+         dynamic_cast<const widgets::Table*>(&widget) != nullptr ||
+         dynamic_cast<const widgets::TreeView*>(&widget) != nullptr ||
+         dynamic_cast<const widgets::TextView*>(&widget) != nullptr;
+}
+
+Widget* first_scrollable_widget(Widget& root) {
+  if (is_scrollable_widget(root)) {
+    return &root;
+  }
+  for (std::size_t index = 0; index < root.child_count(); ++index) {
+    const auto* child = dynamic_cast<const Widget*>(root.child_node(index));
+    if (child == nullptr) {
+      continue;
+    }
+    if (Widget* selected =
+            first_scrollable_widget(*const_cast<Widget*>(child))) {
+      return selected;
+    }
+  }
+  return nullptr;
 }
 
 const char *provider_mode(data::ProviderMode value) noexcept {
@@ -338,6 +369,22 @@ nlohmann::json ProviderResult::to_json() const {
           {"diagnostics", diagnostics}};
 }
 
+void ScrollResult::validate() const {
+  if (row > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+    fail("scroll result row is outside int64");
+  }
+  if (column > 1'000'000) {
+    fail("scroll result column is invalid");
+  }
+  require_exact_json(anchor);
+}
+
+nlohmann::json ScrollResult::to_json() const {
+  validate();
+  return {{"offset", {{"row", row}, {"column", column}}},
+          {"anchor", anchor}};
+}
+
 RuntimeControlObjectResolver::RuntimeControlObjectResolver(
     Application &application, WidgetTree &tree, std::string selected_view_id,
     RuntimeControlObjectSources sources)
@@ -462,6 +509,99 @@ RuntimeControlObjectResolver::provider_refresh(
   }
   ProviderResult result{std::string(run_id), std::move(status),
                         {refresh.message}};
+  result.validate();
+  return result;
+}
+
+std::optional<ScrollResult> RuntimeControlObjectResolver::scroll_to(
+    std::string_view canonical_target, std::optional<std::uint64_t> row,
+    std::uint32_t column, std::optional<nlohmann::json> anchor) {
+  if (row.has_value() == anchor.has_value() || column > 1'000'000) {
+    fail("scroll request requires exactly one bounded offset or anchor");
+  }
+  const auto report = inspect(canonical_target);
+  if (!report ||
+      (report->object_class != "view" && report->object_class != "widget")) {
+    return std::nullopt;
+  }
+  Widget* target = nullptr;
+  if (report->object_class == "widget") {
+    target = tree_->find(report->identifier);
+    if (target == nullptr || target->address() != canonical_target) {
+      return std::nullopt;
+    }
+  } else {
+    if (report->identifier != selected_view_id_) {
+      fail("scroll target view is not selected");
+    }
+    for (Widget* root : tree_->base_roots()) {
+      target = first_scrollable_widget(*root);
+      if (target != nullptr) {
+        break;
+      }
+    }
+    if (target == nullptr) {
+      fail("scroll target view has no scrollable widget");
+    }
+  }
+
+  ScrollResult result;
+  if (auto* scroll = dynamic_cast<widgets::ScrollView*>(target)) {
+    if (anchor.has_value()) {
+      fail("scroll-view does not expose a stable record anchor");
+    }
+    const auto requested_row = static_cast<std::int32_t>(std::min<std::uint64_t>(
+        *row, static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max())));
+    const auto requested_column = static_cast<std::int32_t>(std::min<std::uint32_t>(
+        column, static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())));
+    scroll->scroll_to(requested_column, requested_row);
+    result.row = static_cast<std::uint64_t>(scroll->offset_y());
+    result.column = static_cast<std::uint32_t>(scroll->offset_x());
+  } else if (auto* list = dynamic_cast<widgets::ListView*>(target)) {
+    if (anchor.has_value()) {
+      if (!list->scroll_to_anchor(*anchor)) {
+        fail("list-view scroll anchor is not visible");
+      }
+    } else {
+      list->scroll_to(*row);
+    }
+    result.row = list->scroll_row();
+    result.anchor = list->scroll_anchor().value_or(nlohmann::json(nullptr));
+  } else if (auto* table = dynamic_cast<widgets::Table*>(target)) {
+    if (anchor.has_value()) {
+      if (!table->scroll_to_anchor(*anchor, static_cast<std::int32_t>(column))) {
+        fail("table scroll anchor is not visible");
+      }
+    } else {
+      table->scroll_to(*row, static_cast<std::int32_t>(column));
+    }
+    result.row = table->scroll_row();
+    result.column = static_cast<std::uint32_t>(table->horizontal_scroll());
+    result.anchor = table->scroll_anchor().value_or(nlohmann::json(nullptr));
+  } else if (auto* tree = dynamic_cast<widgets::TreeView*>(target)) {
+    if (anchor.has_value()) {
+      if (!tree->scroll_to_anchor(*anchor)) {
+        fail("tree-view scroll anchor is not visible");
+      }
+    } else {
+      tree->scroll_to(*row);
+    }
+    result.row = tree->scroll_row();
+    result.anchor = tree->scroll_anchor().value_or(nlohmann::json(nullptr));
+  } else if (auto* text_view = dynamic_cast<widgets::TextView*>(target)) {
+    if (anchor.has_value()) {
+      if (!text_view->scroll_to_anchor(*anchor, column)) {
+        fail("text-view scroll anchor is invalid or unavailable");
+      }
+    } else {
+      text_view->scroll_to_line(*row, column);
+    }
+    result.row = text_view->scroll_line();
+    result.column = text_view->horizontal_scroll();
+    result.anchor = text_view->scroll_anchor();
+  } else {
+    fail("target widget is not scrollable");
+  }
   result.validate();
   return result;
 }

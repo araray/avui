@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 import json
-from typing import Final, Protocol, cast, runtime_checkable
+from typing import Any, Final, Protocol, cast, runtime_checkable
 
 from avui.commands import CommandRegistry
 from avui.core import canonicalize_address, encode_segment, parse_address
@@ -362,6 +362,27 @@ class ProviderResult:
 
 
 @dataclass(frozen=True, slots=True)
+class ScrollResult:
+    """Applied logical scroll offset and stable anchor."""
+
+    row: int
+    column: int
+    anchor: JsonValue
+
+    def __post_init__(self) -> None:
+        if type(self.row) is not int or not 0 <= self.row < 2**63:
+            raise ControlObjectResolverError("scroll result row is outside int64")
+        if type(self.column) is not int or not 0 <= self.column <= 1_000_000:
+            raise ControlObjectResolverError("scroll result column is invalid")
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "offset": {"row": self.row, "column": self.column},
+            "anchor": deepcopy(self.anchor),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeSnapshotRecord:
     """Value-free metadata for one retained immutable snapshot object."""
 
@@ -407,6 +428,14 @@ class ControlObjectResolver(Protocol):
     def provider_refresh(
         self, canonical_target: str, run_id: str
     ) -> ProviderResult | None: ...
+
+    def scroll_to(
+        self,
+        canonical_target: str,
+        row: int | None,
+        column: int,
+        anchor: JsonValue | None,
+    ) -> ScrollResult | None: ...
 
 
 class RuntimeControlObjectResolver:
@@ -552,6 +581,111 @@ class RuntimeControlObjectResolver:
             return None
         result = self._providers.request_refresh(report.identifier)
         return ProviderResult(run_id, result.status.value, (result.message,))
+
+    def scroll_to(
+        self,
+        canonical_target: str,
+        row: int | None,
+        column: int,
+        anchor: JsonValue | None,
+    ) -> ScrollResult | None:
+        from avui.widgets import ListView, ScrollView, Table, TextView, TreeView
+
+        if (row is None) == (anchor is None) or not 0 <= column <= 1_000_000:
+            raise ControlObjectResolverError(
+                "scroll request requires exactly one bounded offset or anchor"
+            )
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class not in {"view", "widget"}:
+            return None
+        scrollable_types = (ScrollView, ListView, Table, TreeView, TextView)
+
+        def first_scrollable(widget: Widget) -> Widget | None:
+            if isinstance(widget, scrollable_types):
+                return widget
+            for child in widget.children:
+                selected = first_scrollable(child)
+                if selected is not None:
+                    return selected
+            return None
+
+        target: Widget | None
+        if report.object_class == "widget":
+            target = self._tree.find(report.identifier)
+            if target is None or target.address != canonical_target:
+                return None
+        else:
+            if report.identifier != self._selected_view_id:
+                raise ControlObjectResolverError(
+                    "scroll target view is not selected"
+                )
+            target = None
+            for root in self._tree.base_roots:
+                target = first_scrollable(root)
+                if target is not None:
+                    break
+            if target is None:
+                raise ControlObjectResolverError(
+                    "scroll target view has no scrollable widget"
+                )
+
+        if isinstance(target, ScrollView):
+            if anchor is not None:
+                raise ControlObjectResolverError(
+                    "scroll-view does not expose a stable record anchor"
+                )
+            assert row is not None
+            target.scroll_to(min(column, 2**31 - 1), min(row, 2**31 - 1))
+            return ScrollResult(target.offset_y, target.offset_x, None)
+        if isinstance(target, ListView):
+            if anchor is not None:
+                if not target.scroll_to_anchor(cast(Any, anchor)):
+                    raise ControlObjectResolverError(
+                        "list-view scroll anchor is not visible"
+                    )
+            else:
+                assert row is not None
+                target.scroll_to(row)
+            return ScrollResult(target.scroll_row, 0, target.scroll_anchor)
+        if isinstance(target, Table):
+            if anchor is not None:
+                if not target.scroll_to_anchor(anchor, column):
+                    raise ControlObjectResolverError(
+                        "table scroll anchor is not visible"
+                    )
+            else:
+                assert row is not None
+                target.scroll_to(row, column)
+            return ScrollResult(
+                target.scroll_row,
+                target.horizontal_scroll,
+                target.scroll_anchor,
+            )
+        if isinstance(target, TreeView):
+            if anchor is not None:
+                if not target.scroll_to_anchor(cast(Any, anchor)):
+                    raise ControlObjectResolverError(
+                        "tree-view scroll anchor is not visible"
+                    )
+            else:
+                assert row is not None
+                target.scroll_to(row)
+            return ScrollResult(target.scroll_row, 0, target.scroll_anchor)
+        if isinstance(target, TextView):
+            if anchor is not None:
+                if not target.scroll_to_anchor(anchor, column):
+                    raise ControlObjectResolverError(
+                        "text-view scroll anchor is invalid or unavailable"
+                    )
+            else:
+                assert row is not None
+                target.scroll_to_line(row, column)
+            return ScrollResult(
+                target.scroll_line,
+                target.horizontal_scroll,
+                cast(JsonValue, target.scroll_anchor),
+            )
+        raise ControlObjectResolverError("target widget is not scrollable")
 
     def _view_address_for(self, identifier: str) -> str:
         return f"{self._app_address}/view/{encode_segment(identifier)}"

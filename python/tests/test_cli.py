@@ -166,6 +166,7 @@ def test_inspect_reports_resolved_document_references_graphs_and_provenance(
         "watch",
         "property.set",
         "focus.set",
+        "scroll.to",
         "provider.refresh",
         "approval.decide",
     ]
@@ -730,6 +731,7 @@ def test_doctor_runs_in_process_with_stable_diagnostic_flags(
         "watch",
         "property.set",
         "focus.set",
+        "scroll.to",
         "provider.refresh",
         "approval.decide",
     ]
@@ -1543,6 +1545,7 @@ def test_native_doctor_reports_degradation_without_mutating_environment(
         "watch",
         "property.set",
         "focus.set",
+        "scroll.to",
         "provider.refresh",
         "approval.decide",
     ]

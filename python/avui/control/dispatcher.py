@@ -225,6 +225,9 @@ class _DispatchArguments:
     approval_scope: ApprovalScope | None = None
     property_name: str | None = None
     property_value: JsonValue | None = None
+    scroll_row: int | None = None
+    scroll_column: int = 0
+    scroll_anchor: JsonValue | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,6 +342,60 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArgument
         return _DispatchArguments(
             property_name=property_name,
             property_value=cast(JsonValue, _thaw_json(arguments["value"])),
+        )
+    if envelope.method == "scroll.to":
+        if set(arguments).difference({"offset", "anchor", "column"}):
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "scroll.to arguments contain an unknown field",
+            )
+        has_offset = "offset" in arguments
+        has_anchor = "anchor" in arguments
+        if has_offset == has_anchor:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "scroll.to requires exactly one offset or anchor",
+            )
+
+        def nonnegative(value: object, maximum: int, field: str) -> int:
+            if type(value) is not int or not 0 <= value <= maximum:
+                raise ControlEnvelopeError(
+                    ControlErrorCode.VALIDATION_FAILED,
+                    f"{field} must be a bounded non-negative integer",
+                )
+            return value
+
+        if has_offset:
+            offset = arguments["offset"]
+            if (
+                "column" in arguments
+                or not isinstance(offset, Mapping)
+                or set(offset).difference({"row", "column"})
+                or "row" not in offset
+            ):
+                raise ControlEnvelopeError(
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "scroll.to offset must be {row, column?} with no other fields",
+                )
+            return _DispatchArguments(
+                scroll_row=nonnegative(
+                    offset["row"], 2**63 - 1, "scroll.to offset.row"
+                ),
+                scroll_column=nonnegative(
+                    offset.get("column", 0), 1_000_000, "scroll.to offset.column"
+                ),
+            )
+        anchor = arguments["anchor"]
+        if anchor is None:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "scroll.to anchor must be a non-null exact JSON value",
+            )
+        return _DispatchArguments(
+            scroll_column=nonnegative(
+                arguments.get("column", 0), 1_000_000, "scroll.to column"
+            ),
+            scroll_anchor=cast(JsonValue, _thaw_json(anchor)),
         )
     if envelope.method != "list":
         raise ControlEnvelopeError(
@@ -772,6 +829,78 @@ def _execute(
                     "widget",
                     False,
                     "focus target rejected the requested focus change",
+                    {"target": envelope.target, "diagnostic": str(failure)},
+                )
+
+        if envelope.method == "scroll.to":
+            required = GrantId.PROPERTY_WRITE
+            if external_session is not None:
+                assert sessions is not None
+                authorization = sessions.authorize(
+                    external_session,
+                    envelope.capability_token,
+                    required,
+                    envelope.target,
+                )
+                allowed = authorization is AuthorizationResult.GRANTED or (
+                    one_shot == (required, envelope.target)
+                    and authorization
+                    in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+                )
+                if not allowed:
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        required,
+                        authorization,
+                    )
+                    return _error(
+                        envelope,
+                        (
+                            ControlErrorCode.SESSION_NOT_ACTIVE
+                            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                            else ControlErrorCode.CAPABILITY_DENIED
+                        ),
+                        "capability",
+                        authorization is AuthorizationResult.TOKEN_EXPIRED,
+                        "control session cannot scroll this target",
+                        {
+                            "target": envelope.target,
+                            "authorization": authorization.value,
+                        },
+                    )
+            try:
+                scroll_result = resolver.scroll_to(
+                    envelope.target,
+                    arguments.scroll_row,
+                    arguments.scroll_column,
+                    arguments.scroll_anchor,
+                )
+                if scroll_result is None:
+                    return _error(
+                        envelope,
+                        ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                        "protocol",
+                        False,
+                        "control target is no longer live",
+                        {
+                            "target": envelope.target,
+                            "class": parse_address(envelope.target).object_class,
+                        },
+                    )
+                return ControlOutcome(
+                    envelope.id,
+                    envelope.trace_id,
+                    scroll_result.to_json(),
+                )
+            except Exception as failure:
+                return _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "widget",
+                    False,
+                    "scroll target rejected the requested position",
                     {"target": envelope.target, "diagnostic": str(failure)},
                 )
 

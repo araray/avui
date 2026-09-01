@@ -615,6 +615,75 @@ bool TextView::scroll_horizontal(std::int64_t cells) {
     return true;
 }
 
+void TextView::scroll_to_line(std::uint64_t line, std::uint32_t column) {
+    const std::size_t selected = static_cast<std::size_t>(
+        std::min<std::uint64_t>(
+            line, static_cast<std::uint64_t>(buffer_->size() - 1)));
+    top_line_id_ = buffer_->line(selected).id;
+    top_wrap_row_ = 0;
+    scroll_horizontal(static_cast<std::int64_t>(column) - horizontal_scroll_);
+    if (wrap_value_ != TextWrap::None) {
+        horizontal_scroll_ = 0;
+    }
+    if (follow_.get()) {
+        set_follow(false);
+    }
+    mark_invalidated(InvalidationClass::Paint);
+}
+
+bool TextView::scroll_to_anchor(const nlohmann::json& anchor,
+                                std::uint32_t column) {
+    if (!anchor.is_object() || anchor.size() != 2 ||
+        !anchor.contains("lineId") || !anchor.contains("wrapRow") ||
+        (!anchor["lineId"].is_number_unsigned() &&
+         !anchor["lineId"].is_number_integer()) ||
+        (!anchor["wrapRow"].is_number_unsigned() &&
+         !anchor["wrapRow"].is_number_integer())) {
+        return false;
+    }
+    const auto parse_unsigned = [](const nlohmann::json& value)
+        -> std::optional<std::uint64_t> {
+        if (value.is_number_unsigned()) {
+            return value.get<std::uint64_t>();
+        }
+        if (value.is_number_integer()) {
+            const auto selected = value.get<std::int64_t>();
+            if (selected >= 0) {
+                return static_cast<std::uint64_t>(selected);
+            }
+        }
+        return std::nullopt;
+    };
+    const auto line_id = parse_unsigned(anchor["lineId"]);
+    const auto wrap_row = parse_unsigned(anchor["wrapRow"]);
+    if (!line_id.has_value() || !wrap_row.has_value() ||
+        !line_index(*line_id).has_value() ||
+        *wrap_row > std::numeric_limits<std::size_t>::max()) {
+        return false;
+    }
+    const Anchor normalized = normalized_anchor(
+        {*line_id, static_cast<std::size_t>(*wrap_row)});
+    top_line_id_ = normalized.line_id;
+    top_wrap_row_ = normalized.wrap_row;
+    scroll_horizontal(static_cast<std::int64_t>(column) - horizontal_scroll_);
+    if (wrap_value_ != TextWrap::None) {
+        horizontal_scroll_ = 0;
+    }
+    if (follow_.get()) {
+        set_follow(false);
+    }
+    mark_invalidated(InvalidationClass::Paint);
+    return true;
+}
+
+std::uint64_t TextView::scroll_line() const {
+    return static_cast<std::uint64_t>(line_index(top_line_id_).value_or(0));
+}
+
+nlohmann::json TextView::scroll_anchor() const {
+    return {{"lineId", top_line_id_}, {"wrapRow", top_wrap_row_}};
+}
+
 void TextView::note_buffer_change(const TextBufferChange& change) {
     if (change.kind == TextBufferChangeKind::Reset) {
         wrap_cache_.clear();

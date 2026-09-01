@@ -550,6 +550,7 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
                 "watch",
                 "property.set",
                 "focus.set",
+                "scroll.to",
                 "provider.refresh",
                 "approval.decide",
             ),

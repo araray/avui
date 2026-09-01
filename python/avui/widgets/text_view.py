@@ -503,6 +503,14 @@ class TextView(DataWidget):
     def horizontal_scroll(self) -> int:
         return self._horizontal_scroll
 
+    @property
+    def scroll_line(self) -> int:
+        return self._line_index(self._top_line_id) or 0
+
+    @property
+    def scroll_anchor(self) -> dict[str, int]:
+        return {"lineId": self._top_line_id, "wrapRow": self._top_wrap_row}
+
     def capture_persistence_field(self, key: str) -> JsonValue:
         if key == "scroll_anchor":
             return {
@@ -827,6 +835,47 @@ class TextView(DataWidget):
         if next_value == current:
             return False
         self._horizontal_scroll = next_value
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
+    def scroll_to_line(self, line: int, column: int = 0) -> None:
+        if type(line) is not int or line < 0 or type(column) is not int or column < 0:
+            raise TypeError("text-view scroll position must contain non-negative integers")
+        selected = min(line, self._buffer.size - 1)
+        self._top_line_id = self._buffer.line(selected).id
+        self._top_wrap_row = 0
+        self.scroll_horizontal(column - self._horizontal_scroll)
+        if self._wrap_value is not TextWrap.NONE:
+            self._horizontal_scroll = 0
+        if self._follow.get():
+            self.set_follow(False)
+        self.mark_invalidated(InvalidationClass.PAINT)
+
+    def scroll_to_anchor(self, anchor: object, column: int = 0) -> bool:
+        if (
+            not isinstance(anchor, dict)
+            or set(anchor) != {"lineId", "wrapRow"}
+            or type(anchor["lineId"]) is not int
+            or anchor["lineId"] < 0
+            or anchor["lineId"] >= 2**64
+            or type(anchor["wrapRow"]) is not int
+            or anchor["wrapRow"] < 0
+            or type(column) is not int
+            or column < 0
+        ):
+            return False
+        if self._line_index(anchor["lineId"]) is None:
+            return False
+        normalized = self._normalized_anchor(
+            _Anchor(anchor["lineId"], anchor["wrapRow"])
+        )
+        self._top_line_id = normalized.line_id
+        self._top_wrap_row = normalized.wrap_row
+        self.scroll_horizontal(column - self._horizontal_scroll)
+        if self._wrap_value is not TextWrap.NONE:
+            self._horizontal_scroll = 0
+        if self._follow.get():
+            self.set_follow(False)
         self.mark_invalidated(InvalidationClass.PAINT)
         return True
 

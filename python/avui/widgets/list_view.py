@@ -552,6 +552,10 @@ class ListView(DataWidget):
     def scroll_row(self) -> int:
         return self._scroll.row
 
+    @property
+    def scroll_anchor(self) -> StableKey | None:
+        return self._scroll.key
+
     def capture_persistence_field(self, key: str) -> JsonValue:
         if key == "cursor_key":
             cursor = self.cursor_identity
@@ -971,6 +975,19 @@ class ListView(DataWidget):
         if self._selection_mode_value is not ListSelectionMode.NONE:
             self.toggle_selection()
         self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
+    def scroll_to(self, row: int) -> None:
+        if type(row) is not int or row < 0:
+            raise TypeError("list scroll row must be a non-negative integer")
+        self._scroll.scroll_to(row, len(self._indices), self._key_at)
+        self.mark_invalidated(InvalidationClass.PAINT)
+
+    def scroll_to_anchor(self, anchor: StableKey) -> bool:
+        row = self._find_visible_key(anchor)
+        if row is None:
+            return False
+        self.scroll_to(row)
         return True
 
     def scroll_rows(self, delta: int) -> bool:

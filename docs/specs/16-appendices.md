@@ -234,7 +234,7 @@ Commands are semantic, namespaced actions with typed argument schemas, an explic
 | `list.filter`, `list.filter_clear` | `{ pattern, mode?: regex\|substring\|fuzzy }` | Filterable list; filter modes per declaration | profile-defined | [file 05] list contract |
 | `list.sort_cycle`, `table.sort` | — / `{ widget, key, direction?: asc\|desc\|natural }` | Sortable column set non-empty | document-declared (worked example [file 07, §8.6.5]) | [file 05] list/table contracts |
 | `table.resize_column` | `{ column, width }` | Column resizable | pointer drag on header separator | [file 05] table contract |
-| `view.scroll_to`, `view.scroll_page` | `{ offset\|anchor }` / `{ direction, count? }` | Scrollable content exceeds viewport | wheel, `PageUp`/`PageDown` | [file 05] text-view contract |
+| `view.scroll_to`, `view.scroll_page` | `{ offset: { row, column? } }\|{ anchor, column? }` / `{ direction, count? }` | Scrollable content exceeds viewport | wheel, `PageUp`/`PageDown` | [file 05] text-view contract; [file 10] cross-widget position contract |
 | `view.search`, `view.search_next`, `view.search_prev` | `{ pattern }` / none / none | Searchable text view | profile-defined | [file 05] text-view contract |
 | `view.toggle_wrap`, `view.follow_toggle` | none | Text view with `wrap`/`follow` support | profile-defined | [file 05] text-view contract |
 | `model.export` | `{ format, target }` | Model exportable; `data.export` capability granted | none (palette/command surface) | [file 05]; [file 13, §14.1.3] |

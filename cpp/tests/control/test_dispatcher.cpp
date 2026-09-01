@@ -24,6 +24,11 @@
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/containers.hpp>
+#include <avui/widgets/list_view.hpp>
+#include <avui/widgets/table.hpp>
+#include <avui/widgets/text_view.hpp>
+#include <avui/widgets/tree_view.hpp>
 
 namespace {
 
@@ -677,6 +682,248 @@ TEST_F(ControlDispatcherFixture,
   ASSERT_EQ(granted.size(), 1u);
   EXPECT_TRUE(granted[0].ok());
   EXPECT_EQ(focus.focused(), child);
+}
+
+TEST_F(ControlDispatcherFixture,
+       ScrollToAppliesOffsetsAndStableAnchorsAcrossViewSurfaces) {
+  using namespace avui::control;
+  auto overlay_owner = std::make_unique<avui::widgets::TextView>(
+      widget_config("overlay-log", "TextView"));
+  overlay_owner->set_text("overlay-zero\noverlay-one\noverlay-two");
+  auto *overlay = static_cast<avui::widgets::TextView *>(
+      &tree->mount_overlay_root(std::move(overlay_owner)));
+  auto text_owner = std::make_unique<avui::widgets::TextView>(
+      widget_config("log", "TextView"));
+  text_owner->set_wrap(avui::widgets::TextWrap::None);
+  text_owner->set_text("zero\none\ntwo\nthree");
+  auto *text = static_cast<avui::widgets::TextView *>(
+      &tree->mount_root(std::move(text_owner)));
+  avui::data::KeyedListModel model("items", "id");
+  model.replace_all({{{"id", "a"}}, {{"id", "b"}}, {{"id", "c"}}});
+  auto list_owner = std::make_unique<avui::widgets::ListView>(
+      widget_config("items", "ListView"), model);
+  auto *list = static_cast<avui::widgets::ListView *>(
+      &tree->mount_root(std::move(list_owner)));
+  avui::data::TableModel table_model(
+      "rows", "id",
+      {{"id", "string", "fixed(3)", true, true},
+       {"name", "string", "fixed(8)", true, true}},
+      100);
+  ASSERT_TRUE(table_model
+                  .apply_merge({{{"id", "a"}, {"name", "alpha"}},
+                                {{"id", "b"}, {"name", "beta"}},
+                                {{"id", "c"}, {"name", "gamma"}}},
+                               avui::data::MergePolicy::Replace)
+                  .ok());
+  auto table_owner = std::make_unique<avui::widgets::Table>(
+      widget_config("rows", "Table"), table_model);
+  auto *table = static_cast<avui::widgets::Table *>(
+      &tree->mount_root(std::move(table_owner)));
+  avui::data::TreeModel tree_model("nodes", "id");
+  std::string tree_error;
+  ASSERT_TRUE(tree_model.add_node({{"id", "a"}, {"label", "alpha"}}, nullptr,
+                                  tree_error));
+  ASSERT_TRUE(tree_model.add_node({{"id", "b"}, {"label", "beta"}}, nullptr,
+                                  tree_error));
+  ASSERT_TRUE(tree_model.add_node({{"id", "c"}, {"label", "gamma"}}, nullptr,
+                                  tree_error));
+  auto tree_owner = std::make_unique<avui::widgets::TreeView>(
+      widget_config("nodes", "TreeView"), tree_model);
+  auto *tree_view = static_cast<avui::widgets::TreeView *>(
+      &tree->mount_root(std::move(tree_owner)));
+  application.queue().drain(4096);
+
+  EXPECT_THROW(
+      dispatcher->submit(envelope("scroll.to", text->address(),
+                                  {{"offset", {{"row", 1}}}, {"anchor", "a"}},
+                                  "scroll-conflicting", std::nullopt,
+                                  "internal", "internal"),
+                         [](ControlOutcome) {}),
+      ControlEnvelopeError);
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("scroll.to", "avui://app/demo/view/main",
+               {{"offset", {{"row", 2}, {"column", 4}}}}, "scroll-view",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(outcomes.back().result->at("offset"),
+            (nlohmann::json{{"row", 2}, {"column", 4}}));
+  EXPECT_EQ(outcomes.back().result->at("anchor"), text->scroll_anchor());
+  EXPECT_EQ(overlay->scroll_line(), 0u);
+
+  auto scroll_owner = std::make_unique<avui::widgets::ScrollView>(
+      widget_config("plain-scroll", "ScrollView"));
+  auto *plain_scroll = static_cast<avui::widgets::ScrollView *>(
+      &tree->mount_root(std::move(scroll_owner)));
+  application.queue().drain(4096);
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("scroll.to", plain_scroll->address(),
+               {{"offset", {{"row", 8}, {"column", 5}}}}, "scroll-plain",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"offset", {{"row", 0}, {"column", 0}}},
+                            {"anchor", nullptr}}));
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("scroll.to", list->address(), {{"anchor", "c"}},
+               "scroll-list-anchor", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"offset", {{"row", 2}, {"column", 0}}},
+                            {"anchor", "c"}}));
+
+  ASSERT_TRUE(dispatcher->submit(envelope("scroll.to", list->address(),
+                                          {{"anchor", "missing"}},
+                                          "scroll-list-missing-anchor",
+                                          std::nullopt, "internal", "internal"),
+                                 [&outcomes](ControlOutcome outcome) {
+                                   outcomes.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::ValidationFailed);
+  EXPECT_EQ(list->scroll_row(), 2u);
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("scroll.to", table->address(), {{"anchor", "b"}, {"column", 3}},
+               "scroll-table-anchor", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"offset", {{"row", 1}, {"column", 3}}},
+                            {"anchor", "b"}}));
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("scroll.to", tree_view->address(), {{"anchor", "c"}},
+               "scroll-tree-anchor", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"offset", {{"row", 2}, {"column", 0}}},
+                            {"anchor", "c"}}));
+
+  const auto first_line = text->buffer().line(0).id;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope(
+          "scroll.to", text->address(),
+          {{"anchor", {{"lineId", first_line}, {"wrapRow", 0}}}, {"column", 2}},
+          "scroll-text-anchor", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(outcomes.back().result->at("offset"),
+            (nlohmann::json{{"row", 0}, {"column", 2}}));
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("scroll.to", "avui://app/demo/view/main/widget/root",
+               {{"offset", {{"row", 1}}}}, "scroll-not-scrollable",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::ValidationFailed);
+  std::vector<std::unique_ptr<avui::Widget>> detached;
+  for (const char *identifier :
+       {"overlay-log", "log", "plain-scroll", "items", "rows", "nodes"}) {
+    detached.push_back(tree->unmount(identifier));
+  }
+  application.queue().drain(4096);
+  detached.clear();
+}
+
+TEST_F(ControlDispatcherFixture,
+       ScrollToRequiresScopedWriteGrantAndRechecksAtExecution) {
+  using namespace avui::control;
+  auto owner = std::make_unique<avui::widgets::TextView>(
+      widget_config("log", "TextView"));
+  owner->set_wrap(avui::widgets::TextWrap::None);
+  owner->set_text("zero\none\ntwo");
+  auto *text = static_cast<avui::widgets::TextView *>(
+      &tree->mount_root(std::move(owner)));
+  application.queue().drain(4096);
+  std::map<std::string, std::string> tokens;
+  for (const auto &entry :
+       std::vector<std::pair<std::string, std::vector<CapabilityGrant>>>{
+           {"denied-scroll", {}},
+           {"scroll-writer",
+            {{GrantId::PropertyWrite, std::string(text->address())}}}}) {
+    sessions.connect(entry.first, SessionAdapter::Mcp,
+                     {"agent", "1", "stdio", "same-user"},
+                     "trace-connect-" + entry.first);
+    sessions.authenticate(entry.first, "trace-auth-" + entry.first);
+    tokens.emplace(entry.first,
+                   sessions
+                       .activate(entry.first, {"2026-07-28"}, entry.second,
+                                 "trace-active-" + entry.first)
+                       .token.value);
+  }
+
+  std::vector<ControlOutcome> denied;
+  const std::size_t depth_before =
+      application.queue().depth(avui::Lane::Internal);
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("scroll.to", text->address(), {{"offset", {{"row", 1}}}},
+               "scroll-denied", std::nullopt, "denied-scroll",
+               tokens.at("denied-scroll")),
+      [&denied](ControlOutcome outcome) {
+        denied.push_back(std::move(outcome));
+      }));
+  EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth_before);
+  ASSERT_TRUE(denied[0].error.has_value());
+  EXPECT_EQ(denied[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(text->scroll_line(), 0u);
+
+  std::vector<ControlOutcome> revoked;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("scroll.to", text->address(), {{"offset", {{"row", 1}}}},
+               "scroll-revoked", std::nullopt, "scroll-writer",
+               tokens.at("scroll-writer")),
+      [&revoked](ControlOutcome outcome) {
+        revoked.push_back(std::move(outcome));
+      }));
+  ASSERT_TRUE(sessions.revoke("scroll-writer", GrantId::PropertyWrite));
+  application.queue().drain(4096);
+  ASSERT_TRUE(revoked[0].error.has_value());
+  EXPECT_EQ(revoked[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(text->scroll_line(), 0u);
+
+  sessions.grant("scroll-writer",
+                 {GrantId::PropertyWrite, std::string(text->address())});
+  std::vector<ControlOutcome> granted;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("scroll.to", text->address(), {{"offset", {{"row", 2}}}},
+               "scroll-granted", std::nullopt, "scroll-writer",
+               tokens.at("scroll-writer")),
+      [&granted](ControlOutcome outcome) {
+        granted.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(granted[0].ok());
+  EXPECT_EQ(text->scroll_line(), 2u);
 }
 
 TEST_F(ControlDispatcherFixture,

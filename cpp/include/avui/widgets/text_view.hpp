@@ -113,6 +113,11 @@ class TextView : public DataWidget {
     bool scroll_pages(std::int64_t pages, bool user = true);
     bool scroll_document(bool end, bool user = true);
     bool scroll_horizontal(std::int64_t cells);
+    void scroll_to_line(std::uint64_t line, std::uint32_t column = 0);
+    bool scroll_to_anchor(const nlohmann::json& anchor,
+                          std::uint32_t column = 0);
+    std::uint64_t scroll_line() const;
+    nlohmann::json scroll_anchor() const;
     std::uint64_t scroll_line_id() const { return top_line_id_; }
     std::size_t scroll_wrap_row() const { return top_wrap_row_; }
     std::uint32_t horizontal_scroll() const { return horizontal_scroll_; }
