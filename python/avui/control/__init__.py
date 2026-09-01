@@ -1,5 +1,22 @@
 """Protocol-neutral control contracts shared by all adapters."""
 
+from .approval import (
+    DEFAULT_APPROVAL_TIMEOUT_MS,
+    MAX_PENDING_APPROVALS,
+    MAX_RETAINED_APPROVALS,
+    ApprovalError,
+    ApprovalOrigin,
+    ApprovalOriginKind,
+    ApprovalRecord,
+    ApprovalRegistry,
+    ApprovalRequest,
+    ApprovalRisk,
+    ApprovalScope,
+    ApprovalState,
+    ApprovalVerdict,
+    ApprovalVia,
+)
+
 from .capabilities import (
     AhpCapabilities,
     CAPABILITY_PROFILE,
@@ -49,6 +66,17 @@ from .dispatcher import (
 
 __all__ = [
     "AhpCapabilities",
+    "ApprovalError",
+    "ApprovalOrigin",
+    "ApprovalOriginKind",
+    "ApprovalRecord",
+    "ApprovalRegistry",
+    "ApprovalRequest",
+    "ApprovalRisk",
+    "ApprovalScope",
+    "ApprovalState",
+    "ApprovalVerdict",
+    "ApprovalVia",
     "CAPABILITY_PROFILE",
     "CONTROL_ENVELOPE",
     "CONTROL_GRANTS",
@@ -68,6 +96,7 @@ __all__ = [
     "ImplementationCapabilityProfile",
     "ImplementationIdentity",
     "McpCapabilities",
+    "DEFAULT_APPROVAL_TIMEOUT_MS",
     "InspectionReport",
     "OPERATION_CATALOG_SCHEMA",
     "CancellationMode",
@@ -84,4 +113,6 @@ __all__ = [
     "operation_catalog",
     "RuntimeControlObjectResolver",
     "RuntimeSnapshotRecord",
+    "MAX_PENDING_APPROVALS",
+    "MAX_RETAINED_APPROVALS",
 ]

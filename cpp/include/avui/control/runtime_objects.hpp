@@ -30,6 +30,8 @@ class TagIndex;
 
 namespace avui::control {
 
+class ApprovalRegistry;
+
 class ControlObjectResolverError : public std::invalid_argument {
 public:
   using std::invalid_argument::invalid_argument;
@@ -69,6 +71,7 @@ struct RuntimeControlObjectSources {
   commands::CommandRegistry *commands = nullptr;
   tags::TagIndex *tags = nullptr;
   tags::SelectionManager *selections = nullptr;
+  ApprovalRegistry *approvals = nullptr;
   const std::vector<std::string> *diagnostics = nullptr;
   const std::vector<RuntimeSnapshotRecord> *snapshots = nullptr;
 };

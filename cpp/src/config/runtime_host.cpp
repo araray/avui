@@ -23,6 +23,7 @@
 #include <avui/config/runtime.hpp>
 #include <avui/config/transform_runtime.hpp>
 #include <avui/control/dispatcher.hpp>
+#include <avui/control/approval.hpp>
 #include <avui/control/runtime_objects.hpp>
 #include <avui/core/address.hpp>
 #include <avui/events/channels.hpp>
@@ -514,6 +515,7 @@ class DeclarativeRuntimeHost::Impl {
             owned_confirmations_->detach();
         }
         control_.reset();
+        approvals_.reset();
         selections_.reset();
         tree_.reset();
         owned_confirmations_.reset();
@@ -1093,6 +1095,11 @@ class DeclarativeRuntimeHost::Impl {
             app_, tag_index_, [](const tags::TaggableNode& node) {
                 return static_cast<const Widget&>(node).address();
             });
+        approvals_ = std::make_unique<control::ApprovalRegistry>(
+            "avui://app/" + encode_segment(app_.app_id()), app_.scheduler(),
+            emitter_, [this](const Event& event) {
+                publish_routed(event, nullptr);
+            });
         control_ = std::make_unique<control::ControlDispatcher>(
             app_.queue(), app_.clock(),
             std::make_shared<control::RuntimeControlObjectResolver>(
@@ -1100,7 +1107,8 @@ class DeclarativeRuntimeHost::Impl {
                 control::RuntimeControlObjectSources{
                     &provider_graph_->manager(), &model_graph_->registry(),
                     &binding_graph_->engine(), &commands_, &tag_index_,
-                    selections_.get(), &diagnostics_, &control_snapshots_}));
+                    selections_.get(), approvals_.get(), &diagnostics_,
+                    &control_snapshots_}));
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->attach(*tree_);
         }
@@ -1439,6 +1447,7 @@ class DeclarativeRuntimeHost::Impl {
         owned_composer_editor_;
     std::unique_ptr<WidgetTree> tree_;
     std::unique_ptr<tags::SelectionManager> selections_;
+    std::unique_ptr<control::ApprovalRegistry> approvals_;
     std::unique_ptr<control::ControlDispatcher> control_;
     std::unique_ptr<InterruptController> interrupts_;
     std::unique_ptr<RuntimeCommandGraph> command_graph_;
@@ -1509,6 +1518,10 @@ WidgetTree& DeclarativeRuntimeHost::tree() noexcept { return *impl_->tree_; }
 
 control::ControlDispatcher& DeclarativeRuntimeHost::control() noexcept {
     return *impl_->control_;
+}
+
+control::ApprovalRegistry& DeclarativeRuntimeHost::approvals() noexcept {
+    return *impl_->approvals_;
 }
 
 focus::FocusManager& DeclarativeRuntimeHost::focus() noexcept {

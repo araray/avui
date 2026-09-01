@@ -1,5 +1,7 @@
 #include <avui/control/runtime_objects.hpp>
 
+#include <avui/control/approval.hpp>
+
 #include <algorithm>
 #include <charconv>
 #include <set>
@@ -220,6 +222,11 @@ RuntimeControlObjectResolver::application_children(bool bounded) const {
   if (sources_.selections != nullptr) {
     for (const std::string &identifier : sources_.selections->ids()) {
       addresses.push_back(object_address("selection", identifier));
+    }
+  }
+  if (sources_.approvals != nullptr) {
+    for (const std::string &identifier : sources_.approvals->identifiers()) {
+      addresses.push_back(object_address("approval", identifier));
     }
   }
   if (sources_.diagnostics != nullptr) {
@@ -472,6 +479,18 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
                         std::to_string(selection->members().size()) +
                         " members]"),
         std::move(children)};
+  }
+  if (object_class == "approval" && sources_.approvals != nullptr) {
+    const auto approval = sources_.approvals->find(identifier);
+    if (!approval.has_value() || approval->address != canonical_target) {
+      return std::nullopt;
+    }
+    return InspectionReport{
+        "approval", identifier,
+        bounded_summary("approval " + identifier + " [" +
+                        to_string(approval->state) + "; risk " +
+                        to_string(approval->request.risk) + "]"),
+        {}};
   }
   if (object_class == "diagnostic" && sources_.diagnostics != nullptr) {
     if (identifier.size() < 2 || identifier.front() != 'd' ||

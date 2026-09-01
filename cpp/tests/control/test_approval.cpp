@@ -1,0 +1,172 @@
+// Addressable approval FSM and retention tests.
+#include <gtest/gtest.h>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <avui/control/approval.hpp>
+#include <avui/runtime/event.hpp>
+#include <avui/runtime/queue.hpp>
+#include <avui/runtime/scheduler.hpp>
+#include <avui/runtime/scope.hpp>
+
+namespace avui::control::test {
+namespace {
+
+struct Harness {
+    explicit Harness(ApprovalRegistryOptions options = {})
+        : emitter([this] { return ++sequence; }, clock, "approval-test"),
+          registry("avui://app/demo", scheduler, emitter,
+                   [this](const Event& event) { events.push_back(event); },
+                   options) {}
+
+    static ApprovalRequest request(
+        std::string identifier, std::int64_t timeout_ms = 60'000,
+        ApprovalVerdict timeout_default = ApprovalVerdict::Deny) {
+        ApprovalRequest value;
+        value.identifier = std::move(identifier);
+        value.capability = "filesystem.write";
+        value.operation = "command.invoke";
+        value.target = "avui://app/demo/command/files.write";
+        value.arguments = {{"path", "/tmp/output"},
+                           {"content", "[redacted]"}};
+        value.origin = {ApprovalOriginKind::External, "orchestrator", "0.4",
+                        "stdio"};
+        value.risk = ApprovalRisk::High;
+        value.trace_id = "trace-" + value.identifier;
+        value.consequences = "Writes the selected output file.";
+        value.preview_ref = "avui://app/demo/model/change-preview";
+        value.timeout_ms = timeout_ms;
+        value.timeout_default = timeout_default;
+        return value;
+    }
+
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler{clock, queue};
+    std::uint64_t sequence = 0;
+    EventEmitter emitter;
+    std::vector<Event> events;
+    ApprovalRegistry registry;
+};
+
+TEST(ApprovalRegistry, OperatorDecisionUsesExactPresentedPath) {
+    Harness harness({true, true, 64, 1'024});
+    const ApprovalRecord requested =
+        harness.registry.create(Harness::request("apr-1"));
+    EXPECT_EQ(requested.address, "avui://app/demo/approval/apr-1");
+    EXPECT_EQ(requested.state, ApprovalState::Requested);
+    ASSERT_EQ(harness.events.size(), 1u);
+    EXPECT_EQ(harness.events[0].type, "approval.requested");
+    EXPECT_EQ(harness.events[0].trace_id, "trace-apr-1");
+
+    EXPECT_EQ(harness.registry.present("apr-1").state,
+              ApprovalState::Presented);
+    const ApprovalRecord decided = harness.registry.decide_operator(
+        "apr-1", ApprovalVerdict::Allow, ApprovalScope::Remembered);
+    EXPECT_EQ(decided.state, ApprovalState::Decided);
+    EXPECT_EQ(decided.verdict, ApprovalVerdict::Allow);
+    EXPECT_EQ(decided.scope, ApprovalScope::Remembered);
+    EXPECT_EQ(decided.via, ApprovalVia::Operator);
+    EXPECT_TRUE(decided.terminal());
+    ASSERT_EQ(harness.events.size(), 3u);
+    EXPECT_EQ(harness.events[1].type, "approval.presented");
+    EXPECT_EQ(harness.events[2].type, "approval.decided");
+    EXPECT_THROW(harness.registry.present("apr-1"), ApprovalError);
+    EXPECT_THROW(harness.registry.decide_operator(
+                     "apr-1", ApprovalVerdict::Deny),
+                 ApprovalError);
+}
+
+TEST(ApprovalRegistry, PolicyAndTimeoutProduceDistinctTerminalStates) {
+    Harness harness;
+    harness.registry.create(Harness::request("policy"));
+    const ApprovalRecord policy = harness.registry.decide_policy(
+        "policy", ApprovalVerdict::Deny);
+    EXPECT_EQ(policy.state, ApprovalState::Decided);
+    EXPECT_EQ(policy.via, ApprovalVia::Policy);
+
+    harness.registry.create(Harness::request("timeout", 1'000));
+    harness.clock.advance_ms(1'000);
+    EXPECT_EQ(harness.scheduler.run_due(), 1u);
+    EXPECT_EQ(harness.queue.drain(), 1u);
+    const auto timed_out = harness.registry.find("timeout");
+    ASSERT_TRUE(timed_out.has_value());
+    EXPECT_EQ(timed_out->state, ApprovalState::TimedOut);
+    EXPECT_EQ(timed_out->verdict, ApprovalVerdict::Deny);
+    EXPECT_FALSE(timed_out->scope.has_value());
+    EXPECT_EQ(timed_out->via, ApprovalVia::TimeoutDefault);
+    EXPECT_EQ(harness.events.back().type, "approval.timed_out");
+}
+
+TEST(ApprovalRegistry, RequesterTeardownWithdrawsWithoutGrant) {
+    Harness harness;
+    Scope requester(ScopeKind::Command, "write");
+    harness.registry.create(Harness::request("scoped"), &requester);
+    requester.teardown();
+    const auto withdrawn = harness.registry.find("scoped");
+    ASSERT_TRUE(withdrawn.has_value());
+    EXPECT_EQ(withdrawn->state, ApprovalState::Withdrawn);
+    EXPECT_FALSE(withdrawn->verdict.has_value());
+    EXPECT_FALSE(withdrawn->scope.has_value());
+    EXPECT_EQ(withdrawn->via, ApprovalVia::Withdrawn);
+    EXPECT_EQ(harness.events.back().type, "approval.withdrawn");
+}
+
+TEST(ApprovalRegistry, TrustBoundsTimeoutAndRememberedScope) {
+    Harness untrusted;
+    EXPECT_THROW(untrusted.registry.create(Harness::request(
+                     "unsafe", 1'000, ApprovalVerdict::Allow)),
+                 ApprovalError);
+    untrusted.registry.create(Harness::request("remember"));
+    untrusted.registry.present("remember");
+    EXPECT_THROW(untrusted.registry.decide_operator(
+                     "remember", ApprovalVerdict::Allow,
+                     ApprovalScope::Remembered),
+                 ApprovalError);
+
+    Harness trusted({true, false, 64, 1'024});
+    trusted.registry.create(Harness::request(
+        "trusted", 1'000, ApprovalVerdict::Allow));
+    trusted.clock.advance_ms(1'000);
+    trusted.scheduler.run_due();
+    trusted.queue.drain();
+    const auto allowed = trusted.registry.find("trusted");
+    ASSERT_TRUE(allowed.has_value());
+    EXPECT_EQ(allowed->verdict, ApprovalVerdict::Allow);
+    EXPECT_EQ(allowed->scope, ApprovalScope::Once);
+}
+
+TEST(ApprovalRegistry, BoundsEvictOldestTerminalRecord) {
+    Harness harness({false, false, 1, 2});
+    harness.registry.create(Harness::request("one"));
+    EXPECT_THROW(harness.registry.create(Harness::request("two")),
+                 ApprovalError);
+    harness.registry.decide_policy("one", ApprovalVerdict::Deny);
+    harness.registry.create(Harness::request("two"));
+    harness.registry.decide_policy("two", ApprovalVerdict::Deny);
+    harness.registry.create(Harness::request("three"));
+    EXPECT_EQ(harness.registry.identifiers(),
+              (std::vector<std::string>{"two", "three"}));
+    EXPECT_FALSE(harness.registry.find("one").has_value());
+}
+
+TEST(ApprovalRegistry, RequestIsValueOwnedAndCloseWithdrawsOnce) {
+    Harness harness;
+    ApprovalRequest request = Harness::request("close");
+    harness.registry.create(request);
+    request.arguments["path"] = "/changed";
+    const auto retained = harness.registry.find("close");
+    ASSERT_TRUE(retained.has_value());
+    EXPECT_EQ(retained->request.arguments["path"], "/tmp/output");
+    harness.registry.close();
+    EXPECT_EQ(harness.events.back().type, "approval.withdrawn");
+    EXPECT_TRUE(harness.registry.identifiers().empty());
+    harness.registry.close();
+    EXPECT_THROW(harness.registry.create(Harness::request("late")),
+                 ApprovalError);
+}
+
+} // namespace
+} // namespace avui::control::test

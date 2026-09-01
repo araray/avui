@@ -8,6 +8,11 @@ from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 import pytest
 
 from avui.control import (
+    ApprovalOrigin,
+    ApprovalOriginKind,
+    ApprovalRegistry,
+    ApprovalRequest,
+    ApprovalRisk,
     ControlDispatcher,
     ControlEnvelope,
     ControlEnvelopeError,
@@ -18,6 +23,7 @@ from avui.control import (
 )
 from avui.runtime import (
     Application,
+    EventEmitter,
     Lane,
     Message,
     PostResult,
@@ -68,10 +74,23 @@ class RuntimeFixture:
         self.application.queue.drain(4096)
         self.diagnostics: list[str] = []
         self.snapshots: list[RuntimeSnapshotRecord] = []
+        self.event_sequence = 0
+
+        def next_event_sequence() -> int:
+            self.event_sequence += 1
+            return self.event_sequence
+
+        self.emitter = EventEmitter(next_event_sequence, self.clock, "control-test")
+        self.approvals = ApprovalRegistry(
+            "avui://app/demo",
+            self.application.scheduler,
+            self.emitter,
+        )
         self.resolver = RuntimeControlObjectResolver(
             self.application,
             self.tree,
             "main",
+            approvals=self.approvals,
             diagnostics=self.diagnostics,
             snapshots=self.snapshots,
         )
@@ -83,6 +102,7 @@ class RuntimeFixture:
 
     def close(self) -> None:
         self.dispatcher.close()
+        self.approvals.close()
         self.tree.close()
         self.application.queue.drain(4096)
 
@@ -205,6 +225,31 @@ def test_resolver_exposes_live_overlay_scope_and_bounded_diagnostics(
     assert snapshot is not None
     assert snapshot.summary == "snapshot snap-1 [created 42; 1 sections]"
     assert runtime.resolver.list("avui://app/demo/snapshot/snap-1") == ()
+
+
+def test_resolver_exposes_approval_lifecycle_without_arguments(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.approvals.create(
+        ApprovalRequest(
+            identifier="apr-1",
+            capability="filesystem.write",
+            operation="command.invoke",
+            target="avui://app/demo/command/files.write",
+            arguments={"content": "[redacted]"},
+            origin=ApprovalOrigin(ApprovalOriginKind.EXTERNAL, "agent"),
+            risk=ApprovalRisk.HIGH,
+            trace_id="trace-apr-1",
+            consequences="Writes a file.",
+        )
+    )
+    report = runtime.resolver.inspect("avui://app/demo/approval/apr-1")
+    assert report is not None
+    assert report.summary == "approval apr-1 [REQUESTED; risk high]"
+    assert "content" not in report.summary
+    app = runtime.resolver.inspect("avui://app/demo")
+    assert app is not None
+    assert "avui://app/demo/approval/apr-1" in app.child_addresses
 
 
 def test_list_is_sorted_paginated_and_schema_valid(runtime: RuntimeFixture) -> None:

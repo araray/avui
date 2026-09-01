@@ -71,6 +71,7 @@ add_library(avui_core
     src/core/address.cpp
     src/core/persistence.cpp
     src/control/capability_profile.cpp
+    src/control/approval.cpp
     src/control/operation_catalog.cpp
     src/control/envelope.cpp
     src/control/runtime_objects.cpp

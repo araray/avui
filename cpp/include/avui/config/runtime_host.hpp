@@ -30,6 +30,7 @@ namespace avui {
 class WidgetRegistry;
 class WidgetTree;
 namespace control {
+class ApprovalRegistry;
 class ControlDispatcher;
 }
 namespace commands {
@@ -200,6 +201,7 @@ class DeclarativeRuntimeHost {
     style::StyleEngine& styles() noexcept;
     WidgetTree& tree() noexcept;
     control::ControlDispatcher& control() noexcept;
+    control::ApprovalRegistry& approvals() noexcept;
     focus::FocusManager& focus() noexcept;
     commands::CommandRegistry& commands() noexcept;
     tags::SelectionManager& selections() noexcept;

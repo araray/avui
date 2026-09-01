@@ -17,7 +17,14 @@ from avui.commands import (
     HandlerTier,
     KeyContext,
 )
-from avui.control import ControlEnvelope, ControlOutcome
+from avui.control import (
+    ApprovalOrigin,
+    ApprovalOriginKind,
+    ApprovalRequest,
+    ApprovalRisk,
+    ControlEnvelope,
+    ControlOutcome,
+)
 from avui.config import (
     DeclarativeRuntimeHost,
     RuntimeHostConfig,
@@ -248,6 +255,19 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
             return result
 
         app = "avui://app/com.example.avui-hello"
+        host.approvals.create(
+            ApprovalRequest(
+                identifier="host-apr",
+                capability="filesystem.write",
+                operation="command.invoke",
+                target=f"{app}/command/quit",
+                arguments={"value": "[redacted]"},
+                origin=ApprovalOrigin(ApprovalOriginKind.LOCAL, "host-test"),
+                risk=ApprovalRisk.MODERATE,
+                trace_id="trace-host-apr",
+                consequences="Exercises host approval inspection.",
+            )
+        )
         assert inspect(f"{app}/provider/greeting") == {
             "class": "provider",
             "id": "greeting",
@@ -264,6 +284,9 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
             f"{app}/view/main/widget/title",
             f"{app}/view/main/widget/greeting",
         ]
+        assert inspect(f"{app}/approval/host-apr")["summary"] == (
+            "approval host-apr [REQUESTED; risk moderate]"
+        )
         listed: list[ControlOutcome] = []
         assert host.control.submit(
             ControlEnvelope.from_json(
@@ -294,6 +317,7 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
         assert f"{app}/command/quit" in root_children
         assert f"{app}/tag/label" in root_children
         assert f"{app}/selection/labels" in root_children
+        assert f"{app}/approval/host-apr" in root_children
     finally:
         host.close()
 

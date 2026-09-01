@@ -27,6 +27,7 @@ from avui.commands import (
     KeymapLayer,
 )
 from avui.control import (
+    ApprovalRegistry,
     ControlDispatcher,
     RuntimeControlObjectResolver,
     RuntimeSnapshotRecord,
@@ -862,6 +863,19 @@ class DeclarativeRuntimeHost:
             self.tags,
             selection_address,
         )
+
+        def publish_approval_event(event: Event) -> None:
+            self._publish_direct(event)
+
+        self.approvals = ApprovalRegistry(
+            (
+                "avui://app/"
+                f"{quote(self.application.app_id, safe='-._~')}"
+            ),
+            self.application.scheduler,
+            self.emitter,
+            publish_approval_event,
+        )
         self.control = ControlDispatcher(
             self.application.queue,
             self.application.clock,
@@ -875,6 +889,7 @@ class DeclarativeRuntimeHost:
                 commands=self.commands,
                 tags=self.tags,
                 selections=self.selections,
+                approvals=self.approvals,
                 diagnostics=self.diagnostics,
                 snapshots=self.control_snapshots,
             ),
@@ -1076,6 +1091,10 @@ class DeclarativeRuntimeHost:
         control = getattr(self, "control", None)
         if isinstance(control, ControlDispatcher):
             attempt(control.close)
+
+        approvals = getattr(self, "approvals", None)
+        if isinstance(approvals, ApprovalRegistry):
+            attempt(approvals.close)
 
         tree = getattr(self, "tree", None)
         if isinstance(tree, WidgetTree):

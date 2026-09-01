@@ -12,6 +12,8 @@ from avui.runtime import Application
 from avui.tags import SelectionManager, TagIndex
 from avui.widget import SemanticTree, Widget, WidgetTree
 
+from .approval import ApprovalRegistry
+
 _OBJECT_CLASSES: Final = frozenset(
     {
         "app",
@@ -138,6 +140,7 @@ class RuntimeControlObjectResolver:
         commands: CommandRegistry | None = None,
         tags: TagIndex | None = None,
         selections: SelectionManager | None = None,
+        approvals: ApprovalRegistry | None = None,
         diagnostics: list[str] | None = None,
         snapshots: list[RuntimeSnapshotRecord] | None = None,
     ) -> None:
@@ -160,6 +163,7 @@ class RuntimeControlObjectResolver:
             (commands, CommandRegistry, "command registry"),
             (tags, TagIndex, "tag index"),
             (selections, SelectionManager, "selection manager"),
+            (approvals, ApprovalRegistry, "approval registry"),
         ):
             if value is not None and not isinstance(value, expected):
                 raise TypeError(f"runtime control resolver {label} has the wrong type")
@@ -190,6 +194,7 @@ class RuntimeControlObjectResolver:
         self._commands = commands
         self._tags = tags
         self._selections = selections
+        self._approvals = approvals
         self._diagnostics = diagnostics
         self._snapshots = snapshots
 
@@ -256,6 +261,11 @@ class RuntimeControlObjectResolver:
             addresses.extend(
                 self._address_for("selection", identifier)
                 for identifier in self._selections.identifiers
+            )
+        if self._approvals is not None:
+            addresses.extend(
+                self._address_for("approval", identifier)
+                for identifier in self._approvals.identifiers
             )
         if self._diagnostics is not None:
             addresses.extend(
@@ -485,6 +495,18 @@ class RuntimeControlObjectResolver:
                     f"[revision {selection.revision}; {len(members)} members]"
                 ),
                 self._selection_children(identifier, bounded=True),
+            )
+        if object_class == "approval" and self._approvals is not None:
+            approval = self._approvals.find(identifier)
+            if approval is None or approval.address != canonical_target:
+                return None
+            return InspectionReport(
+                "approval",
+                identifier,
+                self._bounded_summary(
+                    f"approval {identifier} [{approval.state.value}; "
+                    f"risk {approval.request.risk.value}]"
+                ),
             )
         if object_class == "diagnostic" and self._diagnostics is not None:
             if (

@@ -1,0 +1,500 @@
+"""Addressable approval lifecycle and bounded retained registry."""
+
+from __future__ import annotations
+
+import weakref
+from collections import OrderedDict
+from collections.abc import Callable
+from copy import deepcopy
+from dataclasses import dataclass, replace
+from enum import Enum
+from typing import Final
+
+from avui.core import canonicalize_address, encode_segment
+from avui.core.persistence import JsonValue, exact_json_value
+from avui.runtime import Event, EventEmitter, Scheduler, Scope
+
+DEFAULT_APPROVAL_TIMEOUT_MS: Final = 60_000
+MIN_APPROVAL_TIMEOUT_MS: Final = 1_000
+MAX_APPROVAL_TIMEOUT_MS: Final = 300_000
+MAX_PENDING_APPROVALS: Final = 64
+MAX_RETAINED_APPROVALS: Final = 1_024
+MAX_APPROVAL_ARGUMENT_BYTES: Final = 65_536
+
+
+class ApprovalError(ValueError):
+    """An approval declaration or lifecycle transition is invalid."""
+
+
+class ApprovalState(str, Enum):
+    REQUESTED = "REQUESTED"
+    PRESENTED = "PRESENTED"
+    DECIDED = "DECIDED"
+    TIMED_OUT = "TIMED_OUT"
+    WITHDRAWN = "WITHDRAWN"
+
+
+class ApprovalRisk(str, Enum):
+    LOW = "low"
+    MODERATE = "moderate"
+    HIGH = "high"
+
+
+class ApprovalVerdict(str, Enum):
+    ALLOW = "allow"
+    DENY = "deny"
+
+
+class ApprovalScope(str, Enum):
+    ONCE = "once"
+    SESSION = "session"
+    SCOPED = "scoped"
+    REMEMBERED = "remembered"
+
+
+class ApprovalVia(str, Enum):
+    POLICY = "policy"
+    OPERATOR = "operator"
+    TIMEOUT_DEFAULT = "timeout-default"
+    WITHDRAWN = "withdrawn"
+
+
+class ApprovalOriginKind(str, Enum):
+    LOCAL = "local"
+    SESSION = "session"
+    EXTERNAL = "external"
+
+
+def _bounded_text(value: object, field: str, maximum: int, *, empty: bool = False) -> str:
+    if not isinstance(value, str) or (not empty and not value):
+        raise ApprovalError(f"approval {field} must be bounded text")
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeError as error:
+        raise ApprovalError(f"approval {field} must be valid Unicode") from error
+    if b"\0" in encoded or len(encoded) > maximum:
+        raise ApprovalError(f"approval {field} must be bounded text")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalOrigin:
+    kind: ApprovalOriginKind
+    name: str
+    version: str = ""
+    transport: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, ApprovalOriginKind):
+            raise TypeError("approval origin kind must be an ApprovalOriginKind")
+        _bounded_text(self.name, "origin name", 256)
+        _bounded_text(self.version, "origin version", 128, empty=True)
+        _bounded_text(self.transport, "origin transport", 128, empty=True)
+
+    def to_json(self) -> dict[str, JsonValue]:
+        return {
+            "kind": self.kind.value,
+            "name": self.name,
+            "version": self.version,
+            "transport": self.transport,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalRequest:
+    identifier: str
+    capability: str
+    operation: str
+    target: str
+    arguments: dict[str, JsonValue]
+    origin: ApprovalOrigin
+    risk: ApprovalRisk
+    trace_id: str
+    consequences: str
+    preview_ref: str = ""
+    data_leaving: bool = False
+    timeout_ms: int = DEFAULT_APPROVAL_TIMEOUT_MS
+    timeout_default: ApprovalVerdict = ApprovalVerdict.DENY
+
+    def __post_init__(self) -> None:
+        _bounded_text(self.identifier, "id", 256)
+        if self.identifier in {".", ".."}:
+            raise ApprovalError("approval id is reserved")
+        _bounded_text(self.capability, "capability", 256)
+        _bounded_text(self.operation, "operation", 128)
+        _bounded_text(self.trace_id, "trace id", 256)
+        _bounded_text(self.consequences, "consequences", 4_096)
+        _bounded_text(self.preview_ref, "preview reference", 4_096, empty=True)
+        if canonicalize_address(self.target) != self.target:
+            raise ApprovalError("approval target must be a canonical address")
+        if not isinstance(self.origin, ApprovalOrigin):
+            raise TypeError("approval origin must be an ApprovalOrigin")
+        if not isinstance(self.risk, ApprovalRisk):
+            raise TypeError("approval risk must be an ApprovalRisk")
+        if not isinstance(self.timeout_default, ApprovalVerdict):
+            raise TypeError("approval timeout default must be an ApprovalVerdict")
+        if type(self.data_leaving) is not bool:
+            raise TypeError("approval data-leaving flag must be a boolean")
+        if (
+            type(self.timeout_ms) is not int
+            or not MIN_APPROVAL_TIMEOUT_MS
+            <= self.timeout_ms
+            <= MAX_APPROVAL_TIMEOUT_MS
+        ):
+            raise ApprovalError("approval timeout is outside the supported bounds")
+        selected = exact_json_value(
+            self.arguments, context="approval redacted arguments"
+        )
+        if not isinstance(selected, dict):
+            raise ApprovalError("approval arguments must be an object")
+        import json
+
+        if len(
+            json.dumps(selected, ensure_ascii=False, separators=(",", ":")).encode(
+                "utf-8"
+            )
+        ) > MAX_APPROVAL_ARGUMENT_BYTES:
+            raise ApprovalError("approval arguments exceed the byte bound")
+        object.__setattr__(self, "arguments", deepcopy(selected))
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalRecord:
+    request: ApprovalRequest
+    address: str
+    state: ApprovalState
+    created_ms: int
+    updated_ms: int
+    verdict: ApprovalVerdict | None = None
+    scope: ApprovalScope | None = None
+    via: ApprovalVia | None = None
+
+    @property
+    def terminal(self) -> bool:
+        return self.state in {
+            ApprovalState.DECIDED,
+            ApprovalState.TIMED_OUT,
+            ApprovalState.WITHDRAWN,
+        }
+
+
+@dataclass(slots=True)
+class _ApprovalEntry:
+    record: ApprovalRecord
+    timer_id: int
+    requester_scope: Scope | None
+    cleanup_id: int
+
+
+ApprovalEventSink = Callable[[Event], None]
+
+
+class ApprovalRegistry:
+    """Writer-owned exact approval FSM with terminal-record retention."""
+
+    def __init__(
+        self,
+        app_address: str,
+        scheduler: Scheduler,
+        emitter: EventEmitter,
+        event_sink: ApprovalEventSink | None = None,
+        *,
+        trusted: bool = False,
+        remembered_allowed: bool = False,
+        max_pending: int = MAX_PENDING_APPROVALS,
+        max_retained: int = MAX_RETAINED_APPROVALS,
+    ) -> None:
+        if canonicalize_address(app_address) != app_address or "/" in app_address.removeprefix("avui://app/"):
+            raise ApprovalError("approval registry requires an application address")
+        if not isinstance(scheduler, Scheduler):
+            raise TypeError("approval registry requires a Scheduler")
+        if not isinstance(emitter, EventEmitter):
+            raise TypeError("approval registry requires an EventEmitter")
+        if event_sink is not None and not callable(event_sink):
+            raise TypeError("approval event sink must be callable")
+        if type(trusted) is not bool or type(remembered_allowed) is not bool:
+            raise TypeError("approval trust settings must be booleans")
+        if remembered_allowed and not trusted:
+            raise ApprovalError("remembered approvals require a trusted posture")
+        if type(max_pending) is not int or not 1 <= max_pending <= 1_024:
+            raise ApprovalError("approval pending bound is invalid")
+        if type(max_retained) is not int or not max_pending <= max_retained <= 10_000:
+            raise ApprovalError("approval retention bound is invalid")
+        self._app_address = app_address
+        self._scheduler = scheduler
+        self._emitter = emitter
+        self._event_sink = event_sink
+        self._trusted = trusted
+        self._remembered_allowed = remembered_allowed
+        self._max_pending = max_pending
+        self._max_retained = max_retained
+        self._entries: OrderedDict[str, _ApprovalEntry] = OrderedDict()
+        self._closed = False
+
+    @property
+    def identifiers(self) -> tuple[str, ...]:
+        return tuple(self._entries)
+
+    @property
+    def pending_identifiers(self) -> tuple[str, ...]:
+        return tuple(
+            identifier
+            for identifier, entry in self._entries.items()
+            if not entry.record.terminal
+        )
+
+    def _address(self, identifier: str) -> str:
+        return f"{self._app_address}/approval/{encode_segment(identifier)}"
+
+    def find(self, identifier: str) -> ApprovalRecord | None:
+        entry = self._entries.get(identifier)
+        return None if entry is None else entry.record
+
+    def _emit(self, record: ApprovalRecord, event_type: str) -> None:
+        event = self._emitter.emit(
+            event_type,
+            {
+                "approval": record.address,
+                "state": record.state.value,
+                "capability": record.request.capability,
+                "risk": record.request.risk.value,
+                "verdict": None if record.verdict is None else record.verdict.value,
+                "scope": None if record.scope is None else record.scope.value,
+                "via": None if record.via is None else record.via.value,
+            },
+            record.address,
+            trace_id=record.request.trace_id,
+        )
+        if self._event_sink is not None:
+            self._event_sink(event)
+
+    def _evict_one_terminal(self) -> bool:
+        for identifier, entry in self._entries.items():
+            if entry.record.terminal:
+                del self._entries[identifier]
+                return True
+        return False
+
+    def create(
+        self,
+        request: ApprovalRequest,
+        requester_scope: Scope | None = None,
+    ) -> ApprovalRecord:
+        if self._closed:
+            raise ApprovalError("approval registry is closed")
+        if not isinstance(request, ApprovalRequest):
+            raise TypeError("approval registry requires an ApprovalRequest")
+        if requester_scope is not None and not isinstance(requester_scope, Scope):
+            raise TypeError("approval requester scope must be a Scope")
+        if requester_scope is not None and (
+            requester_scope.cancel_requested or requester_scope.torn_down
+        ):
+            raise ApprovalError("approval requester scope is not alive")
+        if request.timeout_default is ApprovalVerdict.ALLOW and not self._trusted:
+            raise ApprovalError("allow-on-timeout requires a trusted posture")
+        if request.identifier in self._entries:
+            raise ApprovalError("approval id is already registered")
+        if len(self.pending_identifiers) >= self._max_pending:
+            raise ApprovalError("approval pending bound is full")
+        while len(self._entries) >= self._max_retained:
+            if not self._evict_one_terminal():
+                raise ApprovalError("approval retention bound is full")
+
+        owned_request = replace(request, arguments=deepcopy(request.arguments))
+        now = self._scheduler.now_ms
+        record = ApprovalRecord(
+            owned_request,
+            self._address(request.identifier),
+            ApprovalState.REQUESTED,
+            now,
+            now,
+        )
+        weak_self = weakref.ref(self)
+
+        def timeout(identifier: str = request.identifier) -> None:
+            owner = weak_self()
+            if owner is not None:
+                owner._timeout(identifier)
+
+        timer_id = self._scheduler.call_later(request.timeout_ms, timeout)
+        cleanup_id = 0
+        if requester_scope is not None:
+
+            def withdraw(identifier: str = request.identifier) -> None:
+                owner = weak_self()
+                if owner is not None:
+                    owner.withdraw(identifier)
+
+            try:
+                cleanup_id = requester_scope.on_cleanup(withdraw)
+            except BaseException:
+                self._scheduler.cancel(timer_id)
+                raise
+        self._entries[request.identifier] = _ApprovalEntry(
+            record, timer_id, requester_scope, cleanup_id
+        )
+        try:
+            self._emit(record, "approval.requested")
+        except BaseException:
+            self._entries.pop(request.identifier, None)
+            self._scheduler.cancel(timer_id)
+            if requester_scope is not None and cleanup_id:
+                requester_scope.remove_cleanup(cleanup_id)
+            raise
+        return record
+
+    def _entry(self, identifier: str) -> _ApprovalEntry:
+        entry = self._entries.get(identifier)
+        if entry is None:
+            raise ApprovalError("approval request is not registered")
+        return entry
+
+    def present(self, identifier: str) -> ApprovalRecord:
+        entry = self._entry(identifier)
+        if entry.record.state is not ApprovalState.REQUESTED:
+            raise ApprovalError("approval can be presented only from REQUESTED")
+        entry.record = replace(
+            entry.record,
+            state=ApprovalState.PRESENTED,
+            updated_ms=self._scheduler.now_ms,
+        )
+        self._emit(entry.record, "approval.presented")
+        return entry.record
+
+    def _finish(
+        self,
+        entry: _ApprovalEntry,
+        state: ApprovalState,
+        verdict: ApprovalVerdict | None,
+        scope: ApprovalScope | None,
+        via: ApprovalVia,
+        event_type: str,
+    ) -> ApprovalRecord:
+        self._scheduler.cancel(entry.timer_id)
+        entry.timer_id = 0
+        if entry.requester_scope is not None and entry.cleanup_id:
+            try:
+                entry.requester_scope.remove_cleanup(entry.cleanup_id)
+            except RuntimeError:
+                pass
+            entry.cleanup_id = 0
+        entry.record = replace(
+            entry.record,
+            state=state,
+            updated_ms=self._scheduler.now_ms,
+            verdict=verdict,
+            scope=scope,
+            via=via,
+        )
+        self._emit(entry.record, event_type)
+        return entry.record
+
+    def decide_policy(
+        self,
+        identifier: str,
+        verdict: ApprovalVerdict,
+        scope: ApprovalScope | None = None,
+    ) -> ApprovalRecord:
+        entry = self._entry(identifier)
+        if entry.record.state is not ApprovalState.REQUESTED:
+            raise ApprovalError("policy can decide only a REQUESTED approval")
+        return self._decide(entry, verdict, scope, ApprovalVia.POLICY)
+
+    def decide_operator(
+        self,
+        identifier: str,
+        verdict: ApprovalVerdict,
+        scope: ApprovalScope | None = None,
+    ) -> ApprovalRecord:
+        entry = self._entry(identifier)
+        if entry.record.state is not ApprovalState.PRESENTED:
+            raise ApprovalError("operator can decide only a PRESENTED approval")
+        return self._decide(entry, verdict, scope, ApprovalVia.OPERATOR)
+
+    def _decide(
+        self,
+        entry: _ApprovalEntry,
+        verdict: ApprovalVerdict,
+        scope: ApprovalScope | None,
+        via: ApprovalVia,
+    ) -> ApprovalRecord:
+        if not isinstance(verdict, ApprovalVerdict):
+            raise TypeError("approval verdict must be an ApprovalVerdict")
+        if scope is not None and not isinstance(scope, ApprovalScope):
+            raise TypeError("approval scope must be an ApprovalScope")
+        if verdict is ApprovalVerdict.ALLOW and scope is None:
+            scope = ApprovalScope.ONCE
+        if verdict is ApprovalVerdict.DENY:
+            scope = None
+        if scope is ApprovalScope.REMEMBERED and not self._remembered_allowed:
+            raise ApprovalError("remembered approval scope is not permitted")
+        return self._finish(
+            entry,
+            ApprovalState.DECIDED,
+            verdict,
+            scope,
+            via,
+            "approval.decided",
+        )
+
+    def _timeout(self, identifier: str) -> None:
+        entry = self._entries.get(identifier)
+        if entry is None or entry.record.terminal:
+            return
+        verdict = entry.record.request.timeout_default
+        self._finish(
+            entry,
+            ApprovalState.TIMED_OUT,
+            verdict,
+            ApprovalScope.ONCE if verdict is ApprovalVerdict.ALLOW else None,
+            ApprovalVia.TIMEOUT_DEFAULT,
+            "approval.timed_out",
+        )
+
+    def withdraw(self, identifier: str) -> ApprovalRecord:
+        entry = self._entry(identifier)
+        if entry.record.terminal:
+            raise ApprovalError("terminal approval cannot be withdrawn")
+        return self._finish(
+            entry,
+            ApprovalState.WITHDRAWN,
+            None,
+            None,
+            ApprovalVia.WITHDRAWN,
+            "approval.withdrawn",
+        )
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        errors: list[BaseException] = []
+        for identifier in tuple(self.pending_identifiers):
+            try:
+                self.withdraw(identifier)
+            except BaseException as error:
+                errors.append(error)
+        for entry in self._entries.values():
+            self._scheduler.cancel(entry.timer_id)
+        self._entries.clear()
+        self._event_sink = None
+        if errors:
+            raise BaseExceptionGroup("approval registry close failed", errors)
+
+
+__all__ = [
+    "DEFAULT_APPROVAL_TIMEOUT_MS",
+    "MAX_PENDING_APPROVALS",
+    "MAX_RETAINED_APPROVALS",
+    "ApprovalError",
+    "ApprovalOrigin",
+    "ApprovalOriginKind",
+    "ApprovalRecord",
+    "ApprovalRegistry",
+    "ApprovalRequest",
+    "ApprovalRisk",
+    "ApprovalScope",
+    "ApprovalState",
+    "ApprovalVerdict",
+    "ApprovalVia",
+]

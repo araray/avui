@@ -17,6 +17,7 @@
 #include <avui/config/provider_runtime.hpp>
 #include <avui/config/runtime.hpp>
 #include <avui/config/runtime_host.hpp>
+#include <avui/control/approval.hpp>
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/envelope.hpp>
 #include <avui/events/channels.hpp>
@@ -365,6 +366,18 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     };
 
     const std::string app = "avui://app/com.example.runtime-host";
+    control::ApprovalRequest approval;
+    approval.identifier = "host-apr";
+    approval.capability = "filesystem.write";
+    approval.operation = "command.invoke";
+    approval.target = app + "/command/quit-now";
+    approval.arguments = {{"value", "[redacted]"}};
+    approval.origin = {control::ApprovalOriginKind::Local, "host-test", "",
+                       ""};
+    approval.risk = control::ApprovalRisk::Moderate;
+    approval.trace_id = "trace-host-apr";
+    approval.consequences = "Exercises host approval inspection.";
+    host.approvals().create(std::move(approval));
     EXPECT_EQ(inspect(app + "/provider/live-number", "inspect-provider"),
               (nlohmann::json{{"class", "provider"},
                               {"id", "live-number"},
@@ -385,6 +398,9 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
         inspect(app + "/selection/labels", "inspect-selection")
             .at("childAddresses"),
         nlohmann::json::array({app + "/view/main/widget/title"}));
+    EXPECT_EQ(inspect(app + "/approval/host-apr", "inspect-approval")
+                  .at("summary"),
+              "approval host-apr [REQUESTED; risk moderate]");
     std::vector<control::ControlOutcome> listed;
     ASSERT_TRUE(host.control().submit(
         control::ControlEnvelope::from_json(
@@ -423,6 +439,9 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
               root_children.end());
     EXPECT_NE(std::find(root_children.begin(), root_children.end(),
                         app + "/selection/labels"),
+              root_children.end());
+    EXPECT_NE(std::find(root_children.begin(), root_children.end(),
+                        app + "/approval/host-apr"),
               root_children.end());
 
     commands::CommandContext context;

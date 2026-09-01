@@ -1,0 +1,509 @@
+#include <avui/control/approval.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <utility>
+
+#include <avui/core/address.hpp>
+#include <avui/text/utf8.hpp>
+
+namespace avui::control {
+namespace {
+
+constexpr std::size_t kMaximumApprovalArgumentBytes = 65'536;
+constexpr std::size_t kMaximumJsonDepth = 64;
+constexpr std::size_t kMaximumJsonNodes = 100'000;
+
+[[noreturn]] void fail(const std::string& message) {
+    throw ApprovalError("avui::control::approval: " + message);
+}
+
+void bounded_text(std::string_view value, std::string_view field,
+                  std::size_t maximum, bool empty = false) {
+    if ((!empty && value.empty()) || value.size() > maximum ||
+        value.find('\0') != std::string_view::npos ||
+        !text::is_valid_utf8(value)) {
+        fail(std::string(field) + " must be bounded valid text");
+    }
+}
+
+bool exact_json(const nlohmann::json& value, std::size_t depth,
+                std::size_t& nodes) {
+    ++nodes;
+    if (depth > kMaximumJsonDepth || nodes > kMaximumJsonNodes) {
+        return false;
+    }
+    if (value.is_null() || value.is_boolean() || value.is_number_integer() ||
+        value.is_number_unsigned()) {
+        return true;
+    }
+    if (value.is_number_float()) {
+        return std::isfinite(value.get<double>());
+    }
+    if (value.is_string()) {
+        return text::is_valid_utf8(value.get_ref<const std::string&>());
+    }
+    if (value.is_array()) {
+        for (const auto& entry : value) {
+            if (!exact_json(entry, depth + 1, nodes)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (value.is_object()) {
+        for (const auto& [key, entry] : value.items()) {
+            if (!text::is_valid_utf8(key) ||
+                !exact_json(entry, depth + 1, nodes)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+template <typename Enum>
+bool enum_valid(Enum value, std::initializer_list<Enum> values) {
+    return std::find(values.begin(), values.end(), value) != values.end();
+}
+
+} // namespace
+
+const char* to_string(ApprovalState value) noexcept {
+    switch (value) {
+    case ApprovalState::Requested: return "REQUESTED";
+    case ApprovalState::Presented: return "PRESENTED";
+    case ApprovalState::Decided: return "DECIDED";
+    case ApprovalState::TimedOut: return "TIMED_OUT";
+    case ApprovalState::Withdrawn: return "WITHDRAWN";
+    }
+    return "?";
+}
+
+const char* to_string(ApprovalRisk value) noexcept {
+    switch (value) {
+    case ApprovalRisk::Low: return "low";
+    case ApprovalRisk::Moderate: return "moderate";
+    case ApprovalRisk::High: return "high";
+    }
+    return "?";
+}
+
+const char* to_string(ApprovalVerdict value) noexcept {
+    return value == ApprovalVerdict::Allow ? "allow" : "deny";
+}
+
+const char* to_string(ApprovalScope value) noexcept {
+    switch (value) {
+    case ApprovalScope::Once: return "once";
+    case ApprovalScope::Session: return "session";
+    case ApprovalScope::Scoped: return "scoped";
+    case ApprovalScope::Remembered: return "remembered";
+    }
+    return "?";
+}
+
+const char* to_string(ApprovalVia value) noexcept {
+    switch (value) {
+    case ApprovalVia::Policy: return "policy";
+    case ApprovalVia::Operator: return "operator";
+    case ApprovalVia::TimeoutDefault: return "timeout-default";
+    case ApprovalVia::Withdrawn: return "withdrawn";
+    }
+    return "?";
+}
+
+const char* to_string(ApprovalOriginKind value) noexcept {
+    switch (value) {
+    case ApprovalOriginKind::Local: return "local";
+    case ApprovalOriginKind::Session: return "session";
+    case ApprovalOriginKind::External: return "external";
+    }
+    return "?";
+}
+
+void ApprovalOrigin::validate() const {
+    if (!enum_valid(kind, {ApprovalOriginKind::Local,
+                           ApprovalOriginKind::Session,
+                           ApprovalOriginKind::External})) {
+        fail("origin kind is invalid");
+    }
+    bounded_text(name, "origin name", 256);
+    bounded_text(version, "origin version", 128, true);
+    bounded_text(transport, "origin transport", 128, true);
+}
+
+nlohmann::json ApprovalOrigin::to_json() const {
+    validate();
+    return {{"kind", to_string(kind)},
+            {"name", name},
+            {"version", version},
+            {"transport", transport}};
+}
+
+void ApprovalRequest::validate() const {
+    bounded_text(identifier, "id", 256);
+    if (identifier == "." || identifier == "..") {
+        fail("id is reserved");
+    }
+    bounded_text(capability, "capability", 256);
+    bounded_text(operation, "operation", 128);
+    bounded_text(trace_id, "trace id", 256);
+    bounded_text(consequences, "consequences", 4'096);
+    bounded_text(preview_ref, "preview reference", 4'096, true);
+    try {
+        if (canonicalize(target) != target) {
+            fail("target must be a canonical address");
+        }
+    } catch (const AddressError&) {
+        fail("target must be a canonical address");
+    }
+    origin.validate();
+    if (!enum_valid(risk,
+                    {ApprovalRisk::Low, ApprovalRisk::Moderate,
+                     ApprovalRisk::High})) {
+        fail("risk is invalid");
+    }
+    if (!enum_valid(timeout_default,
+                    {ApprovalVerdict::Allow, ApprovalVerdict::Deny})) {
+        fail("timeout default is invalid");
+    }
+    if (timeout_ms < kMinimumApprovalTimeoutMs ||
+        timeout_ms > kMaximumApprovalTimeoutMs) {
+        fail("timeout is outside the supported bounds");
+    }
+    if (!arguments.is_object()) {
+        fail("arguments must be an object");
+    }
+    std::size_t nodes = 0;
+    if (!exact_json(arguments, 0, nodes) ||
+        arguments.dump().size() > kMaximumApprovalArgumentBytes) {
+        fail("arguments exceed exact JSON bounds");
+    }
+}
+
+bool ApprovalRecord::terminal() const noexcept {
+    return state == ApprovalState::Decided ||
+           state == ApprovalState::TimedOut ||
+           state == ApprovalState::Withdrawn;
+}
+
+ApprovalRegistry::ApprovalRegistry(std::string app_address,
+                                   Scheduler& scheduler,
+                                   const EventEmitter& emitter,
+                                   EventSink event_sink,
+                                   ApprovalRegistryOptions options)
+    : app_address_(std::move(app_address)), scheduler_(&scheduler),
+      emitter_(&emitter), event_sink_(std::move(event_sink)),
+      options_(options) {
+    try {
+        const Address parsed = parse(app_address_);
+        if (canonicalize(app_address_) != app_address_ ||
+            !parsed.chain.empty()) {
+            fail("registry requires a canonical application address");
+        }
+    } catch (const AddressError&) {
+        fail("registry requires a canonical application address");
+    }
+    if (options_.remembered_allowed && !options_.trusted) {
+        fail("remembered approvals require a trusted posture");
+    }
+    if (options_.max_pending == 0 || options_.max_pending > 1'024) {
+        fail("pending bound is invalid");
+    }
+    if (options_.max_retained < options_.max_pending ||
+        options_.max_retained > 10'000) {
+        fail("retention bound is invalid");
+    }
+}
+
+ApprovalRegistry::~ApprovalRegistry() {
+    try {
+        close();
+    } catch (...) {
+    }
+}
+
+std::string
+ApprovalRegistry::approval_address(std::string_view identifier) const {
+    return app_address_ + "/approval/" + encode_segment(identifier);
+}
+
+std::vector<std::string> ApprovalRegistry::identifiers() const {
+    return order_;
+}
+
+std::vector<std::string> ApprovalRegistry::pending_identifiers() const {
+    std::vector<std::string> result;
+    for (const std::string& identifier : order_) {
+        const auto found = entries_.find(identifier);
+        if (found != entries_.end() && !found->second.record.terminal()) {
+            result.push_back(identifier);
+        }
+    }
+    return result;
+}
+
+std::optional<ApprovalRecord>
+ApprovalRegistry::find(std::string_view identifier) const {
+    const auto found = entries_.find(std::string(identifier));
+    return found == entries_.end()
+               ? std::optional<ApprovalRecord>{}
+               : std::optional<ApprovalRecord>{found->second.record};
+}
+
+ApprovalRegistry::Entry& ApprovalRegistry::entry(std::string_view identifier) {
+    const auto found = entries_.find(std::string(identifier));
+    if (found == entries_.end()) {
+        fail("request is not registered");
+    }
+    return found->second;
+}
+
+void ApprovalRegistry::emit(const ApprovalRecord& record,
+                            std::string event_type) const {
+    const auto nullable_verdict = record.verdict.has_value()
+                                      ? nlohmann::json(to_string(*record.verdict))
+                                      : nlohmann::json(nullptr);
+    const auto nullable_scope = record.scope.has_value()
+                                    ? nlohmann::json(to_string(*record.scope))
+                                    : nlohmann::json(nullptr);
+    const auto nullable_via = record.via.has_value()
+                                  ? nlohmann::json(to_string(*record.via))
+                                  : nlohmann::json(nullptr);
+    const Event event = emitter_->emit(
+        std::move(event_type),
+        {{"approval", record.address},
+         {"state", to_string(record.state)},
+         {"capability", record.request.capability},
+         {"risk", to_string(record.request.risk)},
+         {"verdict", nullable_verdict},
+         {"scope", nullable_scope},
+         {"via", nullable_via}},
+        record.address, EventPhase::Target, {}, record.request.trace_id);
+    if (event_sink_) {
+        event_sink_(event);
+    }
+}
+
+bool ApprovalRegistry::evict_one_terminal() {
+    const auto selected = std::find_if(
+        order_.begin(), order_.end(), [this](const std::string& identifier) {
+            const auto found = entries_.find(identifier);
+            return found != entries_.end() && found->second.record.terminal();
+        });
+    if (selected == order_.end()) {
+        return false;
+    }
+    entries_.erase(*selected);
+    order_.erase(selected);
+    return true;
+}
+
+ApprovalRecord ApprovalRegistry::create(ApprovalRequest request,
+                                        Scope* requester_scope) {
+    if (closed_) {
+        fail("registry is closed");
+    }
+    request.validate();
+    if (requester_scope != nullptr &&
+        (requester_scope->cancel_requested() || requester_scope->torn_down())) {
+        fail("requester scope is not alive");
+    }
+    if (request.timeout_default == ApprovalVerdict::Allow &&
+        !options_.trusted) {
+        fail("allow-on-timeout requires a trusted posture");
+    }
+    if (entries_.count(request.identifier) != 0) {
+        fail("id is already registered");
+    }
+    if (pending_identifiers().size() >= options_.max_pending) {
+        fail("pending bound is full");
+    }
+    while (entries_.size() >= options_.max_retained) {
+        if (!evict_one_terminal()) {
+            fail("retention bound is full");
+        }
+    }
+
+    const std::string identifier = request.identifier;
+    const std::int64_t now = scheduler_->now_ms();
+    Entry selected;
+    selected.record = ApprovalRecord{
+        std::move(request), approval_address(identifier),
+        ApprovalState::Requested, now, now, std::nullopt, std::nullopt,
+        std::nullopt};
+    const std::weak_ptr<const void> weak = lifetime_;
+    selected.timer_id = scheduler_->call_later(
+        selected.record.request.timeout_ms,
+        [weak, this, identifier] {
+            if (weak.lock()) {
+                timeout(identifier);
+            }
+        });
+    if (requester_scope != nullptr) {
+        selected.requester_scope = requester_scope;
+        try {
+            selected.cleanup_id = requester_scope->on_cleanup(
+                [weak, this, identifier] {
+                    if (weak.lock()) {
+                        withdraw(identifier);
+                    }
+                });
+        } catch (...) {
+            scheduler_->cancel(selected.timer_id);
+            throw;
+        }
+    }
+    entries_.emplace(identifier, std::move(selected));
+    order_.push_back(identifier);
+    try {
+        emit(entries_.at(identifier).record, "approval.requested");
+    } catch (...) {
+        Entry rollback = std::move(entries_.at(identifier));
+        entries_.erase(identifier);
+        order_.pop_back();
+        scheduler_->cancel(rollback.timer_id);
+        if (rollback.requester_scope != nullptr && rollback.cleanup_id != 0) {
+            rollback.requester_scope->remove_cleanup(rollback.cleanup_id);
+        }
+        throw;
+    }
+    return entries_.at(identifier).record;
+}
+
+ApprovalRecord ApprovalRegistry::present(std::string_view identifier) {
+    Entry& selected = entry(identifier);
+    if (selected.record.state != ApprovalState::Requested) {
+        fail("approval can be presented only from REQUESTED");
+    }
+    selected.record.state = ApprovalState::Presented;
+    selected.record.updated_ms = scheduler_->now_ms();
+    emit(selected.record, "approval.presented");
+    return selected.record;
+}
+
+ApprovalRecord ApprovalRegistry::finish(
+    Entry& selected, ApprovalState state,
+    std::optional<ApprovalVerdict> verdict,
+    std::optional<ApprovalScope> scope, ApprovalVia via,
+    std::string event_type) {
+    scheduler_->cancel(selected.timer_id);
+    selected.timer_id = 0;
+    if (selected.requester_scope != nullptr && selected.cleanup_id != 0) {
+        try {
+            selected.requester_scope->remove_cleanup(selected.cleanup_id);
+        } catch (const std::logic_error&) {
+        }
+        selected.cleanup_id = 0;
+    }
+    selected.record.state = state;
+    selected.record.updated_ms = scheduler_->now_ms();
+    selected.record.verdict = verdict;
+    selected.record.scope = scope;
+    selected.record.via = via;
+    emit(selected.record, std::move(event_type));
+    return selected.record;
+}
+
+ApprovalRecord ApprovalRegistry::decide(
+    Entry& selected, ApprovalVerdict verdict,
+    std::optional<ApprovalScope> scope, ApprovalVia via) {
+    if (!enum_valid(verdict,
+                    {ApprovalVerdict::Allow, ApprovalVerdict::Deny})) {
+        fail("verdict is invalid");
+    }
+    if (scope.has_value() &&
+        !enum_valid(*scope,
+                    {ApprovalScope::Once, ApprovalScope::Session,
+                     ApprovalScope::Scoped, ApprovalScope::Remembered})) {
+        fail("scope is invalid");
+    }
+    if (verdict == ApprovalVerdict::Allow && !scope.has_value()) {
+        scope = ApprovalScope::Once;
+    }
+    if (verdict == ApprovalVerdict::Deny) {
+        scope.reset();
+    }
+    if (scope == ApprovalScope::Remembered &&
+        !options_.remembered_allowed) {
+        fail("remembered approval scope is not permitted");
+    }
+    return finish(selected, ApprovalState::Decided, verdict, scope, via,
+                  "approval.decided");
+}
+
+ApprovalRecord ApprovalRegistry::decide_policy(
+    std::string_view identifier, ApprovalVerdict verdict,
+    std::optional<ApprovalScope> scope) {
+    Entry& selected = entry(identifier);
+    if (selected.record.state != ApprovalState::Requested) {
+        fail("policy can decide only a REQUESTED approval");
+    }
+    return decide(selected, verdict, scope, ApprovalVia::Policy);
+}
+
+ApprovalRecord ApprovalRegistry::decide_operator(
+    std::string_view identifier, ApprovalVerdict verdict,
+    std::optional<ApprovalScope> scope) {
+    Entry& selected = entry(identifier);
+    if (selected.record.state != ApprovalState::Presented) {
+        fail("operator can decide only a PRESENTED approval");
+    }
+    return decide(selected, verdict, scope, ApprovalVia::Operator);
+}
+
+void ApprovalRegistry::timeout(std::string identifier) {
+    const auto found = entries_.find(identifier);
+    if (found == entries_.end() || found->second.record.terminal()) {
+        return;
+    }
+    const ApprovalVerdict verdict = found->second.record.request.timeout_default;
+    finish(found->second, ApprovalState::TimedOut, verdict,
+           verdict == ApprovalVerdict::Allow
+               ? std::optional<ApprovalScope>{ApprovalScope::Once}
+               : std::optional<ApprovalScope>{},
+           ApprovalVia::TimeoutDefault, "approval.timed_out");
+}
+
+ApprovalRecord ApprovalRegistry::withdraw(std::string_view identifier) {
+    Entry& selected = entry(identifier);
+    if (selected.record.terminal()) {
+        fail("terminal approval cannot be withdrawn");
+    }
+    return finish(selected, ApprovalState::Withdrawn, std::nullopt,
+                  std::nullopt, ApprovalVia::Withdrawn,
+                  "approval.withdrawn");
+}
+
+void ApprovalRegistry::close() {
+    if (closed_) {
+        return;
+    }
+    closed_ = true;
+    std::exception_ptr first_error;
+    for (const std::string& identifier : pending_identifiers()) {
+        try {
+            withdraw(identifier);
+        } catch (...) {
+            if (!first_error) {
+                first_error = std::current_exception();
+            }
+        }
+    }
+    for (auto& [identifier, selected] : entries_) {
+        (void)identifier;
+        scheduler_->cancel(selected.timer_id);
+    }
+    entries_.clear();
+    order_.clear();
+    event_sink_ = {};
+    lifetime_.reset();
+    if (first_error) {
+        std::rethrow_exception(first_error);
+    }
+}
+
+} // namespace avui::control

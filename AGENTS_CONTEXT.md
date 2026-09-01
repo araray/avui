@@ -13504,3 +13504,41 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: implement approval and control-session/token/grant registries, then use
   those grants for list membership and `tree.read`-guarded semantic `get` and
   `watch` before advertising any read operation.
+
+### R18 — exact approval lifecycle and live control source (AVUI-AGT-009…012, AVUI-CTL-003/005/011)
+
+- Added matching public C++ and Python approval records and bounded registries.
+  They implement the recovered five-state FSM exactly: `REQUESTED` can become
+  `PRESENTED`, `DECIDED`, `TIMED_OUT`, or `WITHDRAWN`; `PRESENTED` can become
+  `DECIDED`, `TIMED_OUT`, or `WITHDRAWN`; terminal states are immutable.
+- Requests value-own already-redacted JSON arguments and carry the capability,
+  operation, canonical target, origin, risk, consequences, optional preview,
+  data-leaving flag, trace ID, and bounded timeout. Defaults are fail-closed:
+  60 seconds and deny. Policy allow plus remembered scope require an explicitly
+  trusted registry, and remembered scope additionally requires its own trusted
+  configuration switch.
+- Each live or retained record has a stable
+  `avui://app/{app}/approval/{id}` address. Pending work is capped at 64,
+  retained records at 1,024, and request arguments at 64 KiB. Terminal overflow
+  evicts the oldest terminal record only. Requester-scope teardown withdraws a
+  pending request, registry close withdraws all remaining requests, and every
+  transition cancels its timer and removes exact scope ownership once.
+- Lifecycle publication uses the recovered event names
+  `approval.requested`, `approval.presented`, `approval.decided`,
+  `approval.timed_out`, and `approval.withdrawn` with the original trace ID.
+  Both declarative hosts own and expose the registry, route its events through
+  the ordinary application event path, and close it before tree teardown.
+- The live control resolver now covers **14 of 15** addressable classes.
+  Application children include approvals; approval inspection reports bounded
+  lifecycle/risk metadata without exposing request arguments. Only the control
+  session class remains absent. Capability profiles stay empty until a real
+  session/token/grant set can filter membership and authorize complete catalog
+  operations.
+- Full verification is green at **1474/1474 CTest** and **1652 Python tests
+  passed with 18 expected platform skips**. Ruff is clean across package/tests
+  and strict mypy is green over **195 package files**. Focused approval,
+  dispatcher, host, and event-taxonomy coverage accounts for 46 C++ and 36
+  Python passing tests. No CI/workflow file was touched.
+- Next: implement the control-session/token/grant registry, use it to filter
+  list membership and guard semantic `get`/`watch`, then connect approval
+  decisions to grant issuance, consent audit, and the `agent-approval` widget.

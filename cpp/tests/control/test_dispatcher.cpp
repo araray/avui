@@ -1,3 +1,4 @@
+#include <avui/control/approval.hpp>
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/runtime_objects.hpp>
 
@@ -45,7 +46,10 @@ avui::WidgetConfig widget_config(std::string id, std::string type_name) {
 
 class ControlDispatcherFixture : public ::testing::Test {
 protected:
-  ControlDispatcherFixture() : application("demo", clock) {
+  ControlDispatcherFixture()
+      : application("demo", clock),
+        emitter([this] { return ++event_sequence; }, clock, "control-test"),
+        approvals("avui://app/demo", application.scheduler(), emitter) {
     application.views().add("main");
     application.views().add("metrics");
     avui::WidgetTree::Config config;
@@ -60,7 +64,7 @@ protected:
     resolver = std::make_shared<avui::control::RuntimeControlObjectResolver>(
         application, *tree, "main",
         avui::control::RuntimeControlObjectSources{
-            nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+            nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &approvals,
             &diagnostics, &snapshots});
     dispatcher = std::make_unique<avui::control::ControlDispatcher>(
         application.queue(), clock, resolver);
@@ -68,18 +72,48 @@ protected:
 
   void TearDown() override {
     dispatcher->close();
+    approvals.close();
     tree.reset();
     application.queue().drain(4096);
   }
 
   avui::VirtualClock clock;
   avui::Application application;
+  std::uint64_t event_sequence = 0;
+  avui::EventEmitter emitter;
+  avui::control::ApprovalRegistry approvals;
   std::unique_ptr<avui::WidgetTree> tree;
   std::vector<std::string> diagnostics;
   std::vector<avui::control::RuntimeSnapshotRecord> snapshots;
   std::shared_ptr<avui::control::RuntimeControlObjectResolver> resolver;
   std::unique_ptr<avui::control::ControlDispatcher> dispatcher;
 };
+
+TEST_F(ControlDispatcherFixture, ResolvesApprovalLifecycleWithoutArguments) {
+  avui::control::ApprovalRequest request;
+  request.identifier = "apr-1";
+  request.capability = "filesystem.write";
+  request.operation = "command.invoke";
+  request.target = "avui://app/demo/command/files.write";
+  request.arguments = {{"content", "[redacted]"}};
+  request.origin = {avui::control::ApprovalOriginKind::External, "agent", "",
+                    ""};
+  request.risk = avui::control::ApprovalRisk::High;
+  request.trace_id = "trace-apr-1";
+  request.consequences = "Writes a file.";
+  approvals.create(std::move(request));
+
+  const auto report =
+      resolver->inspect("avui://app/demo/approval/apr-1");
+  ASSERT_TRUE(report.has_value());
+  EXPECT_EQ(report->summary, "approval apr-1 [REQUESTED; risk high]");
+  EXPECT_EQ(report->summary.find("content"), std::string::npos);
+  const auto app = resolver->inspect("avui://app/demo");
+  ASSERT_TRUE(app.has_value());
+  EXPECT_NE(std::find(app->child_addresses.begin(), app->child_addresses.end(),
+                      "avui://app/demo/approval/apr-1"),
+            app->child_addresses.end());
+}
 
 TEST_F(ControlDispatcherFixture, ResolvesLiveHierarchy) {
   const auto app = resolver->inspect("avui://app/demo");
