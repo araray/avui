@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R53; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R54; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14923,3 +14923,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   schema/reference/runtime-host tests** pass. No CI/workflow file was touched.
 - Next: implement concrete agent-session migration/index fixtures and the
   retention-facing session discovery surface.
+
+### R54 — concrete agent-session v2→v3 migration (AVUI-SER-006…008 / AVUI-AGT-018…020 / AVUI-SER-019…020 PARTIAL)
+
+- Connected the existing generic per-section migration engine to the actual
+  `agent-session` load path in both declarative hosts. `avui.session/v1`
+  version 2 now migrates to version 3 by adding
+  `viewport: {anchor_block: null, following: true}` only when absent.
+- The current-version validator admits only the Table 10.10 top-level field
+  set, requires every present field to remain an object, and validates the
+  viewport identity/follow shape. Unknown schemas, unsupported versions,
+  unknown fields, and invalid migrated output expose the ordinary typed
+  migration diagnostic and no partial session state.
+- Successful migration replaces only the in-memory section used by session,
+  remembered-policy, layout, model, and viewport restore. The original version
+  2 file remains untouched during load and is rewritten as version 3 only by
+  the next ordinary atomic save, matching the recovered worked example.
+- Mirrored host tests prove stable session identity, active View, and neutral
+  viewport are restored before frame one; they also prove the on-disk version
+  remains 2 until clean exit and becomes 3 afterward. Unit fixtures cover
+  invalid current fields and unsupported newer versions.
+- Verification: all **41 Python persistence-runtime/runtime-host tests** pass;
+  focused Ruff and strict mypy are clean. The warning-clean native build
+  succeeds and all **37 native persistence-runtime/runtime-host tests** pass.
+  Diff hygiene is clean. No CI/workflow file was touched.
+- Next: implement the stable session index and retention-facing discovery
+  surface.

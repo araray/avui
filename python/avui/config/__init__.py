@@ -39,10 +39,12 @@ from .plain_render import (
     selected_theme_path,
 )
 from .persistence_runtime import (
+    AgentSessionRestore,
     ResolvedPersistenceField,
     RuntimePersistenceDeclarations,
     RuntimePersistenceError,
     RuntimeRestoreState,
+    prepare_agent_session_restore,
     prepare_runtime_restore,
     resolve_persistence_declarations,
 )
@@ -128,6 +130,7 @@ from .widget_runtime import (
 
 __all__ = [
     "APP_SCHEMA",
+    "AgentSessionRestore",
     "BindingConstructionError",
     "CommandConstructionError",
     "CompositionOptions",
@@ -182,6 +185,7 @@ __all__ = [
     "ThemeLoadResult",
     "build_app_construction_plan",
     "prepare_runtime_restore",
+    "prepare_agent_session_restore",
     "build_app_inspection",
     "build_layout_explanation",
     "application_channel_services",

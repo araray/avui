@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 
 from avui.core import PersistenceField, Sensitivity
@@ -66,6 +67,77 @@ class RuntimeRestoreState:
     declarations: RuntimePersistenceDeclarations
     plan: RestorePlan
     migration_diagnostics: tuple[MigrationDiagnostic, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class AgentSessionRestore:
+    section: SnapshotSection | None
+    migration_diagnostics: tuple[MigrationDiagnostic, ...] = ()
+
+
+_AGENT_SESSION_FIELDS = frozenset(
+    {
+        "session",
+        "transcript",
+        "composer",
+        "approvals",
+        "layout",
+        "model",
+        "viewport",
+    }
+)
+
+
+def _valid_agent_session_fields(fields: Mapping[str, object]) -> bool:
+    if any(
+        key not in _AGENT_SESSION_FIELDS or not isinstance(value, Mapping)
+        for key, value in fields.items()
+    ):
+        return False
+    viewport = fields.get("viewport")
+    if viewport is None:
+        return True
+    if not isinstance(viewport, Mapping) or set(viewport) != {
+        "anchor_block",
+        "following",
+    }:
+        return False
+    anchor = viewport["anchor_block"]
+    return (
+        anchor is None or (type(anchor) is int and anchor > 0)
+    ) and type(viewport["following"]) is bool
+
+
+def _migrate_agent_session_v2_to_v3(
+    fields: Mapping[str, object],
+) -> Mapping[str, object]:
+    migrated = deepcopy(dict(fields))
+    migrated.setdefault("viewport", {"anchor_block": None, "following": True})
+    return migrated
+
+
+def prepare_agent_session_restore(
+    snapshot: SnapshotEnvelope | None,
+) -> AgentSessionRestore:
+    """Migrate the profile-owned agent session section to current version 3."""
+
+    if snapshot is None:
+        return AgentSessionRestore(None)
+    source = snapshot.sections.get("agent-session")
+    if source is None:
+        return AgentSessionRestore(None)
+    migrations = SectionMigrationRegistry()
+    migrations.register_section(
+        "avui.session/v1",
+        minimum_version=2,
+        current_version=3,
+        validator=_valid_agent_session_fields,
+    )
+    migrations.register_migration(
+        "avui.session/v1", 2, _migrate_agent_session_v2_to_v3
+    )
+    migrated = migrations.migrate("agent-session", source)
+    return AgentSessionRestore(migrated.section, migrated.diagnostics)
 
 
 def _text(value: object, member: str, key: str) -> str:
@@ -206,10 +278,12 @@ def prepare_runtime_restore(
 
 
 __all__ = [
+    "AgentSessionRestore",
     "ResolvedPersistenceField",
     "RuntimePersistenceDeclarations",
     "RuntimePersistenceError",
     "RuntimeRestoreState",
+    "prepare_agent_session_restore",
     "prepare_runtime_restore",
     "resolve_persistence_declarations",
 ]

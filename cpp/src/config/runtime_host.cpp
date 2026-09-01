@@ -899,18 +899,29 @@ class DeclarativeRuntimeHost::Impl {
                      std::string(persistence::to_string(diagnostic.code)) +
                      "]: " + diagnostic.message);
         }
+        std::optional<persistence::SnapshotEnvelope> selected_snapshot =
+            loaded.snapshot;
+        AgentSessionRestore agent_session =
+            prepare_agent_session_restore(loaded.snapshot);
         if (loaded.snapshot.has_value()) {
-            loaded_persistence_snapshot_ = loaded.snapshot;
-            remember_snapshot(*loaded.snapshot);
-            const auto session = loaded.snapshot->sections.find("agent-session");
-            if (session != loaded.snapshot->sections.end() &&
-                session->second.schema == "avui.session/v1" &&
-                session->second.version == 3 &&
-                session->second.fields.is_object()) {
+            selected_snapshot->sections.erase("agent-session");
+            if (agent_session.section.has_value()) {
+                selected_snapshot->sections["agent-session"] =
+                    *agent_session.section;
+            }
+            loaded_persistence_snapshot_ = selected_snapshot;
+            remember_snapshot(*selected_snapshot);
+            const auto session =
+                selected_snapshot->sections.find("agent-session");
+            if (session != selected_snapshot->sections.end()) {
                 retained_agent_session_fields_ = session->second.fields;
             }
         }
-        persistence_state_ = prepare_runtime_restore(plan_, loaded.snapshot);
+        persistence_state_ = prepare_runtime_restore(plan_, selected_snapshot);
+        persistence_state_.migration_diagnostics.insert(
+            persistence_state_.migration_diagnostics.end(),
+            agent_session.migration_diagnostics.begin(),
+            agent_session.migration_diagnostics.end());
         for (const auto& diagnostic :
              persistence_state_.migration_diagnostics) {
             diagnose("persistence migration [" +

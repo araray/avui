@@ -1828,6 +1828,99 @@ views:
     fallback.close()
 
 
+def test_agent_session_v2_migrates_in_memory_then_rewrites_on_save(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "agent-migration.yaml"
+    config_path.write_text(
+        """\
+schema: avui.app/v1
+application: {name: Agent migration, id: com.example.agent-migration, profile: agent-repl}
+views:
+  main:
+    children: [{type: agent-transcript, id: transcript}]
+  secondary:
+    children: [{type: label, id: secondary-label, text: Secondary}]
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    state_path = tmp_path / "agent-migration-state.json"
+    state_path.write_bytes(
+        encode_snapshot(
+            SnapshotEnvelope(
+                "agent-session-v2",
+                "com.example.agent-migration",
+                1,
+                "1.0.0",
+                {
+                    "agent-session": SnapshotSection(
+                        "avui.session/v1",
+                        2,
+                        {
+                            "session": {
+                                "id": "sess_migrated",
+                                "created_ms": 1,
+                                "last_active_ms": 2,
+                            },
+                            "layout": {
+                                "active_view": "secondary",
+                                "splits": [],
+                            },
+                        },
+                    )
+                },
+            )
+        )
+    )
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config_path,
+        RuntimeHostConfig(
+            activate_providers=False,
+            force_ascii=True,
+            state_path=state_path,
+            persistence_instance_id="agent-migration-test",
+            persistence_redactor=lambda _context, value: RedactionResult.keep(
+                value
+            ),
+        ),
+        HeadlessBackend(HeadlessConfig(Size(60, 12))),
+    )
+    host.start()
+    assert host.pipeline.frames_committed == 1
+    assert host.agent_session_id == "sess_migrated"
+    assert host.view.id == "secondary"
+    transcript = host.tree.find("transcript")
+    assert isinstance(transcript, AgentTranscript)
+    assert transcript.viewport_state() == {
+        "anchor_block": None,
+        "following": True,
+    }
+    assert host.persistence_inspection()["migration_diagnostics"] == []
+    assert (
+        decode_snapshot(
+            state_path.read_bytes(), expected_app="com.example.agent-migration"
+        )
+        .sections["agent-session"]
+        .version
+        == 2
+    )
+    host.close()
+
+    rewritten = decode_snapshot(
+        state_path.read_bytes(), expected_app="com.example.agent-migration"
+    ).sections["agent-session"]
+    assert rewritten.version == 3
+    assert rewritten.fields["viewport"] == {
+        "anchor_block": None,
+        "following": True,
+    }
+
+
 def test_session_new_is_queryably_disabled_outside_agent_profile() -> None:
     host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
     enablement = host.commands.query_enablement("session.new", CommandContext())

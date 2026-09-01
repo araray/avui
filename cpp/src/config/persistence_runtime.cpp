@@ -102,6 +102,37 @@ persistence::RestorePhase phase_for(const PersistenceField& declaration) {
     return persistence::RestorePhase::Mounted;
 }
 
+bool valid_agent_session_fields(const nlohmann::json& fields) {
+    static const std::set<std::string> allowed = {
+        "session", "transcript", "composer", "approvals",
+        "layout",  "model",      "viewport"};
+    if (!fields.is_object()) {
+        return false;
+    }
+    for (const auto& [key, value] : fields.items()) {
+        if (allowed.count(key) == 0 || !value.is_object()) {
+            return false;
+        }
+    }
+    const auto viewport = fields.find("viewport");
+    if (viewport == fields.end()) {
+        return true;
+    }
+    if (viewport->size() != 2 || !viewport->contains("anchor_block") ||
+        !viewport->contains("following") ||
+        !viewport->at("following").is_boolean()) {
+        return false;
+    }
+    const nlohmann::json& anchor = viewport->at("anchor_block");
+    if (anchor.is_null()) {
+        return true;
+    }
+    if (anchor.is_number_unsigned()) {
+        return anchor.get<std::uint64_t>() > 0;
+    }
+    return anchor.is_number_integer() && anchor.get<std::int64_t>() > 0;
+}
+
 } // namespace
 
 RuntimePersistenceError::RuntimePersistenceError(std::string key,
@@ -185,6 +216,34 @@ resolve_persistence_declarations(const ConstructionPlan& plan) {
         result.fields_.push_back(ResolvedPersistenceField{
             configured_key, stable_id, declaration, phase_for(declaration)});
     }
+    return result;
+}
+
+AgentSessionRestore prepare_agent_session_restore(
+    const std::optional<persistence::SnapshotEnvelope>& snapshot) {
+    AgentSessionRestore result;
+    if (!snapshot.has_value()) {
+        return result;
+    }
+    const auto source = snapshot->sections.find("agent-session");
+    if (source == snapshot->sections.end()) {
+        return result;
+    }
+    persistence::SectionMigrationRegistry migrations;
+    migrations.register_section("avui.session/v1", 2, 3,
+                                valid_agent_session_fields);
+    migrations.register_migration(
+        "avui.session/v1", 2, [](const nlohmann::json& fields) {
+            nlohmann::json migrated = fields;
+            if (!migrated.contains("viewport")) {
+                migrated["viewport"] = {
+                    {"anchor_block", nullptr}, {"following", true}};
+            }
+            return migrated;
+        });
+    auto migrated = migrations.migrate("agent-session", source->second);
+    result.section = std::move(migrated.section);
+    result.migration_diagnostics = std::move(migrated.diagnostics);
     return result;
 }
 

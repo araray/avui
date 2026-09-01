@@ -5,6 +5,7 @@ import pytest
 from avui.config import ConstructionPlan
 from avui.config.persistence_runtime import (
     RuntimePersistenceError,
+    prepare_agent_session_restore,
     prepare_runtime_restore,
     resolve_persistence_declarations,
 )
@@ -177,3 +178,67 @@ def test_prepare_restore_defaults_migrates_and_skips_newer_widget_sections() -> 
     unsupported = prepare_runtime_restore(plan, newer)
     assert len(unsupported.migration_diagnostics) == 1
     assert unsupported.plan.builder_values["metrics-table"]["columns"] == "auto"
+
+
+def test_agent_session_v2_migrates_viewport_and_rejects_invalid_current_fields() -> None:
+    version_two = SnapshotEnvelope(
+        "session-v2",
+        "com.example.agent",
+        1,
+        "1.0.0",
+        {
+            "agent-session": SnapshotSection(
+                "avui.session/v1",
+                2,
+                {
+                    "session": {
+                        "id": "sess_old",
+                        "created_ms": 1,
+                        "last_active_ms": 2,
+                    },
+                    "layout": {"active_view": "main", "splits": []},
+                },
+            )
+        },
+    )
+    migrated = prepare_agent_session_restore(version_two)
+    assert migrated.migration_diagnostics == ()
+    assert migrated.section is not None
+    assert migrated.section.version == 3
+    assert migrated.section.fields["viewport"] == {
+        "anchor_block": None,
+        "following": True,
+    }
+
+    invalid = SnapshotEnvelope(
+        "session-invalid",
+        "com.example.agent",
+        2,
+        "1.0.0",
+        {
+            "agent-session": SnapshotSection(
+                "avui.session/v1", 3, {"secrets": {"token": "forbidden"}}
+            )
+        },
+    )
+    rejected = prepare_agent_session_restore(invalid)
+    assert rejected.section is None
+    assert len(rejected.migration_diagnostics) == 1
+    assert rejected.migration_diagnostics[0].code.value == "validation-failed"
+
+    newer = SnapshotEnvelope(
+        "session-v4",
+        "com.example.agent",
+        3,
+        "1.0.0",
+        {
+            "agent-session": SnapshotSection(
+                "avui.session/v1", 4, {"viewport": {}}
+            )
+        },
+    )
+    unsupported = prepare_agent_session_restore(newer)
+    assert unsupported.section is None
+    assert unsupported.migration_diagnostics[0].code.value == (
+        "unsupported-newer-version"
+    )

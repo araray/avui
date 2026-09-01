@@ -62,6 +62,17 @@ struct RuntimeRestoreState {
     std::vector<persistence::MigrationDiagnostic> migration_diagnostics;
 };
 
+struct AgentSessionRestore {
+    std::optional<persistence::SnapshotSection> section;
+    std::vector<persistence::MigrationDiagnostic> migration_diagnostics;
+};
+
+// Migrate the profile-owned `agent-session` section to avui.session/v1
+// version 3. Version 2 gains a neutral viewport; failed/unsupported sections
+// expose diagnostics and no partially migrated state.
+AgentSessionRestore prepare_agent_session_restore(
+    const std::optional<persistence::SnapshotEnvelope>& snapshot);
+
 // Prepare the built-in widget section for the host. Missing state is planned
 // as an empty current-version section so every declaration still receives its
 // configured default. Unsupported or failed migrations likewise degrade to

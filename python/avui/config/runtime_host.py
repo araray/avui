@@ -137,7 +137,11 @@ from .plain_render import (
     compile_initial_theme,
     selected_theme_path,
 )
-from .persistence_runtime import RuntimeRestoreState, prepare_runtime_restore
+from .persistence_runtime import (
+    RuntimeRestoreState,
+    prepare_agent_session_restore,
+    prepare_runtime_restore,
+)
 from .provider_runtime import (
     RuntimeProviderGraph,
     RuntimeProviderServices,
@@ -1592,17 +1596,37 @@ class DeclarativeRuntimeHost:
             self.diagnose(
                 f"persistence load [{diagnostic.code.value}]: {diagnostic.message}"
             )
+        selected_snapshot = loaded.snapshot
+        agent_session = prepare_agent_session_restore(loaded.snapshot)
         if loaded.snapshot is not None:
-            self._loaded_persistence_snapshot = loaded.snapshot
-            self._remember_snapshot(loaded.snapshot)
-            session = loaded.snapshot.sections.get("agent-session")
-            if (
-                session is not None
-                and session.schema == "avui.session/v1"
-                and session.version == 3
-            ):
+            sections = {
+                name: section
+                for name, section in loaded.snapshot.sections.items()
+                if name != "agent-session"
+            }
+            if agent_session.section is not None:
+                sections["agent-session"] = agent_session.section
+            selected_snapshot = SnapshotEnvelope(
+                loaded.snapshot.snapshot_id,
+                loaded.snapshot.app,
+                loaded.snapshot.created_ms,
+                loaded.snapshot.app_version,
+                sections,
+            )
+            self._loaded_persistence_snapshot = selected_snapshot
+            self._remember_snapshot(selected_snapshot)
+            session = selected_snapshot.sections.get("agent-session")
+            if session is not None:
                 self._retained_agent_session_fields = dict(session.fields)
-        self.persistence_state = prepare_runtime_restore(self.plan, loaded.snapshot)
+        self.persistence_state = prepare_runtime_restore(self.plan, selected_snapshot)
+        if agent_session.migration_diagnostics:
+            self.persistence_state = replace(
+                self.persistence_state,
+                migration_diagnostics=(
+                    *self.persistence_state.migration_diagnostics,
+                    *agent_session.migration_diagnostics,
+                ),
+            )
         for migration_diagnostic in self.persistence_state.migration_diagnostics:
             self.diagnose(
                 f"persistence migration [{migration_diagnostic.code.value}]: "

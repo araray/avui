@@ -6,6 +6,7 @@ namespace {
 
 using avui::Sensitivity;
 using avui::config::ConstructionPlan;
+using avui::config::prepare_agent_session_restore;
 using avui::config::prepare_runtime_restore;
 using avui::config::resolve_persistence_declarations;
 using avui::config::RuntimePersistenceError;
@@ -142,6 +143,46 @@ TEST(ConfigPersistenceRuntime, PreparesDefaultsAndMigratesTheWidgetSection) {
     ASSERT_EQ(unsupported.migration_diagnostics.size(), 1u);
     EXPECT_EQ(unsupported.plan.builder_values.at("metrics-table").at("columns"),
               "auto");
+}
+
+TEST(ConfigPersistenceRuntime,
+     AgentSessionV2MigratesViewportAndRejectsInvalidCurrentFields) {
+    avui::persistence::SnapshotEnvelope snapshot;
+    snapshot.sections.emplace(
+        "agent-session",
+        avui::persistence::SnapshotSection{
+            "avui.session/v1", 2,
+            {{"session",
+              {{"id", "sess_old"},
+               {"created_ms", 1},
+               {"last_active_ms", 2}}},
+             {"layout", {{"active_view", "main"}, {"splits", {}}}}}});
+    const auto migrated = prepare_agent_session_restore(snapshot);
+    EXPECT_TRUE(migrated.migration_diagnostics.empty());
+    ASSERT_TRUE(migrated.section.has_value());
+    EXPECT_EQ(migrated.section->version, 3u);
+    EXPECT_EQ(migrated.section->fields.at("viewport"),
+              (nlohmann::json{{"anchor_block", nullptr},
+                              {"following", true}}));
+
+    snapshot.sections.at("agent-session") =
+        avui::persistence::SnapshotSection{
+            "avui.session/v1", 3, {{"secrets", {{"token", "forbidden"}}}}};
+    const auto rejected = prepare_agent_session_restore(snapshot);
+    EXPECT_FALSE(rejected.section.has_value());
+    ASSERT_EQ(rejected.migration_diagnostics.size(), 1u);
+    EXPECT_EQ(rejected.migration_diagnostics.front().code,
+              avui::persistence::MigrationDiagnosticCode::ValidationFailed);
+
+    snapshot.sections.at("agent-session") =
+        avui::persistence::SnapshotSection{"avui.session/v1", 4,
+                                           {{"viewport", {}}}};
+    const auto newer = prepare_agent_session_restore(snapshot);
+    EXPECT_FALSE(newer.section.has_value());
+    ASSERT_EQ(newer.migration_diagnostics.size(), 1u);
+    EXPECT_EQ(
+        newer.migration_diagnostics.front().code,
+        avui::persistence::MigrationDiagnosticCode::UnsupportedNewerVersion);
 }
 
 } // namespace

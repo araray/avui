@@ -1528,6 +1528,68 @@ TEST(ConfigRuntimeHost,
     }
 }
 
+TEST(ConfigRuntimeHost, AgentSessionV2MigratesInMemoryThenRewritesOnSave) {
+    RuntimeStateDirectory state;
+    persistence::SnapshotEnvelope initial;
+    initial.snapshot_id = "agent-session-v2";
+    initial.app = "com.example.agent-layout-host";
+    initial.created_ms = 1;
+    initial.app_version = "1.0.0";
+    initial.sections.emplace(
+        "agent-session",
+        persistence::SnapshotSection{
+            "avui.session/v1", 2,
+            {{"session",
+              {{"id", "sess_migrated"},
+               {"created_ms", 1},
+               {"last_active_ms", 2}}},
+             {"layout",
+              {{"active_view", "secondary"},
+               {"splits", nlohmann::json::array()}}}}});
+    state.write(initial);
+
+    RuntimeHostConfig selected;
+    selected.activate_providers = false;
+    selected.state_path = state.path();
+    selected.persistence_instance_id = "agent-migration-test";
+    selected.persistence_redactor =
+        [](const persistence::CaptureContext&, const nlohmann::json& value) {
+            return persistence::RedactionResult::keep(value);
+        };
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost host(agent_layout_plan(), backend, clock,
+                                std::move(selected));
+    host.start();
+    EXPECT_EQ(host.pipeline().frames_committed(), 1u);
+    EXPECT_EQ(host.agent_session_id(), "sess_migrated");
+    EXPECT_EQ(host.selected_view_id(), "secondary");
+    auto* transcript = dynamic_cast<widgets::AgentTranscript*>(
+        host.widgets().find("transcript"));
+    ASSERT_NE(transcript, nullptr);
+    EXPECT_EQ(transcript->viewport_state(),
+              (nlohmann::json{{"anchor_block", nullptr},
+                              {"following", true}}));
+    EXPECT_TRUE(
+        host.persistence_inspection().at("migration_diagnostics").empty());
+    EXPECT_EQ(state.read("com.example.agent-layout-host")
+                  .sections.at("agent-session")
+                  .version,
+              2u);
+
+    ASSERT_NE(host.request_shutdown("agent migration checked"),
+              PostResult::Rejected);
+    while (host.application().state() != AppState::TERMINATED) {
+        (void)host.run_cycle();
+    }
+    const auto rewritten = state.read("com.example.agent-layout-host")
+                               .sections.at("agent-session");
+    EXPECT_EQ(rewritten.version, 3u);
+    EXPECT_EQ(rewritten.fields.at("viewport"),
+              (nlohmann::json{{"anchor_block", nullptr},
+                              {"following", true}}));
+}
+
 TEST(ConfigRuntimeHost, SessionNewIsDisabledOutsideAgentProfile) {
     const ConstructionPlan plan = plan_from(R"yaml(
 schema: avui.app/v1
