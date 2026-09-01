@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R43; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R44; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14642,3 +14642,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   registry-only aliases: list navigation first, then overlay dismissal,
   scroll-to, view switching, and the session-new persistence boundary. After
   that, complete Python public package topology.
+
+### R44 — canonical ListView navigation commands (AVUI-CMD-001…004 / AVUI-WID-007…020 PARTIAL)
+
+- Added the four concrete ListView command IDs restored by files 05 and 16 to
+  both implementation catalogs and both widget command registries:
+  `list.cursor_next`, `list.cursor_prev`, `list.cursor_home`, and
+  `list.cursor_end`. These are real widget-local handlers, not validation-only
+  names or aliases over an absent target.
+- Next/previous accept the published optional unsigned `count` with a default
+  of one and reject negative values as command failures. Home/end accept the
+  same closed optional field for catalog-schema parity and move to the exact
+  logical edge. All four, plus the older generalized move/page/edge commands,
+  now report disabled when the filtered logical model is empty.
+- Mirrored widget tests exercise multi-item movement, both edges, invalid
+  counts, and empty-model enablement. All **50 Python ListView/catalog tests**,
+  the focused Ruff check, and strict mypy pass; the warning-clean native build
+  and all **14 native ListView/catalog tests** pass. No CI/workflow file was
+  touched.
+- Five Appendix 17.14 IDs remain: `overlay.dismiss`, `session.new`,
+  `view.next`, `view.previous`, and `view.scroll_to`. Next: implement overlay
+  dismissal and canonical scroll-to against the existing widget services,
+  then address real view switching and the persistent session-new boundary.

@@ -369,6 +369,42 @@ def test_cursor_selection_are_distinct_and_stable_across_view_changes() -> None:
     assert not view.selection.contains("b")
 
 
+def test_canonical_cursor_commands_navigate_and_report_enablement() -> None:
+    runtime = harness()
+    source = model()
+    view = runtime.mount(ListView(WidgetConfig("list"), source))
+    context = CommandContext(target=view)
+
+    assert (
+        runtime.commands.invoke("list.cursor_next", {"count": 2}, context).status
+        is CommandStatus.COMPLETED
+    )
+    assert view.cursor_key == "c"
+    assert (
+        runtime.commands.invoke("list.cursor_prev", {}, context).status
+        is CommandStatus.COMPLETED
+    )
+    assert view.cursor_key == "b"
+    assert (
+        runtime.commands.invoke("list.cursor_end", {}, context).status
+        is CommandStatus.COMPLETED
+    )
+    assert view.cursor_key == "d"
+    assert (
+        runtime.commands.invoke("list.cursor_home", {}, context).status
+        is CommandStatus.COMPLETED
+    )
+    assert view.cursor_key == "a"
+    assert (
+        runtime.commands.invoke("list.cursor_next", {"count": -1}, context).status
+        is CommandStatus.FAILED
+    )
+
+    source.replace_all([])
+    assert not runtime.commands.is_enabled("list.cursor_next", context)
+    assert not runtime.commands.is_enabled("list.cursor_move", context)
+
+
 @pytest.mark.parametrize("stable_key", (0, False, ""))
 def test_falsey_cursor_identity_survives_filtering(stable_key: object) -> None:
     source = KeyedListModel("falsey", "id")

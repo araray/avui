@@ -221,6 +221,37 @@ TEST_F(ListViewFixture, CursorAndSelectionStayDistinctAndKeyStable) {
     EXPECT_FALSE(mounted.selection().contains("b"));
 }
 
+TEST_F(ListViewFixture, CanonicalCursorCommandsNavigateAndReportEnablement) {
+    ListView& mounted = mount();
+    const auto invoke = [this, &mounted](std::string_view id,
+                                        nlohmann::json args) {
+        commands::CommandContext context;
+        context.target = &mounted;
+        return commands.invoke(id, std::move(args), std::move(context));
+    };
+
+    EXPECT_EQ(invoke("list.cursor_next", {{"count", 2}}).status,
+              commands::CommandStatus::Completed);
+    EXPECT_EQ(*mounted.cursor_key(), "c");
+    EXPECT_EQ(invoke("list.cursor_prev", nlohmann::json::object()).status,
+              commands::CommandStatus::Completed);
+    EXPECT_EQ(*mounted.cursor_key(), "b");
+    EXPECT_EQ(invoke("list.cursor_end", nlohmann::json::object()).status,
+              commands::CommandStatus::Completed);
+    EXPECT_EQ(*mounted.cursor_key(), "d");
+    EXPECT_EQ(invoke("list.cursor_home", nlohmann::json::object()).status,
+              commands::CommandStatus::Completed);
+    EXPECT_EQ(*mounted.cursor_key(), "a");
+    EXPECT_EQ(invoke("list.cursor_next", {{"count", -1}}).status,
+              commands::CommandStatus::Failed);
+
+    model->replace_all({});
+    commands::CommandContext empty;
+    empty.target = &mounted;
+    EXPECT_FALSE(commands.is_enabled("list.cursor_next", empty));
+    EXPECT_FALSE(commands.is_enabled("list.cursor_move", empty));
+}
+
 TEST(ListView, FalseyCursorIdentitySurvivesFiltering) {
     const std::vector<nlohmann::json> keys = {0, false, ""};
     for (const nlohmann::json& key : keys) {

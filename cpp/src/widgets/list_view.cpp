@@ -6,6 +6,7 @@
 #include <limits>
 #include <numeric>
 #include <utility>
+#include <variant>
 
 #include <avui/text/grapheme.hpp>
 #include <avui/text/sanitize.hpp>
@@ -1072,6 +1073,14 @@ void ListView::register_commands() {
     };
     ensure("list.cursor_move", "Move list cursor",
            {{"delta", commands::ArgKind::Integer, true}});
+    ensure("list.cursor_next", "Move list cursor forward",
+           {{"count", commands::ArgKind::Integer, false}});
+    ensure("list.cursor_prev", "Move list cursor backward",
+           {{"count", commands::ArgKind::Integer, false}});
+    ensure("list.cursor_home", "Move list cursor to first item",
+           {{"count", commands::ArgKind::Integer, false}});
+    ensure("list.cursor_end", "Move list cursor to last item",
+           {{"count", commands::ArgKind::Integer, false}});
     ensure("list.cursor_page", "Move list cursor by pages",
            {{"delta", commands::ArgKind::Integer, true}});
     ensure("list.cursor_edge", "Move list cursor to edge",
@@ -1108,23 +1117,91 @@ void ListView::register_commands() {
                 return handler(context);
             }));
     };
-    add("list.cursor_move", [this](const commands::CommandContext& context) {
-        move_cursor(context.args.value<std::int64_t>("delta", 0));
-        return commands::CommandResult::completed();
-    });
-    add("list.cursor_page", [this](const commands::CommandContext& context) {
-        move_cursor_page(context.args.value<std::int64_t>("delta", 0));
-        return commands::CommandResult::completed();
-    });
-    add("list.cursor_edge", [this](const commands::CommandContext& context) {
-        const std::string edge = context.args.value("edge", "");
-        if (edge != "start" && edge != "end") {
+    const auto has_items = [this](const commands::CommandContext&) {
+        return !indices_.empty();
+    };
+    add(
+        "list.cursor_move",
+        [this](const commands::CommandContext& context) {
+            move_cursor(context.args.value<std::int64_t>("delta", 0));
+            return commands::CommandResult::completed();
+        },
+        has_items);
+    const auto count = [](const commands::CommandContext& context,
+                          std::string_view command)
+        -> std::variant<std::int64_t, commands::CommandResult> {
+        const std::int64_t value =
+            context.args.value<std::int64_t>("count", 1);
+        if (value < 0) {
             return commands::CommandResult::failed(
-                command_error("cursor_edge", "edge must be start or end"));
+                "list-view." + std::string(command) +
+                ": count must be an unsigned integer");
         }
-        move_cursor_edge(edge == "end");
-        return commands::CommandResult::completed();
-    });
+        return value;
+    };
+    add(
+        "list.cursor_next",
+        [this, count](const commands::CommandContext& context) {
+            const auto selected = count(context, "cursor_next");
+            if (std::holds_alternative<commands::CommandResult>(selected)) {
+                return std::get<commands::CommandResult>(selected);
+            }
+            move_cursor(std::get<std::int64_t>(selected));
+            return commands::CommandResult::completed();
+        },
+        has_items);
+    add(
+        "list.cursor_prev",
+        [this, count](const commands::CommandContext& context) {
+            const auto selected = count(context, "cursor_prev");
+            if (std::holds_alternative<commands::CommandResult>(selected)) {
+                return std::get<commands::CommandResult>(selected);
+            }
+            move_cursor(-std::get<std::int64_t>(selected));
+            return commands::CommandResult::completed();
+        },
+        has_items);
+    add(
+        "list.cursor_home",
+        [this, count](const commands::CommandContext& context) {
+            const auto selected = count(context, "cursor_home");
+            if (std::holds_alternative<commands::CommandResult>(selected)) {
+                return std::get<commands::CommandResult>(selected);
+            }
+            move_cursor_edge(false);
+            return commands::CommandResult::completed();
+        },
+        has_items);
+    add(
+        "list.cursor_end",
+        [this, count](const commands::CommandContext& context) {
+            const auto selected = count(context, "cursor_end");
+            if (std::holds_alternative<commands::CommandResult>(selected)) {
+                return std::get<commands::CommandResult>(selected);
+            }
+            move_cursor_edge(true);
+            return commands::CommandResult::completed();
+        },
+        has_items);
+    add(
+        "list.cursor_page",
+        [this](const commands::CommandContext& context) {
+            move_cursor_page(context.args.value<std::int64_t>("delta", 0));
+            return commands::CommandResult::completed();
+        },
+        has_items);
+    add(
+        "list.cursor_edge",
+        [this](const commands::CommandContext& context) {
+            const std::string edge = context.args.value("edge", "");
+            if (edge != "start" && edge != "end") {
+                return commands::CommandResult::failed(
+                    command_error("cursor_edge", "edge must be start or end"));
+            }
+            move_cursor_edge(edge == "end");
+            return commands::CommandResult::completed();
+        },
+        has_items);
     add(
         "list.select_toggle",
         [this](const commands::CommandContext&) {

@@ -1176,6 +1176,26 @@ class ListView(DataWidget):
                 (ArgField("delta", ArgKind.INTEGER, required=True),),
             ),
             (
+                "list.cursor_next",
+                "Move list cursor forward",
+                (ArgField("count", ArgKind.INTEGER),),
+            ),
+            (
+                "list.cursor_prev",
+                "Move list cursor backward",
+                (ArgField("count", ArgKind.INTEGER),),
+            ),
+            (
+                "list.cursor_home",
+                "Move list cursor to first item",
+                (ArgField("count", ArgKind.INTEGER),),
+            ),
+            (
+                "list.cursor_end",
+                "Move list cursor to last item",
+                (ArgField("count", ArgKind.INTEGER),),
+            ),
+            (
                 "list.cursor_page",
                 "Move list cursor by pages",
                 (ArgField("delta", ArgKind.INTEGER, required=True),),
@@ -1235,12 +1255,66 @@ class ListView(DataWidget):
             lambda selected, context: selected._cursor_command(
                 int(context.args.get("delta", 0))
             ),
+            lambda selected, _context: selected.visible_item_count > 0,
         )
+
+        def cursor_count(
+            context: CommandContext, command: str
+        ) -> int | CommandResult:
+            count = int(context.args.get("count", 1))
+            if count < 0:
+                return CommandResult.failed(
+                    f"list-view.{command}: count must be an unsigned integer"
+                )
+            return count
+
+        def next_handler(
+            selected: ListView, context: CommandContext
+        ) -> CommandResult:
+            count = cursor_count(context, "cursor_next")
+            if isinstance(count, CommandResult):
+                return count
+            return selected._cursor_command(count)
+
+        def previous_handler(
+            selected: ListView, context: CommandContext
+        ) -> CommandResult:
+            count = cursor_count(context, "cursor_prev")
+            if isinstance(count, CommandResult):
+                return count
+            return selected._cursor_command(-count)
+
+        def home_handler(
+            selected: ListView, context: CommandContext
+        ) -> CommandResult:
+            count = cursor_count(context, "cursor_home")
+            if isinstance(count, CommandResult):
+                return count
+            selected.move_cursor_edge(False)
+            return CommandResult.completed()
+
+        def end_handler(
+            selected: ListView, context: CommandContext
+        ) -> CommandResult:
+            count = cursor_count(context, "cursor_end")
+            if isinstance(count, CommandResult):
+                return count
+            selected.move_cursor_edge(True)
+            return CommandResult.completed()
+
+        def has_items(selected: ListView, _context: CommandContext) -> bool:
+            return selected.visible_item_count > 0
+
+        add("list.cursor_next", next_handler, has_items)
+        add("list.cursor_prev", previous_handler, has_items)
+        add("list.cursor_home", home_handler, has_items)
+        add("list.cursor_end", end_handler, has_items)
         add(
             "list.cursor_page",
             lambda selected, context: selected._page_command(
                 int(context.args.get("delta", 0))
             ),
+            has_items,
         )
 
         def edge_handler(selected: ListView, context: CommandContext) -> CommandResult:
@@ -1252,7 +1326,7 @@ class ListView(DataWidget):
             selected.move_cursor_edge(edge == "end")
             return CommandResult.completed()
 
-        add("list.cursor_edge", edge_handler)
+        add("list.cursor_edge", edge_handler, has_items)
         add(
             "list.select_toggle",
             lambda selected, _context: (
