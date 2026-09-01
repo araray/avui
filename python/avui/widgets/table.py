@@ -59,6 +59,7 @@ from avui.widget import (
     PropertyError,
     Sensitivity,
     WidgetConfig,
+    WidgetError,
 )
 
 from ._bounded_regex import BoundedRegex, RegexCompileError
@@ -206,13 +207,7 @@ def _compare_sort_values(
     else:
         first_text = _json_text(first)
         second_text = _json_text(second)
-        order = (
-            -1
-            if first_text < second_text
-            else 1
-            if first_text > second_text
-            else 0
-        )
+        order = -1 if first_text < second_text else 1 if first_text > second_text else 0
     return -order if descriptor.direction is TableSortDirection.DESC else order
 
 
@@ -743,7 +738,7 @@ class Table(DataWidget):
         self.declare_interaction_dimension("selected", ("none", "some"), "none")
         self.declare_interaction_dimension("sorting", ("idle", "active"), "idle")
         self.declare_persistence_field(
-            PersistenceField("column_widths", "object", {}, Sensitivity.PUBLIC)
+            PersistenceField("columns", "column-widths", "auto", Sensitivity.PUBLIC)
         )
         self.declare_persistence_field(
             PersistenceField("column_order", "array", [], Sensitivity.PUBLIC)
@@ -1626,11 +1621,7 @@ class Table(DataWidget):
         self.mark_invalidated(InvalidationClass.PAINT)
 
     def _submit_sort(self, generation: int, announce_sort: bool) -> bool:
-        if (
-            self._sort_executor is None
-            or self.tree is None
-            or self._scheduler is None
-        ):
+        if self._sort_executor is None or self.tree is None or self._scheduler is None:
             self._sort_error = "sort worker is unavailable"
             return False
 
@@ -1641,9 +1632,7 @@ class Table(DataWidget):
             values: list[object] = []
             for descriptor in sorting:
                 value = (
-                    record.get(descriptor.column)
-                    if isinstance(record, dict)
-                    else None
+                    record.get(descriptor.column) if isinstance(record, dict) else None
                 )
                 values.append(deepcopy(value))
             snapshot.append(_SortSnapshotRow(row_index, tuple(values)))
@@ -1658,9 +1647,7 @@ class Table(DataWidget):
             try:
                 snapshot.sort(
                     key=cmp_to_key(
-                        lambda first, second: _compare_sort_rows(
-                            first, second, sorting
-                        )
+                        lambda first, second: _compare_sort_rows(first, second, sorting)
                     )
                 )
                 candidate = [row.index for row in snapshot]
@@ -2336,6 +2323,101 @@ class Table(DataWidget):
         self._resolve_widths(force_sample=True)
         self.mark_invalidated(InvalidationClass.MEASURE)
         return True
+
+    def capture_persistence_field(self, key: str) -> JsonValue:
+        if key == "columns":
+            return dict(self._manual_widths) if self._manual_widths else "auto"
+        if key == "column_order":
+            return [column.key for column in self._columns]
+        if key == "sort":
+            return cast(JsonValue, self._sort_json())
+        if key == "selection_keys":
+            return list(self.row_selection)
+        return super().capture_persistence_field(key)
+
+    def restore_persistence_field(self, key: str, value: JsonValue) -> None:
+        if key == "columns":
+            if value == "auto":
+                self.request_autowidth()
+                return
+            if not isinstance(value, dict):
+                raise WidgetError(
+                    "table.persistence: columns must be 'auto' or an object"
+                )
+            self.request_autowidth()
+            for column, width in value.items():
+                if type(width) is not int:
+                    raise WidgetError(
+                        "table.persistence: column width must be an integer"
+                    )
+                if self._find_column(column) is not None:
+                    self.resize_column(column, width)
+            return
+        if key == "column_order":
+            if not isinstance(value, list) or any(
+                not isinstance(item, str) for item in value
+            ):
+                raise WidgetError(
+                    "table.persistence: column order must be a string array"
+                )
+            if len(set(value)) != len(value):
+                raise WidgetError(
+                    "table.persistence: column order contains a duplicate"
+                )
+            by_key = {column.key: column for column in self._columns}
+            reordered = [by_key[item] for item in value if item in by_key]
+            selected = set(value)
+            reordered.extend(
+                column for column in self._columns if column.key not in selected
+            )
+            if reordered:
+                self.set_columns(reordered)
+            return
+        if key == "sort":
+            if not isinstance(value, list):
+                raise WidgetError("table.persistence: sort must be an array")
+            sorting: list[TableSortDescriptor] = []
+            try:
+                for item in value:
+                    if not isinstance(item, dict):
+                        raise ValueError("sort entry requires a column")
+                    sort_column_value = item.get("column")
+                    if not isinstance(sort_column_value, str):
+                        raise ValueError("sort entry requires a column")
+                    direction_value = item.get("direction", "asc")
+                    nulls_value = item.get("nulls", "last")
+                    if not isinstance(direction_value, str) or not isinstance(
+                        nulls_value, str
+                    ):
+                        raise ValueError(
+                            "sort direction and null policy must be strings"
+                        )
+                    sorting.append(
+                        TableSortDescriptor(
+                            sort_column_value,
+                            TableSortDirection(direction_value),
+                            TableNulls(nulls_value),
+                        )
+                    )
+            except (TypeError, ValueError) as error:
+                raise WidgetError(
+                    f"table.persistence: invalid sort: {error}"
+                ) from error
+            if not self.set_sort(sorting, announce=False):
+                raise WidgetError("table.persistence: sort restore was rejected")
+            return
+        if key == "selection_keys":
+            if not isinstance(value, list):
+                raise WidgetError("table.persistence: selection keys must be an array")
+            self._row_selection.clear()
+            for item in value:
+                if type(item) in {bool, int, float, str}:
+                    stable = cast(StableKey, item)
+                    if self._model.contains_key(stable):
+                        self._row_selection.select(stable)
+            self._announce_selection()
+            return
+        super().restore_persistence_field(key, value)
 
     def _schedule_overflow_autowidth(self) -> None:
         if (

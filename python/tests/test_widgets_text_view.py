@@ -94,13 +94,9 @@ class Harness:
         return view
 
     def key(self, key: str) -> Event:
-        return self.emitter.emit(
-            "input.key.pressed", {"key": key, "repeat": False}
-        )
+        return self.emitter.emit("input.key.pressed", {"key": key, "repeat": False})
 
-    def mouse(
-        self, event_type: str, x: int, y: int, delta_y: int = 0
-    ) -> Event:
+    def mouse(self, event_type: str, x: int, y: int, delta_y: int = 0) -> Event:
         return self.emitter.emit(
             event_type,
             {
@@ -216,6 +212,11 @@ def test_properties_word_wrap_line_numbers_alignment_and_horizontal_scroll() -> 
     assert paint(view, 6, 1)[0] == ["y     "]
     view.set_wrap(TextWrap.CHAR)
     assert view.horizontal_scroll == 0
+    anchor = view.capture_persistence_field("scroll_anchor")
+    view.restore_persistence_field("scroll_anchor", anchor)
+    assert view.capture_persistence_field("scroll_anchor") == anchor
+    view.restore_persistence_field("follow", True)
+    assert view.following
 
 
 def test_follow_pauses_on_user_scroll_and_resumes_at_bottom() -> None:
@@ -226,9 +227,7 @@ def test_follow_pauses_on_user_scroll_and_resumes_at_bottom() -> None:
     runtime.mount(view, 8, 2)
     assert paint(view, 8, 2)[0] == ["two     ", "three   "]
 
-    runtime.router.dispatch_input(
-        runtime.mouse("input.mouse.wheel", 0, 0, delta_y=1)
-    )
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.wheel", 0, 0, delta_y=1))
     assert not view.following
     assert runtime.widget_events[-1].type == "view.follow_paused"
     paused_line = view.scroll_line_id
@@ -372,9 +371,10 @@ def test_commands_export_toggle_wrap_navigation_and_detach_cleanly() -> None:
     result = runtime.commands.invoke("model.export", None, context)
     assert result.status is CommandStatus.COMPLETED
     assert result.value == {"media_type": "text/plain", "text": "hello\nworld"}
-    assert runtime.commands.invoke(
-        "view.toggle_wrap", None, context
-    ).status is CommandStatus.COMPLETED
+    assert (
+        runtime.commands.invoke("view.toggle_wrap", None, context).status
+        is CommandStatus.COMPLETED
+    )
     assert view.wrap is TextWrap.NONE
     runtime.router.dispatch_input(runtime.key("Right"))
     assert view.horizontal_scroll == 1

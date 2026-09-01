@@ -17,6 +17,7 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.core import Point, Rect, Size
+from avui.core.persistence import JsonValue
 from avui.events import EventContext, EventRouter
 from avui.layout import LayoutContext
 from avui.render import Attr, Painter
@@ -147,9 +148,7 @@ def _normalize_wrap(value: str) -> str:
     try:
         TextWrap(value)
     except ValueError as error:
-        raise PropertyError(
-            "text-view.wrap: expected none, char, or word"
-        ) from error
+        raise PropertyError("text-view.wrap: expected none, char, or word") from error
     return value
 
 
@@ -181,9 +180,7 @@ class TextLocation:
 
     def __post_init__(self) -> None:
         _bounded_nonnegative(self.line_id, "text location line_id", _MAX_UNSIGNED_64)
-        _bounded_nonnegative(
-            self.grapheme, "text location grapheme", _MAX_SIGNED_64
-        )
+        _bounded_nonnegative(self.grapheme, "text location grapheme", _MAX_SIGNED_64)
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,7 +203,9 @@ class TextDecorationSpan:
     style_part: str
 
     def __post_init__(self) -> None:
-        _bounded_nonnegative(self.grapheme_start, "decoration span start", _MAX_SIGNED_64)
+        _bounded_nonnegative(
+            self.grapheme_start, "decoration span start", _MAX_SIGNED_64
+        )
         _bounded_nonnegative(self.grapheme_end, "decoration span end", _MAX_SIGNED_64)
         if self.grapheme_start >= self.grapheme_end:
             raise ValueError("decoration span must be a non-empty ordered range")
@@ -270,9 +269,7 @@ class _VisibleRow:
 class TextView(DataWidget):
     """Virtualized read-only view over a bounded :class:`TextBuffer`."""
 
-    def __init__(
-        self, config: WidgetConfig, buffer: TextBuffer | None = None
-    ) -> None:
+    def __init__(self, config: WidgetConfig, buffer: TextBuffer | None = None) -> None:
         if buffer is not None and not isinstance(buffer, TextBuffer):
             raise TypeError("text-view.buffer must be a TextBuffer")
         super().__init__(_view_config(config))
@@ -354,9 +351,7 @@ class TextView(DataWidget):
         self._search_query = ""
         self._search_case_sensitive = False
         self._search_matches: tuple[TextSearchMatch, ...] = ()
-        self._search_by_line: dict[
-            int, tuple[tuple[int, TextSearchMatch], ...]
-        ] = {}
+        self._search_by_line: dict[int, tuple[tuple[int, TextSearchMatch], ...]] = {}
         self._current_match: int | None = None
         self._search_revision = self._buffer.revision
         self._search_truncated = False
@@ -374,9 +369,7 @@ class TextView(DataWidget):
         self.declare_interaction_dimension(
             "following", ("paused", "following"), "paused"
         )
-        self.declare_interaction_dimension(
-            "selecting", ("idle", "selecting"), "idle"
-        )
+        self.declare_interaction_dimension("selecting", ("idle", "selecting"), "idle")
         self.declare_persistence_field(
             PersistenceField(
                 "scroll_anchor",
@@ -510,6 +503,36 @@ class TextView(DataWidget):
     def horizontal_scroll(self) -> int:
         return self._horizontal_scroll
 
+    def capture_persistence_field(self, key: str) -> JsonValue:
+        if key == "scroll_anchor":
+            return {
+                "line_id": self._top_line_id,
+                "wrap_row": self._top_wrap_row,
+            }
+        return super().capture_persistence_field(key)
+
+    def restore_persistence_field(self, key: str, value: JsonValue) -> None:
+        if key == "scroll_anchor":
+            if not isinstance(value, dict):
+                raise WidgetError("text-view.persistence: invalid scroll anchor")
+            line_id = value.get("line_id")
+            wrap_row = value.get("wrap_row")
+            if (
+                not isinstance(line_id, int)
+                or isinstance(line_id, bool)
+                or not isinstance(wrap_row, int)
+                or isinstance(wrap_row, bool)
+                or line_id < 0
+                or wrap_row < 0
+            ):
+                raise WidgetError("text-view.persistence: invalid scroll anchor")
+            anchor = self._normalized_anchor(_Anchor(line_id, wrap_row))
+            self._top_line_id = anchor.line_id
+            self._top_wrap_row = anchor.wrap_row
+            self.mark_invalidated(InvalidationClass.PAINT)
+            return
+        super().restore_persistence_field(key, value)
+
     @property
     def search_query(self) -> str:
         return self._search_query
@@ -524,9 +547,7 @@ class TextView(DataWidget):
         if self._wrap_value is not TextWrap.NONE:
             self._horizontal_scroll = 0
         self._prepare_wrap_cache()
-        anchor = self._normalized_anchor(
-            _Anchor(self._top_line_id, self._top_wrap_row)
-        )
+        anchor = self._normalized_anchor(_Anchor(self._top_line_id, self._top_wrap_row))
         self._top_line_id = anchor.line_id
         self._top_wrap_row = anchor.wrap_row
 
@@ -558,8 +579,7 @@ class TextView(DataWidget):
     @staticmethod
     def _valid_highlight_name(name: str) -> bool:
         return bool(name) and all(
-            character.isascii()
-            and (character.isalnum() or character in "-_")
+            character.isascii() and (character.isalnum() or character in "-_")
             for character in name
         )
 
@@ -567,7 +587,9 @@ class TextView(DataWidget):
         if isinstance(rules, (str, bytes)) or any(
             not isinstance(rule, TextHighlightRule) for rule in rules
         ):
-            raise TypeError("text view highlights must contain TextHighlightRule values")
+            raise TypeError(
+                "text view highlights must contain TextHighlightRule values"
+            )
         if len(rules) > MAX_TEXT_HIGHLIGHT_RULES:
             raise WidgetError(
                 f"text-view.highlight: at most {MAX_TEXT_HIGHLIGHT_RULES} rules are allowed"
@@ -581,17 +603,11 @@ class TextView(DataWidget):
                 )
             needle = _one_line(rule.needle)
             if not needle:
-                raise WidgetError(
-                    "text-view.highlight: needle must not be empty"
-                )
+                raise WidgetError("text-view.highlight: needle must not be empty")
             if rule.name in names:
-                raise WidgetError(
-                    "text-view.highlight: names must be unique"
-                )
+                raise WidgetError("text-view.highlight: names must be unique")
             names.add(rule.name)
-            normalized.append(
-                TextHighlightRule(rule.name, needle, rule.case_sensitive)
-            )
+            normalized.append(TextHighlightRule(rule.name, needle, rule.case_sensitive))
         selected = tuple(normalized)
         if selected == self._highlights:
             return False
@@ -603,9 +619,7 @@ class TextView(DataWidget):
     def line_decorations(self) -> Mapping[int, TextLineDecoration]:
         return dict(self._line_decorations)
 
-    def set_line_decorations(
-        self, decorations: Sequence[TextLineDecoration]
-    ) -> bool:
+    def set_line_decorations(self, decorations: Sequence[TextLineDecoration]) -> bool:
         if isinstance(decorations, (str, bytes)) or any(
             not isinstance(item, TextLineDecoration) for item in decorations
         ):
@@ -622,9 +636,7 @@ class TextView(DataWidget):
                     "text-view.decorations: requires a retained line and valid class"
                 )
             if len(decoration.spans) > MAX_TEXT_DECORATION_SPANS_PER_LINE:
-                raise WidgetError(
-                    "text-view.decorations: too many spans on one line"
-                )
+                raise WidgetError("text-view.decorations: too many spans on one line")
             count = grapheme_count(self._buffer.plain_line(line))
             for span in decoration.spans:
                 if (
@@ -703,9 +715,7 @@ class TextView(DataWidget):
         if height == 0 or self._text_width() == 0:
             return ()
         output: list[_VisibleRow] = []
-        anchor = self._normalized_anchor(
-            _Anchor(self._top_line_id, self._top_wrap_row)
-        )
+        anchor = self._normalized_anchor(_Anchor(self._top_line_id, self._top_wrap_row))
         while len(output) < height:
             index = self._line_index(anchor.line_id)
             if index is None:
@@ -890,9 +900,7 @@ class TextView(DataWidget):
                     )
                     match_index = len(matches)
                     matches.append(match)
-                    by_line.setdefault(match.line_id, []).append(
-                        (match_index, match)
-                    )
+                    by_line.setdefault(match.line_id, []).append((match_index, match))
                 if len(matches) == MAX_TEXT_SEARCH_MATCHES:
                     self._search_truncated = True
                     break
@@ -949,9 +957,7 @@ class TextView(DataWidget):
                 "query": self._search_query,
                 "match_count": len(self._search_matches),
                 "current": (
-                    None
-                    if self._current_match is None
-                    else self._current_match + 1
+                    None if self._current_match is None else self._current_match + 1
                 ),
                 "truncated": self._search_truncated,
             },
@@ -1123,14 +1129,8 @@ class TextView(DataWidget):
         base = self.resolved_style()
         decoration = self._line_decorations.get(source.id)
         if decoration is not None:
-            base = base.merge(
-                self.resolved_part_style(f"line-{decoration.line_class}")
-            )
-        styled = (
-            sanitize_sgr(source.bytes, base)
-            if self.parse_ansi
-            else None
-        )
+            base = base.merge(self.resolved_part_style(f"line-{decoration.line_class}"))
+        styled = sanitize_sgr(source.bytes, base) if self.parse_ansi else None
         value = (
             styled.text
             if styled is not None
@@ -1144,9 +1144,7 @@ class TextView(DataWidget):
         if styled is not None:
             for span in styled.spans:
                 begin = _grapheme_at_byte(offsets, span.byte_offset)
-                end = _grapheme_at_byte(
-                    offsets, span.byte_offset + span.byte_length
-                )
+                end = _grapheme_at_byte(offsets, span.byte_offset + span.byte_length)
                 for index in range(begin, min(end, len(styles))):
                     styles[index] = span.style
 
@@ -1176,15 +1174,11 @@ class TextView(DataWidget):
 
         self._ensure_search_current()
         match_style = self.resolved_part_style("match")
-        match_style = replace(
-            match_style, attrs=match_style.attrs | Attr.UNDERLINE
-        )
+        match_style = replace(match_style, attrs=match_style.attrs | Attr.UNDERLINE)
         for match_index, match in self._search_by_line.get(source.id, ()):
             effective = match_style
             if self._current_match == match_index:
-                effective = replace(
-                    effective, attrs=effective.attrs | Attr.REVERSE
-                )
+                effective = replace(effective, attrs=effective.attrs | Attr.REVERSE)
             for index in range(
                 match.grapheme_start,
                 min(match.grapheme_end, len(styles)),
@@ -1197,18 +1191,12 @@ class TextView(DataWidget):
             last = self._line_index(selection_end.line_id)
             assert first is not None and last is not None
             if first <= row.line_index <= last:
-                begin = (
-                    selection_start.grapheme if row.line_index == first else 0
-                )
+                begin = selection_start.grapheme if row.line_index == first else 0
                 finish = (
-                    selection_end.grapheme
-                    if row.line_index == last
-                    else len(parts)
+                    selection_end.grapheme if row.line_index == last else len(parts)
                 )
                 selected = self.resolved_part_style("selection")
-                selected = replace(
-                    selected, attrs=selected.attrs | Attr.REVERSE
-                )
+                selected = replace(selected, attrs=selected.attrs | Attr.REVERSE)
                 for index in range(begin, min(finish, len(styles))):
                     styles[index] = styles[index].merge(selected)
 
@@ -1256,9 +1244,7 @@ class TextView(DataWidget):
     def on_arrange(self, context: LayoutContext, content: Rect) -> None:
         del context, content
         self._prepare_wrap_cache()
-        anchor = self._normalized_anchor(
-            _Anchor(self._top_line_id, self._top_wrap_row)
-        )
+        anchor = self._normalized_anchor(_Anchor(self._top_line_id, self._top_wrap_row))
         self._top_line_id = anchor.line_id
         self._top_wrap_row = anchor.wrap_row
         if self.following:
@@ -1439,9 +1425,7 @@ class TextView(DataWidget):
             ),
         )
 
-        def toggle_wrap(
-            selected: TextView, _context: CommandContext
-        ) -> CommandResult:
+        def toggle_wrap(selected: TextView, _context: CommandContext) -> CommandResult:
             next_wrap = {
                 TextWrap.NONE: TextWrap.CHAR,
                 TextWrap.CHAR: TextWrap.WORD,
@@ -1589,9 +1573,7 @@ class TextView(DataWidget):
             ("input.mouse.moved", pointer_moved),
             ("input.mouse.released", pointer_released),
         ):
-            self._router_handlers.append(
-                router.add_handler(self, event_type, handler)
-            )
+            self._router_handlers.append(router.add_handler(self, event_type, handler))
 
     def on_mount(self) -> None:
         owner = self.tree
@@ -1602,9 +1584,7 @@ class TextView(DataWidget):
         self._clipboard = owner.clipboard_service
         self._register_commands()
         self._register_input_handlers()
-        self.set_interaction(
-            "following", "following" if self.following else "paused"
-        )
+        self.set_interaction("following", "following" if self.following else "paused")
 
     def _detach_runtime_services(self) -> None:
         commands, self._commands = self._commands, None
@@ -1692,8 +1672,7 @@ class TextView(DataWidget):
             "nul_codepoints": self._buffer.nul_codepoints,
             "line_decorations": len(self._line_decorations),
             "decoration_spans": sum(
-                len(decoration.spans)
-                for decoration in self._line_decorations.values()
+                len(decoration.spans) for decoration in self._line_decorations.values()
             ),
             "scroll_anchor": {
                 "line_id": self._top_line_id,
@@ -1703,9 +1682,7 @@ class TextView(DataWidget):
             "search_query": self._search_query,
             "search_match_count": len(self._search_matches),
             "search_current": (
-                None
-                if self._current_match is None
-                else self._current_match + 1
+                None if self._current_match is None else self._current_match + 1
             ),
             "search_truncated": self._search_truncated,
             "selection_start": {

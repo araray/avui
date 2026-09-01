@@ -219,6 +219,9 @@ def test_boolean_controls_render_semantics_and_persistence_without_color() -> No
     }
     assert checkbox.checked_property.serializable
     assert tuple(field.key for field in checkbox.persistence_fields) == ("checked",)
+    assert checkbox.capture_persistence_field("checked") is True
+    checkbox.restore_persistence_field("checked", False)
+    assert not checkbox.checked
     assert checkbox.style_parts == ("box", "indicator", "label")
 
     toggle = Toggle(WidgetConfig("power"))

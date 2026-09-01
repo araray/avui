@@ -155,8 +155,7 @@ class Table final : public DataWidget {
     // columns to filters. Assignment replaces the other shape as one
     // binding-level change.
     nlohmann::json binding_filter_value() const;
-    bool assign_binding_filter(const nlohmann::json& value,
-                               std::string& error);
+    bool assign_binding_filter(const nlohmann::json& value, std::string& error);
     std::uint64_t add_binding_filter_observer(std::function<void()> observer);
     bool remove_binding_filter_observer(std::uint64_t id);
     bool set_column_filter(std::string column, std::string pattern);
@@ -204,6 +203,11 @@ class Table final : public DataWidget {
     bool request_autowidth(std::optional<std::string> column = std::nullopt);
     void set_auto_sample_bound(std::size_t value);
     void set_conditional_styles(std::vector<TableConditionalStyle> rules);
+
+    nlohmann::json
+    capture_persistence_field(std::string_view key) const override;
+    void restore_persistence_field(std::string_view key,
+                                   const nlohmann::json& value) override;
 
     std::vector<std::string> style_parts() const override {
         return {"header", "cursor-row", "selected",

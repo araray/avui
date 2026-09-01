@@ -16,6 +16,7 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.core import Availability, Enablement, Point, Rect, Size
+from avui.core.persistence import JsonValue
 from avui.events import EventContext, EventRouter
 from avui.layout import LayoutContext
 from avui.render import Attr, Cursor, CursorShape, Painter, Style
@@ -130,9 +131,7 @@ class _VisibleRow:
 class TextArea(Widget):
     """Editable multiline text backed by a bounded :class:`TextBuffer`."""
 
-    def __init__(
-        self, config: WidgetConfig, buffer: TextBuffer | None = None
-    ) -> None:
+    def __init__(self, config: WidgetConfig, buffer: TextBuffer | None = None) -> None:
         if buffer is not None and not isinstance(buffer, TextBuffer):
             raise TypeError("text-area.buffer must be a TextBuffer")
         super().__init__(_area_config(config))
@@ -199,9 +198,7 @@ class TextArea(Widget):
         self._search_query = ""
         self._search_case_sensitive = False
         self._search_matches: tuple[TextSearchMatch, ...] = ()
-        self._search_by_line: dict[
-            int, tuple[tuple[int, TextSearchMatch], ...]
-        ] = {}
+        self._search_by_line: dict[int, tuple[tuple[int, TextSearchMatch], ...]] = {}
         self._current_match: int | None = None
         self._search_revision = self._buffer.revision
         self._search_truncated = False
@@ -213,9 +210,7 @@ class TextArea(Widget):
         self._router_handlers: list[int] = []
 
         self.declare_interaction_dimension("editing", ("idle", "editing"), "idle")
-        self.declare_interaction_dimension(
-            "selecting", ("idle", "selecting"), "idle"
-        )
+        self.declare_interaction_dimension("selecting", ("idle", "selecting"), "idle")
         self.declare_persistence_field(
             PersistenceField(
                 "scroll_anchor",
@@ -322,6 +317,36 @@ class TextArea(Widget):
     def horizontal_scroll(self) -> int:
         return self._horizontal_scroll
 
+    def capture_persistence_field(self, key: str) -> JsonValue:
+        if key == "scroll_anchor":
+            return {
+                "line_id": self._top_line_id,
+                "wrap_row": self._top_wrap_row,
+            }
+        return super().capture_persistence_field(key)
+
+    def restore_persistence_field(self, key: str, value: JsonValue) -> None:
+        if key == "scroll_anchor":
+            if not isinstance(value, dict):
+                raise WidgetError("text-area.persistence: invalid scroll anchor")
+            line_id = value.get("line_id")
+            wrap_row = value.get("wrap_row")
+            if (
+                not isinstance(line_id, int)
+                or isinstance(line_id, bool)
+                or not isinstance(wrap_row, int)
+                or isinstance(wrap_row, bool)
+                or line_id < 0
+                or wrap_row < 0
+            ):
+                raise WidgetError("text-area.persistence: invalid scroll anchor")
+            anchor = self._normalized_anchor(_Anchor(line_id, wrap_row))
+            self._top_line_id = anchor.line_id
+            self._top_wrap_row = anchor.wrap_row
+            self.mark_invalidated(InvalidationClass.PAINT)
+            return
+        super().restore_persistence_field(key, value)
+
     @property
     def search_query(self) -> str:
         return self._search_query
@@ -352,8 +377,7 @@ class TextArea(Widget):
     @staticmethod
     def _valid_highlight_name(name: str) -> bool:
         return bool(name) and all(
-            character.isascii()
-            and (character.isalnum() or character in "-_")
+            character.isascii() and (character.isalnum() or character in "-_")
             for character in name
         )
 
@@ -361,7 +385,9 @@ class TextArea(Widget):
         if isinstance(rules, (str, bytes)) or any(
             not isinstance(rule, TextHighlightRule) for rule in rules
         ):
-            raise TypeError("text area highlights must contain TextHighlightRule values")
+            raise TypeError(
+                "text area highlights must contain TextHighlightRule values"
+            )
         if len(rules) > MAX_TEXT_HIGHLIGHT_RULES:
             raise WidgetError(
                 f"text-area.highlight: at most {MAX_TEXT_HIGHLIGHT_RULES} rules are allowed"
@@ -380,9 +406,7 @@ class TextArea(Widget):
                     "and non-empty needles"
                 )
             names.add(rule.name)
-            normalized.append(
-                TextHighlightRule(rule.name, needle, rule.case_sensitive)
-            )
+            normalized.append(TextHighlightRule(rule.name, needle, rule.case_sensitive))
         selected = tuple(normalized)
         if selected == self._highlights:
             return False
@@ -498,9 +522,7 @@ class TextArea(Widget):
             if target_cell < cell + width:
                 return TextLocation(
                     anchor.line_id,
-                    index + 1
-                    if target_cell - cell >= (width + 1) // 2
-                    else index,
+                    index + 1 if target_cell - cell >= (width + 1) // 2 else index,
                 )
             cell += width
         return TextLocation(anchor.line_id, row.grapheme_end)
@@ -510,9 +532,7 @@ class TextArea(Widget):
         if height == 0 or self._text_width() == 0:
             return ()
         output: list[_VisibleRow] = []
-        anchor = self._normalized_anchor(
-            _Anchor(self._top_line_id, self._top_wrap_row)
-        )
+        anchor = self._normalized_anchor(_Anchor(self._top_line_id, self._top_wrap_row))
         while len(output) < height:
             line = self._line_index(anchor.line_id)
             if line is None:
@@ -633,9 +653,7 @@ class TextArea(Widget):
         self._cursor = location
         self._preferred_cell = None
         self._ensure_cursor_visible()
-        self.set_interaction(
-            "selecting", "selecting" if self.has_selection else "idle"
-        )
+        self.set_interaction("selecting", "selecting" if self.has_selection else "idle")
         self.mark_invalidated(InvalidationClass.PAINT)
 
     @property
@@ -741,7 +759,9 @@ class TextArea(Widget):
             return False
         if replacement in ("", b"") and not self.has_selection:
             return False
-        start, end = self.selection if self.has_selection else (self._cursor, self._cursor)
+        start, end = (
+            self.selection if self.has_selection else (self._cursor, self._cursor)
+        )
         self._on_text_will_change()
         self._applying_edit = True
         try:
@@ -908,9 +928,7 @@ class TextArea(Widget):
         )
         return True
 
-    def move_document_edge(
-        self, end: bool, extend_selection: bool = False
-    ) -> bool:
+    def move_document_edge(self, end: bool, extend_selection: bool = False) -> bool:
         if type(end) is not bool or type(extend_selection) is not bool:
             raise TypeError("text area document-edge flags must be booleans")
         line = self._buffer.size - 1 if end else 0
@@ -1057,9 +1075,7 @@ class TextArea(Widget):
         )
         if self._wrap_value is not TextWrap.NONE or cells == 0:
             return False
-        next_value = min(
-            max(self._horizontal_scroll + cells, 0), _MAX_UNSIGNED_32
-        )
+        next_value = min(max(self._horizontal_scroll + cells, 0), _MAX_UNSIGNED_32)
         if next_value == self._horizontal_scroll:
             return False
         self._horizontal_scroll = next_value
@@ -1131,9 +1147,7 @@ class TextArea(Widget):
                     )
                     match_index = len(matches)
                     matches.append(match)
-                    by_line.setdefault(match.line_id, []).append(
-                        (match_index, match)
-                    )
+                    by_line.setdefault(match.line_id, []).append((match_index, match))
                 if len(matches) == MAX_TEXT_SEARCH_MATCHES:
                     self._search_truncated = True
                     break
@@ -1165,9 +1179,7 @@ class TextArea(Widget):
         if self._line_index(match.line_id) is None:
             self._rebuild_search()
             return False
-        self._selection_anchor = TextLocation(
-            match.line_id, match.grapheme_start
-        )
+        self._selection_anchor = TextLocation(match.line_id, match.grapheme_start)
         self._cursor = TextLocation(match.line_id, match.grapheme_end)
         self._preferred_cell = None
         self._ensure_cursor_visible()
@@ -1184,9 +1196,7 @@ class TextArea(Widget):
                 "query": self._search_query,
                 "match_count": len(self._search_matches),
                 "current": (
-                    None
-                    if self._current_match is None
-                    else self._current_match + 1
+                    None if self._current_match is None else self._current_match + 1
                 ),
                 "truncated": self._search_truncated,
             },
@@ -1240,17 +1250,13 @@ class TextArea(Widget):
         source = self._buffer.line(row.line_index)
         value = self._buffer.plain_line(row.line_index)
         parts = graphemes(value)
-        offsets = tuple(
-            cluster.byte_offset for cluster in grapheme_clusters(value)
-        )
+        offsets = tuple(cluster.byte_offset for cluster in grapheme_clusters(value))
         base = self.resolved_style()
         styles = [base for _ in parts]
 
         for rule in self._highlights:
             rule_style = self.resolved_part_style(f"highlight-{rule.name}")
-            rule_style = replace(
-                rule_style, attrs=rule_style.attrs | Attr.UNDERLINE
-            )
+            rule_style = replace(rule_style, attrs=rule_style.attrs | Attr.UNDERLINE)
             for begin_byte, end_byte in _find_occurrences(
                 value,
                 rule.needle,
@@ -1264,15 +1270,11 @@ class TextArea(Widget):
 
         self._ensure_search_current()
         match_style = self.resolved_part_style("match")
-        match_style = replace(
-            match_style, attrs=match_style.attrs | Attr.UNDERLINE
-        )
+        match_style = replace(match_style, attrs=match_style.attrs | Attr.UNDERLINE)
         for match_index, match in self._search_by_line.get(source.id, ()):
             effective = match_style
             if self._current_match == match_index:
-                effective = replace(
-                    effective, attrs=effective.attrs | Attr.REVERSE
-                )
+                effective = replace(effective, attrs=effective.attrs | Attr.REVERSE)
             for index in range(
                 match.grapheme_start,
                 min(match.grapheme_end, len(styles)),
@@ -1285,23 +1287,19 @@ class TextArea(Widget):
             last = self._line_index(selection_end.line_id)
             assert first is not None and last is not None
             if first <= row.line_index <= last:
-                begin = (
-                    selection_start.grapheme if row.line_index == first else 0
-                )
+                begin = selection_start.grapheme if row.line_index == first else 0
                 finish = (
-                    selection_end.grapheme
-                    if row.line_index == last
-                    else len(parts)
+                    selection_end.grapheme if row.line_index == last else len(parts)
                 )
                 selected = self.resolved_part_style("selection")
-                selected = replace(
-                    selected, attrs=selected.attrs | Attr.REVERSE
-                )
+                selected = replace(selected, attrs=selected.attrs | Attr.REVERSE)
                 for index in range(begin, min(finish, len(styles))):
                     styles[index] = styles[index].merge(selected)
 
         marked = self._extra_marked_style()
-        for index in range(row.row.grapheme_start, min(row.row.grapheme_end, len(styles))):
+        for index in range(
+            row.row.grapheme_start, min(row.row.grapheme_end, len(styles))
+        ):
             if self._extra_marked_location(source.id, index):
                 styles[index] = styles[index].merge(marked)
 
@@ -1354,9 +1352,7 @@ class TextArea(Widget):
             ):
                 continue
             cell = self._cursor_row_cell()
-            skip = (
-                self._horizontal_scroll if self._wrap_value is TextWrap.NONE else 0
-            )
+            skip = self._horizontal_scroll if self._wrap_value is TextWrap.NONE else 0
             if cell < skip or cell - skip > self._text_width():
                 return None
             x = min(
@@ -1597,9 +1593,7 @@ class TextArea(Widget):
             edge = context.args.get("edge")
             if scope not in {"line", "document"} or edge not in {"start", "end"}:
                 return CommandResult.failed(
-                    selected._command_error(
-                        "move_boundary", "invalid scope or edge"
-                    )
+                    selected._command_error("move_boundary", "invalid scope or edge")
                 )
             extend = bool(context.args.get("extend", False))
             if scope == "line":
@@ -1628,9 +1622,7 @@ class TextArea(Widget):
         def can_cut(selected: TextArea, context: CommandContext) -> bool:
             return can_edit(selected, context) and can_copy(selected, context)
 
-        def paste_handler(
-            selected: TextArea, context: CommandContext
-        ) -> CommandResult:
+        def paste_handler(selected: TextArea, context: CommandContext) -> CommandResult:
             changed = (
                 selected._paste_text(
                     str(context.args["text"]),
@@ -1746,9 +1738,7 @@ class TextArea(Widget):
             ),
         )
 
-        def toggle_wrap(
-            selected: TextArea, _context: CommandContext
-        ) -> CommandResult:
+        def toggle_wrap(selected: TextArea, _context: CommandContext) -> CommandResult:
             next_wrap = {
                 TextWrap.NONE: TextWrap.CHAR,
                 TextWrap.CHAR: TextWrap.WORD,
@@ -1816,59 +1806,89 @@ class TextArea(Widget):
             command: tuple[str, dict[str, Any] | None] | None = None
             clear_copy_selection = False
             if key in {"Left", "Shift+Left"}:
-                command = "text.move_cursor", {
-                    "delta": -1,
-                    "extend": key == "Shift+Left",
-                }
+                command = (
+                    "text.move_cursor",
+                    {
+                        "delta": -1,
+                        "extend": key == "Shift+Left",
+                    },
+                )
             elif key in {"Right", "Shift+Right"}:
-                command = "text.move_cursor", {
-                    "delta": 1,
-                    "extend": key == "Shift+Right",
-                }
+                command = (
+                    "text.move_cursor",
+                    {
+                        "delta": 1,
+                        "extend": key == "Shift+Right",
+                    },
+                )
             elif key in {"Up", "Shift+Up"}:
-                command = "text.move_line", {
-                    "delta": -1,
-                    "extend": key == "Shift+Up",
-                }
+                command = (
+                    "text.move_line",
+                    {
+                        "delta": -1,
+                        "extend": key == "Shift+Up",
+                    },
+                )
             elif key in {"Down", "Shift+Down"}:
-                command = "text.move_line", {
-                    "delta": 1,
-                    "extend": key == "Shift+Down",
-                }
+                command = (
+                    "text.move_line",
+                    {
+                        "delta": 1,
+                        "extend": key == "Shift+Down",
+                    },
+                )
             elif key in {"PageUp", "Shift+PageUp"}:
-                command = "text.move_page", {
-                    "delta": -1,
-                    "extend": key == "Shift+PageUp",
-                }
+                command = (
+                    "text.move_page",
+                    {
+                        "delta": -1,
+                        "extend": key == "Shift+PageUp",
+                    },
+                )
             elif key in {"PageDown", "Shift+PageDown"}:
-                command = "text.move_page", {
-                    "delta": 1,
-                    "extend": key == "Shift+PageDown",
-                }
+                command = (
+                    "text.move_page",
+                    {
+                        "delta": 1,
+                        "extend": key == "Shift+PageDown",
+                    },
+                )
             elif key in {"Home", "Shift+Home"}:
-                command = "text.move_boundary", {
-                    "scope": "line",
-                    "edge": "start",
-                    "extend": key == "Shift+Home",
-                }
+                command = (
+                    "text.move_boundary",
+                    {
+                        "scope": "line",
+                        "edge": "start",
+                        "extend": key == "Shift+Home",
+                    },
+                )
             elif key in {"End", "Shift+End"}:
-                command = "text.move_boundary", {
-                    "scope": "line",
-                    "edge": "end",
-                    "extend": key == "Shift+End",
-                }
+                command = (
+                    "text.move_boundary",
+                    {
+                        "scope": "line",
+                        "edge": "end",
+                        "extend": key == "Shift+End",
+                    },
+                )
             elif key in {"Ctrl+Home", "Ctrl+Shift+Home"}:
-                command = "text.move_boundary", {
-                    "scope": "document",
-                    "edge": "start",
-                    "extend": key == "Ctrl+Shift+Home",
-                }
+                command = (
+                    "text.move_boundary",
+                    {
+                        "scope": "document",
+                        "edge": "start",
+                        "extend": key == "Ctrl+Shift+Home",
+                    },
+                )
             elif key in {"Ctrl+End", "Ctrl+Shift+End"}:
-                command = "text.move_boundary", {
-                    "scope": "document",
-                    "edge": "end",
-                    "extend": key == "Ctrl+Shift+End",
-                }
+                command = (
+                    "text.move_boundary",
+                    {
+                        "scope": "document",
+                        "edge": "end",
+                        "extend": key == "Ctrl+Shift+End",
+                    },
+                )
             elif key == "Backspace":
                 command = "text.delete", {"direction": "backward"}
             elif key == "Delete":
@@ -2080,9 +2100,7 @@ class TextArea(Widget):
             "search_query": self._search_query,
             "search_match_count": len(self._search_matches),
             "search_current": (
-                None
-                if self._current_match is None
-                else self._current_match + 1
+                None if self._current_match is None else self._current_match + 1
             ),
             "search_truncated": self._search_truncated,
             "wrap_cache": {

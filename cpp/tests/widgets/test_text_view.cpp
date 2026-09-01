@@ -136,6 +136,11 @@ TEST(TextViewGolden, WordWrapLineNumbersAndAlignmentAreDeterministic) {
     view.set_align(TextAlign::Right);
     view.set_text("xy");
     EXPECT_EQ(paint_rows(view, 6, 1)[0], "    xy");
+    const auto anchor = view.capture_persistence_field("scroll_anchor");
+    view.restore_persistence_field("scroll_anchor", anchor);
+    EXPECT_EQ(view.capture_persistence_field("scroll_anchor"), anchor);
+    view.restore_persistence_field("follow", true);
+    EXPECT_TRUE(view.following());
 }
 
 TEST_F(TextViewFixture, FollowPausesOnScrollAndResumesAtBottom) {
@@ -257,12 +262,12 @@ TEST_F(TextViewFixture, PointerDragSelectsAcrossLinesAndCopies) {
         3, 2);
     int interrupts = 0;
     ASSERT_TRUE(commands.register_command("app.interrupt", "Interrupt"));
-    commands.add_handler(
-        "app.interrupt", commands::HandlerTier::Application, "", nullptr,
-        [&interrupts](const commands::CommandContext&) {
-            ++interrupts;
-            return commands::CommandResult::completed();
-        });
+    commands.add_handler("app.interrupt", commands::HandlerTier::Application,
+                         "", nullptr,
+                         [&interrupts](const commands::CommandContext&) {
+                             ++interrupts;
+                             return commands::CommandResult::completed();
+                         });
     router.dispatch_input(mouse("input.mouse.pressed", 0, 0));
     router.dispatch_input(mouse("input.mouse.moved", 2, 1));
     router.dispatch_input(mouse("input.mouse.released", 2, 1));

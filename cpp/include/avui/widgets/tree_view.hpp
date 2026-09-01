@@ -72,6 +72,11 @@ class TreeView : public DataWidget {
     bool scroll_rows(std::int64_t delta);
     bool click_row(RowIndex visible_row, std::int32_t content_x);
 
+    nlohmann::json
+    capture_persistence_field(std::string_view key) const override;
+    void restore_persistence_field(std::string_view key,
+                                   const nlohmann::json& value) override;
+
     // Lazy-loading completion seam. A leaf-shaped node value with
     // `has_children: true` is an unresolved branch when `lazy` is enabled.
     // Applications observe `tree.node_expanded` with loading=true, fetch
@@ -80,12 +85,11 @@ class TreeView : public DataWidget {
     bool complete_branch_load(const nlohmann::json& parent,
                               std::vector<nlohmann::json> children,
                               std::string& error);
-    bool fail_branch_load(const nlohmann::json& parent,
-                          std::string message);
+    bool fail_branch_load(const nlohmann::json& parent, std::string message);
 
     std::vector<std::string> style_parts() const override {
-        return {"connector", "disclosure", "cursor", "selected",
-                "branch-loading", "branch-error"};
+        return {"connector", "disclosure",     "cursor",
+                "selected",  "branch-loading", "branch-error"};
     }
     nlohmann::json inspect() const override;
     Size on_measure(layout::LayoutContext& context, Size available) override;
@@ -111,8 +115,7 @@ class TreeView : public DataWidget {
         std::string message;
     };
 
-    TreeView(WidgetConfig config,
-             std::shared_ptr<data::TreeModel> owned_model);
+    TreeView(WidgetConfig config, std::shared_ptr<data::TreeModel> owned_model);
     static WidgetConfig tree_config(WidgetConfig config);
 
     nlohmann::json key_at(RowIndex row) const;

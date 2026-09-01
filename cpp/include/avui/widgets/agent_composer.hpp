@@ -21,8 +21,8 @@
 
 #include <nlohmann/json.hpp>
 
-#include <avui/widget/property.hpp>
 #include <avui/runtime/scheduler.hpp>
+#include <avui/widget/property.hpp>
 #include <avui/widgets/text_area.hpp>
 
 namespace avui {
@@ -45,12 +45,9 @@ struct AgentComposerConfig {
     std::size_t undo_capacity = kDefaultComposerUndoCapacity;
     std::size_t undo_bytes = kDefaultComposerUndoBytes;
     std::size_t max_paste_bytes = kDefaultComposerPasteBytes;
-    std::int64_t completion_budget_ms =
-        kDefaultComposerCompletionBudgetMs;
-    std::size_t completion_candidates =
-        kDefaultComposerCompletionCandidates;
-    std::int64_t submission_timeout_ms =
-        kDefaultComposerSubmissionTimeoutMs;
+    std::int64_t completion_budget_ms = kDefaultComposerCompletionBudgetMs;
+    std::size_t completion_candidates = kDefaultComposerCompletionCandidates;
+    std::int64_t submission_timeout_ms = kDefaultComposerSubmissionTimeoutMs;
     std::string completion_adapter;
     std::string highlight_transform;
     bool persist_draft = false;
@@ -67,9 +64,9 @@ class PromptTemplateRegistry {
     bool add(PromptTemplateAsset asset, std::string* error = nullptr);
     bool remove(std::string_view name);
     const PromptTemplateAsset* lookup(std::string_view name) const;
-    std::optional<std::string>
-    expand(std::string_view name, const nlohmann::json& parameters,
-           std::string* error = nullptr) const;
+    std::optional<std::string> expand(std::string_view name,
+                                      const nlohmann::json& parameters,
+                                      std::string* error = nullptr) const;
     std::vector<std::string> names() const;
 
   private:
@@ -95,8 +92,8 @@ struct AgentCompletionResult {
     std::vector<AgentCompletionCandidate> candidates;
     std::string error;
 
-    static AgentCompletionResult success(
-        std::vector<AgentCompletionCandidate> values);
+    static AgentCompletionResult
+    success(std::vector<AgentCompletionCandidate> values);
     static AgentCompletionResult failure(std::string error);
 };
 
@@ -107,8 +104,7 @@ class AgentCompletionRegistry {
     // Adapters must start non-blocking work and return promptly. The returned
     // cancellation callback must prevent any later sink invocation once it
     // returns. Empty cancellation is valid for an already-completed request.
-    using Adapter =
-        std::function<Cancel(const AgentCompletionRequest&, Sink)>;
+    using Adapter = std::function<Cancel(const AgentCompletionRequest&, Sink)>;
 
     struct Registration {
         std::string name;
@@ -185,6 +181,11 @@ class AgentComposer final : public TextArea {
     bool history_next();
     std::size_t import_history(const std::vector<std::string>& entries);
 
+    nlohmann::json
+    capture_persistence_field(std::string_view key) const override;
+    void restore_persistence_field(std::string_view key,
+                                   const nlohmann::json& value) override;
+
     bool undo();
     bool redo();
     std::size_t undo_depth() const noexcept { return undo_.size(); }
@@ -200,9 +201,9 @@ class AgentComposer final : public TextArea {
         return completion_candidates_;
     }
 
-    bool expand_template(std::string_view name,
-                         const nlohmann::json& parameters =
-                             nlohmann::json::object());
+    bool expand_template(
+        std::string_view name,
+        const nlohmann::json& parameters = nlohmann::json::object());
     bool open_external_editor();
 
     bool submit();
@@ -213,14 +214,11 @@ class AgentComposer final : public TextArea {
     }
 
     bool paste(std::string text, bool bracketed = false,
-               bool transport_truncated = false,
-               std::size_t source_bytes = 0);
+               bool transport_truncated = false, std::size_t source_bytes = 0);
     const std::optional<ComposerPasteRegion>& paste_region() const {
         return paste_region_;
     }
-    std::uint64_t rejected_pastes() const noexcept {
-        return rejected_pastes_;
-    }
+    std::uint64_t rejected_pastes() const noexcept { return rejected_pastes_; }
     std::uint64_t stripped_paste_codepoints() const noexcept {
         return stripped_paste_codepoints_;
     }
@@ -235,8 +233,7 @@ class AgentComposer final : public TextArea {
     void on_text_will_change() override;
     void on_text_did_change() override;
     void on_text_change_cancelled() override;
-    bool paste_text(std::string text, bool bracketed,
-                    bool transport_truncated,
+    bool paste_text(std::string text, bool bracketed, bool transport_truncated,
                     std::size_t source_bytes) override;
     bool use_direct_key_handler() const override { return false; }
     bool extra_marked_location(std::uint64_t line_id,
@@ -271,8 +268,7 @@ class AgentComposer final : public TextArea {
                                               bool transport_truncated,
                                               std::size_t source_bytes);
     void mark_paste_region(TextLocation begin, bool bracketed,
-                           bool transport_truncated,
-                           std::size_t source_bytes);
+                           bool transport_truncated, std::size_t source_bytes);
     void apply_highlight_transform();
 
     void finish_completion(std::uint64_t request_id,
@@ -315,8 +311,7 @@ class AgentComposer final : public TextArea {
 
     SubmissionHandler submission_handler_;
     SubmissionCancel submission_cancel_;
-    std::int64_t submission_timeout_ms_ =
-        kDefaultComposerSubmissionTimeoutMs;
+    std::int64_t submission_timeout_ms_ = kDefaultComposerSubmissionTimeoutMs;
     Scheduler::TimerId submission_timer_ = 0;
     bool submission_pending_ = false;
     std::uint64_t pending_submission_id_ = 0;

@@ -38,6 +38,12 @@ from .plain_render import (
     render_plain_frame,
     selected_theme_path,
 )
+from .persistence_runtime import (
+    ResolvedPersistenceField,
+    RuntimePersistenceDeclarations,
+    RuntimePersistenceError,
+    resolve_persistence_declarations,
+)
 from .provider_runtime import (
     ProviderConstructionError,
     RuntimeProviderGraph,
@@ -136,6 +142,9 @@ __all__ = [
     "ModelConstructionError",
     "PlainRenderError",
     "ProviderConstructionError",
+    "ResolvedPersistenceField",
+    "RuntimePersistenceDeclarations",
+    "RuntimePersistenceError",
     "RuntimeProviderGraph",
     "RuntimeProviderServices",
     "RuntimeTransformGraph",
@@ -196,6 +205,7 @@ __all__ = [
     "parse_app_source",
     "parse_data_source",
     "render_plain_frame",
+    "resolve_persistence_declarations",
     "selected_theme_path",
     "interpolate_app",
     "validate_app_structure",

@@ -49,8 +49,8 @@ void paint_children_clipped(const Widget& self, Painter& painter,
 }
 
 void validate_flex_item(const layout::FlexItem& item) {
-    if (item.grow < 0 || item.grow > layout::kMaxFrWeight ||
-        item.shrink < 0 || item.shrink > layout::kMaxFrWeight) {
+    if (item.grow < 0 || item.grow > layout::kMaxFrWeight || item.shrink < 0 ||
+        item.shrink > layout::kMaxFrWeight) {
         throw std::invalid_argument(
             "avui::widgets::Flex: grow/shrink weight must be in [0, 10000]");
     }
@@ -235,8 +235,7 @@ void Grid::set_columns(std::vector<layout::Length> columns) {
     }
 }
 
-void Grid::set_placements(
-    std::vector<layout::GridPlacement> placements) {
+void Grid::set_placements(std::vector<layout::GridPlacement> placements) {
     for (const layout::GridPlacement& placement : placements) {
         detail::validate_grid_placement(placement);
     }
@@ -288,32 +287,34 @@ void Grid::paint_children(Painter& painter) const {
 
 Frame::Frame(WidgetConfig config)
     : Widget(detail::container_config(std::move(config), "Frame")),
-      title_(&properties(), "title", [] {
-          PropertyDeclaration<std::string> declaration;
-          declaration.normalize = [](const std::string& value) {
-              if (value.size() > kMaxFrameDecorationBytes) {
-                  throw PropertyError(
-                      "frame.title: exceeds the 4096-byte bound");
-              }
-              return value;
-          };
-          declaration.invalidation = InvalidationClass::Measure;
-          declaration.config_eligible = true;
-          return declaration;
-      }()),
-      footer_(&properties(), "footer", [] {
-          PropertyDeclaration<std::string> declaration;
-          declaration.normalize = [](const std::string& value) {
-              if (value.size() > kMaxFrameDecorationBytes) {
-                  throw PropertyError(
-                      "frame.footer: exceeds the 4096-byte bound");
-              }
-              return value;
-          };
-          declaration.invalidation = InvalidationClass::Measure;
-          declaration.config_eligible = true;
-          return declaration;
-      }()),
+      title_(&properties(), "title",
+             [] {
+                 PropertyDeclaration<std::string> declaration;
+                 declaration.normalize = [](const std::string& value) {
+                     if (value.size() > kMaxFrameDecorationBytes) {
+                         throw PropertyError(
+                             "frame.title: exceeds the 4096-byte bound");
+                     }
+                     return value;
+                 };
+                 declaration.invalidation = InvalidationClass::Measure;
+                 declaration.config_eligible = true;
+                 return declaration;
+             }()),
+      footer_(&properties(), "footer",
+              [] {
+                  PropertyDeclaration<std::string> declaration;
+                  declaration.normalize = [](const std::string& value) {
+                      if (value.size() > kMaxFrameDecorationBytes) {
+                          throw PropertyError(
+                              "frame.footer: exceeds the 4096-byte bound");
+                      }
+                      return value;
+                  };
+                  declaration.invalidation = InvalidationClass::Measure;
+                  declaration.config_eligible = true;
+                  return declaration;
+              }()),
       padding_(&properties(), "padding", [] {
           PropertyDeclaration<std::int64_t> declaration;
           declaration.normalize = [](std::int64_t value) {
@@ -347,13 +348,12 @@ Size Frame::on_measure(layout::LayoutContext& ctx, Size available) {
                 decoration_width, text::text_width(first_line(*value)) + 4U);
         }
     }
-    const std::int64_t requested =
-        static_cast<std::int64_t>(decoration_width) +
-        box_model().margin.horizontal();
-    measured.width = std::max(
-        measured.width,
-        static_cast<std::int32_t>(std::min<std::int64_t>(
-            requested, std::max<std::int32_t>(available.width, 0))));
+    const std::int64_t requested = static_cast<std::int64_t>(decoration_width) +
+                                   box_model().margin.horizontal();
+    measured.width =
+        std::max(measured.width,
+                 static_cast<std::int32_t>(std::min<std::int64_t>(
+                     requested, std::max<std::int32_t>(available.width, 0))));
     return measured;
 }
 
@@ -408,23 +408,22 @@ void Frame::paint_decoration(Painter& painter) const {
     const std::int32_t bottom = border.bottom() - 1;
 
     for (std::int32_t x = left; x <= right; ++x) {
-        const std::string& top_glyph =
-            x == left ? glyphs->top_left
-                      : x == right ? glyphs->top_right : glyphs->horizontal;
+        const std::string& top_glyph = x == left    ? glyphs->top_left
+                                       : x == right ? glyphs->top_right
+                                                    : glyphs->horizontal;
         painter.write_text(Point{x, top}, top_glyph, border_style);
         if (bottom != top) {
-            const std::string& bottom_glyph =
-                x == left ? glyphs->bottom_left
-                          : x == right ? glyphs->bottom_right
-                                       : glyphs->horizontal;
+            const std::string& bottom_glyph = x == left ? glyphs->bottom_left
+                                              : x == right
+                                                  ? glyphs->bottom_right
+                                                  : glyphs->horizontal;
             painter.write_text(Point{x, bottom}, bottom_glyph, border_style);
         }
     }
     for (std::int32_t y = top + 1; y < bottom; ++y) {
         painter.write_text(Point{left, y}, glyphs->vertical, border_style);
         if (right != left) {
-            painter.write_text(Point{right, y}, glyphs->vertical,
-                               border_style);
+            painter.write_text(Point{right, y}, glyphs->vertical, border_style);
         }
     }
 
@@ -434,8 +433,8 @@ void Frame::paint_decoration(Painter& painter) const {
             return;
         }
         const std::int32_t budget = border.size.width - 4;
-        const std::string rendered = ellipsize(
-            first_line(value), budget, layout::EllipsisPlacement::End);
+        const std::string rendered = ellipsize(first_line(value), budget,
+                                               layout::EllipsisPlacement::End);
         painter.write_text(Point{left + 1, y}, " " + rendered + " ",
                            resolved_part_style(part));
     };
@@ -498,9 +497,9 @@ void Tabs::synchronize_children() {
     }
     policy_.active_index = effective_active_index(active_index_.get());
     for (std::size_t index = 0; index < child_count(); ++index) {
-        child_widget(index)->set_visibility(
-            index == policy_.active_index ? Visibility::VISIBLE
-                                          : Visibility::HIDDEN);
+        child_widget(index)->set_visibility(index == policy_.active_index
+                                                ? Visibility::VISIBLE
+                                                : Visibility::HIDDEN);
     }
 }
 
@@ -517,11 +516,10 @@ void Tabs::switch_active(std::int64_t previous, std::int64_t next) {
 
     focus::FocusManager* manager =
         tree() == nullptr ? nullptr : tree()->focus_manager();
-    const events::Node* focused = manager == nullptr ? nullptr
-                                                      : manager->focused();
-    const bool moving_focus =
-        focused != nullptr && old_child != nullptr &&
-        events::within_subtree(*focused, *old_child);
+    const events::Node* focused =
+        manager == nullptr ? nullptr : manager->focused();
+    const bool moving_focus = focused != nullptr && old_child != nullptr &&
+                              events::within_subtree(*focused, *old_child);
     if (moving_focus) {
         focus_history_[std::string(old_child->id())] =
             std::string(focused->id());
@@ -542,8 +540,7 @@ void Tabs::switch_active(std::int64_t previous, std::int64_t next) {
             }
         }
         if (desired == nullptr) {
-            for (const events::Node* candidate :
-                 events::preorder(*new_child)) {
+            for (const events::Node* candidate : events::preorder(*new_child)) {
                 if (manager->eligible_in(*candidate, *new_child)) {
                     desired = candidate;
                     break;
@@ -566,8 +563,8 @@ bool Tabs::activate_next() {
     if (child_count() < 2) {
         return false;
     }
-    set_active_index(static_cast<std::int64_t>(
-        (active_index() + 1) % child_count()));
+    set_active_index(
+        static_cast<std::int64_t>((active_index() + 1) % child_count()));
     return true;
 }
 
@@ -604,11 +601,8 @@ void Tabs::paint_children(Painter& painter) const {
 SplitPane::SplitPane(WidgetConfig config, layout::Axis axis)
     : Widget(detail::container_config(std::move(config), "SplitPane")) {
     policy_.axis = axis;
-    declare_persistence_field(PersistenceField{"weights",
-                                               "array",
-                                               nlohmann::json::array(),
-                                               Sensitivity::Public,
-                                               {}});
+    declare_persistence_field(PersistenceField{
+        "weights", "array", nlohmann::json::array(), Sensitivity::Public, {}});
 }
 
 void SplitPane::set_axis(layout::Axis axis) {
@@ -653,13 +647,41 @@ void SplitPane::set_minima(std::vector<std::int32_t> minima) {
     }
 }
 
-bool SplitPane::resize_divider(std::size_t divider_index,
-                               std::int32_t delta) {
+bool SplitPane::resize_divider(std::size_t divider_index, std::int32_t delta) {
     if (!policy_.resize_divider(divider_index, delta)) {
         return false;
     }
     mark_invalidated(InvalidationClass::Measure);
     return true;
+}
+
+nlohmann::json
+SplitPane::capture_persistence_field(std::string_view key) const {
+    if (key == "weights") {
+        return policy_.weights;
+    }
+    return Widget::capture_persistence_field(key);
+}
+
+void SplitPane::restore_persistence_field(std::string_view key,
+                                          const nlohmann::json& value) {
+    if (key == "weights") {
+        if (!value.is_array()) {
+            throw WidgetError("split.persistence: weights must be an array");
+        }
+        std::vector<std::int32_t> weights;
+        weights.reserve(value.size());
+        for (const auto& item : value) {
+            if (!item.is_number_integer()) {
+                throw WidgetError(
+                    "split.persistence: weights must contain integers");
+            }
+            weights.push_back(item.get<std::int32_t>());
+        }
+        set_weights(std::move(weights));
+        return;
+    }
+    Widget::restore_persistence_field(key, value);
 }
 
 Size SplitPane::on_measure(layout::LayoutContext& ctx, Size available) {
@@ -725,7 +747,8 @@ void SplitPane::register_input_handlers() {
             const std::int32_t coordinate =
                 policy_.axis == layout::Axis::Horizontal
                     ? context.event().payload.value("x", drag_start_coordinate_)
-                    : context.event().payload.value("y", drag_start_coordinate_);
+                    : context.event().payload.value("y",
+                                                    drag_start_coordinate_);
             resize_divider(*dragging_divider_,
                            coordinate - drag_start_coordinate_);
             context.mark_handled();
@@ -763,8 +786,8 @@ void SplitPane::detach_runtime_services() {
 nlohmann::json SplitPane::inspect() const {
     nlohmann::json out = Widget::inspect();
     out["split"] = {{"axis", policy_.axis == layout::Axis::Horizontal
-                                  ? "horizontal"
-                                  : "vertical"},
+                                 ? "horizontal"
+                                 : "vertical"},
                     {"weights", policy_.weights},
                     {"minima", policy_.minima},
                     {"extents", policy_.arranged_extents()}};
@@ -849,7 +872,8 @@ void Overlay::set_placement(std::size_t child_index, Point origin, Size size) {
     if (child_index >= policy_.placements.size()) {
         policy_.placements.resize(child_index + 1);
     }
-    policy_.placements[child_index] = layout::OverlayLayout::Placement{origin, size};
+    policy_.placements[child_index] =
+        layout::OverlayLayout::Placement{origin, size};
     mark_invalidated(InvalidationClass::Arrange);
 }
 
@@ -913,8 +937,9 @@ nlohmann::json ScrollView::inspect() const {
     nlohmann::json j = Widget::inspect();
     j["scroll"] = {{"offset_x", policy_.offset_x},
                    {"offset_y", policy_.offset_y},
-                   {"viewport", {{"width", policy_.viewport().width},
-                                 {"height", policy_.viewport().height}}},
+                   {"viewport",
+                    {{"width", policy_.viewport().width},
+                     {"height", policy_.viewport().height}}},
                    {"content_extent",
                     {{"width", policy_.content_extent().width},
                      {"height", policy_.content_extent().height}}}};

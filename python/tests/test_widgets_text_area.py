@@ -77,9 +77,7 @@ def test_unmount_attempts_every_handler_and_still_finalizes_buffer(
         entry.id not in command_handlers
         for _command, entry in runtime.commands._handlers
     )
-    assert all(
-        entry.id not in router_handlers for entry in runtime.router._handlers
-    )
+    assert all(entry.id not in router_handlers for entry in runtime.router._handlers)
     assert area._command_handlers == []
     assert area._router_handlers == []
     assert area._commands is None
@@ -127,9 +125,7 @@ class Harness:
     widget_events: list[Event]
     diagnostics: list[str]
 
-    def mount(
-        self, area: TextArea, width: int = 8, height: int = 3
-    ) -> TextArea:
+    def mount(self, area: TextArea, width: int = 8, height: int = 3) -> TextArea:
         self.tree.mount_root(area)
         area.measure(Size(width, height))
         area.arrange(Rect.from_xywh(0, 0, width, height))
@@ -139,9 +135,7 @@ class Harness:
         return area
 
     def key(self, key: str) -> Event:
-        return self.emitter.emit(
-            "input.key.pressed", {"key": key, "repeat": False}
-        )
+        return self.emitter.emit("input.key.pressed", {"key": key, "repeat": False})
 
     def text(self, value: str) -> Event:
         return self.emitter.emit("input.text", {"text": value})
@@ -156,9 +150,7 @@ class Harness:
             },
         )
 
-    def mouse(
-        self, event_type: str, x: int, y: int, delta_y: int = 0
-    ) -> Event:
+    def mouse(self, event_type: str, x: int, y: int, delta_y: int = 0) -> Event:
         return self.emitter.emit(
             event_type,
             {
@@ -273,6 +265,9 @@ def test_multiline_edits_are_grapheme_safe_and_preserve_unaffected_ids() -> None
     assert area.erase_backward()
     assert area.value == "a\u0301界b\n🙂c\nlast"
     assert area.cursor == TextLocation(area.buffer.line(0).id, 2)
+    anchor = area.capture_persistence_field("scroll_anchor")
+    area.restore_persistence_field("scroll_anchor", anchor)
+    assert area.capture_persistence_field("scroll_anchor") == anchor
 
 
 def test_keyboard_text_and_changed_events_converge_on_semantic_commands() -> None:
@@ -396,9 +391,7 @@ def test_search_selects_matches_wraps_and_exports_current_text() -> None:
     area.set_text("alpha\nbeta alpha\nALPHA\nÄ\nä")
     runtime.mount(area)
     context = CommandContext(target=area)
-    result = runtime.commands.invoke(
-        "view.search", {"query": "alpha"}, context
-    )
+    result = runtime.commands.invoke("view.search", {"query": "alpha"}, context)
     assert result.status is CommandStatus.COMPLETED
     assert result.value == {"match_count": 3, "truncated": False}
     assert area.selected_text == "alpha"
@@ -504,11 +497,14 @@ def test_boundary_scroll_wrap_and_selection_commands_are_complete() -> None:
     area.set_text("one\ntwo\nthree")
     runtime.mount(area, 3, 1)
     context = CommandContext(target=area)
-    assert runtime.commands.invoke(
-        "text.move_boundary",
-        {"scope": "document", "edge": "end"},
-        context,
-    ).status is CommandStatus.COMPLETED
+    assert (
+        runtime.commands.invoke(
+            "text.move_boundary",
+            {"scope": "document", "edge": "end"},
+            context,
+        ).status
+        is CommandStatus.COMPLETED
+    )
     assert area.cursor.line_id == area.buffer.back.id
     invalid = runtime.commands.invoke(
         "text.move_boundary",
@@ -516,18 +512,23 @@ def test_boundary_scroll_wrap_and_selection_commands_are_complete() -> None:
         context,
     )
     assert invalid.status is CommandStatus.FAILED
-    assert runtime.commands.invoke(
-        "text.select", {"mode": "all"}, context
-    ).status is CommandStatus.COMPLETED
+    assert (
+        runtime.commands.invoke("text.select", {"mode": "all"}, context).status
+        is CommandStatus.COMPLETED
+    )
     assert area.selected_text == area.value
-    assert runtime.commands.invoke(
-        "view.toggle_wrap", None, context
-    ).status is CommandStatus.COMPLETED
+    assert (
+        runtime.commands.invoke("view.toggle_wrap", None, context).status
+        is CommandStatus.COMPLETED
+    )
     assert area.wrap is TextWrap.NONE
     assert runtime.commands.is_enabled("view.scroll_horizontal", context)
-    assert runtime.commands.invoke(
-        "view.scroll_document", {"edge": "start"}, context
-    ).status is CommandStatus.COMPLETED
+    assert (
+        runtime.commands.invoke(
+            "view.scroll_document", {"edge": "start"}, context
+        ).status
+        is CommandStatus.COMPLETED
+    )
     assert area.scroll_line_id == area.buffer.line(0).id
 
 

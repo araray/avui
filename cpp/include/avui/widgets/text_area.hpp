@@ -74,6 +74,11 @@ class TextArea : public Widget {
     std::size_t scroll_wrap_row() const { return top_wrap_row_; }
     std::uint32_t horizontal_scroll() const { return horizontal_scroll_; }
 
+    nlohmann::json
+    capture_persistence_field(std::string_view key) const override;
+    void restore_persistence_field(std::string_view key,
+                                   const nlohmann::json& value) override;
+
     bool search(std::string query, bool case_sensitive = false);
     bool search_next();
     bool search_previous();
@@ -103,8 +108,7 @@ class TextArea : public Widget {
     virtual void on_text_did_change() {}
     virtual void on_text_change_cancelled() {}
     virtual bool paste_text(std::string text, bool bracketed,
-                            bool transport_truncated,
-                            std::size_t source_bytes);
+                            bool transport_truncated, std::size_t source_bytes);
     // Returning false lets keymaps run before the widget-type default key
     // action. TextArea retains its historical direct handler; specializations
     // whose chords are profile-configurable opt out.

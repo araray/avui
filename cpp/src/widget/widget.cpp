@@ -18,8 +18,7 @@ DuplicateIdError::DuplicateIdError(std::string id,
                   "' is already claimed (existing claimant provenance: " +
                   existing_provenance + ", incoming claimant provenance: " +
                   incoming_provenance + ") (AVUI-DOM-006)"),
-      id_(std::move(id)),
-      existing_provenance_(std::move(existing_provenance)),
+      id_(std::move(id)), existing_provenance_(std::move(existing_provenance)),
       incoming_provenance_(std::move(incoming_provenance)) {}
 
 namespace {
@@ -31,10 +30,10 @@ bool ascii_iequals(std::string_view a, std::string_view b) {
         return false;
     }
     for (std::size_t i = 0; i < a.size(); ++i) {
-        const char ca = static_cast<char>(
-            std::tolower(static_cast<unsigned char>(a[i])));
-        const char cb = static_cast<char>(
-            std::tolower(static_cast<unsigned char>(b[i])));
+        const char ca =
+            static_cast<char>(std::tolower(static_cast<unsigned char>(a[i])));
+        const char cb =
+            static_cast<char>(std::tolower(static_cast<unsigned char>(b[i])));
         if (ca != cb) {
             return false;
         }
@@ -45,24 +44,20 @@ bool ascii_iequals(std::string_view a, std::string_view b) {
 } // namespace
 
 Widget::Widget(WidgetConfig config)
-    : id_(std::move(config.id)),
-      id_provenance_(config.id_provenance),
+    : id_(std::move(config.id)), id_provenance_(config.id_provenance),
       type_name_(std::move(config.type_name)),
-      style_role_(std::move(config.style_role)),
-      min_size_(config.min_size),
+      style_role_(std::move(config.style_role)), min_size_(config.min_size),
       max_size_(config.max_size),
       source_location_(std::move(config.source_location)),
-      focusable_(config.focusable),
-      tab_index_(config.tab_index),
+      focusable_(config.focusable), tab_index_(config.tab_index),
       activation_command_(std::move(config.activation_command)) {
     if (id_.empty()) {
         throw WidgetError(
             "widget.identity: widget id must be non-empty (AVUI-DOM-006)");
     }
     if (type_name_.empty()) {
-        throw WidgetError(
-            "widget.identity: widget type name must be non-empty "
-            "(AVUI-WID-002)");
+        throw WidgetError("widget.identity: widget type name must be non-empty "
+                          "(AVUI-WID-002)");
     }
     // The style role is carried as a bare tag with Provenance::Code so the
     // style chain's class tier and tag queries match it (see header note).
@@ -73,8 +68,8 @@ Widget::Widget(WidgetConfig config)
         }
     }
     tags::Tag role_tag = tags::Tag::parse(style_role_, "widget.style-role");
-    tags_.push_back(tags::TagAssignment{std::move(role_tag),
-                                        tags::Provenance::Code});
+    tags_.push_back(
+        tags::TagAssignment{std::move(role_tag), tags::Provenance::Code});
     for (const auto& t : config.tags) {
         assign_tag(t.tag, t.provenance);
     }
@@ -98,10 +93,9 @@ Widget::~Widget() {
 // --- tags (AVUI-TAG-002/005/013) ---
 
 bool Widget::is_derived_tag(const tags::Tag& tag) const noexcept {
-    return std::any_of(derived_tags_.begin(), derived_tags_.end(),
-                       [&tag](const DerivedTagEntry& entry) {
-                           return entry.tag == tag;
-                       });
+    return std::any_of(
+        derived_tags_.begin(), derived_tags_.end(),
+        [&tag](const DerivedTagEntry& entry) { return entry.tag == tag; });
 }
 
 namespace {
@@ -198,14 +192,20 @@ void Widget::register_derived_tag(
                               dependency + "'");
         }
         if (property_host_.find(dependency) == nullptr) {
-            throw WidgetError("widget.derived-tag: unknown property dependency '" +
-                              dependency + "'");
+            throw WidgetError(
+                "widget.derived-tag: unknown property dependency '" +
+                dependency + "'");
         }
     }
 
-    DerivedTagEntry entry{
-        std::move(tag), provenance, std::move(dependencies),
-        std::move(derivation), 1, 0, {}, false};
+    DerivedTagEntry entry{std::move(tag),
+                          provenance,
+                          std::move(dependencies),
+                          std::move(derivation),
+                          1,
+                          0,
+                          {},
+                          false};
     const bool active = evaluate_derived_tag(entry);
     derived_tags_.push_back(std::move(entry));
     apply_derived_tag(derived_tags_.size() - 1, active);
@@ -227,11 +227,11 @@ void Widget::handle_property_invalidation(InvalidationClass invalidation,
 }
 
 void Widget::recompute_derived_tag(std::string_view normalized_tag) {
-    const auto found = std::find_if(
-        derived_tags_.begin(), derived_tags_.end(),
-        [normalized_tag](const DerivedTagEntry& entry) {
-            return entry.tag.text() == normalized_tag;
-        });
+    const auto found =
+        std::find_if(derived_tags_.begin(), derived_tags_.end(),
+                     [normalized_tag](const DerivedTagEntry& entry) {
+                         return entry.tag.text() == normalized_tag;
+                     });
     if (found == derived_tags_.end()) {
         return;
     }
@@ -371,8 +371,7 @@ bool Widget::pseudo_state(std::string_view name) const {
         return availability_ == Availability::ERROR;
     }
     if (name == "focus") {
-        return tree_ != nullptr &&
-               tree_->focus_state(*this) == Focus::FOCUSED;
+        return tree_ != nullptr && tree_->focus_state(*this) == Focus::FOCUSED;
     }
     if (name == "focus-within") {
         return tree_ != nullptr &&
@@ -423,8 +422,8 @@ void Widget::declare_interaction_dimension(std::string name,
         throw WidgetError("widget.interaction: dimension '" + name +
                           "' already declared (AVUI-WID-004)");
     }
-    interactions_.emplace(std::move(name),
-                          std::make_pair(std::move(values), std::move(initial)));
+    interactions_.emplace(
+        std::move(name), std::make_pair(std::move(values), std::move(initial)));
 }
 
 bool Widget::set_interaction(std::string_view dimension,
@@ -706,12 +705,11 @@ nlohmann::json Widget::inspect() const {
     }
     nlohmann::json fields = nlohmann::json::array();
     for (const auto& f : persistence_fields_) {
-        fields.push_back(
-            {{"key", f.key},
-             {"type", f.type},
-             {"default", f.default_value},
-             {"sensitivity", to_string(f.sensitivity)},
-             {"migration", f.migration}});
+        fields.push_back({{"key", f.key},
+                          {"type", f.type},
+                          {"default", f.default_value},
+                          {"sensitivity", to_string(f.sensitivity)},
+                          {"migration", f.migration}});
     }
     nlohmann::json parts = nlohmann::json::array();
     for (const auto& p : style_parts()) {
@@ -781,6 +779,42 @@ void Widget::declare_persistence_field(PersistenceField field) {
     persistence_fields_.push_back(std::move(field));
 }
 
+nlohmann::json Widget::capture_persistence_field(std::string_view key) const {
+    const auto declaration = std::find_if(
+        persistence_fields_.begin(), persistence_fields_.end(),
+        [key](const PersistenceField& field) { return field.key == key; });
+    if (declaration == persistence_fields_.end()) {
+        throw WidgetError("widget.persistence: undeclared field '" +
+                          std::string(key) + "'");
+    }
+    const PropertyBase* property = property_host_.find(key);
+    if (property == nullptr) {
+        throw WidgetError("widget.persistence: field '" + std::string(key) +
+                          "' has no capture adapter");
+    }
+    return property->value_json();
+}
+
+void Widget::restore_persistence_field(std::string_view key,
+                                       const nlohmann::json& value) {
+    const auto declaration = std::find_if(
+        persistence_fields_.begin(), persistence_fields_.end(),
+        [key](const PersistenceField& field) { return field.key == key; });
+    if (declaration == persistence_fields_.end()) {
+        throw WidgetError("widget.persistence: undeclared field '" +
+                          std::string(key) + "'");
+    }
+    PropertyBase* property = property_host_.find(key);
+    if (property == nullptr) {
+        throw WidgetError("widget.persistence: field '" + std::string(key) +
+                          "' has no restore adapter");
+    }
+    if (property->assign_json(value) == PropertyAssignStatus::Rejected) {
+        throw WidgetError("widget.persistence: restore rejected field '" +
+                          std::string(key) + "'");
+    }
+}
+
 // --- typed events (Schema 5.3) ---
 
 bool Widget::emit_event(std::string type, nlohmann::json payload) {
@@ -788,8 +822,7 @@ bool Widget::emit_event(std::string type, nlohmann::json payload) {
         ++dropped_events_;
         return false;
     }
-    return tree_->emit_widget_event(*this, std::move(type),
-                                    std::move(payload));
+    return tree_->emit_widget_event(*this, std::move(type), std::move(payload));
 }
 
 // --- lifecycle plumbing (Table 6.1) ---

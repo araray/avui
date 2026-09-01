@@ -1,0 +1,103 @@
+#include <gtest/gtest.h>
+
+#include <avui/config/persistence_runtime.hpp>
+
+namespace {
+
+using avui::Sensitivity;
+using avui::config::ConstructionPlan;
+using avui::config::resolve_persistence_declarations;
+using avui::config::RuntimePersistenceError;
+using avui::persistence::RestorePhase;
+
+ConstructionPlan plan_with(nlohmann::json fields) {
+    return ConstructionPlan{{
+        {"widgets", nlohmann::json::array(
+                        {{{"id", "metrics-table"}}, {{"id", "pane.main"}}})},
+        {"persistence", {{"fields", std::move(fields)}}},
+    }};
+}
+
+TEST(ConfigPersistenceRuntime,
+     ResolvesNormativeExampleAndDottedWidgetIdsByLongestPrefix) {
+    const auto declarations = resolve_persistence_declarations(plan_with({
+        {{"key", "metrics-table.columns"},
+         {"type", "column-widths"},
+         {"default", "auto"},
+         {"sensitivity", "public"}},
+        {{"key", "pane.main.scroll_anchor"},
+         {"type", "object"},
+         {"default", nullptr},
+         {"sensitivity", "internal"}},
+        {{"key", "layout.state"},
+         {"type", "layout-state"},
+         {"default", nullptr},
+         {"sensitivity", "internal"}},
+    }));
+
+    ASSERT_EQ(declarations.fields().size(), 3u);
+    const auto& columns = declarations.fields()[0];
+    EXPECT_EQ(columns.configured_key, "metrics-table.columns");
+    EXPECT_EQ(columns.stable_id, "metrics-table");
+    EXPECT_EQ(columns.declaration.key, "columns");
+    EXPECT_EQ(columns.declaration.type, "column-widths");
+    EXPECT_EQ(columns.declaration.default_value, "auto");
+    EXPECT_EQ(columns.declaration.sensitivity, Sensitivity::Public);
+    EXPECT_EQ(columns.phase, RestorePhase::Builder);
+
+    EXPECT_EQ(declarations.fields()[1].stable_id, "pane.main");
+    EXPECT_EQ(declarations.fields()[1].declaration.key, "scroll_anchor");
+    EXPECT_EQ(declarations.fields()[1].phase, RestorePhase::Mounted);
+    EXPECT_EQ(declarations.fields()[2].stable_id, "layout");
+    EXPECT_EQ(declarations.fields()[2].declaration.key, "state");
+
+    const auto objects = declarations.restore_objects();
+    ASSERT_EQ(objects.size(), 3u);
+    EXPECT_EQ(objects[0].stable_id, "layout");
+    EXPECT_EQ(objects[1].stable_id, "metrics-table");
+    EXPECT_EQ(objects[2].stable_id, "pane.main");
+}
+
+TEST(ConfigPersistenceRuntime, EmptyOrAbsentPersistenceIsInert) {
+    EXPECT_TRUE(resolve_persistence_declarations(
+                    ConstructionPlan{{
+                        {"widgets", nlohmann::json::array()},
+                    }})
+                    .empty());
+    EXPECT_TRUE(resolve_persistence_declarations(
+                    ConstructionPlan{{
+                        {"widgets", nlohmann::json::array()},
+                        {"persistence", {{"fields", nlohmann::json::array()}}},
+                    }})
+                    .empty());
+}
+
+TEST(ConfigPersistenceRuntime, RejectsMalformedDuplicateAndInvalidDefaults) {
+    EXPECT_THROW(resolve_persistence_declarations(plan_with({
+                     {{"key", "missing-separator"},
+                      {"type", "string"},
+                      {"default", ""},
+                      {"sensitivity", "public"}},
+                 })),
+                 RuntimePersistenceError);
+    EXPECT_THROW(resolve_persistence_declarations(plan_with({
+                     {{"key", "layout.state"},
+                      {"type", "layout-state"},
+                      {"default", nullptr},
+                      {"sensitivity", "internal"}},
+                     {{"key", "layout.state"},
+                      {"type", "layout-state"},
+                      {"default", nullptr},
+                      {"sensitivity", "internal"}},
+                 })),
+                 RuntimePersistenceError);
+    EXPECT_THROW(resolve_persistence_declarations(plan_with({
+                     {{"key", "metrics-table.columns"},
+                      {"type", "column-widths"},
+                      {"default", 42},
+                      {"sensitivity", "public"}},
+                 })),
+                 RuntimePersistenceError);
+}
+
+} // namespace

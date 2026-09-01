@@ -198,14 +198,14 @@ Table::Table(WidgetConfig config)
                 std::vector<data::ColumnMeta>{
                     {"id", "string", "auto", true, true}})) {}
 
-Table::Table(WidgetConfig config,
-             std::shared_ptr<data::TableModel> owned_model)
+Table::Table(WidgetConfig config, std::shared_ptr<data::TableModel> owned_model)
     : Table(std::move(config), *owned_model) {
     owned_model_ = std::move(owned_model);
 }
 
 Table::Table(WidgetConfig config, data::TableModel& model)
-    : DataWidget(table_config(std::move(config))), owned_model_(), model_(model),
+    : DataWidget(table_config(std::move(config))), owned_model_(),
+      model_(model),
       header_(&properties(), "header",
               [] {
                   PropertyDeclaration<bool> declaration;
@@ -326,11 +326,8 @@ Table::Table(WidgetConfig config, data::TableModel& model)
     declare_interaction_dimension("cursor", {"none", "present"}, "none");
     declare_interaction_dimension("selected", {"none", "some"}, "none");
     declare_interaction_dimension("sorting", {"idle", "active"}, "idle");
-    declare_persistence_field(PersistenceField{"column_widths",
-                                               "object",
-                                               nlohmann::json::object(),
-                                               Sensitivity::Public,
-                                               {}});
+    declare_persistence_field(PersistenceField{
+        "columns", "column-widths", "auto", Sensitivity::Public, {}});
     declare_persistence_field(PersistenceField{"column_order",
                                                "array",
                                                nlohmann::json::array(),
@@ -894,8 +891,8 @@ bool Table::assign_binding_filter(const nlohmann::json& value,
     std::map<std::string, std::string> columns;
     const bool columns_shape = value.is_object();
     if (value.is_string()) {
-        global = safe_line(value.get_ref<const std::string&>(),
-                           kMaxFilterBytes);
+        global =
+            safe_line(value.get_ref<const std::string&>(), kMaxFilterBytes);
     } else if (value.is_object()) {
         for (auto entry = value.begin(); entry != value.end(); ++entry) {
             if (!entry.value().is_string()) {
@@ -1097,7 +1094,8 @@ int Table::compare_rows(std::size_t left_index, std::size_t right_index) const {
 }
 
 bool Table::submit_sort(std::uint64_t generation, bool announce_sort_change) {
-    if (sort_executor_ == nullptr || tree() == nullptr || scheduler_ == nullptr) {
+    if (sort_executor_ == nullptr || tree() == nullptr ||
+        scheduler_ == nullptr) {
         sort_error_ = "sort worker is unavailable";
         return false;
     }
@@ -1180,11 +1178,13 @@ bool Table::submit_sort(std::uint64_t generation, bool announce_sort_change) {
     }
     ++sort_counters_.submitted;
     sort_timeout_timer_ = scheduler_->call_later(
-        sort_timeout_ms_, [owner, guard, generation] {
+        sort_timeout_ms_,
+        [owner, guard, generation] {
             if (!guard.expired()) {
                 owner->on_sort_timeout(generation);
             }
-        }, widget_scope());
+        },
+        widget_scope());
     return true;
 }
 
@@ -1257,8 +1257,9 @@ void Table::on_sort_timeout(std::uint64_t generation) {
         pending_sort_command_->first == generation) {
         const std::string correlation = pending_sort_command_->second;
         pending_sort_command_.reset();
-        commands_->complete(correlation, commands::CommandResult::failed(
-                                             command_error("sort", sort_error_)));
+        commands_->complete(correlation,
+                            commands::CommandResult::failed(
+                                command_error("sort", sort_error_)));
     }
     mark_invalidated(InvalidationClass::Paint);
 }
@@ -1410,8 +1411,7 @@ void Table::reconcile_identity() {
         }
     }
     std::optional<nlohmann::json> desired_cursor = cursor_identity();
-    if (desired_cursor.has_value() &&
-        !contains_row_key(*desired_cursor)) {
+    if (desired_cursor.has_value() && !contains_row_key(*desired_cursor)) {
         desired_cursor.reset();
         hidden_cursor_key_.reset();
     }
@@ -1987,6 +1987,136 @@ bool Table::request_autowidth(std::optional<std::string> column) {
     return true;
 }
 
+nlohmann::json Table::capture_persistence_field(std::string_view key) const {
+    if (key == "columns") {
+        if (manual_widths_.empty()) {
+            return "auto";
+        }
+        nlohmann::json widths = nlohmann::json::object();
+        for (const auto& [column, width] : manual_widths_) {
+            widths[column] = width;
+        }
+        return widths;
+    }
+    if (key == "column_order") {
+        nlohmann::json order = nlohmann::json::array();
+        for (const auto& column : columns_) {
+            order.push_back(column.key);
+        }
+        return order;
+    }
+    if (key == "sort") {
+        return sort_to_json(sorting_);
+    }
+    if (key == "selection_keys") {
+        return row_selection_.keys();
+    }
+    return Widget::capture_persistence_field(key);
+}
+
+void Table::restore_persistence_field(std::string_view key,
+                                      const nlohmann::json& value) {
+    if (key == "columns") {
+        if (value == "auto") {
+            request_autowidth();
+            return;
+        }
+        if (!value.is_object()) {
+            throw WidgetError(
+                "table.persistence: columns must be 'auto' or an object");
+        }
+        request_autowidth();
+        for (auto it = value.begin(); it != value.end(); ++it) {
+            if (!it.value().is_number_integer()) {
+                throw WidgetError(
+                    "table.persistence: column width must be an integer");
+            }
+            if (find_column(it.key()).has_value()) {
+                resize_column(it.key(), it.value().get<std::int32_t>());
+            }
+        }
+        return;
+    }
+    if (key == "column_order") {
+        if (!value.is_array()) {
+            throw WidgetError(
+                "table.persistence: column order must be an array");
+        }
+        std::vector<TableColumnSpec> reordered;
+        reordered.reserve(columns_.size());
+        std::set<std::string> selected;
+        for (const auto& item : value) {
+            if (!item.is_string()) {
+                throw WidgetError(
+                    "table.persistence: column order entries must be strings");
+            }
+            const std::string column = item.get<std::string>();
+            if (!selected.insert(column).second) {
+                throw WidgetError(
+                    "table.persistence: column order contains a duplicate");
+            }
+            const auto found = find_column(column);
+            if (found.has_value()) {
+                reordered.push_back(columns_[*found]);
+            }
+        }
+        for (const auto& column : columns_) {
+            if (selected.count(column.key) == 0) {
+                reordered.push_back(column);
+            }
+        }
+        if (!reordered.empty()) {
+            set_columns(std::move(reordered));
+        }
+        return;
+    }
+    if (key == "sort") {
+        if (!value.is_array()) {
+            throw WidgetError("table.persistence: sort must be an array");
+        }
+        std::vector<TableSortDescriptor> restored;
+        restored.reserve(value.size());
+        for (const auto& item : value) {
+            if (!item.is_object() || !item.contains("column") ||
+                !item["column"].is_string()) {
+                throw WidgetError(
+                    "table.persistence: sort entry requires a column");
+            }
+            const std::string direction = item.value("direction", "asc");
+            const std::string nulls = item.value("nulls", "last");
+            if ((direction != "asc" && direction != "desc") ||
+                (nulls != "first" && nulls != "last")) {
+                throw WidgetError("table.persistence: sort direction or null "
+                                  "policy is invalid");
+            }
+            restored.push_back(
+                {item["column"].get<std::string>(),
+                 direction == "asc" ? TableSortDirection::Asc
+                                    : TableSortDirection::Desc,
+                 nulls == "first" ? TableNulls::First : TableNulls::Last});
+        }
+        if (!set_sort(std::move(restored), false)) {
+            throw WidgetError("table.persistence: sort restore was rejected");
+        }
+        return;
+    }
+    if (key == "selection_keys") {
+        if (!value.is_array()) {
+            throw WidgetError(
+                "table.persistence: selection keys must be an array");
+        }
+        row_selection_.clear();
+        for (const auto& item : value) {
+            if (model_.contains_key(item)) {
+                row_selection_.select(item);
+            }
+        }
+        announce_selection();
+        return;
+    }
+    Widget::restore_persistence_field(key, value);
+}
+
 void Table::schedule_overflow_autowidth() {
     if (overflow_recompute_pending_) {
         if (scheduler_ != nullptr && overflow_timer_.has_value()) {
@@ -2002,8 +2132,9 @@ void Table::schedule_overflow_autowidth() {
         return;
     }
     std::weak_ptr<int> guard = alive_;
-    overflow_timer_ =
-        scheduler_->call_later(kOverflowDebounceMs, [this, guard] {
+    overflow_timer_ = scheduler_->call_later(
+        kOverflowDebounceMs,
+        [this, guard] {
             if (guard.expired()) {
                 return;
             }
@@ -2012,7 +2143,8 @@ void Table::schedule_overflow_autowidth() {
             widths_dirty_ = true;
             resolve_widths(true);
             mark_invalidated(InvalidationClass::Measure);
-        }, widget_scope());
+        },
+        widget_scope());
 }
 
 void Table::note_visible_overflow() {

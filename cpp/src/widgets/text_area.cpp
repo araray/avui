@@ -839,9 +839,37 @@ bool TextArea::paste_clipboard() {
     return paste_text(std::move(*text_value), false, false, source_bytes);
 }
 
-bool TextArea::paste_text(std::string text_value, bool, bool,
-                          std::size_t) {
+bool TextArea::paste_text(std::string text_value, bool, bool, std::size_t) {
     return insert(std::move(text_value));
+}
+
+nlohmann::json TextArea::capture_persistence_field(std::string_view key) const {
+    if (key == "scroll_anchor") {
+        return {{"line_id", top_line_id_}, {"wrap_row", top_wrap_row_}};
+    }
+    return Widget::capture_persistence_field(key);
+}
+
+void TextArea::restore_persistence_field(std::string_view key,
+                                         const nlohmann::json& value) {
+    if (key == "scroll_anchor") {
+        if (!value.is_object() || !value.contains("line_id") ||
+            !value.contains("wrap_row") ||
+            !value["line_id"].is_number_integer() ||
+            !value["wrap_row"].is_number_integer() ||
+            value["line_id"].get<std::int64_t>() < 0 ||
+            value["wrap_row"].get<std::int64_t>() < 0) {
+            throw WidgetError("text-area.persistence: invalid scroll anchor");
+        }
+        const Anchor anchor =
+            normalized_anchor({value["line_id"].get<std::uint64_t>(),
+                               value["wrap_row"].get<std::size_t>()});
+        top_line_id_ = anchor.line_id;
+        top_wrap_row_ = anchor.wrap_row;
+        mark_invalidated(InvalidationClass::Paint);
+        return;
+    }
+    Widget::restore_persistence_field(key, value);
 }
 
 bool TextArea::scroll_rows(std::int64_t delta) {
@@ -1229,8 +1257,7 @@ std::optional<Cursor> TextArea::on_cursor_request() const {
         }
         const std::int32_t x = std::min(
             content_rect().right() - 1,
-            row_text_x(rows[index]) +
-                static_cast<std::int32_t>(cell - skip));
+            row_text_x(rows[index]) + static_cast<std::int32_t>(cell - skip));
         return Cursor{Point{x, content_rect().origin.y +
                                    static_cast<std::int32_t>(index)},
                       CursorShape::Bar, true, false};
@@ -1544,8 +1571,8 @@ void TextArea::register_input_handlers() {
                      {"bracketed", true},
                      {"truncated",
                       context.event().payload.value("truncated", false)},
-                     {"size", context.event().payload.value<std::int64_t>(
-                                  "size", 0)}});
+                     {"size",
+                      context.event().payload.value<std::int64_t>("size", 0)}});
                 context.mark_handled();
             }
         }));

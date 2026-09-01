@@ -5,8 +5,8 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -104,7 +104,8 @@ class TextView : public DataWidget {
     bool set_line_decorations(std::vector<TextLineDecoration> decorations,
                               std::string* error = nullptr);
     void clear_line_decorations();
-    const std::map<std::uint64_t, TextLineDecoration>& line_decorations() const {
+    const std::map<std::uint64_t, TextLineDecoration>&
+    line_decorations() const {
         return line_decorations_;
     }
 
@@ -115,6 +116,11 @@ class TextView : public DataWidget {
     std::uint64_t scroll_line_id() const { return top_line_id_; }
     std::size_t scroll_wrap_row() const { return top_wrap_row_; }
     std::uint32_t horizontal_scroll() const { return horizontal_scroll_; }
+
+    nlohmann::json
+    capture_persistence_field(std::string_view key) const override;
+    void restore_persistence_field(std::string_view key,
+                                   const nlohmann::json& value) override;
 
     bool search(std::string query, bool case_sensitive = false);
     bool search_next();

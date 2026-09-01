@@ -19,6 +19,7 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.core import Point
+from avui.core.persistence import JsonValue
 from avui.data import TransformPlacement
 from avui.events import EventContext
 from avui.render import Attr, Painter, Style
@@ -37,6 +38,7 @@ from avui.widget import (
     PropertyError,
     Sensitivity,
     WidgetConfig,
+    WidgetError,
 )
 
 from .text_area import TextArea
@@ -64,8 +66,7 @@ def _valid_name(value: str) -> bool:
         and 0 < len(value) <= 128
         and (value[0].isascii() and (value[0].isalpha() or value[0] == "_"))
         and all(
-            character.isascii()
-            and (character.isalnum() or character in "_.-")
+            character.isascii() and (character.isalnum() or character in "_.-")
             for character in value[1:]
         )
     )
@@ -119,9 +120,15 @@ class PromptTemplateAsset:
     def __post_init__(self) -> None:
         if not _valid_name(self.name):
             raise ValueError("prompt template requires a stable name")
-        if not isinstance(self.text, str) or len(self.text.encode("utf-8")) > _MAX_TEMPLATE_BYTES:
+        if (
+            not isinstance(self.text, str)
+            or len(self.text.encode("utf-8")) > _MAX_TEMPLATE_BYTES
+        ):
             raise ValueError("prompt template text must be bounded to 1 MiB")
-        if not isinstance(self.parameters, tuple) or len(self.parameters) > _MAX_TEMPLATE_PARAMETERS:
+        if (
+            not isinstance(self.parameters, tuple)
+            or len(self.parameters) > _MAX_TEMPLATE_PARAMETERS
+        ):
             raise ValueError("prompt template parameters must be a bounded tuple")
         if len(set(self.parameters)) != len(self.parameters) or any(
             not _valid_name(parameter) for parameter in self.parameters
@@ -191,7 +198,10 @@ class AgentCompletionCandidate:
     detail: str = ""
 
     def __post_init__(self) -> None:
-        if not all(isinstance(value, str) for value in (self.insert_text, self.display, self.detail)):
+        if not all(
+            isinstance(value, str)
+            for value in (self.insert_text, self.display, self.detail)
+        ):
             raise TypeError("completion candidate fields must be strings")
 
 
@@ -211,7 +221,9 @@ class AgentCompletionResult:
     error: str = ""
 
     @classmethod
-    def success(cls, candidates: Sequence[AgentCompletionCandidate]) -> AgentCompletionResult:
+    def success(
+        cls, candidates: Sequence[AgentCompletionCandidate]
+    ) -> AgentCompletionResult:
         return cls(True, tuple(candidates), "")
 
     @classmethod
@@ -237,7 +249,10 @@ class AgentCompletionRegistration:
     def __post_init__(self) -> None:
         if not _valid_name(self.name):
             raise ValueError("completion registration requires a stable name")
-        if not isinstance(self.provider_id, str) or not 0 < len(self.provider_id) <= 256:
+        if (
+            not isinstance(self.provider_id, str)
+            or not 0 < len(self.provider_id) <= 256
+        ):
             raise ValueError("completion registration requires a bounded provider ID")
         if not callable(self.adapter):
             raise TypeError("completion adapter must be callable")
@@ -433,7 +448,9 @@ class AgentComposer(TextArea):
             PropertyDeclaration(
                 int,
                 selected.completion_budget_ms,
-                normalize=lambda value: _bounded(value, 1, 5_000, "completion_budget_ms"),
+                normalize=lambda value: _bounded(
+                    value, 1, 5_000, "completion_budget_ms"
+                ),
                 invalidation=InvalidationClass.SEMANTICS,
                 config_eligible=True,
             ),
@@ -444,7 +461,9 @@ class AgentComposer(TextArea):
             PropertyDeclaration(
                 int,
                 selected.completion_candidates,
-                normalize=lambda value: _bounded(value, 1, 1_000, "completion_candidates"),
+                normalize=lambda value: _bounded(
+                    value, 1, 1_000, "completion_candidates"
+                ),
                 invalidation=InvalidationClass.SEMANTICS,
                 config_eligible=True,
             ),
@@ -523,7 +542,9 @@ class AgentComposer(TextArea):
         self._history_capacity.add_observer(lambda _old, _new: self._trim_history())
         self._undo_capacity.add_observer(lambda _old, _new: self._trim_undo())
         self._undo_bytes.add_observer(lambda _old, _new: self._trim_undo())
-        self._completion_adapter.add_observer(lambda _old, _new: self._reset_completion())
+        self._completion_adapter.add_observer(
+            lambda _old, _new: self._reset_completion()
+        )
         self._highlight_transform.add_observer(
             lambda _old, _new: self._apply_highlight_transform()
         )
@@ -537,6 +558,39 @@ class AgentComposer(TextArea):
     @property
     def history(self) -> tuple[str, ...]:
         return tuple(self._history)
+
+    def capture_persistence_field(self, key: str) -> JsonValue:
+        if key == "history":
+            return list(self._history)
+        if key == "draft":
+            return self.value or None
+        return super().capture_persistence_field(key)
+
+    def restore_persistence_field(self, key: str, value: JsonValue) -> None:
+        if key == "history":
+            if not isinstance(value, list) or any(
+                not isinstance(item, str) for item in value
+            ):
+                raise WidgetError(
+                    "agent-composer.persistence: history must be a string array"
+                )
+            entries: list[str] = []
+            for item in value:
+                assert isinstance(item, str)
+                entries.append(item)
+            self._history.clear()
+            self.import_history(entries)
+            return
+        if key == "draft":
+            if value is None:
+                return
+            if not isinstance(value, str):
+                raise WidgetError(
+                    "agent-composer.persistence: draft must be text or null"
+                )
+            self.set_text(value)
+            return
+        super().restore_persistence_field(key, value)
 
     @property
     def undo_depth(self) -> int:
@@ -600,7 +654,10 @@ class AgentComposer(TextArea):
             self.set_cursor(
                 TextLocation(
                     self.buffer.line(line).id,
-                    min(snapshot.cursor_grapheme, grapheme_count(self.buffer.plain_line(line))),
+                    min(
+                        snapshot.cursor_grapheme,
+                        grapheme_count(self.buffer.plain_line(line)),
+                    ),
                 )
             )
             if snapshot.anchor_line is not None:
@@ -810,7 +867,11 @@ class AgentComposer(TextArea):
             return
         rules: list[TextHighlightRule] = []
         for index, item in enumerate(result.value[:64]):
-            if not isinstance(item, Mapping) or not isinstance(item.get("name"), str) or not isinstance(item.get("needle"), str):
+            if (
+                not isinstance(item, Mapping)
+                or not isinstance(item.get("name"), str)
+                or not isinstance(item.get("needle"), str)
+            ):
                 self.set_highlights(())
                 self._diagnose(
                     f"agent-composer.highlight: malformed rule at index {index}"
@@ -916,7 +977,9 @@ class AgentComposer(TextArea):
         try:
             cancel = adapter(request, sink)
             if cancel is not None and not callable(cancel):
-                raise TypeError("completion adapter cancellation must be callable or None")
+                raise TypeError(
+                    "completion adapter cancellation must be callable or None"
+                )
             self._completion_cancel = cancel
         except Exception as error:
             self._finish_completion(
@@ -937,7 +1000,9 @@ class AgentComposer(TextArea):
         self._completion_cancel = None
         if not result.ok:
             self._completion_candidates = ()
-            self._diagnose(f"agent-composer.complete: {result.error or 'adapter failed'}")
+            self._diagnose(
+                f"agent-composer.complete: {result.error or 'adapter failed'}"
+            )
             return
         candidates: list[AgentCompletionCandidate] = []
         limit = self._completion_limit.get()
@@ -971,9 +1036,7 @@ class AgentComposer(TextArea):
             try:
                 self._completion_cancel()
             except Exception as error:
-                self._diagnose(
-                    f"agent-composer.complete: cancellation failed: {error}"
-                )
+                self._diagnose(f"agent-composer.complete: cancellation failed: {error}")
         self._completion_cancel = None
         self._pending_completion_id = None
 
@@ -1080,7 +1143,9 @@ class AgentComposer(TextArea):
 
         def done(ok: bool, error: str = "") -> None:
             if type(ok) is not bool or not isinstance(error, str):
-                raise TypeError("submission completion requires boolean status and text error")
+                raise TypeError(
+                    "submission completion requires boolean status and text error"
+                )
             selected = owner()
             if queue is None or selected is None:
                 return
@@ -1143,9 +1208,7 @@ class AgentComposer(TextArea):
             try:
                 self._submission_cancel()
             except Exception as error:
-                self._diagnose(
-                    f"agent-composer.submit: cancellation failed: {error}"
-                )
+                self._diagnose(f"agent-composer.submit: cancellation failed: {error}")
         self._submission_cancel = None
         self._submission_pending = False
         self._pending_submission_id = 0
@@ -1189,19 +1252,26 @@ class AgentComposer(TextArea):
         elif key == "Esc":
             command = "composer.cancel", None
         elif key in {"Left", "Shift+Left", "Right", "Shift+Right"}:
-            command = "text.move_cursor", {
-                "delta": -1 if "Left" in key else 1,
-                "extend": key.startswith("Shift+"),
-            }
+            command = (
+                "text.move_cursor",
+                {
+                    "delta": -1 if "Left" in key else 1,
+                    "extend": key.startswith("Shift+"),
+                },
+            )
         elif key in {"Up", "Shift+Up", "Down", "Shift+Down"}:
-            command = "text.move_line", {
-                "delta": -1 if "Up" in key else 1,
-                "extend": key.startswith("Shift+"),
-            }
+            command = (
+                "text.move_line",
+                {
+                    "delta": -1 if "Up" in key else 1,
+                    "extend": key.startswith("Shift+"),
+                },
+            )
         elif key in {"Backspace", "Delete"}:
-            command = "text.delete", {
-                "direction": "forward" if key == "Delete" else "backward"
-            }
+            command = (
+                "text.delete",
+                {"direction": "forward" if key == "Delete" else "backward"},
+            )
         elif key == "Ctrl+A":
             command = "text.select", {"mode": "all"}
         elif key == "Ctrl+C" and selected.has_selection:
@@ -1212,17 +1282,23 @@ class AgentComposer(TextArea):
         elif key == "Ctrl+V":
             command = "text.paste", None
         elif key in {"Home", "End", "Shift+Home", "Shift+End"}:
-            command = "text.move_boundary", {
-                "scope": "line",
-                "edge": "end" if "End" in key else "start",
-                "extend": key.startswith("Shift+"),
-            }
+            command = (
+                "text.move_boundary",
+                {
+                    "scope": "line",
+                    "edge": "end" if "End" in key else "start",
+                    "extend": key.startswith("Shift+"),
+                },
+            )
         elif key in {"Ctrl+Home", "Ctrl+End", "Ctrl+Shift+Home", "Ctrl+Shift+End"}:
-            command = "text.move_boundary", {
-                "scope": "document",
-                "edge": "end" if "End" in key else "start",
-                "extend": "Shift" in key,
-            }
+            command = (
+                "text.move_boundary",
+                {
+                    "scope": "document",
+                    "edge": "end" if "End" in key else "start",
+                    "extend": "Shift" in key,
+                },
+            )
         if command is None:
             return False
         context.dispatch_command(command[0], command[1])
@@ -1300,12 +1376,15 @@ class AgentComposer(TextArea):
             lambda selected, _context: selected._command_result(
                 selected.submit(), "agent-composer.submit: draft is empty or pending"
             ),
-            lambda selected, _context: not selected.submission_pending and bool(selected.value),
+            lambda selected, _context: (
+                not selected.submission_pending and bool(selected.value)
+            ),
         )
         add(
             "composer.cancel",
             lambda selected, _context: selected._command_result(
-                selected.cancel_or_clear(), "agent-composer.cancel: nothing to cancel or clear"
+                selected.cancel_or_clear(),
+                "agent-composer.cancel: nothing to cancel or clear",
             ),
         )
         add(
@@ -1335,7 +1414,8 @@ class AgentComposer(TextArea):
         add(
             "composer.complete",
             lambda selected, _context: selected._command_result(
-                selected.request_completion(), "agent-composer.complete: request was not started"
+                selected.request_completion(),
+                "agent-composer.complete: request was not started",
             ),
         )
         add(

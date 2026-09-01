@@ -64,9 +64,8 @@ std::string ascii_fold_regex(std::string_view value) {
             escaped = true;
         } else {
             const auto byte = static_cast<unsigned char>(c);
-            out.push_back(byte < 0x80
-                              ? static_cast<char>(std::tolower(byte))
-                              : c);
+            out.push_back(byte < 0x80 ? static_cast<char>(std::tolower(byte))
+                                      : c);
         }
     }
     return out;
@@ -547,8 +546,7 @@ void ListView::reconcile_identity() {
     };
     std::optional<nlohmann::json> desired_cursor =
         hidden_cursor_key_.has_value() ? hidden_cursor_key_ : cursor_.key();
-    if (desired_cursor.has_value() &&
-        !model_.contains_key(*desired_cursor)) {
+    if (desired_cursor.has_value() && !model_.contains_key(*desired_cursor)) {
         desired_cursor.reset();
         hidden_cursor_key_.reset();
     }
@@ -584,9 +582,8 @@ void ListView::rebuild_index(bool announce_filter_change) {
     const data::BudgetRegex* compiled_regex = nullptr;
     if (!filter_.get().empty() && filter_mode_value_ == ListFilterMode::Regex) {
         data::BudgetRegex::CompileError error;
-        const std::string pattern = case_sensitive()
-                                        ? filter_.get()
-                                        : ascii_fold_regex(filter_.get());
+        const std::string pattern =
+            case_sensitive() ? filter_.get() : ascii_fold_regex(filter_.get());
         if (!data::BudgetRegex::compile(pattern, regex, error)) {
             filter_error_ = "invalid filter at " +
                             std::to_string(error.position) + ": " +
@@ -653,6 +650,53 @@ VisibleRange ListView::visible_range() const {
     const std::int64_t rows = std::max<std::int64_t>(
         0, content_rect().size.height - (show_count_.get() ? 1 : 0));
     return compute_visible_range(indices_.size(), scroll_.row(), rows);
+}
+
+nlohmann::json ListView::capture_persistence_field(std::string_view key) const {
+    if (key == "cursor_key") {
+        const auto& cursor = cursor_identity();
+        return cursor.has_value() ? nlohmann::json{{"key", *cursor}}
+                                  : nlohmann::json(nullptr);
+    }
+    if (key == "selection_keys") {
+        return selection_.keys();
+    }
+    return DataWidget::capture_persistence_field(key);
+}
+
+void ListView::restore_persistence_field(std::string_view key,
+                                         const nlohmann::json& value) {
+    if (key == "cursor_key") {
+        if (value.is_null()) {
+            return;
+        }
+        if (!value.is_object() || !value.contains("key")) {
+            throw WidgetError(
+                "list-view.persistence: cursor key must be {key: ...} or null");
+        }
+        const auto& restored = value["key"];
+        if (model_.contains_key(restored)) {
+            hidden_cursor_key_ = restored;
+            reconcile_identity();
+        }
+        return;
+    }
+    if (key == "selection_keys") {
+        if (!value.is_array()) {
+            throw WidgetError(
+                "list-view.persistence: selection keys must be an array");
+        }
+        selection_.clear();
+        for (const auto& restored : value) {
+            if (model_.contains_key(restored)) {
+                selection_.select(restored);
+            }
+        }
+        set_interaction("selected", selection_.empty() ? "none" : "some");
+        mark_invalidated(InvalidationClass::Paint);
+        return;
+    }
+    DataWidget::restore_persistence_field(key, value);
 }
 
 void ListView::keep_cursor_visible() {
@@ -829,12 +873,14 @@ bool ListView::type_ahead(std::string inserted) {
             scheduler_->cancel(*typeahead_timer_);
         }
         std::weak_ptr<int> guard = alive_;
-        typeahead_timer_ =
-            scheduler_->call_later(kTypeaheadResetMs, [this, guard] {
+        typeahead_timer_ = scheduler_->call_later(
+            kTypeaheadResetMs,
+            [this, guard] {
                 if (!guard.expired()) {
                     reset_typeahead();
                 }
-            }, widget_scope());
+            },
+            widget_scope());
     }
     const std::string query = ascii_fold(typeahead_);
     for (std::size_t step = 1; step <= indices_.size(); ++step) {
@@ -1244,9 +1290,8 @@ nlohmann::json ListView::inspect() const {
         {"empty_text", empty_text_.get()},
         {"item_renderer", item_renderer_.get()},
         {"renderer_failed", renderer_failed_},
-        {"cursor_key",
-         cursor_identity().has_value() ? *cursor_identity()
-                                       : nlohmann::json(nullptr)},
+        {"cursor_key", cursor_identity().has_value() ? *cursor_identity()
+                                                     : nlohmann::json(nullptr)},
         {"cursor_visible_key",
          cursor_.key().has_value() ? *cursor_.key() : nlohmann::json(nullptr)},
         {"cursor_row", cursor_.row()},

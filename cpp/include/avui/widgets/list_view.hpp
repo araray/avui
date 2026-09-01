@@ -99,6 +99,11 @@ class ListView final : public DataWidget {
     bool scroll_rows(std::int64_t delta);
     bool type_ahead(std::string text);
 
+    nlohmann::json
+    capture_persistence_field(std::string_view key) const override;
+    void restore_persistence_field(std::string_view key,
+                                   const nlohmann::json& value) override;
+
     std::vector<std::string> style_parts() const override {
         return {"cursor", "selected", "match", "count"};
     }

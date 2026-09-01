@@ -214,11 +214,16 @@ def test_defaults_validation_owned_model_and_registration() -> None:
     assert table.filter_mode is TableFilterMode.SUBSTRING
     assert table.presentation_state is PresentationState.EMPTY
     assert {field.key for field in table.persistence_fields} == {
-        "column_widths",
+        "columns",
         "column_order",
         "sort",
         "selection_keys",
     }
+    columns_field = next(
+        field for field in table.persistence_fields if field.key == "columns"
+    )
+    assert columns_field.type == "column-widths"
+    assert columns_field.default == "auto"
     with pytest.raises(PropertyError, match="selection"):
         table.selection_mode_property.set("many")
     with pytest.raises(PropertyError, match="filter_mode"):
@@ -238,6 +243,45 @@ def test_defaults_validation_owned_model_and_registration() -> None:
     factory = registration.configured_factory
     assert factory is not None
     assert isinstance(factory(WidgetConfig("factory")), Table)
+
+
+def test_persistence_adapters_round_trip_compound_table_state() -> None:
+    model = TableModel(
+        "table-model",
+        "id",
+        [
+            ColumnMeta("id", "string", "fixed(3)"),
+            ColumnMeta("name", "string", "fixed(8)"),
+            ColumnMeta("score", "int", "fixed(5)"),
+        ],
+    )
+    assert model.apply_merge(
+        [
+            {"id": "a", "name": "alpha", "score": 1},
+            {"id": "b", "name": "beta", "score": 2},
+        ],
+        MergePolicy.REPLACE,
+    ).ok
+    table = Table(WidgetConfig("table"), model)
+
+    assert table.resize_column("name", 17)
+    assert table.capture_persistence_field("columns") == {"name": 17}
+    table.restore_persistence_field("columns", "auto")
+    assert table.capture_persistence_field("columns") == "auto"
+
+    table.restore_persistence_field("column_order", ["score", "id"])
+    assert [column.key for column in table.columns] == ["score", "id", "name"]
+
+    table.restore_persistence_field(
+        "sort",
+        [{"column": "score", "direction": "desc", "nulls": "last"}],
+    )
+    assert table.sorting == (
+        TableSortDescriptor("score", TableSortDirection.DESC, TableNulls.LAST),
+    )
+
+    table.restore_persistence_field("selection_keys", ["b", "missing"])
+    assert table.capture_persistence_field("selection_keys") == ["b"]
 
 
 def test_empty_injected_model_is_retained() -> None:
@@ -448,16 +492,11 @@ def test_rejected_sort_completion_recovers_at_deadline() -> None:
         table.set_sort_executor(executor)
         table.set_sort_timeout_ms(25)
         runtime.mount(table)
-        assert table.set_sort(
-            (TableSortDescriptor("name", TableSortDirection.DESC),)
-        )
+        assert table.set_sort((TableSortDescriptor("name", TableSortDirection.DESC),))
         runtime.queue.set_shutdown_admission(True)
         release_worker.set()
         deadline = time.monotonic() + 2
-        while (
-            table.sort_counters.queue_rejected != 1
-            and time.monotonic() < deadline
-        ):
+        while table.sort_counters.queue_rejected != 1 and time.monotonic() < deadline:
             time.sleep(0.001)
         assert table.sort_counters.queue_rejected == 1
         assert table.sorting_active

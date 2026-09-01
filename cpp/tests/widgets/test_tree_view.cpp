@@ -23,8 +23,7 @@ WidgetConfig config(std::string id) {
 
 nlohmann::json node(std::string id, std::string label,
                     bool has_children = false) {
-    nlohmann::json value =
-        {{"id", std::move(id)}, {"label", std::move(label)}};
+    nlohmann::json value = {{"id", std::move(id)}, {"label", std::move(label)}};
     if (has_children) {
         value["has_children"] = true;
     }
@@ -97,8 +96,8 @@ struct TreeViewFixture : ::testing::Test {
 
     TreeView& mount(std::int32_t width = 24, std::int32_t height = 4) {
         auto owner = std::make_unique<TreeView>(config("tree"), *model);
-        view = static_cast<TreeView*>(
-            &widget_tree->mount_root(std::move(owner)));
+        view =
+            static_cast<TreeView*>(&widget_tree->mount_root(std::move(owner)));
         layout::LayoutContext layout;
         view->measure(layout, Size{width, height});
         view->arrange(layout, Rect{0, 0, width, height});
@@ -115,13 +114,12 @@ struct TreeViewFixture : ::testing::Test {
     }
 
     Event mouse(std::int32_t x, std::int32_t y) {
-        return emitter.emit("input.mouse.pressed",
-                            {{"x", x},
-                             {"y", y},
-                             {"button", "left"},
-                             {"delta_x", 0},
-                             {"delta_y", 0},
-                             {"capture", false}});
+        return emitter.emit("input.mouse.pressed", {{"x", x},
+                                                    {"y", y},
+                                                    {"button", "left"},
+                                                    {"delta_x", 0},
+                                                    {"delta_y", 0},
+                                                    {"capture", false}});
     }
 };
 
@@ -135,8 +133,7 @@ TEST(TreeViewGolden, AsciiConnectorsExpansionCursorAndSelectionAreExact) {
     ASSERT_TRUE(view.expand("root"));
     ASSERT_TRUE(view.toggle_selection());
     EXPECT_EQ(paint_rows(view, 16, 3),
-              (std::vector<std::string>{"- root          ",
-                                        "|-  alpha       ",
+              (std::vector<std::string>{"- root          ", "|-  alpha       ",
                                         "+-  beta        "}));
 
     layout::LayoutContext layout;
@@ -268,6 +265,16 @@ TEST_F(TreeViewFixture, AccessibilityUsesHierarchyAndViewportPositions) {
     ASSERT_EQ(mounted.persistence_fields().size(), 2u);
     EXPECT_EQ(mounted.persistence_fields()[0].key, "expanded_keys");
     EXPECT_EQ(mounted.persistence_fields()[1].key, "selection_keys");
+    ASSERT_TRUE(mounted.toggle_selection());
+    EXPECT_EQ(mounted.capture_persistence_field("expanded_keys"),
+              nlohmann::json::array({"root"}));
+    EXPECT_EQ(mounted.capture_persistence_field("selection_keys"),
+              nlohmann::json::array({"other"}));
+    mounted.restore_persistence_field("expanded_keys", nlohmann::json::array());
+    EXPECT_FALSE(mounted.is_expanded("root"));
+    mounted.restore_persistence_field("expanded_keys",
+                                      nlohmann::json::array({"root"}));
+    EXPECT_TRUE(mounted.is_expanded("root"));
 }
 
 TEST(TreeView, LargeProjectionPaintAndAccessibilityStayViewportBounded) {
@@ -276,8 +283,8 @@ TEST(TreeView, LargeProjectionPaintAndAccessibilityStayViewportBounded) {
     std::vector<nlohmann::json> children;
     children.reserve(100000);
     for (int index = 0; index < 100000; ++index) {
-        children.push_back({{"id", index},
-                            {"label", "row-" + std::to_string(index)}});
+        children.push_back(
+            {{"id", index}, {"label", "row-" + std::to_string(index)}});
     }
     std::string error;
     ASSERT_TRUE(model.add_children("root", std::move(children), error))

@@ -95,8 +95,7 @@ style::GlyphSetKind selected_glyph_kind(const TreeView& widget) {
         .kind;
 }
 
-std::string command_error(std::string_view action,
-                          std::string_view detail) {
+std::string command_error(std::string_view action, std::string_view detail) {
     return "tree-view." + std::string(action) + ": " + std::string(detail);
 }
 
@@ -113,14 +112,13 @@ WidgetConfig TreeView::tree_config(WidgetConfig config) {
     return config;
 }
 
-TreeView::TreeView(WidgetConfig config)
-    : TreeView(std::move(config), "id") {}
+TreeView::TreeView(WidgetConfig config) : TreeView(std::move(config), "id") {}
 
 TreeView::TreeView(WidgetConfig config, std::string node_key)
-    : TreeView(config, std::make_shared<data::TreeModel>(
-                           (config.id.empty() ? "tree-view" : config.id) +
-                               ".model",
-                           std::move(node_key))) {}
+    : TreeView(config,
+               std::make_shared<data::TreeModel>(
+                   (config.id.empty() ? "tree-view" : config.id) + ".model",
+                   std::move(node_key))) {}
 
 TreeView::TreeView(WidgetConfig config,
                    std::shared_ptr<data::TreeModel> owned_model)
@@ -130,26 +128,29 @@ TreeView::TreeView(WidgetConfig config,
 
 TreeView::TreeView(WidgetConfig config, data::TreeModel& model)
     : DataWidget(tree_config(std::move(config))), model_(model),
-      lazy_(&properties(), "lazy", [] {
-          PropertyDeclaration<bool> declaration;
-          declaration.invalidation = InvalidationClass::Semantics;
-          declaration.config_eligible = true;
-          return declaration;
-      }()),
-      indent_(&properties(), "indent", [] {
-          PropertyDeclaration<std::int64_t> declaration;
-          declaration.initial = 2;
-          declaration.invalidation = InvalidationClass::Measure;
-          declaration.normalize = [](std::int64_t value) {
-              if (value < 1 || value > 16) {
-                  throw PropertyError(
-                      "tree-view.indent: expected an integer in [1, 16]");
-              }
-              return value;
-          };
-          declaration.config_eligible = true;
-          return declaration;
-      }()),
+      lazy_(&properties(), "lazy",
+            [] {
+                PropertyDeclaration<bool> declaration;
+                declaration.invalidation = InvalidationClass::Semantics;
+                declaration.config_eligible = true;
+                return declaration;
+            }()),
+      indent_(
+          &properties(), "indent",
+          [] {
+              PropertyDeclaration<std::int64_t> declaration;
+              declaration.initial = 2;
+              declaration.invalidation = InvalidationClass::Measure;
+              declaration.normalize = [](std::int64_t value) {
+                  if (value < 1 || value > 16) {
+                      throw PropertyError(
+                          "tree-view.indent: expected an integer in [1, 16]");
+                  }
+                  return value;
+              };
+              declaration.config_eligible = true;
+              return declaration;
+          }()),
       connectors_(&properties(), "connectors", [] {
           PropertyDeclaration<std::string> declaration;
           declaration.initial = "auto";
@@ -169,12 +170,16 @@ TreeView::TreeView(WidgetConfig config, data::TreeModel& model)
     declare_interaction_dimension("cursor", {"none", "present"}, "none");
     declare_interaction_dimension("selected", {"none", "some"}, "none");
     declare_interaction_dimension("expanded", {"none", "some"}, "none");
-    declare_persistence_field(PersistenceField{
-        "expanded_keys", "array", nlohmann::json::array(),
-        Sensitivity::Public, {}});
-    declare_persistence_field(PersistenceField{
-        "selection_keys", "array", nlohmann::json::array(),
-        Sensitivity::Public, {}});
+    declare_persistence_field(PersistenceField{"expanded_keys",
+                                               "array",
+                                               nlohmann::json::array(),
+                                               Sensitivity::Public,
+                                               {}});
+    declare_persistence_field(PersistenceField{"selection_keys",
+                                               "array",
+                                               nlohmann::json::array(),
+                                               Sensitivity::Public,
+                                               {}});
 
     lazy_.add_observer([this](const bool&, const bool& value) {
         if (!value) {
@@ -210,7 +215,7 @@ std::optional<RowIndex>
 TreeView::find_visible_key(const nlohmann::json& key) const {
     const auto found = positions_.find(key);
     return found == positions_.end() ? std::nullopt
-                                    : std::optional<RowIndex>(found->second);
+                                     : std::optional<RowIndex>(found->second);
 }
 
 std::string TreeView::label_for(const nlohmann::json& key) const {
@@ -222,9 +227,8 @@ std::string TreeView::label_for(const nlohmann::json& key) const {
         for (const char* field : {"label", "name"}) {
             const auto found = value->find(field);
             if (found != value->end()) {
-                return safe_line(found->is_string()
-                                     ? found->get<std::string>()
-                                     : found->dump(),
+                return safe_line(found->is_string() ? found->get<std::string>()
+                                                    : found->dump(),
                                  kMaxLabelBytes);
             }
         }
@@ -252,10 +256,10 @@ bool TreeView::expandable(const nlohmann::json& key) const {
 }
 
 std::int32_t TreeView::disclosure_x(const VisibleNode& node) const {
-    const std::uint64_t x =
-        static_cast<std::uint64_t>(node.depth) *
-        static_cast<std::uint64_t>(indent_.get());
-    return x > static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max())
+    const std::uint64_t x = static_cast<std::uint64_t>(node.depth) *
+                            static_cast<std::uint64_t>(indent_.get());
+    return x > static_cast<std::uint64_t>(
+                   std::numeric_limits<std::int32_t>::max())
                ? std::numeric_limits<std::int32_t>::max()
                : static_cast<std::int32_t>(x);
 }
@@ -275,20 +279,17 @@ void TreeView::rebuild_projection() {
     std::vector<Pending> stack;
     stack.reserve(roots.size());
     for (std::size_t index = roots.size(); index > 0; --index) {
-        stack.push_back(Pending{roots[index - 1], 0,
-                                static_cast<std::uint32_t>(index),
-                                static_cast<std::uint32_t>(roots.size()),
-                                index == roots.size()});
+        stack.push_back(Pending{
+            roots[index - 1], 0, static_cast<std::uint32_t>(index),
+            static_cast<std::uint32_t>(roots.size()), index == roots.size()});
     }
     while (!stack.empty()) {
         Pending pending = std::move(stack.back());
         stack.pop_back();
         const RowIndex row = static_cast<RowIndex>(projection_.size());
         positions_.emplace(pending.key, row);
-        projection_.push_back(VisibleNode{std::move(pending.key),
-                                          pending.depth,
-                                          pending.position,
-                                          pending.set_size,
+        projection_.push_back(VisibleNode{std::move(pending.key), pending.depth,
+                                          pending.position, pending.set_size,
                                           pending.last});
         const nlohmann::json& key = projection_.back().key;
         if (expanded_.count(key) == 0) {
@@ -296,11 +297,10 @@ void TreeView::rebuild_projection() {
         }
         const std::vector<nlohmann::json> children = model_.children_of(key);
         for (std::size_t index = children.size(); index > 0; --index) {
-            stack.push_back(Pending{
-                children[index - 1], pending.depth + 1,
-                static_cast<std::uint32_t>(index),
-                static_cast<std::uint32_t>(children.size()),
-                index == children.size()});
+            stack.push_back(Pending{children[index - 1], pending.depth + 1,
+                                    static_cast<std::uint32_t>(index),
+                                    static_cast<std::uint32_t>(children.size()),
+                                    index == children.size()});
         }
     }
     reconcile_identity();
@@ -321,8 +321,7 @@ void TreeView::reconcile_identity() {
     scroll_.reanchor(
         projection_.size(), [this](RowIndex row) { return key_at(row); },
         [this](const nlohmann::json& key) { return find_visible_key(key); });
-    set_interaction("cursor",
-                    cursor_.key().has_value() ? "present" : "none");
+    set_interaction("cursor", cursor_.key().has_value() ? "present" : "none");
     set_interaction("selected", selection_.empty() ? "none" : "some");
     set_interaction("expanded", expanded_.empty() ? "none" : "some");
     keep_cursor_visible();
@@ -332,6 +331,45 @@ std::vector<nlohmann::json> TreeView::expanded_keys() const {
     return {expanded_.begin(), expanded_.end()};
 }
 
+nlohmann::json TreeView::capture_persistence_field(std::string_view key) const {
+    if (key == "expanded_keys") {
+        return expanded_keys();
+    }
+    if (key == "selection_keys") {
+        return selection_.keys();
+    }
+    return DataWidget::capture_persistence_field(key);
+}
+
+void TreeView::restore_persistence_field(std::string_view key,
+                                         const nlohmann::json& value) {
+    if (key != "expanded_keys" && key != "selection_keys") {
+        DataWidget::restore_persistence_field(key, value);
+        return;
+    }
+    if (!value.is_array()) {
+        throw WidgetError("tree-view.persistence: keys must be an array");
+    }
+    if (key == "expanded_keys") {
+        expanded_.clear();
+        for (const auto& restored : value) {
+            if (model_.contains(restored) && expandable(restored)) {
+                expanded_.insert(restored);
+            }
+        }
+        rebuild_projection();
+        return;
+    }
+    selection_.clear();
+    for (const auto& restored : value) {
+        if (model_.contains(restored)) {
+            selection_.select(restored);
+        }
+    }
+    set_interaction("selected", selection_.empty() ? "none" : "some");
+    mark_invalidated(InvalidationClass::Paint);
+}
+
 bool TreeView::is_expanded(const nlohmann::json& key) const {
     return expanded_.count(key) != 0;
 }
@@ -339,13 +377,13 @@ bool TreeView::is_expanded(const nlohmann::json& key) const {
 TreeBranchState TreeView::branch_state(const nlohmann::json& key) const {
     const auto found = branch_status_.find(key);
     return found == branch_status_.end() ? TreeBranchState::Ready
-                                        : found->second.state;
+                                         : found->second.state;
 }
 
 std::string TreeView::branch_error(const nlohmann::json& key) const {
     const auto found = branch_status_.find(key);
     return found == branch_status_.end() ? std::string{}
-                                        : found->second.message;
+                                         : found->second.message;
 }
 
 VisibleRange TreeView::visible_range() const {
@@ -430,10 +468,9 @@ void TreeView::keep_cursor_visible() {
         scroll_.scroll_to(cursor_.row(), projection_.size(),
                           [this](RowIndex row) { return key_at(row); });
     } else if (cursor_.row() >= scroll_.row() + viewport) {
-        scroll_.scroll_to(static_cast<std::int64_t>(cursor_.row()) - viewport +
-                              1,
-                          projection_.size(),
-                          [this](RowIndex row) { return key_at(row); });
+        scroll_.scroll_to(
+            static_cast<std::int64_t>(cursor_.row()) - viewport + 1,
+            projection_.size(), [this](RowIndex row) { return key_at(row); });
     }
 }
 
@@ -466,10 +503,9 @@ bool TreeView::move_cursor_edge(bool end) {
         return false;
     }
     const RowIndex before = cursor_.row();
-    cursor_.scroll_to(end ? static_cast<std::int64_t>(projection_.size() - 1)
-                          : 0,
-                      projection_.size(),
-                      [this](RowIndex row) { return key_at(row); });
+    cursor_.scroll_to(
+        end ? static_cast<std::int64_t>(projection_.size() - 1) : 0,
+        projection_.size(), [this](RowIndex row) { return key_at(row); });
     keep_cursor_visible();
     mark_invalidated(InvalidationClass::Paint);
     return before != cursor_.row();
@@ -518,8 +554,7 @@ void TreeView::announce_selection() {
     set_interaction("selected", selection_.empty() ? "none" : "some");
     if (mounted()) {
         emit_event("tree.selection_changed",
-                   {{"keys", selection_.keys()},
-                    {"count", selection_.size()}});
+                   {{"keys", selection_.keys()}, {"count", selection_.size()}});
     }
     mark_invalidated(InvalidationClass::Semantics);
 }
@@ -579,9 +614,9 @@ bool TreeView::click_row(RowIndex row, std::int32_t content_x) {
     return true;
 }
 
-bool TreeView::complete_branch_load(
-    const nlohmann::json& parent, std::vector<nlohmann::json> children,
-    std::string& error) {
+bool TreeView::complete_branch_load(const nlohmann::json& parent,
+                                    std::vector<nlohmann::json> children,
+                                    std::string& error) {
     const auto pending = branch_status_.find(parent);
     if (!model_.contains(parent) || pending == branch_status_.end() ||
         pending->second.state != TreeBranchState::Loading) {
@@ -614,11 +649,11 @@ bool TreeView::fail_branch_load(const nlohmann::json& parent,
     branch_status_[parent] = {TreeBranchState::Error, message};
     rebuild_projection();
     if (mounted()) {
-        emit_event("tree.branch_error",
-                   {{"key", parent},
-                    {"message", message.empty() ? "branch load failed"
-                                                : message},
-                    {"retryable", true}});
+        emit_event(
+            "tree.branch_error",
+            {{"key", parent},
+             {"message", message.empty() ? "branch load failed" : message},
+             {"retryable", true}});
     }
     return true;
 }
@@ -688,12 +723,12 @@ void TreeView::paint_content(Painter& painter) const {
         }
         const bool can_expand = expandable(node.key);
         const std::string disclosure_text =
-            !can_expand ? " "
-                        : (is_expanded(node.key) ? glyphs.expanded
-                                                 : glyphs.collapsed);
-        painter.write_text(
-            Point{content.origin.x + disclosure, y}, disclosure_text,
-            row_style.merge(resolved_part_style("disclosure")));
+            !can_expand
+                ? " "
+                : (is_expanded(node.key) ? glyphs.expanded : glyphs.collapsed);
+        painter.write_text(Point{content.origin.x + disclosure, y},
+                           disclosure_text,
+                           row_style.merge(resolved_part_style("disclosure")));
 
         std::string body = " " + label_for(node.key);
         std::string status_text;
@@ -721,14 +756,14 @@ void TreeView::paint_content(Painter& painter) const {
             Point{content.origin.x + body_x, y},
             ellipsize(body, available, layout::EllipsisPlacement::End),
             row_style);
-        if (status != branch_status_.end() && status_offset != std::string::npos &&
+        if (status != branch_status_.end() &&
+            status_offset != std::string::npos &&
             body_x + static_cast<std::int32_t>(status_offset) <
                 content.size.width) {
-            const Style status_style = status->second.state ==
-                                               TreeBranchState::Error
-                                           ? resolved_part_style("branch-error")
-                                           : resolved_part_style(
-                                                 "branch-loading");
+            const Style status_style =
+                status->second.state == TreeBranchState::Error
+                    ? resolved_part_style("branch-error")
+                    : resolved_part_style("branch-loading");
             painter.write_text(
                 Point{content.origin.x + body_x +
                           static_cast<std::int32_t>(status_offset),
@@ -805,10 +840,9 @@ void TreeView::register_commands() {
             std::string(this->id()), nullptr,
             [guard, handler = std::move(handler)](
                 const commands::CommandContext& context) {
-                return guard.expired()
-                           ? commands::CommandResult::failed(
-                                 "tree view was destroyed")
-                           : handler(context);
+                return guard.expired() ? commands::CommandResult::failed(
+                                             "tree view was destroyed")
+                                       : handler(context);
             }));
     };
     add("tree.expand", [this](const commands::CommandContext&) {
@@ -834,8 +868,8 @@ void TreeView::register_commands() {
     add("tree.cursor_edge", [this](const commands::CommandContext& context) {
         const std::string edge = context.args.value("edge", "");
         if (edge != "start" && edge != "end") {
-            return commands::CommandResult::failed(command_error(
-                "cursor_edge", "edge must be start or end"));
+            return commands::CommandResult::failed(
+                command_error("cursor_edge", "edge must be start or end"));
         }
         move_cursor_edge(edge == "end");
         return commands::CommandResult::completed();
@@ -864,8 +898,7 @@ void TreeView::register_input_handlers() {
     }
     std::weak_ptr<int> guard = alive_;
     router_handlers_.push_back(router_->add_handler(
-        *this, "input.key.pressed",
-        [guard](events::EventContext& context) {
+        *this, "input.key.pressed", [guard](events::EventContext& context) {
             if (guard.expired()) {
                 return;
             }
@@ -996,8 +1029,9 @@ nlohmann::json TreeView::inspect() const {
         branches.push_back({
             {"key", key},
             {"state", branch_state_name(status.state)},
-            {"message", status.message.empty() ? nlohmann::json(nullptr)
-                                                : nlohmann::json(status.message)},
+            {"message", status.message.empty()
+                            ? nlohmann::json(nullptr)
+                            : nlohmann::json(status.message)},
         });
     }
     out["tree_view"] = {

@@ -59,16 +59,16 @@ struct FormFixture : ::testing::Test {
         tree_config.router = &router;
         tree_config.focus = &focus;
         tree_config.emitter = &emitter;
-        tree_config.widget_event_sink =
-            [this](const Event& event) { widget_events.push_back(event); };
+        tree_config.widget_event_sink = [this](const Event& event) {
+            widget_events.push_back(event);
+        };
         tree_config.diagnostic_sink = [this](std::string message) {
             diagnostics.push_back(std::move(message));
         };
         tree = std::make_unique<WidgetTree>(std::move(tree_config));
     }
 
-    template <typename T>
-    T& mount(std::unique_ptr<T> owner, Size size) {
+    template <typename T> T& mount(std::unique_ptr<T> owner, Size size) {
         T* control = owner.get();
         tree->mount_root(std::move(owner));
         layout::LayoutContext context;
@@ -82,40 +82,35 @@ struct FormFixture : ::testing::Test {
     }
 
     Event key(std::string name, bool repeat = false) {
-        return emitter.emit("input.key.pressed",
-                            {{"key", std::move(name)},
-                             {"text", nullptr},
-                             {"repeat", repeat}});
+        return emitter.emit(
+            "input.key.pressed",
+            {{"key", std::move(name)}, {"text", nullptr}, {"repeat", repeat}});
     }
 
     Event mouse(std::string type, int x, int y) {
-        return emitter.emit(std::move(type),
-                            {{"x", x},
-                             {"y", y},
-                             {"button", "left"},
-                             {"delta_x", 0},
-                             {"delta_y", 0},
-                             {"capture", false}});
+        return emitter.emit(std::move(type), {{"x", x},
+                                              {"y", y},
+                                              {"button", "left"},
+                                              {"delta_x", 0},
+                                              {"delta_y", 0},
+                                              {"capture", false}});
     }
 };
 
 TEST(FormControls, BooleanControlsExposeSemanticAndMonochromeStates) {
     Checkbox checkbox(config("terms"));
     checkbox.set_label("Accept terms");
-    EXPECT_EQ(canvas_row(paint(checkbox, Size{20, 1})),
-              "[ ] Accept terms    ");
+    EXPECT_EQ(canvas_row(paint(checkbox, Size{20, 1})), "[ ] Accept terms    ");
 
     checkbox.set_checked(true);
     checkbox.set_invalid(true);
     EXPECT_TRUE(checkbox.pseudo_state("checked"));
     EXPECT_TRUE(checkbox.pseudo_state("invalid"));
-    EXPECT_EQ(canvas_row(paint(checkbox, Size{20, 1})),
-              "![x] Accept terms   ");
+    EXPECT_EQ(canvas_row(paint(checkbox, Size{20, 1})), "![x] Accept terms   ");
 
     checkbox.set_disabled(true);
     EXPECT_EQ(checkbox.enablement(), Enablement::DISABLED);
-    EXPECT_EQ(canvas_row(paint(checkbox, Size{20, 1})),
-              "!-[x] Accept terms  ");
+    EXPECT_EQ(canvas_row(paint(checkbox, Size{20, 1})), "!-[x] Accept terms  ");
     const nlohmann::json checkbox_inspect = checkbox.inspect();
     EXPECT_EQ(checkbox_inspect["accessibility"]["role"], "checkbox");
     EXPECT_TRUE(checkbox_inspect["accessibility"]["checked"]);
@@ -124,6 +119,9 @@ TEST(FormControls, BooleanControlsExposeSemanticAndMonochromeStates) {
     EXPECT_TRUE(checkbox.checked_property().serializable());
     ASSERT_EQ(checkbox.persistence_fields().size(), 1u);
     EXPECT_EQ(checkbox.persistence_fields()[0].key, "checked");
+    EXPECT_EQ(checkbox.capture_persistence_field("checked"), true);
+    checkbox.restore_persistence_field("checked", false);
+    EXPECT_FALSE(checkbox.checked());
 
     Toggle toggle(config("power"));
     toggle.set_label("Power");
@@ -182,8 +180,8 @@ TEST_F(FormFixture, BooleanActivationCommitsOnlyAfterBoundDispatchAccepts) {
 }
 
 TEST(FormControls, RadioGroupsOwnIndependentBoundedSelectionModels) {
-    const std::vector<RadioOption> options = {
-        {"a", "Alpha", false}, {"b", "Beta", false}};
+    const std::vector<RadioOption> options = {{"a", "Alpha", false},
+                                              {"b", "Beta", false}};
     RadioGroup first(config("first"));
     RadioGroup second(config("second"));
     first.set_options(options);
@@ -199,9 +197,9 @@ TEST(FormControls, RadioGroupsOwnIndependentBoundedSelectionModels) {
     EXPECT_EQ(second.value(), "b"); // same option names, no global lookup
     EXPECT_EQ(second.selection_model().cursor(), 1u);
 
-    EXPECT_THROW(first.set_options({{"dup", "One", false},
-                                    {"dup", "Two", false}}),
-                 PropertyError);
+    EXPECT_THROW(
+        first.set_options({{"dup", "One", false}, {"dup", "Two", false}}),
+        PropertyError);
     EXPECT_EQ(first.radio_options(), options); // rejected assignment is atomic
 
     std::vector<RadioOption> oversized(kMaxRadioOptions + 1);

@@ -240,6 +240,11 @@ class SplitPane final : public Widget {
     }
     bool resize_divider(std::size_t divider_index, std::int32_t delta);
 
+    nlohmann::json
+    capture_persistence_field(std::string_view key) const override;
+    void restore_persistence_field(std::string_view key,
+                                   const nlohmann::json& value) override;
+
     Size on_measure(layout::LayoutContext& ctx, Size available) override;
     void on_arrange(layout::LayoutContext& ctx, Rect content) override;
     void on_mount() override;
@@ -302,12 +307,12 @@ class Overlay final : public Widget {
   public:
     explicit Overlay(WidgetConfig config);
 
-    const std::vector<layout::OverlayLayout::Placement>& placements() const
-        noexcept {
+    const std::vector<layout::OverlayLayout::Placement>&
+    placements() const noexcept {
         return policy_.placements;
     }
-    void set_placements(
-        std::vector<layout::OverlayLayout::Placement> placements);
+    void
+    set_placements(std::vector<layout::OverlayLayout::Placement> placements);
     // Placement per child index (relative to the content origin); children
     // past the end receive the full content rect.
     void set_placement(std::size_t child_index, Point origin, Size size);

@@ -142,10 +142,10 @@ class Widget : public tags::TaggableNode,
     // property on this widget; the predicate is evaluated once at
     // registration and thereafter only when one of those properties changes.
     // Derived tags are read-only through assign_tag()/unassign_tag().
-    void register_derived_tag(
-        tags::Tag tag, tags::Provenance provenance,
-        std::vector<std::string> dependencies,
-        std::function<bool(const nlohmann::json&)> derivation);
+    void
+    register_derived_tag(tags::Tag tag, tags::Provenance provenance,
+                         std::vector<std::string> dependencies,
+                         std::function<bool(const nlohmann::json&)> derivation);
     void register_derived_tag(
         std::string_view raw, tags::Provenance provenance,
         std::vector<std::string> dependencies,
@@ -179,7 +179,8 @@ class Widget : public tags::TaggableNode,
     bool set_interaction(std::string_view dimension, std::string_view value);
     // nullptr when the dimension is not declared.
     const std::string* interaction(std::string_view dimension) const;
-    const std::map<std::string, std::pair<std::vector<std::string>, std::string>>&
+    const std::map<std::string,
+                   std::pair<std::vector<std::string>, std::string>>&
     interaction_dimensions() const {
         return interactions_;
     }
@@ -223,7 +224,9 @@ class Widget : public tags::TaggableNode,
     void set_box_model(layout::BoxModel box);
     Rect content_rect() const noexcept { return content_; }
     bool collapsed() const override { return collapsed_; }
-    std::string_view source_location() const override { return source_location_; }
+    std::string_view source_location() const override {
+        return source_location_;
+    }
     // Paintable dual-interface hooks: the Widget implements all three
     // interfaces directly (the M1b stand-in contract, now satisfied).
     tags::TaggableNode* taggable_node() override { return this; }
@@ -286,6 +289,13 @@ class Widget : public tags::TaggableNode,
     const std::vector<PersistenceField>& persistence_fields() const {
         return persistence_fields_;
     }
+    // Runtime adapter used by declarative snapshot capture/restore. The base
+    // implementation covers fields backed by a same-named reactive property;
+    // widgets with compound state override these two methods.
+    virtual nlohmann::json
+    capture_persistence_field(std::string_view key) const;
+    virtual void restore_persistence_field(std::string_view key,
+                                           const nlohmann::json& value);
 
     // --- typed events (§6.1.1 item 6) ---
     // Emits a normalized event through the tree's EventEmitter (Schema 5.3,
@@ -304,15 +314,15 @@ class Widget : public tags::TaggableNode,
     // on_create and on_dispose run synchronously; the rest are dispatched
     // on the runtime queue by the WidgetTree. No hook draws, writes to the
     // terminal, or mutates another widget's render state off-queue.
-    virtual void on_create() {}   // construction complete, before insertion
-    virtual void on_mount() {}    // entering MOUNTED
-    virtual void on_ready() {}    // first frame laid out + painted (once/mount)
-    virtual void on_show() {}     // effective-visibility edge → visible
-    virtual void on_hide() {}     // effective-visibility edge → hidden
-    virtual void on_suspend() {}  // managed application suspension
-    virtual void on_resume() {}   // resume from suspension
-    virtual void on_unmount() {}  // entering DISPOSING; cancels the scope
-    virtual void on_dispose() {}  // entering DISPOSED; non-runtime release only
+    virtual void on_create() {}  // construction complete, before insertion
+    virtual void on_mount() {}   // entering MOUNTED
+    virtual void on_ready() {}   // first frame laid out + painted (once/mount)
+    virtual void on_show() {}    // effective-visibility edge → visible
+    virtual void on_hide() {}    // effective-visibility edge → hidden
+    virtual void on_suspend() {} // managed application suspension
+    virtual void on_resume() {}  // resume from suspension
+    virtual void on_unmount() {} // entering DISPOSING; cancels the scope
+    virtual void on_dispose() {} // entering DISPOSED; non-runtime release only
     // Synchronous runtime-preference edge on the single writer. Animated
     // widgets use it only to arm/disarm visual timers (AVUI-TXT-007).
     virtual void on_reduced_motion_changed(bool) {}

@@ -20,6 +20,7 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.core import Point, Rect, Size
+from avui.core.persistence import JsonValue
 from avui.data import ModelError, StableKey, TreeModel
 from avui.events import EventContext, EventRouter
 from avui.layout import EllipsisPlacement, LayoutContext
@@ -38,6 +39,7 @@ from avui.widget import (
     PropertyError,
     Sensitivity,
     WidgetConfig,
+    WidgetError,
 )
 
 from .text import ellipsize
@@ -364,6 +366,38 @@ class TreeView(DataWidget):
         return tuple(
             deepcopy(key) for key in sorted(self._expanded.values(), key=_key_sort)
         )
+
+    def capture_persistence_field(self, key: str) -> JsonValue:
+        if key == "expanded_keys":
+            return list(self.expanded_keys)
+        if key == "selection_keys":
+            return list(self._selection.keys)
+        return super().capture_persistence_field(key)
+
+    def restore_persistence_field(self, key: str, value: JsonValue) -> None:
+        if key not in {"expanded_keys", "selection_keys"}:
+            super().restore_persistence_field(key, value)
+            return
+        if not isinstance(value, list):
+            raise WidgetError("tree-view.persistence: keys must be an array")
+        restored_keys = [
+            cast(StableKey, item)
+            for item in value
+            if type(item) in {bool, int, float, str}
+        ]
+        if key == "expanded_keys":
+            self._expanded.clear()
+            for restored in restored_keys:
+                if self._model.contains(restored) and self._expandable(restored):
+                    self._expanded[_key_token(restored)] = deepcopy(restored)
+            self._rebuild_projection()
+            return
+        self._selection.clear()
+        for restored in restored_keys:
+            if self._model.contains(restored):
+                self._selection.select(restored)
+        self.set_interaction("selected", "none" if self._selection.empty else "some")
+        self.mark_invalidated(InvalidationClass.PAINT)
 
     @property
     def style_parts(self) -> Sequence[str]:

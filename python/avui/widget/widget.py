@@ -38,7 +38,13 @@ from avui.tags import (
     validate_assignment,
 )
 
-from .property import InvalidationClass, JsonValue, PropertyBase, PropertyCoordinator
+from .property import (
+    InvalidationClass,
+    JsonValue,
+    PropertyAssignStatus,
+    PropertyBase,
+    PropertyCoordinator,
+)
 
 if TYPE_CHECKING:
     from .tree import WidgetTree
@@ -643,7 +649,10 @@ class Widget(Paintable):
         if name == "hover" and self._pointer_hovered:
             return True
         lowered = name.casefold()
-        return any(current.casefold() == lowered for _values, current in self._interactions.values())
+        return any(
+            current.casefold() == lowered
+            for _values, current in self._interactions.values()
+        )
 
     def declare_interaction_dimension(
         self, name: str, values: Sequence[str], initial: str
@@ -684,8 +693,7 @@ class Widget(Paintable):
         entry = self._interactions.get(dimension)
         if entry is None:
             raise WidgetError(
-                f"widget.interaction: undeclared dimension {dimension!r} "
-                "(AVUI-WID-004)"
+                f"widget.interaction: undeclared dimension {dimension!r} (AVUI-WID-004)"
             )
         values, current = entry
         if value not in values:
@@ -710,7 +718,10 @@ class Widget(Paintable):
     def add_child(self, child: Widget) -> Widget:
         if not isinstance(child, Widget):
             raise TypeError("widget child must be a Widget")
-        if self._lifecycle is not Lifecycle.UNMOUNTED or child._lifecycle is not Lifecycle.UNMOUNTED:
+        if (
+            self._lifecycle is not Lifecycle.UNMOUNTED
+            or child._lifecycle is not Lifecycle.UNMOUNTED
+        ):
             raise WidgetError(
                 "widget.tree: add_child applies only to unmounted subtrees; "
                 "use WidgetTree.mount for mounted trees (AVUI-REN-009)"
@@ -769,8 +780,16 @@ class Widget(Paintable):
         if not isinstance(intrinsic, Size):
             raise TypeError("Widget.on_measure must return a Size")
         self._measured = Size(
-            min(max(intrinsic.width, self._min_size.width), self._max_size.width, available.width),
-            min(max(intrinsic.height, self._min_size.height), self._max_size.height, available.height),
+            min(
+                max(intrinsic.width, self._min_size.width),
+                self._max_size.width,
+                available.width,
+            ),
+            min(
+                max(intrinsic.height, self._min_size.height),
+                self._max_size.height,
+                available.height,
+            ),
         )
         return self._measured
 
@@ -909,10 +928,34 @@ class Widget(Paintable):
             raise TypeError("persistence declaration must be a PersistenceField")
         if any(existing.key == field.key for existing in self._persistence_fields):
             raise WidgetError(
-                f"widget.persistence: duplicate field key {field.key!r} "
-                "(AVUI-WID-006)"
+                f"widget.persistence: duplicate field key {field.key!r} (AVUI-WID-006)"
             )
         self._persistence_fields.append(field)
+
+    def capture_persistence_field(self, key: str) -> JsonValue:
+        if not isinstance(key, str):
+            raise TypeError("persistence field key must be a string")
+        if not any(field.key == key for field in self._persistence_fields):
+            raise WidgetError(f"widget.persistence: undeclared field {key!r}")
+        property = self._properties.find(key)
+        if property is None:
+            raise WidgetError(
+                f"widget.persistence: field {key!r} has no capture adapter"
+            )
+        return property.value_json()
+
+    def restore_persistence_field(self, key: str, value: JsonValue) -> None:
+        if not isinstance(key, str):
+            raise TypeError("persistence field key must be a string")
+        if not any(field.key == key for field in self._persistence_fields):
+            raise WidgetError(f"widget.persistence: undeclared field {key!r}")
+        property = self._properties.find(key)
+        if property is None:
+            raise WidgetError(
+                f"widget.persistence: field {key!r} has no restore adapter"
+            )
+        if property.assign_json(value) is PropertyAssignStatus.REJECTED:
+            raise WidgetError(f"widget.persistence: restore rejected field {key!r}")
 
     def inspect(self) -> dict[str, Any]:
         return {

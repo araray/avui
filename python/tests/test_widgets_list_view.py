@@ -80,9 +80,7 @@ class Harness:
         return view
 
     def key(self, value: str) -> Event:
-        return self.emitter.emit(
-            "input.key.pressed", {"key": value, "repeat": False}
-        )
+        return self.emitter.emit("input.key.pressed", {"key": value, "repeat": False})
 
     def text(self, value: str) -> Event:
         return self.emitter.emit("input.text", {"text": value})
@@ -354,6 +352,14 @@ def test_cursor_selection_are_distinct_and_stable_across_view_changes() -> None:
     assert view.selection.contains("b")
     view.set_sort_mode(ListSortMode.DESC)
     assert view.selection.contains("b")
+    cursor_state = view.capture_persistence_field("cursor_key")
+    selection_state = view.capture_persistence_field("selection_keys")
+    restored = ListView(WidgetConfig("restored"), source)
+    restored.set_selection_mode(ListSelectionMode.MULTI)
+    restored.restore_persistence_field("cursor_key", cursor_state)
+    restored.restore_persistence_field("selection_keys", selection_state)
+    assert restored.cursor_identity == "b"
+    assert restored.selection.contains("b")
     assert source.remove("a")
     assert view.selection.contains("b")
     assert source.remove("b")
@@ -400,9 +406,7 @@ def test_keyboard_pointer_activation_commands_and_events_converge() -> None:
     assert activated.payload["position"] == 2
 
     context = CommandContext(target=view)
-    filtered = runtime.commands.invoke(
-        "list.filter", {"query": "an"}, context
-    )
+    filtered = runtime.commands.invoke("list.filter", {"query": "an"}, context)
     assert filtered.status is CommandStatus.COMPLETED
     assert isinstance(filtered.value, dict) and filtered.value["matched"] == 1
     assert runtime.events[-1].type == "list.filter_changed"

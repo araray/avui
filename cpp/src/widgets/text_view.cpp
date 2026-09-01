@@ -293,8 +293,8 @@ bool TextView::set_highlights(std::vector<TextHighlightRule> rules,
     return true;
 }
 
-bool TextView::set_line_decorations(
-    std::vector<TextLineDecoration> decorations, std::string* error) {
+bool TextView::set_line_decorations(std::vector<TextLineDecoration> decorations,
+                                    std::string* error) {
     if (decorations.size() > kMaxLineDecorations) {
         if (error != nullptr) {
             *error = "at most 100000 line decorations are allowed";
@@ -308,7 +308,8 @@ bool TextView::set_line_decorations(
         if (!valid_highlight_name(decoration.line_class) ||
             !line_index.has_value()) {
             if (error != nullptr) {
-                *error = "line decoration requires a retained line and valid class";
+                *error =
+                    "line decoration requires a retained line and valid class";
             }
             return false;
         }
@@ -325,12 +326,14 @@ bool TextView::set_line_decorations(
                 span.grapheme_start >= span.grapheme_end ||
                 span.grapheme_end > count) {
                 if (error != nullptr) {
-                    *error = "decoration span must be a valid in-line grapheme range";
+                    *error = "decoration span must be a valid in-line grapheme "
+                             "range";
                 }
                 return false;
             }
         }
-        if (!selected.emplace(decoration.line_id, std::move(decoration)).second) {
+        if (!selected.emplace(decoration.line_id, std::move(decoration))
+                 .second) {
             if (error != nullptr) {
                 *error = "line decoration identities must be unique";
             }
@@ -484,6 +487,35 @@ void TextView::scroll_to_bottom() {
     top_wrap_row_ = anchor.wrap_row;
 }
 
+nlohmann::json TextView::capture_persistence_field(std::string_view key) const {
+    if (key == "scroll_anchor") {
+        return {{"line_id", top_line_id_}, {"wrap_row", top_wrap_row_}};
+    }
+    return DataWidget::capture_persistence_field(key);
+}
+
+void TextView::restore_persistence_field(std::string_view key,
+                                         const nlohmann::json& value) {
+    if (key == "scroll_anchor") {
+        if (!value.is_object() || !value.contains("line_id") ||
+            !value.contains("wrap_row") ||
+            !value["line_id"].is_number_integer() ||
+            !value["wrap_row"].is_number_integer() ||
+            value["line_id"].get<std::int64_t>() < 0 ||
+            value["wrap_row"].get<std::int64_t>() < 0) {
+            throw WidgetError("text-view.persistence: invalid scroll anchor");
+        }
+        const Anchor anchor =
+            normalized_anchor({value["line_id"].get<std::uint64_t>(),
+                               value["wrap_row"].get<std::size_t>()});
+        top_line_id_ = anchor.line_id;
+        top_wrap_row_ = anchor.wrap_row;
+        mark_invalidated(InvalidationClass::Paint);
+        return;
+    }
+    DataWidget::restore_persistence_field(key, value);
+}
+
 bool TextView::scroll_rows(std::int64_t delta, bool user) {
     Anchor anchor{top_line_id_, top_wrap_row_};
     bool moved = false;
@@ -611,8 +643,7 @@ void TextView::note_buffer_change(const TextBufferChange& change) {
 }
 
 void TextView::prune_line_decorations() {
-    for (auto it = line_decorations_.begin();
-         it != line_decorations_.end();) {
+    for (auto it = line_decorations_.begin(); it != line_decorations_.end();) {
         if (!buffer_->find_line(it->first).has_value()) {
             it = line_decorations_.erase(it);
         } else {
@@ -880,8 +911,7 @@ std::optional<TextLocation> TextView::location_at(Point point) const {
     for (std::size_t i = row.row.grapheme_start;
          i < row.row.grapheme_end && i < clusters.size(); ++i) {
         const std::string_view cluster =
-            value_view.substr(clusters[i].byte_offset,
-                              clusters[i].byte_length);
+            value_view.substr(clusters[i].byte_offset, clusters[i].byte_length);
         const std::uint32_t width = std::max<std::uint32_t>(
             1, static_cast<std::uint32_t>(text::grapheme_width(cluster)));
         if (clicked < static_cast<std::int64_t>(cell + width)) {
@@ -999,8 +1029,7 @@ void TextView::paint_row(Painter& painter, const VisibleRow& row,
     for (std::size_t i = row.row.grapheme_start;
          i < row.row.grapheme_end && i < clusters.size(); ++i) {
         const std::string_view cluster =
-            value_view.substr(clusters[i].byte_offset,
-                              clusters[i].byte_length);
+            value_view.substr(clusters[i].byte_offset, clusters[i].byte_length);
         const std::uint32_t width = std::max<std::uint32_t>(
             1, static_cast<std::uint32_t>(text::grapheme_width(cluster)));
         if (row_cell + width <= skip) {
@@ -1368,11 +1397,11 @@ nlohmann::json TextView::inspect() const {
         {"nul_codepoints", buffer_->nul_codepoints()},
         {"line_decorations", line_decorations_.size()},
         {"decoration_spans",
-         std::accumulate(
-             line_decorations_.begin(), line_decorations_.end(),
-             std::size_t{0}, [](std::size_t count, const auto& item) {
-                 return count + item.second.spans.size();
-             })},
+         std::accumulate(line_decorations_.begin(), line_decorations_.end(),
+                         std::size_t{0},
+                         [](std::size_t count, const auto& item) {
+                             return count + item.second.spans.size();
+                         })},
         {"scroll_anchor",
          {{"line_id", top_line_id_}, {"wrap_row", top_wrap_row_}}},
         {"horizontal_scroll", horizontal_scroll_},

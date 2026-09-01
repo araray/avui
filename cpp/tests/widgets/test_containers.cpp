@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include <avui/focus/focus_manager.hpp>
 #include <avui/events/router.hpp>
+#include <avui/focus/focus_manager.hpp>
 #include <avui/render/canvas.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -33,8 +33,7 @@ WidgetConfig rows_config(std::string id, bool focusable) {
 
 class Rows final : public Widget {
   public:
-    Rows(std::string id, std::vector<std::string> rows,
-         bool focusable = false)
+    Rows(std::string id, std::vector<std::string> rows, bool focusable = false)
         : Widget(rows_config(std::move(id), focusable)),
           rows_(std::move(rows)) {}
 
@@ -43,11 +42,11 @@ class Rows final : public Widget {
         for (const std::string& row : rows_) {
             width = std::max(width, row.size());
         }
-        return Size{std::min<std::int32_t>(static_cast<std::int32_t>(width),
-                                           available.width),
-                    std::min<std::int32_t>(
-                        static_cast<std::int32_t>(rows_.size()),
-                        available.height)};
+        return Size{
+            std::min<std::int32_t>(static_cast<std::int32_t>(width),
+                                   available.width),
+            std::min<std::int32_t>(static_cast<std::int32_t>(rows_.size()),
+                                   available.height)};
     }
 
     void on_paint(Painter& painter) const override {
@@ -78,10 +77,10 @@ TEST(WidgetContainers, StackDockAndOverlayDelegateGeometry) {
     stack.set_gap(1);
     stack.set_track(0, layout::Length::cells(3));
     stack.set_track(1, layout::Length::fill());
-    stack.add_child(std::make_unique<Rows>("left",
-                                           std::vector<std::string>{"L"}));
-    stack.add_child(std::make_unique<Rows>("right",
-                                           std::vector<std::string>{"R"}));
+    stack.add_child(
+        std::make_unique<Rows>("left", std::vector<std::string>{"L"}));
+    stack.add_child(
+        std::make_unique<Rows>("right", std::vector<std::string>{"R"}));
     stack.measure(ctx, Size{10, 2});
     stack.arrange(ctx, Rect{0, 0, 10, 2});
     EXPECT_EQ(stack.type_name(), "Stack");
@@ -93,10 +92,10 @@ TEST(WidgetContainers, StackDockAndOverlayDelegateGeometry) {
     dock.set_edge(0, layout::DockEdge::Top);
     dock.set_edge(1, layout::DockEdge::Fill);
     dock.set_extent(0, layout::Length::cells(1));
-    dock.add_child(std::make_unique<Rows>("bar",
-                                          std::vector<std::string>{"B"}));
-    dock.add_child(std::make_unique<Rows>("body",
-                                          std::vector<std::string>{"X"}));
+    dock.add_child(
+        std::make_unique<Rows>("bar", std::vector<std::string>{"B"}));
+    dock.add_child(
+        std::make_unique<Rows>("body", std::vector<std::string>{"X"}));
     dock.measure(ctx, Size{8, 4});
     dock.arrange(ctx, Rect{0, 0, 8, 4});
     EXPECT_EQ(dock.child_widget(0)->arranged_rect(), (Rect{0, 0, 8, 1}));
@@ -150,17 +149,15 @@ TEST(WidgetContainers, FlexAndGridDelegateGeometry) {
 TEST(WidgetContainers, FlexAndGridRejectInvalidBoundedConfiguration) {
     Flex flex(config("flex"));
     EXPECT_THROW(flex.set_gap(-1), std::invalid_argument);
-    EXPECT_THROW(
-        flex.set_item(0, layout::FlexItem{layout::kMaxFrWeight + 1, 1,
-                                          layout::FlexAlign::Auto}),
-        std::invalid_argument);
+    EXPECT_THROW(flex.set_item(0, layout::FlexItem{layout::kMaxFrWeight + 1, 1,
+                                                   layout::FlexAlign::Auto}),
+                 std::invalid_argument);
     EXPECT_THROW(flex.set_align_items(layout::FlexAlign::Auto),
                  std::invalid_argument);
 
     Grid grid(config("grid"));
     EXPECT_THROW(grid.set_gaps(-1, 0), std::invalid_argument);
-    EXPECT_THROW(grid.set_placement(
-                     0, layout::GridPlacement{0, 0, 1, 0}),
+    EXPECT_THROW(grid.set_placement(0, layout::GridPlacement{0, 0, 1, 0}),
                  std::invalid_argument);
 }
 
@@ -263,8 +260,7 @@ TEST(WidgetContainers, TabsRestoresFocusWhenReturningToAPage) {
     tree_config.focus = &focus;
     tree_config.emitter = &emitter;
     tree_config.parent_scope = &app.root_scope();
-    tree_config.address_prefix =
-        "avui://app/tabs-focus/view/main/widget/";
+    tree_config.address_prefix = "avui://app/tabs-focus/view/main/widget/";
     WidgetTree tree(std::move(tree_config));
 
     auto owner = std::make_unique<Tabs>(config("tabs"));
@@ -309,8 +305,7 @@ TEST(WidgetContainers, TabsKeepsInactivePageScrollAndSelectionState) {
     tree_config.queue = &app.queue();
     tree_config.emitter = &emitter;
     tree_config.parent_scope = &app.root_scope();
-    tree_config.address_prefix =
-        "avui://app/tabs-state/view/main/widget/";
+    tree_config.address_prefix = "avui://app/tabs-state/view/main/widget/";
     WidgetTree tree(std::move(tree_config));
 
     auto owner = std::make_unique<Tabs>(config("tabs"));
@@ -319,8 +314,7 @@ TEST(WidgetContainers, TabsKeepsInactivePageScrollAndSelectionState) {
     scroll->set_scroll_axes(false, true);
     scroll->scroll_to(0, 3);
     scroll->add_child(std::make_unique<Rows>(
-        "scroll-content",
-        std::vector<std::string>{"0", "1", "2", "3", "4"}));
+        "scroll-content", std::vector<std::string>{"0", "1", "2", "3", "4"}));
     owner->add_child(std::move(scroll_owner));
 
     auto list_owner = std::make_unique<ListView>(config("selection-page"));
@@ -368,10 +362,13 @@ TEST(WidgetContainers, SplitPanePaintsAndInspectsItsDividerGeometry) {
 
     const nlohmann::json inspected = split.inspect();
     EXPECT_EQ(inspected["split"]["axis"], "horizontal");
-    EXPECT_EQ(inspected["split"]["extents"],
-              (nlohmann::json::array({6, 6})));
+    EXPECT_EQ(inspected["split"]["extents"], (nlohmann::json::array({6, 6})));
     ASSERT_EQ(inspected["persistence_fields"].size(), 1u);
     EXPECT_EQ(inspected["persistence_fields"][0]["key"], "weights");
+    EXPECT_EQ(split.capture_persistence_field("weights"),
+              nlohmann::json::array({1, 1}));
+    split.restore_persistence_field("weights", nlohmann::json::array({3, 2}));
+    EXPECT_EQ(split.weights(), (std::vector<std::int32_t>{3, 2}));
 }
 
 TEST(WidgetContainers, SplitPanePointerDragResizesNeighborsWithCapture) {
@@ -387,8 +384,7 @@ TEST(WidgetContainers, SplitPanePointerDragResizesNeighborsWithCapture) {
     tree_config.router = &router;
     tree_config.emitter = &emitter;
     tree_config.parent_scope = &app.root_scope();
-    tree_config.address_prefix =
-        "avui://app/split-drag/view/main/widget/";
+    tree_config.address_prefix = "avui://app/split-drag/view/main/widget/";
     WidgetTree tree(std::move(tree_config));
 
     auto owner = std::make_unique<SplitPane>(config("split"));
@@ -406,13 +402,12 @@ TEST(WidgetContainers, SplitPanePointerDragResizesNeighborsWithCapture) {
     router.set_roots({&split});
 
     const auto mouse = [&emitter](std::string type, int x, int y) {
-        return emitter.emit(std::move(type),
-                            {{"x", x},
-                             {"y", y},
-                             {"button", "left"},
-                             {"delta_x", 0},
-                             {"delta_y", 0},
-                             {"capture", false}});
+        return emitter.emit(std::move(type), {{"x", x},
+                                              {"y", y},
+                                              {"button", "left"},
+                                              {"delta_x", 0},
+                                              {"delta_y", 0},
+                                              {"capture", false}});
     };
     router.dispatch_input(mouse("input.mouse.pressed", 6, 0));
     EXPECT_EQ(router.pointer_capture(), &split);
@@ -448,8 +443,8 @@ TEST(WidgetContainers, ScrollViewClipsPaintToItsViewport) {
     ScrollView scroll(config("scroll"));
     scroll.set_scroll_axes(false, true);
     Widget& rows = scroll.add_child(std::make_unique<Rows>(
-        "rows", std::vector<std::string>{"AAAA", "BBBB", "CCCC", "DDDD",
-                                               "EEEE"}));
+        "rows",
+        std::vector<std::string>{"AAAA", "BBBB", "CCCC", "DDDD", "EEEE"}));
     scroll.scroll_to(0, 2); // retained across the first arrange
 
     layout::LayoutContext ctx;

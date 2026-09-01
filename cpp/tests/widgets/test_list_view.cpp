@@ -171,6 +171,16 @@ TEST_F(ListViewFixture, CursorAndSelectionStayDistinctAndKeyStable) {
 
     mounted.set_sort_mode(ListSortMode::Desc);
     EXPECT_TRUE(mounted.selection().contains("b"));
+    const auto cursor_state = mounted.capture_persistence_field("cursor_key");
+    const auto selection_state =
+        mounted.capture_persistence_field("selection_keys");
+    ListView restored(config("restored"), *model);
+    restored.set_selection_mode(ListSelectionMode::Multi);
+    restored.restore_persistence_field("cursor_key", cursor_state);
+    restored.restore_persistence_field("selection_keys", selection_state);
+    ASSERT_TRUE(restored.cursor_identity().has_value());
+    EXPECT_EQ(*restored.cursor_identity(), "b");
+    EXPECT_TRUE(restored.selection().contains("b"));
     model->remove("a");
     EXPECT_TRUE(mounted.selection().contains("b"));
     model->remove("b");
@@ -309,16 +319,14 @@ TEST_F(ListViewFixture, RegisteredRendererAndFailuresStayVisible) {
 TEST_F(ListViewFixture, RendererRetainsItsActiveCallbackAcrossOverride) {
     auto lifetime = std::make_shared<int>(1);
     std::weak_ptr<int> weak = lifetime;
-    ASSERT_TRUE(renderers.add(
-        "app.replace",
-        [this, held = lifetime, &weak](const nlohmann::json&) {
-            EXPECT_TRUE(renderers.add(
-                "app.replace",
-                [](const nlohmann::json&) { return std::string("later"); },
-                true));
-            EXPECT_FALSE(weak.expired());
-            return std::string("first");
-        }));
+    ASSERT_TRUE(renderers.add("app.replace", [this, held = lifetime,
+                                              &weak](const nlohmann::json&) {
+        EXPECT_TRUE(renderers.add(
+            "app.replace",
+            [](const nlohmann::json&) { return std::string("later"); }, true));
+        EXPECT_FALSE(weak.expired());
+        return std::string("first");
+    }));
     lifetime.reset();
     ListView& mounted =
         mount([](ListView& value) { value.set_item_renderer("app.replace"); });

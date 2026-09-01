@@ -390,6 +390,13 @@ def test_accessibility_uses_hierarchy_and_viewport_positions() -> None:
         "expanded_keys",
         "selection_keys",
     )
+    assert view.toggle_selection()
+    assert view.capture_persistence_field("expanded_keys") == ["root"]
+    assert view.capture_persistence_field("selection_keys") == ["other"]
+    view.restore_persistence_field("expanded_keys", [])
+    assert not view.is_expanded("root")
+    view.restore_persistence_field("expanded_keys", ["root"])
+    assert view.is_expanded("root")
     tree_view = inspected["tree_view"]
     assert tree_view["visible_range"] == {
         "first": 2,

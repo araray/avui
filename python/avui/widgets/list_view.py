@@ -21,6 +21,7 @@ from avui.commands import (
 )
 from avui.commands import valid_command_id
 from avui.core import Point, Rect, Size
+from avui.core.persistence import JsonValue
 from avui.data import JsonObject, KeyedListModel, StableKey
 from avui.events import EventContext, EventRouter
 from avui.layout import EllipsisPlacement, LayoutContext
@@ -38,6 +39,7 @@ from avui.widget import (
     PropertyError,
     Sensitivity,
     WidgetConfig,
+    WidgetError,
 )
 
 from ._bounded_regex import BoundedRegex, RegexCompileError
@@ -152,15 +154,9 @@ def _natural_less(left: str, right: str) -> bool:
                 right_end += 1
             left_significant = left_at
             right_significant = right_at
-            while (
-                left_significant + 1 < left_end
-                and left[left_significant] == "0"
-            ):
+            while left_significant + 1 < left_end and left[left_significant] == "0":
                 left_significant += 1
-            while (
-                right_significant + 1 < right_end
-                and right[right_significant] == "0"
-            ):
+            while right_significant + 1 < right_end and right[right_significant] == "0":
                 right_significant += 1
             left_length = left_end - left_significant
             right_length = right_end - right_significant
@@ -245,9 +241,7 @@ class ListView(DataWidget):
         super().__init__(_list_config(config))
         self._owned_model = model is None
         self._model = (
-            model
-            if model is not None
-            else KeyedListModel(f"{config.id}.model", "id")
+            model if model is not None else KeyedListModel(f"{config.id}.model", "id")
         )
         self._indices: list[int] = []
         self._cursor = KeyedCursor()
@@ -308,9 +302,7 @@ class ListView(DataWidget):
             PropertyDeclaration(
                 str,
                 "",
-                normalize=lambda value: _safe_line(
-                    value, MAX_LIST_FILTER_BYTES
-                ),
+                normalize=lambda value: _safe_line(value, MAX_LIST_FILTER_BYTES),
                 invalidation=InvalidationClass.MEASURE,
                 config_eligible=True,
             ),
@@ -380,12 +372,8 @@ class ListView(DataWidget):
             ),
         )
 
-        self.declare_interaction_dimension(
-            "cursor", ("none", "present"), "none"
-        )
-        self.declare_interaction_dimension(
-            "selected", ("none", "some"), "none"
-        )
+        self.declare_interaction_dimension("cursor", ("none", "present"), "none")
+        self.declare_interaction_dimension("selected", ("none", "some"), "none")
         self.declare_persistence_field(
             PersistenceField("cursor_key", "object", None, Sensitivity.PUBLIC)
         )
@@ -564,6 +552,47 @@ class ListView(DataWidget):
     def scroll_row(self) -> int:
         return self._scroll.row
 
+    def capture_persistence_field(self, key: str) -> JsonValue:
+        if key == "cursor_key":
+            cursor = self.cursor_identity
+            return None if cursor is None else {"key": cursor}
+        if key == "selection_keys":
+            return list(self._selection.keys)
+        return super().capture_persistence_field(key)
+
+    def restore_persistence_field(self, key: str, value: JsonValue) -> None:
+        if key == "cursor_key":
+            if value is None:
+                return
+            if not isinstance(value, dict) or "key" not in value:
+                raise WidgetError(
+                    "list-view.persistence: cursor key must be {key: ...} or null"
+                )
+            restored = value["key"]
+            if type(restored) in {bool, int, float, str}:
+                stable = cast(StableKey, restored)
+                if self._model.contains_key(stable):
+                    self._hidden_cursor_key = deepcopy(stable)
+                    self._reconcile_identity()
+            return
+        if key == "selection_keys":
+            if not isinstance(value, list):
+                raise WidgetError(
+                    "list-view.persistence: selection keys must be an array"
+                )
+            self._selection.clear()
+            for item in value:
+                if type(item) in {bool, int, float, str}:
+                    stable = cast(StableKey, item)
+                    if self._model.contains_key(stable):
+                        self._selection.select(stable)
+            self.set_interaction(
+                "selected", "none" if self._selection.empty else "some"
+            )
+            self.mark_invalidated(InvalidationClass.PAINT)
+            return
+        super().restore_persistence_field(key, value)
+
     @property
     def filter_error(self) -> str:
         return self._filter_error
@@ -634,7 +663,10 @@ class ListView(DataWidget):
 
     def _render_record(self, record: JsonObject) -> tuple[str, str]:
         if not self.item_renderer:
-            return (_safe_line(self._default_record_text(record), MAX_RENDERED_ITEM_BYTES), "")
+            return (
+                _safe_line(self._default_record_text(record), MAX_RENDERED_ITEM_BYTES),
+                "",
+            )
         renderer = (
             None
             if self._renderers is None
@@ -688,21 +720,14 @@ class ListView(DataWidget):
             if self._hidden_cursor_key is not None
             else self._cursor.key
         )
-        if (
-            desired_cursor is not None
-            and not self._model.contains_key(desired_cursor)
-        ):
+        if desired_cursor is not None and not self._model.contains_key(desired_cursor):
             desired_cursor = None
             self._hidden_cursor_key = None
         desired_row = (
-            None
-            if desired_cursor is None
-            else self._find_visible_key(desired_cursor)
+            None if desired_cursor is None else self._find_visible_key(desired_cursor)
         )
         if desired_row is not None:
-            self._cursor.scroll_to(
-                desired_row, len(self._indices), self._key_at
-            )
+            self._cursor.scroll_to(desired_row, len(self._indices), self._key_at)
             self._hidden_cursor_key = None
         else:
             if desired_cursor is not None:
@@ -710,9 +735,7 @@ class ListView(DataWidget):
             self._cursor.reanchor(
                 len(self._indices), self._key_at, self._find_visible_key
             )
-        self._scroll.reanchor(
-            len(self._indices), self._key_at, self._find_visible_key
-        )
+        self._scroll.reanchor(len(self._indices), self._key_at, self._find_visible_key)
         if self._indices and self._cursor.key is None:
             self._cursor.scroll_to(0, len(self._indices), self._key_at)
         if self._indices and self._scroll.key is None:
@@ -720,9 +743,7 @@ class ListView(DataWidget):
         self.set_interaction(
             "cursor", "present" if self._cursor.key is not None else "none"
         )
-        self.set_interaction(
-            "selected", "none" if self._selection.empty else "some"
-        )
+        self.set_interaction("selected", "none" if self._selection.empty else "some")
         self._keep_cursor_visible()
 
     def _rebuild_index(self, announce_filter: bool = False) -> None:
@@ -752,9 +773,7 @@ class ListView(DataWidget):
                 or self._renderers.lookup(self.item_renderer) is None
             )
         ):
-            self._filter_error = (
-                f"renderer {self.item_renderer!r} is not registered"
-            )
+            self._filter_error = f"renderer {self.item_renderer!r} is not registered"
             self._renderer_failed = True
 
         rendered: list[str] = ["" for _ in range(self._model.size)]
@@ -779,6 +798,7 @@ class ListView(DataWidget):
                     self._indices.append(index)
 
         if not self._filter_error and self._sort_value is not ListSortMode.NONE:
+
             def compare(left: int, right: int) -> int:
                 left_value = rendered[left]
                 right_value = rendered[right]
@@ -799,9 +819,7 @@ class ListView(DataWidget):
 
         self._reconcile_identity()
         if self._filter_error:
-            self.set_presentation_state(
-                PresentationState.ERROR, self._filter_error
-            )
+            self.set_presentation_state(PresentationState.ERROR, self._filter_error)
         elif not self._indices:
             self.set_presentation_state(PresentationState.EMPTY)
         else:
@@ -816,9 +834,7 @@ class ListView(DataWidget):
             0,
             self.content_rect.size.height - (1 if self.show_count else 0),
         )
-        return compute_visible_range(
-            len(self._indices), self._scroll.row, rows
-        )
+        return compute_visible_range(len(self._indices), self._scroll.row, rows)
 
     def _keep_cursor_visible(self) -> None:
         if not self._indices or self._cursor.key is None:
@@ -829,9 +845,7 @@ class ListView(DataWidget):
         )
         cursor_row = self._cursor.row
         if cursor_row < self._scroll.row:
-            self._scroll.scroll_to(
-                cursor_row, len(self._indices), self._key_at
-            )
+            self._scroll.scroll_to(cursor_row, len(self._indices), self._key_at)
         elif cursor_row >= self._scroll.row + viewport:
             self._scroll.scroll_to(
                 cursor_row - viewport + 1,
@@ -878,9 +892,7 @@ class ListView(DataWidget):
         return self.move_cursor(pages * page)
 
     def _announce_selection(self) -> None:
-        self.set_interaction(
-            "selected", "none" if self._selection.empty else "some"
-        )
+        self.set_interaction("selected", "none" if self._selection.empty else "some")
         if self.mounted:
             self.emit_event(
                 "list.selection_changed",
@@ -1034,21 +1046,15 @@ class ListView(DataWidget):
         for row in range(visible.first, visible.end):
             y = content.origin.y + row - visible.first
             full, _error = self._render_record(self._record_at(row))
-            fitted = ellipsize(
-                full, content.size.width, EllipsisPlacement.END
-            )
+            fitted = ellipsize(full, content.size.width, EllipsisPlacement.END)
             style = self.resolved_style()
             if self._selection.contains(self._key_at(row)):
                 selected = self.resolved_part_style("selected")
-                selected = replace(
-                    selected, attrs=selected.attrs | Attr.REVERSE
-                )
+                selected = replace(selected, attrs=selected.attrs | Attr.REVERSE)
                 style = style.merge(selected)
             if self._cursor.key is not None and row == self._cursor.row:
                 cursor = self.resolved_part_style("cursor")
-                cursor = replace(
-                    cursor, attrs=cursor.attrs | Attr.UNDERLINE
-                )
+                cursor = replace(cursor, attrs=cursor.attrs | Attr.UNDERLINE)
                 style = style.merge(cursor)
             painter.write_text(Point(content.origin.x, y), fitted, style)
 
@@ -1088,9 +1094,7 @@ class ListView(DataWidget):
         if self.show_count and content.size.height > 0:
             count = f"{len(self._indices)}/{self._model.size}"
             count_style = self.resolved_part_style("count")
-            count_style = replace(
-                count_style, attrs=count_style.attrs | Attr.DIM
-            )
+            count_style = replace(count_style, attrs=count_style.attrs | Attr.DIM)
             painter.write_text(
                 Point(content.origin.x, content.bottom - 1),
                 ellipsize(count, content.size.width, EllipsisPlacement.END),
@@ -1192,9 +1196,7 @@ class ListView(DataWidget):
             ),
         )
 
-        def edge_handler(
-            selected: ListView, context: CommandContext
-        ) -> CommandResult:
+        def edge_handler(selected: ListView, context: CommandContext) -> CommandResult:
             edge = context.args.get("edge")
             if edge not in {"start", "end"}:
                 return CommandResult.failed(
@@ -1209,9 +1211,7 @@ class ListView(DataWidget):
             lambda selected, _context: (
                 CommandResult.completed()
                 if selected.toggle_selection()
-                else CommandResult.failed(
-                    "list-view.select: selection unchanged"
-                )
+                else CommandResult.failed("list-view.select: selection unchanged")
             ),
             lambda selected, _context: (
                 selected.selection_mode is not ListSelectionMode.NONE
@@ -1223,9 +1223,7 @@ class ListView(DataWidget):
             lambda selected, _context: (
                 CommandResult.completed()
                 if selected.select_all()
-                else CommandResult.failed(
-                    "list-view.select_all: selection disabled"
-                )
+                else CommandResult.failed("list-view.select_all: selection disabled")
             ),
             lambda selected, _context: (
                 selected.selection_mode is not ListSelectionMode.NONE
@@ -1243,9 +1241,7 @@ class ListView(DataWidget):
             selected.set_filter(str(context.args.get("query", "")))
             if selected.filter_error:
                 return CommandResult.failed(selected.filter_error)
-            return CommandResult.completed(
-                {"matched": selected.visible_item_count}
-            )
+            return CommandResult.completed({"matched": selected.visible_item_count})
 
         add("list.filter", filter_handler)
         add(
@@ -1253,9 +1249,7 @@ class ListView(DataWidget):
             lambda selected, _context: selected._filter_clear_command(),
         )
 
-        def sort_handler(
-            selected: ListView, _context: CommandContext
-        ) -> CommandResult:
+        def sort_handler(selected: ListView, _context: CommandContext) -> CommandResult:
             next_mode = {
                 ListSortMode.NONE: ListSortMode.ASC,
                 ListSortMode.ASC: ListSortMode.DESC,
@@ -1272,8 +1266,7 @@ class ListView(DataWidget):
                 {
                     "media_type": "application/json",
                     "records": [
-                        selected._model.at(index)
-                        for index in selected._indices
+                        selected._model.at(index) for index in selected._indices
                     ],
                 }
             ),
@@ -1366,9 +1359,7 @@ class ListView(DataWidget):
             ("input.mouse.wheel", wheel_input),
             ("input.mouse.pressed", pointer_pressed),
         ):
-            self._router_handlers.append(
-                router.add_handler(self, event_type, handler)
-            )
+            self._router_handlers.append(router.add_handler(self, event_type, handler))
 
     def on_mount(self) -> None:
         owner = self.tree
@@ -1454,8 +1445,7 @@ class ListView(DataWidget):
                     "position_in_set": row + 1,
                     "set_size": len(self._indices),
                     "selected": self._selection.contains(key),
-                    "cursor": self._cursor.key is not None
-                    and row == self._cursor.row,
+                    "cursor": self._cursor.key is not None and row == self._cursor.row,
                 }
             )
         output["accessibility"] = {

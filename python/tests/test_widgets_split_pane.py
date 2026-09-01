@@ -132,6 +132,9 @@ def test_split_pane_matches_native_geometry_paint_and_inspection() -> None:
         "extents": [6, 6],
         "dividers": [{"x": 6, "y": 0, "width": 1, "height": 2}],
     }
+    assert split.capture_persistence_field("weights") == [1, 1]
+    split.restore_persistence_field("weights", [3, 2])
+    assert split.weights == (3, 2)
     assert len(split.persistence_fields) == 1
     assert split.persistence_fields[0].key == "weights"
     assert split.persistence_fields[0].type == "array"

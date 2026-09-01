@@ -157,6 +157,9 @@ TEST(TextArea, EditsMultilineTextInTheGraphemeDomain) {
     EXPECT_EQ(area.value(), u8"á界b\n🙂c\nlast");
     EXPECT_EQ(area.cursor().line_id, area.buffer().line(0).id);
     EXPECT_EQ(area.cursor().grapheme, 2u);
+    const auto anchor = area.capture_persistence_field("scroll_anchor");
+    area.restore_persistence_field("scroll_anchor", anchor);
+    EXPECT_EQ(area.capture_persistence_field("scroll_anchor"), anchor);
 }
 
 TEST_F(TextAreaFixture, KeyboardInputCommandsAndChangedEventsConverge) {
@@ -210,12 +213,12 @@ TEST_F(TextAreaFixture, SelectionClipboardCutAndMultilinePasteAreExact) {
         3, 2);
     int interrupts = 0;
     ASSERT_TRUE(commands.register_command("app.interrupt", "Interrupt"));
-    commands.add_handler(
-        "app.interrupt", commands::HandlerTier::Application, "", nullptr,
-        [&interrupts](const commands::CommandContext&) {
-            ++interrupts;
-            return commands::CommandResult::completed();
-        });
+    commands.add_handler("app.interrupt", commands::HandlerTier::Application,
+                         "", nullptr,
+                         [&interrupts](const commands::CommandContext&) {
+                             ++interrupts;
+                             return commands::CommandResult::completed();
+                         });
     router.dispatch_input(mouse("input.mouse.pressed", 0, 0));
     router.dispatch_input(mouse("input.mouse.moved", 2, 1));
     router.dispatch_input(mouse("input.mouse.released", 2, 1));

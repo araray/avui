@@ -31,16 +31,15 @@ TEST(AgentComposerRegistries, PlainDataTemplatesAndHooksAreBounded) {
     PromptTemplateRegistry templates;
     std::string error;
     EXPECT_FALSE(templates.add({"bad name", "text", {}}, &error));
-    EXPECT_TRUE(templates.add(
-        {"review.diff",
-         "Review {{path}} with severity {{severity}}.",
-         {"path", "severity"}},
-        &error)) << error;
-    EXPECT_EQ(templates.names(),
-              (std::vector<std::string>{"review.diff"}));
-    EXPECT_EQ(templates.expand(
-                  "review.diff",
-                  {{"path", "src/main.cpp"}, {"severity", 2}}, &error),
+    EXPECT_TRUE(templates.add({"review.diff",
+                               "Review {{path}} with severity {{severity}}.",
+                               {"path", "severity"}},
+                              &error))
+        << error;
+    EXPECT_EQ(templates.names(), (std::vector<std::string>{"review.diff"}));
+    EXPECT_EQ(templates.expand("review.diff",
+                               {{"path", "src/main.cpp"}, {"severity", 2}},
+                               &error),
               "Review src/main.cpp with severity 2.");
     EXPECT_FALSE(
         templates.expand("review.diff", {{"path", "src/main.cpp"}}, &error)
@@ -53,7 +52,8 @@ TEST(AgentComposerRegistries, PlainDataTemplatesAndHooksAreBounded) {
          [](const AgentCompletionRequest&, AgentCompletionRegistry::Sink) {
              return AgentCompletionRegistry::Cancel{};
          }},
-        &error)) << error;
+        &error))
+        << error;
     EXPECT_NE(completions.lookup("local.words"), nullptr);
     EXPECT_FALSE(completions.add(
         {"local.words", "local",
@@ -95,6 +95,14 @@ TEST(AgentComposer, MultilineUndoRedoAndBoundedHistoryRecall) {
     EXPECT_TRUE(composer.history_next());
     EXPECT_EQ(composer.value(), "scratch");
     EXPECT_FALSE(composer.history_next());
+
+    AgentComposer restored(config("restored"), limits);
+    restored.restore_persistence_field(
+        "history", composer.capture_persistence_field("history"));
+    restored.restore_persistence_field(
+        "draft", composer.capture_persistence_field("draft"));
+    EXPECT_EQ(restored.history(), composer.history());
+    EXPECT_EQ(restored.value(), "scratch");
 }
 
 TEST(AgentComposer, PasteIsAtomicSanitizedMarkedAndStrictlyBounded) {
@@ -140,13 +148,13 @@ TEST(AgentComposer, CompletionIsAsyncBoundedCancellableAndTimesOutSafely) {
          [&requests](const AgentCompletionRequest& request,
                      AgentCompletionRegistry::Sink sink) {
              requests.push_back(request);
-             sink(AgentCompletionResult::success(
-                 {{"alpha", "Alpha", ""},
-                  {"beta", "Beta", ""},
-                  {"gamma", "Gamma", ""}}));
+             sink(AgentCompletionResult::success({{"alpha", "Alpha", ""},
+                                                  {"beta", "Beta", ""},
+                                                  {"gamma", "Gamma", ""}}));
              return AgentCompletionRegistry::Cancel{};
          }},
-        &error)) << error;
+        &error))
+        << error;
     ASSERT_TRUE(completions.add(
         {"local.once", "local",
          [&completions, held = adapter_lifetime,
@@ -157,7 +165,8 @@ TEST(AgentComposer, CompletionIsAsyncBoundedCancellableAndTimesOutSafely) {
              sink(AgentCompletionResult::success({{"once", "Once", ""}}));
              return AgentCompletionRegistry::Cancel{};
          }},
-        &error)) << error;
+        &error))
+        << error;
     adapter_lifetime.reset();
     ASSERT_TRUE(completions.add(
         {"local.stall", "local",
@@ -167,7 +176,8 @@ TEST(AgentComposer, CompletionIsAsyncBoundedCancellableAndTimesOutSafely) {
              return AgentCompletionRegistry::Cancel(
                  [&cancelled] { ++cancelled; });
          }},
-        &error)) << error;
+        &error))
+        << error;
     std::vector<std::string> diagnostics;
     WidgetTree::Config tree_config;
     tree_config.queue = &queue;
@@ -182,8 +192,8 @@ TEST(AgentComposer, CompletionIsAsyncBoundedCancellableAndTimesOutSafely) {
     options.completion_adapter = "local.complete";
     options.completion_candidates = 2;
     auto owner = std::make_unique<AgentComposer>(config("composer"), options);
-    AgentComposer& composer = static_cast<AgentComposer&>(
-        tree.mount_root(std::move(owner)));
+    AgentComposer& composer =
+        static_cast<AgentComposer&>(tree.mount_root(std::move(owner)));
     queue.drain();
 
     EXPECT_TRUE(composer.insert("al"));
@@ -231,16 +241,15 @@ TEST(AgentComposer, CompletionIsAsyncBoundedCancellableAndTimesOutSafely) {
 TEST(AgentComposer, RegisteredHighlightTemplateAndExternalEditorStayEditable) {
     Queue queue;
     data::TransformRegistry transforms;
-    transforms.add(
-        "prompt.highlights",
-        [](const nlohmann::json& value, const nlohmann::json&) {
-            return data::TransformResult::success(
-                value.at("text").get<std::string>().find("TODO") !=
-                        std::string::npos
-                    ? nlohmann::json::array(
-                          {{{"name", "warning"}, {"needle", "TODO"}}})
-                    : nlohmann::json::array());
-        });
+    transforms.add("prompt.highlights", [](const nlohmann::json& value,
+                                           const nlohmann::json&) {
+        return data::TransformResult::success(
+            value.at("text").get<std::string>().find("TODO") !=
+                    std::string::npos
+                ? nlohmann::json::array(
+                      {{{"name", "warning"}, {"needle", "TODO"}}})
+                : nlohmann::json::array());
+    });
     transforms.add(
         "prompt.worker",
         [](const nlohmann::json& value, const nlohmann::json&) {
@@ -249,8 +258,7 @@ TEST(AgentComposer, RegisteredHighlightTemplateAndExternalEditorStayEditable) {
         "", false, data::TransformPlacement::ManagedWorker);
     PromptTemplateRegistry templates;
     std::string error;
-    ASSERT_TRUE(
-        templates.add({"fix.todo", "Fix {{item}}", {"item"}}, &error));
+    ASSERT_TRUE(templates.add({"fix.todo", "Fix {{item}}", {"item"}}, &error));
     CallbackComposerExternalEditor editor([](std::string_view draft) {
         std::string edited = std::string(draft) + "\n\x1b[31mTODO";
         edited.push_back('\0');
@@ -269,8 +277,8 @@ TEST(AgentComposer, RegisteredHighlightTemplateAndExternalEditorStayEditable) {
     AgentComposerConfig options;
     options.highlight_transform = "prompt.highlights";
     auto owner = std::make_unique<AgentComposer>(config("composer"), options);
-    AgentComposer& composer = static_cast<AgentComposer&>(
-        tree.mount_root(std::move(owner)));
+    AgentComposer& composer =
+        static_cast<AgentComposer&>(tree.mount_root(std::move(owner)));
     queue.drain();
 
     EXPECT_TRUE(composer.expand_template("fix.todo", {{"item", "tests"}}));
@@ -309,22 +317,22 @@ TEST(AgentComposer, CommandsAndBuiltinRegistrationAttachAndDetach) {
     tree_config.prompt_templates = &templates;
     WidgetTree tree(std::move(tree_config));
     auto owner = std::make_unique<AgentComposer>(config("composer"));
-    AgentComposer& composer = static_cast<AgentComposer&>(
-        tree.mount_root(std::move(owner)));
+    AgentComposer& composer =
+        static_cast<AgentComposer&>(tree.mount_root(std::move(owner)));
     queue.drain();
     commands::CommandContext context;
     context.target = &composer;
 
-    EXPECT_EQ(commands
-                  .invoke("composer.template.expand", {{"name", "hello"}},
-                          context)
-                  .status,
-              commands::CommandStatus::Completed);
+    EXPECT_EQ(
+        commands
+            .invoke("composer.template.expand", {{"name", "hello"}}, context)
+            .status,
+        commands::CommandStatus::Completed);
     EXPECT_EQ(composer.value(), "Hello");
-    EXPECT_EQ(commands
-                  .invoke("composer.submit", nlohmann::json::object(), context)
-                  .status,
-              commands::CommandStatus::Completed);
+    EXPECT_EQ(
+        commands.invoke("composer.submit", nlohmann::json::object(), context)
+            .status,
+        commands::CommandStatus::Completed);
     ASSERT_EQ(composer.history().size(), 1u);
     EXPECT_EQ(composer.history().front(), "Hello");
 
@@ -352,18 +360,17 @@ TEST(AgentComposer, AsyncSubmissionPreservesSnapshotAndNewerEdits) {
     tree_config.scheduler = &scheduler;
     WidgetTree tree(std::move(tree_config));
     auto owner = std::make_unique<AgentComposer>(config("composer"));
-    AgentComposer& composer = static_cast<AgentComposer&>(
-        tree.mount_root(std::move(owner)));
+    AgentComposer& composer =
+        static_cast<AgentComposer&>(tree.mount_root(std::move(owner)));
     queue.drain();
     std::vector<AgentComposer::SubmissionDone> completions;
     int cancelled = 0;
-    composer.set_submission_handler(
-        [&completions, &cancelled](std::string,
-                                   AgentComposer::SubmissionDone done) {
-            completions.push_back(std::move(done));
-            return AgentComposer::SubmissionCancel(
-                [&cancelled] { ++cancelled; });
-        });
+    composer.set_submission_handler([&completions, &cancelled](
+                                        std::string,
+                                        AgentComposer::SubmissionDone done) {
+        completions.push_back(std::move(done));
+        return AgentComposer::SubmissionCancel([&cancelled] { ++cancelled; });
+    });
 
     EXPECT_TRUE(composer.insert("first"));
     EXPECT_TRUE(composer.submit());
@@ -393,16 +400,16 @@ TEST(AgentComposer, SubmissionHandlerMayReplaceItselfDuringDelivery) {
     tree_config.scheduler = &scheduler;
     WidgetTree tree(std::move(tree_config));
     auto owner = std::make_unique<AgentComposer>(config("self-replacing"));
-    AgentComposer& composer = static_cast<AgentComposer&>(
-        tree.mount_root(std::move(owner)));
+    AgentComposer& composer =
+        static_cast<AgentComposer&>(tree.mount_root(std::move(owner)));
     queue.drain();
 
     std::size_t calls = 0;
     auto lifetime = std::make_shared<int>(1);
     const std::weak_ptr<int> weak_lifetime = lifetime;
     composer.set_submission_handler(
-        [&composer, &calls, held = lifetime, weak_lifetime](
-            std::string, AgentComposer::SubmissionDone) {
+        [&composer, &calls, held = lifetime,
+         weak_lifetime](std::string, AgentComposer::SubmissionDone) {
             ++calls;
             composer.set_submission_handler({});
             EXPECT_FALSE(weak_lifetime.expired());
@@ -436,19 +443,18 @@ TEST(AgentComposer, EvictedSubmissionCompletionTimesOutAndRestoresComposer) {
     AgentComposerConfig options;
     options.submission_timeout_ms = 25;
     auto owner = std::make_unique<AgentComposer>(config("composer"), options);
-    AgentComposer& composer = static_cast<AgentComposer&>(
-        tree.mount_root(std::move(owner)));
+    AgentComposer& composer =
+        static_cast<AgentComposer&>(tree.mount_root(std::move(owner)));
     queue.drain();
 
     AgentComposer::SubmissionDone completion;
     int cancelled = 0;
-    composer.set_submission_handler(
-        [&completion, &cancelled](std::string,
-                                  AgentComposer::SubmissionDone done) {
-            completion = std::move(done);
-            return AgentComposer::SubmissionCancel(
-                [&cancelled] { ++cancelled; });
-        });
+    composer.set_submission_handler([&completion, &cancelled](
+                                        std::string,
+                                        AgentComposer::SubmissionDone done) {
+        completion = std::move(done);
+        return AgentComposer::SubmissionCancel([&cancelled] { ++cancelled; });
+    });
     ASSERT_TRUE(composer.insert("keep this draft"));
     ASSERT_TRUE(composer.submit());
     ASSERT_TRUE(completion);

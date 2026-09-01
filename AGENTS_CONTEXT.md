@@ -96,18 +96,22 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   two-phase restore plans. Matching stores resolve platform paths, atomically
   rotate a validated primary to last-known-good backup, recover without startup
   failure, serialize instances with identifying locks, enforce POSIX private
-  modes, preserve files on oversize/fault, and coalesce saves. The next slice is
-  declarative-host integration, including config/CLI policy wiring, live
-  selector/ID adaptation, pre-first-frame restore, and scheduled/clean-exit
-  capture. CI remains out of scope at the owner's request.
+  modes, preserve files on oversize/fault, and coalesce saves. Declarative
+  dotted field keys now resolve by longest planned stable-ID prefix, and both
+  runtimes expose matching live adapters for property-backed state plus table,
+  list/tree, text-anchor, split, and composer compound state. The next slice is
+  declarative-host integration: load/migrate before construction, apply both
+  restore phases before first presentation, then schedule/flush declared
+  capture with config/CLI policy. CI remains out of scope at the owner's
+  request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
   C++/Python inspection and the generated app schema now agree. The recovered
   examples were also corrected to require explicit defaults/sensitivity and
-  the capture validators now accept their nullable/domain field types. Live
-  selector resolution and configuration/widget adapters remain before capture
-  is wired into the future storage service.
+  the capture validators now accept their nullable/domain field types. Dotted
+  selector resolution and live widget adapters are now implemented; applying
+  them inside each declarative host and wiring configured storage policy remain.
 
 - Python external themes are now live in both execution paths. Generic bounded
   YAML 1.2/JSON loading feeds exact theme compilation and stable source
@@ -13104,3 +13108,37 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   restore before the first interactive frame, schedule coalesced capture, flush
   on clean exit, and project resolved policy/capability diagnostics through
   inspection and `doctor`.
+
+### R7 — restored-spec declaration and live-widget reconciliation (AVUI-SER-002…004/007…008, AVUI-WID-006)
+
+- Reconciled the restored Schema 8.1 example with both implementations. The
+  normative table field is now `columns` of domain type `column-widths` with
+  default `auto`, replacing the implementation-only `column_widths`/generic
+  object spelling. Files 07 and 13 now explicitly define dotted config keys as
+  `<stable-id>.<field-key>` and longest planned stable-ID prefix resolution;
+  snapshots retain the resolved stable ID and local key separately.
+- Added matching C++/Python declarative resolvers that validate exact defaults,
+  types, and four-class sensitivity, reject malformed/duplicate resolved keys,
+  preserve dots inside widget IDs, retain non-widget application object IDs,
+  and produce the exact `RestoreObject` input consumed by the existing
+  two-phase planner. `column-widths` and `session-id` declarations are routed
+  to the builder phase; other current domain types are mounted-phase state.
+- The base Widget contract now captures/restores any declared same-named
+  reactive property through its type-erased JSON adapter. Compound built-ins
+  override that seam for table widths/order/sort/selection, list cursor and
+  selection identity, tree expansion/selection, TextView/TextArea scroll
+  anchors, SplitPane weights, and AgentComposer history/draft. State is applied
+  through ordinary validated widget APIs where available, and stale model keys
+  are ignored instead of fabricated.
+- Full local verification is green: **1441/1441 CTest**; **1616 Python tests
+  passed with 18 expected platform skips** under `TERM=xterm-256color`; Ruff
+  clean; strict mypy clean over **187 package files**; Python bytecode
+  compilation, generated-schema/copy, touched-file formatting, and diff checks
+  clean. The repository-wide formatter command still reports unrelated
+  pre-existing formatting drift, so this slice was kept to its established
+  local style instead of reformatting surrounding code. No CI/workflow file
+  was touched.
+- Remaining work is now narrowly host-facing: load and migrate the selected
+  snapshot before forest construction, supply builder values, apply mounted
+  values after mount and before first frame, capture only configured fields,
+  coalesce/flush writes, and wire config/CLI storage policy plus diagnostics.

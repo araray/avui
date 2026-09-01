@@ -66,6 +66,7 @@ add_library(avui_core
     src/config/validation.cpp
     src/config/security.cpp
     src/config/construction.cpp
+    src/config/persistence_runtime.cpp
     src/config/runtime.cpp
     src/config/model_runtime.cpp
     src/config/transform_runtime.cpp

@@ -180,6 +180,46 @@ TEST(TableGolden, HeaderRowsCursorSelectionAndGridAreExact) {
     EXPECT_EQ(paint_rows(table, 9, 3)[0], "id \xE2\x94\x82name ");
 }
 
+TEST(TablePersistence, ColumnWidthsUseTheNormativeDomainDeclaration) {
+    data::TableModel model("table-model", "id", standard_columns());
+    replace(model, {{{"id", "a"}, {"name", "alpha"}, {"score", 1}},
+                    {{"id", "b"}, {"name", "beta"}, {"score", 2}}});
+    Table table(config("table"), model);
+    const auto& fields = table.persistence_fields();
+    const auto found = std::find_if(
+        fields.begin(), fields.end(),
+        [](const PersistenceField& field) { return field.key == "columns"; });
+    ASSERT_NE(found, fields.end());
+    EXPECT_EQ(found->type, "column-widths");
+    EXPECT_EQ(found->default_value, "auto");
+
+    ASSERT_TRUE(table.resize_column("name", 17));
+    EXPECT_EQ(table.capture_persistence_field("columns"),
+              (nlohmann::json{{"name", 17}}));
+    table.restore_persistence_field("columns", "auto");
+    EXPECT_EQ(table.capture_persistence_field("columns"), "auto");
+
+    table.restore_persistence_field("column_order",
+                                    nlohmann::json::array({"score", "id"}));
+    ASSERT_EQ(table.columns().size(), 3u);
+    EXPECT_EQ(table.columns()[0].key, "score");
+    EXPECT_EQ(table.columns()[1].key, "id");
+    EXPECT_EQ(table.columns()[2].key, "name");
+
+    table.restore_persistence_field(
+        "sort",
+        nlohmann::json::array(
+            {{{"column", "score"}, {"direction", "desc"}, {"nulls", "last"}}}));
+    ASSERT_EQ(table.sorting().size(), 1u);
+    EXPECT_EQ(table.sorting()[0].column, "score");
+    EXPECT_EQ(table.sorting()[0].direction, TableSortDirection::Desc);
+
+    table.restore_persistence_field("selection_keys",
+                                    nlohmann::json::array({"b", "missing"}));
+    EXPECT_EQ(table.capture_persistence_field("selection_keys"),
+              nlohmann::json::array({"b"}));
+}
+
 TEST_F(TableFixture, MultiKeySortNullPolicyAndSelectionUseStableRowKeys) {
     Table& mounted = mount([](Table& value) {
         value.set_selection_mode(TableSelectionMode::MultiRow);
@@ -261,21 +301,20 @@ TEST_F(TableFixture, SortingRunsOffWriterAndCompletesAsynchronously) {
 TEST_F(TableFixture, RenderersRetainTheirActiveCallbacksAcrossOverride) {
     auto cell_lifetime = std::make_shared<int>(1);
     std::weak_ptr<int> cell_weak = cell_lifetime;
-    ASSERT_TRUE(renderers.add(
-        "app.cell_replace",
-        [this, held = cell_lifetime, &cell_weak](const nlohmann::json&) {
-            EXPECT_TRUE(renderers.add(
-                "app.cell_replace",
-                [](const nlohmann::json&) { return std::string("later"); },
-                true));
-            EXPECT_FALSE(cell_weak.expired());
-            return std::string("first");
-        }));
+    ASSERT_TRUE(renderers.add("app.cell_replace", [this, held = cell_lifetime,
+                                                   &cell_weak](
+                                                      const nlohmann::json&) {
+        EXPECT_TRUE(renderers.add(
+            "app.cell_replace",
+            [](const nlohmann::json&) { return std::string("later"); }, true));
+        EXPECT_FALSE(cell_weak.expired());
+        return std::string("first");
+    }));
     auto row_lifetime = std::make_shared<int>(1);
     std::weak_ptr<int> row_weak = row_lifetime;
-    ASSERT_TRUE(renderers.add(
-        "app.row_replace",
-        [this, held = row_lifetime, &row_weak](const nlohmann::json&) {
+    ASSERT_TRUE(
+        renderers.add("app.row_replace", [this, held = row_lifetime,
+                                          &row_weak](const nlohmann::json&) {
             EXPECT_TRUE(renderers.add(
                 "app.row_replace",
                 [](const nlohmann::json&) { return std::string("later-row"); },
@@ -411,9 +450,8 @@ TEST_F(TableFixture, SortTimeoutFailsPendingCommandAndDiscardsLateCompletion) {
         release_worker = true;
     }
     condition.notify_all();
-    const bool worker_finished = drain_until(queue, [&executor] {
-        return executor->counters().completed == 2;
-    });
+    const bool worker_finished = drain_until(
+        queue, [&executor] { return executor->counters().completed == 2; });
     queue.drain();
     EXPECT_TRUE(worker_finished);
     EXPECT_EQ(mounted.index_vector(), before);
@@ -731,10 +769,9 @@ TEST(Table, EmptyAndLoadingPresentationStatesRemainDistinct) {
 }
 
 TEST(Table, CursorIdentitySurvivesFilteringIncludingFalseyKey) {
-    data::TableModel model(
-        "identity", "id",
-        {{"id", "int", "fixed(3)", true, true},
-         {"name", "string", "fixed(8)", true, true}});
+    data::TableModel model("identity", "id",
+                           {{"id", "int", "fixed(3)", true, true},
+                            {"name", "string", "fixed(8)", true, true}});
     replace(model, {{{"id", 0}, {"name", "target"}},
                     {{"id", 1}, {"name", "visible"}}});
     Table table(config("identity"), model);

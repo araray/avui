@@ -1,0 +1,191 @@
+#include <avui/config/persistence_runtime.hpp>
+
+#include <algorithm>
+#include <map>
+#include <set>
+#include <sstream>
+#include <utility>
+
+#include <avui/persistence/capture.hpp>
+
+namespace avui::config {
+namespace {
+
+using json = nlohmann::json;
+
+[[noreturn]] void fail(std::string key, std::string detail) {
+    throw RuntimePersistenceError(std::move(key), std::move(detail));
+}
+
+std::string required_text(const json& object, const char* member,
+                          const std::string& key) {
+    const auto found = object.find(member);
+    if (found == object.end() || !found->is_string() ||
+        found->get_ref<const std::string&>().empty()) {
+        fail(key, std::string("persistence field ") + member +
+                      " must be non-empty text");
+    }
+    return found->get<std::string>();
+}
+
+Sensitivity sensitivity_from_string(const std::string& value,
+                                    const std::string& key) {
+    if (value == "public") {
+        return Sensitivity::Public;
+    }
+    if (value == "internal") {
+        return Sensitivity::Internal;
+    }
+    if (value == "sensitive") {
+        return Sensitivity::Sensitive;
+    }
+    if (value == "secret") {
+        return Sensitivity::Secret;
+    }
+    fail(key, "persistence sensitivity must be public, internal, sensitive, "
+              "or secret");
+}
+
+std::vector<std::string> planned_widget_ids(const ConstructionPlan& plan) {
+    std::vector<std::string> ids;
+    const auto widgets = plan.value.find("widgets");
+    if (widgets == plan.value.end()) {
+        return ids;
+    }
+    if (!widgets->is_array()) {
+        fail({}, "construction plan widgets must be an array");
+    }
+    for (const auto& widget : *widgets) {
+        if (!widget.is_object()) {
+            fail({}, "construction plan widget must be an object");
+        }
+        const auto id = widget.find("id");
+        if (id == widget.end() || !id->is_string() ||
+            id->get_ref<const std::string&>().empty()) {
+            fail({}, "construction plan widget ID must be non-empty text");
+        }
+        ids.push_back(id->get<std::string>());
+    }
+    std::sort(ids.begin(), ids.end(),
+              [](const std::string& left, const std::string& right) {
+                  if (left.size() != right.size()) {
+                      return left.size() > right.size();
+                  }
+                  return left < right;
+              });
+    return ids;
+}
+
+std::pair<std::string, std::string>
+split_key(const std::string& key, const std::vector<std::string>& widget_ids) {
+    for (const auto& id : widget_ids) {
+        if (key.size() > id.size() + 1 && key.compare(0, id.size(), id) == 0 &&
+            key[id.size()] == '.') {
+            return {id, key.substr(id.size() + 1)};
+        }
+    }
+    const auto separator = key.rfind('.');
+    if (separator == std::string::npos || separator == 0 ||
+        separator + 1 == key.size()) {
+        fail(key, "persistence key must be <stable-id>.<field-key>");
+    }
+    return {key.substr(0, separator), key.substr(separator + 1)};
+}
+
+persistence::RestorePhase phase_for(const PersistenceField& declaration) {
+    // Schema 8.1 intentionally keeps the declaration compact. Domain types
+    // whose values seed construction are the stable phase discriminator.
+    if (declaration.type == "column-widths" ||
+        declaration.type == "session-id") {
+        return persistence::RestorePhase::Builder;
+    }
+    return persistence::RestorePhase::Mounted;
+}
+
+} // namespace
+
+RuntimePersistenceError::RuntimePersistenceError(std::string key,
+                                                 std::string detail)
+    : std::runtime_error("config.persistence" +
+                         (key.empty() ? std::string{} : " at '" + key + "'") +
+                         ": " + detail),
+      key_(std::move(key)) {}
+
+std::vector<persistence::RestoreObject>
+RuntimePersistenceDeclarations::restore_objects() const {
+    std::map<std::string, std::vector<persistence::RestoreField>> grouped;
+    for (const auto& field : fields_) {
+        grouped[field.stable_id].push_back(
+            persistence::RestoreField{field.declaration, field.phase});
+    }
+    std::vector<persistence::RestoreObject> result;
+    result.reserve(grouped.size());
+    for (auto& [stable_id, fields] : grouped) {
+        result.push_back(persistence::RestoreObject{std::move(stable_id),
+                                                    std::move(fields)});
+    }
+    return result;
+}
+
+RuntimePersistenceDeclarations
+resolve_persistence_declarations(const ConstructionPlan& plan) {
+    RuntimePersistenceDeclarations result;
+    if (!plan.value.is_object()) {
+        fail({}, "construction plan must be an object");
+    }
+    const auto persistence = plan.value.find("persistence");
+    if (persistence == plan.value.end() || persistence->is_null()) {
+        return result;
+    }
+    if (!persistence->is_object()) {
+        fail({}, "persistence section must be an object");
+    }
+    const auto fields = persistence->find("fields");
+    if (fields == persistence->end()) {
+        return result;
+    }
+    if (!fields->is_array()) {
+        fail({}, "persistence fields must be an array");
+    }
+
+    const auto widget_ids = planned_widget_ids(plan);
+    std::set<std::pair<std::string, std::string>> seen;
+    result.fields_.reserve(fields->size());
+    for (const auto& value : *fields) {
+        if (!value.is_object()) {
+            fail({}, "persistence field declaration must be an object");
+        }
+        const std::string configured_key = required_text(value, "key", {});
+        const auto [stable_id, field_key] =
+            split_key(configured_key, widget_ids);
+        if (!seen.emplace(stable_id, field_key).second) {
+            fail(configured_key,
+                 "duplicate persistence declaration for resolved object field");
+        }
+        const std::string type = required_text(value, "type", configured_key);
+        const std::string sensitivity =
+            required_text(value, "sensitivity", configured_key);
+        const auto default_value = value.find("default");
+        if (default_value == value.end()) {
+            fail(configured_key,
+                 "persistence field default must be explicitly declared");
+        }
+        PersistenceField declaration{
+            field_key,
+            type,
+            *default_value,
+            sensitivity_from_string(sensitivity, configured_key),
+            {}};
+        try {
+            (void)persistence::validate_declared_value(
+                declaration, declaration.default_value);
+        } catch (const std::exception& error) {
+            fail(configured_key, error.what());
+        }
+        result.fields_.push_back(ResolvedPersistenceField{
+            configured_key, stable_id, declaration, phase_for(declaration)});
+    }
+    return result;
+}
+
+} // namespace avui::config

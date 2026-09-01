@@ -28,7 +28,13 @@ from avui.runtime import (
     VirtualClock,
     lane_capacity,
 )
-from avui.widget import PropertyError, WidgetConfig, WidgetRegistry, WidgetTree, WidgetTreeConfig
+from avui.widget import (
+    PropertyError,
+    WidgetConfig,
+    WidgetRegistry,
+    WidgetTree,
+    WidgetTreeConfig,
+)
 from avui.widgets import (
     AgentCompletionCandidate,
     AgentCompletionRegistration,
@@ -113,9 +119,7 @@ def composer_harness(
             composer_external_editor=editor,
         )
     )
-    return ComposerHarness(
-        clock, queue, scheduler, commands, router, tree, diagnostics
-    )
+    return ComposerHarness(clock, queue, scheduler, commands, router, tree, diagnostics)
 
 
 def test_config_template_and_completion_registries_are_bounded_plain_data() -> None:
@@ -133,9 +137,10 @@ def test_config_template_and_completion_registries_are_bounded_plain_data() -> N
         )
     )
     assert templates.names == ("review.diff",)
-    assert templates.expand(
-        "review.diff", {"path": "src/main.cpp", "severity": 2}
-    ) == "Review src/main.cpp with severity 2."
+    assert (
+        templates.expand("review.diff", {"path": "src/main.cpp", "severity": 2})
+        == "Review src/main.cpp with severity 2."
+    )
     with pytest.raises(ValueError, match="missing"):
         templates.expand("review.diff", {"path": "src/main.cpp"})
 
@@ -170,8 +175,23 @@ def test_multiline_grapheme_undo_redo_and_bounded_history_recall() -> None:
     assert composer.history_next() and composer.value == "scratch"
     assert not composer.history_next()
 
+    restored = AgentComposer(
+        WidgetConfig("restored"),
+        AgentComposerConfig(history_capacity=2, undo_capacity=3),
+    )
+    restored.restore_persistence_field(
+        "history", composer.capture_persistence_field("history")
+    )
+    restored.restore_persistence_field(
+        "draft", composer.capture_persistence_field("draft")
+    )
+    assert restored.history == composer.history
+    assert restored.value == "scratch"
 
-def test_paste_is_atomic_sanitized_marked_never_submitted_and_rejects_oversize() -> None:
+
+def test_paste_is_atomic_sanitized_marked_never_submitted_and_rejects_oversize() -> (
+    None
+):
     composer = AgentComposer(
         WidgetConfig("composer"), AgentComposerConfig(max_paste_bytes=64)
     )
@@ -194,7 +214,9 @@ def test_paste_is_atomic_sanitized_marked_never_submitted_and_rejects_oversize()
     assert composer.value == ""
 
 
-def test_registered_completion_is_async_bounded_cancellable_and_degrades_on_timeout() -> None:
+def test_registered_completion_is_async_bounded_cancellable_and_degrades_on_timeout() -> (
+    None
+):
     requests: list[Any] = []
     cancelled = 0
     completions = AgentCompletionRegistry()
@@ -223,11 +245,7 @@ def test_registered_completion_is_async_bounded_cancellable_and_degrades_on_time
 
     def once(_request: Any, sink: Any) -> None:
         assert completions.remove("local.once")
-        sink(
-            AgentCompletionResult.success(
-                [AgentCompletionCandidate("once", "Once")]
-            )
-        )
+        sink(AgentCompletionResult.success([AgentCompletionCandidate("once", "Once")]))
         return None
 
     completions.add(AgentCompletionRegistration("local.complete", "local", complete))
@@ -268,7 +286,9 @@ def test_registered_completion_is_async_bounded_cancellable_and_degrades_on_time
     assert any("request timed out" in message for message in harness.diagnostics)
 
 
-def test_registered_highlighting_templates_and_managed_external_editor_remain_editable() -> None:
+def test_registered_highlighting_templates_and_managed_external_editor_remain_editable() -> (
+    None
+):
     transforms = TransformRegistry()
     transforms.add(
         "prompt.highlights",
@@ -285,9 +305,7 @@ def test_registered_highlighting_templates_and_managed_external_editor_remain_ed
     )
     templates = PromptTemplateRegistry()
     templates.add(PromptTemplateAsset("fix.todo", "Fix {{item}}", ("item",)))
-    editor = CallbackComposerExternalEditor(
-        lambda draft: draft + "\n\x1b[31mTODO\x00"
-    )
+    editor = CallbackComposerExternalEditor(lambda draft: draft + "\n\x1b[31mTODO\x00")
     harness = composer_harness(
         templates=templates, editor=editor, transforms=transforms
     )
@@ -335,12 +353,18 @@ def test_commands_and_builtin_registration_attach_and_detach_exactly_once() -> N
         "composer.template.expand", {"name": "hello"}, context
     )
     assert result.status is CommandStatus.COMPLETED and composer.value == "Hello"
-    assert harness.commands.invoke("composer.submit", {}, context).status is CommandStatus.COMPLETED
+    assert (
+        harness.commands.invoke("composer.submit", {}, context).status
+        is CommandStatus.COMPLETED
+    )
     assert composer.history == ("Hello",)
 
     assert harness.tree.unmount("composer") is composer
     harness.queue.drain()
-    assert harness.commands.invoke("composer.undo", {}, context).status is CommandStatus.DISABLED
+    assert (
+        harness.commands.invoke("composer.undo", {}, context).status
+        is CommandStatus.DISABLED
+    )
     assert harness.tree.dispose(composer)
 
     registry = WidgetRegistry()
@@ -464,9 +488,7 @@ def test_shutdown_exhausts_composer_and_inherited_text_area_cleanup(
     assert composer.lifecycle is Lifecycle.DISPOSED
 
     completion_done(
-        AgentCompletionResult.success(
-            [AgentCompletionCandidate("late", "Late")]
-        )
+        AgentCompletionResult.success([AgentCompletionCandidate("late", "Late")])
     )
     submission_done(True, "")
     harness.queue.drain()
@@ -475,7 +497,9 @@ def test_shutdown_exhausts_composer_and_inherited_text_area_cleanup(
     assert composer.value == "pending draft"
 
 
-def test_async_submission_keeps_the_exact_submitted_snapshot_and_never_loses_new_edits() -> None:
+def test_async_submission_keeps_the_exact_submitted_snapshot_and_never_loses_new_edits() -> (
+    None
+):
     harness = composer_harness()
     composer = harness.mount()
     completions: list[Any] = []
@@ -544,13 +568,16 @@ def test_evicted_submission_completion_times_out_without_losing_the_draft() -> N
     assert composer.submit() and completion is not None
     completion(True, "")
     for index in range(lane_capacity(Lane.PROVIDER)):
-        assert harness.queue.post(
-            Message(
-                Lane.PROVIDER,
-                lambda: None,
-                coalesce_key=f"evict-composer-submission:{index}",
+        assert (
+            harness.queue.post(
+                Message(
+                    Lane.PROVIDER,
+                    lambda: None,
+                    coalesce_key=f"evict-composer-submission:{index}",
+                )
             )
-        ) is not PostResult.REJECTED
+            is not PostResult.REJECTED
+        )
 
     harness.clock.advance_ms(25)
     harness.scheduler.run_due()
@@ -564,7 +591,9 @@ def test_evicted_submission_completion_times_out_without_losing_the_draft() -> N
     assert any("submission timed out" in message for message in harness.diagnostics)
 
 
-def test_managed_python_editor_adapter_releases_and_fully_repairs_runtime_session() -> None:
+def test_managed_python_editor_adapter_releases_and_fully_repairs_runtime_session() -> (
+    None
+):
     clock = VirtualClock()
     application = Application("composer-managed-editor", clock)
     backend = HeadlessBackend(HeadlessConfig(Size(20, 5), backend_version="test"))

@@ -1,0 +1,57 @@
+// Declarative persistence-field resolution for validated construction plans.
+// AVUI-SER-002/003/007 and file 07 Schema 8.1.
+#pragma once
+
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <avui/config/validation.hpp>
+#include <avui/persistence/restore.hpp>
+
+namespace avui::config {
+
+class RuntimePersistenceError : public std::runtime_error {
+  public:
+    RuntimePersistenceError(std::string key, std::string detail);
+
+    const std::string& key() const noexcept { return key_; }
+
+  private:
+    std::string key_;
+};
+
+struct ResolvedPersistenceField {
+    // Exact dotted spelling from avui.app/v1.
+    std::string configured_key;
+    // Stable snapshot object identity and its object-local field declaration.
+    std::string stable_id;
+    PersistenceField declaration;
+    persistence::RestorePhase phase = persistence::RestorePhase::Mounted;
+};
+
+class RuntimePersistenceDeclarations {
+  public:
+    const std::vector<ResolvedPersistenceField>& fields() const noexcept {
+        return fields_;
+    }
+    bool empty() const noexcept { return fields_.empty(); }
+
+    // Shape consumed directly by the two-phase restore planner.
+    std::vector<persistence::RestoreObject> restore_objects() const;
+
+  private:
+    friend RuntimePersistenceDeclarations
+    resolve_persistence_declarations(const ConstructionPlan&);
+    std::vector<ResolvedPersistenceField> fields_;
+};
+
+// Resolves `<stable-id>.<field-key>` declarations. Planned widget IDs win by
+// longest prefix, so an ID such as `pane.main` resolves
+// `pane.main.scroll_anchor` without ambiguity. Non-widget application objects
+// (for example `layout.state`) fall back to the last dot and are adapted by
+// their owning runtime service.
+RuntimePersistenceDeclarations
+resolve_persistence_declarations(const ConstructionPlan& plan);
+
+} // namespace avui::config

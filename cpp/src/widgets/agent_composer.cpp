@@ -61,22 +61,23 @@ std::string parameter_text(const nlohmann::json& value, bool& ok) {
     return {};
 }
 
-PropertyDeclaration<std::int64_t>
-bounded_integer(std::int64_t initial, std::int64_t minimum,
-                std::int64_t maximum, std::string label) {
+PropertyDeclaration<std::int64_t> bounded_integer(std::int64_t initial,
+                                                  std::int64_t minimum,
+                                                  std::int64_t maximum,
+                                                  std::string label) {
     PropertyDeclaration<std::int64_t> declaration;
     declaration.initial = initial;
     declaration.invalidation = InvalidationClass::Semantics;
     declaration.config_eligible = true;
-    declaration.normalize =
-        [minimum, maximum, label = std::move(label)](std::int64_t value) {
-            if (value < minimum || value > maximum) {
-                throw PropertyError(label + " must be in [" +
-                                    std::to_string(minimum) + ", " +
-                                    std::to_string(maximum) + "]");
-            }
-            return value;
-        };
+    declaration.normalize = [minimum, maximum,
+                             label = std::move(label)](std::int64_t value) {
+        if (value < minimum || value > maximum) {
+            throw PropertyError(label + " must be in [" +
+                                std::to_string(minimum) + ", " +
+                                std::to_string(maximum) + "]");
+        }
+        return value;
+    };
     return declaration;
 }
 
@@ -86,7 +87,8 @@ PropertyDeclaration<std::string> registered_name(std::string initial,
     declaration.initial = std::move(initial);
     declaration.invalidation = InvalidationClass::Semantics;
     declaration.config_eligible = true;
-    declaration.normalize = [label = std::move(label)](const std::string& value) {
+    declaration.normalize = [label =
+                                 std::move(label)](const std::string& value) {
         if (!value.empty() && !valid_name(value)) {
             throw PropertyError(label + " must be empty or a stable name");
         }
@@ -129,8 +131,9 @@ bool PromptTemplateRegistry::add(PromptTemplateAsset asset,
     std::set<std::string> unique;
     for (const std::string& parameter : asset.parameters) {
         if (!valid_name(parameter) || !unique.insert(parameter).second) {
-            return fail("prompt-template.parameters: invalid or duplicate name '" +
-                        parameter + "'");
+            return fail(
+                "prompt-template.parameters: invalid or duplicate name '" +
+                parameter + "'");
         }
     }
     if (assets_.count(asset.name) != 0) {
@@ -150,10 +153,12 @@ PromptTemplateRegistry::lookup(std::string_view name) const {
     return found == assets_.end() ? nullptr : &found->second;
 }
 
-std::optional<std::string> PromptTemplateRegistry::expand(
-    std::string_view name, const nlohmann::json& parameters,
-    std::string* error) const {
-    const auto fail = [error](std::string detail) -> std::optional<std::string> {
+std::optional<std::string>
+PromptTemplateRegistry::expand(std::string_view name,
+                               const nlohmann::json& parameters,
+                               std::string* error) const {
+    const auto fail =
+        [error](std::string detail) -> std::optional<std::string> {
         if (error != nullptr) {
             *error = std::move(detail);
         }
@@ -169,7 +174,8 @@ std::optional<std::string> PromptTemplateRegistry::expand(
     }
     std::set<std::string> declared(asset->parameters.begin(),
                                    asset->parameters.end());
-    for (auto member = parameters.begin(); member != parameters.end(); ++member) {
+    for (auto member = parameters.begin(); member != parameters.end();
+         ++member) {
         if (declared.count(member.key()) == 0) {
             return fail("prompt-template.parameters: unknown parameter '" +
                         member.key() + "'");
@@ -212,8 +218,8 @@ std::vector<std::string> PromptTemplateRegistry::names() const {
     return values;
 }
 
-AgentCompletionResult AgentCompletionResult::success(
-    std::vector<AgentCompletionCandidate> values) {
+AgentCompletionResult
+AgentCompletionResult::success(std::vector<AgentCompletionCandidate> values) {
     AgentCompletionResult result;
     result.candidates = std::move(values);
     return result;
@@ -237,8 +243,10 @@ bool AgentCompletionRegistry::add(Registration registration,
     if (!valid_name(registration.name)) {
         return fail("agent-completion.name: expected a stable name");
     }
-    if (registration.provider_id.empty() || registration.provider_id.size() > 256) {
-        return fail("agent-completion.provider: expected a bounded provider ID");
+    if (registration.provider_id.empty() ||
+        registration.provider_id.size() > 256) {
+        return fail(
+            "agent-completion.provider: expected a bounded provider ID");
     }
     if (!registration.adapter) {
         return fail("agent-completion.adapter: callback is required");
@@ -310,8 +318,7 @@ WidgetConfig AgentComposer::composer_config(WidgetConfig config) {
     return config;
 }
 
-AgentComposerConfig
-AgentComposer::validate_config(AgentComposerConfig config) {
+AgentComposerConfig AgentComposer::validate_config(AgentComposerConfig config) {
     if (config.history_capacity == 0 || config.history_capacity > 10000) {
         throw std::invalid_argument(
             "agent composer history capacity must be in [1, 10000]");
@@ -354,29 +361,27 @@ AgentComposer::validate_config(AgentComposerConfig config) {
     return config;
 }
 
-AgentComposer::AgentComposer(WidgetConfig config,
-                             AgentComposerConfig composer)
+AgentComposer::AgentComposer(WidgetConfig config, AgentComposerConfig composer)
     : TextArea(composer_config(std::move(config))),
-      history_capacity_(&properties(), "history_capacity",
-                        bounded_integer(
-                            static_cast<std::int64_t>(
-                                validate_config(composer).history_capacity),
-                            1, 10000, "agent-composer.history_capacity")),
-      undo_capacity_(&properties(), "undo_capacity",
-                     bounded_integer(
-                         static_cast<std::int64_t>(composer.undo_capacity), 1,
-                         10000, "agent-composer.undo_capacity")),
-      undo_bytes_(&properties(), "undo_bytes",
-                  bounded_integer(static_cast<std::int64_t>(composer.undo_bytes),
-                                  1, 64ll << 20,
-                                  "agent-composer.undo_bytes")),
-      max_paste_bytes_(&properties(), "max_paste_bytes",
-                       bounded_integer(
-                           static_cast<std::int64_t>(composer.max_paste_bytes),
-                           1,
-                           static_cast<std::int64_t>(
-                               kMaximumComposerPasteBytes),
-                           "agent-composer.max_paste_bytes")),
+      history_capacity_(
+          &properties(), "history_capacity",
+          bounded_integer(static_cast<std::int64_t>(
+                              validate_config(composer).history_capacity),
+                          1, 10000, "agent-composer.history_capacity")),
+      undo_capacity_(
+          &properties(), "undo_capacity",
+          bounded_integer(static_cast<std::int64_t>(composer.undo_capacity), 1,
+                          10000, "agent-composer.undo_capacity")),
+      undo_bytes_(
+          &properties(), "undo_bytes",
+          bounded_integer(static_cast<std::int64_t>(composer.undo_bytes), 1,
+                          64ll << 20, "agent-composer.undo_bytes")),
+      max_paste_bytes_(
+          &properties(), "max_paste_bytes",
+          bounded_integer(static_cast<std::int64_t>(composer.max_paste_bytes),
+                          1,
+                          static_cast<std::int64_t>(kMaximumComposerPasteBytes),
+                          "agent-composer.max_paste_bytes")),
       completion_budget_ms_(
           &properties(), "completion_budget_ms",
           bounded_integer(composer.completion_budget_ms, 1, 5000,
@@ -413,9 +418,11 @@ AgentComposer::AgentComposer(WidgetConfig config,
         [this](const std::string&, const std::string&) {
             apply_highlight_transform();
         });
-    declare_persistence_field(PersistenceField{
-        "history", "array", nlohmann::json::array(), Sensitivity::Sensitive,
-        {}});
+    declare_persistence_field(PersistenceField{"history",
+                                               "array",
+                                               nlohmann::json::array(),
+                                               Sensitivity::Sensitive,
+                                               {}});
     declare_persistence_field(PersistenceField{
         "draft", "string", nullptr, Sensitivity::Sensitive, {}});
 }
@@ -435,13 +442,13 @@ bool AgentComposer::Snapshot::operator==(const Snapshot& other) const {
 AgentComposer::Snapshot AgentComposer::snapshot() const {
     Snapshot value_snapshot;
     value_snapshot.text = value();
-    value_snapshot.cursor_line = buffer().find_line(cursor().line_id).value_or(0);
+    value_snapshot.cursor_line =
+        buffer().find_line(cursor().line_id).value_or(0);
     value_snapshot.cursor_grapheme = cursor().grapheme;
     if (has_selection()) {
         const auto selected = selection();
-        const TextLocation anchor = selected.second == cursor()
-                                        ? selected.first
-                                        : selected.second;
+        const TextLocation anchor =
+            selected.second == cursor() ? selected.first : selected.second;
         value_snapshot.anchor_line =
             buffer().find_line(anchor.line_id).value_or(0);
         value_snapshot.anchor_grapheme = anchor.grapheme;
@@ -488,8 +495,7 @@ void AgentComposer::push_undo(Snapshot selected) {
 }
 
 void AgentComposer::trim_undo() {
-    const std::size_t capacity =
-        static_cast<std::size_t>(undo_capacity_.get());
+    const std::size_t capacity = static_cast<std::size_t>(undo_capacity_.get());
     const std::size_t bytes = static_cast<std::size_t>(undo_bytes_.get());
     while (!undo_.empty() &&
            (undo_.size() > capacity || undo_size_bytes_ > bytes)) {
@@ -592,11 +598,57 @@ AgentComposer::import_history(const std::vector<std::string>& entries) {
     return imported;
 }
 
+nlohmann::json
+AgentComposer::capture_persistence_field(std::string_view key) const {
+    if (key == "history") {
+        return std::vector<std::string>(history_.begin(), history_.end());
+    }
+    if (key == "draft") {
+        return value().empty() ? nlohmann::json(nullptr)
+                               : nlohmann::json(value());
+    }
+    return TextArea::capture_persistence_field(key);
+}
+
+void AgentComposer::restore_persistence_field(std::string_view key,
+                                              const nlohmann::json& value) {
+    if (key == "history") {
+        if (!value.is_array()) {
+            throw WidgetError(
+                "agent-composer.persistence: history must be an array");
+        }
+        std::vector<std::string> entries;
+        entries.reserve(value.size());
+        for (const auto& item : value) {
+            if (!item.is_string()) {
+                throw WidgetError("agent-composer.persistence: history must "
+                                  "contain strings");
+            }
+            entries.push_back(item.get<std::string>());
+        }
+        history_.clear();
+        import_history(entries);
+        return;
+    }
+    if (key == "draft") {
+        if (value.is_null()) {
+            return;
+        }
+        if (!value.is_string()) {
+            throw WidgetError(
+                "agent-composer.persistence: draft must be text or null");
+        }
+        set_text(value.get<std::string>());
+        return;
+    }
+    TextArea::restore_persistence_field(key, value);
+}
+
 std::optional<std::string>
-AgentComposer::sanitize_paste(std::string_view source,
-                              bool transport_truncated,
+AgentComposer::sanitize_paste(std::string_view source, bool transport_truncated,
                               std::size_t source_bytes) {
-    const std::size_t effective = source_bytes == 0 ? source.size() : source_bytes;
+    const std::size_t effective =
+        source_bytes == 0 ? source.size() : source_bytes;
     if (transport_truncated ||
         effective > static_cast<std::size_t>(max_paste_bytes_.get())) {
         ++rejected_pastes_;
@@ -623,8 +675,7 @@ void AgentComposer::mark_paste_region(TextLocation begin, bool bracketed,
 }
 
 bool AgentComposer::paste(std::string source, bool bracketed,
-                          bool transport_truncated,
-                          std::size_t source_bytes) {
+                          bool transport_truncated, std::size_t source_bytes) {
     return paste_text(std::move(source), bracketed, transport_truncated,
                       source_bytes);
 }
@@ -632,7 +683,8 @@ bool AgentComposer::paste(std::string source, bool bracketed,
 bool AgentComposer::paste_text(std::string source, bool bracketed,
                                bool transport_truncated,
                                std::size_t source_bytes) {
-    const std::size_t effective = source_bytes == 0 ? source.size() : source_bytes;
+    const std::size_t effective =
+        source_bytes == 0 ? source.size() : source_bytes;
     std::optional<std::string> clean =
         sanitize_paste(source, transport_truncated, effective);
     if (!clean.has_value()) {
@@ -663,9 +715,7 @@ void AgentComposer::on_text_did_change() {
     apply_highlight_transform();
 }
 
-void AgentComposer::on_text_change_cancelled() {
-    pending_snapshot_.reset();
-}
+void AgentComposer::on_text_change_cancelled() { pending_snapshot_.reset(); }
 
 void AgentComposer::apply_highlight_transform() {
     if (highlight_transform_.get().empty()) {
@@ -685,8 +735,8 @@ void AgentComposer::apply_highlight_transform() {
     const data::TransformResult transformed = registry.apply(
         highlight_transform_.get(),
         {{"text", value()},
-         {"cursor", {{"line_id", cursor().line_id},
-                     {"grapheme", cursor().grapheme}}}});
+         {"cursor",
+          {{"line_id", cursor().line_id}, {"grapheme", cursor().grapheme}}}});
     if (!transformed.ok || !transformed.value.is_array()) {
         set_highlights({});
         diagnose("agent-composer.highlight: " +
@@ -708,10 +758,9 @@ void AgentComposer::apply_highlight_transform() {
                      std::to_string(index));
             return;
         }
-        rules.push_back(TextHighlightRule{
-            item.at("name").get<std::string>(),
-            item.at("needle").get<std::string>(),
-            item.value("case_sensitive", true)});
+        rules.push_back(TextHighlightRule{item.at("name").get<std::string>(),
+                                          item.at("needle").get<std::string>(),
+                                          item.value("case_sensitive", true)});
     }
     std::string error;
     if (!set_highlights(std::move(rules), &error)) {
@@ -741,34 +790,35 @@ bool AgentComposer::request_completion() {
     pending_completion_id_ = request_id;
     const std::int64_t budget = completion_budget_ms_.get();
     std::weak_ptr<int> guard = composer_alive_;
-    completion_timer_ = scheduler_->call_later(budget, [this, guard, request_id] {
-        if (!guard.expired() && pending_completion_id_ == request_id) {
-            if (completion_cancel_) {
-                try {
-                    completion_cancel_();
-                } catch (const std::exception& error) {
-                    diagnose("agent-composer.complete: cancellation failed: " +
-                             std::string(error.what()));
+    completion_timer_ = scheduler_->call_later(
+        budget,
+        [this, guard, request_id] {
+            if (!guard.expired() && pending_completion_id_ == request_id) {
+                if (completion_cancel_) {
+                    try {
+                        completion_cancel_();
+                    } catch (const std::exception& error) {
+                        diagnose(
+                            "agent-composer.complete: cancellation failed: " +
+                            std::string(error.what()));
+                    }
+                    completion_cancel_ = {};
                 }
-                completion_cancel_ = {};
+                finish_completion(request_id, AgentCompletionResult::failure(
+                                                  "request timed out"));
             }
-            finish_completion(request_id,
-                              AgentCompletionResult::failure("request timed out"));
-        }
-    }, widget_scope());
+        },
+        widget_scope());
     Queue* queue = &tree()->queue();
     const std::string coalesce_key =
         "agent-composer-completion:" + std::string(id());
-    AgentCompletionRequest request{request_id,
-                                   value(),
-                                   cursor(),
-                                   budget,
-                                   static_cast<std::size_t>(
-                                       completion_limit_.get())};
+    AgentCompletionRequest request{
+        request_id, value(), cursor(), budget,
+        static_cast<std::size_t>(completion_limit_.get())};
     try {
-        completion_cancel_ = adapter(
-            request, [this, guard, queue, request_id,
-                      coalesce_key](AgentCompletionResult result) {
+        completion_cancel_ =
+            adapter(request, [this, guard, queue, request_id,
+                              coalesce_key](AgentCompletionResult result) {
                 if (guard.expired()) {
                     return;
                 }
@@ -814,8 +864,7 @@ void AgentComposer::finish_completion(std::uint64_t request_id,
     }
     const std::size_t limit = static_cast<std::size_t>(completion_limit_.get());
     completion_candidates_.clear();
-    completion_candidates_.reserve(
-        std::min(limit, result.candidates.size()));
+    completion_candidates_.reserve(std::min(limit, result.candidates.size()));
     for (AgentCompletionCandidate& candidate : result.candidates) {
         if (completion_candidates_.size() == limit) {
             break;
@@ -942,7 +991,8 @@ bool AgentComposer::submit() {
     const std::string coalesce_key =
         "agent-composer-submission:" + std::string(id());
     submission_timer_ = scheduler_->call_later(
-        submission_timeout_ms_, [this, guard, request_id] {
+        submission_timeout_ms_,
+        [this, guard, request_id] {
             if (guard.expired() || !submission_pending_ ||
                 pending_submission_id_ != request_id) {
                 return;
@@ -958,7 +1008,8 @@ bool AgentComposer::submit() {
                 submission_cancel_ = {};
             }
             finish_submission(request_id, false, "submission timed out");
-        }, widget_scope());
+        },
+        widget_scope());
     try {
         submission_cancel_ = submission_handler(
             draft, [this, guard, queue, request_id,
@@ -1076,25 +1127,23 @@ bool AgentComposer::default_key(events::EventContext& context) {
     } else if (key == "Esc") {
         context.dispatch_command("composer.cancel");
     } else if (key == "Left" || key == "Shift+Left") {
-        context.dispatch_command("text.move_cursor",
-                                 {{"delta", -1},
-                                  {"extend", key == "Shift+Left"}});
+        context.dispatch_command(
+            "text.move_cursor",
+            {{"delta", -1}, {"extend", key == "Shift+Left"}});
     } else if (key == "Right" || key == "Shift+Right") {
-        context.dispatch_command("text.move_cursor",
-                                 {{"delta", 1},
-                                  {"extend", key == "Shift+Right"}});
+        context.dispatch_command(
+            "text.move_cursor",
+            {{"delta", 1}, {"extend", key == "Shift+Right"}});
     } else if (key == "Up" || key == "Shift+Up") {
-        context.dispatch_command("text.move_line",
-                                 {{"delta", -1},
-                                  {"extend", key == "Shift+Up"}});
+        context.dispatch_command(
+            "text.move_line", {{"delta", -1}, {"extend", key == "Shift+Up"}});
     } else if (key == "Down" || key == "Shift+Down") {
-        context.dispatch_command("text.move_line",
-                                 {{"delta", 1},
-                                  {"extend", key == "Shift+Down"}});
+        context.dispatch_command(
+            "text.move_line", {{"delta", 1}, {"extend", key == "Shift+Down"}});
     } else if (key == "Backspace" || key == "Delete") {
-        context.dispatch_command("text.delete",
-                                 {{"direction", key == "Delete" ? "forward"
-                                                                  : "backward"}});
+        context.dispatch_command(
+            "text.delete",
+            {{"direction", key == "Delete" ? "forward" : "backward"}});
     } else if (key == "Ctrl+A") {
         context.dispatch_command("text.select", {{"mode", "all"}});
     } else if (key == "Ctrl+C" && selected->has_selection()) {
@@ -1107,11 +1156,10 @@ bool AgentComposer::default_key(events::EventContext& context) {
     } else if (key == "Home" || key == "End" || key == "Shift+Home" ||
                key == "Shift+End") {
         const bool end = key.find("End") != std::string::npos;
-        context.dispatch_command(
-            "text.move_boundary",
-            {{"scope", "line"},
-             {"edge", end ? "end" : "start"},
-             {"extend", key.rfind("Shift+", 0) == 0}});
+        context.dispatch_command("text.move_boundary",
+                                 {{"scope", "line"},
+                                  {"edge", end ? "end" : "start"},
+                                  {"extend", key.rfind("Shift+", 0) == 0}});
     } else if (key == "Ctrl+Home" || key == "Ctrl+End" ||
                key == "Ctrl+Shift+Home" || key == "Ctrl+Shift+End") {
         const bool end = key.find("End") != std::string::npos;
@@ -1133,8 +1181,8 @@ void AgentComposer::register_composer_commands() {
     const auto ensure = [this](std::string id, std::string title,
                                std::vector<commands::ArgField> schema = {}) {
         if (!composer_commands_->is_registered(id)) {
-            composer_commands_->register_command(std::move(id), std::move(title),
-                                                 std::move(schema));
+            composer_commands_->register_command(
+                std::move(id), std::move(title), std::move(schema));
         }
     };
     ensure("composer.submit", "Submit prompt");
@@ -1152,9 +1200,9 @@ void AgentComposer::register_composer_commands() {
     ensure("composer.external_editor", "Edit prompt externally");
 
     std::weak_ptr<int> guard = composer_alive_;
-    const auto add = [this, guard](
-                         std::string id, commands::CommandHandler handler,
-                         commands::EnabledPredicate enabled = nullptr) {
+    const auto add = [this,
+                      guard](std::string id, commands::CommandHandler handler,
+                             commands::EnabledPredicate enabled = nullptr) {
         commands::EnabledPredicate checked;
         if (enabled) {
             checked = [guard, enabled = std::move(enabled)](
@@ -1167,28 +1215,28 @@ void AgentComposer::register_composer_commands() {
             std::string(this->id()), std::move(checked),
             [guard, handler = std::move(handler)](
                 const commands::CommandContext& context) {
-                return guard.expired()
-                           ? commands::CommandResult::failed(
-                                 "agent composer was destroyed")
-                           : handler(context);
+                return guard.expired() ? commands::CommandResult::failed(
+                                             "agent composer was destroyed")
+                                       : handler(context);
             }));
     };
     const auto result = [](bool ok, std::string error) {
         return ok ? commands::CommandResult::completed()
                   : commands::CommandResult::failed(std::move(error));
     };
-    add("composer.submit",
+    add(
+        "composer.submit",
         [this, result](const commands::CommandContext&) {
-            return result(submit(), composer_error("submit", "draft is empty or pending"));
+            return result(submit(), composer_error(
+                                        "submit", "draft is empty or pending"));
         },
         [this](const commands::CommandContext&) {
             return !submission_pending_ && !value().empty();
         });
-    add("composer.cancel",
-        [this, result](const commands::CommandContext&) {
-            return result(cancel_or_clear(),
-                          composer_error("cancel", "nothing to cancel or clear"));
-        });
+    add("composer.cancel", [this, result](const commands::CommandContext&) {
+        return result(cancel_or_clear(),
+                      composer_error("cancel", "nothing to cancel or clear"));
+    });
     add("composer.history.previous",
         [this, result](const commands::CommandContext&) {
             return result(history_previous(),
@@ -1205,30 +1253,32 @@ void AgentComposer::register_composer_commands() {
     add("composer.redo", [this, result](const commands::CommandContext&) {
         return result(redo(), composer_error("redo", "redo stack is empty"));
     });
-    add("composer.complete",
-        [this, result](const commands::CommandContext&) {
-            return result(request_completion(),
-                          composer_error("complete", "request was not started"));
-        });
+    add("composer.complete", [this, result](const commands::CommandContext&) {
+        return result(request_completion(),
+                      composer_error("complete", "request was not started"));
+    });
     add("composer.completion.apply",
         [this, result](const commands::CommandContext& context) {
-            const std::int64_t index = context.args.value<std::int64_t>("index", -1);
-            return result(index >= 0 && apply_completion(
-                                            static_cast<std::size_t>(index)),
+            const std::int64_t index =
+                context.args.value<std::int64_t>("index", -1);
+            return result(index >= 0 &&
+                              apply_completion(static_cast<std::size_t>(index)),
                           composer_error("completion", "unknown candidate"));
         });
     add("composer.template.expand",
         [this, result](const commands::CommandContext& context) {
-            return result(expand_template(
-                              context.args.value("name", ""),
-                              context.args.value("parameters",
-                                                 nlohmann::json::object())),
-                          composer_error("template", "expansion failed"));
+            return result(
+                expand_template(
+                    context.args.value("name", ""),
+                    context.args.value("parameters", nlohmann::json::object())),
+                composer_error("template", "expansion failed"));
         });
-    add("composer.external_editor",
+    add(
+        "composer.external_editor",
         [this, result](const commands::CommandContext&) {
-            return result(open_external_editor(),
-                          composer_error("external_editor", "edit was not applied"));
+            return result(
+                open_external_editor(),
+                composer_error("external_editor", "edit was not applied"));
         },
         [this](const commands::CommandContext&) { return editor_ != nullptr; });
 }
@@ -1284,13 +1334,12 @@ bool AgentComposer::extra_marked_location(std::uint64_t line_id,
         *current_line > *end_line) {
         return false;
     }
-    const std::size_t begin = *current_line == *begin_line
-                                  ? paste_region_->begin.grapheme
-                                  : 0;
-    const std::size_t end = *current_line == *end_line
-                                ? paste_region_->end.grapheme
-                                : text::grapheme_count(
-                                      buffer().plain_line(*current_line));
+    const std::size_t begin =
+        *current_line == *begin_line ? paste_region_->begin.grapheme : 0;
+    const std::size_t end =
+        *current_line == *end_line
+            ? paste_region_->end.grapheme
+            : text::grapheme_count(buffer().plain_line(*current_line));
     return grapheme >= begin && grapheme < end;
 }
 
@@ -1315,8 +1364,8 @@ void AgentComposer::on_paint(Painter& painter) const {
     const AgentCompletionCandidate& candidate = completion_candidates_.front();
     std::string summary = "\u203a " + candidate.display;
     if (completion_candidates_.size() > 1) {
-        summary += "  (+" +
-                   std::to_string(completion_candidates_.size() - 1) + ")";
+        summary +=
+            "  (+" + std::to_string(completion_candidates_.size() - 1) + ")";
     }
     Style style = resolved_part_style("completion");
     style.attrs = style.attrs.with(Attr::Reverse);
@@ -1329,8 +1378,8 @@ nlohmann::json AgentComposer::inspect() const {
     nlohmann::json output = TextArea::inspect();
     nlohmann::json candidates = nlohmann::json::array();
     for (const AgentCompletionCandidate& candidate : completion_candidates_) {
-        candidates.push_back({{"display", candidate.display},
-                              {"detail", candidate.detail}});
+        candidates.push_back(
+            {{"display", candidate.display}, {"detail", candidate.detail}});
     }
     output["accessibility"]["description"] =
         submission_pending_ ? "prompt composer; submission pending"
@@ -1342,10 +1391,9 @@ nlohmann::json AgentComposer::inspect() const {
     output["agent_composer"] = {
         {"history_capacity", history_capacity_.get()},
         {"history_size", history_.size()},
-        {"history_position",
-         history_index_.has_value()
-             ? nlohmann::json(*history_index_)
-             : nlohmann::json(nullptr)},
+        {"history_position", history_index_.has_value()
+                                 ? nlohmann::json(*history_index_)
+                                 : nlohmann::json(nullptr)},
         {"undo_capacity", undo_capacity_.get()},
         {"undo_bytes", undo_bytes_.get()},
         {"undo_depth", undo_.size()},
