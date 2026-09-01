@@ -629,6 +629,12 @@ bool ControlObjectResolver::snapshot_cancel(std::string_view, std::string) {
   return false;
 }
 
+std::optional<LifecycleResult>
+ControlObjectResolver::lifecycle_control(std::string_view, std::string_view,
+                                         std::string, std::string_view) {
+  return std::nullopt;
+}
+
 void InspectionReport::validate() const {
   if (!known_class(object_class)) {
     fail("inspection class is unknown");
@@ -977,6 +983,25 @@ void InputResult::validate() const {
 nlohmann::json InputResult::to_json() const {
   validate();
   return {{"eventsDelivered", events_delivered}, {"target", target}};
+}
+
+void LifecycleResult::validate() const {
+  static const std::set<std::string> actions = {"pause", "resume", "quarantine",
+                                                "stop"};
+  static const std::set<std::string> states = {
+      "CREATED",     "VALIDATING",  "STARTING",    "RUNNING",    "SUSPENDED",
+      "STOPPING",    "FAILED",      "TERMINATED",  "ACTIVE",     "AVAILABLE",
+      "UNAVAILABLE", "INACTIVE",    "WIP",         "CONNECTING", "NEGOTIATING",
+      "PAUSED",      "QUARANTINED", "DISCONNECTED"};
+  if (actions.count(action) == 0 || states.count(from_state) == 0 ||
+      states.count(to_state) == 0 || from_state == to_state) {
+    fail("lifecycle result is invalid");
+  }
+}
+
+nlohmann::json LifecycleResult::to_json() const {
+  validate();
+  return {{"action", action}, {"from", from_state}, {"to", to_state}};
 }
 
 void CommandInvocationAdmission::validate() const {
@@ -1715,6 +1740,77 @@ bool RuntimeControlObjectResolver::snapshot_cancel(
     std::string_view correlation_id, std::string reason) {
   return sources_.snapshot_control != nullptr &&
          sources_.snapshot_control->cancel(correlation_id, std::move(reason));
+}
+
+std::optional<LifecycleResult> RuntimeControlObjectResolver::lifecycle_control(
+    std::string_view canonical_target, std::string_view action,
+    std::string reason, std::string_view trace_id) {
+  const auto report = inspect(canonical_target);
+  if (!report ||
+      (report->object_class != "app" && report->object_class != "view" &&
+       report->object_class != "session")) {
+    return std::nullopt;
+  }
+  require_text(action, 32, "lifecycle action");
+  require_text(reason, 1024, "lifecycle reason");
+  require_text(trace_id, 256, "lifecycle trace id");
+
+  LifecycleResult result;
+  result.action = std::string(action);
+  if (report->object_class == "app") {
+    if (action != "stop") {
+      fail("application lifecycle supports only stop");
+    }
+    if (application_->state() == AppState::STOPPING ||
+        application_->state() == AppState::TERMINATED) {
+      fail("application lifecycle stop requires a non-terminal state");
+    }
+    result.from_state = to_string(application_->state());
+    application_->run_shutdown(std::move(reason));
+    result.to_state = to_string(application_->state());
+  } else if (report->object_class == "view") {
+    if (action != "stop") {
+      fail("view lifecycle supports only stop");
+    }
+    result.from_state =
+        to_string(application_->views().state(report->identifier));
+    if (report->identifier == selected_view_id_) {
+      application_->run_shutdown(std::move(reason));
+      result.to_state = "TERMINATED";
+    } else {
+      application_->views().terminate(report->identifier, std::move(reason));
+      result.to_state =
+          to_string(application_->views().state(report->identifier));
+    }
+  } else {
+    if (sources_.sessions == nullptr) {
+      return std::nullopt;
+    }
+    const auto current = sources_.sessions->find(report->identifier);
+    if (!current || current->address != canonical_target) {
+      return std::nullopt;
+    }
+    result.from_state = to_string(current->state);
+    SessionRecord transitioned;
+    if (action == "pause") {
+      transitioned = sources_.sessions->pause(
+          report->identifier, std::string(trace_id), std::move(reason));
+    } else if (action == "resume") {
+      transitioned = sources_.sessions->resume(
+          report->identifier, std::string(trace_id), std::move(reason));
+    } else if (action == "quarantine") {
+      transitioned = sources_.sessions->quarantine(
+          report->identifier, std::string(trace_id), std::move(reason));
+    } else if (action == "stop") {
+      transitioned = sources_.sessions->disconnect(
+          report->identifier, std::string(trace_id), std::move(reason));
+    } else {
+      fail("session lifecycle action is unknown");
+    }
+    result.to_state = to_string(transitioned.state);
+  }
+  result.validate();
+  return result;
 }
 
 std::string

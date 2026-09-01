@@ -256,6 +256,8 @@ class _DispatchArguments:
     input_redacted_arguments: dict[str, JsonValue] | None = None
     export_request: ExportRequest | None = None
     snapshot_address: str | None = None
+    lifecycle_action: str | None = None
+    lifecycle_reason: str = ""
 
 
 @dataclass(slots=True)
@@ -454,6 +456,45 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArgument
                 "snapshot.restore snapshot must be a canonical same-app snapshot address",
             ) from error
         return _DispatchArguments(snapshot_address=snapshot_address)
+    if envelope.method == "lifecycle.control":
+        if set(arguments).difference({"action", "reason"}):
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "lifecycle.control arguments contain an unknown field",
+            )
+        action = arguments.get("action")
+        reason = arguments.get("reason", "control lifecycle request")
+        if (
+            not isinstance(action, str)
+            or not action
+            or "\x00" in action
+            or len(action) > 32
+            or not isinstance(reason, str)
+            or not reason
+            or "\x00" in reason
+            or len(reason) > 1024
+        ):
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "lifecycle.control action and reason must be bounded text",
+            )
+        object_class = parse_address(envelope.target).object_class
+        valid = (
+            (object_class in {"app", "view"} and action == "stop")
+            or (
+                object_class == "session"
+                and action in {"pause", "resume", "quarantine", "stop"}
+            )
+        )
+        if not valid:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "lifecycle.control action is not supported for the target class",
+            )
+        return _DispatchArguments(
+            lifecycle_action=action,
+            lifecycle_reason=reason,
+        )
     if envelope.method in {
         "inspect",
         "get",
@@ -1467,6 +1508,96 @@ def _execute(
                         "property": arguments.property_name,
                         "validationDiagnostics": [str(failure)],
                     },
+                )
+
+        if envelope.method == "lifecycle.control":
+            required = GrantId.LIFECYCLE_CONTROL
+            if external_session is not None:
+                assert sessions is not None
+                target = parse_address(envelope.target)
+                if (
+                    target.object_class == "session"
+                    and target.chain
+                    and target.chain[-1][1] == external_session
+                ):
+                    return _error(
+                        envelope,
+                        ControlErrorCode.CAPABILITY_DENIED,
+                        "capability",
+                        False,
+                        "external sessions cannot lifecycle-control themselves",
+                        {"target": envelope.target},
+                    )
+                authorization = sessions.authorize(
+                    external_session,
+                    envelope.capability_token,
+                    required,
+                    envelope.target,
+                )
+                allowed = authorization is AuthorizationResult.GRANTED or (
+                    one_shot == (required, envelope.target)
+                    and authorization
+                    in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+                )
+                if not allowed:
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        required,
+                        authorization,
+                    )
+                    return _error(
+                        envelope,
+                        (
+                            ControlErrorCode.SESSION_NOT_ACTIVE
+                            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                            else ControlErrorCode.CAPABILITY_DENIED
+                        ),
+                        "capability",
+                        authorization is AuthorizationResult.TOKEN_EXPIRED,
+                        "control session cannot change this lifecycle",
+                        {
+                            "target": envelope.target,
+                            "authorization": authorization.value,
+                        },
+                    )
+            try:
+                if arguments.lifecycle_action is None:
+                    raise RuntimeError("lifecycle action was not validated")
+                lifecycle_result = resolver.lifecycle_control(
+                    envelope.target,
+                    arguments.lifecycle_action,
+                    arguments.lifecycle_reason,
+                    envelope.trace_id,
+                )
+                if lifecycle_result is None:
+                    return _error(
+                        envelope,
+                        ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                        "protocol",
+                        False,
+                        "lifecycle target is no longer live",
+                        {"target": envelope.target},
+                    )
+                payload = lifecycle_result.to_json()
+                _audit_append(
+                    audit,
+                    sessions,
+                    envelope,
+                    "lifecycle.control",
+                    "succeeded",
+                    payload=cast(JsonValue, payload),
+                )
+                return ControlOutcome(envelope.id, envelope.trace_id, payload)
+            except Exception as failure:
+                return _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "application",
+                    False,
+                    "lifecycle target rejected the requested transition",
+                    {"target": envelope.target, "diagnostic": str(failure)},
                 )
 
         if envelope.method == "approval.decide":
@@ -3668,6 +3799,32 @@ class ControlDispatcher:
                         True,
                         "control session is not active",
                         {"sessionId": external_session},
+                    )
+                )
+                return True
+
+            target_address = parse_address(envelope.target)
+            if (
+                envelope.method == "lifecycle.control"
+                and target_address.object_class == "session"
+                and target_address.chain
+                and target_address.chain[-1][1] == external_session
+            ):
+                _audit_capability(
+                    audit,
+                    sessions,
+                    envelope,
+                    GrantId.LIFECYCLE_CONTROL,
+                    AuthorizationResult.DENIED,
+                )
+                complete_before_queue(
+                    _error(
+                        envelope,
+                        ControlErrorCode.CAPABILITY_DENIED,
+                        "capability",
+                        False,
+                        "external sessions cannot lifecycle-control themselves",
+                        {"target": envelope.target},
                     )
                 )
                 return True

@@ -560,6 +560,7 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
                 "snapshot.capture",
                 "snapshot.restore",
                 "approval.decide",
+                "lifecycle.control",
             ),
         ),
         mcp=McpCapabilities(),

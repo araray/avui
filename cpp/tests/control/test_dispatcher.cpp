@@ -3132,6 +3132,207 @@ TEST_F(ControlDispatcherFixture, LivenessAndDeadlineAreCheckedAtExecution) {
             avui::control::ControlErrorCode::OperationTimeout);
 }
 
+TEST_F(ControlDispatcherFixture,
+       LifecycleControlUsesViewAndSessionOwnersAndAuditsTransitions) {
+  using namespace avui::control;
+  std::vector<ControlOutcome> outcomes;
+  auto run = [this, &outcomes](ControlEnvelope request) {
+    outcomes.clear();
+    EXPECT_TRUE(dispatcher->submit(std::move(request),
+                                   [&outcomes](ControlOutcome outcome) {
+                                     outcomes.push_back(std::move(outcome));
+                                   }));
+    application.queue().drain(4096);
+    EXPECT_EQ(outcomes.size(), 1u);
+    return outcomes.at(0);
+  };
+
+  const ControlOutcome stopped_view =
+      run(envelope("lifecycle.control", "avui://app/demo/view/metrics",
+                   {{"action", "stop"}, {"reason", "operator closed metrics"}},
+                   "lifecycle-view", std::nullopt, "internal", "internal"));
+  ASSERT_TRUE(stopped_view.ok());
+  EXPECT_EQ(*stopped_view.result, (nlohmann::json{{"action", "stop"},
+                                                  {"from", "INACTIVE"},
+                                                  {"to", "TERMINATED"}}));
+
+  sessions.connect("worker", SessionAdapter::Mcp,
+                   {"worker", "1", "stdio", "same-user"},
+                   "trace-connect-worker");
+  sessions.authenticate("worker", "trace-auth-worker");
+  (void)sessions.activate("worker", {"2026-07-28"}, {}, "trace-active-worker");
+  const std::string target = "avui://app/demo/session/worker";
+  EXPECT_EQ(
+      *run(envelope("lifecycle.control", target, {{"action", "pause"}},
+                    "lifecycle-pause", std::nullopt, "internal", "internal"))
+           .result,
+      (nlohmann::json{
+          {"action", "pause"}, {"from", "ACTIVE"}, {"to", "PAUSED"}}));
+  EXPECT_EQ(
+      *run(envelope("lifecycle.control", target, {{"action", "resume"}},
+                    "lifecycle-resume", std::nullopt, "internal", "internal"))
+           .result,
+      (nlohmann::json{
+          {"action", "resume"}, {"from", "PAUSED"}, {"to", "ACTIVE"}}));
+  EXPECT_EQ(*run(envelope("lifecycle.control", target,
+                          {{"action", "quarantine"}}, "lifecycle-quarantine",
+                          std::nullopt, "internal", "internal"))
+                 .result,
+            (nlohmann::json{{"action", "quarantine"},
+                            {"from", "ACTIVE"},
+                            {"to", "QUARANTINED"}}));
+  EXPECT_EQ(
+      *run(envelope("lifecycle.control", target, {{"action", "stop"}},
+                    "lifecycle-stop", std::nullopt, "internal", "internal"))
+           .result,
+      (nlohmann::json{{"action", "stop"},
+                      {"from", "QUARANTINED"},
+                      {"to", "DISCONNECTED"}}));
+  EXPECT_FALSE(sessions.find("worker").has_value());
+
+  std::size_t lifecycle_records = 0;
+  for (const AuditRecord &record : audit.records()) {
+    if (record.event == "lifecycle.control" && record.status == "succeeded") {
+      ++lifecycle_records;
+    }
+  }
+  EXPECT_EQ(lifecycle_records, 5u);
+}
+
+TEST_F(ControlDispatcherFixture,
+       LifecycleControlStopsApplicationThroughOrderedShutdown) {
+  application.set_step_hook("commit_first_frame", [](avui::Application &app) {
+    app.confirm_first_frame_committed();
+  });
+  application.run_startup();
+  ASSERT_EQ(application.state(), avui::AppState::RUNNING);
+  std::vector<avui::control::ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("lifecycle.control", "avui://app/demo",
+               {{"action", "stop"}, {"reason", "agent requested stop"}},
+               "lifecycle-app-stop", std::nullopt, "internal", "internal"),
+      [&outcomes](avui::control::ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes[0].ok());
+  EXPECT_EQ(*outcomes[0].result, (nlohmann::json{{"action", "stop"},
+                                                 {"from", "RUNNING"},
+                                                 {"to", "TERMINATED"}}));
+  EXPECT_EQ(application.state(), avui::AppState::TERMINATED);
+  EXPECT_EQ(application.shutdown_reason(), "agent requested stop");
+  for (const std::string &step : avui::Application::shutdown_step_names()) {
+    EXPECT_NE(std::find(application.executed_steps().begin(),
+                        application.executed_steps().end(), step),
+              application.executed_steps().end());
+  }
+}
+
+TEST_F(ControlDispatcherFixture,
+       LifecycleControlRequiresConsentAndCannotTargetIssuingSession) {
+  using namespace avui::control;
+  sessions.connect("controller", SessionAdapter::Mcp,
+                   {"controller", "1", "stdio", "same-user"},
+                   "trace-connect-controller");
+  sessions.authenticate("controller", "trace-auth-controller");
+  const std::string token =
+      sessions
+          .activate("controller", {"2026-07-28"}, {}, "trace-active-controller")
+          .token.value;
+  sessions.connect("target", SessionAdapter::Mcp,
+                   {"target", "1", "stdio", "same-user"},
+                   "trace-connect-target");
+  sessions.authenticate("target", "trace-auth-target");
+  (void)sessions.activate("target", {"2026-07-28"}, {}, "trace-active-target");
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("lifecycle.control", "avui://app/demo/session/target",
+               {{"action", "pause"}, {"reason", "operator review"}},
+               "lifecycle-consent", std::nullopt, "controller", token),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes[0].error.has_value());
+  EXPECT_EQ(outcomes[0].error->code, ControlErrorCode::ConsentRequired);
+  const auto request = approvals.find("control-1");
+  ASSERT_TRUE(request.has_value());
+  EXPECT_EQ(request->request.capability, "lifecycle.control");
+  EXPECT_EQ(
+      request->request.arguments,
+      (nlohmann::json{{"action", "pause"}, {"reason", "operator review"}}));
+  approvals.present("control-1");
+  approvals.decide_operator("control-1", ApprovalVerdict::Allow,
+                            ApprovalScope::Once);
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 2u);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(outcomes.back().result->at("to"), "PAUSED");
+  ASSERT_TRUE(sessions.find("target").has_value());
+  EXPECT_EQ(sessions.find("target")->state, SessionState::Paused);
+
+  std::vector<ControlOutcome> self;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("lifecycle.control", "avui://app/demo/session/controller",
+               {{"action", "stop"}}, "lifecycle-self", std::nullopt,
+               "controller", token),
+      [&self](ControlOutcome outcome) { self.push_back(std::move(outcome)); }));
+  ASSERT_EQ(self.size(), 1u);
+  ASSERT_TRUE(self[0].error.has_value());
+  EXPECT_EQ(self[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_FALSE(approvals.find("control-2").has_value());
+  EXPECT_EQ(sessions.find("controller")->state, SessionState::Active);
+
+  sessions.connect("recheck", SessionAdapter::Mcp,
+                   {"recheck", "1", "stdio", "same-user"},
+                   "trace-connect-recheck");
+  sessions.authenticate("recheck", "trace-auth-recheck");
+  (void)sessions.activate("recheck", {"2026-07-28"}, {},
+                          "trace-active-recheck");
+  const std::string recheck_target = "avui://app/demo/session/recheck";
+  sessions.grant("controller", {GrantId::LifecycleControl, recheck_target});
+  dispatcher->close();
+  auto direct_policy = std::make_shared<CapabilityPolicyEngine>(
+      [](const CapabilityPolicyRequest &request) {
+        return request.authorization == AuthorizationResult::Granted
+                   ? CapabilityPolicyDecision::granted()
+                   : CapabilityPolicyDecision::denied();
+      });
+  dispatcher = std::make_unique<ControlDispatcher>(
+      application.queue(), application.scheduler(), resolver, &sessions,
+      &approvals, &audit, std::move(direct_policy));
+
+  std::vector<ControlOutcome> revoked;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("lifecycle.control", recheck_target, {{"action", "pause"}},
+               "lifecycle-revoked", std::nullopt, "controller", token),
+      [&revoked](ControlOutcome outcome) {
+        revoked.push_back(std::move(outcome));
+      }));
+  ASSERT_TRUE(sessions.revoke("controller", GrantId::LifecycleControl));
+  application.queue().drain(4096);
+  ASSERT_EQ(revoked.size(), 1u);
+  ASSERT_TRUE(revoked[0].error.has_value());
+  EXPECT_EQ(revoked[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(sessions.find("recheck")->state, SessionState::Active);
+
+  sessions.grant("controller", {GrantId::LifecycleControl, recheck_target});
+  std::vector<ControlOutcome> granted;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("lifecycle.control", recheck_target, {{"action", "pause"}},
+               "lifecycle-granted", std::nullopt, "controller", token),
+      [&granted](ControlOutcome outcome) {
+        granted.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(granted.size(), 1u);
+  ASSERT_TRUE(granted[0].ok());
+  EXPECT_EQ(sessions.find("recheck")->state, SessionState::Paused);
+}
+
 TEST_F(ControlDispatcherFixture, InvalidArgumentsFailBeforeAdmission) {
   const std::size_t depth = application.queue().depth(avui::Lane::Internal);
   EXPECT_THROW(
@@ -3166,6 +3367,21 @@ TEST_F(ControlDispatcherFixture, InvalidArgumentsFailBeforeAdmission) {
                             {{"snapshot", "avui://app/other/snapshot/snap-1"}}),
                    [](avui::control::ControlOutcome) {}),
                avui::control::ControlEnvelopeError);
+  EXPECT_THROW(
+      dispatcher->submit(envelope("lifecycle.control", "avui://app/demo", {}),
+                         [](avui::control::ControlOutcome) {}),
+      avui::control::ControlEnvelopeError);
+  EXPECT_THROW(dispatcher->submit(envelope("lifecycle.control",
+                                           "avui://app/demo/view/main",
+                                           {{"action", "pause"}}),
+                                  [](avui::control::ControlOutcome) {}),
+               avui::control::ControlEnvelopeError);
+  EXPECT_THROW(
+      dispatcher->submit(envelope("lifecycle.control",
+                                  "avui://app/demo/session/missing",
+                                  {{"action", "stop"}, {"extra", true}}),
+                         [](avui::control::ControlOutcome) {}),
+      avui::control::ControlEnvelopeError);
   EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth);
 }
 

@@ -64,7 +64,7 @@ TEST(ControlCapabilityProfile, CurrentBuildAdvertisesOnlyCompleteRows) {
                  "property.set", "focus.set", "selection.apply", "scroll.to",
                  "input.inject", "provider.refresh", "binding.update",
                  "model.export", "snapshot.capture", "snapshot.restore",
-                 "approval.decide"}));
+                 "approval.decide", "lifecycle.control"}));
   EXPECT_EQ(profile.at("grants"), avui::control::control_grants());
   EXPECT_EQ(profile.at("limits").at("maxSessions"), 8);
   EXPECT_EQ(profile.at("limits").at("maxSubscriptionsPerSession"), 64);

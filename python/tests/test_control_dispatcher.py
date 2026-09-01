@@ -44,8 +44,11 @@ from avui.control import (
     GrantId,
     SessionAdapter,
     SessionRegistry,
+    SessionState,
 )
 from avui.runtime import (
+    SHUTDOWN_STEPS,
+    AppState,
     Application,
     EventEmitter,
     Lane,
@@ -3713,6 +3716,254 @@ def test_live_resolution_and_deadline_are_checked_when_queue_executes(
     assert outcomes[0].error.code is ControlErrorCode.OPERATION_TIMEOUT
 
 
+def test_lifecycle_control_uses_view_and_session_owners_and_audits(
+    runtime: RuntimeFixture,
+) -> None:
+    def run(request: ControlEnvelope) -> ControlOutcome:
+        outcomes: list[ControlOutcome] = []
+        assert runtime.dispatcher.submit(request, outcomes.append)
+        runtime.application.queue.drain(4096)
+        assert len(outcomes) == 1
+        return outcomes[0]
+
+    stopped_view = run(
+        _envelope(
+            "lifecycle.control",
+            "avui://app/demo/view/metrics",
+            {"action": "stop", "reason": "operator closed metrics"},
+            identifier="lifecycle-view",
+            session_id="internal",
+            capability_token="internal",
+        )
+    )
+    assert stopped_view.to_json()["result"] == {
+        "action": "stop",
+        "from": "INACTIVE",
+        "to": "TERMINATED",
+    }
+
+    runtime.sessions.connect(
+        "worker",
+        SessionAdapter.MCP,
+        ClientIdentity("worker", "1", "stdio", "same-user"),
+        "trace-connect-worker",
+    )
+    runtime.sessions.authenticate("worker", "trace-auth-worker")
+    runtime.sessions.activate(
+        "worker", ("2026-07-28",), (), "trace-active-worker"
+    )
+    target = "avui://app/demo/session/worker"
+    for action, source, destination in (
+        ("pause", "ACTIVE", "PAUSED"),
+        ("resume", "PAUSED", "ACTIVE"),
+        ("quarantine", "ACTIVE", "QUARANTINED"),
+        ("stop", "QUARANTINED", "DISCONNECTED"),
+    ):
+        outcome = run(
+            _envelope(
+                "lifecycle.control",
+                target,
+                {"action": action},
+                identifier=f"lifecycle-{action}",
+                session_id="internal",
+                capability_token="internal",
+            )
+        )
+        assert outcome.to_json()["result"] == {
+            "action": action,
+            "from": source,
+            "to": destination,
+        }
+    assert runtime.sessions.find("worker") is None
+    assert len(
+        [
+            record
+            for record in runtime.audit.records
+            if record.event == "lifecycle.control" and record.status == "succeeded"
+        ]
+    ) == 5
+
+
+def test_lifecycle_control_stops_application_through_ordered_shutdown(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.application.set_step_hook(
+        "commit_first_frame",
+        lambda app: app.confirm_first_frame_committed(),
+    )
+    runtime.application.run_startup()
+    assert runtime.application.state is AppState.RUNNING
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "lifecycle.control",
+            "avui://app/demo",
+            {"action": "stop", "reason": "agent requested stop"},
+            identifier="lifecycle-app-stop",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[0].to_json()["result"] == {
+        "action": "stop",
+        "from": "RUNNING",
+        "to": "TERMINATED",
+    }
+    assert runtime.application.state is AppState.TERMINATED
+    assert runtime.application.shutdown_reason == "agent requested stop"
+    assert set(SHUTDOWN_STEPS).issubset(runtime.application.executed_steps)
+
+
+def test_lifecycle_control_requires_consent_and_rejects_self_control(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "controller",
+        SessionAdapter.MCP,
+        ClientIdentity("controller", "1", "stdio", "same-user"),
+        "trace-connect-controller",
+    )
+    runtime.sessions.authenticate("controller", "trace-auth-controller")
+    token = runtime.sessions.activate(
+        "controller", ("2026-07-28",), (), "trace-active-controller"
+    ).token.value
+    runtime.sessions.connect(
+        "target",
+        SessionAdapter.MCP,
+        ClientIdentity("target", "1", "stdio", "same-user"),
+        "trace-connect-target",
+    )
+    runtime.sessions.authenticate("target", "trace-auth-target")
+    runtime.sessions.activate(
+        "target", ("2026-07-28",), (), "trace-active-target"
+    )
+
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "lifecycle.control",
+            "avui://app/demo/session/target",
+            {"action": "pause", "reason": "operator review"},
+            identifier="lifecycle-consent",
+            session_id="controller",
+            capability_token=token,
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert len(outcomes) == 1
+    assert outcomes[0].error is not None
+    assert outcomes[0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    request = runtime.approvals.find("control-1")
+    assert request is not None
+    assert request.request.capability == "lifecycle.control"
+    assert request.request.arguments == {
+        "action": "pause",
+        "reason": "operator review",
+    }
+    runtime.approvals.present("control-1")
+    runtime.approvals.decide_operator(
+        "control-1", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
+    )
+    runtime.application.queue.drain(4096)
+    assert len(outcomes) == 2
+    assert outcomes[-1].result is not None
+    assert outcomes[-1].result["to"] == "PAUSED"
+    target = runtime.sessions.find("target")
+    assert target is not None and target.state is SessionState.PAUSED
+
+    self_outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "lifecycle.control",
+            "avui://app/demo/session/controller",
+            {"action": "stop"},
+            identifier="lifecycle-self",
+            session_id="controller",
+            capability_token=token,
+        ),
+        self_outcomes.append,
+    )
+    assert len(self_outcomes) == 1
+    assert self_outcomes[0].error is not None
+    assert self_outcomes[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert runtime.approvals.find("control-2") is None
+    controller = runtime.sessions.find("controller")
+    assert controller is not None and controller.state is SessionState.ACTIVE
+
+    runtime.sessions.connect(
+        "recheck",
+        SessionAdapter.MCP,
+        ClientIdentity("recheck", "1", "stdio", "same-user"),
+        "trace-connect-recheck",
+    )
+    runtime.sessions.authenticate("recheck", "trace-auth-recheck")
+    runtime.sessions.activate(
+        "recheck", ("2026-07-28",), (), "trace-active-recheck"
+    )
+    recheck_target = "avui://app/demo/session/recheck"
+    runtime.sessions.grant(
+        "controller", CapabilityGrant(GrantId.LIFECYCLE_CONTROL, recheck_target)
+    )
+    runtime.dispatcher.close()
+    runtime.dispatcher = ControlDispatcher(
+        runtime.application.queue,
+        runtime.application.scheduler,
+        runtime.resolver,
+        runtime.sessions,
+        runtime.approvals,
+        runtime.audit,
+        CapabilityPolicyEngine(
+            lambda request: (
+                CapabilityPolicyDecision.granted()
+                if request.authorization is AuthorizationResult.GRANTED
+                else CapabilityPolicyDecision.denied()
+            )
+        ),
+    )
+
+    revoked: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "lifecycle.control",
+            recheck_target,
+            {"action": "pause"},
+            identifier="lifecycle-revoked",
+            session_id="controller",
+            capability_token=token,
+        ),
+        revoked.append,
+    )
+    assert runtime.sessions.revoke("controller", GrantId.LIFECYCLE_CONTROL)
+    runtime.application.queue.drain(4096)
+    assert revoked[0].error is not None
+    assert revoked[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    recheck = runtime.sessions.find("recheck")
+    assert recheck is not None and recheck.state is SessionState.ACTIVE
+
+    runtime.sessions.grant(
+        "controller", CapabilityGrant(GrantId.LIFECYCLE_CONTROL, recheck_target)
+    )
+    granted: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "lifecycle.control",
+            recheck_target,
+            {"action": "pause"},
+            identifier="lifecycle-granted",
+            session_id="controller",
+            capability_token=token,
+        ),
+        granted.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert granted[0].ok
+    recheck = runtime.sessions.find("recheck")
+    assert recheck is not None and recheck.state is SessionState.PAUSED
+
+
 def test_invalid_arguments_fail_before_queue_admission(runtime: RuntimeFixture) -> None:
     depth = runtime.application.queue.depth(Lane.INTERNAL)
     with pytest.raises(ControlEnvelopeError):
@@ -3756,6 +4007,29 @@ def test_invalid_arguments_fail_before_queue_admission(runtime: RuntimeFixture) 
                 "snapshot.restore",
                 "avui://app/demo",
                 {"snapshot": "avui://app/other/snapshot/snap-1"},
+            ),
+            lambda _outcome: None,
+        )
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope("lifecycle.control", "avui://app/demo"),
+            lambda _outcome: None,
+        )
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope(
+                "lifecycle.control",
+                "avui://app/demo/view/main",
+                {"action": "pause"},
+            ),
+            lambda _outcome: None,
+        )
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope(
+                "lifecycle.control",
+                "avui://app/demo/session/missing",
+                {"action": "stop", "extra": True},
             ),
             lambda _outcome: None,
         )

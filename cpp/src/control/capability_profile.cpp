@@ -442,7 +442,8 @@ ImplementationCapabilityProfile current_implementation_capability_profile() {
                                       "model.export",
                                       "snapshot.capture",
                                       "snapshot.restore",
-                                      "approval.decide"};
+                                      "approval.decide",
+                                      "lifecycle.control"};
   profile.control_plane.max_envelope_bytes = kDefaultMaxEnvelopeBytes;
   profile.grants = control_grants();
   profile.limits = {8, 64, kDefaultMinimumTimeoutMs, kDefaultMaximumTimeoutMs};

@@ -134,6 +134,15 @@ struct InputResult {
   nlohmann::json to_json() const;
 };
 
+struct LifecycleResult {
+  std::string action;
+  std::string from_state;
+  std::string to_state;
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
 struct CommandInvocationAdmission {
   std::string capability;
   std::string resource;
@@ -230,6 +239,9 @@ public:
       std::string_view correlation_id, SnapshotCompletion completion);
   virtual bool snapshot_cancel(std::string_view correlation_id,
                                std::string reason);
+  virtual std::optional<LifecycleResult>
+  lifecycle_control(std::string_view canonical_target, std::string_view action,
+                    std::string reason, std::string_view trace_id);
 };
 
 struct RuntimeControlObjectSources {
@@ -307,6 +319,9 @@ public:
       std::string_view correlation_id, SnapshotCompletion completion) override;
   bool snapshot_cancel(std::string_view correlation_id,
                        std::string reason) override;
+  std::optional<LifecycleResult>
+  lifecycle_control(std::string_view canonical_target, std::string_view action,
+                    std::string reason, std::string_view trace_id) override;
 
 private:
   std::string view_address(std::string_view identifier) const;

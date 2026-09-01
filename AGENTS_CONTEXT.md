@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R33; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R38; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -134,10 +134,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   ListView, Table, TreeView, and TextView, including stable anchors and
   base-view-only resolution. Selection replacement is reconciled across
   ListView, Table, TreeView, TextInput, TextArea, and TextView, plus selected
-  views and heterogeneous named sets. The next control slice is the remaining
-  seven operation handlers,
-  followed by remembered-policy persistence/revocation. CI remains out of
-  scope at the owner's request.
+  views and heterogeneous named sets. All 17 Table 11.5 operations are now
+  implemented in both runtimes, including model export, snapshot control, and
+  the reconciled application/View/session lifecycle dispatcher. The next
+  control slice is remembered-policy persistence/revalidation and revocation.
+  CI remains out of scope at the owner's request.
 - Durable protocol/operator audit storage now matches in C++ and Python.
   Persistence-enabled declarative hosts attach their live Schema 11.2 tail to
   a private, single-writer `audit/` segment store; hosts without persistent
@@ -14379,3 +14380,42 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `lifecycle.control`. Then route the local operations-palette export command
   through the shared export service (AVUI-WID-021) and implement remembered
   policy persistence/revalidation before adding MCP/AHP adapters.
+
+### R38 — guarded lifecycle control and restored-spec reconciliation (AVUI-CTL-011/015/017/018/021/022)
+
+- Reconciled restored file 10's vague pause/stop/restart wording with the
+  lifecycle owners in files 03 and 10. The closed request is
+  `{"action": string, "reason"?: string}` and the exact result is
+  `{"action": string, "from": UPPERCASE_STATE, "to": UPPERCASE_STATE}`.
+  Applications and Views accept `stop`; sessions accept `pause`, `resume`,
+  `quarantine`, and `stop` (disconnect). Success requires a real transition.
+  Open-ended application pause/resume was not invented because
+  `RUNNING ⇄ SUSPENDED` is the paired managed-external-activity contract;
+  application restart remains process-supervisor-owned and isolated View
+  restart remains worker-supervisor-owned.
+- Both runtime resolvers delegate to the existing FSM owners. Application stop
+  runs the complete ordered shutdown. A selected/sole mounted View stop runs
+  its containing application's ordered shutdown; a non-selected View uses the
+  View registry's termination path. Session transitions use the session
+  registry and retain its audit/events/cleanup behavior. External sessions are
+  denied lifecycle control over themselves so teardown cannot erase the
+  requester's audit identity mid-operation.
+- Both dispatchers perform synchronous target-specific action validation,
+  require exact-target `lifecycle.control` authority for external sessions at
+  admission and again on the central writer, and route S3 requests through the
+  existing consent/allow-once continuation. Successful execution emits the
+  dedicated correlated `lifecycle.control` audit event. The current capability
+  profile now truthfully advertises all 17 neutral Table 11.5 operations.
+- Mirrored tests cover application ordered shutdown, selected and non-selected
+  View termination, all four session actions, malformed and unsupported
+  actions, S3 consent/allow-once continuation, self-session denial, exact
+  target scope, writer-time grant revocation, and successful execution after
+  regrant. The full local gate passes **1543/1543 CTest registrations** and
+  **1728 Python tests with 18 expected platform skips**. The warning-clean
+  native build, repository Ruff check, strict mypy over **202 package files**,
+  generated config-schema drift/schema-copy parity, touched native formatting,
+  and diff hygiene are green. No CI/workflow file was touched.
+- Next: close AVUI-WID-021 by routing local operations-palette export through
+  the shared service, then persist/reload/trust-revalidate/inspect/revoke
+  remembered policy decisions. After that, reconcile public package/target
+  topology and add the stable C ABI/bindings before MCP/AHP adapters.

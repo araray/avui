@@ -78,6 +78,8 @@ struct DispatchArguments {
   std::optional<nlohmann::json> input_redacted_arguments;
   std::optional<persistence::ExportRequest> export_request;
   std::optional<std::string> snapshot_address;
+  std::optional<std::string> lifecycle_action;
+  std::string lifecycle_reason;
 };
 
 struct CapabilityOverride {
@@ -234,6 +236,47 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
     }
     DispatchArguments result;
     result.snapshot_address = address;
+    return result;
+  }
+  if (envelope.method == "lifecycle.control") {
+    static const std::set<std::string> allowed = {"action", "reason"};
+    for (const auto &[key, value] : envelope.arguments.items()) {
+      (void)value;
+      if (allowed.count(key) == 0) {
+        envelope_fail("lifecycle.control arguments contain an unknown field");
+      }
+    }
+    if (!envelope.arguments.contains("action") ||
+        !envelope.arguments.at("action").is_string() ||
+        (envelope.arguments.contains("reason") &&
+         !envelope.arguments.at("reason").is_string())) {
+      envelope_fail(
+          "lifecycle.control arguments require action and optional reason");
+    }
+    DispatchArguments result;
+    result.lifecycle_action =
+        envelope.arguments.at("action").get<std::string>();
+    result.lifecycle_reason =
+        envelope.arguments.contains("reason")
+            ? envelope.arguments.at("reason").get<std::string>()
+            : "control lifecycle request";
+    try {
+      require_text(*result.lifecycle_action, "lifecycle action");
+      require_text(result.lifecycle_reason, "lifecycle reason");
+    } catch (const std::exception &) {
+      envelope_fail("lifecycle.control action and reason must be bounded text");
+    }
+    const std::string object_class = parse(envelope.target).object_class();
+    const std::string &action = *result.lifecycle_action;
+    const bool valid = (object_class == "app" && action == "stop") ||
+                       (object_class == "view" && action == "stop") ||
+                       (object_class == "session" &&
+                        (action == "pause" || action == "resume" ||
+                         action == "quarantine" || action == "stop"));
+    if (!valid) {
+      envelope_fail(
+          "lifecycle.control action is not supported for the target class");
+    }
     return result;
   }
   if (envelope.method == "inspect" || envelope.method == "get" ||
@@ -1066,6 +1109,71 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                                  {"property", *arguments.property_name},
                                  {"validationDiagnostics",
                                   nlohmann::json::array({failure.what()})}}));
+      }
+    }
+
+    if (envelope.method == "lifecycle.control") {
+      const GrantId required = GrantId::LifecycleControl;
+      if (external_session) {
+        const Address target = parse(envelope.target);
+        if (target.object_class() == "session" && !target.chain.empty() &&
+            target.chain.back().second == *external_session) {
+          return ControlOutcome::failure(
+              envelope,
+              error(ControlErrorCode::CapabilityDenied, "capability", false,
+                    "external sessions cannot lifecycle-control themselves",
+                    nlohmann::json{{"target", envelope.target}}));
+        }
+        const AuthorizationResult authorization = sessions->authorize(
+            *external_session,
+            envelope.capability_token
+                ? std::optional<std::string_view>(*envelope.capability_token)
+                : std::nullopt,
+            required, envelope.target);
+        const bool allowed =
+            authorization == AuthorizationResult::Granted ||
+            (one_shot && one_shot->matches(required, envelope.target) &&
+             (authorization == AuthorizationResult::Denied ||
+              authorization == AuthorizationResult::OutOfScope));
+        if (!allowed) {
+          audit_capability(audit, sessions, envelope, required, authorization);
+          return ControlOutcome::failure(
+              envelope,
+              error(
+                  authorization == AuthorizationResult::SessionNotActive
+                      ? ControlErrorCode::SessionNotActive
+                      : ControlErrorCode::CapabilityDenied,
+                  "capability",
+                  authorization == AuthorizationResult::TokenExpired,
+                  "control session cannot change this lifecycle",
+                  nlohmann::json{{"target", envelope.target},
+                                 {"authorization", to_string(authorization)}}));
+        }
+      }
+      try {
+        if (!arguments.lifecycle_action) {
+          throw std::logic_error("lifecycle action was not validated");
+        }
+        const auto result = resolver->lifecycle_control(
+            envelope.target, *arguments.lifecycle_action,
+            arguments.lifecycle_reason, envelope.trace_id);
+        if (!result) {
+          return ControlOutcome::failure(
+              envelope, error(ControlErrorCode::AddressUnresolvable, "protocol",
+                              false, "lifecycle target is no longer live",
+                              nlohmann::json{{"target", envelope.target}}));
+        }
+        const nlohmann::json payload = result->to_json();
+        audit_append(audit, sessions, envelope, "lifecycle.control",
+                     "succeeded", payload);
+        return ControlOutcome::success(envelope, payload);
+      } catch (const std::exception &failure) {
+        return ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::ValidationFailed, "application", false,
+                  "lifecycle target rejected the requested transition",
+                  nlohmann::json{{"target", envelope.target},
+                                 {"diagnostic", failure.what()}}));
       }
     }
 
@@ -3079,6 +3187,20 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
           envelope, error(ControlErrorCode::SessionNotActive, "capability",
                           true, "control session is not active",
                           nlohmann::json{{"sessionId", *external_session}})));
+      return true;
+    }
+    const Address target_address = parse(envelope.target);
+    if (envelope.method == "lifecycle.control" &&
+        target_address.object_class() == "session" &&
+        !target_address.chain.empty() &&
+        target_address.chain.back().second == *external_session) {
+      audit_capability(audit, sessions, envelope, GrantId::LifecycleControl,
+                       AuthorizationResult::Denied);
+      complete_before_queue(ControlOutcome::failure(
+          envelope,
+          error(ControlErrorCode::CapabilityDenied, "capability", false,
+                "external sessions cannot lifecycle-control themselves",
+                nlohmann::json{{"target", envelope.target}})));
       return true;
     }
 

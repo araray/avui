@@ -151,7 +151,7 @@ Table 11.5 is the closed 1.0 operation catalog [SRC-C N-48]. Side-effect levels 
 | `model.export` | model, semantree, selection | S3 critical (egress) | `data.export` | yes | 30 s (1–120 s) | cooperative | `ExportResult` (format, size, redaction summary) |
 | `snapshot.capture` / `snapshot.restore` | application, view | capture: S2 mutating (reads source state but creates a new addressable, application-authoritative snapshot object with retention and audit consequences); restore: S3 critical | `data.export` (capture); `lifecycle.control` (restore) | capture yes; restore no | 60 s (5–300 s) | cooperative | `SnapshotRef` / `RestoreResult` (snapshot address, restored generation) |
 | `approval.decide` | approval | S2 mutating | `approval.manage` | yes (first decision wins) | 2 s (0.5–10 s) | none (decision is atomic) | `ApprovalResult` (outcome, scope, trace ID) |
-| `lifecycle.control` | application, view, session | S3 critical | `lifecycle.control` | no | 10 s (1–60 s) | pre-dispatch only | `LifecycleResult` (state transition emitted, per [file 03, §4.3]) |
+| `lifecycle.control` | application, view, session | S3 critical | `lifecycle.control` | no | 10 s (1–60 s) | pre-dispatch only | `LifecycleResult` (`action`, `from`, `to`; transition emitted by the target's lifecycle owner) |
 
 `command.invoke` passes the envelope's `arguments` object directly through the
 typed command declaration of [file 04, §5.6.7]; there is no second wrapper.
@@ -293,6 +293,30 @@ consent, deadline, cooperative-cancellation, and dedicated `snapshot.restore`
 audit rules of this chapter apply. This explicit live control operation is
 distinct from automatic startup restoration, whose pre-first-frame two-phase
 timing remains governed by [file 13, §14.1.1].
+
+`lifecycle.control` accepts exactly `{ "action": string, "reason"?: string }`;
+an omitted reason becomes `"control lifecycle request"`, while an explicit
+reason is non-empty bounded text of at most 1,024 Unicode scalar values. The
+action set is target-specific and closed: applications accept `stop`; Views
+accept `stop`; control sessions accept `pause`, `resume`, `quarantine`, and
+`stop` (disconnect). Each action delegates to the existing lifecycle owner and
+must traverse that owner's legal FSM edge and cleanup hooks rather than
+mutating a state field directly. Stopping an application executes the complete
+ordered shutdown of [file 03, §4.3.3]. Stopping a View terminates it only after
+the host has unmounted or replaced its presentation; when it is the sole
+mounted View, the host performs the containing application's ordered shutdown.
+Session actions use the session FSM of Table 11.2, and an external session may
+not lifecycle-control itself; transport-level self-disconnect remains the
+adapter's normal teardown path. The exact result is `{ "action": string,
+"from": UPPERCASE_STATE, "to": UPPERCASE_STATE }`, and success requires an
+actual transition (`from != to`) plus the target owner's canonical transition
+event. Open-ended application pause/resume is deliberately not synthesized:
+application `RUNNING ⇄ SUSPENDED` remains the paired managed external-activity
+contract of [file 03, §4.1.6]. Application restart likewise remains a host or
+process-supervisor responsibility, while isolated View worker restart remains
+owned by [file 03, §4.2.5]. A future control action for either behavior requires
+a real owner and an additive envelope/catalog revision rather than a result
+that merely claims a restart occurred.
 
 `selection.apply` replaces the target's current selection and has the exact
 argument shape `{ "ranges": [Range] }`, bounded to 4,096 ranges; an empty
@@ -483,7 +507,7 @@ External agents receive scoped capabilities, never process-wide control [SRC-C N
 | `net.access` | Network access through controlled operations | origin allowlist | denied | via provider/command surfaces | overlay; data-leaving indicator |
 | `secret.reveal` | Reveal/use secrets from the secret store | per secret name | denied | via provider/command surfaces | overlay; redaction remains in audit |
 | `data.export` | Export models, semantic trees, selections off-application | per model | denied | `model.export`, `snapshot.capture` | overlay with egress summary |
-| `lifecycle.control` | Pause/stop/restart application, views, sessions; snapshot restore | per object class | denied | `lifecycle.control`, `snapshot.restore` | overlay always on first use per session |
+| `lifecycle.control` | Stop applications/Views; pause, resume, quarantine, or disconnect control sessions; snapshot restore | per object class or exact address | denied | `lifecycle.control`, `snapshot.restore` | overlay always on first use per session |
 | `approval.manage` | Decide approval requests within delegated scope | per capability class | denied | `approval.decide` | overlay; never self-delegating |
 
 Grant checks happen at envelope dispatch, after argument validation and before queue submission; the check result (`granted`, `denied`, `consent-required`) is itself an auditable event (§11.7.3). Scoping is by address pattern over the grammar of [file 02, Schema 3.1], so a grant such as `property.write` on `avui://app/notes/view/main/widget/*` never widens to other views or applications.

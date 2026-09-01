@@ -32,7 +32,7 @@ from avui.data import (
 from avui.events import effectively_visible, hit_test
 from avui.focus import FocusNode
 from avui.input import parse_key_chord
-from avui.runtime import Application, EventEmitter
+from avui.runtime import AppState, Application, EventEmitter, ViewState
 from avui.persistence.export import (
     ExportDataset,
     ExportOperationResult,
@@ -654,6 +654,52 @@ class InputResult:
 
 
 @dataclass(frozen=True, slots=True)
+class LifecycleResult:
+    """One completed transition through an existing lifecycle owner."""
+
+    action: str
+    from_state: str
+    to_state: str
+
+    def __post_init__(self) -> None:
+        actions = {"pause", "resume", "quarantine", "stop"}
+        states = {
+            "CREATED",
+            "VALIDATING",
+            "STARTING",
+            "RUNNING",
+            "SUSPENDED",
+            "STOPPING",
+            "FAILED",
+            "TERMINATED",
+            "ACTIVE",
+            "AVAILABLE",
+            "UNAVAILABLE",
+            "INACTIVE",
+            "WIP",
+            "CONNECTING",
+            "NEGOTIATING",
+            "PAUSED",
+            "QUARANTINED",
+            "DISCONNECTED",
+        }
+        if (
+            self.action not in actions
+            or self.from_state not in states
+            or self.to_state not in states
+            or self.from_state == self.to_state
+        ):
+            raise ControlObjectResolverError("lifecycle result is invalid")
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "action": self.action,
+            "from": self.from_state,
+            "to": self.to_state,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class CommandInvocationAdmission:
     """Policy grant and schema-redacted arguments resolved before queueing."""
 
@@ -884,6 +930,14 @@ class ControlObjectResolver(Protocol):
     ) -> SnapshotStart | None: ...
 
     def snapshot_cancel(self, correlation_id: str, reason: str) -> bool: ...
+
+    def lifecycle_control(
+        self,
+        canonical_target: str,
+        action: str,
+        reason: str,
+        trace_id: str,
+    ) -> LifecycleResult | None: ...
 
 
 class RuntimeControlObjectResolver:
@@ -1183,6 +1237,83 @@ class RuntimeControlObjectResolver:
         return self._snapshot_control is not None and self._snapshot_control.cancel(
             correlation_id, reason
         )
+
+    def lifecycle_control(
+        self,
+        canonical_target: str,
+        action: str,
+        reason: str,
+        trace_id: str,
+    ) -> LifecycleResult | None:
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class not in {"app", "view", "session"}:
+            return None
+        for value, label, maximum in (
+            (action, "action", 32),
+            (reason, "reason", 1024),
+            (trace_id, "trace id", 256),
+        ):
+            if (
+                not isinstance(value, str)
+                or not value
+                or "\x00" in value
+                or len(value) > maximum
+            ):
+                raise ControlObjectResolverError(
+                    f"lifecycle {label} must be bounded non-empty text"
+                )
+
+        if report.object_class == "app":
+            if action != "stop":
+                raise ControlObjectResolverError(
+                    "application lifecycle supports only stop"
+                )
+            if self._application.state in {AppState.STOPPING, AppState.TERMINATED}:
+                raise ControlObjectResolverError(
+                    "application lifecycle stop requires a non-terminal state"
+                )
+            from_state = self._application.state.value
+            self._application.run_shutdown(reason)
+            to_state = self._application.state.value
+        elif report.object_class == "view":
+            if action != "stop":
+                raise ControlObjectResolverError("view lifecycle supports only stop")
+            from_state = self._application.views.state(report.identifier).value
+            if report.identifier == self._selected_view_id:
+                self._application.run_shutdown(reason)
+                to_state = ViewState.TERMINATED.value
+            else:
+                self._application.views.terminate(report.identifier, reason)
+                to_state = self._application.views.state(report.identifier).value
+        else:
+            if self._sessions is None:
+                return None
+            current = self._sessions.find(report.identifier)
+            if current is None or current.address != canonical_target:
+                return None
+            from_state = current.state.value
+            if action == "pause":
+                transitioned = self._sessions.pause(
+                    report.identifier, trace_id, reason
+                )
+            elif action == "resume":
+                transitioned = self._sessions.resume(
+                    report.identifier, trace_id, reason
+                )
+            elif action == "quarantine":
+                transitioned = self._sessions.quarantine(
+                    report.identifier, trace_id, reason
+                )
+            elif action == "stop":
+                transitioned = self._sessions.disconnect(
+                    report.identifier, trace_id, reason
+                )
+            else:
+                raise ControlObjectResolverError(
+                    "session lifecycle action is unknown"
+                )
+            to_state = transitioned.state.value
+        return LifecycleResult(action, from_state, to_state)
 
     def property_set(
         self, canonical_target: str, property_name: str, value: JsonValue

@@ -58,13 +58,13 @@ TEST(DoctorCapabilities, PublishesTruthfulImplementationProfile) {
   const nlohmann::json &profile = report.at("capability_profile");
   EXPECT_EQ(profile.at("profile"), "avui.capability/v1");
   EXPECT_EQ(profile.at("implementation").at("name"), "AVUI/C++");
-  EXPECT_EQ(
-      profile.at("controlPlane").at("operations"),
-      nlohmann::json::array(
-          {"inspect", "list", "get", "watch", "command.invoke", "property.set",
-           "focus.set", "selection.apply", "scroll.to", "input.inject",
-           "provider.refresh", "binding.update", "model.export",
-           "snapshot.capture", "snapshot.restore", "approval.decide"}));
+  EXPECT_EQ(profile.at("controlPlane").at("operations"),
+            nlohmann::json::array(
+                {"inspect", "list", "get", "watch", "command.invoke",
+                 "property.set", "focus.set", "selection.apply", "scroll.to",
+                 "input.inject", "provider.refresh", "binding.update",
+                 "model.export", "snapshot.capture", "snapshot.restore",
+                 "approval.decide", "lifecycle.control"}));
   EXPECT_EQ(profile.at("grants"), avui::control::control_grants());
   EXPECT_FALSE(profile.at("protocols").at("mcp").at("present").get<bool>());
   EXPECT_FALSE(profile.at("protocols").at("ahp").at("present").get<bool>());
