@@ -65,14 +65,14 @@ The following are out of scope for the first stable release. Each non-goal is re
 
 | Canonical ID | Normative statement | Verification method | Release applicability | Provenance |
 |---|---|---|---|---|
-| AVUI-ARCH-001 | AVUI MUST be specified as one language-neutral normative architecture realized by exactly two implementation specifications, AVUI/C++17+ and AVUI/Python 3.11+, sharing the conformance artifacts defined in [file 15]; the Python-only, curses-first scope of the source drafts MUST NOT apply. | Specification review; conformance parity suite | core-1.0 | [SRC-C C-01, D-01, N-01] |
+| AVUI-ARCH-001 | AVUI MUST be specified as one language-neutral normative architecture realized by exactly two implementation specifications, AVUI/C++17+ and AVUI/Python 3.11+, sharing the conformance artifacts defined in [file 15]; the Python-only, curses-first scope of the source drafts MUST NOT apply. | Specification review; Conformance parity suite | core-1.0 | [SRC-C C-01, D-01, N-01] |
 | AVUI-ARCH-002 | The framework MUST be deliverable in two forms over one semantic core: an embeddable library wired into host application code, and a standalone CLI runner executing declarative application files. | Headless golden display-list test (mode equivalence scenario) | core-1.0 | [SRC-C §1.1]; retained items 1, 2, 5 |
 | AVUI-ARCH-003 | AVUI MUST support four execution modes — embedded imperative, standalone declarative runner, hybrid, and headless deterministic — such that identical view models produce identical display lists in headless and interactive modes, per [file 03, §4.1]. | Headless golden display-list test | core-1.0 | retained items 1–5 |
-| AVUI-ARCH-004 | Process isolation MUST be capability- and policy-driven; a mandatory process-per-window topology MUST NOT be the default or required execution model, per [file 03, §4.2.5]. | Specification review of [file 03] | core-1.0 | [SRC-C C-02, D-08] |
+| AVUI-ARCH-004 | Process isolation MUST be capability- and policy-driven; a mandatory process-per-window topology MUST NOT be the default or required execution model, per [file 03, §4.2.5]. | Specification review (cross-check against [file 03]) | core-1.0 | [SRC-C C-02, D-08] |
 | AVUI-ARCH-005 | The first stable release MUST NOT bundle a VT-emulator (terminal-in-a-pane) widget. | Specification review | core-1.0 | [SRC-C D-24] |
 | AVUI-ARCH-008 | The backend boundary specified in [file 04, §5.1] MUST remain compatible with a future gated terminal-in-a-pane component. | Specification review | deferred | [SRC-C D-24] |
 | AVUI-ARCH-006 | Full bidirectional text MUST NOT be claimed in the first release, and cursor/selection APIs MUST NOT be byte-offset-only, per [file 04, §5.3.2]. | Specification review; API surface inspection | core-1.0 | [SRC-C D-23] |
-| AVUI-ARCH-007 | Styling MUST be limited to semantic tokens, typed style objects, and bounded selectors; a full CSS-like cascade MUST NOT be implemented, per [file 04, §5.5]. | Specification review of [file 04] | core-1.0 | [SRC-C D-17] |
+| AVUI-ARCH-007 | Styling MUST be limited to semantic tokens, typed style objects, and bounded selectors; a full CSS-like cascade MUST NOT be implemented, per [file 04, §5.5]. | Specification review (cross-check against [file 04]) | core-1.0 | [SRC-C D-17] |
 
 ### 2.2 Personas and Stakeholders
 
@@ -141,7 +141,7 @@ Agent-facing interfaces — streaming chat transcripts, prompt composers, approv
 
 | Canonical ID | Normative statement | Verification method | Release applicability | Provenance |
 |---|---|---|---|---|
-| AVUI-AGT-001 | The agent-harness and REPL/CLI specialization MUST be implemented as a profile of ordinary widgets, providers, and commands on the generic core, per [file 09]; a separate agent framework MUST NOT be introduced. | Specification review; profile conformance test | staged-1.0 | [SRC-C C-09, D-12, N-27]; [RAT §2] |
+| AVUI-AGT-001 | The agent-harness and REPL/CLI specialization MUST be implemented as a profile of ordinary widgets, providers, and commands on the generic core, per [file 09]; a separate agent framework MUST NOT be introduced. | Specification review; Profile conformance test | staged-1.0 | [SRC-C C-09, D-12, N-27]; [RAT §2] |
 
 #### 2.3.3 External-agent-controlled tools
 
@@ -153,7 +153,7 @@ Protocol baselines are pinned at MCP specification 2026-07-28 and AHP specificat
 
 | Canonical ID | Normative statement | Verification method | Release applicability | Provenance |
 |---|---|---|---|---|
-| AVUI-CTL-001 | External-agent control via MCP and AHP MUST be an optional adapter layer over the protocol-neutral control plane, disabled by default and independently removable for minimal builds, per [file 10]. | Specification review; build-target inspection | optional-capability | [SRC-C N-46, D-27, D-28] |
+| AVUI-CTL-001 | External-agent control via MCP and AHP MUST be an optional adapter layer over the protocol-neutral control plane, disabled by default and independently removable for minimal builds, per [file 10]. | Specification review; Build-target inspection | optional-capability | [SRC-C N-46, D-27, D-28] |
 | AVUI-CTL-002 | The default external-agent posture MUST be deny-by-default with inspect-only semantic/tree reads; every mutation, input injection, process execution, file/network/secret access, export, and lifecycle operation MUST require an explicit scoped grant, per [file 10, §11.7]. | Protocol conformance test | optional-capability | [SRC-C N-56, D-32] |
 
 ### 2.4 Platform, Language, and Binding Scope
@@ -202,6 +202,11 @@ Linux, macOS, and Windows are first-class platforms; the legacy POSIX-first and 
 |---|---|---|---|---|
 | AVUI-CPP-001 | The C++ realization MUST build its core at C++17; C++20/23 facilities MAY be offered only as optional extensions behind feature macros, per [file 11, §12.1.3]. | Build-matrix verification | core-1.0 | [SRC-C D-04] |
 | AVUI-PY-001 | The Python realization MUST require Python 3.11 or later, and MUST NOT require the C++ core for a pure-Python install, per [file 12, §13.1.2]. | Packaging/install test in CI | core-1.0 | [SRC-C D-21, N-06] |
-| AVUI-ABI-001 | Bindings for C, Rust, Go, C#, and Swift MUST be provided over the stable C ABI, with an optional out-of-process `avui-host` mode for hosts that cannot share ABI/lifetime hazards, per [file 11, §12.3]. | ABI conformance test; protocol conformance test | staged-1.0 | [SRC-C C-08, D-06, D-07, N-05] |
+| AVUI-ABI-001 | Bindings for C, Rust, Go, C#, and Swift MUST be provided over the stable C ABI, with an optional out-of-process `avui-host` mode for hosts that cannot share ABI/lifetime hazards, per [file 11, §12.3]. | ABI conformance test; Protocol conformance test | staged-1.0 | [SRC-C C-08, D-06, D-07, N-05] |
 | AVUI-PORT-001 | Linux, macOS, and Windows MUST be first-class platforms with the documented Windows tiering of Table 2.8; a best-effort Windows tier-2 posture MUST NOT be reinstated. | Backend conformance suite; CI matrix entry | core-1.0 | [SRC-C D-11, N-32]; retained item 29 |
-| AVUI-PORT-002 | Degraded environments MUST behave per contract: `TERM=dumb` refuses interactive mode or offers render-once/plain-text mode, and SSH/tmux/screen sessions degrade under bounded probe timeouts, per [file 04, §5.1.6]. | CI matrix entry including `TERM=dumb`; failure-injection run | core-1.0 | retained items 30, 31 |
+| AVUI-PORT-002 | Degraded environments MUST behave per contract: `TERM=dumb` refuses interactive mode or offers render-once/plain-text mode, and SSH/tmux/screen sessions degrade under bounded probe timeouts, per [file 04, §5.1.6]. | CI matrix entry (including `TERM=dumb`); Soak, fuzz, or failure-injection run | core-1.0 | retained items 30, 31 |
+### 2.5 Version History
+
+| Version | Date | Change summary | Affected canonical requirement IDs | Reviewer / approver |
+|---|---|---|---|---|
+| 1.0.0-draft.0 | 2026-09-01 | Stage 4 integration consistency pass: version-history block added per AVUI-DOC-007 (this chapter previously carried none), and verification-method fields normalized to the [file 00, §1.3.1] registry (7 rows: case variants capitalized; `failure-injection run` → `Soak, fuzz, or failure-injection run`; `Specification review of [file NN]` → `Specification review (cross-check against [file NN])`; non-parenthesized qualifiers parenthesized). No normative statement, applicability, or provenance changed. | AVUI-ARCH-001, AVUI-ARCH-004, AVUI-ARCH-007, AVUI-AGT-001, AVUI-CTL-001, AVUI-ABI-001, AVUI-PORT-002 | integration swarm / orchestrator |

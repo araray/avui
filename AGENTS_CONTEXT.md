@@ -79,6 +79,21 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
+- **Specification recovery/reconciliation is active.** Files 10–16 have been
+  restored into `docs/specs/`, completing the 17-chapter master set. A
+  structural inventory finds **669 unique canonical requirement IDs in 38
+  areas**, zero duplicate definitions, and complete file-15 traceability for
+  every requirement defined in files 00–14. This supersedes every older note
+  below that says those chapters are missing or that work is spec-gated.
+- The restored files were compared with the prior 00–09 set. Their integration
+  revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
+  contract in file 06 was deliberately retained. The old 342-item progress
+  denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
+- First implementation target exposed by reconciliation: the cross-runtime
+  `avui.snapshot/v1` envelope, strict JSON validation, canonical SHA-256
+  integrity, and shared conformance corpus (AVUI-SER-001…005). CI remains out
+  of scope at the owner's request.
+
 - Python external themes are now live in both execution paths. Generic bounded
   YAML 1.2/JSON loading feeds exact theme compilation and stable source
   fingerprints; the interactive declarative host starts application-scoped
@@ -1000,11 +1015,12 @@ AVUI is a general-purpose terminal UI (TUI) framework: dual implementations
 (AVUI/C++17 in `cpp/`, AVUI/Python 3.11+ in `python/`), embeddable library +
 standalone declarative CLI runner, deterministic rendering, single-writer
 runtime, bounded resources everywhere, optional MCP/AHP external-agent control
-plane (disabled by default). The normative spec lives in `docs/specs/00–09`
-(files 10–16 of the 17-file master set are NOT yet drafted — they own the
-control-plane protocol, per-language APIs, persistence, security matrix, and
-conformance suite; anticipate them as extension points, never invent them
-silently).
+plane (disabled by default). The complete normative spec lives in
+`docs/specs/00–16`. Files 10–16 define the control-plane protocols,
+per-language APIs, persistence/plugins/observability, quality/security/
+portability, acceptance/migration/traceability, and appendices. Reconcile
+implementation decisions directly against those chapters; do not rely on
+older handoff entries that describe them as missing.
 
 The specs are highly structured: every normative statement has a canonical
 requirement ID `AVUI-<AREA>-<NNN>`, ratified decisions `D-01..D-34`, and
@@ -8689,9 +8705,9 @@ M3e-6 implementation decisions:
 - Commit often, small logical commits, conventional style, cite AVUI-* IDs.
 - After any milestone or structural change: update THIS file, then commit it
   with (or before) the code.
-- Spec files 10–16 don't exist; when a task touches their territory, implement
-  only what files 00–09 pin down (artifact names, schema IDs, config keys)
-  and mark the rest `TODO(spec file 1N)`.
+- Spec files 10–16 are present. Treat the full 00–16 set as authoritative and
+  replace historical `TODO(spec file 1N)`/spec-gated assumptions as each
+  implementation area is touched.
 - Python core porting is active under M4k. Unicode text, Painter, frame
   pipeline, runtime queue/scopes/scheduler, Application lifecycle, async
   RuntimeSession, POSIX curses, tag/predicate/index, and semantic style/theme
