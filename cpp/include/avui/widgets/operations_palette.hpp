@@ -6,7 +6,7 @@
 // 08 predicate engine; the palette therefore does not own a second selector
 // grammar. Command enablement is queried without execution and disabled rows
 // remain present with an exact reason. Approval and audit routing remain in
-// the host command policy owned by missing specification files 10/13/14.
+// the host command policy specified by files 10/13/14 and not yet implemented.
 #pragma once
 
 #include <cstddef>

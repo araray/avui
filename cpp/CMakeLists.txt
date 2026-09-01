@@ -14,11 +14,12 @@ option(AVUI_BUILD_TESTS "Build AVUI/C++ tests" ON)
 option(AVUI_BUILD_EXAMPLES "Build AVUI/C++ library examples" ON)
 option(AVUI_BUILD_ANSI_VT "Build the direct native ANSI/VT backend" ON)
 
-# The protocol-neutral control contract is owned by missing specification file
-# 10. Do not expose a link-only target as an AVUI adapter in the meantime.
+# The protocol-neutral control contract is now defined by specification file
+# 10. Do not expose a link-only target as an AVUI adapter before implementing
+# that contract.
 if(AVUI_ENABLE_MCP)
     message(FATAL_ERROR
-        "AVUI_ENABLE_MCP is unavailable: the AVUI control adapter is not specified or implemented")
+        "AVUI_ENABLE_MCP is unavailable: the AVUI control adapter is not implemented")
 endif()
 unset(AVUI_ENABLE_MCP CACHE)
 
@@ -172,6 +173,7 @@ add_library(avui_core
     src/data/models.cpp
     src/data/transforms.cpp
     src/data/binding.cpp
+    src/persistence/snapshot.cpp
 )
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core

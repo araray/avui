@@ -5,7 +5,7 @@
 // mutates anything, validates and applies each target independently, and
 // accounts for every target in a structured result. The implementation is
 // local-application authority only; external capability policy belongs to the
-// missing file-10 control-plane contract and is not inferred here.
+// file-10 control-plane contract and is not implemented in this layer.
 #pragma once
 
 #include <cstddef>

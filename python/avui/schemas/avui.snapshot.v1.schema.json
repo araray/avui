@@ -1,0 +1,90 @@
+{
+  "$id": "avui.snapshot/v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "const": "avui.snapshot/v1"
+    },
+    "app": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "app_version": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    },
+    "created_ms": {
+      "maximum": 9223372036854775807,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "integrity": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "const": "sha256"
+        },
+        "digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "algorithm",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "sections": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "type": "object"
+          },
+          "schema": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema",
+          "version",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "maxProperties": 1024,
+      "propertyNames": {
+        "maxLength": 256,
+        "minLength": 1
+      },
+      "type": "object"
+    },
+    "snapshot_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "$schema",
+    "snapshot_id",
+    "app",
+    "created_ms",
+    "app_version",
+    "sections",
+    "integrity"
+  ],
+  "title": "AVUI snapshot envelope v1",
+  "type": "object"
+}

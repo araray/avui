@@ -89,10 +89,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- First implementation target exposed by reconciliation: the cross-runtime
-  `avui.snapshot/v1` envelope, strict JSON validation, canonical SHA-256
-  integrity, and shared conformance corpus (AVUI-SER-001…005). CI remains out
-  of scope at the owner's request.
+- The first reconciliation target is implemented: both runtimes now provide
+  the cross-runtime `avui.snapshot/v1` envelope, strict JSON/app/shape/bounds
+  validation, canonical SHA-256 integrity, and a shared byte-level conformance
+  corpus (AVUI-SER-001/005; size-ceiling portion of AVUI-SER-027). Next is the
+  four-class persistence declaration/capture layer, section migrations, and
+  atomic storage/restore. CI remains out of scope at the owner's request.
 
 - Python external themes are now live in both execution paths. Generic bounded
   YAML 1.2/JSON loading feeds exact theme compilation and stable source
@@ -12919,3 +12921,36 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   The full gate is green: **1574 Python tests passed with 18 expected platform
   skips**, Ruff clean over `python`, strict mypy clean over **179 package files**,
   and clean diff checks. No CI/workflow file was touched.
+
+### R1 — recovered-spec reconciliation and snapshot envelope (AVUI-SER-001/005/027)
+
+- Restored and committed the complete specification files 10–16, adopted their
+  integration revisions across files 00–09, and retained the stronger existing
+  AVUI-DAT-036 window-binding contract. The full set contains 669 unique IDs in
+  38 areas; files 00–14 define 631 without duplicates, and file 15 traces all
+  of them plus its 38 locally defined acceptance/governance requirements.
+- Added the byte-identical shared/package JSON Schema artifact
+  `avui.snapshot/v1` and new public `avui.persistence` Python package. C++ and
+  Python now construct, canonically serialize, decode, and validate the exact
+  JSON-only snapshot envelope with versioned sections, bounded exact-JSON
+  values, strict UTF-8, duplicate-key rejection, closed object shapes, app
+  binding, and a configurable 16 MiB default ceiling.
+- The top-level integrity object uses an internal dependency-free SHA-256
+  implementation in C++ and `hashlib.sha256` in Python. Both commit to the
+  compact sorted-key UTF-8 serialization excluding `integrity`, compare the
+  digest before exposing any state, and reject tampering without partial
+  results. The shared corpus proves byte-for-byte parity for Unicode, floats,
+  null/boolean/container values, int64/uint64 boundaries, and digest output.
+- The next persistence slice is AVUI-SER-002…004/006…013: complete the four
+  sensitivity classes, declared-field capture by stable ID, migration chains,
+  two-phase restore, stale-ID diagnostics, and atomic platform storage. The
+  matrix now separates those gaps from the completed envelope rather than
+  treating all persistence as one gated range.
+- Full local gates are green after the change: **1415/1415 CTest**;
+  **1588 Python tests passed with 18 expected platform skips** under an explicit
+  interactive terminal profile; Ruff clean; strict mypy clean over **181
+  package files**; Python bytecode compilation, schema-copy, JSON syntax, and
+  diff checks clean. The one initial Python run inherited `TERM=dumb`, causing
+  an existing CLI environment-sensitive test to take its intentional
+  render-once branch; that exact test and the full suite passed with
+  `TERM=xterm-256color`. No CI/workflow file was touched.

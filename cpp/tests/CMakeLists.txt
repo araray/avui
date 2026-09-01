@@ -114,6 +114,7 @@ add_executable(avui_tests
     data/test_data_models.cpp
     data/test_data_transforms.cpp
     data/test_data_binding.cpp
+    persistence/test_snapshot.cpp
     test_executor.cpp
     test_widget_worker.cpp
     golden/test_golden_scenarios.cpp
@@ -171,6 +172,9 @@ target_compile_definitions(avui_tests
 # Normalized event schema/taxonomy corpus (AVUI-EVT-001/002/003).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_EVENT_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/events")
+# Shared snapshot schema/canonicalization corpus (AVUI-SER-001/005).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_PERSISTENCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/persistence")
 target_compile_definitions(avui_tests
     PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
 

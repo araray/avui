@@ -1,0 +1,15 @@
+{
+  "$schema": "avui.snapshot.conformance/v1",
+  "valid": [
+    {
+      "encoded": "{\"$schema\":\"avui.snapshot/v1\",\"app\":\"demo\",\"app_version\":\"1.0.0\",\"created_ms\":1,\"integrity\":{\"algorithm\":\"sha256\",\"digest\":\"sha256:5e141f19b660ff626b99fa226ab3452fb743feae8e9d253905004bc7ad4f9175\"},\"sections\":{\"widgets\":{\"fields\":{\"count\":2,\"label\":\"Olá\",\"ratio\":0.5},\"schema\":\"avui.widgets/v1\",\"version\":1}},\"snapshot_id\":\"snap-1\"}",
+      "expected_app": "demo",
+      "name": "basic-unicode"
+    },
+    {
+      "encoded": "{\"$schema\":\"avui.snapshot/v1\",\"app\":\"agent-console\",\"app_version\":\"2.0.0-beta.1\",\"created_ms\":9223372036854775807,\"integrity\":{\"algorithm\":\"sha256\",\"digest\":\"sha256:3217e2c02a535417745d11acdc3ba136ead08d83c806512f0288044fee60ad7e\"},\"sections\":{\"agent-session\":{\"fields\":{\"active\":true,\"cursor\":0,\"ids\":[\"α\",\"東京\"],\"limits\":{\"signed\":-9223372036854775808,\"unsigned\":18446744073709551615},\"nothing\":null,\"ratio\":1e-07},\"schema\":\"avui.session/v1\",\"version\":3},\"widgets\":{\"fields\":{},\"schema\":\"avui.widgets/v1\",\"version\":2}},\"snapshot_id\":\"snap-max\"}",
+      "expected_app": "agent-console",
+      "name": "numeric-boundaries"
+    }
+  ]
+}
