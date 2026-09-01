@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <utility>
 
@@ -530,6 +531,11 @@ RuntimeHostError::RuntimeHostError(std::string object_path, std::string detail,
 
 class DeclarativeRuntimeHost::Impl {
   public:
+    struct RetainedSnapshot {
+        persistence::SnapshotEnvelope snapshot;
+        std::string scope;
+    };
+
     Impl(ConstructionPlan plan, backend::Backend& backend, Clock& clock,
          RuntimeHostConfig config)
         : plan_(std::move(plan)), config_(std::move(config)),
@@ -568,6 +574,7 @@ class DeclarativeRuntimeHost::Impl {
         }
         control_.reset();
         control_resolver_.reset();
+        snapshot_control_.reset();
         owned_approval_previews_.reset();
         approval_previews_ = nullptr;
         control_sessions_.reset();
@@ -747,7 +754,26 @@ class DeclarativeRuntimeHost::Impl {
         };
     }
 
-    void remember_snapshot(const persistence::SnapshotEnvelope& snapshot) {
+    std::string application_address() const {
+        return "avui://app/" + encode_segment(app_.app_id());
+    }
+
+    std::string selected_view_address() const {
+        return application_address() + "/view/" +
+               encode_segment(selected_view_id_);
+    }
+
+    std::string
+    snapshot_address(const persistence::SnapshotEnvelope& snapshot) const {
+        return application_address() + "/snapshot/" +
+               encode_segment(snapshot.snapshot_id);
+    }
+
+    void remember_snapshot(const persistence::SnapshotEnvelope& snapshot,
+                           std::string scope = {}) {
+        if (scope.empty()) {
+            scope = application_address();
+        }
         control_snapshots_.erase(
             std::remove_if(
                 control_snapshots_.begin(), control_snapshots_.end(),
@@ -759,6 +785,18 @@ class DeclarativeRuntimeHost::Impl {
             snapshot.snapshot_id, snapshot.created_ms, snapshot.sections.size()});
         while (control_snapshots_.size() > 2) {
             control_snapshots_.erase(control_snapshots_.begin());
+        }
+        retained_snapshots_.erase(
+            std::remove_if(
+                retained_snapshots_.begin(), retained_snapshots_.end(),
+                [&snapshot](const RetainedSnapshot& retained) {
+                    return retained.snapshot.snapshot_id == snapshot.snapshot_id;
+                }),
+            retained_snapshots_.end());
+        retained_snapshots_.push_back(
+            RetainedSnapshot{snapshot, std::move(scope)});
+        while (retained_snapshots_.size() > 2) {
+            retained_snapshots_.erase(retained_snapshots_.begin());
         }
     }
 
@@ -773,9 +811,25 @@ class DeclarativeRuntimeHost::Impl {
         return exclude_sensitive;
     }
 
-    persistence::SnapshotSection capture_persistence_section() const {
+    std::set<std::string> selected_view_widget_ids() const {
+        std::set<std::string> identifiers;
+        if (tree_ != nullptr) {
+            for (const Widget* widget : tree_->preorder()) {
+                identifiers.insert(std::string(widget->id()));
+            }
+        }
+        return identifiers;
+    }
+
+    persistence::SnapshotSection capture_persistence_section(
+        std::optional<std::string_view> view_scope = std::nullopt) const {
+        const std::set<std::string> selected =
+            view_scope ? selected_view_widget_ids() : std::set<std::string>{};
         std::map<std::string, persistence::PersistenceObject> grouped;
         for (const auto& resolved : persistence_state_.declarations.fields()) {
+            if (view_scope && selected.count(resolved.stable_id) == 0) {
+                continue;
+            }
             Widget* widget = forest_ != nullptr
                                  ? forest_->find(resolved.stable_id)
                                  : nullptr;
@@ -798,6 +852,134 @@ class DeclarativeRuntimeHost::Impl {
         }
         return persistence::capture_snapshot_section(
             "avui.widgets/v1", 1, objects, persistence_redactor());
+    }
+
+    persistence::SnapshotEnvelope
+    capture_control_snapshot(std::string_view target) const {
+        if (persistence_store_ == nullptr || !persistence_store_->active()) {
+            throw std::runtime_error("snapshot persistence is unavailable");
+        }
+        if (target == application_address()) {
+            return make_persistence_snapshot(capture_persistence_section());
+        }
+        if (target == selected_view_address()) {
+            return make_persistence_snapshot(
+                capture_persistence_section(selected_view_id_));
+        }
+        throw std::invalid_argument(
+            "snapshot target is not the active app or view");
+    }
+
+    std::optional<persistence::SnapshotEnvelope>
+    resolve_control_snapshot(std::string_view target,
+                             std::string_view address) const {
+        const auto found = std::find_if(
+            retained_snapshots_.begin(), retained_snapshots_.end(),
+            [this, target, address](const RetainedSnapshot& retained) {
+                return retained.scope == target &&
+                       snapshot_address(retained.snapshot) == address;
+            });
+        return found == retained_snapshots_.end()
+                   ? std::nullopt
+                   : std::optional<persistence::SnapshotEnvelope>(
+                         found->snapshot);
+    }
+
+    control::SnapshotRestoreResult restore_control_snapshot(
+        std::string_view target, std::string_view address,
+        const persistence::SnapshotEnvelope& snapshot) {
+        RuntimeRestoreState restored = prepare_runtime_restore(plan_, snapshot);
+        const bool view_only = target == selected_view_address();
+        if (!view_only && target != application_address()) {
+            throw std::invalid_argument(
+                "snapshot target is not the active app or view");
+        }
+        if (restore_generation_ >= static_cast<std::uint64_t>(
+                                       std::numeric_limits<std::int64_t>::max())) {
+            throw std::overflow_error("snapshot restore generation overflow");
+        }
+        const std::set<std::string> selected =
+            view_only ? selected_view_widget_ids() : std::set<std::string>{};
+        std::map<std::string, nlohmann::json> values =
+            restored.plan.builder_values;
+        for (const auto& [identifier, fields] : restored.plan.mounted_values) {
+            nlohmann::json& merged = values[identifier];
+            if (!merged.is_object()) {
+                merged = nlohmann::json::object();
+            }
+            for (const auto& [key, value] : fields.items()) {
+                merged[key] = value;
+            }
+        }
+        struct RestoreStep {
+            Widget* widget = nullptr;
+            std::string key;
+            nlohmann::json value;
+            nlohmann::json prior;
+        };
+        std::vector<RestoreStep> steps;
+        for (const auto& [identifier, fields] : values) {
+            if (view_only && selected.count(identifier) == 0) {
+                continue;
+            }
+            Widget* widget =
+                forest_ != nullptr ? forest_->find(identifier) : nullptr;
+            if (widget == nullptr || !fields.is_object()) {
+                continue;
+            }
+            for (const auto& [key, value] : fields.items()) {
+                steps.push_back(
+                    RestoreStep{widget, key, value,
+                                widget->capture_persistence_field(key)});
+            }
+        }
+        std::size_t attempted = 0;
+        std::optional<persistence::SnapshotSection> current;
+        try {
+            for (RestoreStep& step : steps) {
+                ++attempted;
+                step.widget->restore_persistence_field(step.key, step.value);
+            }
+            current = capture_persistence_section();
+        } catch (const std::exception& error) {
+            std::string diagnostic = error.what();
+            while (attempted > 0) {
+                --attempted;
+                try {
+                    RestoreStep& step = steps[attempted];
+                    step.widget->restore_persistence_field(step.key, step.prior);
+                } catch (const std::exception& rollback_error) {
+                    diagnostic += std::string("; rollback failed: ") +
+                                  rollback_error.what();
+                }
+            }
+            throw std::runtime_error(diagnostic);
+        }
+        persistence_state_ = std::move(restored);
+        last_persistence_fields_ = current->fields;
+        for (const auto& diagnostic :
+             persistence_state_.migration_diagnostics) {
+            diagnose("persistence migration [" +
+                     std::string(persistence::to_string(diagnostic.code)) +
+                     "] " + diagnostic.message);
+        }
+        for (const auto& diagnostic : persistence_state_.plan.diagnostics) {
+            diagnose("persistence restore [" +
+                     std::string(persistence::to_string(diagnostic.code)) +
+                     "] " + diagnostic.message);
+        }
+        if (persistence_coalescer_ != nullptr) {
+            try {
+                persistence_coalescer_->notify(
+                    make_persistence_snapshot(*current), persistence_now_ms());
+                schedule_persistence_poll();
+            } catch (const std::exception& error) {
+                diagnose(std::string("persistence save after live restore ") +
+                         "failed: " + error.what());
+            }
+        }
+        return control::SnapshotRestoreResult{std::string(address),
+                                              ++restore_generation_};
     }
 
     persistence::SnapshotEnvelope
@@ -1211,6 +1393,32 @@ class DeclarativeRuntimeHost::Impl {
             },
             approvals_.get(), control::SessionRegistry::TokenFactory{},
             control::kMaximumControlSessions, control_audit_.get());
+        control::SnapshotControlHooks snapshot_hooks;
+        snapshot_hooks.capture = [this](std::string_view target) {
+            return capture_control_snapshot(target);
+        };
+        snapshot_hooks.address =
+            [this](const persistence::SnapshotEnvelope& snapshot) {
+                return snapshot_address(snapshot);
+            };
+        snapshot_hooks.remember =
+            [this](const persistence::SnapshotEnvelope& snapshot,
+                   std::string_view target) {
+                remember_snapshot(snapshot, std::string(target));
+            };
+        snapshot_hooks.resolve = [this](std::string_view target,
+                                        std::string_view address) {
+            return resolve_control_snapshot(target, address);
+        };
+        snapshot_hooks.restore =
+            [this](std::string_view target, std::string_view address,
+                   const persistence::SnapshotEnvelope& snapshot) {
+                return restore_control_snapshot(target, address, snapshot);
+            };
+        snapshot_control_ =
+            std::make_unique<control::SnapshotControlService>(
+                app_.queue(), persistence_store_.get(),
+                std::move(snapshot_hooks));
         control_resolver_ =
             std::make_shared<control::RuntimeControlObjectResolver>(
                 app_, *tree_, selected_view_id_,
@@ -1219,7 +1427,7 @@ class DeclarativeRuntimeHost::Impl {
                     &binding_graph_->engine(), &commands_, &tag_index_,
                     selections_.get(), approvals_.get(),
                     control_sessions_.get(), &diagnostics_, &control_snapshots_,
-                    nullptr});
+                    nullptr, snapshot_control_.get()});
         if (config_.approval_previews != nullptr) {
             approval_previews_ = config_.approval_previews;
         } else {
@@ -1576,6 +1784,7 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<control::SessionRegistry> control_sessions_;
     std::unique_ptr<control::ControlDispatcher> control_;
     std::shared_ptr<control::ControlObjectResolver> control_resolver_;
+    std::unique_ptr<control::SnapshotControlService> snapshot_control_;
     std::unique_ptr<widgets::ApprovalPreviewService> owned_approval_previews_;
     widgets::ApprovalPreviewService* approval_previews_ = nullptr;
     std::unique_ptr<InterruptController> interrupts_;
@@ -1587,6 +1796,8 @@ class DeclarativeRuntimeHost::Impl {
     std::array<Application::StepHookId, 9> hooks_{};
     std::vector<std::string> diagnostics_;
     std::vector<control::RuntimeSnapshotRecord> control_snapshots_;
+    std::vector<RetainedSnapshot> retained_snapshots_;
+    std::uint64_t restore_generation_ = 0;
 };
 
 DeclarativeRuntimeHost::DeclarativeRuntimeHost(ConstructionPlan plan,

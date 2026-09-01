@@ -116,6 +116,14 @@ from .dispatcher import (
     ControlOutcome,
     StructuredControlError,
 )
+from .snapshot_service import (
+    SnapshotControlHooks,
+    SnapshotControlService,
+    SnapshotOperationResult,
+    SnapshotReference,
+    SnapshotRestoreResult,
+    SnapshotStart,
+)
 
 __all__ = [
     "AUDIT_SCHEMA",
@@ -195,6 +203,12 @@ __all__ = [
     "OperationDescriptor",
     "SideEffectLevel",
     "StructuredControlError",
+    "SnapshotControlHooks",
+    "SnapshotControlService",
+    "SnapshotOperationResult",
+    "SnapshotReference",
+    "SnapshotRestoreResult",
+    "SnapshotStart",
     "TimeoutPolicy",
     "current_implementation_capability_profile",
     "decode_control_envelope",

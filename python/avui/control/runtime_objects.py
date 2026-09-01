@@ -47,6 +47,11 @@ from avui.widget import PropertyAssignStatus, SemanticTree, Widget, WidgetTree
 
 from .approval import ApprovalRegistry
 from .session import SessionRegistry
+from .snapshot_service import (
+    SnapshotControlService,
+    SnapshotOperationResult,
+    SnapshotStart,
+)
 
 _OBJECT_CLASSES: Final = frozenset(
     {
@@ -863,6 +868,23 @@ class ControlObjectResolver(Protocol):
 
     def model_export_cancel(self, correlation_id: str, reason: str) -> bool: ...
 
+    def snapshot_capture(
+        self,
+        canonical_target: str,
+        correlation_id: str,
+        completion: Callable[[SnapshotOperationResult], None],
+    ) -> SnapshotStart | None: ...
+
+    def snapshot_restore(
+        self,
+        canonical_target: str,
+        snapshot_address: str,
+        correlation_id: str,
+        completion: Callable[[SnapshotOperationResult], None],
+    ) -> SnapshotStart | None: ...
+
+    def snapshot_cancel(self, correlation_id: str, reason: str) -> bool: ...
+
 
 class RuntimeControlObjectResolver:
     """Resolve the runtime's application-owned registries on the UI writer."""
@@ -884,6 +906,7 @@ class RuntimeControlObjectResolver:
         diagnostics: list[str] | None = None,
         snapshots: list[RuntimeSnapshotRecord] | None = None,
         exports: ExportService | None = None,
+        snapshot_control: SnapshotControlService | None = None,
     ) -> None:
         if not isinstance(application, Application):
             raise TypeError("runtime control resolver requires an Application")
@@ -920,6 +943,12 @@ class RuntimeControlObjectResolver:
             )
         if exports is not None and not isinstance(exports, ExportService):
             raise TypeError("runtime control resolver exports must be an ExportService")
+        if snapshot_control is not None and not isinstance(
+            snapshot_control, SnapshotControlService
+        ):
+            raise TypeError(
+                "runtime control resolver snapshot control has the wrong type"
+            )
         app_address = f"avui://app/{encode_segment(application.app_id)}"
         view_address = f"{app_address}/view/{encode_segment(selected_view_id)}"
         if tree.address_prefix != f"{view_address}/widget/":
@@ -943,6 +972,7 @@ class RuntimeControlObjectResolver:
         self._diagnostics = diagnostics
         self._snapshots = snapshots
         self._exports = exports
+        self._snapshot_control = snapshot_control
 
     @staticmethod
     def _generic_export_dataset(value: JsonValue) -> ExportDataset:
@@ -1111,6 +1141,46 @@ class RuntimeControlObjectResolver:
 
     def model_export_cancel(self, correlation_id: str, reason: str) -> bool:
         return self._exports is not None and self._exports.cancel(
+            correlation_id, reason
+        )
+
+    def snapshot_capture(
+        self,
+        canonical_target: str,
+        correlation_id: str,
+        completion: Callable[[SnapshotOperationResult], None],
+    ) -> SnapshotStart | None:
+        report = self.inspect(canonical_target)
+        if (
+            report is None
+            or report.object_class not in {"app", "view"}
+            or self._snapshot_control is None
+        ):
+            return None
+        return self._snapshot_control.capture(
+            canonical_target, correlation_id, completion
+        )
+
+    def snapshot_restore(
+        self,
+        canonical_target: str,
+        snapshot_address: str,
+        correlation_id: str,
+        completion: Callable[[SnapshotOperationResult], None],
+    ) -> SnapshotStart | None:
+        report = self.inspect(canonical_target)
+        if (
+            report is None
+            or report.object_class not in {"app", "view"}
+            or self._snapshot_control is None
+        ):
+            return None
+        return self._snapshot_control.restore(
+            canonical_target, snapshot_address, correlation_id, completion
+        )
+
+    def snapshot_cancel(self, correlation_id: str, reason: str) -> bool:
+        return self._snapshot_control is not None and self._snapshot_control.cancel(
             correlation_id, reason
         )
 

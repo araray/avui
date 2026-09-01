@@ -440,6 +440,8 @@ ImplementationCapabilityProfile current_implementation_capability_profile() {
                                       "provider.refresh",
                                       "binding.update",
                                       "model.export",
+                                      "snapshot.capture",
+                                      "snapshot.restore",
                                       "approval.decide"};
   profile.control_plane.max_envelope_bytes = kDefaultMaxEnvelopeBytes;
   profile.grants = control_grants();

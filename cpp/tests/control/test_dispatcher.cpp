@@ -3152,6 +3152,20 @@ TEST_F(ControlDispatcherFixture, InvalidArgumentsFailBeforeAdmission) {
                                            {{"cursor", std::string(257, '1')}}),
                                   [](avui::control::ControlOutcome) {}),
                avui::control::ControlEnvelopeError);
+  EXPECT_THROW(
+      dispatcher->submit(
+          envelope("snapshot.capture", "avui://app/demo", {{"force", true}}),
+          [](avui::control::ControlOutcome) {}),
+      avui::control::ControlEnvelopeError);
+  EXPECT_THROW(
+      dispatcher->submit(envelope("snapshot.restore", "avui://app/demo", {}),
+                         [](avui::control::ControlOutcome) {}),
+      avui::control::ControlEnvelopeError);
+  EXPECT_THROW(dispatcher->submit(
+                   envelope("snapshot.restore", "avui://app/demo",
+                            {{"snapshot", "avui://app/other/snapshot/snap-1"}}),
+                   [](avui::control::ControlOutcome) {}),
+               avui::control::ControlEnvelopeError);
   EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth);
 }
 

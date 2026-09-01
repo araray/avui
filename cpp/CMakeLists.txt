@@ -78,6 +78,7 @@ add_library(avui_core
     src/control/operation_catalog.cpp
     src/control/envelope.cpp
     src/control/runtime_objects.cpp
+    src/control/snapshot_service.cpp
     src/control/dispatcher.cpp
     src/config/source.cpp
     src/config/composition.cpp

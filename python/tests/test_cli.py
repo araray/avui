@@ -173,6 +173,8 @@ def test_inspect_reports_resolved_document_references_graphs_and_provenance(
         "provider.refresh",
         "binding.update",
         "model.export",
+        "snapshot.capture",
+        "snapshot.restore",
         "approval.decide",
     ]
     assert report["capability_profile"]["protocols"]["mcp"]["present"] is False
@@ -745,6 +747,8 @@ def test_doctor_runs_in_process_with_stable_diagnostic_flags(
         "provider.refresh",
         "binding.update",
         "model.export",
+        "snapshot.capture",
+        "snapshot.restore",
         "approval.decide",
     ]
     checks = {item["id"]: item for item in report["checks"]}
@@ -1563,6 +1567,8 @@ def test_native_doctor_reports_degradation_without_mutating_environment(
         "provider.refresh",
         "binding.update",
         "model.export",
+        "snapshot.capture",
+        "snapshot.restore",
         "approval.decide",
     ]
     assert report["capability_profile"]["protocols"]["mcp"]["present"] is False

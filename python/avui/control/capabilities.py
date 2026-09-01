@@ -557,6 +557,8 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
                 "provider.refresh",
                 "binding.update",
                 "model.export",
+                "snapshot.capture",
+                "snapshot.restore",
                 "approval.decide",
             ),
         ),

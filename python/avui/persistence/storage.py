@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+from threading import Lock
 from typing import BinaryIO, Final
 
 from .snapshot import (
@@ -333,6 +334,7 @@ class SnapshotStore:
         self._shared = False
         self._closed = False
         self._diagnostics: list[StorageDiagnostic] = []
+        self._access_lock = Lock()
         self._open()
 
     @property
@@ -454,6 +456,10 @@ class SnapshotStore:
                 stream.close()
 
     def close(self) -> None:
+        with self._access_lock:
+            self._close_unlocked()
+
+    def _close_unlocked(self) -> None:
         if self._closed:
             return
         self._closed = True
@@ -490,6 +496,10 @@ class SnapshotStore:
             pass
 
     def load(self) -> LoadResult:
+        with self._access_lock:
+            return self._load_unlocked()
+
+    def _load_unlocked(self) -> LoadResult:
         if not self.active:
             return LoadResult(None, LoadSource.NONE, self.diagnostics)
         diagnostics: list[StorageDiagnostic] = []
@@ -542,6 +552,10 @@ class SnapshotStore:
         return LoadResult(None, LoadSource.NONE, tuple(diagnostics))
 
     def write(self, snapshot: SnapshotEnvelope) -> WriteResult:
+        with self._access_lock:
+            return self._write_unlocked(snapshot)
+
+    def _write_unlocked(self, snapshot: SnapshotEnvelope) -> WriteResult:
         if not self.active:
             return WriteResult(WriteStatus.DISABLED, diagnostics=self.diagnostics)
         try:

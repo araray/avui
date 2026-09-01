@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <avui/control/snapshot_service.hpp>
 #include <avui/persistence/export.hpp>
 
 namespace avui {
@@ -169,6 +170,7 @@ public:
   using CommandCompletion = std::function<void(CommandInvocationResult)>;
   using ExportCompletion =
       std::function<void(persistence::ExportOperationResult)>;
+  using SnapshotCompletion = std::function<void(SnapshotOperationResult)>;
 
   virtual ~ControlObjectResolver() = default;
 
@@ -219,6 +221,15 @@ public:
       std::string_view correlation_id, ExportCompletion completion) = 0;
   virtual bool model_export_cancel(std::string_view correlation_id,
                                    std::string reason) = 0;
+  virtual std::optional<SnapshotStart>
+  snapshot_capture(std::string_view canonical_target,
+                   std::string_view correlation_id,
+                   SnapshotCompletion completion);
+  virtual std::optional<SnapshotStart> snapshot_restore(
+      std::string_view canonical_target, std::string_view snapshot_address,
+      std::string_view correlation_id, SnapshotCompletion completion);
+  virtual bool snapshot_cancel(std::string_view correlation_id,
+                               std::string reason);
 };
 
 struct RuntimeControlObjectSources {
@@ -233,6 +244,7 @@ struct RuntimeControlObjectSources {
   const std::vector<std::string> *diagnostics = nullptr;
   const std::vector<RuntimeSnapshotRecord> *snapshots = nullptr;
   persistence::ExportService *exports = nullptr;
+  SnapshotControlService *snapshot_control = nullptr;
 };
 
 // Production resolver for the application, its registries, every registered
@@ -286,6 +298,15 @@ public:
       std::string_view correlation_id, ExportCompletion completion) override;
   bool model_export_cancel(std::string_view correlation_id,
                            std::string reason) override;
+  std::optional<SnapshotStart>
+  snapshot_capture(std::string_view canonical_target,
+                   std::string_view correlation_id,
+                   SnapshotCompletion completion) override;
+  std::optional<SnapshotStart> snapshot_restore(
+      std::string_view canonical_target, std::string_view snapshot_address,
+      std::string_view correlation_id, SnapshotCompletion completion) override;
+  bool snapshot_cancel(std::string_view correlation_id,
+                       std::string reason) override;
 
 private:
   std::string view_address(std::string_view identifier) const;

@@ -3740,6 +3740,25 @@ def test_invalid_arguments_fail_before_queue_admission(runtime: RuntimeFixture) 
             _envelope("list", "avui://app/demo", {"cursor": "1" * 257}),
             lambda _outcome: None,
         )
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope("snapshot.capture", "avui://app/demo", {"force": True}),
+            lambda _outcome: None,
+        )
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope("snapshot.restore", "avui://app/demo"),
+            lambda _outcome: None,
+        )
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope(
+                "snapshot.restore",
+                "avui://app/demo",
+                {"snapshot": "avui://app/other/snapshot/snap-1"},
+            ),
+            lambda _outcome: None,
+        )
     assert runtime.application.queue.depth(Lane.INTERNAL) == depth
 
 

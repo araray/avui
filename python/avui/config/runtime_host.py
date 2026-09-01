@@ -33,8 +33,12 @@ from avui.control import (
     RuntimeControlObjectResolver,
     RuntimeSnapshotRecord,
     SessionRegistry,
+    SnapshotControlHooks,
+    SnapshotControlService,
+    SnapshotRestoreResult,
 )
 from avui.core import PersistenceField
+from avui.core.persistence import JsonValue
 from avui.events import ChannelHub, EventRouter
 from avui.focus import FocusManager, ScopeConfig, SuspendedStack
 from avui.input import make_chord
@@ -699,6 +703,9 @@ class DeclarativeRuntimeHost:
             raise TypeError("runtime host backend has the wrong type")
         self.diagnostics: list[str] = []
         self.control_snapshots: list[RuntimeSnapshotRecord] = []
+        self._retained_snapshots: list[tuple[SnapshotEnvelope, str]] = []
+        self._restore_generation = 0
+        self.snapshot_control: SnapshotControlService | None = None
         self.persistence_store: SnapshotStore | None = None
         self.audit_store: AuditSegmentStore | None = None
         self.persistence_coalescer: SnapshotSaveCoalescer | None = None
@@ -965,6 +972,17 @@ class DeclarativeRuntimeHost:
             approvals=self.approvals,
             audit=self.control_audit,
         )
+        self.snapshot_control = SnapshotControlService(
+            self.application.queue,
+            self.persistence_store,
+            SnapshotControlHooks(
+                self._capture_control_snapshot,
+                self._snapshot_address,
+                self._remember_snapshot,
+                self._resolve_control_snapshot,
+                self._restore_control_snapshot,
+            ),
+        )
         self.control_resolver = RuntimeControlObjectResolver(
             self.application,
             self.tree,
@@ -979,6 +997,7 @@ class DeclarativeRuntimeHost:
             sessions=self.control_sessions,
             diagnostics=self.diagnostics,
             snapshots=self.control_snapshots,
+            snapshot_control=self.snapshot_control,
         )
         self.approval_previews = (
             self.config.approval_preview_service
@@ -1189,6 +1208,10 @@ class DeclarativeRuntimeHost:
         control = getattr(self, "control", None)
         if isinstance(control, ControlDispatcher):
             attempt(control.close)
+        snapshot_control = getattr(self, "snapshot_control", None)
+        self.snapshot_control = None
+        if isinstance(snapshot_control, SnapshotControlService):
+            attempt(snapshot_control.close)
 
         approvals = getattr(self, "approvals", None)
         control_sessions = getattr(self, "control_sessions", None)
@@ -1339,7 +1362,22 @@ class DeclarativeRuntimeHost:
             "durable_count": store.count if store is not None else 0,
         }
 
-    def _remember_snapshot(self, snapshot: SnapshotEnvelope) -> None:
+    def _application_address(self) -> str:
+        return f"avui://app/{quote(self.application.app_id, safe='-._~')}"
+
+    def _selected_view_address(self) -> str:
+        return f"{self._application_address()}/view/{quote(self.view.id, safe='-._~')}"
+
+    def _snapshot_address(self, snapshot: SnapshotEnvelope) -> str:
+        return (
+            f"{self._application_address()}/snapshot/"
+            f"{quote(snapshot.snapshot_id, safe='-._~')}"
+        )
+
+    def _remember_snapshot(
+        self, snapshot: SnapshotEnvelope, scope: str | None = None
+    ) -> None:
+        selected_scope = self._application_address() if scope is None else scope
         record = RuntimeSnapshotRecord(
             snapshot.snapshot_id,
             snapshot.created_ms,
@@ -1354,9 +1392,26 @@ class DeclarativeRuntimeHost:
         if len(self.control_snapshots) > 2:
             del self.control_snapshots[:-2]
 
-    def _capture_persistence_section(self) -> SnapshotSection:
+        self._retained_snapshots[:] = [
+            retained
+            for retained in self._retained_snapshots
+            if retained[0].snapshot_id != snapshot.snapshot_id
+        ]
+        self._retained_snapshots.append((snapshot, selected_scope))
+        if len(self._retained_snapshots) > 2:
+            del self._retained_snapshots[:-2]
+
+    def _selected_view_widget_ids(self) -> set[str]:
+        return {widget.identifier for widget in self.tree.preorder()}
+
+    def _capture_persistence_section(
+        self, view_scope: str | None = None
+    ) -> SnapshotSection:
+        selected = self._selected_view_widget_ids() if view_scope is not None else None
         grouped: dict[str, tuple[list[PersistenceField], dict[str, object]]] = {}
         for resolved in self.persistence_state.declarations.fields:
+            if selected is not None and resolved.stable_id not in selected:
+                continue
             widget = self.forest.find(resolved.stable_id)
             if widget is None:
                 continue
@@ -1376,6 +1431,103 @@ class DeclarativeRuntimeHost:
             objects,
             redactor=redactor,
         )
+
+    def _capture_control_snapshot(self, target: str) -> SnapshotEnvelope:
+        store = self.persistence_store
+        if store is None or not store.active:
+            raise RuntimeError("snapshot persistence is unavailable")
+        if target == self._application_address():
+            section = self._capture_persistence_section()
+        elif target == self._selected_view_address():
+            section = self._capture_persistence_section(self.view.id)
+        else:
+            raise ValueError("snapshot target is not the active app or view")
+        return self._make_persistence_snapshot(section)
+
+    def _resolve_control_snapshot(
+        self, target: str, address: str
+    ) -> SnapshotEnvelope | None:
+        return next(
+            (
+                snapshot
+                for snapshot, scope in self._retained_snapshots
+                if scope == target and self._snapshot_address(snapshot) == address
+            ),
+            None,
+        )
+
+    def _restore_control_snapshot(
+        self,
+        target: str,
+        address: str,
+        snapshot: SnapshotEnvelope,
+    ) -> SnapshotRestoreResult:
+        restored = prepare_runtime_restore(self.plan, snapshot)
+        view_only = target == self._selected_view_address()
+        if not view_only and target != self._application_address():
+            raise ValueError("snapshot target is not the active app or view")
+        if self._restore_generation >= 2**63 - 1:
+            raise OverflowError("snapshot restore generation overflow")
+        selected = self._selected_view_widget_ids() if view_only else None
+        values: dict[str, dict[str, JsonValue]] = {
+            identifier: {key: value for key, value in fields.items()}
+            for identifier, fields in restored.plan.builder_values.items()
+        }
+        for identifier, fields in restored.plan.mounted_values.items():
+            values.setdefault(identifier, {}).update(
+                {key: value for key, value in fields.items()}
+            )
+        steps: list[tuple[Widget, str, JsonValue, JsonValue]] = []
+        for identifier, fields in values.items():
+            if selected is not None and identifier not in selected:
+                continue
+            widget = self.forest.find(identifier)
+            if widget is None:
+                continue
+            for key, value in fields.items():
+                steps.append(
+                    (widget, key, value, widget.capture_persistence_field(key))
+                )
+        attempted = 0
+        try:
+            for widget, key, value, _prior in steps:
+                attempted += 1
+                widget.restore_persistence_field(key, value)
+            current = self._capture_persistence_section()
+        except Exception as error:
+            diagnostics = [str(error)]
+            for widget, key, _value, prior in reversed(steps[:attempted]):
+                try:
+                    widget.restore_persistence_field(key, prior)
+                except Exception as rollback_error:
+                    diagnostics.append(f"rollback failed: {rollback_error}")
+            raise RuntimeError("; ".join(diagnostics)) from error
+        self.persistence_state = restored
+        for migration_diagnostic in restored.migration_diagnostics:
+            self.diagnose(
+                "persistence migration "
+                f"[{migration_diagnostic.code.value}]: "
+                f"{migration_diagnostic.message}"
+            )
+        for restore_diagnostic in restored.plan.diagnostics:
+            self.diagnose(
+                f"persistence restore [{restore_diagnostic.code.value}]: "
+                f"{restore_diagnostic.message}"
+            )
+        self._last_persistence_fields = dict(current.fields)
+        if self.persistence_coalescer is not None:
+            try:
+                self.persistence_coalescer.notify(
+                    self._make_persistence_snapshot(current),
+                    now_ms=self.application.clock.now_ms,
+                )
+                self._schedule_persistence_poll()
+            except Exception as error:
+                self.diagnose(
+                    f"persistence save after live restore failed: {error}"
+                )
+        self._restore_generation += 1
+        return SnapshotRestoreResult(address, self._restore_generation)
 
     def _make_persistence_snapshot(self, section: SnapshotSection) -> SnapshotEnvelope:
         created_ms = time.time_ns() // 1_000_000
@@ -1914,6 +2066,10 @@ class DeclarativeRuntimeHost:
             self._confirmation_attached = False
             attempt(self.confirmations.detach)
         attempt(self.control.close)
+        snapshot_control = self.snapshot_control
+        self.snapshot_control = None
+        if snapshot_control is not None:
+            attempt(snapshot_control.close)
         attempt(self.control_sessions.close)
         attempt(self.approvals.close)
         attempt(self.control_audit.close)

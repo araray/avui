@@ -53,6 +53,7 @@ from .runtime_objects import (
     InspectionReport,
     validate_input_events,
 )
+from .snapshot_service import SnapshotOperationResult
 from .operation_catalog import operation_catalog
 from .policy import (
     CapabilityPolicyDecision,
@@ -211,6 +212,9 @@ class ControlDispatcherCounters:
     active_exports: int = 0
     export_cancelled: int = 0
     export_timed_out: int = 0
+    active_snapshots: int = 0
+    snapshot_cancelled: int = 0
+    snapshot_timed_out: int = 0
 
 
 ControlCompletion = Callable[[ControlOutcome], None]
@@ -251,6 +255,7 @@ class _DispatchArguments:
     input_events: tuple[dict[str, JsonValue], ...] | None = None
     input_redacted_arguments: dict[str, JsonValue] | None = None
     export_request: ExportRequest | None = None
+    snapshot_address: str | None = None
 
 
 @dataclass(slots=True)
@@ -270,6 +275,16 @@ class _ExportOperation:
     correlation_id: str
     cancellation_token: str | None
     request: ExportRequest
+    timer_id: int = 0
+
+
+@dataclass(slots=True)
+class _SnapshotOperation:
+    envelope: ControlEnvelope
+    completion: ControlCompletion
+    correlation_id: str
+    cancellation_token: str | None
+    snapshot_address: str | None
     timer_id: int = 0
 
 
@@ -408,6 +423,37 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArgument
                 f"model.export arguments are invalid: {error}",
             ) from error
         return _DispatchArguments(export_request=request)
+    if envelope.method == "snapshot.capture":
+        if arguments:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "snapshot.capture arguments must be empty",
+            )
+        return _DispatchArguments()
+    if envelope.method == "snapshot.restore":
+        if set(arguments) != {"snapshot"} or not isinstance(
+            arguments.get("snapshot"), str
+        ):
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "snapshot.restore arguments must contain exactly snapshot",
+            )
+        snapshot_address = cast(str, arguments["snapshot"])
+        try:
+            parsed = parse_address(snapshot_address)
+            target = parse_address(envelope.target)
+            if (
+                canonicalize_address(snapshot_address) != snapshot_address
+                or parsed.object_class != "snapshot"
+                or parsed.app != target.app
+            ):
+                raise ValueError("invalid snapshot address")
+        except (TypeError, ValueError) as error:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "snapshot.restore snapshot must be a canonical same-app snapshot address",
+            ) from error
+        return _DispatchArguments(snapshot_address=snapshot_address)
     if envelope.method in {
         "inspect",
         "get",
@@ -1688,6 +1734,10 @@ class _DispatcherState:
         "exports_by_cancellation",
         "export_cancelled",
         "export_timed_out",
+        "snapshot_operations",
+        "snapshots_by_cancellation",
+        "snapshot_cancelled",
+        "snapshot_timed_out",
         "closed",
     )
 
@@ -1742,6 +1792,10 @@ class _DispatcherState:
         self.exports_by_cancellation: dict[str, str] = {}
         self.export_cancelled = 0
         self.export_timed_out = 0
+        self.snapshot_operations: dict[str, _SnapshotOperation] = {}
+        self.snapshots_by_cancellation: dict[str, str] = {}
+        self.snapshot_cancelled = 0
+        self.snapshot_timed_out = 0
 
     def deliver(self, completion: ControlCompletion, outcome: ControlOutcome) -> None:
         with self.lock:
@@ -2005,6 +2059,16 @@ def _approval_terminal(state: _DispatcherState, record: ApprovalRecord) -> None:
             return
         if envelope.method == "model.export":
             _execute_export(
+                selected,
+                envelope,
+                resumed_ms,
+                parked.arguments,
+                parked.completion,
+                one_shot,
+            )
+            return
+        if envelope.method in {"snapshot.capture", "snapshot.restore"}:
+            _execute_snapshot(
                 selected,
                 envelope,
                 resumed_ms,
@@ -2732,6 +2796,7 @@ def _execute_command(
             and (
                 envelope.cancellation_token in state.commands_by_cancellation
                 or envelope.cancellation_token in state.exports_by_cancellation
+                or envelope.cancellation_token in state.snapshots_by_cancellation
                 or envelope.cancellation_token in state.watches_by_cancellation
             )
         )
@@ -3010,6 +3075,7 @@ def _execute_export(
             and (
                 envelope.cancellation_token in state.exports_by_cancellation
                 or envelope.cancellation_token in state.commands_by_cancellation
+                or envelope.cancellation_token in state.snapshots_by_cancellation
                 or envelope.cancellation_token in state.watches_by_cancellation
             )
         )
@@ -3133,6 +3199,331 @@ def _execute_export(
     )
     with state.lock:
         retained = state.export_operations.get(start.correlation_id)
+        if retained is None:
+            state.scheduler.cancel(timer_id)
+        else:
+            retained.timer_id = timer_id
+
+
+def _snapshot_audit(
+    state: _DispatcherState,
+    operation: _SnapshotOperation,
+    outcome: ControlOutcome,
+) -> None:
+    payload: dict[str, JsonValue] = {
+        "target": operation.envelope.target,
+        "snapshot": operation.snapshot_address,
+    }
+    if outcome.result is not None:
+        payload["result"] = cast(JsonValue, dict(outcome.result))
+    elif outcome.error is not None:
+        payload["error"] = outcome.error.code.value
+    _audit_append(
+        state.audit,
+        state.sessions,
+        operation.envelope,
+        operation.envelope.method,
+        "succeeded" if outcome.ok else "failed",
+        payload=payload,
+    )
+
+
+def _deliver_snapshot_outcome(
+    state: _DispatcherState,
+    operation: _SnapshotOperation,
+    outcome: ControlOutcome,
+) -> None:
+    _snapshot_audit(state, operation, outcome)
+    _deliver_outcome(state, operation.envelope, operation.completion, outcome)
+
+
+def _snapshot_terminal(
+    state: _DispatcherState,
+    correlation_id: str,
+    terminal: SnapshotOperationResult,
+) -> None:
+    with state.lock:
+        operation = state.snapshot_operations.pop(correlation_id, None)
+        if operation is None:
+            return
+        if operation.cancellation_token is not None:
+            state.snapshots_by_cancellation.pop(operation.cancellation_token, None)
+    if operation.timer_id:
+        state.scheduler.cancel(operation.timer_id)
+    if terminal.correlation_id != correlation_id:
+        outcome = _error(
+            operation.envelope,
+            ControlErrorCode.VALIDATION_FAILED,
+            "application",
+            False,
+            "snapshot completion correlation did not match its operation",
+            {"target": operation.envelope.target},
+        )
+    elif terminal.status == "completed":
+        assert terminal.result is not None
+        outcome = ControlOutcome(
+            operation.envelope.id,
+            operation.envelope.trace_id,
+            terminal.result,
+        )
+    else:
+        outcome = _error(
+            operation.envelope,
+            (
+                ControlErrorCode.OPERATION_CANCELLED
+                if terminal.status == "cancelled"
+                else ControlErrorCode.VALIDATION_FAILED
+            ),
+            "application",
+            terminal.status == "failed",
+            terminal.diagnostic or "snapshot operation failed",
+            {"target": operation.envelope.target},
+        )
+    _deliver_snapshot_outcome(state, operation, outcome)
+
+
+def _snapshot_timeout(state: _DispatcherState, correlation_id: str) -> None:
+    with state.lock:
+        operation = state.snapshot_operations.pop(correlation_id, None)
+        if operation is None:
+            return
+        if operation.cancellation_token is not None:
+            state.snapshots_by_cancellation.pop(operation.cancellation_token, None)
+        resolver = state.resolver
+        state.snapshot_timed_out += 1
+    if resolver is not None:
+        resolver.snapshot_cancel(correlation_id, "control operation timed out")
+    _deliver_snapshot_outcome(
+        state,
+        operation,
+        _error(
+            operation.envelope,
+            ControlErrorCode.OPERATION_TIMEOUT,
+            "protocol",
+            True,
+            "snapshot operation exceeded its timeout",
+            {
+                "target": operation.envelope.target,
+                "correlationId": correlation_id,
+            },
+        ),
+    )
+
+
+def _execute_snapshot(
+    state: _DispatcherState,
+    envelope: ControlEnvelope,
+    submitted_ms: int,
+    arguments: _DispatchArguments,
+    completion: ControlCompletion,
+    one_shot: tuple[GrantId, str] | None = None,
+) -> None:
+    restoring = envelope.method == "snapshot.restore"
+    if restoring and arguments.snapshot_address is None:
+        _deliver_outcome(
+            state,
+            envelope,
+            completion,
+            _error(
+                envelope,
+                ControlErrorCode.VALIDATION_FAILED,
+                "protocol",
+                False,
+                "snapshot restore was not admitted",
+            ),
+        )
+        return
+    elapsed = max(0, state.scheduler.now_ms - submitted_ms)
+    if elapsed >= envelope.effective_timeout_ms:
+        _deliver_outcome(
+            state,
+            envelope,
+            completion,
+            _error(
+                envelope,
+                ControlErrorCode.OPERATION_TIMEOUT,
+                "protocol",
+                True,
+                "control operation exceeded its timeout",
+                {"target": envelope.target, "method": envelope.method},
+            ),
+        )
+        return
+    required = GrantId.LIFECYCLE_CONTROL if restoring else GrantId.DATA_EXPORT
+    if envelope.session_id not in {None, "internal"}:
+        assert envelope.session_id is not None
+        authorization = (
+            AuthorizationResult.SESSION_NOT_ACTIVE
+            if state.sessions is None
+            else state.sessions.authorize(
+                envelope.session_id,
+                envelope.capability_token,
+                required,
+                envelope.target,
+            )
+        )
+        allowed = authorization is AuthorizationResult.GRANTED or (
+            one_shot == (required, envelope.target)
+            and authorization
+            in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+        )
+        if not allowed:
+            _audit_capability(
+                state.audit, state.sessions, envelope, required, authorization
+            )
+            _deliver_outcome(
+                state,
+                envelope,
+                completion,
+                _error(
+                    envelope,
+                    (
+                        ControlErrorCode.SESSION_NOT_ACTIVE
+                        if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                        else ControlErrorCode.CAPABILITY_DENIED
+                    ),
+                    "capability",
+                    authorization is AuthorizationResult.TOKEN_EXPIRED,
+                    (
+                        "control session cannot restore this target"
+                        if restoring
+                        else "control session cannot capture this target"
+                    ),
+                    {
+                        "target": envelope.target,
+                        "authorization": authorization.value,
+                    },
+                ),
+            )
+            return
+    operation = _SnapshotOperation(
+        envelope,
+        completion,
+        envelope.trace_id,
+        envelope.cancellation_token,
+        arguments.snapshot_address,
+    )
+    with state.lock:
+        conflict = envelope.trace_id in state.snapshot_operations or (
+            envelope.cancellation_token is not None
+            and (
+                envelope.cancellation_token in state.snapshots_by_cancellation
+                or envelope.cancellation_token in state.exports_by_cancellation
+                or envelope.cancellation_token in state.commands_by_cancellation
+                or envelope.cancellation_token in state.watches_by_cancellation
+            )
+        )
+        resolver = state.resolver
+    if conflict:
+        _deliver_snapshot_outcome(
+            state,
+            operation,
+            _error(
+                envelope,
+                ControlErrorCode.VALIDATION_FAILED,
+                "protocol",
+                False,
+                "snapshot trace or cancellation token is already active",
+            ),
+        )
+        return
+    if resolver is None:
+        return
+    with state.lock:
+        state.snapshot_operations[envelope.trace_id] = operation
+        if envelope.cancellation_token is not None:
+            state.snapshots_by_cancellation[envelope.cancellation_token] = (
+                envelope.trace_id
+            )
+    owner = weakref.ref(state)
+
+    def completed(terminal: SnapshotOperationResult) -> None:
+        selected = owner()
+        if selected is not None:
+            _snapshot_terminal(selected, terminal.correlation_id, terminal)
+
+    try:
+        start = (
+            resolver.snapshot_restore(
+                envelope.target,
+                arguments.snapshot_address or "",
+                envelope.trace_id,
+                completed,
+            )
+            if restoring
+            else resolver.snapshot_capture(
+                envelope.target, envelope.trace_id, completed
+            )
+        )
+    except (ControlObjectResolverError, OSError, TypeError, ValueError):
+        start = None
+
+    def release() -> _SnapshotOperation | None:
+        with state.lock:
+            retained = state.snapshot_operations.pop(envelope.trace_id, None)
+            if envelope.cancellation_token is not None:
+                state.snapshots_by_cancellation.pop(envelope.cancellation_token, None)
+            return retained
+
+    if start is None:
+        if release() is not None:
+            _deliver_snapshot_outcome(
+                state,
+                operation,
+                _error(
+                    envelope,
+                    ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                    "application",
+                    False,
+                    "snapshot target rejected the request",
+                    {"target": envelope.target},
+                ),
+            )
+        return
+    if start.correlation_id != envelope.trace_id:
+        if release() is not None:
+            _deliver_snapshot_outcome(
+                state,
+                operation,
+                _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "application",
+                    False,
+                    "snapshot start correlation did not match its operation",
+                    {"target": envelope.target},
+                ),
+            )
+        return
+    if start.terminal is not None:
+        if release() is None:
+            return
+        terminal = start.terminal
+        outcome = (
+            ControlOutcome(envelope.id, envelope.trace_id, terminal.result)
+            if terminal.status == "completed" and terminal.result is not None
+            else _error(
+                envelope,
+                (
+                    ControlErrorCode.OPERATION_CANCELLED
+                    if terminal.status == "cancelled"
+                    else ControlErrorCode.VALIDATION_FAILED
+                ),
+                "application",
+                terminal.status == "failed",
+                terminal.diagnostic or "snapshot operation failed",
+                {"target": envelope.target},
+            )
+        )
+        _deliver_snapshot_outcome(state, operation, outcome)
+        return
+    remaining = envelope.effective_timeout_ms - elapsed
+    timer_id = state.scheduler.call_later(
+        remaining,
+        lambda: _snapshot_timeout(state, start.correlation_id),
+    )
+    with state.lock:
+        retained = state.snapshot_operations.get(start.correlation_id)
         if retained is None:
             state.scheduler.cancel(timer_id)
         else:
@@ -3634,6 +4025,14 @@ class ControlDispatcher:
                     arguments,
                     callback,
                 )
+            elif envelope.method in {"snapshot.capture", "snapshot.restore"}:
+                _execute_snapshot(
+                    selected,
+                    envelope,
+                    submitted_ms,
+                    arguments,
+                    callback,
+                )
             else:
                 outcome = _execute(
                     resolver,
@@ -3697,6 +4096,9 @@ class ControlDispatcher:
                 active_exports=len(state.export_operations),
                 export_cancelled=state.export_cancelled,
                 export_timed_out=state.export_timed_out,
+                active_snapshots=len(state.snapshot_operations),
+                snapshot_cancelled=state.snapshot_cancelled,
+                snapshot_timed_out=state.snapshot_timed_out,
             )
 
     def cancel(self, cancellation_token: str) -> bool:
@@ -3716,17 +4118,30 @@ class ControlDispatcher:
                 correlation = state.commands_by_cancellation.get(cancellation_token)
                 if correlation is None:
                     correlation = state.exports_by_cancellation.get(cancellation_token)
-                    export = correlation is not None
-                    export_operation = (
-                        None
-                        if correlation is None
-                        else state.export_operations.get(correlation)
-                    )
-                    if export_operation is None:
-                        return False
-                    envelope = export_operation.envelope
+                    if correlation is not None:
+                        export = True
+                        snapshot = False
+                        export_operation = state.export_operations.get(correlation)
+                        if export_operation is None:
+                            return False
+                        envelope = export_operation.envelope
+                    else:
+                        correlation = state.snapshots_by_cancellation.get(
+                            cancellation_token
+                        )
+                        export = False
+                        snapshot = correlation is not None
+                        snapshot_operation = (
+                            None
+                            if correlation is None
+                            else state.snapshot_operations.get(correlation)
+                        )
+                        if snapshot_operation is None:
+                            return False
+                        envelope = snapshot_operation.envelope
                 else:
                     export = False
+                    snapshot = False
                     command_operation = state.command_operations.get(correlation)
                     if command_operation is None:
                         return False
@@ -3734,6 +4149,7 @@ class ControlDispatcher:
             else:
                 correlation = None
                 export = False
+                snapshot = False
                 subscription = state.watches.get(identifier)
                 if subscription is None:
                     return False
@@ -3741,6 +4157,50 @@ class ControlDispatcher:
         owner = weakref.ref(state)
 
         if correlation is not None:
+            if snapshot:
+
+                def cancel_snapshot() -> None:
+                    selected = owner()
+                    if selected is None:
+                        return
+                    with selected.lock:
+                        current = selected.snapshots_by_cancellation.get(
+                            cancellation_token
+                        )
+                        operation = selected.snapshot_operations.get(correlation)
+                        if current != correlation or operation is None:
+                            return
+                        del selected.snapshot_operations[correlation]
+                        del selected.snapshots_by_cancellation[cancellation_token]
+                        resolver = selected.resolver
+                        selected.snapshot_cancelled += 1
+                    if operation.timer_id:
+                        selected.scheduler.cancel(operation.timer_id)
+                    if resolver is not None:
+                        resolver.snapshot_cancel(
+                            correlation, "control operation cancelled"
+                        )
+                    _deliver_snapshot_outcome(
+                        selected,
+                        operation,
+                        _error(
+                            operation.envelope,
+                            ControlErrorCode.OPERATION_CANCELLED,
+                            "protocol",
+                            False,
+                            "snapshot operation cancelled",
+                            {
+                                "correlationId": correlation,
+                                "target": operation.envelope.target,
+                            },
+                        ),
+                    )
+
+                return (
+                    state.queue.post(Message(Lane.INTERNAL, cancel_snapshot))
+                    is not PostResult.REJECTED
+                )
+
             if export:
 
                 def cancel_export() -> None:
@@ -3871,6 +4331,9 @@ class ControlDispatcher:
             export_operations = tuple(state.export_operations.values())
             state.export_operations.clear()
             state.exports_by_cancellation.clear()
+            snapshot_operations = tuple(state.snapshot_operations.values())
+            state.snapshot_operations.clear()
+            state.snapshots_by_cancellation.clear()
             watch_timer_id = state.watch_timer_id
             state.watch_timer_id = 0
             resolver = state.resolver
@@ -3884,6 +4347,7 @@ class ControlDispatcher:
                 + len(watches)
                 + len(command_operations)
                 + len(export_operations)
+                + len(snapshot_operations)
             )
         if watch_timer_id:
             state.scheduler.cancel(watch_timer_id)
@@ -3996,6 +4460,29 @@ class ControlDispatcher:
                 },
             )
             _deliver_export_outcome(state, export_operation, outcome)
+        for snapshot_operation in snapshot_operations:
+            if snapshot_operation.timer_id:
+                state.scheduler.cancel(snapshot_operation.timer_id)
+            if resolver is not None:
+                try:
+                    resolver.snapshot_cancel(
+                        snapshot_operation.correlation_id,
+                        "control dispatcher closed",
+                    )
+                except (ControlObjectResolverError, ValueError, TypeError):
+                    pass
+            outcome = _error(
+                snapshot_operation.envelope,
+                ControlErrorCode.OPERATION_CANCELLED,
+                "protocol",
+                False,
+                "control dispatcher closed snapshot operation",
+                {
+                    "correlationId": snapshot_operation.correlation_id,
+                    "target": snapshot_operation.envelope.target,
+                },
+            )
+            _deliver_snapshot_outcome(state, snapshot_operation, outcome)
         with state.lock:
             state.command_idempotency.clear()
             state.completed_command_idempotency.clear()

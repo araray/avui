@@ -22,9 +22,14 @@ from avui.control import (
     ApprovalOriginKind,
     ApprovalRequest,
     ApprovalRisk,
+    ApprovalScope,
+    ApprovalVerdict,
+    CapabilityGrant,
     ClientIdentity,
     ControlEnvelope,
+    ControlErrorCode,
     ControlOutcome,
+    GrantId,
     SessionAdapter,
 )
 from avui.config import (
@@ -1074,6 +1079,277 @@ views:
     assert saved.sections["widgets"].fields["rows-table"]["selection_keys"] == [
         "redacted"
     ]
+
+
+def test_control_snapshot_capture_and_restore_use_live_persistence(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "app.yaml"
+    config_path.write_text(
+        """
+schema: avui.app/v1
+application: {name: Persistence Host, id: com.example.persistence-host, profile: core, version: 1.0.0}
+settings: {target_fps: 60}
+models:
+  rows:
+    type: table
+    key: id
+    values:
+      - {id: a, name: Alpha}
+      - {id: b, name: Beta}
+    columns:
+      - {key: id, name: ID, type: string}
+      - {key: name, name: Name, type: string}
+persistence:
+  fields:
+    - {key: rows-table.columns, type: column-widths, default: auto, sensitivity: public}
+views:
+  main:
+    children:
+      - {type: table, id: rows-table, model: model:rows, row_key: id, selection: multi_row}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    state_path = tmp_path / "state.json"
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config_path,
+        RuntimeHostConfig(
+            activate_providers=False,
+            state_path=state_path,
+            persistence_instance_id="control-snapshot-test",
+        ),
+        HeadlessBackend(HeadlessConfig(Size(60, 12))),
+    )
+    host.start()
+    table = host.forest.find("rows-table")
+    assert isinstance(table, Table)
+    assert table.resize_column("name", 23)
+    application = "avui://app/com.example.persistence-host"
+
+    captured: list[ControlOutcome] = []
+    assert host.control.submit(
+        ControlEnvelope.from_json(
+            {
+                "envelope": "avui.control/v1",
+                "id": "capture-live-snapshot",
+                "method": "snapshot.capture",
+                "target": application,
+                "arguments": {},
+                "capabilityToken": "internal",
+                "sessionId": "internal",
+                "traceId": "trace-capture-live-snapshot",
+                "cancellationToken": "cancel-capture-live-snapshot",
+            }
+        ),
+        captured.append,
+    )
+    deadline = time.monotonic() + 2
+    while not captured and time.monotonic() < deadline:
+        host.application.queue.drain(4096)
+        time.sleep(0.001)
+    assert len(captured) == 1
+    assert captured[0].result is not None
+    snapshot = captured[0].result["snapshot"]
+    assert isinstance(snapshot, str)
+    assert state_path.exists()
+
+    assert table.resize_column("name", 31)
+    restored: list[ControlOutcome] = []
+    assert host.control.submit(
+        ControlEnvelope.from_json(
+            {
+                "envelope": "avui.control/v1",
+                "id": "restore-live-snapshot",
+                "method": "snapshot.restore",
+                "target": application,
+                "arguments": {"snapshot": snapshot},
+                "capabilityToken": "internal",
+                "sessionId": "internal",
+                "traceId": "trace-restore-live-snapshot",
+                "cancellationToken": "cancel-restore-live-snapshot",
+            }
+        ),
+        restored.append,
+    )
+    deadline = time.monotonic() + 2
+    while not restored and time.monotonic() < deadline:
+        host.application.queue.drain(4096)
+        time.sleep(0.001)
+    assert len(restored) == 1
+    assert restored[0].to_json()["result"] == {
+        "snapshot": snapshot,
+        "generation": 1,
+    }
+    assert table.capture_persistence_field("columns") == {"name": 23}
+
+    view = f"{application}/view/main"
+    assert table.resize_column("name", 37)
+    view_captured: list[ControlOutcome] = []
+    assert host.control.submit(
+        ControlEnvelope.from_json(
+            {
+                "envelope": "avui.control/v1",
+                "id": "capture-view-snapshot",
+                "method": "snapshot.capture",
+                "target": view,
+                "arguments": {},
+                "capabilityToken": "internal",
+                "sessionId": "internal",
+                "traceId": "trace-capture-view-snapshot",
+            }
+        ),
+        view_captured.append,
+    )
+    deadline = time.monotonic() + 2
+    while not view_captured and time.monotonic() < deadline:
+        host.application.queue.drain(4096)
+        time.sleep(0.001)
+    assert len(view_captured) == 1
+    assert view_captured[0].result is not None
+    view_snapshot = view_captured[0].result["snapshot"]
+    assert isinstance(view_snapshot, str)
+
+    assert table.resize_column("name", 41)
+    view_restored: list[ControlOutcome] = []
+    assert host.control.submit(
+        ControlEnvelope.from_json(
+            {
+                "envelope": "avui.control/v1",
+                "id": "restore-view-snapshot",
+                "method": "snapshot.restore",
+                "target": view,
+                "arguments": {"snapshot": view_snapshot},
+                "capabilityToken": "internal",
+                "sessionId": "internal",
+                "traceId": "trace-restore-view-snapshot",
+            }
+        ),
+        view_restored.append,
+    )
+    deadline = time.monotonic() + 2
+    while not view_restored and time.monotonic() < deadline:
+        host.application.queue.drain(4096)
+        time.sleep(0.001)
+    assert len(view_restored) == 1
+    assert view_restored[0].result is not None
+    assert view_restored[0].result["generation"] == 2
+    assert table.capture_persistence_field("columns") == {"name": 37}
+
+    wrong_scope: list[ControlOutcome] = []
+    assert host.control.submit(
+        ControlEnvelope.from_json(
+            {
+                "envelope": "avui.control/v1",
+                "id": "restore-view-snapshot-as-app",
+                "method": "snapshot.restore",
+                "target": application,
+                "arguments": {"snapshot": view_snapshot},
+                "capabilityToken": "internal",
+                "sessionId": "internal",
+                "traceId": "trace-restore-view-snapshot-as-app",
+            }
+        ),
+        wrong_scope.append,
+    )
+    host.application.queue.drain(4096)
+    assert len(wrong_scope) == 1
+    assert wrong_scope[0].error is not None
+    assert wrong_scope[0].error.code is ControlErrorCode.VALIDATION_FAILED
+    assert table.capture_persistence_field("columns") == {"name": 37}
+
+    host.control_sessions.connect(
+        "snapshot-agent",
+        SessionAdapter.MCP,
+        ClientIdentity("snapshot-agent", "1", "stdio", "same-user"),
+        "trace-connect-snapshot-agent",
+    )
+    host.control_sessions.authenticate(
+        "snapshot-agent", "trace-authenticate-snapshot-agent"
+    )
+    token = host.control_sessions.activate(
+        "snapshot-agent",
+        ("2026-07-28",),
+        (),
+        "trace-activate-snapshot-agent",
+    ).token.value
+    host.control_sessions.grant(
+        "snapshot-agent", CapabilityGrant(GrantId.DATA_EXPORT, application)
+    )
+    host.control_sessions.grant(
+        "snapshot-agent", CapabilityGrant(GrantId.LIFECYCLE_CONTROL, application)
+    )
+    assert table.resize_column("name", 53)
+    external_capture: list[ControlOutcome] = []
+    assert host.control.submit(
+        ControlEnvelope.from_json(
+            {
+                "envelope": "avui.control/v1",
+                "id": "external-capture",
+                "method": "snapshot.capture",
+                "target": application,
+                "arguments": {},
+                "capabilityToken": token,
+                "sessionId": "snapshot-agent",
+                "traceId": "trace-external-capture",
+            }
+        ),
+        external_capture.append,
+    )
+    deadline = time.monotonic() + 2
+    while not external_capture and time.monotonic() < deadline:
+        host.application.queue.drain(4096)
+        time.sleep(0.001)
+    assert len(external_capture) == 1
+    assert external_capture[0].result is not None
+    external_snapshot = external_capture[0].result["snapshot"]
+    assert isinstance(external_snapshot, str)
+
+    assert table.resize_column("name", 59)
+    external_restore: list[ControlOutcome] = []
+    assert host.control.submit(
+        ControlEnvelope.from_json(
+            {
+                "envelope": "avui.control/v1",
+                "id": "external-restore",
+                "method": "snapshot.restore",
+                "target": application,
+                "arguments": {"snapshot": external_snapshot},
+                "capabilityToken": token,
+                "sessionId": "snapshot-agent",
+                "traceId": "trace-external-restore",
+            }
+        ),
+        external_restore.append,
+    )
+    host.application.queue.drain(4096)
+    assert len(external_restore) == 1
+    assert external_restore[0].error is not None
+    assert external_restore[0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    restore_approval = host.approvals.find("control-1")
+    assert restore_approval is not None
+    assert restore_approval.request.capability == "lifecycle.control"
+    host.approvals.present("control-1")
+    host.approvals.decide_operator(
+        "control-1", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
+    )
+    deadline = time.monotonic() + 2
+    while len(external_restore) < 2 and time.monotonic() < deadline:
+        host.application.queue.drain(4096)
+        time.sleep(0.001)
+    assert len(external_restore) == 2
+    assert external_restore[-1].result is not None
+    assert external_restore[-1].result["generation"] == 3
+    assert table.capture_persistence_field("columns") == {"name": 53}
+
+    events = [record.event for record in host.control_audit.records]
+    assert "snapshot.capture" in events
+    assert "snapshot.restore" in events
+    host.close()
 
 
 def test_late_construction_failure_unwinds_every_acquired_owner(

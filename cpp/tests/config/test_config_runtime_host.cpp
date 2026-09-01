@@ -688,6 +688,235 @@ TEST(ConfigRuntimeHost, RestoresBuilderAndMountedStateBeforeFirstFrame) {
               29);
 }
 
+TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
+    RuntimeStateDirectory state;
+    RuntimeHostConfig config;
+    config.activate_providers = false;
+    config.state_path = state.path();
+    config.persistence_instance_id = "control-snapshot-test";
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost host(persistence_plan(), backend, clock,
+                                std::move(config));
+    host.start();
+    auto* table =
+        dynamic_cast<widgets::Table*>(host.widgets().find("rows-table"));
+    ASSERT_NE(table, nullptr);
+    ASSERT_TRUE(table->resize_column("name", 23));
+
+    const std::string application =
+        "avui://app/com.example.persistence-host";
+    std::vector<control::ControlOutcome> captured;
+    ASSERT_TRUE(host.control().submit(
+        control::ControlEnvelope::from_json(
+            {{"envelope", "avui.control/v1"},
+             {"id", "capture-live-snapshot"},
+             {"method", "snapshot.capture"},
+             {"target", application},
+             {"arguments", nlohmann::json::object()},
+             {"capabilityToken", "internal"},
+             {"sessionId", "internal"},
+             {"traceId", "trace-capture-live-snapshot"},
+             {"cancellationToken", "cancel-capture-live-snapshot"}}),
+        [&captured](control::ControlOutcome outcome) {
+            captured.push_back(std::move(outcome));
+        }));
+    for (int attempt = 0; attempt < 500 && captured.empty(); ++attempt) {
+        host.application().queue().drain(4096);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(captured.size(), 1u);
+    ASSERT_TRUE(captured.front().ok());
+    const std::string snapshot =
+        captured.front().result->at("snapshot").get<std::string>();
+    EXPECT_TRUE(std::filesystem::exists(state.path()));
+
+    ASSERT_TRUE(table->resize_column("name", 31));
+    std::vector<control::ControlOutcome> restored;
+    ASSERT_TRUE(host.control().submit(
+        control::ControlEnvelope::from_json(
+            {{"envelope", "avui.control/v1"},
+             {"id", "restore-live-snapshot"},
+             {"method", "snapshot.restore"},
+             {"target", application},
+             {"arguments", {{"snapshot", snapshot}}},
+             {"capabilityToken", "internal"},
+             {"sessionId", "internal"},
+             {"traceId", "trace-restore-live-snapshot"},
+             {"cancellationToken", "cancel-restore-live-snapshot"}}),
+        [&restored](control::ControlOutcome outcome) {
+            restored.push_back(std::move(outcome));
+        }));
+    for (int attempt = 0; attempt < 500 && restored.empty(); ++attempt) {
+        host.application().queue().drain(4096);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(restored.size(), 1u);
+    ASSERT_TRUE(restored.front().ok());
+    EXPECT_EQ(restored.front().result->at("snapshot"), snapshot);
+    EXPECT_EQ(restored.front().result->at("generation"), 1);
+    EXPECT_EQ(table->capture_persistence_field("columns"),
+              nlohmann::json({{"name", 23}}));
+
+    const std::string view = application + "/view/main";
+    ASSERT_TRUE(table->resize_column("name", 37));
+    std::vector<control::ControlOutcome> view_captured;
+    ASSERT_TRUE(host.control().submit(
+        control::ControlEnvelope::from_json(
+            {{"envelope", "avui.control/v1"},
+             {"id", "capture-view-snapshot"},
+             {"method", "snapshot.capture"},
+             {"target", view},
+             {"arguments", nlohmann::json::object()},
+             {"capabilityToken", "internal"},
+             {"sessionId", "internal"},
+             {"traceId", "trace-capture-view-snapshot"}}),
+        [&view_captured](control::ControlOutcome outcome) {
+            view_captured.push_back(std::move(outcome));
+        }));
+    for (int attempt = 0; attempt < 500 && view_captured.empty(); ++attempt) {
+        host.application().queue().drain(4096);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(view_captured.size(), 1u);
+    ASSERT_TRUE(view_captured.front().ok());
+    const std::string view_snapshot =
+        view_captured.front().result->at("snapshot").get<std::string>();
+
+    ASSERT_TRUE(table->resize_column("name", 41));
+    std::vector<control::ControlOutcome> view_restored;
+    ASSERT_TRUE(host.control().submit(
+        control::ControlEnvelope::from_json(
+            {{"envelope", "avui.control/v1"},
+             {"id", "restore-view-snapshot"},
+             {"method", "snapshot.restore"},
+             {"target", view},
+             {"arguments", {{"snapshot", view_snapshot}}},
+             {"capabilityToken", "internal"},
+             {"sessionId", "internal"},
+             {"traceId", "trace-restore-view-snapshot"}}),
+        [&view_restored](control::ControlOutcome outcome) {
+            view_restored.push_back(std::move(outcome));
+        }));
+    for (int attempt = 0; attempt < 500 && view_restored.empty(); ++attempt) {
+        host.application().queue().drain(4096);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(view_restored.size(), 1u);
+    ASSERT_TRUE(view_restored.front().ok());
+    EXPECT_EQ(view_restored.front().result->at("generation"), 2);
+    EXPECT_EQ(table->capture_persistence_field("columns"),
+              nlohmann::json({{"name", 37}}));
+
+    std::vector<control::ControlOutcome> wrong_scope;
+    ASSERT_TRUE(host.control().submit(
+        control::ControlEnvelope::from_json(
+            {{"envelope", "avui.control/v1"},
+             {"id", "restore-view-snapshot-as-app"},
+             {"method", "snapshot.restore"},
+             {"target", application},
+             {"arguments", {{"snapshot", view_snapshot}}},
+             {"capabilityToken", "internal"},
+             {"sessionId", "internal"},
+             {"traceId", "trace-restore-view-snapshot-as-app"}}),
+        [&wrong_scope](control::ControlOutcome outcome) {
+            wrong_scope.push_back(std::move(outcome));
+        }));
+    host.application().queue().drain(4096);
+    ASSERT_EQ(wrong_scope.size(), 1u);
+    ASSERT_TRUE(wrong_scope.front().error.has_value());
+    EXPECT_EQ(wrong_scope.front().error->code,
+              control::ControlErrorCode::ValidationFailed);
+    EXPECT_EQ(table->capture_persistence_field("columns"),
+              nlohmann::json({{"name", 37}}));
+
+    host.control_sessions().connect(
+        "snapshot-agent", control::SessionAdapter::Mcp,
+        {"snapshot-agent", "1", "stdio", "same-user"},
+        "trace-connect-snapshot-agent");
+    host.control_sessions().authenticate(
+        "snapshot-agent", "trace-authenticate-snapshot-agent");
+    const std::string token =
+        host.control_sessions()
+            .activate("snapshot-agent", {"2026-07-28"}, {},
+                      "trace-activate-snapshot-agent")
+            .token.value;
+    host.control_sessions().grant(
+        "snapshot-agent", {control::GrantId::DataExport, application});
+    host.control_sessions().grant(
+        "snapshot-agent", {control::GrantId::LifecycleControl, application});
+    ASSERT_TRUE(table->resize_column("name", 53));
+    std::vector<control::ControlOutcome> external_capture;
+    ASSERT_TRUE(host.control().submit(
+        control::ControlEnvelope::from_json(
+            {{"envelope", "avui.control/v1"},
+             {"id", "external-capture"},
+             {"method", "snapshot.capture"},
+             {"target", application},
+             {"arguments", nlohmann::json::object()},
+             {"capabilityToken", token},
+             {"sessionId", "snapshot-agent"},
+             {"traceId", "trace-external-capture"}}),
+        [&external_capture](control::ControlOutcome outcome) {
+            external_capture.push_back(std::move(outcome));
+        }));
+    for (int attempt = 0; attempt < 500 && external_capture.empty(); ++attempt) {
+        host.application().queue().drain(4096);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(external_capture.size(), 1u);
+    ASSERT_TRUE(external_capture.front().ok());
+    const std::string external_snapshot =
+        external_capture.front().result->at("snapshot").get<std::string>();
+
+    ASSERT_TRUE(table->resize_column("name", 59));
+    std::vector<control::ControlOutcome> external_restore;
+    ASSERT_TRUE(host.control().submit(
+        control::ControlEnvelope::from_json(
+            {{"envelope", "avui.control/v1"},
+             {"id", "external-restore"},
+             {"method", "snapshot.restore"},
+             {"target", application},
+             {"arguments", {{"snapshot", external_snapshot}}},
+             {"capabilityToken", token},
+             {"sessionId", "snapshot-agent"},
+             {"traceId", "trace-external-restore"}}),
+        [&external_restore](control::ControlOutcome outcome) {
+            external_restore.push_back(std::move(outcome));
+        }));
+    host.application().queue().drain(4096);
+    ASSERT_EQ(external_restore.size(), 1u);
+    ASSERT_TRUE(external_restore.front().error.has_value());
+    EXPECT_EQ(external_restore.front().error->code,
+              control::ControlErrorCode::ConsentRequired);
+    const auto restore_approval = host.approvals().find("control-1");
+    ASSERT_TRUE(restore_approval.has_value());
+    EXPECT_EQ(restore_approval->request.capability, "lifecycle.control");
+    host.approvals().present("control-1");
+    host.approvals().decide_operator("control-1", control::ApprovalVerdict::Allow,
+                                     control::ApprovalScope::Once);
+    for (int attempt = 0; attempt < 500 && external_restore.size() < 2;
+         ++attempt) {
+        host.application().queue().drain(4096);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(external_restore.size(), 2u);
+    ASSERT_TRUE(external_restore.back().ok());
+    EXPECT_EQ(external_restore.back().result->at("generation"), 3);
+    EXPECT_EQ(table->capture_persistence_field("columns"),
+              nlohmann::json({{"name", 53}}));
+
+    const auto records = host.control_audit().records();
+    EXPECT_TRUE(std::any_of(records.begin(), records.end(),
+                            [](const control::AuditRecord& record) {
+                                return record.event == "snapshot.capture";
+                            }));
+    EXPECT_TRUE(std::any_of(records.begin(), records.end(),
+                            [](const control::AuditRecord& record) {
+                                return record.event == "snapshot.restore";
+                            }));
+}
+
 TEST(ConfigRuntimeHost, DeclarativeKeymapCanRequestOrderlyShutdown) {
     VirtualClock clock;
     backend::HeadlessBackend backend;

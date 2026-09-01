@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -590,6 +591,7 @@ struct SnapshotStore::Impl final {
   SnapshotPaths paths;
   bool active = false;
   bool shared = false;
+  mutable std::mutex access;
   std::vector<StorageDiagnostic> diagnostics;
 #if defined(_WIN32)
   HANDLE lock_handle = INVALID_HANDLE_VALUE;
@@ -679,6 +681,7 @@ SnapshotStore::diagnostics() const noexcept {
 }
 
 LoadResult SnapshotStore::load() const {
+  std::lock_guard<std::mutex> access(impl_->access);
   if (!active()) {
     return LoadResult{std::nullopt, LoadSource::None, impl_->diagnostics};
   }
@@ -722,6 +725,7 @@ LoadResult SnapshotStore::load() const {
 }
 
 WriteResult SnapshotStore::write(const SnapshotEnvelope &snapshot) {
+  std::lock_guard<std::mutex> access(impl_->access);
   if (!active()) {
     return WriteResult{WriteStatus::Disabled, 0, impl_->diagnostics};
   }
@@ -789,6 +793,7 @@ WriteResult SnapshotStore::write(const SnapshotEnvelope &snapshot) {
 
 void SnapshotStore::close() noexcept {
   if (impl_ != nullptr) {
+    std::lock_guard<std::mutex> access(impl_->access);
     impl_->close();
   }
 }

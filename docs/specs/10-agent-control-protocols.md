@@ -267,6 +267,33 @@ admission and again immediately before capture. Every terminal attempt emits a
 correlated `data.export` audit event in addition to the ordinary operation
 result record.
 
+`snapshot.capture` accepts exactly an empty arguments object. Its target is the
+application or the currently active View. The runtime captures the applicable
+declared persistence fields on the single writer, resolves every persisted
+object to its stable ID, then commits the `avui.snapshot/v1` envelope through
+the bounded atomic snapshot store on a worker. The exact result is
+`{ "snapshot": canonical-snapshot-address }`. A committed snapshot is
+immutable, retained as an addressable object according to the implementation's
+declared retention bound, and emits a correlated `snapshot.capture` audit event.
+External execution requires `data.export` scoped to the exact capture target at
+admission and again immediately before the writer snapshot.
+
+`snapshot.restore` accepts exactly `{ "snapshot":
+canonical-snapshot-address }`; the snapshot address must belong to the same
+application, remain retained, and have been captured for the exact application
+or View target named by the envelope. Validation and migration run on a bounded
+worker before any live value changes. Application of the already-validated
+declared fields is one writer-serialized transaction: every prior value is
+captured first, any failed application rolls back the attempted fields, and a
+successful restore advances a positive application-local restore generation.
+The exact result is `{ "snapshot": canonical-snapshot-address, "generation":
+uint64 }`. External execution requires `lifecycle.control` scoped to the exact
+restore target at admission and again immediately before execution; the S3
+consent, deadline, cooperative-cancellation, and dedicated `snapshot.restore`
+audit rules of this chapter apply. This explicit live control operation is
+distinct from automatic startup restoration, whose pre-first-frame two-phase
+timing remains governed by [file 13, §14.1.1].
+
 `selection.apply` replaces the target's current selection and has the exact
 argument shape `{ "ranges": [Range] }`, bounded to 4,096 ranges; an empty
 array clears selection. List/tree ranges are `{ "key": exact-json }`. Table

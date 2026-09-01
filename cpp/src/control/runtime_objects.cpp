@@ -613,6 +613,22 @@ std::vector<std::string> widget_subtree(Widget &root) {
 
 } // namespace
 
+std::optional<SnapshotStart>
+ControlObjectResolver::snapshot_capture(std::string_view, std::string_view,
+                                        SnapshotCompletion) {
+  return std::nullopt;
+}
+
+std::optional<SnapshotStart>
+ControlObjectResolver::snapshot_restore(std::string_view, std::string_view,
+                                        std::string_view, SnapshotCompletion) {
+  return std::nullopt;
+}
+
+bool ControlObjectResolver::snapshot_cancel(std::string_view, std::string) {
+  return false;
+}
+
 void InspectionReport::validate() const {
   if (!known_class(object_class)) {
     fail("inspection class is unknown");
@@ -1665,6 +1681,40 @@ bool RuntimeControlObjectResolver::model_export_cancel(
   }
   return service != nullptr &&
          service->cancel(correlation_id, std::move(reason));
+}
+
+std::optional<SnapshotStart> RuntimeControlObjectResolver::snapshot_capture(
+    std::string_view canonical_target, std::string_view correlation_id,
+    SnapshotCompletion completion) {
+  const auto report = inspect(canonical_target);
+  if (!report ||
+      (report->object_class != "app" && report->object_class != "view") ||
+      sources_.snapshot_control == nullptr) {
+    return std::nullopt;
+  }
+  return sources_.snapshot_control->capture(std::string(canonical_target),
+                                            std::string(correlation_id),
+                                            std::move(completion));
+}
+
+std::optional<SnapshotStart> RuntimeControlObjectResolver::snapshot_restore(
+    std::string_view canonical_target, std::string_view snapshot_address,
+    std::string_view correlation_id, SnapshotCompletion completion) {
+  const auto report = inspect(canonical_target);
+  if (!report ||
+      (report->object_class != "app" && report->object_class != "view") ||
+      sources_.snapshot_control == nullptr) {
+    return std::nullopt;
+  }
+  return sources_.snapshot_control->restore(
+      std::string(canonical_target), std::string(snapshot_address),
+      std::string(correlation_id), std::move(completion));
+}
+
+bool RuntimeControlObjectResolver::snapshot_cancel(
+    std::string_view correlation_id, std::string reason) {
+  return sources_.snapshot_control != nullptr &&
+         sources_.snapshot_control->cancel(correlation_id, std::move(reason));
 }
 
 std::string

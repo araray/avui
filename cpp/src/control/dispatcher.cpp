@@ -77,6 +77,7 @@ struct DispatchArguments {
   std::optional<nlohmann::json> input_events;
   std::optional<nlohmann::json> input_redacted_arguments;
   std::optional<persistence::ExportRequest> export_request;
+  std::optional<std::string> snapshot_address;
 };
 
 struct CapabilityOverride {
@@ -203,6 +204,36 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
     }
     DispatchArguments result;
     result.export_request = std::move(request);
+    return result;
+  }
+  if (envelope.method == "snapshot.capture") {
+    if (!envelope.arguments.empty()) {
+      envelope_fail("snapshot.capture arguments must be empty");
+    }
+    return {};
+  }
+  if (envelope.method == "snapshot.restore") {
+    if (envelope.arguments.size() != 1 ||
+        !envelope.arguments.contains("snapshot") ||
+        !envelope.arguments.at("snapshot").is_string()) {
+      envelope_fail("snapshot.restore arguments must contain exactly snapshot");
+    }
+    const std::string address =
+        envelope.arguments.at("snapshot").get<std::string>();
+    try {
+      const Address parsed = parse(address);
+      if (canonicalize(address) != address ||
+          parsed.object_class() != "snapshot" ||
+          parsed.app != parse(envelope.target).app) {
+        envelope_fail("snapshot.restore snapshot must be a canonical same-app "
+                      "snapshot address");
+      }
+    } catch (const AddressError &) {
+      envelope_fail("snapshot.restore snapshot must be a canonical same-app "
+                    "snapshot address");
+    }
+    DispatchArguments result;
+    result.snapshot_address = address;
     return result;
   }
   if (envelope.method == "inspect" || envelope.method == "get" ||
@@ -1337,6 +1368,15 @@ struct ControlDispatcher::State
     Scheduler::TimerId timer_id = 0;
   };
 
+  struct SnapshotOperation {
+    ControlEnvelope envelope;
+    Completion completion;
+    std::string correlation_id;
+    std::optional<std::string> cancellation_token;
+    std::optional<std::string> snapshot_address;
+    Scheduler::TimerId timer_id = 0;
+  };
+
   struct CommandWaiter {
     ControlEnvelope envelope;
     Completion completion;
@@ -1395,6 +1435,16 @@ struct ControlDispatcher::State
   void export_timeout(std::string correlation_id);
   void deliver_export_outcome(ExportOperation operation,
                               ControlOutcome outcome);
+  void execute_snapshot(const ControlEnvelope &envelope,
+                        std::int64_t submitted_ms,
+                        const DispatchArguments &arguments,
+                        Completion completion,
+                        const std::optional<CapabilityOverride> &one_shot = {});
+  void snapshot_terminal(std::string correlation_id,
+                         SnapshotOperationResult terminal);
+  void snapshot_timeout(std::string correlation_id);
+  void deliver_snapshot_outcome(SnapshotOperation operation,
+                                ControlOutcome outcome);
 
   mutable std::mutex mutex;
   Queue *queue = nullptr;
@@ -1419,6 +1469,8 @@ struct ControlDispatcher::State
   std::deque<std::string> completed_command_idempotency;
   std::map<std::string, ExportOperation> export_operations;
   std::map<std::string, std::string> exports_by_cancellation;
+  std::map<std::string, SnapshotOperation> snapshot_operations;
+  std::map<std::string, std::string> snapshots_by_cancellation;
   ControlDispatcherCounters counters;
 };
 
@@ -1626,6 +1678,13 @@ void ControlDispatcher::State::approval_terminal(const ApprovalRecord &record) {
     if (envelope.method == "model.export") {
       selected->execute_export(envelope, resumed_ms, parked_request.arguments,
                                std::move(parked_request.completion), one_shot);
+      return;
+    }
+    if (envelope.method == "snapshot.capture" ||
+        envelope.method == "snapshot.restore") {
+      selected->execute_snapshot(envelope, resumed_ms, parked_request.arguments,
+                                 std::move(parked_request.completion),
+                                 one_shot);
       return;
     }
     ControlOutcome outcome =
@@ -2301,6 +2360,7 @@ void ControlDispatcher::State::execute_command(
         (envelope.cancellation_token &&
          (commands_by_cancellation.count(*envelope.cancellation_token) != 0 ||
           exports_by_cancellation.count(*envelope.cancellation_token) != 0 ||
+          snapshots_by_cancellation.count(*envelope.cancellation_token) != 0 ||
           watches_by_cancellation.count(*envelope.cancellation_token) != 0));
   }
   if (active_identity_conflict) {
@@ -2535,6 +2595,7 @@ void ControlDispatcher::State::execute_export(
         (envelope.cancellation_token &&
          (exports_by_cancellation.count(*envelope.cancellation_token) != 0 ||
           commands_by_cancellation.count(*envelope.cancellation_token) != 0 ||
+          snapshots_by_cancellation.count(*envelope.cancellation_token) != 0 ||
           watches_by_cancellation.count(*envelope.cancellation_token) != 0));
   }
   if (conflict) {
@@ -2645,6 +2706,275 @@ void ControlDispatcher::State::execute_export(
     std::lock_guard<std::mutex> lock(mutex);
     const auto found = export_operations.find(start->correlation_id);
     if (found == export_operations.end()) {
+      scheduler->cancel(timer_id);
+    } else {
+      found->second.timer_id = timer_id;
+    }
+  }
+}
+
+void ControlDispatcher::State::deliver_snapshot_outcome(
+    SnapshotOperation operation, ControlOutcome outcome) {
+  nlohmann::json payload = {
+      {"target", operation.envelope.target},
+      {"snapshot", operation.snapshot_address
+                       ? nlohmann::json(*operation.snapshot_address)
+                       : nlohmann::json(nullptr)},
+  };
+  if (outcome.result) {
+    payload["result"] = *outcome.result;
+  } else if (outcome.error) {
+    payload["error"] = to_string(outcome.error->code);
+  }
+  audit_append(audit, sessions, operation.envelope, operation.envelope.method,
+               outcome.ok() ? "succeeded" : "failed", std::move(payload));
+  deliver(operation.envelope, operation.completion, std::move(outcome));
+}
+
+void ControlDispatcher::State::snapshot_terminal(
+    std::string correlation_id, SnapshotOperationResult terminal) {
+  std::optional<SnapshotOperation> operation;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = snapshot_operations.find(correlation_id);
+    if (found == snapshot_operations.end()) {
+      return;
+    }
+    operation = std::move(found->second);
+    if (operation->cancellation_token) {
+      snapshots_by_cancellation.erase(*operation->cancellation_token);
+    }
+    snapshot_operations.erase(found);
+  }
+  if (operation->timer_id != 0) {
+    scheduler->cancel(operation->timer_id);
+  }
+  ControlOutcome outcome;
+  if (terminal.correlation_id != correlation_id) {
+    outcome = ControlOutcome::failure(
+        operation->envelope,
+        error(ControlErrorCode::ValidationFailed, "application", false,
+              "snapshot completion correlation did not match its operation",
+              nlohmann::json{{"target", operation->envelope.target}}));
+  } else if (terminal.status == "completed" && terminal.result) {
+    outcome = ControlOutcome::success(operation->envelope, *terminal.result);
+  } else {
+    outcome = ControlOutcome::failure(
+        operation->envelope,
+        error(terminal.status == "cancelled"
+                  ? ControlErrorCode::OperationCancelled
+                  : ControlErrorCode::ValidationFailed,
+              "application", terminal.status == "failed",
+              terminal.diagnostic.value_or("snapshot operation failed"),
+              nlohmann::json{{"target", operation->envelope.target}}));
+  }
+  deliver_snapshot_outcome(std::move(*operation), std::move(outcome));
+}
+
+void ControlDispatcher::State::snapshot_timeout(std::string correlation_id) {
+  std::optional<SnapshotOperation> operation;
+  std::shared_ptr<ControlObjectResolver> selected_resolver;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = snapshot_operations.find(correlation_id);
+    if (found == snapshot_operations.end()) {
+      return;
+    }
+    operation = std::move(found->second);
+    if (operation->cancellation_token) {
+      snapshots_by_cancellation.erase(*operation->cancellation_token);
+    }
+    snapshot_operations.erase(found);
+    selected_resolver = resolver;
+    ++counters.snapshot_timed_out;
+  }
+  if (selected_resolver != nullptr) {
+    selected_resolver->snapshot_cancel(correlation_id,
+                                       "control operation timed out");
+  }
+  ControlOutcome outcome = ControlOutcome::failure(
+      operation->envelope,
+      error(ControlErrorCode::OperationTimeout, "protocol", true,
+            "snapshot operation exceeded its timeout",
+            nlohmann::json{{"target", operation->envelope.target},
+                           {"correlationId", correlation_id}}));
+  deliver_snapshot_outcome(std::move(*operation), std::move(outcome));
+}
+
+void ControlDispatcher::State::execute_snapshot(
+    const ControlEnvelope &envelope, std::int64_t submitted_ms,
+    const DispatchArguments &arguments, Completion completion,
+    const std::optional<CapabilityOverride> &one_shot) {
+  const bool restoring = envelope.method == "snapshot.restore";
+  if (restoring && !arguments.snapshot_address) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope, error(ControlErrorCode::ValidationFailed, "protocol", false,
+                        "snapshot restore was not admitted"));
+    deliver(envelope, completion, std::move(outcome));
+    return;
+  }
+  const std::int64_t now = scheduler->now_ms();
+  const std::uint64_t elapsed =
+      now >= submitted_ms ? static_cast<std::uint64_t>(now - submitted_ms) : 0;
+  if (elapsed >= envelope.effective_timeout_ms()) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope, error(ControlErrorCode::OperationTimeout, "protocol", true,
+                        "control operation exceeded its timeout",
+                        nlohmann::json{{"target", envelope.target},
+                                       {"method", envelope.method}}));
+    deliver(envelope, completion, std::move(outcome));
+    return;
+  }
+  const GrantId required =
+      restoring ? GrantId::LifecycleControl : GrantId::DataExport;
+  if (envelope.session_id && *envelope.session_id != "internal") {
+    const AuthorizationResult authorization =
+        sessions == nullptr
+            ? AuthorizationResult::SessionNotActive
+            : sessions->authorize(*envelope.session_id,
+                                  envelope.capability_token
+                                      ? std::optional<std::string_view>(
+                                            *envelope.capability_token)
+                                      : std::nullopt,
+                                  required, envelope.target);
+    const bool allowed =
+        authorization == AuthorizationResult::Granted ||
+        (one_shot && one_shot->matches(required, envelope.target) &&
+         (authorization == AuthorizationResult::Denied ||
+          authorization == AuthorizationResult::OutOfScope));
+    if (!allowed) {
+      audit_capability(audit, sessions, envelope, required, authorization);
+      ControlOutcome outcome = ControlOutcome::failure(
+          envelope,
+          error(authorization == AuthorizationResult::SessionNotActive
+                    ? ControlErrorCode::SessionNotActive
+                    : ControlErrorCode::CapabilityDenied,
+                "capability",
+                authorization == AuthorizationResult::TokenExpired,
+                restoring ? "control session cannot restore this target"
+                          : "control session cannot capture this target",
+                nlohmann::json{{"target", envelope.target},
+                               {"authorization", to_string(authorization)}}));
+      deliver(envelope, completion, std::move(outcome));
+      return;
+    }
+  }
+
+  SnapshotOperation operation;
+  operation.envelope = envelope;
+  operation.completion = std::move(completion);
+  operation.correlation_id = envelope.trace_id;
+  operation.cancellation_token = envelope.cancellation_token;
+  operation.snapshot_address = arguments.snapshot_address;
+  bool conflict = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    conflict =
+        snapshot_operations.count(envelope.trace_id) != 0 ||
+        (envelope.cancellation_token &&
+         (snapshots_by_cancellation.count(*envelope.cancellation_token) != 0 ||
+          exports_by_cancellation.count(*envelope.cancellation_token) != 0 ||
+          commands_by_cancellation.count(*envelope.cancellation_token) != 0 ||
+          watches_by_cancellation.count(*envelope.cancellation_token) != 0));
+  }
+  if (conflict) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope,
+        error(ControlErrorCode::ValidationFailed, "protocol", false,
+              "snapshot trace or cancellation token is already active"));
+    deliver_snapshot_outcome(std::move(operation), std::move(outcome));
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    snapshot_operations.emplace(envelope.trace_id, operation);
+    if (envelope.cancellation_token) {
+      snapshots_by_cancellation.emplace(*envelope.cancellation_token,
+                                        envelope.trace_id);
+    }
+  }
+  const std::weak_ptr<State> owner = weak_from_this();
+  std::optional<SnapshotStart> start;
+  try {
+    const auto completed = [owner](SnapshotOperationResult terminal) mutable {
+      const std::shared_ptr<State> selected = owner.lock();
+      if (selected == nullptr) {
+        return;
+      }
+      const std::string correlation = terminal.correlation_id;
+      selected->snapshot_terminal(correlation, std::move(terminal));
+    };
+    start = restoring ? resolver->snapshot_restore(envelope.target,
+                                                   *arguments.snapshot_address,
+                                                   envelope.trace_id, completed)
+                      : resolver->snapshot_capture(
+                            envelope.target, envelope.trace_id, completed);
+  } catch (const std::exception &) {
+    start.reset();
+  }
+  const auto release = [&]() {
+    bool retained = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      retained = snapshot_operations.erase(envelope.trace_id) != 0;
+      if (envelope.cancellation_token) {
+        snapshots_by_cancellation.erase(*envelope.cancellation_token);
+      }
+    }
+    return retained;
+  };
+  if (!start) {
+    if (release()) {
+      ControlOutcome outcome = ControlOutcome::failure(
+          envelope, error(ControlErrorCode::AddressUnresolvable, "application",
+                          false, "snapshot target rejected the request",
+                          nlohmann::json{{"target", envelope.target}}));
+      deliver_snapshot_outcome(std::move(operation), std::move(outcome));
+    }
+    return;
+  }
+  if (start->correlation_id != envelope.trace_id) {
+    if (release()) {
+      ControlOutcome outcome = ControlOutcome::failure(
+          envelope,
+          error(ControlErrorCode::ValidationFailed, "application", false,
+                "snapshot start correlation did not match its operation",
+                nlohmann::json{{"target", envelope.target}}));
+      deliver_snapshot_outcome(std::move(operation), std::move(outcome));
+    }
+    return;
+  }
+  if (start->terminal) {
+    if (!release()) {
+      return;
+    }
+    ControlOutcome outcome =
+        start->terminal->status == "completed" && start->terminal->result
+            ? ControlOutcome::success(envelope, *start->terminal->result)
+            : ControlOutcome::failure(
+                  envelope,
+                  error(start->terminal->status == "cancelled"
+                            ? ControlErrorCode::OperationCancelled
+                            : ControlErrorCode::ValidationFailed,
+                        "application", start->terminal->status == "failed",
+                        start->terminal->diagnostic.value_or(
+                            "snapshot operation failed"),
+                        nlohmann::json{{"target", envelope.target}}));
+    deliver_snapshot_outcome(std::move(operation), std::move(outcome));
+    return;
+  }
+  const std::uint64_t remaining = envelope.effective_timeout_ms() - elapsed;
+  const Scheduler::TimerId timer_id = scheduler->call_later(
+      static_cast<std::int64_t>(remaining),
+      [owner, id = start->correlation_id] {
+        if (const std::shared_ptr<State> state = owner.lock()) {
+          state->snapshot_timeout(id);
+        }
+      });
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = snapshot_operations.find(start->correlation_id);
+    if (found == snapshot_operations.end()) {
       scheduler->cancel(timer_id);
     } else {
       found->second.timer_id = timer_id;
@@ -3043,6 +3373,12 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                                     std::move(completion));
            return;
          }
+         if (envelope.method == "snapshot.capture" ||
+             envelope.method == "snapshot.restore") {
+           selected->execute_snapshot(envelope, submitted_ms, arguments,
+                                      std::move(completion));
+           return;
+         }
          ControlOutcome outcome =
              execute(resolver, sessions, approvals, audit, *selected->scheduler,
                      envelope, submitted_ms, arguments);
@@ -3080,6 +3416,7 @@ bool ControlDispatcher::cancel(std::string cancellation_token) {
   std::string identifier;
   std::string command_correlation;
   std::string export_correlation;
+  std::string snapshot_correlation;
   ControlEnvelope envelope;
   {
     std::lock_guard<std::mutex> lock(state->mutex);
@@ -3101,16 +3438,28 @@ bool ControlDispatcher::cancel(std::string cancellation_token) {
       } else {
         const auto export_operation =
             state->exports_by_cancellation.find(cancellation_token);
-        if (export_operation == state->exports_by_cancellation.end()) {
-          return false;
+        if (export_operation != state->exports_by_cancellation.end()) {
+          export_correlation = export_operation->second;
+          const auto operation =
+              state->export_operations.find(export_correlation);
+          if (operation == state->export_operations.end()) {
+            return false;
+          }
+          envelope = operation->second.envelope;
+        } else {
+          const auto snapshot_operation =
+              state->snapshots_by_cancellation.find(cancellation_token);
+          if (snapshot_operation == state->snapshots_by_cancellation.end()) {
+            return false;
+          }
+          snapshot_correlation = snapshot_operation->second;
+          const auto operation =
+              state->snapshot_operations.find(snapshot_correlation);
+          if (operation == state->snapshot_operations.end()) {
+            return false;
+          }
+          envelope = operation->second.envelope;
         }
-        export_correlation = export_operation->second;
-        const auto operation =
-            state->export_operations.find(export_correlation);
-        if (operation == state->export_operations.end()) {
-          return false;
-        }
-        envelope = operation->second.envelope;
       }
     } else {
       identifier = found->second;
@@ -3211,6 +3560,50 @@ bool ControlDispatcher::cancel(std::string cancellation_token) {
     };
     return queue_->post(std::move(message)) != PostResult::Rejected;
   }
+  if (!snapshot_correlation.empty()) {
+    Message message;
+    message.lane = Lane::Internal;
+    message.fn = [owner, cancellation_token = std::move(cancellation_token),
+                  correlation = std::move(snapshot_correlation)] {
+      const std::shared_ptr<State> selected = owner.lock();
+      if (selected == nullptr) {
+        return;
+      }
+      std::optional<State::SnapshotOperation> operation;
+      std::shared_ptr<ControlObjectResolver> resolver;
+      {
+        std::lock_guard<std::mutex> lock(selected->mutex);
+        const auto token =
+            selected->snapshots_by_cancellation.find(cancellation_token);
+        const auto found = selected->snapshot_operations.find(correlation);
+        if (token == selected->snapshots_by_cancellation.end() ||
+            token->second != correlation ||
+            found == selected->snapshot_operations.end()) {
+          return;
+        }
+        operation = std::move(found->second);
+        selected->snapshot_operations.erase(found);
+        selected->snapshots_by_cancellation.erase(token);
+        resolver = selected->resolver;
+        ++selected->counters.snapshot_cancelled;
+      }
+      if (operation->timer_id != 0) {
+        selected->scheduler->cancel(operation->timer_id);
+      }
+      if (resolver != nullptr) {
+        resolver->snapshot_cancel(correlation, "control operation cancelled");
+      }
+      ControlOutcome outcome = ControlOutcome::failure(
+          operation->envelope,
+          error(ControlErrorCode::OperationCancelled, "protocol", false,
+                "snapshot operation cancelled",
+                nlohmann::json{{"correlationId", correlation},
+                               {"target", operation->envelope.target}}));
+      selected->deliver_snapshot_outcome(std::move(*operation),
+                                         std::move(outcome));
+    };
+    return queue_->post(std::move(message)) != PostResult::Rejected;
+  }
   Message message;
   message.lane = Lane::Internal;
   message.fn = [owner, cancellation_token = std::move(cancellation_token),
@@ -3250,6 +3643,7 @@ void ControlDispatcher::close() noexcept {
   std::vector<State::Watch> watches;
   std::vector<State::CommandOperation> command_operations;
   std::vector<State::ExportOperation> export_operations;
+  std::vector<State::SnapshotOperation> snapshot_operations;
   Scheduler::TimerId watch_timer_id = 0;
   SessionRegistry *sessions = nullptr;
   ApprovalRegistry *approvals = nullptr;
@@ -3293,6 +3687,13 @@ void ControlDispatcher::close() noexcept {
     }
     state->export_operations.clear();
     state->exports_by_cancellation.clear();
+    snapshot_operations.reserve(state->snapshot_operations.size());
+    for (auto &[correlation, operation] : state->snapshot_operations) {
+      (void)correlation;
+      snapshot_operations.push_back(std::move(operation));
+    }
+    state->snapshot_operations.clear();
+    state->snapshots_by_cancellation.clear();
     watch_timer_id = state->watch_timer_id;
     state->watch_timer_id = 0;
     resolver = state->resolver;
@@ -3302,7 +3703,8 @@ void ControlDispatcher::close() noexcept {
     audit = state->audit;
     state->counters.cancelled_on_close +=
         pending.size() + parked.size() + watches.size() +
-        command_operations.size() + export_operations.size();
+        command_operations.size() + export_operations.size() +
+        snapshot_operations.size();
   }
   if (watch_timer_id != 0) {
     state->scheduler->cancel(watch_timer_id);
@@ -3411,6 +3813,25 @@ void ControlDispatcher::close() noexcept {
                              {"target", operation.envelope.target}}));
     state->deliver_export_outcome(std::move(operation), std::move(outcome));
   }
+  for (State::SnapshotOperation &operation : snapshot_operations) {
+    if (operation.timer_id != 0) {
+      state->scheduler->cancel(operation.timer_id);
+    }
+    if (resolver != nullptr) {
+      try {
+        resolver->snapshot_cancel(operation.correlation_id,
+                                  "control dispatcher closed");
+      } catch (...) {
+      }
+    }
+    ControlOutcome outcome = ControlOutcome::failure(
+        operation.envelope,
+        error(ControlErrorCode::OperationCancelled, "protocol", false,
+              "control dispatcher closed snapshot operation",
+              nlohmann::json{{"correlationId", operation.correlation_id},
+                             {"target", operation.envelope.target}}));
+    state->deliver_snapshot_outcome(std::move(operation), std::move(outcome));
+  }
   {
     std::lock_guard<std::mutex> lock(state->mutex);
     state->command_idempotency.clear();
@@ -3429,6 +3850,7 @@ ControlDispatcherCounters ControlDispatcher::counters() const {
   result.active_parked = state->parked.size();
   result.active_command_invocations = state->command_operations.size();
   result.active_exports = state->export_operations.size();
+  result.active_snapshots = state->snapshot_operations.size();
   return result;
 }
 

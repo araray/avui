@@ -10,6 +10,7 @@ add_executable(avui_tests
     control/test_operation_catalog.cpp
     control/test_envelope.cpp
     control/test_dispatcher.cpp
+    control/test_snapshot_service.cpp
     config/test_config_source.cpp
     config/test_config_conformance.cpp
     config/test_config_composition.cpp

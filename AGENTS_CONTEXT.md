@@ -14332,3 +14332,50 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   the three remaining Table 11.5 handlers. Separately, close AVUI-WID-021 by
   routing the local palette export command through this service rather than
   returning only an in-memory projection.
+
+### R37 — scoped snapshot capture and live restore (AVUI-CTL-011/015/017/018/021/022; AVUI-SER-001…013/027)
+
+- Reconciled the restored files 10, 13, and 16 with the implementation. The
+  persistence chapter's mandatory two-phase, pre-first-frame timing now
+  explicitly governs automatic startup restore. The control-plane
+  `snapshot.restore` row is separately specified as an intentional live S3
+  lifecycle transaction, so the two valid restore paths no longer contradict
+  each other. Capture accepts exactly `{}`; restore accepts exactly one same-
+  application canonical snapshot address and requires the snapshot's retained
+  application/View scope to match the envelope target exactly.
+- Added matching public snapshot control services. Capture snapshots declared
+  stable-ID persistence state on the central writer, then uses the existing
+  bounded atomic `SnapshotStore` from a managed worker. Restore resolves one
+  of the host's two retained immutable snapshot records, worker-validates its
+  encoded envelope, and posts the already-validated state back to the writer.
+  Snapshot-store access is synchronized in both languages so control commits
+  cannot race the ordinary coalesced persistence writer.
+- Both runtime hosts expose canonical application, selected-View, and retained
+  snapshot objects through the live resolver. Application capture covers all
+  instantiated declared persistence state; View capture filters that state to
+  the selected mounted View. Live restore merges builder and mounted values,
+  captures prior field values, applies through the existing restore owner,
+  rolls back attempted fields on failure, and advances one bounded monotonic
+  generation only after success. Re-saving the restored baseline is best
+  effort and cannot invalidate an otherwise successful live transaction.
+- Both dispatchers now validate, schedule, cancel, time out, close, count, and
+  audit `snapshot.capture` and `snapshot.restore`. External capture requires
+  exact-target `data.export` at admission and writer execution. External
+  restore requires exact-target `lifecycle.control`, follows the shared S3
+  consent path, and supports non-reusable allow-once continuation. Capability
+  profiles, doctor/inspect expectations, and the progress matrix advertise
+  only the now-live operations.
+- Mirrored service tests prove queued capture cancellation occurs before any
+  primary-file write. Mirrored host integration tests cover application and
+  selected-View capture/restore, exact-scope rejection without state drift,
+  restore generations, external grants, S3 consent/allow-once continuation,
+  and dedicated audit events. The full local gate passes **1540/1540 CTest
+  registrations** and **1725 Python tests with 18 expected platform skips**.
+  The warning-clean native build, repository Ruff check, strict mypy over
+  **202 package files**, generated config-schema drift, capability-schema copy
+  parity, focused native formatting, and diff hygiene are green. No CI/workflow
+  file was touched.
+- Next: implement the last Table 11.5 operation, guarded
+  `lifecycle.control`. Then route the local operations-palette export command
+  through the shared export service (AVUI-WID-021) and implement remembered
+  policy persistence/revalidation before adding MCP/AHP adapters.
