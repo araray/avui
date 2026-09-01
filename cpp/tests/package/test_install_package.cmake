@@ -1,0 +1,78 @@
+foreach(required_variable IN ITEMS
+        AVUI_BUILD_DIR AVUI_CONSUMER_SOURCE AVUI_PACKAGE_SCRATCH)
+    if(NOT DEFINED ${required_variable} OR "${${required_variable}}" STREQUAL "")
+        message(FATAL_ERROR "${required_variable} is required")
+    endif()
+endforeach()
+
+set(install_prefix "${AVUI_PACKAGE_SCRATCH}/install")
+set(consumer_build "${AVUI_PACKAGE_SCRATCH}/build")
+file(REMOVE_RECURSE "${AVUI_PACKAGE_SCRATCH}")
+file(MAKE_DIRECTORY "${AVUI_PACKAGE_SCRATCH}")
+
+set(install_command
+    "${CMAKE_COMMAND}" --install "${AVUI_BUILD_DIR}" --prefix "${install_prefix}")
+if(DEFINED AVUI_INSTALL_CONFIG AND NOT "${AVUI_INSTALL_CONFIG}" STREQUAL "")
+    list(APPEND install_command --config "${AVUI_INSTALL_CONFIG}")
+endif()
+execute_process(
+    COMMAND ${install_command}
+    RESULT_VARIABLE install_result
+    OUTPUT_VARIABLE install_output
+    ERROR_VARIABLE install_error)
+if(NOT install_result EQUAL 0)
+    message(FATAL_ERROR
+        "AVUI install failed (${install_result})\n${install_output}\n${install_error}")
+endif()
+
+execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+        -S "${AVUI_CONSUMER_SOURCE}"
+        -B "${consumer_build}"
+        "-DCMAKE_PREFIX_PATH=${install_prefix}"
+        "-DCMAKE_BUILD_TYPE=Release"
+    RESULT_VARIABLE configure_result
+    OUTPUT_VARIABLE configure_output
+    ERROR_VARIABLE configure_error)
+if(NOT configure_result EQUAL 0)
+    message(FATAL_ERROR
+        "Installed AVUI consumer configure failed (${configure_result})\n"
+        "${configure_output}\n${configure_error}")
+endif()
+
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" --build "${consumer_build}" --config Release
+    RESULT_VARIABLE build_result
+    OUTPUT_VARIABLE build_output
+    ERROR_VARIABLE build_error)
+if(NOT build_result EQUAL 0)
+    message(FATAL_ERROR
+        "Installed AVUI consumer build failed (${build_result})\n"
+        "${build_output}\n${build_error}")
+endif()
+
+set(consumer_executable "${consumer_build}/avui-installed-consumer")
+if(WIN32)
+    set(consumer_executable "${consumer_build}/Release/avui-installed-consumer.exe")
+endif()
+execute_process(
+    COMMAND "${consumer_executable}"
+    RESULT_VARIABLE run_result
+    OUTPUT_VARIABLE run_output
+    ERROR_VARIABLE run_error)
+if(NOT run_result EQUAL 0)
+    message(FATAL_ERROR
+        "Installed AVUI consumer failed (${run_result})\n${run_output}\n${run_error}")
+endif()
+
+find_program(PKG_CONFIG_EXECUTABLE pkg-config)
+if(PKG_CONFIG_EXECUTABLE)
+    set(ENV{PKG_CONFIG_PATH} "${install_prefix}/lib/pkgconfig")
+    execute_process(
+        COMMAND "${PKG_CONFIG_EXECUTABLE}" --exists
+            avui-core avui-render avui-config
+        RESULT_VARIABLE pkg_config_result)
+    if(NOT pkg_config_result EQUAL 0)
+        message(FATAL_ERROR "Installed AVUI pkg-config metadata is incomplete")
+    endif()
+endif()

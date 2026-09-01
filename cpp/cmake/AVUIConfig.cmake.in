@@ -1,0 +1,52 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(nlohmann_json 3.11)
+
+set(_avui_need_config FALSE)
+set(_avui_need_terminal FALSE)
+if(NOT AVUI_FIND_COMPONENTS)
+    set(_avui_need_config TRUE)
+    set(_avui_need_terminal TRUE)
+else()
+    foreach(_avui_requested IN LISTS AVUI_FIND_COMPONENTS)
+        string(TOLOWER "${_avui_requested}" _avui_requested_lower)
+        if(_avui_requested_lower STREQUAL "config" OR
+           _avui_requested_lower STREQUAL "cli" OR
+           _avui_requested_lower STREQUAL "c")
+            set(_avui_need_config TRUE)
+        endif()
+        if(_avui_requested_lower STREQUAL "terminal" OR
+           _avui_requested_lower STREQUAL "cli")
+            set(_avui_need_terminal TRUE)
+        endif()
+    endforeach()
+endif()
+if(@AVUI_CONFIG_BUILT@ AND _avui_need_config)
+    find_dependency(yaml-cpp 0.7)
+endif()
+if(@AVUI_CONFIG_HAS_CURSES@ AND _avui_need_terminal)
+    find_dependency(Curses)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/AVUITargets.cmake")
+
+foreach(_avui_component IN LISTS AVUI_FIND_COMPONENTS)
+    string(TOLOWER "${_avui_component}" _avui_target)
+    if(TARGET "AVUI::${_avui_target}")
+        set("AVUI_${_avui_component}_FOUND" TRUE)
+    else()
+        set("AVUI_${_avui_component}_FOUND" FALSE)
+        set(AVUI_NOT_FOUND_MESSAGE
+            "Requested AVUI component '${_avui_component}' is not installed")
+    endif()
+endforeach()
+
+check_required_components(AVUI)
+
+unset(_avui_component)
+unset(_avui_need_config)
+unset(_avui_need_terminal)
+unset(_avui_requested)
+unset(_avui_requested_lower)
+unset(_avui_target)

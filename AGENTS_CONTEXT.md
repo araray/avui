@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R40; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R41; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14532,3 +14532,35 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   formatting, and diff hygiene are green. No CI/workflow file was touched.
 - Next: reconcile native target/installed-package topology and Python public
   package topology, then implement the stable C ABI and language bindings.
+
+### R41 — installable native component topology (AVUI-CPP-002…014/020…030 PARTIAL)
+
+- Split declarative configuration out of the native semantic core into a real
+  `avui_config` library. `avui_core` now has no YAML/config or terminal
+  dependency; `avui_terminal` is a separately removable concrete backend
+  target; `avui_cli` is a separately removable executable target whose installed
+  program remains `avui-run`. Rendering remains deliberately merged into core,
+  as file 11 permits, with an explicit interface component recording the
+  boundary. Existing lower-case build-tree aliases remain compatible.
+- Added installed CMake targets `AVUI::core`, `AVUI::render`, `AVUI::config`,
+  `AVUI::terminal`, and `AVUI::cli`, package configuration/version files, and
+  per-component pkg-config metadata. Dependency discovery is component-aware:
+  core-only consumers do not load YAML or Curses, while config/terminal/CLI
+  consumers receive the dependencies their selected component requires.
+- Added explicit static/shared selection and install gates. A genuine
+  core-only build with config, CLI, terminal, and tests disabled compiles and
+  installs only core/render libraries, headers, targets, and pkg-config files;
+  config headers are absent. The normal full build continues to produce the
+  runner, declarative host, terminal backend, and all tests.
+- Added a package-level CTest that installs the current build into an isolated
+  prefix, configures and builds an external C++17 consumer through
+  `find_package(AVUI COMPONENTS core render config)`, runs it, and checks the
+  installed pkg-config components. The warning-clean full build and all
+  **1555/1555 CTest registrations** pass; the focused installed-package test
+  and the independent core-only configure/build/install proof also pass. No
+  CI/workflow file was touched.
+- Next: reconcile the recovered appendix catalogs and worked configurations
+  against the generated schemas and both runtimes, then complete Python public
+  package topology. Native symbol visibility, sanitizer presets,
+  vcpkg/Conan metadata, the C ABI/host targets, and bindings remain explicit
+  later gaps.

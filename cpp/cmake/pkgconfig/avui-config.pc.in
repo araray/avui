@@ -1,0 +1,12 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/@AVUI_PC_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: AVUI config
+Description: AVUI declarative YAML/JSON loader, validator, and runtime host
+Version: @AVUI_PC_VERSION@
+Requires: avui-core
+Libs: -L${libdir} -lavui_config
+Libs.private: -lyaml-cpp
+Cflags: -I${includedir}

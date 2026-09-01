@@ -9,10 +9,29 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(warnings)
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
 
 option(AVUI_BUILD_TESTS "Build AVUI/C++ tests" ON)
 option(AVUI_BUILD_EXAMPLES "Build AVUI/C++ library examples" ON)
+option(AVUI_BUILD_CONFIG "Build the declarative configuration component" ON)
 option(AVUI_BUILD_ANSI_VT "Build the direct native ANSI/VT backend" ON)
+option(AVUI_BUILD_CLI "Build the standalone AVUI runner" ON)
+option(AVUI_INSTALL "Generate AVUI install and package metadata" ON)
+option(AVUI_BUILD_SHARED "Build AVUI libraries as shared libraries" OFF)
+option(AVUI_BUILD_STATIC "Build AVUI libraries as static libraries" ON)
+
+if(AVUI_BUILD_SHARED AND AVUI_BUILD_STATIC)
+    message(FATAL_ERROR
+        "Select exactly one of AVUI_BUILD_SHARED or AVUI_BUILD_STATIC per build tree")
+elseif(NOT AVUI_BUILD_SHARED AND NOT AVUI_BUILD_STATIC)
+    message(FATAL_ERROR
+        "One of AVUI_BUILD_SHARED or AVUI_BUILD_STATIC must be enabled")
+elseif(AVUI_BUILD_SHARED)
+    set(AVUI_LIBRARY_KIND SHARED)
+else()
+    set(AVUI_LIBRARY_KIND STATIC)
+endif()
 
 # The protocol-neutral control contract is now defined by specification file
 # 10. Do not expose a link-only target as an AVUI adapter before implementing
@@ -32,8 +51,17 @@ unset(AVUI_ENABLE_CONFY CACHE)
 # Safe YAML 1.2 syntax front end for the declarative source model
 # (AVUI-CFG-003/005). AVUI performs its own closed-tag/core-schema conversion;
 # yaml-cpp is used only for syntax and source marks.
-find_package(yaml-cpp 0.7 REQUIRED)
 find_package(nlohmann_json 3.11 REQUIRED)
+if(AVUI_BUILD_CONFIG)
+    find_package(yaml-cpp 0.7 REQUIRED)
+endif()
+if(AVUI_BUILD_CLI AND NOT AVUI_BUILD_CONFIG)
+    message(FATAL_ERROR "AVUI_BUILD_CLI requires AVUI_BUILD_CONFIG")
+endif()
+if(AVUI_BUILD_TESTS AND NOT AVUI_BUILD_CONFIG)
+    message(FATAL_ERROR
+        "The combined AVUI test binary requires AVUI_BUILD_CONFIG; use AVUI_BUILD_TESTS=OFF for a core-only build")
+endif()
 
 # Embed the single generated schema artifact in the library so installed and
 # embedded consumers do not depend on a source-tree data path (AVUI-CFG-003).
@@ -66,36 +94,23 @@ configure_file(
     "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/control/control_artifacts.generated.hpp"
     @ONLY)
 
-# --- avui_core: no terminal dependency allowed in this target (Table 2.8) ---
-add_library(avui_core
+# --- avui_core: no terminal/config dependency allowed in this target ---
+# Rendering is intentionally folded into core, as Table 12.1 permits. The
+# exported AVUI::render target below records that merged component boundary.
+add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/core/address.cpp
     src/core/persistence.cpp
     src/control/audit.cpp
     src/control/capability_profile.cpp
-  src/control/approval.cpp
-  src/control/session.cpp
-  src/control/policy.cpp
-  src/control/remembered_policy.cpp
+    src/control/approval.cpp
+    src/control/session.cpp
+    src/control/policy.cpp
+    src/control/remembered_policy.cpp
     src/control/operation_catalog.cpp
     src/control/envelope.cpp
     src/control/runtime_objects.cpp
     src/control/snapshot_service.cpp
     src/control/dispatcher.cpp
-    src/config/source.cpp
-    src/config/composition.cpp
-    src/config/schema.cpp
-    src/config/validation.cpp
-    src/config/security.cpp
-    src/config/construction.cpp
-    src/config/persistence_runtime.cpp
-    src/config/runtime.cpp
-    src/config/model_runtime.cpp
-    src/config/transform_runtime.cpp
-    src/config/binding_runtime.cpp
-    src/config/provider_runtime.cpp
-    src/config/command_runtime.cpp
-    src/config/theme_runtime.cpp
-    src/config/runtime_host.cpp
     src/render/style.cpp
     src/render/canvas.cpp
     src/render/display_list.cpp
@@ -208,14 +223,56 @@ add_library(avui_core
     src/persistence/export.cpp
 )
 add_library(avui::core ALIAS avui_core)
+add_library(AVUI::core ALIAS avui_core)
+set_target_properties(avui_core PROPERTIES EXPORT_NAME core)
 target_include_directories(avui_core
-    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
 avui_set_warnings(avui_core)
-target_link_libraries(avui_core PRIVATE yaml-cpp)
 if(WIN32)
     target_link_libraries(avui_core PRIVATE iphlpapi psapi)
+endif()
+
+# --- avui_render: explicit exported component, merged into avui_core ---
+add_library(avui_render INTERFACE)
+add_library(avui::render ALIAS avui_render)
+add_library(AVUI::render ALIAS avui_render)
+set_target_properties(avui_render PROPERTIES EXPORT_NAME render)
+target_link_libraries(avui_render INTERFACE avui_core)
+
+# --- avui_config: declarative loader/builder/host, terminal-independent ---
+if(AVUI_BUILD_CONFIG)
+    add_library(avui_config ${AVUI_LIBRARY_KIND}
+        src/config/source.cpp
+        src/config/composition.cpp
+        src/config/schema.cpp
+        src/config/validation.cpp
+        src/config/security.cpp
+        src/config/construction.cpp
+        src/config/persistence_runtime.cpp
+        src/config/runtime.cpp
+        src/config/model_runtime.cpp
+        src/config/transform_runtime.cpp
+        src/config/binding_runtime.cpp
+        src/config/provider_runtime.cpp
+        src/config/command_runtime.cpp
+        src/config/theme_runtime.cpp
+        src/config/runtime_host.cpp
+    )
+    add_library(avui::config ALIAS avui_config)
+    add_library(AVUI::config ALIAS avui_config)
+    set_target_properties(avui_config PROPERTIES EXPORT_NAME config)
+    target_include_directories(avui_config
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
+    )
+    target_link_libraries(avui_config PUBLIC avui_core PRIVATE yaml-cpp)
+    avui_set_warnings(avui_config)
 endif()
 if(APPLE)
     target_link_libraries(avui_core PRIVATE proc)
@@ -242,50 +299,65 @@ if(AVUI_BUILD_ANSI_VT AND (UNIX OR WIN32))
             backends/ansi_vt/src/windows_native_backend.cpp
             backends/ansi_vt/src/windows_terminal.cpp)
     endif()
-    add_library(avui_backend_ansi_vt ${AVUI_ANSI_VT_SOURCES})
-    add_library(avui::ansi_vt ALIAS avui_backend_ansi_vt)
-    target_include_directories(avui_backend_ansi_vt
+    add_library(avui_terminal ${AVUI_LIBRARY_KIND} ${AVUI_ANSI_VT_SOURCES})
+    add_library(avui_backend_ansi_vt ALIAS avui_terminal)
+    add_library(avui::ansi_vt ALIAS avui_terminal)
+    add_library(avui::terminal ALIAS avui_terminal)
+    add_library(AVUI::terminal ALIAS avui_terminal)
+    set_target_properties(avui_terminal PROPERTIES EXPORT_NAME terminal)
+    target_include_directories(avui_terminal
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/backends/ansi_vt/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
         PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/backends/ansi_vt/src
     )
-    target_link_libraries(avui_backend_ansi_vt PUBLIC avui_core)
-    avui_set_warnings(avui_backend_ansi_vt)
+    target_link_libraries(avui_terminal PUBLIC avui_render)
+    avui_set_warnings(avui_terminal)
 
     if(UNIX)
         find_package(Curses QUIET)
         if(CURSES_FOUND)
-            target_compile_definitions(avui_backend_ansi_vt
+            target_compile_definitions(avui_terminal
                 PRIVATE AVUI_ANSI_VT_HAS_TERMINFO=1)
-            target_include_directories(avui_backend_ansi_vt
+            target_include_directories(avui_terminal
                 PRIVATE ${CURSES_INCLUDE_DIRS})
-            target_link_libraries(avui_backend_ansi_vt PRIVATE ${CURSES_LIBRARIES})
+            if(TARGET Curses::Curses)
+                target_link_libraries(avui_terminal PRIVATE Curses::Curses)
+            else()
+                target_link_libraries(avui_terminal PRIVATE ${CURSES_LIBRARIES})
+            endif()
         else()
-            target_compile_definitions(avui_backend_ansi_vt
+            target_compile_definitions(avui_terminal
                 PRIVATE AVUI_ANSI_VT_HAS_TERMINFO=0)
         endif()
     endif()
 
 endif()
 
-# The declarative runner's validation, safe-mode, layout-inspection, doctor,
-# and render-once paths are backend-neutral. Only interactive acquisition is
-# conditional on the separately removable ANSI/VT target.
-add_executable(avui-run apps/avui_run.cpp apps/avui_doctor.cpp)
-if(TARGET avui_backend_ansi_vt)
-    target_link_libraries(avui-run PRIVATE avui_backend_ansi_vt)
-    target_compile_definitions(avui-run PRIVATE AVUI_RUN_HAS_ANSI_VT=1)
-else()
-    target_link_libraries(avui-run PRIVATE avui_core)
-    target_compile_definitions(avui-run PRIVATE AVUI_RUN_HAS_ANSI_VT=0)
+# The declarative runner contains no private copy of library code and can be
+# omitted entirely for embedded builds.
+if(AVUI_BUILD_CLI)
+    add_executable(avui_cli apps/avui_run.cpp apps/avui_doctor.cpp)
+    add_executable(avui-run ALIAS avui_cli)
+    add_executable(AVUI::cli ALIAS avui_cli)
+    set_target_properties(avui_cli PROPERTIES
+        EXPORT_NAME cli
+        OUTPUT_NAME avui-run)
+    if(TARGET avui_terminal)
+        target_link_libraries(avui_cli PRIVATE avui_config avui_terminal)
+        target_compile_definitions(avui_cli PRIVATE AVUI_RUN_HAS_ANSI_VT=1)
+    else()
+        target_link_libraries(avui_cli PRIVATE avui_config)
+        target_compile_definitions(avui_cli PRIVATE AVUI_RUN_HAS_ANSI_VT=0)
+    endif()
+    avui_set_warnings(avui_cli)
 endif()
-avui_set_warnings(avui-run)
 
-if(AVUI_BUILD_TESTS AND TARGET avui_backend_ansi_vt)
+if(AVUI_BUILD_TESTS AND AVUI_BUILD_CLI AND TARGET avui_terminal)
     add_executable(avui-run-core-only
         apps/avui_run.cpp apps/avui_doctor.cpp)
-    target_link_libraries(avui-run-core-only PRIVATE avui_core)
+    target_link_libraries(avui-run-core-only PRIVATE avui_config)
     target_compile_definitions(avui-run-core-only
         PRIVATE AVUI_RUN_HAS_ANSI_VT=0)
     avui_set_warnings(avui-run-core-only)
@@ -300,10 +372,126 @@ if(AVUI_BUILD_EXAMPLES)
     target_link_libraries(avui-example-headless PRIVATE avui_core)
     avui_set_warnings(avui-example-headless)
 
-    add_executable(avui-example-declarative-host
-        ../examples/cpp/declarative_host.cpp)
-    target_link_libraries(avui-example-declarative-host PRIVATE avui_core)
-    avui_set_warnings(avui-example-declarative-host)
+    if(TARGET avui_config)
+        add_executable(avui-example-declarative-host
+            ../examples/cpp/declarative_host.cpp)
+        target_link_libraries(avui-example-declarative-host PRIVATE avui_config)
+        avui_set_warnings(avui-example-declarative-host)
+    endif()
+endif()
+
+# --- installable CMake and pkg-config package ---
+if(AVUI_INSTALL)
+    set(AVUI_INSTALL_CMAKEDIR
+        "${CMAKE_INSTALL_LIBDIR}/cmake/AVUI"
+        CACHE STRING "Install directory for AVUI CMake package files")
+
+    install(TARGETS avui_core
+        EXPORT AVUITargets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+    install(TARGETS avui_render EXPORT AVUITargets)
+    if(TARGET avui_config)
+        install(TARGETS avui_config
+            EXPORT AVUITargets
+            ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+            INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+    endif()
+    if(TARGET avui_terminal)
+        install(TARGETS avui_terminal
+            EXPORT AVUITargets
+            ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+            INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+    endif()
+    if(TARGET avui_cli)
+        install(TARGETS avui_cli
+            EXPORT AVUITargets
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    endif()
+
+    install(DIRECTORY include/avui
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+        PATTERN "config" EXCLUDE)
+    if(TARGET avui_config)
+        install(DIRECTORY include/avui/config
+            DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/avui")
+    endif()
+    if(TARGET avui_terminal)
+        install(DIRECTORY backends/ansi_vt/include/avui
+            DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+    endif()
+
+    set(AVUI_CONFIG_BUILT FALSE)
+    if(TARGET avui_config)
+        set(AVUI_CONFIG_BUILT TRUE)
+    endif()
+    set(AVUI_CONFIG_HAS_CURSES FALSE)
+    set(AVUI_PC_TERMINFO_REQUIRES "")
+    if(TARGET avui_terminal AND CURSES_FOUND)
+        set(AVUI_CONFIG_HAS_CURSES TRUE)
+        set(AVUI_PC_TERMINFO_REQUIRES "Requires.private: ncurses")
+    endif()
+    configure_package_config_file(
+        cmake/AVUIConfig.cmake.in
+        "${CMAKE_CURRENT_BINARY_DIR}/AVUIConfig.cmake"
+        INSTALL_DESTINATION "${AVUI_INSTALL_CMAKEDIR}")
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/AVUIConfigVersion.cmake"
+        VERSION "${PROJECT_VERSION}"
+        COMPATIBILITY SameMajorVersion)
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/AVUIConfig.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/AVUIConfigVersion.cmake"
+        DESTINATION "${AVUI_INSTALL_CMAKEDIR}")
+    install(EXPORT AVUITargets
+        FILE AVUITargets.cmake
+        NAMESPACE AVUI::
+        DESTINATION "${AVUI_INSTALL_CMAKEDIR}")
+
+    set(AVUI_PC_VERSION "${PROJECT_VERSION}")
+    set(AVUI_PC_LIBDIR "${CMAKE_INSTALL_LIBDIR}")
+    foreach(component IN ITEMS core render)
+        configure_file(
+            "cmake/pkgconfig/avui-${component}.pc.in"
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-${component}.pc"
+            @ONLY)
+        install(FILES
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-${component}.pc"
+            DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+    endforeach()
+    if(TARGET avui_config)
+        configure_file(
+            cmake/pkgconfig/avui-config.pc.in
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-config.pc"
+            @ONLY)
+        install(FILES
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-config.pc"
+            DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+    endif()
+    if(TARGET avui_terminal)
+        configure_file(
+            cmake/pkgconfig/avui-terminal.pc.in
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-terminal.pc"
+            @ONLY)
+        install(FILES
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-terminal.pc"
+            DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+    endif()
+    if(TARGET avui_cli)
+        configure_file(
+            cmake/pkgconfig/avui-cli.pc.in
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-cli.pc"
+            @ONLY)
+        install(FILES
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-cli.pc"
+            DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+    endif()
 endif()
 
 # --- tests ---
@@ -342,5 +530,15 @@ if(AVUI_BUILD_TESTS)
                         --format json)
             endforeach()
         endif()
+    endif()
+    if(AVUI_INSTALL)
+        add_test(
+            NAME package_cpp_install_consumer
+            COMMAND "${CMAKE_COMMAND}"
+                "-DAVUI_BUILD_DIR=${CMAKE_BINARY_DIR}"
+                "-DAVUI_CONSUMER_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/package/consumer"
+                "-DAVUI_PACKAGE_SCRATCH=${CMAKE_CURRENT_BINARY_DIR}/package-consumer"
+                "-DAVUI_INSTALL_CONFIG=$<CONFIG>"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/package/test_install_package.cmake")
     endif()
 endif()

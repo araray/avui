@@ -1,0 +1,12 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/@AVUI_PC_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: AVUI terminal
+Description: AVUI direct ANSI/VT and native terminal backends
+Version: @AVUI_PC_VERSION@
+Requires: avui-render
+@AVUI_PC_TERMINFO_REQUIRES@
+Libs: -L${libdir} -lavui_terminal
+Cflags: -I${includedir}

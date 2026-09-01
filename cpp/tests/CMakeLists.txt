@@ -163,7 +163,7 @@ if(UNIX)
         AVUI_VIEW_WORKER_PARENT_HARNESS="$<TARGET_FILE:avui_view_worker_parent_harness>")
 endif()
 add_dependencies(avui_tests avui_exec_test_helper)
-target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
+target_link_libraries(avui_tests PRIVATE avui_config GTest::gtest_main)
 avui_set_warnings(avui_tests)
 # Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
 # with AVUI_UPDATE_GOLDEN=1).

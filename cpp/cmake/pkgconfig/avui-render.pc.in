@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/@AVUI_PC_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: AVUI render
+Description: AVUI render component merged into the core artifact
+Version: @AVUI_PC_VERSION@
+Requires: avui-core
+Cflags: -I${includedir}

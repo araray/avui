@@ -1,0 +1,8 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+bindir=${prefix}/@CMAKE_INSTALL_BINDIR@
+
+Name: AVUI CLI
+Description: AVUI standalone declarative runner and inspection tools
+Version: @AVUI_PC_VERSION@
+Requires: avui-config

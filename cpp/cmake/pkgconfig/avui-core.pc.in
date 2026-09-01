@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/@AVUI_PC_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: AVUI core
+Description: Backend-neutral AVUI runtime, rendering, widgets, and data model
+Version: @AVUI_PC_VERSION@
+Libs: -L${libdir} -lavui_core
+Cflags: -I${includedir}
