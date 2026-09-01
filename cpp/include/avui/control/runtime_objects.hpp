@@ -111,6 +111,18 @@ struct SelectionResult {
   nlohmann::json to_json() const;
 };
 
+// Validate and isolate the closed file-10 InputProjection array. This pure
+// helper is shared by pre-queue envelope admission and writer-side execution.
+nlohmann::json validate_input_events(const nlohmann::json &events);
+
+struct InputResult {
+  std::uint32_t events_delivered = 0;
+  std::string target;
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
 struct CommandInvocationAdmission {
   std::string capability;
   std::string resource;
@@ -171,6 +183,9 @@ public:
   virtual std::optional<SelectionResult>
   selection_apply(std::string_view canonical_target,
                   const nlohmann::json &ranges) = 0;
+  virtual std::optional<InputResult>
+  input_inject(std::string_view canonical_target, const nlohmann::json &events,
+               std::string_view trace_id) = 0;
   // The only resolver read permitted before queue admission. Implementations
   // must serve it from an immutable or separately synchronized command-policy
   // snapshot and must not call UI-owned predicates, target resolvers, or
@@ -231,6 +246,9 @@ public:
   std::optional<SelectionResult>
   selection_apply(std::string_view canonical_target,
                   const nlohmann::json &ranges) override;
+  std::optional<InputResult> input_inject(std::string_view canonical_target,
+                                          const nlohmann::json &events,
+                                          std::string_view trace_id) override;
   std::optional<CommandInvocationAdmission>
   command_invocation_admission(std::string_view canonical_target,
                                const nlohmann::json &arguments) const override;

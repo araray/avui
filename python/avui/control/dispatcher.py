@@ -44,6 +44,7 @@ from .runtime_objects import (
     ControlObjectResolver,
     ControlObjectResolverError,
     InspectionReport,
+    validate_input_events,
 )
 from .operation_catalog import operation_catalog
 from .policy import (
@@ -237,6 +238,8 @@ class _DispatchArguments:
     scroll_anchor: JsonValue | None = None
     command_arguments: Mapping[str, JsonValue] | None = None
     command_admission: CommandInvocationAdmission | None = None
+    input_events: tuple[dict[str, JsonValue], ...] | None = None
+    input_redacted_arguments: dict[str, JsonValue] | None = None
 
 
 @dataclass(slots=True)
@@ -298,6 +301,30 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArgument
     if envelope.method == "command.invoke":
         return _DispatchArguments(
             command_arguments=cast(Mapping[str, JsonValue], arguments)
+        )
+    if envelope.method == "input.inject":
+        if set(arguments) != {"events"}:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "input.inject arguments must contain exactly events",
+            )
+        try:
+            events = validate_input_events(_thaw_json(arguments["events"]))
+        except (ControlObjectResolverError, TypeError, ValueError) as error:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                f"input.inject arguments are invalid: {error}",
+            ) from error
+        redacted_events = deepcopy(list(events))
+        for projection in redacted_events:
+            payload = cast(dict[str, JsonValue], projection["payload"])
+            if payload.get("text") is not None:
+                payload["text"] = "[REDACTED]"
+        return _DispatchArguments(
+            input_events=events,
+            input_redacted_arguments=cast(
+                dict[str, JsonValue], {"events": redacted_events}
+            ),
         )
     if envelope.method in {
         "inspect",
@@ -1032,6 +1059,81 @@ def _execute(
                     "widget",
                     False,
                     "scroll target rejected the requested position",
+                    {"target": envelope.target, "diagnostic": str(failure)},
+                )
+
+        if envelope.method == "input.inject":
+            required = GrantId.INPUT_INJECT
+            if external_session is not None:
+                assert sessions is not None
+                authorization = sessions.authorize(
+                    external_session,
+                    envelope.capability_token,
+                    required,
+                    envelope.target,
+                )
+                allowed = authorization is AuthorizationResult.GRANTED or (
+                    one_shot == (required, envelope.target)
+                    and authorization
+                    in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+                )
+                if not allowed:
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        required,
+                        authorization,
+                    )
+                    return _error(
+                        envelope,
+                        (
+                            ControlErrorCode.SESSION_NOT_ACTIVE
+                            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                            else ControlErrorCode.CAPABILITY_DENIED
+                        ),
+                        "capability",
+                        authorization is AuthorizationResult.TOKEN_EXPIRED,
+                        "control session cannot inject input into this target",
+                        {
+                            "target": envelope.target,
+                            "authorization": authorization.value,
+                        },
+                    )
+            try:
+                if arguments.input_events is None:
+                    raise RuntimeError("input events were not validated")
+                input_result = resolver.input_inject(
+                    envelope.target,
+                    arguments.input_events,
+                    envelope.trace_id,
+                )
+                if input_result is None:
+                    return _error(
+                        envelope,
+                        ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                        "protocol",
+                        False,
+                        "control target is no longer live",
+                        {"target": envelope.target},
+                    )
+                payload = input_result.to_json()
+                _audit_append(
+                    audit,
+                    sessions,
+                    envelope,
+                    "input.inject",
+                    "succeeded",
+                    payload=cast(JsonValue, payload),
+                )
+                return ControlOutcome(envelope.id, envelope.trace_id, payload)
+            except Exception as failure:
+                return _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "widget",
+                    False,
+                    "input target rejected the normalized event batch",
                     {"target": envelope.target, "diagnostic": str(failure)},
                 )
 
@@ -2623,7 +2725,14 @@ class ControlDispatcher:
                 arguments=arguments.command_admission.redacted_arguments,
             )
             if arguments.command_admission is not None
-            else envelope
+            else (
+                replace(
+                    envelope,
+                    arguments=arguments.input_redacted_arguments,
+                )
+                if arguments.input_redacted_arguments is not None
+                else envelope
+            )
         )
         approval_ref = (
             envelope.target
@@ -2641,6 +2750,7 @@ class ControlDispatcher:
             redacted_payload=(
                 cast(JsonValue, audit_envelope.to_json())
                 if arguments.command_admission is not None
+                or arguments.input_redacted_arguments is not None
                 else None
             ),
         )
@@ -2761,7 +2871,13 @@ class ControlDispatcher:
                             (
                                 arguments.command_admission.redacted_arguments
                                 if arguments.command_admission is not None
-                                else cast(Mapping[str, JsonValue], envelope.arguments)
+                                else (
+                                    arguments.input_redacted_arguments
+                                    if arguments.input_redacted_arguments is not None
+                                    else cast(
+                                        Mapping[str, JsonValue], envelope.arguments
+                                    )
+                                )
                             ),
                             external_session,
                             session.adapter,
@@ -2783,6 +2899,7 @@ class ControlDispatcher:
                     redacted_payload=(
                         cast(JsonValue, audit_envelope.to_json())
                         if arguments.command_admission is not None
+                        or arguments.input_redacted_arguments is not None
                         else None
                     ),
                 )
@@ -2925,10 +3042,14 @@ class ControlDispatcher:
                             (
                                 arguments.command_admission.redacted_arguments
                                 if arguments.command_admission is not None
-                                else selected.policy.redact_arguments(
-                                    cast(
-                                        Mapping[str, JsonValue],
-                                        envelope.arguments,
+                                else (
+                                    arguments.input_redacted_arguments
+                                    if arguments.input_redacted_arguments is not None
+                                    else selected.policy.redact_arguments(
+                                        cast(
+                                            Mapping[str, JsonValue],
+                                            envelope.arguments,
+                                        )
                                     )
                                 )
                             ),

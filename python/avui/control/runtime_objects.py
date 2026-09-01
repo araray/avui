@@ -14,12 +14,21 @@ from avui.commands import (
     CommandResult,
     CommandStatus,
 )
-from avui.core import canonicalize_address, encode_segment, parse_address
+from avui.core import (
+    Enablement,
+    Point,
+    canonicalize_address,
+    encode_segment,
+    parse_address,
+)
 from avui.core.persistence import JsonValue
 from avui.data import Binding, BindingEngine, ModelRegistry, ProviderManager
+from avui.events import effectively_visible, hit_test
 from avui.focus import FocusNode
-from avui.runtime import Application
+from avui.input import parse_key_chord
+from avui.runtime import Application, EventEmitter
 from avui.tags import SelectionManager, TagIndex
+from avui.text import grapheme_count
 from avui.widget import PropertyAssignStatus, SemanticTree, Widget, WidgetTree
 
 from .approval import ApprovalRegistry
@@ -422,6 +431,184 @@ class SelectionResult:
         }
 
 
+_INJECTED_INPUT_TYPES: Final = frozenset(
+    {
+        "input.key.pressed",
+        "input.text",
+        "input.paste",
+        "input.mouse.pressed",
+        "input.mouse.moved",
+        "input.mouse.released",
+        "input.mouse.wheel",
+    }
+)
+_INPUT_MODIFIERS: Final = frozenset({"alt", "ctrl", "meta", "shift"})
+_MOUSE_BUTTONS: Final = frozenset({"none", "left", "middle", "right"})
+
+
+def validate_input_events(events: object) -> tuple[dict[str, JsonValue], ...]:
+    """Validate and isolate the closed file-10 InputProjection array."""
+
+    if not isinstance(events, list) or not 1 <= len(events) <= 256:
+        raise ControlObjectResolverError(
+            "input events must be an array containing 1 to 256 projections"
+        )
+    try:
+        isolated = json.loads(
+            json.dumps(
+                events,
+                allow_nan=False,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        )
+    except (TypeError, ValueError, UnicodeError) as error:
+        raise ControlObjectResolverError(
+            "input events must contain exact JSON"
+        ) from error
+    validated: list[dict[str, JsonValue]] = []
+    for projection_value in isolated:
+        if not isinstance(projection_value, dict) or set(projection_value) != {
+            "type",
+            "payload",
+            "modifiers",
+        }:
+            raise ControlObjectResolverError(
+                "input projection must contain exactly type, payload, and modifiers"
+            )
+        projection = cast(dict[str, JsonValue], projection_value)
+        event_type = projection["type"]
+        payload = projection["payload"]
+        modifiers_value = projection["modifiers"]
+        if event_type not in _INJECTED_INPUT_TYPES:
+            raise ControlObjectResolverError("input projection type is not injectable")
+        if not isinstance(modifiers_value, list) or any(
+            not isinstance(item, str) for item in modifiers_value
+        ):
+            raise ControlObjectResolverError(
+                "input projection modifiers must be sorted, unique, and known"
+            )
+        modifiers = cast(list[str], modifiers_value)
+        if modifiers != sorted(set(modifiers)) or any(
+            item not in _INPUT_MODIFIERS for item in modifiers
+        ):
+            raise ControlObjectResolverError(
+                "input projection modifiers must be sorted, unique, and known"
+            )
+        if not isinstance(payload, dict):
+            raise ControlObjectResolverError("input projection payload must be an object")
+        if event_type == "input.key.pressed":
+            if set(payload) != {"key", "text", "repeat"}:
+                raise ControlObjectResolverError("key payload shape is invalid")
+            key = payload["key"]
+            if (
+                not isinstance(key, str)
+                or not key
+                or payload["text"] is not None
+                or type(payload["repeat"]) is not bool
+            ):
+                raise ControlObjectResolverError("key payload values are invalid")
+            try:
+                chord = parse_key_chord(key)
+            except (TypeError, ValueError) as error:
+                raise ControlObjectResolverError("key chord is invalid") from error
+            if chord.canonical != key or list(chord.modifiers) != modifiers:
+                raise ControlObjectResolverError(
+                    "key chord and modifiers must use the same canonical spelling"
+                )
+        elif event_type == "input.text":
+            text = payload.get("text")
+            if (
+                set(payload) != {"text"}
+                or not isinstance(text, str)
+                or not text
+                or len(text) > 4096
+                or grapheme_count(text) != 1
+            ):
+                raise ControlObjectResolverError(
+                    "text payload must contain exactly one bounded grapheme"
+                )
+        elif event_type == "input.paste":
+            text = payload.get("text")
+            size = payload.get("size")
+            truncated = payload.get("truncated")
+            if (
+                set(payload) != {"text", "size", "truncated"}
+                or not isinstance(text, str)
+                or type(size) is not int
+                or not 0 <= size < 2**32
+                or type(truncated) is not bool
+            ):
+                raise ControlObjectResolverError("paste payload values are invalid")
+            encoded_size = len(text.encode("utf-8"))
+            if size < encoded_size or (not truncated and size != encoded_size):
+                raise ControlObjectResolverError("paste size metadata is inconsistent")
+        else:
+            if set(payload) != {
+                "x",
+                "y",
+                "button",
+                "delta_x",
+                "delta_y",
+                "capture",
+            }:
+                raise ControlObjectResolverError("mouse payload shape is invalid")
+            x = payload["x"]
+            y = payload["y"]
+            button = payload["button"]
+            delta_x = payload["delta_x"]
+            delta_y = payload["delta_y"]
+            if (
+                type(x) is not int
+                or type(y) is not int
+                or not 0 <= x <= 1_000_000
+                or not 0 <= y <= 1_000_000
+                or button not in _MOUSE_BUTTONS
+                or type(delta_x) is not int
+                or type(delta_y) is not int
+                or not -(2**31) <= delta_x < 2**31
+                or not -(2**31) <= delta_y < 2**31
+                or payload["capture"] is not False
+            ):
+                raise ControlObjectResolverError("mouse payload values are invalid")
+            if event_type == "input.mouse.wheel":
+                if button != "none" or (delta_x == 0 and delta_y == 0):
+                    raise ControlObjectResolverError("mouse wheel payload is invalid")
+            elif delta_x != 0 or delta_y != 0:
+                raise ControlObjectResolverError(
+                    "non-wheel mouse deltas must be zero"
+                )
+        validated.append(projection)
+    return tuple(validated)
+
+
+@dataclass(frozen=True, slots=True)
+class InputResult:
+    events_delivered: int
+    target: str
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.events_delivered) is not int
+            or not 0 <= self.events_delivered < 2**32
+        ):
+            raise ControlObjectResolverError("input result count is invalid")
+        try:
+            parsed = parse_address(self.target)
+            if (
+                canonicalize_address(self.target) != self.target
+                or parsed.object_class not in {"view", "widget"}
+            ):
+                raise ControlObjectResolverError("input result target is invalid")
+        except (TypeError, ValueError) as error:
+            if isinstance(error, ControlObjectResolverError):
+                raise
+            raise ControlObjectResolverError("input result target is invalid") from error
+
+    def to_json(self) -> dict[str, object]:
+        return {"eventsDelivered": self.events_delivered, "target": self.target}
+
+
 @dataclass(frozen=True, slots=True)
 class CommandInvocationAdmission:
     """Policy grant and schema-redacted arguments resolved before queueing."""
@@ -602,6 +789,13 @@ class ControlObjectResolver(Protocol):
     def selection_apply(
         self, canonical_target: str, ranges: tuple[JsonValue, ...]
     ) -> SelectionResult | None: ...
+
+    def input_inject(
+        self,
+        canonical_target: str,
+        events: tuple[dict[str, JsonValue], ...],
+        trace_id: str,
+    ) -> InputResult | None: ...
 
     def command_invocation_admission(
         self, canonical_target: str, arguments: dict[str, JsonValue]
@@ -1154,6 +1348,86 @@ class RuntimeControlObjectResolver:
                 "no live selection member accepts the requested ranges"
             )
         return SelectionResult(applied, member_count)
+
+    def input_inject(
+        self,
+        canonical_target: str,
+        events: tuple[dict[str, JsonValue], ...],
+        trace_id: str,
+    ) -> InputResult | None:
+        projections = validate_input_events(list(events))
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class not in {"view", "widget"}:
+            return None
+        router = self._tree.router
+        if router is None:
+            raise ControlObjectResolverError("input router is unavailable")
+
+        exact_widget: Widget | None = None
+        if report.object_class == "view":
+            if (
+                report.identifier != self._selected_view_id
+                or canonical_target != self._view_address
+            ):
+                raise ControlObjectResolverError(
+                    "input target view is not selected"
+                )
+        else:
+            exact_widget = self._tree.find(report.identifier)
+            if exact_widget is None or exact_widget.address != canonical_target:
+                return None
+            if (
+                not exact_widget.mounted
+                or not effectively_visible(exact_widget)
+                or exact_widget.enablement is not Enablement.ENABLED
+            ):
+                raise ControlObjectResolverError(
+                    "widget-scoped input target is not eligible for routing"
+                )
+            predicted_capture = router.pointer_capture
+            for projection in projections:
+                event_type = cast(str, projection["type"])
+                if event_type in {
+                    "input.key.pressed",
+                    "input.text",
+                    "input.paste",
+                }:
+                    manager = self._tree.focus_manager
+                    if manager is None or manager.focused is not exact_widget:
+                        raise ControlObjectResolverError(
+                            "widget-scoped keyboard input requires exact current focus"
+                        )
+                    continue
+                payload = cast(dict[str, JsonValue], projection["payload"])
+                physical = hit_test(
+                    router.roots,
+                    Point(cast(int, payload["x"]), cast(int, payload["y"])),
+                )
+                target = predicted_capture or physical.target
+                if target is not exact_widget:
+                    raise ControlObjectResolverError(
+                        "widget-scoped mouse input does not resolve to the exact target"
+                    )
+                if event_type == "input.mouse.pressed":
+                    predicted_capture = target
+                elif event_type == "input.mouse.released":
+                    predicted_capture = None
+
+        emitter = EventEmitter(
+            self._application.next_sequence,
+            self._application.clock,
+            "control:input",
+        )
+        for projection in projections:
+            router.dispatch_input(
+                emitter.emit(
+                    cast(str, projection["type"]),
+                    deepcopy(projection["payload"]),
+                    modifiers=tuple(cast(list[str], projection["modifiers"])),
+                    trace_id=trace_id,
+                )
+            )
+        return InputResult(len(projections), canonical_target)
 
     def command_invocation_admission(
         self, canonical_target: str, arguments: dict[str, JsonValue]

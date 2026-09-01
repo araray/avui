@@ -20,6 +20,7 @@
 
 #include <avui/data/manager.hpp>
 #include <avui/data/providers.hpp>
+#include <avui/events/router.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/queue.hpp>
 #include <avui/runtime/scheduler.hpp>
@@ -89,7 +90,8 @@ protected:
   ControlDispatcherFixture()
       : application("demo", clock), providers(application),
         emitter([this] { return ++event_sequence; }, clock, "control-test"),
-        commands(emitter), focus(emitter), audit(audit_options()),
+        commands(emitter), focus(emitter), router(emitter, commands),
+        audit(audit_options()),
         approvals("avui://app/demo", application.scheduler(), emitter, {}, {},
                   &audit),
         sessions("avui://app/demo", application.scheduler(), emitter, {},
@@ -100,6 +102,7 @@ protected:
     avui::WidgetTree::Config config;
     config.queue = &application.queue();
     config.focus = &focus;
+    config.router = &router;
     config.address_prefix = "avui://app/demo/view/main/widget/";
     tree = std::make_unique<avui::WidgetTree>(config);
     auto root = std::make_unique<avui::Widget>(widget_config("root", "Stack"));
@@ -116,6 +119,7 @@ protected:
         &child->properties(), "text", std::move(text_declaration));
     root->add_child(std::move(child));
     tree->mount_root(std::move(root));
+    router.set_focus_manager(&focus);
     application.queue().drain(4096);
     resolver = std::make_shared<avui::control::RuntimeControlObjectResolver>(
         application, *tree, "main",
@@ -145,6 +149,7 @@ protected:
   avui::EventEmitter emitter;
   avui::commands::CommandRegistry commands;
   avui::focus::FocusManager focus;
+  avui::events::Router router;
   avui::control::AuditLog audit;
   avui::control::ApprovalRegistry approvals;
   avui::control::SessionRegistry sessions;
@@ -481,6 +486,208 @@ TEST_F(ControlDispatcherFixture,
   ASSERT_EQ(allowed.size(), 2u);
   EXPECT_TRUE(allowed.back().ok());
   EXPECT_EQ(calls, 1u);
+}
+
+TEST_F(ControlDispatcherFixture,
+       InputInjectRoutesNormalizedEventsAndRejectsPartialScopeEscape) {
+  using namespace avui::control;
+  avui::Widget *root = tree->find("root");
+  avui::Widget *child = tree->find("child");
+  ASSERT_NE(root, nullptr);
+  ASSERT_NE(child, nullptr);
+  focus.push_scope({"main", root}, "input-test-scope");
+  ASSERT_TRUE(focus.request_focus(*child, "input-test"));
+  std::vector<avui::Event> journal;
+  router.set_journal(
+      [&journal](const avui::Event &event) { journal.push_back(event); });
+
+  const nlohmann::json batch = {
+      {"events",
+       {{{"type", "input.key.pressed"},
+         {"payload", {{"key", "Enter"}, {"text", nullptr}, {"repeat", false}}},
+         {"modifiers", nlohmann::json::array()}},
+        {{"type", "input.text"},
+         {"payload", {{"text", "é"}}},
+         {"modifiers", nlohmann::json::array()}},
+        {{"type", "input.paste"},
+         {"payload", {{"text", "ok"}, {"size", 2}, {"truncated", false}}},
+         {"modifiers", nlohmann::json::array()}},
+        {{"type", "input.mouse.pressed"},
+         {"payload",
+          {{"x", 0},
+           {"y", 0},
+           {"button", "left"},
+           {"delta_x", 0},
+           {"delta_y", 0},
+           {"capture", false}}},
+         {"modifiers", nlohmann::json::array()}},
+        {{"type", "input.mouse.moved"},
+         {"payload",
+          {{"x", 1},
+           {"y", 1},
+           {"button", "left"},
+           {"delta_x", 0},
+           {"delta_y", 0},
+           {"capture", false}}},
+         {"modifiers", nlohmann::json::array()}},
+        {{"type", "input.mouse.released"},
+         {"payload",
+          {{"x", 1},
+           {"y", 1},
+           {"button", "left"},
+           {"delta_x", 0},
+           {"delta_y", 0},
+           {"capture", false}}},
+         {"modifiers", nlohmann::json::array()}},
+        {{"type", "input.mouse.wheel"},
+         {"payload",
+          {{"x", 1},
+           {"y", 1},
+           {"button", "none"},
+           {"delta_x", 0},
+           {"delta_y", -1},
+           {"capture", false}}},
+         {"modifiers", nlohmann::json::array()}}}}};
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("input.inject", "avui://app/demo/view/main", batch,
+               "input-batch", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes[0].result.has_value());
+  EXPECT_EQ(*outcomes[0].result,
+            (nlohmann::json{{"eventsDelivered", 7},
+                            {"target", "avui://app/demo/view/main"}}));
+  EXPECT_GE(journal.size(), 7u);
+  EXPECT_TRUE(
+      std::all_of(journal.begin(), journal.end(), [](const avui::Event &event) {
+        return event.trace_id == "trace-input-batch";
+      }));
+  const auto audit_records = audit.records();
+  EXPECT_TRUE(std::any_of(audit_records.begin(), audit_records.end(),
+                          [](const AuditRecord &record) {
+                            return record.trace_id == "trace-input-batch" &&
+                                   record.event == "input.inject";
+                          }));
+
+  const std::size_t before = journal.size();
+  const nlohmann::json escaped = {{"events",
+                                   {{{"type", "input.text"},
+                                     {"payload", {{"text", "x"}}},
+                                     {"modifiers", nlohmann::json::array()}},
+                                    {{"type", "input.mouse.pressed"},
+                                     {"payload",
+                                      {{"x", 0},
+                                       {"y", 0},
+                                       {"button", "left"},
+                                       {"delta_x", 0},
+                                       {"delta_y", 0},
+                                       {"capture", false}}},
+                                     {"modifiers", nlohmann::json::array()}}}}};
+  outcomes.clear();
+  ASSERT_TRUE(dispatcher->submit(envelope("input.inject", child->address(),
+                                          escaped, "input-escaped",
+                                          std::nullopt, "internal", "internal"),
+                                 [&outcomes](ControlOutcome outcome) {
+                                   outcomes.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes[0].error.has_value());
+  EXPECT_EQ(outcomes[0].error->code, ControlErrorCode::ValidationFailed);
+  EXPECT_EQ(journal.size(), before);
+
+  const std::size_t depth = application.queue().depth(avui::Lane::Internal);
+  EXPECT_THROW(
+      dispatcher->submit(
+          envelope("input.inject", child->address(),
+                   {{"events",
+                     {{{"type", "input.text"},
+                       {"payload", {{"text", "ab"}}},
+                       {"modifiers", nlohmann::json::array()}}}}},
+                   "input-invalid", std::nullopt, "internal", "internal"),
+          [](ControlOutcome) {}),
+      ControlEnvelopeError);
+  EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth);
+}
+
+TEST_F(ControlDispatcherFixture,
+       InputInjectRequiresConsentAndRechecksExactWidgetScope) {
+  using namespace avui::control;
+  avui::Widget *root = tree->find("root");
+  avui::Widget *child = tree->find("child");
+  ASSERT_NE(root, nullptr);
+  ASSERT_NE(child, nullptr);
+  focus.push_scope({"main", root}, "input-consent-scope");
+  ASSERT_TRUE(focus.request_focus(*child, "input-consent"));
+  std::vector<avui::Event> journal;
+  router.set_journal(
+      [&journal](const avui::Event &event) { journal.push_back(event); });
+  sessions.connect("agent-input", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"},
+                   "trace-connect-agent-input");
+  sessions.authenticate("agent-input", "trace-auth-agent-input");
+  const std::string token = sessions
+                                .activate("agent-input", {"2026-07-28"}, {},
+                                          "trace-active-agent-input")
+                                .token.value;
+  const nlohmann::json arguments = {
+      {"events",
+       {{{"type", "input.text"},
+         {"payload", {{"text", "z"}}},
+         {"modifiers", nlohmann::json::array()}}}}};
+
+  std::vector<ControlOutcome> changed;
+  ASSERT_TRUE(dispatcher->submit(envelope("input.inject", child->address(),
+                                          arguments, "input-changed",
+                                          std::nullopt, "agent-input", token),
+                                 [&changed](ControlOutcome outcome) {
+                                   changed.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_EQ(changed.size(), 1u);
+  ASSERT_TRUE(changed[0].error.has_value());
+  EXPECT_EQ(changed[0].error->code, ControlErrorCode::ConsentRequired);
+  const auto input_approval = approvals.find("control-1");
+  ASSERT_TRUE(input_approval.has_value());
+  EXPECT_EQ(
+      input_approval->request.arguments.at("events").at(0).at("payload").at(
+          "text"),
+      "[REDACTED]");
+  ASSERT_TRUE(focus.request_focus(*root, "input-focus-changed"));
+  approvals.present("control-1");
+  approvals.decide_operator("control-1", ApprovalVerdict::Allow,
+                            ApprovalScope::Once);
+  application.queue().drain(4096);
+  ASSERT_EQ(changed.size(), 2u);
+  ASSERT_TRUE(changed.back().error.has_value());
+  EXPECT_EQ(changed.back().error->code, ControlErrorCode::ValidationFailed);
+  EXPECT_TRUE(std::none_of(journal.begin(), journal.end(),
+                           [](const avui::Event &event) {
+                             return event.source == "control:input";
+                           }));
+
+  ASSERT_TRUE(focus.request_focus(*child, "input-focus-restored"));
+  std::vector<ControlOutcome> allowed;
+  ASSERT_TRUE(dispatcher->submit(envelope("input.inject", child->address(),
+                                          arguments, "input-allowed",
+                                          std::nullopt, "agent-input", token),
+                                 [&allowed](ControlOutcome outcome) {
+                                   allowed.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  approvals.present("control-2");
+  approvals.decide_operator("control-2", ApprovalVerdict::Allow,
+                            ApprovalScope::Once);
+  application.queue().drain(4096);
+  ASSERT_EQ(allowed.size(), 2u);
+  EXPECT_TRUE(allowed.back().ok());
+  ASSERT_FALSE(journal.empty());
+  EXPECT_EQ(journal.back().source, "control:input");
+  EXPECT_EQ(journal.back().trace_id, "trace-input-allowed");
 }
 
 TEST_F(ControlDispatcherFixture, ResolvesLiveHierarchy) {

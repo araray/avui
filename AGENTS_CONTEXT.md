@@ -14211,3 +14211,40 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `snapshot.capture`, `snapshot.restore`, and `lifecycle.control`. Remembered-
   policy persistence/revalidation and its public inspection/revocation route
   remain separate work before MCP/AHP adapters.
+
+### R34 — guarded routed `input.inject` (AVUI-CTL-011/015/017/021/022)
+
+- Reconciled restored file 10's Table 11.5 row with the runtime event model and
+  recorded the previously missing exact wire contract. `input.inject` accepts
+  only `{"events": [...]}` with 1–256 closed `InputProjection` objects across
+  the seven supported key, text, paste, mouse-button, mouse-motion, and wheel
+  event types. Payloads and modifiers are normalized before execution; trace,
+  sequence, timestamp, source, and target remain runtime-owned.
+- Both runtimes resolve View targets against the current selected View and
+  widget targets exactly. They preflight the whole batch against focus,
+  hit-testing, predicted pointer capture, mount, effective visibility, and
+  enablement before emitting any event, so a scope escape or stale target
+  rejects atomically. Accepted input enters the ordinary event router with the
+  envelope trace and the application emitter `control:input`; no second input
+  path was introduced. The exact result is `{eventsDelivered, target}`.
+- Both dispatchers perform synchronous closed-shape validation, require S3
+  target-scoped `input.inject` authority for external sessions at admission and
+  again on the central writer, and use the existing consent/allow-once
+  continuation. All non-null injected text is redacted from consent and audit
+  projections while the pre-redaction payload digest remains authoritative.
+  Capability profiles now advertise the row, and successful execution appends
+  the dedicated `input.inject` audit event plus the ordinary operation result.
+- Mirrored tests route all seven event families, verify normalization and trace
+  propagation, reject malformed grapheme payloads before queueing, prove mixed
+  keyboard/pointer scope failures are atomic, and cover consent redaction,
+  focus drift before approval, allow-once execution, and exact widget scope.
+  The full pre-guard repository gate passed **1533/1533 CTest registrations**
+  and **1714 Python tests with 18 expected platform skips**. After the final
+  target-eligibility guard, the warning-clean native rebuild, both focused
+  native tests, all 40 Python dispatcher tests, repository Ruff, strict mypy
+  over **200 package files**, schema drift/copy checks, formatting, and diff
+  hygiene are green. No CI/workflow file was touched.
+- Next: implement `binding.update`. The five remaining Table 11.5 handlers are
+  `binding.update`, `model.export`, `snapshot.capture`, `snapshot.restore`, and
+  `lifecycle.control`; remembered-policy persistence/revalidation and its
+  inspection/revocation route remain separate work before MCP/AHP adapters.

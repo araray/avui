@@ -16,9 +16,14 @@
 #include <avui/data/manager.hpp>
 #include <avui/data/models.hpp>
 #include <avui/data/provider.hpp>
+#include <avui/events/node.hpp>
+#include <avui/events/router.hpp>
+#include <avui/input/keys.hpp>
 #include <avui/runtime/application.hpp>
+#include <avui/runtime/event.hpp>
 #include <avui/tags/index.hpp>
 #include <avui/tags/selection.hpp>
+#include <avui/text/grapheme.hpp>
 #include <avui/text/utf8.hpp>
 #include <avui/widget/semantic_tree.hpp>
 #include <avui/widget/widget.hpp>
@@ -681,6 +686,166 @@ nlohmann::json SelectionResult::to_json() const {
   return {{"ranges", ranges}, {"memberCount", member_count}};
 }
 
+nlohmann::json validate_input_events(const nlohmann::json &events) {
+  if (!events.is_array() || events.empty() || events.size() > 256) {
+    fail("input events must be an array containing 1 to 256 projections");
+  }
+  require_exact_json(events);
+  static const std::set<std::string> types = {
+      "input.key.pressed",   "input.text",        "input.paste",
+      "input.mouse.pressed", "input.mouse.moved", "input.mouse.released",
+      "input.mouse.wheel"};
+  static const std::set<std::string> known_modifiers = {"alt", "ctrl", "meta",
+                                                        "shift"};
+  static const std::set<std::string> mouse_buttons = {"none", "left", "middle",
+                                                      "right"};
+  auto exact_keys = [](const nlohmann::json &value,
+                       const std::set<std::string> &keys) {
+    if (!value.is_object() || value.size() != keys.size()) {
+      return false;
+    }
+    for (const auto &[key, item] : value.items()) {
+      (void)item;
+      if (keys.count(key) == 0) {
+        return false;
+      }
+    }
+    return true;
+  };
+  auto unsigned_value = [](const nlohmann::json &value, std::uint64_t maximum) {
+    if (value.is_number_unsigned()) {
+      return value.get<std::uint64_t>() <= maximum;
+    }
+    return value.is_number_integer() && value.get<std::int64_t>() >= 0 &&
+           static_cast<std::uint64_t>(value.get<std::int64_t>()) <= maximum;
+  };
+
+  for (const nlohmann::json &projection : events) {
+    if (!exact_keys(projection, {"type", "payload", "modifiers"}) ||
+        !projection.at("type").is_string() ||
+        types.count(projection.at("type").get<std::string>()) == 0 ||
+        !projection.at("payload").is_object() ||
+        !projection.at("modifiers").is_array()) {
+      fail("input projection shape or type is invalid");
+    }
+    const std::string type = projection.at("type").get<std::string>();
+    std::vector<std::string> modifiers;
+    for (const nlohmann::json &item : projection.at("modifiers")) {
+      if (!item.is_string()) {
+        fail("input projection modifiers must be strings");
+      }
+      modifiers.push_back(item.get<std::string>());
+    }
+    if (!std::is_sorted(modifiers.begin(), modifiers.end()) ||
+        std::adjacent_find(modifiers.begin(), modifiers.end()) !=
+            modifiers.end() ||
+        std::any_of(modifiers.begin(), modifiers.end(),
+                    [&](const std::string &item) {
+                      return known_modifiers.count(item) == 0;
+                    })) {
+      fail("input projection modifiers must be sorted, unique, and known");
+    }
+    const nlohmann::json &payload = projection.at("payload");
+    if (type == "input.key.pressed") {
+      if (!exact_keys(payload, {"key", "repeat", "text"}) ||
+          !payload.at("key").is_string() ||
+          payload.at("key").get_ref<const std::string &>().empty() ||
+          !payload.at("text").is_null() || !payload.at("repeat").is_boolean()) {
+        fail("key payload values are invalid");
+      }
+      try {
+        const input::KeyChord chord = input::parse_key_chord(
+            payload.at("key").get_ref<const std::string &>());
+        if (chord.canonical() != payload.at("key").get<std::string>() ||
+            chord.modifiers != modifiers) {
+          fail("key chord and modifiers must use the same canonical spelling");
+        }
+      } catch (const input::KeyError &) {
+        fail("key chord is invalid");
+      }
+      continue;
+    }
+    if (type == "input.text") {
+      if (!exact_keys(payload, {"text"}) || !payload.at("text").is_string()) {
+        fail("text payload shape is invalid");
+      }
+      const std::string &text =
+          payload.at("text").get_ref<const std::string &>();
+      if (text.empty() || !text::is_valid_utf8(text) ||
+          text::decode_to_utf32(text).size() > 4096 ||
+          text::grapheme_count(text) != 1) {
+        fail("text payload must contain exactly one bounded grapheme");
+      }
+      continue;
+    }
+    if (type == "input.paste") {
+      if (!exact_keys(payload, {"size", "text", "truncated"}) ||
+          !payload.at("text").is_string() ||
+          !unsigned_value(payload.at("size"),
+                          std::numeric_limits<std::uint32_t>::max()) ||
+          !payload.at("truncated").is_boolean()) {
+        fail("paste payload values are invalid");
+      }
+      const std::string &text =
+          payload.at("text").get_ref<const std::string &>();
+      if (!text::is_valid_utf8(text)) {
+        fail("paste text must be valid UTF-8");
+      }
+      const std::uint64_t size = payload.at("size").get<std::uint64_t>();
+      const bool truncated = payload.at("truncated").get<bool>();
+      if (size < text.size() || (!truncated && size != text.size())) {
+        fail("paste size metadata is inconsistent");
+      }
+      continue;
+    }
+    if (!exact_keys(payload,
+                    {"button", "capture", "delta_x", "delta_y", "x", "y"}) ||
+        !unsigned_value(payload.at("x"), 1'000'000) ||
+        !unsigned_value(payload.at("y"), 1'000'000) ||
+        !payload.at("button").is_string() ||
+        mouse_buttons.count(payload.at("button").get<std::string>()) == 0 ||
+        !payload.at("delta_x").is_number_integer() ||
+        !payload.at("delta_y").is_number_integer() ||
+        !payload.at("capture").is_boolean() ||
+        payload.at("capture").get<bool>()) {
+      fail("mouse payload values are invalid");
+    }
+    const std::int64_t delta_x = payload.at("delta_x").get<std::int64_t>();
+    const std::int64_t delta_y = payload.at("delta_y").get<std::int64_t>();
+    if (delta_x < std::numeric_limits<std::int32_t>::min() ||
+        delta_x > std::numeric_limits<std::int32_t>::max() ||
+        delta_y < std::numeric_limits<std::int32_t>::min() ||
+        delta_y > std::numeric_limits<std::int32_t>::max()) {
+      fail("mouse deltas exceed their bound");
+    }
+    if (type == "input.mouse.wheel") {
+      if (payload.at("button") != "none" || (delta_x == 0 && delta_y == 0)) {
+        fail("mouse wheel payload is invalid");
+      }
+    } else if (delta_x != 0 || delta_y != 0) {
+      fail("non-wheel mouse deltas must be zero");
+    }
+  }
+  return events;
+}
+
+void InputResult::validate() const {
+  try {
+    const Address parsed = parse(target);
+    if (canonicalize(target) != target || (parsed.object_class() != "view" &&
+                                           parsed.object_class() != "widget")) {
+      fail("input result target is invalid");
+    }
+  } catch (const AddressError &) {
+    fail("input result target is invalid");
+  }
+}
+
+nlohmann::json InputResult::to_json() const {
+  validate();
+  return {{"eventsDelivered", events_delivered}, {"target", target}};
+}
+
 void CommandInvocationAdmission::validate() const {
   if (capability != "command.invoke" && capability != "provider.exec") {
     fail("command admission capability is invalid");
@@ -1034,6 +1199,81 @@ RuntimeControlObjectResolver::selection_apply(std::string_view canonical_target,
     fail("no live selection member accepts the requested ranges");
   }
   SelectionResult result{std::move(applied), member_count};
+  result.validate();
+  return result;
+}
+
+std::optional<InputResult>
+RuntimeControlObjectResolver::input_inject(std::string_view canonical_target,
+                                           const nlohmann::json &events,
+                                           std::string_view trace_id) {
+  const nlohmann::json projections = validate_input_events(events);
+  const auto report = inspect(canonical_target);
+  if (!report ||
+      (report->object_class != "view" && report->object_class != "widget")) {
+    return std::nullopt;
+  }
+  events::Router *router = tree_->router();
+  if (router == nullptr) {
+    fail("input router is unavailable");
+  }
+
+  Widget *exact_widget = nullptr;
+  if (report->object_class == "view") {
+    if (report->identifier != selected_view_id_ ||
+        canonical_target != selected_view_address_) {
+      fail("input target view is not selected");
+    }
+  } else {
+    exact_widget = tree_->find(report->identifier);
+    if (exact_widget == nullptr ||
+        exact_widget->address() != canonical_target) {
+      return std::nullopt;
+    }
+    if (!exact_widget->mounted() ||
+        !events::effectively_visible(*exact_widget) ||
+        exact_widget->enablement() != Enablement::ENABLED) {
+      fail("widget-scoped input target is not eligible for routing");
+    }
+    const events::Node *predicted_capture = router->pointer_capture();
+    for (const nlohmann::json &projection : projections) {
+      const std::string type = projection.at("type").get<std::string>();
+      if (type == "input.key.pressed" || type == "input.text" ||
+          type == "input.paste") {
+        const focus::FocusManager *manager = tree_->focus_manager();
+        if (manager == nullptr || manager->focused() != exact_widget) {
+          fail("widget-scoped keyboard input requires exact current focus");
+        }
+        continue;
+      }
+      const nlohmann::json &payload = projection.at("payload");
+      const events::HitResult physical = events::hit_test(
+          router->roots(), Point{payload.at("x").get<std::int32_t>(),
+                                 payload.at("y").get<std::int32_t>()});
+      const events::Node *target =
+          predicted_capture == nullptr ? physical.target : predicted_capture;
+      if (target != exact_widget) {
+        fail("widget-scoped mouse input does not resolve to the exact target");
+      }
+      if (type == "input.mouse.pressed") {
+        predicted_capture = target;
+      } else if (type == "input.mouse.released") {
+        predicted_capture = nullptr;
+      }
+    }
+  }
+
+  EventEmitter emitter([this] { return application_->next_sequence(); },
+                       application_->clock(), "control:input");
+  for (const nlohmann::json &projection : projections) {
+    router->dispatch_input(
+        emitter.emit(projection.at("type").get<std::string>(),
+                     projection.at("payload"), std::nullopt, EventPhase::Target,
+                     projection.at("modifiers").get<std::vector<std::string>>(),
+                     std::string(trace_id)));
+  }
+  InputResult result{static_cast<std::uint32_t>(projections.size()),
+                     std::string(canonical_target)};
   result.validate();
   return result;
 }

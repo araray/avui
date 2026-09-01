@@ -65,6 +65,7 @@ from avui.data import (
     TreeModel,
 )
 from avui.focus import FocusManager, ScopeConfig
+from avui.events import EventRouter
 from avui.tags import Provenance, SelectionManager, SelectionMode, TagIndex
 from avui.widget import (
     Property,
@@ -140,11 +141,14 @@ class RuntimeFixture:
         self.emitter = EventEmitter(next_event_sequence, self.clock, "control-test")
         self.commands = CommandRegistry(self.emitter)
         self.focus = FocusManager(self.emitter)
+        self.router = EventRouter(self.emitter, self.commands)
+        self.router.set_focus_manager(self.focus)
         self.tree = WidgetTree(
             WidgetTreeConfig(
                 self.application.queue,
                 address_prefix="avui://app/demo/view/main/widget/",
                 focus_manager=self.focus,
+                router=self.router,
             )
         )
         root = Widget(WidgetConfig("root", type_name="Stack"))
@@ -546,6 +550,255 @@ def test_provider_command_requires_consent_and_rechecks_exposure(
     runtime.application.queue.drain(4096)
     assert allowed[-1].ok
     assert calls == 1
+
+
+def test_input_inject_routes_normalized_events_and_rejects_partial_scope_escape(
+    runtime: RuntimeFixture,
+) -> None:
+    root = runtime.tree.find("root")
+    child = runtime.tree.find("child")
+    assert root is not None and child is not None
+    runtime.focus.push_scope(ScopeConfig("main", root))
+    assert runtime.focus.request_focus(child, "input-test")
+    journal: list[object] = []
+    runtime.router.set_journal(journal.append)
+    batch = {
+        "events": [
+            {
+                "type": "input.key.pressed",
+                "payload": {"key": "Enter", "text": None, "repeat": False},
+                "modifiers": [],
+            },
+            {
+                "type": "input.text",
+                "payload": {"text": "é"},
+                "modifiers": [],
+            },
+            {
+                "type": "input.paste",
+                "payload": {"text": "ok", "size": 2, "truncated": False},
+                "modifiers": [],
+            },
+            {
+                "type": "input.mouse.pressed",
+                "payload": {
+                    "x": 0,
+                    "y": 0,
+                    "button": "left",
+                    "delta_x": 0,
+                    "delta_y": 0,
+                    "capture": False,
+                },
+                "modifiers": [],
+            },
+            {
+                "type": "input.mouse.moved",
+                "payload": {
+                    "x": 1,
+                    "y": 1,
+                    "button": "left",
+                    "delta_x": 0,
+                    "delta_y": 0,
+                    "capture": False,
+                },
+                "modifiers": [],
+            },
+            {
+                "type": "input.mouse.released",
+                "payload": {
+                    "x": 1,
+                    "y": 1,
+                    "button": "left",
+                    "delta_x": 0,
+                    "delta_y": 0,
+                    "capture": False,
+                },
+                "modifiers": [],
+            },
+            {
+                "type": "input.mouse.wheel",
+                "payload": {
+                    "x": 1,
+                    "y": 1,
+                    "button": "none",
+                    "delta_x": 0,
+                    "delta_y": -1,
+                    "capture": False,
+                },
+                "modifiers": [],
+            },
+        ]
+    }
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "input.inject",
+            "avui://app/demo/view/main",
+            batch,
+            identifier="input-batch",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[0].result == {
+        "eventsDelivered": 7,
+        "target": "avui://app/demo/view/main",
+    }
+    assert len(journal) >= 7
+    assert all(getattr(event, "trace_id") == "trace-input-batch" for event in journal)
+    assert any(
+        record.trace_id == "trace-input-batch" and record.event == "input.inject"
+        for record in runtime.audit.records
+    )
+
+    before = len(journal)
+    escaped = {
+        "events": [
+            {
+                "type": "input.text",
+                "payload": {"text": "x"},
+                "modifiers": [],
+            },
+            {
+                "type": "input.mouse.pressed",
+                "payload": {
+                    "x": 0,
+                    "y": 0,
+                    "button": "left",
+                    "delta_x": 0,
+                    "delta_y": 0,
+                    "capture": False,
+                },
+                "modifiers": [],
+            },
+        ]
+    }
+    outcomes.clear()
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "input.inject",
+            child.address,
+            escaped,
+            identifier="input-escaped",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[0].error is not None
+    assert outcomes[0].error.code is ControlErrorCode.VALIDATION_FAILED
+    assert len(journal) == before
+
+    depth = runtime.application.queue.depth(Lane.INTERNAL)
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope(
+                "input.inject",
+                child.address,
+                {
+                    "events": [
+                        {
+                            "type": "input.text",
+                            "payload": {"text": "ab"},
+                            "modifiers": [],
+                        }
+                    ]
+                },
+                identifier="input-invalid",
+                session_id="internal",
+                capability_token="internal",
+            ),
+            lambda _outcome: None,
+        )
+    assert runtime.application.queue.depth(Lane.INTERNAL) == depth
+
+
+def test_input_inject_requires_consent_and_rechecks_exact_widget_scope(
+    runtime: RuntimeFixture,
+) -> None:
+    root = runtime.tree.find("root")
+    child = runtime.tree.find("child")
+    assert root is not None and child is not None
+    runtime.focus.push_scope(ScopeConfig("main", root))
+    assert runtime.focus.request_focus(child, "input-consent")
+    journal: list[object] = []
+    runtime.router.set_journal(journal.append)
+    runtime.sessions.connect(
+        "agent-input",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect-agent-input",
+    )
+    runtime.sessions.authenticate("agent-input", "trace-auth-agent-input")
+    token = runtime.sessions.activate(
+        "agent-input", ("2026-07-28",), (), "trace-active-agent-input"
+    ).token.value
+    arguments = {
+        "events": [
+            {
+                "type": "input.text",
+                "payload": {"text": "z"},
+                "modifiers": [],
+            }
+        ]
+    }
+
+    changed: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "input.inject",
+            child.address,
+            arguments,
+            identifier="input-changed",
+            session_id="agent-input",
+            capability_token=token,
+        ),
+        changed.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert changed[0].error is not None
+    assert changed[0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    input_approval = runtime.approvals.find("control-1")
+    assert input_approval is not None
+    assert input_approval.request.arguments["events"][0]["payload"]["text"] == (
+        "[REDACTED]"
+    )
+    assert runtime.focus.request_focus(root, "input-focus-changed")
+    runtime.approvals.present("control-1")
+    runtime.approvals.decide_operator(
+        "control-1", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
+    )
+    runtime.application.queue.drain(4096)
+    assert changed[-1].error is not None
+    assert changed[-1].error.code is ControlErrorCode.VALIDATION_FAILED
+    assert not any(getattr(event, "source") == "control:input" for event in journal)
+
+    assert runtime.focus.request_focus(child, "input-focus-restored")
+    allowed: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "input.inject",
+            child.address,
+            arguments,
+            identifier="input-allowed",
+            session_id="agent-input",
+            capability_token=token,
+        ),
+        allowed.append,
+    )
+    runtime.application.queue.drain(4096)
+    runtime.approvals.present("control-2")
+    runtime.approvals.decide_operator(
+        "control-2", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
+    )
+    runtime.application.queue.drain(4096)
+    assert allowed[-1].ok
+    assert journal
+    assert getattr(journal[-1], "source") == "control:input"
+    assert getattr(journal[-1], "trace_id") == "trace-input-allowed"
 
 
 def test_resolver_exposes_live_view_and_widget_hierarchy(

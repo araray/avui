@@ -97,6 +97,7 @@ from .runtime_objects import (
     ControlObjectResolver,
     ControlObjectResolverError,
     FocusSetResult,
+    InputResult,
     InspectionReport,
     ObjectState,
     PropertySetResult,
@@ -106,6 +107,7 @@ from .runtime_objects import (
     RuntimeControlObjectResolver,
     RuntimeSnapshotRecord,
     WatchSnapshot,
+    validate_input_events,
 )
 from .dispatcher import (
     ControlDispatcher,
@@ -156,6 +158,7 @@ __all__ = [
     "ControlObjectResolverError",
     "ControlOutcome",
     "FocusSetResult",
+    "InputResult",
     "ImplementationCapabilityProfile",
     "ImplementationIdentity",
     "McpCapabilities",
@@ -176,6 +179,7 @@ __all__ = [
     "ScrollResult",
     "SelectionResult",
     "WatchSnapshot",
+    "validate_input_events",
     "OPERATION_CATALOG_SCHEMA",
     "CancellationMode",
     "CapabilityMode",

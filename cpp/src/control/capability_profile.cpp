@@ -436,6 +436,7 @@ ImplementationCapabilityProfile current_implementation_capability_profile() {
                                       "focus.set",
                                       "selection.apply",
                                       "scroll.to",
+                                      "input.inject",
                                       "provider.refresh",
                                       "approval.decide"};
   profile.control_plane.max_envelope_bytes = kDefaultMaxEnvelopeBytes;

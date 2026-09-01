@@ -74,6 +74,8 @@ struct DispatchArguments {
   std::optional<nlohmann::json> scroll_anchor;
   std::optional<nlohmann::json> command_arguments;
   std::optional<CommandInvocationAdmission> command_admission;
+  std::optional<nlohmann::json> input_events;
+  std::optional<nlohmann::json> input_redacted_arguments;
 };
 
 struct CapabilityOverride {
@@ -112,6 +114,31 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
   if (envelope.method == "command.invoke") {
     DispatchArguments result;
     result.command_arguments = envelope.arguments;
+    return result;
+  }
+  if (envelope.method == "input.inject") {
+    if (envelope.arguments.size() != 1 ||
+        envelope.arguments.find("events") == envelope.arguments.end()) {
+      envelope_fail("input.inject arguments must contain exactly events");
+    }
+    DispatchArguments result;
+    try {
+      result.input_events =
+          validate_input_events(envelope.arguments.at("events"));
+      nlohmann::json redacted = *result.input_events;
+      for (nlohmann::json &projection : redacted) {
+        nlohmann::json &payload = projection.at("payload");
+        if (payload.find("text") != payload.end() &&
+            !payload.at("text").is_null()) {
+          payload["text"] = "[REDACTED]";
+        }
+      }
+      result.input_redacted_arguments =
+          nlohmann::json{{"events", std::move(redacted)}};
+    } catch (const std::exception &failure) {
+      envelope_fail(std::string("input.inject arguments are invalid: ") +
+                    failure.what());
+    }
     return result;
   }
   if (envelope.method == "inspect" || envelope.method == "get" ||
@@ -737,6 +764,60 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
         return ControlOutcome::failure(
             envelope, error(ControlErrorCode::ValidationFailed, "widget", false,
                             "scroll target rejected the requested position",
+                            nlohmann::json{{"target", envelope.target},
+                                           {"diagnostic", failure.what()}}));
+      }
+    }
+
+    if (envelope.method == "input.inject") {
+      const GrantId required = GrantId::InputInject;
+      if (external_session) {
+        const AuthorizationResult authorization = sessions->authorize(
+            *external_session,
+            envelope.capability_token
+                ? std::optional<std::string_view>(*envelope.capability_token)
+                : std::nullopt,
+            required, envelope.target);
+        const bool allowed =
+            authorization == AuthorizationResult::Granted ||
+            (one_shot && one_shot->matches(required, envelope.target) &&
+             (authorization == AuthorizationResult::Denied ||
+              authorization == AuthorizationResult::OutOfScope));
+        if (!allowed) {
+          audit_capability(audit, sessions, envelope, required, authorization);
+          return ControlOutcome::failure(
+              envelope,
+              error(
+                  authorization == AuthorizationResult::SessionNotActive
+                      ? ControlErrorCode::SessionNotActive
+                      : ControlErrorCode::CapabilityDenied,
+                  "capability",
+                  authorization == AuthorizationResult::TokenExpired,
+                  "control session cannot inject input into this target",
+                  nlohmann::json{{"target", envelope.target},
+                                 {"authorization", to_string(authorization)}}));
+        }
+      }
+      try {
+        if (!arguments.input_events) {
+          throw std::logic_error("input events were not validated");
+        }
+        const auto result = resolver->input_inject(
+            envelope.target, *arguments.input_events, envelope.trace_id);
+        if (!result) {
+          return ControlOutcome::failure(
+              envelope, error(ControlErrorCode::AddressUnresolvable, "protocol",
+                              false, "control target is no longer live",
+                              nlohmann::json{{"target", envelope.target}}));
+        }
+        const nlohmann::json payload = result->to_json();
+        audit_append(audit, sessions, envelope, "input.inject", "succeeded",
+                     payload);
+        return ControlOutcome::success(envelope, payload);
+      } catch (const std::exception &failure) {
+        return ControlOutcome::failure(
+            envelope, error(ControlErrorCode::ValidationFailed, "widget", false,
+                            "input target rejected the normalized event batch",
                             nlohmann::json{{"target", envelope.target},
                                            {"diagnostic", failure.what()}}));
       }
@@ -2211,10 +2292,12 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
   ControlEnvelope audit_envelope = envelope;
   if (arguments.command_admission) {
     audit_envelope.arguments = arguments.command_admission->redacted_arguments;
+  } else if (arguments.input_redacted_arguments) {
+    audit_envelope.arguments = *arguments.input_redacted_arguments;
   }
   audit_append(audit, sessions, envelope, "operation.invoke", "pending",
                envelope.to_json(), {}, approval_reference(envelope), {},
-               arguments.command_admission
+               arguments.command_admission || arguments.input_redacted_arguments
                    ? std::optional<nlohmann::json>{audit_envelope.to_json()}
                    : std::optional<nlohmann::json>{});
 
@@ -2313,6 +2396,8 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
             descriptor.side_effect, envelope.target,
             arguments.command_admission
                 ? arguments.command_admission->redacted_arguments
+            : arguments.input_redacted_arguments
+                ? *arguments.input_redacted_arguments
                 : envelope.arguments,
             *external_session, session->adapter, session->identity});
       } catch (const std::exception &) {
@@ -2321,7 +2406,8 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
       }
       audit_policy(audit, sessions, envelope, *required, authorization,
                    decision.verdict, approval_ref,
-                   arguments.command_admission
+                   arguments.command_admission ||
+                           arguments.input_redacted_arguments
                        ? std::optional<nlohmann::json>{audit_envelope.to_json()}
                        : std::optional<nlohmann::json>{});
       if (decision.verdict == CapabilityPolicyVerdict::ConsentRequired) {
@@ -2456,6 +2542,8 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
              approval.arguments =
                  arguments.command_admission
                      ? arguments.command_admission->redacted_arguments
+                 : arguments.input_redacted_arguments
+                     ? *arguments.input_redacted_arguments
                      : selected->policy->redact_arguments(envelope.arguments);
              approval.origin =
                  ApprovalOrigin{ApprovalOriginKind::External,

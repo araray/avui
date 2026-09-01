@@ -183,6 +183,40 @@ in-flight retries join the original invocation and completed retries return
 the recorded first result without running the handler again; reusing a key for
 a different method, target, or argument object is a validation failure.
 
+`input.inject` accepts exactly `{ "events": [InputProjection, ...] }`, with
+between 1 and 256 projections. An `InputProjection` contains exactly `type`,
+`payload`, and `modifiers`; callers cannot supply sequence, time, source,
+target, phase, handled/default-prevented state, or trace fields. `type` is one
+of `input.key.pressed`, `input.text`, `input.paste`,
+`input.mouse.pressed`, `input.mouse.moved`, `input.mouse.released`, or
+`input.mouse.wheel`. `modifiers` is a sorted, duplicate-free subset of
+`alt`, `ctrl`, `meta`, and `shift`. Payloads use the normalized file 04
+shapes: key `{key,text,repeat}` (canonical chord, null text, boolean repeat),
+text `{text}` (exactly one non-empty grapheme), paste
+`{text,size,truncated}` (UTF-8 byte size equal to the text unless truncation is
+declared, in which case it is no smaller), and mouse
+`{x,y,button,delta_x,delta_y,capture}` (non-negative bounded cell coordinates,
+closed button names, bounded integer deltas, and `capture: false`; pointer
+capture remains router-owned). Non-wheel mouse deltas are zero; wheel events
+use button `none` and at least one non-zero delta. The complete batch is
+validated before queue admission and revalidated on the runtime writer.
+
+The runtime stamps each projection through the application event emitter with
+source `control:input` and the envelope trace ID, then passes it through the
+ordinary input router. A selected-View target admits routing within that
+View's current composition. A widget target is an exact authority boundary:
+keyboard/text/paste require that widget to be focused, while each mouse event
+must resolve to it through current/predicted pointer capture or physical hit
+testing; the whole batch is scope-checked before its first event is delivered.
+Another View, an absent router, a changed focus/hit target, or any malformed
+projection fails closed without partial delivery. The exact result is
+`{ "eventsDelivered": uint32, "target": canonical-address }`; the count is
+the number of normalized events handed to the router, whether or not a widget
+handler marks them handled. Because no command argument schema exists to
+classify an injected keystroke, every non-null injected `text` field is
+treated as sensitive and replaced in consent/audit projections; the audit
+payload digest still commits to the original projection batch.
+
 `selection.apply` replaces the target's current selection and has the exact
 argument shape `{ "ranges": [Range] }`, bounded to 4,096 ranges; an empty
 array clears selection. List/tree ranges are `{ "key": exact-json }`. Table

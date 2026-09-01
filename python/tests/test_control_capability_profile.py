@@ -99,6 +99,7 @@ def test_current_profile_advertises_only_the_complete_control_rows() -> None:
         "focus.set",
         "selection.apply",
         "scroll.to",
+        "input.inject",
         "provider.refresh",
         "approval.decide",
     ]

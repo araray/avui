@@ -553,6 +553,7 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
                 "focus.set",
                 "selection.apply",
                 "scroll.to",
+                "input.inject",
                 "provider.refresh",
                 "approval.decide",
             ),

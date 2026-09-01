@@ -116,6 +116,7 @@ class Router : private Node::DestroyListener {
     void set_roots(std::vector<const Node*> roots) {
         roots_ = std::move(roots);
     }
+    const std::vector<const Node *> &roots() const { return roots_; }
 
     // Post-dispatch journal: receives every event once dispatch completes,
     // with its final handled/default_prevented state (Schema 5.3 immutability
