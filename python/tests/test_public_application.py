@@ -21,10 +21,16 @@ from avui import (
 from avui._bootstrap import bootstrap_builtins
 from avui._command import command_declarations
 from avui.backend import HeadlessBackend
-from avui.data import BindingError
+from avui.data import (
+    BindingError,
+    Provider,
+    ProviderConfig,
+    ProviderMode,
+    ProviderState,
+)
 from avui.data.providers import CallableProvider
 from avui.layout import Vertical
-from avui.runtime import AppState
+from avui.runtime import AppState, Scope, ScopeKind
 from avui.widgets import Label, Stack, Table
 
 
@@ -205,6 +211,50 @@ async def test_recovered_provider_to_table_example_runs_through_native_binding()
     assert [column.key for column in table.columns] == ["core", "percent"]
     assert "CPU per core" in backend.plain_text()
     assert "12.5" in backend.plain_text()
+
+
+@pytest.mark.asyncio
+async def test_public_provider_lifecycle_is_owned_by_its_asyncio_scope_task() -> None:
+    app = Application(id="provider-scope", backend=HeadlessBackend())
+    app.set_root(Label("Scoped provider"))
+    started = asyncio.Event()
+
+    class ScopedLifecycleProvider(Provider):
+        def __init__(self) -> None:
+            super().__init__(ProviderConfig("scoped", mode=ProviderMode.PUSH))
+            self.start_task: asyncio.Task[object] | None = None
+            self.stop_task: asyncio.Task[object] | None = None
+            self.start_scope: Scope | None = None
+            self.stop_scope: Scope | None = None
+
+        def on_start(self) -> None:
+            self.start_task = asyncio.current_task()
+            self.start_scope = app.providers.application.async_runtime.current_scope
+            started.set()
+
+        def on_stop(self) -> None:
+            self.stop_task = asyncio.current_task()
+            self.stop_scope = app.providers.application.async_runtime.current_scope
+
+    provider = ScopedLifecycleProvider()
+    app.providers.add(provider)
+    running = asyncio.create_task(app.run_until_stopped())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+        provider_scope = provider.provider_scope
+        assert provider.state is ProviderState.READY
+        assert provider.start_task is not None
+        assert provider.start_scope is provider_scope
+        assert provider_scope.kind is ScopeKind.PROVIDER
+        assert app.providers.application.async_runtime.counters(provider_scope).active == 1
+    finally:
+        app.stop(reason="provider scope verified")
+
+    assert await asyncio.wait_for(running, timeout=1) == 0
+    assert provider.state.value == ProviderState.STOPPED.value
+    assert provider.stop_task is provider.start_task
+    assert provider.stop_scope is provider.start_scope
+    assert provider.start_scope is not None and provider.start_scope.torn_down
 
 
 def test_bind_rejects_unresolved_source_before_backend_startup() -> None:

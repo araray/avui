@@ -532,9 +532,9 @@ class Application:
             self._runtime.views.activate(view.id, "library startup")
             self._runtime.drain(4096)
 
-        def start_providers(_application: RuntimeApplication) -> None:
+        async def start_providers(_application: RuntimeApplication) -> None:
             self._binding_engine.synchronize()
-            self.providers.start_all()
+            await self.providers.start_all_async()
             self._runtime.drain(4096)
 
         def establish_focus(_application: RuntimeApplication) -> None:
@@ -546,8 +546,8 @@ class Application:
         def first_frame_committed(_application: RuntimeApplication) -> None:
             owners.tree.note_frame_committed()
 
-        def stop_providers(_application: RuntimeApplication) -> None:
-            self.providers.shutdown()
+        async def stop_providers(_application: RuntimeApplication) -> None:
+            await self.providers.shutdown_async()
 
         def unmount_tree(_application: RuntimeApplication) -> None:
             while owners.focus.scope_depth:
@@ -562,14 +562,24 @@ class Application:
         for name, callback in (
             ("resolve_theme", resolve_theme),
             ("mount_tree", mount_tree),
-            ("init_providers_bindings", start_providers),
             ("establish_initial_focus", establish_focus),
             ("commit_first_frame", first_frame_committed),
-            ("cancel_providers_workers", stop_providers),
             ("unmount_tree", unmount_tree),
             ("enter_event_loop", enter_event_loop),
         ):
             self._hooks.append(self._runtime.set_step_hook(name, callback))
+        self._hooks.append(
+            self._runtime.set_async_step_hook(
+                "init_providers_bindings",
+                start_providers,
+            )
+        )
+        self._hooks.append(
+            self._runtime.set_async_step_hook(
+                "cancel_providers_workers",
+                stop_providers,
+            )
+        )
 
     def _prepare(self) -> _RuntimeOwners:
         if self._owners is not None:

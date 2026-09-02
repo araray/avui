@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from collections.abc import Callable
 from copy import deepcopy
@@ -159,6 +160,7 @@ class _Entry:
     fanout_timer: int | None = None
     sample_subscribers: list[_SampleSubscription] = field(default_factory=list)
     state_subscribers: list[tuple[int, StateSubscriber]] = field(default_factory=list)
+    async_task: asyncio.Task[None] | None = None
 
 
 class ProviderManager:
@@ -343,6 +345,76 @@ class ProviderManager:
             )
         provider.start(self._context(entry))
 
+    async def start_async(self, provider_id: str) -> None:
+        if self._shutdown:
+            raise ProviderError("-", "start after manager shutdown", provider_id)
+        application = self.application
+        if application.root_scope.torn_down:
+            raise ProviderError(
+                "-", "start after application scope teardown", provider_id
+            )
+        coordinator = application.async_runtime
+        if not coordinator.started or coordinator.closed:
+            raise ProviderError("-", "start outside asyncio runtime", provider_id)
+        entry = self._entry(provider_id)
+        provider = entry.provider
+        if provider.state not in {ProviderState.CREATED, ProviderState.STOPPED}:
+            raise ProviderError(provider.state, "start", provider.id)
+        existing = entry.async_task
+        if existing is not None and not existing.done():
+            raise ProviderError(provider.state, "start async task twice", provider.id)
+        if provider.state is ProviderState.STOPPED:
+            entry.scope = application.root_scope.create_child(
+                ScopeKind.PROVIDER, f"provider:{provider.id}"
+            )
+        loop = asyncio.get_running_loop()
+        started: asyncio.Future[None] = loop.create_future()
+        context = self._context(entry)
+
+        async def run_lifecycle() -> None:
+            try:
+                provider.start(context)
+                if not started.done():
+                    started.set_result(None)
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                if not started.done():
+                    started.cancel()
+                raise
+            except BaseException as error:
+                if not started.done():
+                    started.set_exception(error)
+                    return
+                raise
+            finally:
+                provider.stop(ProviderReason.SCOPE_CANCELLED)
+
+        task = await coordinator.create_task(
+            entry.scope,
+            run_lifecycle(),
+            name=f"avui-provider:{provider.id}",
+        )
+        entry.async_task = task
+
+        def completed(selected: asyncio.Task[None]) -> None:
+            if not started.done():
+                if selected.cancelled():
+                    started.cancel()
+                else:
+                    error = selected.exception()
+                    if error is None:
+                        error = ProviderError(
+                            provider.state,
+                            "finish async lifecycle before startup",
+                            provider.id,
+                        )
+                    started.set_exception(error)
+            if entry.async_task is selected:
+                entry.async_task = None
+
+        task.add_done_callback(completed)
+        await started
+
     def stop(
         self,
         provider_id: str,
@@ -354,8 +426,15 @@ class ProviderManager:
             entry.provider.stop(reason)
         except BaseException as error:
             errors.append(error)
+        self._finish_stop(entry, errors)
+        self._raise_cleanup_errors("provider stop failed", errors)
+
+    def _finish_stop(
+        self,
+        entry: _Entry,
+        errors: list[BaseException],
+    ) -> None:
         if not self._alive:
-            self._raise_cleanup_errors("provider stop failed", errors)
             return
         if entry.pending is not None:
             entry.provider._note_dropped_post()
@@ -373,7 +452,33 @@ class ProviderManager:
                 entry.scope.teardown()
             except BaseException as error:
                 errors.append(error)
-        self._raise_cleanup_errors("provider stop failed", errors)
+
+    async def stop_async(
+        self,
+        provider_id: str,
+        reason: str = ProviderReason.STOP_REQUEST,
+    ) -> None:
+        entry = self._entry(provider_id)
+        errors: list[BaseException] = []
+        task = entry.async_task
+        if task is not None and not task.done():
+            try:
+                entry.scope.cancel()
+            except BaseException as error:
+                errors.append(error)
+            results = await asyncio.gather(task, return_exceptions=True)
+            for result in results:
+                if isinstance(result, BaseException) and not isinstance(
+                    result, asyncio.CancelledError
+                ):
+                    errors.append(result)
+        if entry.provider.state is not ProviderState.STOPPED:
+            try:
+                entry.provider.stop(reason)
+            except BaseException as error:
+                errors.append(error)
+        self._finish_stop(entry, errors)
+        self._raise_cleanup_errors("provider async stop failed", errors)
 
     def request_refresh(self, provider_id: str) -> ProviderRefreshResult:
         application = self._application
@@ -401,6 +506,12 @@ class ProviderManager:
                 break
             self.start(provider_id)
 
+    async def start_all_async(self) -> None:
+        for provider_id in self.provider_ids:
+            if not self._alive:
+                break
+            await self.start_async(provider_id)
+
     def stop_all(self) -> None:
         errors: list[BaseException] = []
         for provider_id in self.provider_ids:
@@ -412,11 +523,28 @@ class ProviderManager:
                 errors.append(error)
         self._raise_cleanup_errors("provider manager stop failed", errors)
 
+    async def stop_all_async(self) -> None:
+        errors: list[BaseException] = []
+        for provider_id in self.provider_ids:
+            if not self._alive:
+                break
+            try:
+                await self.stop_async(provider_id)
+            except BaseException as error:
+                errors.append(error)
+        self._raise_cleanup_errors("provider manager async stop failed", errors)
+
     def shutdown(self) -> None:
         if self._shutdown:
             return
         self._shutdown = True
         self.stop_all()
+
+    async def shutdown_async(self) -> None:
+        if self._shutdown:
+            return
+        self._shutdown = True
+        await self.stop_all_async()
 
     def close(self) -> None:
         if not self._alive or self._closing:

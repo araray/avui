@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R70; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R71; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -104,6 +104,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   `call_in_loop()` now complete the concurrency cluster through a bounded
   loop-woken queue handoff, application-loop result Futures, and weak mounted-
   widget targeting that cannot retain or mutate disposed targets.
+- AVUI-PY-021 is actively being reconciled. The public high-level Application
+  now starts each provider in one exact provider-scope TaskGroup task and
+  awaits cancellation and `on_stop` in that same task during ordered async
+  shutdown. Restart creates a fresh provider scope/task; hostile cleanup is
+  reported only after scope teardown. The deterministic synchronous manager
+  path remains for direct/virtual-time hosts. The row stays Partial until the
+  declarative host and acquisition adapters use the required loop-native
+  callable/timer/file/process mechanisms, especially
+  `asyncio.create_subprocess_exec` for argv-list processes.
 - AVUI-AGT-022 is complete in both runtimes. Optional line-editing,
   completion, sanitized history-import, and event-stream adapters use bounded
   application registries and controlled trusted package discovery. Python
@@ -15651,3 +15660,42 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   subprocess provider work onto the canonical asyncio provider scopes now
   available from AVUI-PY-011, without replacing the established bounded
   provider/backpressure implementation.
+
+### R71 — asyncio-owned public provider lifecycle (AVUI-PY-021 PARTIAL)
+
+- Reconciled restored file 12's AVUI-PY-021 wording against actual provider
+  execution instead of treating the pre-existing logical `ScopeKind.PROVIDER`
+  nodes as proof of asyncio task ownership. Before this slice, public startup
+  invoked `ProviderManager.start_all()` synchronously and shutdown invoked
+  `shutdown()` from the RuntimeSession writer task; no provider-lifetime task
+  existed in the provider TaskGroup.
+- RuntimeApplication lifecycle steps now support ordered async hooks with the
+  same stable-snapshot/remove semantics as synchronous hooks. RuntimeSession
+  owns matching async startup, queued shutdown handoff, failure cleanup, and
+  bounded coordinator fan-in. Calling the synchronous startup entry when an
+  async lifecycle hook is installed fails before state mutation with retry-safe
+  `runtime.async_startup_required` instead of silently dropping the hook.
+- The high-level Application installs provider startup/shutdown as async hooks.
+  `ProviderManager.start_async()` creates one lifetime coroutine in the exact
+  provider scope TaskGroup, runs `Provider.start()` there, and waits until
+  startup has completed before the lifecycle step advances. Provider/root
+  cancellation cancels that task; its `finally` runs `Provider.stop()` while
+  the same task and provider ContextVar scope remain current.
+- `stop_async()`, `stop_all_async()`, and `shutdown_async()` cancel and await
+  the owned lifetime tasks before bounded pending-sample cleanup and scope
+  teardown. Restarted providers get a new logical scope and TaskGroup. Cleanup
+  failures are aggregated after teardown and remain visible in scoped task
+  diagnostics. Existing synchronous manager methods remain intact for direct
+  deterministic/VirtualClock use rather than forcing an event loop into that
+  test and declarative compatibility path.
+- Regression coverage proves async-hook snapshot behavior and sync-entry
+  refusal, exact provider scope/task identity across `on_start` and `on_stop`,
+  downward cancellation, fresh-scope restart, and hostile-stop reporting after
+  teardown. Verification: complete Python suite **1855 passed, 18 skipped**;
+  focused runtime/provider slice **102 passed**; touched-file Ruff and strict
+  production mypy are clean. No CI/workflow file was touched.
+- AVUI-PY-021 deliberately remains Partial. Next, replace the provider process
+  path with bounded `asyncio.create_subprocess_exec` argv execution in the
+  provider scope, then move async callable/timer/file acquisition onto scoped
+  tasks, loop handles, and `run_blocking`, and finally connect the declarative
+  runtime host to the async ProviderManager lifecycle.

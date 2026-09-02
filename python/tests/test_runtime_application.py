@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from avui.errors import LifecycleError as StructuredLifecycleError
 from avui.runtime import (
     SHUTDOWN_STEPS,
     STARTUP_STEPS,
@@ -125,6 +126,40 @@ def test_step_hook_mutation_uses_a_stable_snapshot() -> None:
     assert removed_calls == 1
     assert late_calls == 0
     application.run_shutdown("done")
+
+
+@pytest.mark.asyncio
+async def test_async_step_hooks_require_async_startup_and_use_a_stable_snapshot() -> None:
+    application = Application("async-hooks")
+    calls: list[str] = []
+    removed = 0
+
+    async def late(_owner: Application) -> None:
+        calls.append("late")
+
+    async def first(owner: Application) -> None:
+        calls.append("first")
+        assert owner.remove_step_hook(removed)
+        owner.set_async_step_hook("validate_config", late)
+
+    async def second(_owner: Application) -> None:
+        calls.append("second")
+
+    application.set_async_step_hook("validate_config", first)
+    removed = application.set_async_step_hook("validate_config", second)
+    enable_first_frame(application)
+
+    with pytest.raises(StructuredLifecycleError) as failure:
+        application.run_startup()
+    assert failure.value.code == "runtime.async_startup_required"
+    assert application.state is AppState.CREATED
+    assert application.executed_steps == ()
+
+    await application.run_startup_async()
+    assert_state(application, AppState.RUNNING)
+    assert calls == ["first", "second"]
+    await application.run_shutdown_async("done")
+    assert application.state is AppState.TERMINATED
 
 
 def test_running_is_guarded_by_first_successful_frame() -> None:

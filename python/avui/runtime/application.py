@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import Enum
+import inspect
 from threading import Lock
 
 from avui.errors import LifecycleError as StructuredLifecycleError
@@ -114,12 +115,19 @@ class LifecycleNotification:
 
 LifecycleObserver = Callable[[LifecycleNotification], None]
 StepHook = Callable[["Application"], None]
+AsyncStepHook = Callable[["Application"], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
 class _StepHookEntry:
     identifier: int
     callback: StepHook
+
+
+@dataclass(frozen=True, slots=True)
+class _AsyncStepHookEntry:
+    identifier: int
+    callback: AsyncStepHook
 
 
 class Application:
@@ -162,6 +170,7 @@ class Application:
         self._observers: list[tuple[int, LifecycleObserver]] = []
         self._next_lifecycle_observer_id = 1
         self._step_hooks: dict[str, list[_StepHookEntry]] = {}
+        self._async_step_hooks: dict[str, list[_AsyncStepHookEntry]] = {}
         self._next_step_hook_id = 0
         self._runtime_session_bound = False
         self._runtime_owner_lock = Lock()
@@ -298,6 +307,16 @@ class Application:
         self._step_hooks.setdefault(step_name, []).append(entry)
         return entry.identifier
 
+    def set_async_step_hook(self, step_name: str, hook: AsyncStepHook) -> int:
+        if not isinstance(step_name, str) or not step_name:
+            raise ValueError("step name must be a non-empty string")
+        if not callable(hook):
+            raise TypeError("async step hook must be callable")
+        self._next_step_hook_id += 1
+        entry = _AsyncStepHookEntry(self._next_step_hook_id, hook)
+        self._async_step_hooks.setdefault(step_name, []).append(entry)
+        return entry.identifier
+
     def remove_step_hook(self, identifier: int) -> bool:
         if type(identifier) is not int or identifier <= 0:
             return False
@@ -308,6 +327,14 @@ class Application:
                 del entries[index]
                 if not entries:
                     del self._step_hooks[step_name]
+                return True
+        for step_name, async_entries in tuple(self._async_step_hooks.items()):
+            for index, async_entry in enumerate(async_entries):
+                if async_entry.identifier != identifier:
+                    continue
+                del async_entries[index]
+                if not async_entries:
+                    del self._async_step_hooks[step_name]
                 return True
         return False
 
@@ -373,15 +400,65 @@ class Application:
         self.transition(AppState.RUNNING, "first frame committed")
         self._run_step(STARTUP_STEPS[10])
 
+    async def _run_step_async(
+        self,
+        name: str,
+        action: StepHook | None = None,
+    ) -> None:
+        self._executed_steps.append(name)
+        if action is not None:
+            action(self)
+        for entry in tuple(self._step_hooks.get(name, ())):
+            entry.callback(self)
+        for async_entry in tuple(self._async_step_hooks.get(name, ())):
+            result = async_entry.callback(self)
+            if not inspect.isawaitable(result):
+                raise TypeError("async step hook must return an awaitable")
+            await result
+
+    async def _execute_startup_steps_async(self) -> None:
+        self.transition(AppState.VALIDATING, "startup")
+        for name in STARTUP_STEPS[:3]:
+            await self._run_step_async(name)
+
+        self.transition(AppState.STARTING, "validation complete")
+        for name in STARTUP_STEPS[3:10]:
+            await self._run_step_async(name)
+
+        self.transition(AppState.RUNNING, "first frame committed")
+        await self._run_step_async(STARTUP_STEPS[10])
+
     def run_startup(self) -> None:
         if self._state is not AppState.CREATED:
             raise LifecycleError(self._state, "startup", self._app_id)
+        if self._async_step_hooks:
+            raise StructuredLifecycleError(
+                "synchronous startup cannot run registered async step hooks",
+                code="runtime.async_startup_required",
+                retry_safe=True,
+                context={"application_id": self._app_id},
+                remediation="Run the RuntimeSession through run_async().",
+            )
         try:
             self._execute_startup_steps()
         except BaseException:
             if self.can_transition(AppState.FAILED):
                 self.transition(AppState.FAILED, "startup failure")
             raise
+
+    async def run_startup_async(self) -> None:
+        if self._state is not AppState.CREATED:
+            raise LifecycleError(self._state, "startup", self._app_id)
+        try:
+            await self._execute_startup_steps_async()
+        except BaseException:
+            if self.can_transition(AppState.FAILED):
+                self.transition(AppState.FAILED, "startup failure")
+            raise
+
+    @property
+    def requires_async_shutdown(self) -> bool:
+        return any(name in self._async_step_hooks for name in SHUTDOWN_STEPS)
 
     def _default_shutdown_action(self, name: str) -> None:
         if name == "reject_new_work":
@@ -462,6 +539,59 @@ class Application:
                     self._default_shutdown_action(selected)
 
                 self._run_step(name, action)
+            except ScopeCleanupError as error:
+                self._cleanup_errors.extend(
+                    f"shutdown step {name!r} failed: {nested}"
+                    for nested in error.errors
+                )
+            except BaseException as error:
+                self._cleanup_errors.append(f"shutdown step {name!r} failed: {error}")
+            if name == "unmount_tree":
+                self._teardown_views_and_root("shutdown")
+
+    async def run_shutdown_async(self, reason: str) -> None:
+        if not isinstance(reason, str):
+            raise TypeError("shutdown reason must be a string")
+        if self._state in {AppState.STOPPING, AppState.TERMINATED}:
+            return
+        if not self._shutdown_reason_recorded:
+            self._shutdown_reason = reason
+            self._shutdown_reason_recorded = True
+
+        if self._state in {AppState.CREATED, AppState.VALIDATING}:
+            try:
+                await self._run_step_async("record_shutdown_reason")
+            except BaseException as error:
+                self._cleanup_errors.append(
+                    f"shutdown step 'record_shutdown_reason' failed: {error}"
+                )
+            self._queue.set_shutdown_admission(True)
+            self._foreign_threads.close()
+            self._root_scope.cancel()
+            self._widget_workers.close()
+            self._queue.discard_non_lifecycle()
+            self._teardown_views_and_root("early shutdown")
+            try:
+                self.transition(AppState.TERMINATED, self._shutdown_reason)
+            except BaseException as error:
+                if self._state is not AppState.TERMINATED:
+                    raise
+                self._cleanup_errors.append(f"termination observer failed: {error}")
+            return
+
+        try:
+            self.transition(AppState.STOPPING, self._shutdown_reason)
+        except BaseException as error:
+            if self._state is not AppState.STOPPING:
+                raise
+            self._cleanup_errors.append(f"shutdown transition observer failed: {error}")
+        for name in SHUTDOWN_STEPS:
+            try:
+
+                def action(_app: Application, selected: str = name) -> None:
+                    self._default_shutdown_action(selected)
+
+                await self._run_step_async(name, action)
             except ScopeCleanupError as error:
                 self._cleanup_errors.extend(
                     f"shutdown step {name!r} failed: {nested}"

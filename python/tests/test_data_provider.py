@@ -947,6 +947,69 @@ def test_scope_teardown_stops_provider_as_cancellation_not_failure() -> None:
         manager.start("scoped")
 
 
+@pytest.mark.asyncio
+async def test_async_manager_restarts_provider_in_a_new_scope_task() -> None:
+    application = Application("async-provider-restart", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ManualPush(ProviderConfig("scoped"))
+    manager.add(provider)
+    loop = asyncio.get_running_loop()
+    application.writer_context.bind(loop)
+    await application.async_runtime.start(loop)
+
+    await manager.start_async("scoped")
+    first_scope = provider.provider_scope
+    assert first_scope.kind.value == "provider"
+    assert application.async_runtime.counters(first_scope).active == 1
+
+    await manager.stop_async("scoped")
+    assert_state(provider, ProviderState.STOPPED)
+    assert first_scope.torn_down
+    assert application.async_runtime.counters(first_scope).cancelled == 1
+
+    await manager.start_async("scoped")
+    second_scope = provider.provider_scope
+    assert second_scope is not first_scope
+    assert application.async_runtime.counters(second_scope).active == 1
+    assert provider.counters.restarts == 1
+
+    await manager.shutdown_async()
+    assert_state(provider, ProviderState.STOPPED)
+    assert second_scope.torn_down
+    manager.close()
+    await application.async_runtime.shutdown(1000)
+    application.writer_context.unbind()
+
+
+@pytest.mark.asyncio
+async def test_async_provider_stop_failure_is_reported_after_scope_cleanup() -> None:
+    application = Application("async-provider-stop-failure", VirtualClock())
+    manager = ProviderManager(application)
+    events: list[str] = []
+    provider = StopProbe(ProviderConfig("hostile"), events, fail_stop=True)
+    manager.add(provider)
+    loop = asyncio.get_running_loop()
+    application.writer_context.bind(loop)
+    await application.async_runtime.start(loop)
+
+    await manager.start_async("hostile")
+    provider_scope = provider.provider_scope
+    with pytest.raises(RuntimeError, match="hostile stop: hostile"):
+        await manager.stop_async("hostile")
+
+    assert_state(provider, ProviderState.STOPPED)
+    assert provider_scope.torn_down
+    assert events == ["stop:hostile", "scope:hostile"]
+    failures = application.async_runtime.failures
+    assert len(failures) == 1
+    assert failures[0].scope_kind == "provider"
+    assert failures[0].task_name == "avui-provider:hostile"
+
+    manager.close()
+    await application.async_runtime.shutdown(1000)
+    application.writer_context.unbind()
+
+
 def test_manager_shutdown_rejects_new_or_restarted_providers() -> None:
     application = Application("closed-manager", VirtualClock())
     manager = ProviderManager(application)

@@ -137,6 +137,7 @@ class RuntimeSession:
         self._view_previous_full_damage_sink: Callable[[], None] | None = None
         self._closed = False
         self._async_wake: asyncio.Event | None = None
+        self._pending_async_shutdown_reason: str | None = None
 
         if not self._app._claim_runtime_session():
             raise RuntimeSessionError("Application already has a live runtime session")
@@ -320,6 +321,19 @@ class RuntimeSession:
             self._fail_and_shutdown("startup failure")
             raise
 
+    async def start_async(self) -> None:
+        if self._closed:
+            raise RuntimeSessionError("cannot start a closed runtime session")
+        if self._writer_thread is not None:
+            raise RuntimeSessionError("start called more than once")
+        self._app.writer_context.bind_current_thread()
+        self._writer_thread = self._app.writer_context.thread_id
+        try:
+            await self._app.run_startup_async()
+        except BaseException:
+            await self._fail_and_shutdown_async("startup failure")
+            raise
+
     def _prepare_suspend_frame(self) -> None:
         if self._config.suspend_frame_policy is SuspendFramePolicy.CLEAR:
             self._backend.begin_transaction()
@@ -452,6 +466,10 @@ class RuntimeSession:
             raise TypeError("shutdown reason must be a string")
 
         def shutdown() -> None:
+            if self._app.requires_async_shutdown:
+                if self._pending_async_shutdown_reason is None:
+                    self._pending_async_shutdown_reason = reason
+                return
             self._app.run_shutdown(reason)
 
         return self._app.queue.post(
@@ -515,7 +533,10 @@ class RuntimeSession:
             self.request_shutdown("end of input")
 
         queue_messages = self._app.drain_once()
-        if self._app.state is not AppState.RUNNING:
+        if (
+            self._app.state is not AppState.RUNNING
+            or self._pending_async_shutdown_reason is not None
+        ):
             return RuntimeCycle(
                 backend_events=backend_events,
                 queue_messages=queue_messages,
@@ -605,19 +626,29 @@ class RuntimeSession:
 
         self._app.queue.set_waker(notify)
         try:
-            self.start()
+            await self.start_async()
             while self._app.state is AppState.RUNNING:
-                cycle = self.run_cycle()
+                self._assert_writer("run_cycle")
+                try:
+                    cycle = self._run_cycle_impl()
+                except BaseException:
+                    await self._fail_and_shutdown_async("runtime failure")
+                    raise
+                shutdown_reason = self._pending_async_shutdown_reason
+                if shutdown_reason is not None:
+                    self._pending_async_shutdown_reason = None
+                    await self._app.run_shutdown_async(shutdown_reason)
+                    continue
                 if self._app.state is not AppState.RUNNING:
                     break
                 if not cycle.did_work:
                     try:
                         await self._wait_for_work()
                     except Exception:
-                        self._fail_and_shutdown("backend wait failure")
+                        await self._fail_and_shutdown_async("backend wait failure")
                         raise
         except asyncio.CancelledError:
-            self._fail_and_shutdown("runtime task cancelled")
+            await self._fail_and_shutdown_async("runtime task cancelled")
             raise
         finally:
             self._app.queue.set_waker(None)
@@ -647,6 +678,27 @@ class RuntimeSession:
         try:
             if self._app.state is not AppState.TERMINATED:
                 self._app.run_shutdown(reason)
+        except BaseException:
+            try:
+                if self._backend_touched:
+                    self._backend.shutdown()
+                    self._backend_started = False
+            except BaseException:
+                pass
+
+    async def _fail_and_shutdown_async(self, reason: str) -> None:
+        try:
+            if self._app.state not in {
+                AppState.FAILED,
+                AppState.STOPPING,
+                AppState.TERMINATED,
+            } and self._app.can_transition(AppState.FAILED):
+                self._app.transition(AppState.FAILED, reason)
+        except BaseException:
+            pass
+        try:
+            if self._app.state is not AppState.TERMINATED:
+                await self._app.run_shutdown_async(reason)
         except BaseException:
             try:
                 if self._backend_touched:
