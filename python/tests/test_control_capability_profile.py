@@ -84,10 +84,15 @@ def test_catalog_is_the_complete_file_10_closed_vocabulary() -> None:
 def test_current_profile_advertises_only_the_complete_control_rows() -> None:
     profile = current_implementation_capability_profile().to_json()
     assert profile["profile"] == CAPABILITY_PROFILE
+    implementation = profile["implementation"]
     control_plane = profile["controlPlane"]
     protocols = profile["protocols"]
+    assert isinstance(implementation, dict)
     assert isinstance(control_plane, dict)
     assert isinstance(protocols, dict)
+    runtime = implementation["runtime"]
+    assert isinstance(runtime, str)
+    assert "supported CPython 3.11-3.14" in runtime
     assert control_plane["envelopeVersions"] == [CONTROL_ENVELOPE]
     assert control_plane["operations"] == [
         "inspect",

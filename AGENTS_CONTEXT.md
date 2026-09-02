@@ -15179,3 +15179,43 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   native package metadata/visibility before the stable ABI/bindings slice;
   reconcile each recovered requirement row against existing evidence before
   changing status.
+
+### R61 — recovered Python contract reconciliation and sealed package boundaries (AVUI-PY-002/004/009/018)
+
+- Reconciled every recovered Python requirement individually. The former
+  `AVUI-PY-002…030` umbrella in `docs/progress_matrix.md` is now 29 exact rows
+  that distinguish implemented backend/loader contracts from the real public
+  API, asyncio, extras, packaging, parity, and test-infrastructure gaps. CI
+  remains explicitly deferred; no workflow file was touched.
+- Moved the geometry implementation to the specified top-level
+  `avui.geometry` leaf and retained `avui.core.geometry` as a compatibility
+  import only. Existing value identities therefore remain stable while new
+  code can use the recovered public module.
+- Made `avui.text` a true leaf package by moving SGR-to-`Style` conversion to
+  `avui.render.sgr`. Plain text sanitization remains in the leaf; the render
+  facade now owns and exports `sanitize_sgr`, `StyledText`, and
+  `StyledTextSpan`, and TextView consumes that correct boundary.
+- Renamed the stdlib backend module to the exact
+  `avui.backend.curses_backend` spelling and moved direct-VT terminfo probing
+  behind it. It is now the sole production importer of `curses`; typed
+  `TerminfoHints` remain the only values crossing into the VT transport.
+- Added executable AST package-boundary tests for geometry/text leaf status,
+  the sole curses owner, render-to-concrete-widget prohibition, widget curses
+  prohibition, production-to-testing prohibition, optional-package startup
+  isolation, and library `logging.basicConfig()` prohibition. A fresh-process
+  test blocks `curses` and imports the core, backend facade, render, text, and
+  widget surfaces successfully.
+- Added the PEP 561 `py.typed` marker to wheel inputs, the `Typing :: Typed`
+  and CPython 3.11–3.14 classifiers, and the same supported-version window to
+  the live `avui.capability/v1` implementation identity. AVUI-PY-009 is now
+  complete locally; AVUI-PY-004 remains Partial pending the curated-surface
+  audit and strict pyright evidence.
+- Verification: the complete Python suite passes: 1,796 passed and 18 skipped.
+  The directly affected package/profile/text/TextView/curses/POSIX/headless
+  slice passed independently, including all 7 architecture tests. Ruff is
+  clean and strict mypy is clean across all 208 production source files (210
+  files including the two new typed metadata/architecture tests).
+- Next: implement the real structured `AvuiError` hierarchy and migrate public
+  boundary failures, then build the high-level `Application`/`View`/`Container`
+  facade and explicit per-application bootstrap. Do not satisfy AVUI-PY-003
+  with aliases that lack the specified behavior.

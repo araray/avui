@@ -47,7 +47,7 @@ from .headless import (
     HeadlessConfig,
     TrailingSpacePolicy,
 )
-from .curses import CursesBackend, CursesConfig
+from .curses_backend import CursesBackend, CursesConfig
 from .windows_legacy import (
     LegacyConsoleCell,
     LegacyConsoleTransport,

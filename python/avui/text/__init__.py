@@ -28,10 +28,7 @@ from .positions import (
 from .sanitize import (
     ControlPolicy,
     SanitizeOptions,
-    StyledText,
-    StyledTextSpan,
     sanitize,
-    sanitize_sgr,
 )
 from .utf8 import (
     REPLACEMENT_CHAR,
@@ -58,8 +55,6 @@ __all__ = [
     "PositionError",
     "PositionResult",
     "SanitizeOptions",
-    "StyledText",
-    "StyledTextSpan",
     "TextPolicy",
     "Utf8Decoder",
     "byte_to_cell",
@@ -81,6 +76,5 @@ __all__ = [
     "graphemes",
     "is_valid_utf8",
     "sanitize",
-    "sanitize_sgr",
     "text_width",
 ]

@@ -17,11 +17,6 @@ import time
 from types import FrameType
 from typing import Any, cast
 
-try:
-    import curses as _curses
-except ImportError:  # pragma: no cover - POSIX builds normally provide curses
-    _curses = None  # type: ignore[assignment]
-
 from avui.core import Size
 from avui.runtime.clock import Clock
 
@@ -41,9 +36,9 @@ from .ansi_vt import (
 )
 from .base import BackendError, BackendErrorKind
 from .capabilities import CapabilityProfile, MouseMode
+from .curses_backend import read_terminfo_hints
 from .discovery import (
     DiscoveryOptions,
-    TerminfoHints,
     discover_profile,
 )
 
@@ -73,7 +68,6 @@ _previous_sigint: Any = None
 _previous_sigquit: Any = None
 _sigwinch_installed = False
 _control_signals_installed = False
-_terminfo_lock = threading.Lock()
 
 
 def _resize_signal_handler(_signum: int, _frame: FrameType | None) -> None:
@@ -259,47 +253,6 @@ def _raw_attributes(saved: list[Any]) -> list[Any]:
     return raw
 
 
-def _read_terminfo_hints(output_fd: int, term: str) -> TerminfoHints:
-    if _curses is None:
-        return TerminfoHints()
-    with _terminfo_lock:
-        try:
-            _curses.setupterm(term or None, output_fd)
-
-            def has_string(name: str) -> bool:
-                selected = _curses.tigetstr(name)
-                return isinstance(selected, bytes) and bool(selected)
-
-            def flag(name: str) -> bool | None:
-                selected = _curses.tigetflag(name)
-                return None if selected < 0 else selected == 1
-
-            colors_value = _curses.tigetnum("colors")
-            colors = colors_value if colors_value >= 0 else None
-            rgb = flag("RGB")
-            tc = flag("Tc")
-            truecolor = (
-                None if rgb is None and tc is None else bool(rgb) or bool(tc)
-            )
-            return TerminfoHints(
-                available=True,
-                colors=colors,
-                truecolor=truecolor,
-                cursor_control=has_string("cup"),
-                bold=has_string("bold"),
-                dim=has_string("dim"),
-                italic=has_string("sitm"),
-                underline=has_string("smul"),
-                reverse=has_string("rev"),
-                blink=has_string("blink"),
-                strike=has_string("smxx"),
-                title=has_string("tsl") and has_string("fsl"),
-                mouse=has_string("kmous"),
-            )
-        except (OSError, _curses.error):
-            return TerminfoHints()
-
-
 class _PosixTerminalTransport:
     """Borrowed-descriptor transport; descriptors never cross its protocol."""
 
@@ -482,7 +435,7 @@ class _PosixTerminalTransport:
         options: DiscoveryOptions,
     ) -> CapabilityProfile:
         self._require_acquired("capability discovery")
-        terminfo_hints = _read_terminfo_hints(
+        terminfo_hints = read_terminfo_hints(
             self._output_fd,
             environment.get("TERM", ""),
         )

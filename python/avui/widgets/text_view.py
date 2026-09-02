@@ -20,14 +20,13 @@ from avui.core import Point, Rect, Size
 from avui.core.persistence import JsonValue
 from avui.events import EventContext, EventRouter
 from avui.layout import LayoutContext
-from avui.render import Attr, Painter
+from avui.render import Attr, Painter, sanitize_sgr
 from avui.text import (
     grapheme_clusters,
     grapheme_count,
     grapheme_width,
     graphemes,
     sanitize,
-    sanitize_sgr,
     text_width as display_width,
 )
 from avui.widget import (

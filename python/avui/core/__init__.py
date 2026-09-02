@@ -11,7 +11,7 @@ from .address import (
     parse_address,
     validate_address,
 )
-from .geometry import Point, Rect, Size
+from avui.geometry import Point, Rect, Size
 from .persistence import PersistenceField, Sensitivity
 from .state import Availability, Enablement, Focus, Lifecycle, Visibility
 

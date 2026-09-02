@@ -16,6 +16,7 @@ from avui.render import (
     Painter,
     PainterMode,
     Style,
+    sanitize_sgr,
 )
 from avui.text import (
     ByteIndex,
@@ -46,7 +47,6 @@ from avui.text import (
     graphemes,
     is_valid_utf8,
     sanitize,
-    sanitize_sgr,
     text_width,
 )
 

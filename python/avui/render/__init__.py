@@ -34,6 +34,7 @@ from .pipeline import (
     PipelineConfig,
     StageTimings,
 )
+from .sgr import StyledText, StyledTextSpan, sanitize_sgr
 from .style import (
     Attr,
     Color,
@@ -68,6 +69,8 @@ __all__ = [
     "PainterMode",
     "RunOp",
     "Style",
+    "StyledText",
+    "StyledTextSpan",
     "TOO_SMALL_MESSAGE",
     "FrameMetrics",
     "FramePipeline",
@@ -85,6 +88,7 @@ __all__ = [
     "display_list_from_canvas",
     "style_from_json",
     "style_to_json",
+    "sanitize_sgr",
     "nearest_system_16",
     "nearest_xterm_256",
     "xterm_256_rgb",

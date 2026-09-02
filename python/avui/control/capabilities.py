@@ -16,6 +16,7 @@ CONTROL_ENVELOPE: Final = "avui.control/v1"
 DEFAULT_MAX_ENVELOPE_BYTES: Final = 256 * 1024
 DEFAULT_MINIMUM_TIMEOUT_MS: Final = 500
 DEFAULT_MAXIMUM_TIMEOUT_MS: Final = 300_000
+SUPPORTED_CPYTHON_WINDOW: Final = "3.11-3.14"
 
 CONTROL_OPERATIONS: Final[tuple[str, ...]] = (
     "inspect",
@@ -539,7 +540,10 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
         implementation=ImplementationIdentity(
             name="AVUI/Python",
             version=__version__,
-            runtime=f"{platform.python_implementation()} {platform.python_version()}",
+            runtime=(
+                f"{platform.python_implementation()} {platform.python_version()} "
+                f"(supported CPython {SUPPORTED_CPYTHON_WINDOW})"
+            ),
         ),
         control_plane=ControlPlaneCapabilities(
             envelope_versions=(CONTROL_ENVELOPE,),

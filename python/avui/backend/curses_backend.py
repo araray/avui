@@ -1,4 +1,4 @@
-"""POSIX stdlib-curses Backend with bounded, normalized I/O."""
+"""The sole stdlib-curses boundary and its bounded normalized Backend."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ from .capabilities import (
     TerminalInfo,
     UnicodeCapabilities,
 )
+from .discovery import TerminfoHints
 
 if TYPE_CHECKING:
     from avui.runtime.clock import Clock
@@ -56,6 +57,7 @@ INPUT_EVENT_CAPACITY = 256
 TRANSACTION_CELL_CAPACITY = 1_000_000
 MAX_RECOVERABLE_COMMITS = 3
 DEFAULT_PAIR_CACHE = 256
+_terminfo_lock = threading.Lock()
 
 
 class _Clock(Protocol):
@@ -124,7 +126,60 @@ class _CursesApi(Protocol):
 
     def tigetstr(self, capname: str) -> bytes | None: ...
 
+    def tigetflag(self, capname: str) -> int: ...
+
+    def tigetnum(self, capname: str) -> int: ...
+
+    def setupterm(self, term: str | None, fd: int) -> None: ...
+
     def update_lines_cols(self) -> None: ...
+
+
+def read_terminfo_hints(output_fd: int, term: str) -> TerminfoHints:
+    """Read terminfo through the one module allowed to import ``curses``."""
+
+    if type(output_fd) is not int or output_fd < 0:
+        raise ValueError("output_fd must be a non-negative descriptor")
+    if not isinstance(term, str):
+        raise TypeError("term must be a string")
+    loaded = _stdlib_curses
+    if loaded is None:
+        return TerminfoHints()
+    api = cast(_CursesApi, loaded)
+    with _terminfo_lock:
+        try:
+            api.setupterm(term or None, output_fd)
+
+            def has_string(name: str) -> bool:
+                selected = api.tigetstr(name)
+                return isinstance(selected, bytes) and bool(selected)
+
+            def flag(name: str) -> bool | None:
+                selected = api.tigetflag(name)
+                return None if selected < 0 else selected == 1
+
+            colors_value = api.tigetnum("colors")
+            colors = colors_value if colors_value >= 0 else None
+            rgb = flag("RGB")
+            tc = flag("Tc")
+            truecolor = None if rgb is None and tc is None else bool(rgb) or bool(tc)
+            return TerminfoHints(
+                available=True,
+                colors=colors,
+                truecolor=truecolor,
+                cursor_control=has_string("cup"),
+                bold=has_string("bold"),
+                dim=has_string("dim"),
+                italic=has_string("sitm"),
+                underline=has_string("smul"),
+                reverse=has_string("rev"),
+                blink=has_string("blink"),
+                strike=has_string("smxx"),
+                title=has_string("tsl") and has_string("fsl"),
+                mouse=has_string("kmous"),
+            )
+        except (OSError, api.error):
+            return TerminfoHints()
 
 
 @dataclass(frozen=True, slots=True)
