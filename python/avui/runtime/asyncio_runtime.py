@@ -327,6 +327,15 @@ class _ScopeTaskGroup:
         )
         return selected
 
+    def cancel_timer(self, timer: asyncio.TimerHandle) -> None:
+        if timer in self.timers:
+            self.timers.remove(timer)
+            self.counters = replace(
+                self.counters,
+                active_timers=max(0, self.counters.active_timers - 1),
+            )
+        timer.cancel()
+
     def request_cancel(self) -> None:
         if self.loop.is_closed():
             return
@@ -605,6 +614,24 @@ class AsyncRuntimeCoordinator:
                 },
             )
         return group.call_later(float(delay_seconds), callback)
+
+    def cancel_timer_nowait(
+        self,
+        scope: Scope,
+        timer: asyncio.TimerHandle,
+    ) -> None:
+        """Cancel and unaccount one timer in an already-active scope."""
+
+        if not isinstance(scope, Scope):
+            raise TypeError("async runtime timer scope must be a Scope")
+        if not isinstance(timer, asyncio.TimerHandle):
+            raise TypeError("async runtime timer must be an asyncio TimerHandle")
+        self._writer.assert_current("cancel scoped loop timer")
+        group = self._groups.get(scope)
+        if group is None:
+            timer.cancel()
+            return
+        group.cancel_timer(timer)
 
     def counters(self, scope: Scope) -> ScopedTaskCounters:
         if not isinstance(scope, Scope):

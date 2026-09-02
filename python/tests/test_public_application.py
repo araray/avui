@@ -27,6 +27,9 @@ from avui.data import (
     BindingError,
     CommandProvider,
     CommandSpec,
+    FileMode,
+    FileProvider,
+    FileSpec,
     ParserSpec,
     Provider,
     ProviderConfig,
@@ -38,7 +41,33 @@ from avui.data import (
 from avui.data.providers import CallableProvider
 from avui.layout import Vertical
 from avui.runtime import AppState, Scope, ScopeKind
+from avui.secrets import SecretError, SecretProbeResult, SecretProvider, SecretResult
 from avui.widgets import Label, Stack, Table
+
+
+class _PathSecrets(SecretProvider):
+    def __init__(self, path: Path, *, block: bool = False) -> None:
+        self.path = path
+        self.block = block
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.thread_id = 0
+
+    def resolve(self, provider: str, path: str) -> SecretResult:
+        self.thread_id = threading.get_ident()
+        self.entered.set()
+        if self.block:
+            self.release.wait(3)
+        if provider != "vault" or path != "file":
+            return SecretResult.failure(SecretError.NOT_FOUND)
+        return SecretResult.success(str(self.path))
+
+    def configured_providers(self) -> tuple[str, ...]:
+        return ("vault",)
+
+    def probe(self, provider: str) -> SecretProbeResult:
+        del provider
+        return SecretProbeResult.reachable_result()
 
 
 def test_public_import_is_backend_and_terminal_inert() -> None:
@@ -290,6 +319,137 @@ async def test_public_async_callable_is_cancelled_with_its_provider_scope() -> N
     assert cancelled.is_set()
     assert provider.state.value == ProviderState.STOPPED.value
     assert provider_scope.torn_down
+
+
+@pytest.mark.asyncio
+async def test_public_file_provider_uses_application_scoped_blocking_workers(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "records.jsonl"
+    path.write_text('{"kind":"file","value":9}\n', encoding="utf-8")
+    secrets = _PathSecrets(path)
+    backend = HeadlessBackend()
+    app = Application(
+        id="async-file",
+        backend=backend,
+        blocking_workers=1,
+        blocking_queue_capacity=1,
+    )
+    table = Table(id="file-output")
+    app.set_root(Vertical(Label("Async file"), table))
+    provider = FileProvider(
+        ProviderConfig("file", jitter=0.0),
+        FileSpec("${secret:vault/file}", parser=ParserSpec("jsonl")),
+        secret_provider=secrets,
+    )
+    app.providers.add(provider)
+    app.bind(
+        source="provider:file.records",
+        target="widget:file-output.rows",
+    )
+    loop_thread = threading.get_ident()
+
+    running = asyncio.create_task(app.run_until_stopped())
+    try:
+        for _ in range(300):
+            if table.model.row_count == 1 and "file" in backend.plain_text():
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("scoped file output did not reach the rendered Table")
+        scope = provider.provider_scope
+        counters = app.providers.application.async_runtime.counters(scope)
+        assert secrets.thread_id not in {0, loop_thread}
+        assert app.workers.counters.submitted == 1
+        assert app.workers.counters.completed == 1
+        assert counters.active == 1
+        assert counters.active_timers == 0
+    finally:
+        app.stop(reason="async file verified")
+
+    assert await asyncio.wait_for(running, timeout=2) == 0
+    assert provider.state.value == ProviderState.STOPPED.value
+
+
+@pytest.mark.asyncio
+async def test_public_file_tail_uses_scope_timer_and_blocking_worker(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "tail.log"
+    path.write_text("first\n", encoding="utf-8")
+    app = Application(id="async-file-tail", backend=HeadlessBackend())
+    app.set_root(Label("Async tail"))
+    provider = FileProvider(
+        ProviderConfig("tail", interval_ms=100, jitter=0.0),
+        FileSpec(str(path), FileMode.TAIL, parser=ParserSpec("lines")),
+    )
+    samples: list[Sample] = []
+    app.providers.add(provider)
+    app.providers.subscribe("tail", samples.append)
+
+    running = asyncio.create_task(app.run_until_stopped())
+    try:
+        for _ in range(300):
+            if samples:
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("scoped file tail did not emit its first record")
+        scope = provider.provider_scope
+        counters = app.providers.application.async_runtime.counters(scope)
+        assert samples[0].value == [{"line": "first"}]
+        assert app.workers.counters.submitted == 1
+        assert app.workers.counters.completed == 1
+        assert counters.active == 1
+        assert counters.active_timers == 1
+    finally:
+        app.stop(reason="async file tail verified")
+
+    assert await asyncio.wait_for(running, timeout=2) == 0
+    assert provider.state.value == ProviderState.STOPPED.value
+
+
+@pytest.mark.asyncio
+async def test_public_file_worker_is_cancelled_with_provider_scope(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "blocked.log"
+    path.write_text("blocked\n", encoding="utf-8")
+    secrets = _PathSecrets(path, block=True)
+    app = Application(
+        id="async-file-cancel",
+        backend=HeadlessBackend(),
+        blocking_workers=1,
+        blocking_queue_capacity=1,
+        blocking_cancel_grace_ms=0,
+    )
+    app.set_root(Label("Cancelling file"))
+    provider = FileProvider(
+        ProviderConfig("file", timeout_ms=60_000, jitter=0.0),
+        FileSpec("${secret:vault/file}"),
+        secret_provider=secrets,
+    )
+    app.providers.add(provider)
+
+    running = asyncio.create_task(app.run_until_stopped())
+    try:
+        for _ in range(200):
+            if secrets.entered.is_set():
+                break
+            await asyncio.sleep(0.005)
+        else:
+            pytest.fail("blocking file acquisition did not start")
+        scope = provider.provider_scope
+        assert app.providers.application.async_runtime.counters(scope).active == 2
+        assert app.workers.counters.active == 1
+        app.stop(reason="cancel file worker")
+        assert await asyncio.wait_for(running, timeout=2) == 0
+        assert provider.state.value == ProviderState.STOPPED.value
+        assert scope.torn_down
+        assert app.workers.counters.cancelled == 1
+        assert app.workers.counters.abandoned == 1
+    finally:
+        secrets.release.set()
 
 
 @pytest.mark.asyncio

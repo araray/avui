@@ -193,6 +193,17 @@ class ProviderManager:
         self._alive = True
         self._closing = False
         self._counters = ProviderManagerCounters()
+        self._async_blocking_runner: (
+            Callable[[Callable[[], Any]], Coroutine[Any, Any, Any]] | None
+        ) = None
+
+    def _install_async_blocking_runner(
+        self,
+        runner: Callable[[Callable[[], Any]], Coroutine[Any, Any, Any]],
+    ) -> None:
+        if not callable(runner):
+            raise TypeError("provider manager blocking runner must be callable")
+        self._async_blocking_runner = runner
 
     @property
     def application(self) -> Application:
@@ -326,6 +337,7 @@ class ProviderManager:
         timer_service: (
             Callable[[float, Callable[[], None]], asyncio.TimerHandle] | None
         ) = None
+        timer_canceller: Callable[[asyncio.TimerHandle], None] | None = None
         if async_owned:
 
             def spawn(
@@ -352,6 +364,11 @@ class ProviderManager:
 
             timer_service = call_later
 
+            def cancel_timer(timer: asyncio.TimerHandle) -> None:
+                application.async_runtime.cancel_timer_nowait(entry.scope, timer)
+
+            timer_canceller = cancel_timer
+
         context = ProviderContext(
             scheduler=application.scheduler,
             queue=application.queue,
@@ -361,8 +378,17 @@ class ProviderManager:
             on_state_change=self._publish_state_change,
             on_deliver=self._publish_sample,
         )
-        if task_spawner is not None and timer_service is not None:
-            context._install_async_services(task_spawner, timer_service)
+        if (
+            task_spawner is not None
+            and timer_service is not None
+            and timer_canceller is not None
+        ):
+            context._install_async_services(
+                task_spawner,
+                timer_service,
+                timer_canceller,
+                self._async_blocking_runner,
+            )
         return context
 
     def start(self, provider_id: str) -> None:
@@ -609,6 +635,7 @@ class ProviderManager:
         self._entries.clear()
         self._alive = False
         self._state_observer = None
+        self._async_blocking_runner = None
         self._application = None
         self._emitter = None
         self._wall_now = None

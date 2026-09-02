@@ -188,6 +188,11 @@ class Application:
         )
         self.commands: CommandRegistry = CommandRegistry(emitter)
         self.providers: ProviderManager = ProviderManager(self._runtime)
+
+        async def run_provider_blocking(work: Callable[[], object]) -> object:
+            return await self.workers.run_blocking(work)
+
+        self.providers._install_async_blocking_runner(run_provider_blocking)
         self._binding_widgets = WidgetBindingRegistry()
         self._binding_engine: BindingEngine = BindingEngine(
             self._runtime,

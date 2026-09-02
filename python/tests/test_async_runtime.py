@@ -166,6 +166,29 @@ def test_loop_timers_are_scope_owned() -> None:
     asyncio.run(scenario())
 
 
+def test_explicit_loop_timer_cancellation_updates_scope_accounting() -> None:
+    async def scenario() -> None:
+        application = Application("cancel-scope-timer")
+        loop = asyncio.get_running_loop()
+        application.writer_context.bind(loop)
+        coordinator = application.async_runtime
+        await coordinator.start(loop)
+        scope = application.root_scope.create_child(ScopeKind.PROVIDER, "poller")
+        timer = await coordinator.call_later(scope, 60, lambda: None)
+        assert coordinator.counters(scope).active_timers == 1
+
+        coordinator.cancel_timer_nowait(scope, timer)
+        assert timer.cancelled()
+        assert coordinator.counters(scope).active_timers == 0
+
+        coordinator.cancel_timer_nowait(scope, timer)
+        assert coordinator.counters(scope).active_timers == 0
+        await coordinator.shutdown(1000)
+        application.writer_context.unbind()
+
+    asyncio.run(scenario())
+
+
 def test_queue_backend_and_mounted_state_share_writer_identity() -> None:
     application = Application("writer-check")
     backend = HeadlessBackend(HeadlessConfig(Size(20, 4)))

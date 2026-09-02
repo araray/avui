@@ -463,7 +463,7 @@ class CallableProvider(Provider):
 
     def _cancel_poll_timer(self) -> None:
         if self._loop_poll_timer is not None:
-            self._loop_poll_timer.cancel()
+            self._cancel_loop_timer(self._loop_poll_timer)
             self._loop_poll_timer = None
         if self._poll_timer and self._context is not None:
             self.provider_scheduler.cancel(self._poll_timer)
@@ -471,9 +471,16 @@ class CallableProvider(Provider):
 
     def _cancel_run_timer(self, timer: int | asyncio.TimerHandle) -> None:
         if isinstance(timer, asyncio.TimerHandle):
-            timer.cancel()
+            self._cancel_loop_timer(timer)
         elif timer and self._context is not None:
             self.provider_scheduler.cancel(timer)
+
+    def _cancel_loop_timer(self, timer: asyncio.TimerHandle) -> None:
+        context = self._context
+        if context is not None and context._cancel_timer is not None:
+            context._cancel_timer(timer)
+        else:
+            timer.cancel()
 
     def _schedule_run_timer(
         self,
@@ -752,7 +759,11 @@ class TimerProvider(Provider):
 
     def on_stop(self) -> None:
         if self._loop_tick_timer is not None:
-            self._loop_tick_timer.cancel()
+            context = self._context
+            if context is not None and context._cancel_timer is not None:
+                context._cancel_timer(self._loop_tick_timer)
+            else:
+                self._loop_tick_timer.cancel()
             self._loop_tick_timer = None
         if self._tick_timer:
             self.provider_scheduler.cancel(self._tick_timer)

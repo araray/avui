@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R73; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R74; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -15797,3 +15797,43 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   owned bounded `run_blocking` facility. After that, connect the declarative
   host to async provider lifecycle and design command-stream/Windows adapters
   that keep their bounded streaming and pre-execution Job Object guarantees.
+
+### R74 — scoped asyncio file acquisition (AVUI-PY-021 PARTIAL)
+
+- The high-level Application now installs its application-owned bounded
+  `Application.workers.run_blocking()` facility into ProviderManager through a
+  private provider-context service. Default FileProvider snapshot and tail
+  runs become child tasks in the exact provider TaskGroup and inherit that
+  provider scope into the worker facility. They no longer allocate or use the
+  process-global default FileExecutor on the public asyncio path.
+- Snapshot path/secret resolution, filesystem reads, incremental tail sweeps,
+  parsing, and tail-batch production remain off the UI-writer loop. The shared
+  FileProvider overlap, generation, timeout, retry, coalesced completion,
+  buffer, redaction, and counter logic is unchanged across async and legacy
+  tasks. Supplying an explicit FileExecutor retains the injection seam; direct
+  ProviderManager/VirtualClock hosts retain their deterministic Scheduler and
+  bounded FileExecutor behavior.
+- File read/tail due, retry, interval, and timeout handles now use the exact
+  provider loop-timer service on the public high-level path. Provider or root
+  cancellation cancels the child asyncio task, requests the cooperative file
+  token, and lets ApplicationWorkers apply its bounded cancellation/abandon
+  policy to a non-cooperative blocking call before application cleanup.
+- Added explicit scoped-loop-timer cancellation to the runtime coordinator.
+  This closes an accounting defect found by the new integration tests: a
+  cancelled timeout previously stopped firing but remained counted as active
+  until scope teardown. Cancellation now atomically removes the owned handle,
+  decrements the exact scope gauge once, and remains idempotent. Callable,
+  Timer, and File providers all use this owner-side cancellation path.
+- Public integration regressions prove a secret-backed JSONL snapshot executes
+  on an application worker rather than the writer and reaches a rendered
+  Table, a tail sweep owns one provider timer and one scoped blocking run, and
+  shutdown cancels/abandons a deliberately non-cooperative file lookup while
+  tearing down its provider scope. Direct file and runtime regressions remain
+  green. Verification: complete Python suite **1866 passed, 18 skipped**;
+  focused async-runtime/file/public slice **35 passed**; repository Ruff and
+  strict mypy across all 227 production modules pass. No CI/workflow file was
+  touched.
+- AVUI-PY-021 remains Partial. Next, connect the declarative runtime host to the
+  async provider lifecycle. The later command-stream and Windows adapters must
+  retain bounded streaming and pre-execution Job Object ownership rather than
+  trading those guarantees for superficial scheduling uniformity.

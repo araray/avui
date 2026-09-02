@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -9,9 +10,9 @@ from enum import Enum
 import os
 import threading
 import time
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
-from avui.runtime import Lane, Message, PostResult
+from avui.runtime import BlockingWorkRejectedError, Lane, Message, PostResult
 from avui.secrets import (
     SecretError,
     SecretProvider,
@@ -702,10 +703,20 @@ class FileProviderCounters:
 
 
 @dataclass(frozen=True, slots=True)
+class _AsyncFileTask:
+    future: asyncio.Task[FileRunResult]
+    cancellation: ProcessCancellation
+
+    def cancel(self) -> None:
+        self.cancellation.request()
+        self.future.cancel()
+
+
+@dataclass(frozen=True, slots=True)
 class _FileRunState:
-    task: FileTask
+    task: FileTask | _AsyncFileTask
     generation: int
-    timeout_timer: int
+    timeout_timer: int | asyncio.TimerHandle
 
 
 _DEFAULT_FILE_EXECUTOR_LOCK = threading.Lock()
@@ -782,7 +793,8 @@ class FileProvider(Provider):
             )
         )
         self._spec = spec
-        self._executor = executor or default_file_executor()
+        self._executor = executor
+        self._async_worker = executor is None
         self._secret_provider = secret_provider
         self._secret_limits = secret_limits
         self._now_ms = now_ms
@@ -795,6 +807,8 @@ class FileProvider(Provider):
         self._superseded_runs: set[int] = set()
         self._next_run_id = 1
         self._tail_timer = 0
+        self._loop_poll_timer: asyncio.TimerHandle | None = None
+        self._loop_tail_timer: asyncio.TimerHandle | None = None
         self._queued_read = False
         self._flush_posted = False
         self._pending_malformed = 0
@@ -877,13 +891,15 @@ class FileProvider(Provider):
             self._schedule_read_due(delay)
 
     def on_stop(self) -> None:
+        if self._loop_tail_timer is not None:
+            self._cancel_loop_timer(self._loop_tail_timer)
+            self._loop_tail_timer = None
         if self._tail_timer and self._context is not None:
             self.provider_scheduler.cancel(self._tail_timer)
             self._tail_timer = 0
         for run in tuple(self._runs.values()):
             run.task.cancel()
-            if run.timeout_timer:
-                self.provider_scheduler.cancel(run.timeout_timer)
+            self._cancel_run_timer(run.timeout_timer)
         discarded = len(self._runs)
         self._runs.clear()
         self._superseded_runs.clear()
@@ -904,9 +920,39 @@ class FileProvider(Provider):
             self._condition.notify_all()
 
     def _cancel_poll_timer(self) -> None:
+        if self._loop_poll_timer is not None:
+            self._cancel_loop_timer(self._loop_poll_timer)
+            self._loop_poll_timer = None
         if self._poll_timer and self._context is not None:
             self.provider_scheduler.cancel(self._poll_timer)
             self._poll_timer = 0
+
+    def _cancel_run_timer(self, timer: int | asyncio.TimerHandle) -> None:
+        if isinstance(timer, asyncio.TimerHandle):
+            self._cancel_loop_timer(timer)
+        elif timer and self._context is not None:
+            self.provider_scheduler.cancel(timer)
+
+    def _cancel_loop_timer(self, timer: asyncio.TimerHandle) -> None:
+        context = self._context
+        if context is not None and context._cancel_timer is not None:
+            context._cancel_timer(timer)
+        else:
+            timer.cancel()
+
+    def _schedule_run_timer(
+        self,
+        delay_ms: int,
+        callback: Callable[[], None],
+    ) -> int | asyncio.TimerHandle:
+        context = self._context
+        if context is not None and context._call_later is not None:
+            return context._call_later(delay_ms / 1000, callback)
+        return self.provider_scheduler.call_later(
+            delay_ms,
+            callback,
+            self.provider_scope,
+        )
 
     def _schedule_read_due(self, delay_ms: int) -> None:
         self._cancel_poll_timer()
@@ -914,14 +960,22 @@ class FileProvider(Provider):
 
         def due() -> None:
             self._poll_timer = 0
+            self._loop_poll_timer = None
             if generation == self._generation:
                 self._run_read_due()
 
-        self._poll_timer = self.provider_scheduler.call_later(
-            delay_ms, due, self.provider_scope
-        )
+        context = self._context
+        if context is not None and context._call_later is not None:
+            self._loop_poll_timer = context._call_later(delay_ms / 1000, due)
+        else:
+            self._poll_timer = self.provider_scheduler.call_later(
+                delay_ms, due, self.provider_scope
+            )
 
     def _schedule_tail_due(self, delay_ms: int) -> None:
+        if self._loop_tail_timer is not None:
+            self._cancel_loop_timer(self._loop_tail_timer)
+            self._loop_tail_timer = None
         if self._tail_timer and self._context is not None:
             self.provider_scheduler.cancel(self._tail_timer)
             self._tail_timer = 0
@@ -929,12 +983,17 @@ class FileProvider(Provider):
 
         def due() -> None:
             self._tail_timer = 0
+            self._loop_tail_timer = None
             if generation == self._generation:
                 self._run_tail_due()
 
-        self._tail_timer = self.provider_scheduler.call_later(
-            delay_ms, due, self.provider_scope
-        )
+        context = self._context
+        if context is not None and context._call_later is not None:
+            self._loop_tail_timer = context._call_later(delay_ms / 1000, due)
+        else:
+            self._tail_timer = self.provider_scheduler.call_later(
+                delay_ms, due, self.provider_scope
+            )
 
     def _run_read_due(self) -> ProviderRefreshResult:
         if self.state is ProviderState.FAILED:
@@ -1031,7 +1090,25 @@ class FileProvider(Provider):
                     now_ms=self._now_ms,
                 )
 
-        task = self._executor.submit(work, token)
+        context = self._context
+        task: FileTask | _AsyncFileTask | None
+        if (
+            self._async_worker
+            and context is not None
+            and context._spawn_task is not None
+            and context._run_blocking is not None
+        ):
+            future = cast(
+                asyncio.Task[FileRunResult],
+                context._spawn_task(
+                    context._run_blocking(work),
+                    f"avui-provider-file:{self.id}:{self._next_run_id}",
+                ),
+            )
+            task = _AsyncFileTask(future, token)
+        else:
+            executor = self._executor or default_file_executor()
+            task = executor.submit(work, token)
         if task is None:
             self._bump("executor_rejected")
             self._deliver(
@@ -1046,10 +1123,9 @@ class FileProvider(Provider):
             return False
         run_id = self._next_run_id
         self._next_run_id += 1
-        timeout_timer = self.provider_scheduler.call_later(
+        timeout_timer = self._schedule_run_timer(
             self.config.timeout_ms,
             lambda: self._on_run_timeout(run_id),
-            self.provider_scope,
         )
         self._runs[run_id] = _FileRunState(task, generation, timeout_timer)
         self._update_active()
@@ -1192,12 +1268,19 @@ class FileProvider(Provider):
         self._superseded_runs.difference_update(ready)
         self._update_active()
         for state in completed:
-            if state.timeout_timer:
-                self.provider_scheduler.cancel(state.timeout_timer)
+            self._cancel_run_timer(state.timeout_timer)
             try:
                 result = state.task.future.result()
-            except CancelledError:
+            except (CancelledError, asyncio.CancelledError):
                 result = FileRunResult(cancelled=True)
+            except BlockingWorkRejectedError:
+                self._bump("executor_rejected")
+                result = FileRunResult(
+                    PollResult.failure(
+                        "executor submission queue full "
+                        "(AVUI-RUN-040 bounded skip)"
+                    )
+                )
             except BaseException:
                 result = FileRunResult(
                     PollResult.failure("file worker failed: internal")

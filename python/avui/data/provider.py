@@ -337,6 +337,12 @@ class ProviderContext:
     _call_later: (
         Callable[[float, Callable[[], None]], asyncio.TimerHandle] | None
     ) = field(default=None, init=False, repr=False, compare=False)
+    _cancel_timer: Callable[[asyncio.TimerHandle], None] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+    _run_blocking: (
+        Callable[[Callable[[], Any]], Coroutine[Any, Any, Any]] | None
+    ) = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.scheduler, Scheduler):
@@ -355,13 +361,23 @@ class ProviderContext:
         self,
         spawner: Callable[[Coroutine[Any, Any, Any], str], asyncio.Task[Any]],
         call_later: Callable[[float, Callable[[], None]], asyncio.TimerHandle],
+        cancel_timer: Callable[[asyncio.TimerHandle], None],
+        run_blocking: (
+            Callable[[Callable[[], Any]], Coroutine[Any, Any, Any]] | None
+        ) = None,
     ) -> None:
         if not callable(spawner):
             raise TypeError("provider context task spawner must be callable")
         if not callable(call_later):
             raise TypeError("provider context timer service must be callable")
+        if not callable(cancel_timer):
+            raise TypeError("provider context timer canceller must be callable")
+        if run_blocking is not None and not callable(run_blocking):
+            raise TypeError("provider context blocking runner must be callable or None")
         object.__setattr__(self, "_spawn_task", spawner)
         object.__setattr__(self, "_call_later", call_later)
+        object.__setattr__(self, "_cancel_timer", cancel_timer)
+        object.__setattr__(self, "_run_blocking", run_blocking)
 
 
 class Provider(ABC):
