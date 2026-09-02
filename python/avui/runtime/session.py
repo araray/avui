@@ -10,6 +10,7 @@ from enum import Enum
 import inspect
 from types import TracebackType
 from typing import TypeVar, cast
+import weakref
 
 from avui.backend.base import Backend, InputModes
 from avui.backend.capabilities import CapabilityProfile, MouseMode
@@ -22,6 +23,7 @@ from .application import SHUTDOWN_GRACE_MS, AppState, Application, LifecycleErro
 from .asyncio_runtime import WriterContextError
 from .event import Event
 from .queue import Lane, Message, PostResult, lane_batch_cap, lane_capacity
+from .stdio import _TerminalStdioCapture
 
 
 class RuntimeSessionError(StructuredLifecycleError):
@@ -57,6 +59,9 @@ class RuntimeSessionConfig:
         keyboard_enhancement=True,
     )
     suspend_frame_policy: SuspendFramePolicy = SuspendFramePolicy.COMMIT_PENDING
+    capture_stdio: bool = True
+    strict_stdio: bool = False
+    stdio_diagnostic_sink: Callable[[str], None] | None = None
 
     def __post_init__(self) -> None:
         if type(
@@ -73,6 +78,12 @@ class RuntimeSessionConfig:
             raise TypeError("input_modes must be an InputModes value")
         if not isinstance(self.suspend_frame_policy, SuspendFramePolicy):
             raise TypeError("suspend_frame_policy must be a SuspendFramePolicy")
+        if type(self.capture_stdio) is not bool or type(self.strict_stdio) is not bool:
+            raise TypeError("stdio capture settings must be booleans")
+        if self.stdio_diagnostic_sink is not None and not callable(
+            self.stdio_diagnostic_sink
+        ):
+            raise TypeError("stdio diagnostic sink must be callable or None")
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +149,9 @@ class RuntimeSession:
         self._closed = False
         self._async_wake: asyncio.Event | None = None
         self._pending_async_shutdown_reason: str | None = None
+        self._stdio_capture: _TerminalStdioCapture | None = None
+        self._stdio_diagnostic_sink = self._config.stdio_diagnostic_sink
+        self._pending_stdio_failure: StructuredLifecycleError | None = None
 
         if not self._app._claim_runtime_session():
             raise RuntimeSessionError("Application already has a live runtime session")
@@ -203,6 +217,26 @@ class RuntimeSession:
     def closed(self) -> bool:
         return self._closed
 
+    @property
+    def stdio_capture_active(self) -> bool:
+        capture = self._stdio_capture
+        return capture is not None and capture.active
+
+    @property
+    def stdio_diagnostics(self) -> tuple[str, ...]:
+        capture = self._stdio_capture
+        return () if capture is None else capture.diagnostics
+
+    @property
+    def stdio_writes(self) -> int:
+        capture = self._stdio_capture
+        return 0 if capture is None else capture.writes
+
+    @property
+    def stdio_diagnostics_dropped(self) -> int:
+        capture = self._stdio_capture
+        return 0 if capture is None else capture.dropped
+
     def set_event_handler(self, handler: EventHandler | None) -> None:
         if handler is not None and not callable(handler):
             raise TypeError("event handler must be callable or None")
@@ -213,10 +247,75 @@ class RuntimeSession:
             raise TypeError("suspension hooks must be RuntimeSuspensionHooks")
         self._suspension_hooks = hooks
 
+    def set_stdio_diagnostic_sink(self, sink: Callable[[str], None] | None) -> None:
+        if sink is not None and not callable(sink):
+            raise TypeError("stdio diagnostic sink must be callable or None")
+        if self._stdio_capture is not None:
+            raise RuntimeSessionError(
+                "stdio diagnostic sink cannot change after terminal acquisition",
+                code="runtime.stdio_configuration_locked",
+                context={"field": "stdio_diagnostic_sink"},
+                remediation="Configure the diagnostic sink before starting the runtime.",
+            )
+        self._stdio_diagnostic_sink = sink
+
+    def _schedule_stdio_failure(self, failure: StructuredLifecycleError) -> None:
+        if self._pending_stdio_failure is None:
+            self._pending_stdio_failure = StructuredLifecycleError(
+                str(failure),
+                code=failure.code,
+                category=failure.category,
+                retry_safe=failure.retry_safe,
+                context=failure.context,
+                remediation=failure.remediation,
+            )
+        selected = weakref.ref(self)
+
+        def fail_on_writer() -> None:
+            session = selected()
+            if session is not None:
+                session._raise_pending_stdio_failure()
+
+        self._app.queue.post(
+            Message(
+                Lane.LIFECYCLE,
+                fail_on_writer,
+                coalesce_key="runtime-strict-stdio",
+                emergency=True,
+            )
+        )
+
+    def _raise_pending_stdio_failure(self) -> None:
+        failure, self._pending_stdio_failure = self._pending_stdio_failure, None
+        if failure is not None:
+            raise failure
+
+    def _activate_stdio_capture(self) -> None:
+        if not (self._config.capture_stdio or self._config.strict_stdio):
+            return
+        capabilities = self._capabilities
+        if capabilities is None or capabilities.backend.name == "headless":
+            return
+        capture = self._stdio_capture
+        if capture is None:
+            capture = _TerminalStdioCapture(
+                strict=self._config.strict_stdio,
+                diagnostic_sink=self._stdio_diagnostic_sink,
+                violation_sink=self._schedule_stdio_failure,
+            )
+            self._stdio_capture = capture
+        capture.activate()
+
+    def _release_stdio_capture(self) -> None:
+        capture = self._stdio_capture
+        if capture is not None:
+            capture.release()
+
     def _acquire_backend(self, _application: Application) -> None:
         self._backend_touched = True
         self._capabilities = self._backend.initialize()
         self._backend_started = True
+        self._activate_stdio_capture()
         self._effective_input_modes = self._backend.set_input_modes(
             self._config.input_modes
         )
@@ -230,9 +329,12 @@ class RuntimeSession:
         application.confirm_first_frame_committed()
 
     def _restore_terminal(self, _application: Application) -> None:
-        if self._backend_touched:
-            self._backend.shutdown()
-            self._backend_started = False
+        try:
+            if self._backend_touched:
+                self._backend.shutdown()
+                self._backend_started = False
+        finally:
+            self._release_stdio_capture()
 
     def _release_hooks_and_owner(self) -> None:
         errors: list[BaseException] = []
@@ -353,6 +455,7 @@ class RuntimeSession:
         self._backend_touched = True
         self._capabilities = self._backend.initialize()
         self._backend_started = True
+        self._activate_stdio_capture()
         self._effective_input_modes = self._backend.set_input_modes(
             self._config.input_modes
         )
@@ -385,8 +488,11 @@ class RuntimeSession:
         self._suspension_in_progress = True
         self._prepare_suspend_frame()
         self._terminal_released_for_suspension = True
-        self._backend.shutdown()
-        self._backend_started = False
+        try:
+            self._backend.shutdown()
+            self._backend_started = False
+        finally:
+            self._release_stdio_capture()
         self._app.transition(AppState.SUSPENDED, "managed suspension")
         pause = self._suspension_hooks.pause
         if pause is not None:
@@ -681,8 +787,11 @@ class RuntimeSession:
         except BaseException:
             try:
                 if self._backend_touched:
-                    self._backend.shutdown()
-                    self._backend_started = False
+                    try:
+                        self._backend.shutdown()
+                        self._backend_started = False
+                    finally:
+                        self._release_stdio_capture()
             except BaseException:
                 pass
 
@@ -702,8 +811,11 @@ class RuntimeSession:
         except BaseException:
             try:
                 if self._backend_touched:
-                    self._backend.shutdown()
-                    self._backend_started = False
+                    try:
+                        self._backend.shutdown()
+                        self._backend_started = False
+                    finally:
+                        self._release_stdio_capture()
             except BaseException:
                 pass
             try:
@@ -734,6 +846,10 @@ class RuntimeSession:
             except BaseException as error:
                 errors.append(error)
         try:
+            self._release_stdio_capture()
+        except BaseException as error:
+            errors.append(error)
+        try:
             self._release_hooks_and_owner()
         except BaseException as error:
             errors.append(error)
@@ -744,6 +860,7 @@ class RuntimeSession:
             errors.append(error)
         self._event_handler = None
         self._suspension_hooks = RuntimeSuspensionHooks()
+        self._pending_stdio_failure = None
         self._deferred_events.clear()
         if len(errors) == 1:
             raise errors[0]
@@ -784,6 +901,7 @@ class RuntimeSession:
                     and self._app.state is not AppState.TERMINATED
                 ):
                     self._fail_and_shutdown("runtime session destroyed")
+                self._release_stdio_capture()
                 self._release_hooks_and_owner()
                 self._closed = True
         except BaseException:

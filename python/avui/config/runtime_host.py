@@ -1344,12 +1344,23 @@ class DeclarativeRuntimeHost:
         self.focus.set_delivery(self._host_focus_delivery)
         self._host_command_event_sink = self._publish_command_event
         self.commands.set_event_sink(self._host_command_event_sink)
+        host_ref = weakref.ref(self)
+        configured_stdio_sink = self.config.session.stdio_diagnostic_sink
+
+        def record_stdio_diagnostic(message: str) -> None:
+            host = host_ref()
+            if host is not None:
+                host.diagnose(message)
+            if configured_stdio_sink is not None:
+                configured_stdio_sink(message)
+
         self.session = RuntimeSession(
             self.application,
             self.backend,
             self.pipeline,
             self.config.session,
         )
+        self.session.set_stdio_diagnostic_sink(record_stdio_diagnostic)
 
         def dispatch_input(event: Event) -> None:
             recorder = self.config.recording

@@ -16072,3 +16072,42 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Continue reconciliation at the claim/evidence level. The restored normative
   wording wins over older broad status rows; when a clause is not evidenced,
   split the range or downgrade it before implementing the missing behavior.
+
+### R81 — terminal-active stdio discipline (AVUI-PY-008 DONE)
+
+- Added one process-wide standard-stream guard owned by the interactive
+  `RuntimeSession`. After a non-headless backend acquires the terminal, both
+  `sys.stdout`/`sys.stderr` text writes and their `.buffer` byte writes are
+  intercepted. Values pass through the shared terminal-control sanitizer,
+  each record is bounded to 4 KiB, retention is bounded to 256 records, and
+  excess/sink faults are counted rather than corrupting the display.
+- The exact original stream objects are restored after normal shutdown,
+  startup/runtime failure, explicit close, and destruction fallback. Managed
+  suspension releases the capture before external activity and reinstalls it
+  after terminal reacquisition and before input-mode restoration. Headless
+  sessions never replace streams. A process-wide ownership guard rejects two
+  simultaneous interactive captures instead of silently stacking globals.
+- RuntimeSession retains diagnostics/counters and accepts a pre-start host sink.
+  High-level `Application` exposes `stdio_diagnostics` and new compatible
+  `strict_stdio`/sink constructor options. Declarative hosts compose the stream
+  sink into their existing bounded diagnostics. The generated 692-symbol API
+  manifest was refreshed for the two appended stable Application parameters.
+- Strict development mode is available through
+  `RuntimeSessionConfig(strict_stdio=True)`,
+  `Application(strict_stdio=True)`, and CLI `run`/`record --strict-stdio`.
+  Every non-empty write raises structured `LifecycleError` code
+  `runtime.strict_stdio_write`; a coalesced emergency lifecycle message also
+  carries the failure to the writer lane so a foreign-thread write cannot be
+  silently ignored by the running application.
+- The pre-existing package-architecture test continues to reject any library
+  `logging.basicConfig()` call. New focused tests cover text and binary capture,
+  OSC removal, diagnostic-sink routing, strict code/context/remediation, exact
+  restoration, managed suspension, cached-stream behavior after release, and
+  inert headless execution. CLI tests prove the flag reaches the runtime session.
+- Verification: complete Python suite **1890 passed, 18 skipped**; focused
+  public/API/architecture/runtime/CLI/host slice **150 passed**; repository Ruff
+  and strict mypy across all **229 production modules** pass; generated API
+  surface check passes; diff hygiene is clean. No CI/workflow file was touched.
+- `docs/progress_matrix.md` now marks AVUI-PY-008 Done. Continue with another
+  restored-spec claim/evidence gap; AVUI-PY-007 remains a concrete public-value
+  failure audit, while MCP/AHP/ABI work is substantially broader.

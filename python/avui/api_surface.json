@@ -101,6 +101,18 @@
             "default": 16777216,
             "kind": "keyword-only",
             "name": "cpu_payload_limit"
+          },
+          {
+            "annotation": "bool",
+            "default": false,
+            "kind": "keyword-only",
+            "name": "strict_stdio"
+          },
+          {
+            "annotation": "Callable[[str], None] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stdio_diagnostic_sink"
           }
         ],
         "return": "None"

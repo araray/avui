@@ -63,6 +63,7 @@ from .persistence.recording import (
     load_recording,
     verify_recording,
 )
+from .runtime import RuntimeSessionConfig
 from .text import ControlPolicy, SanitizeOptions, sanitize
 from .widgets import (
     AgentCompletionRegistry,
@@ -760,6 +761,7 @@ def _run(args: argparse.Namespace) -> int:
             or args.profile is not None
             or args.trust is not None
             or args.strict
+            or args.strict_stdio
             or args.fps is not None
             or args.theme is not None
             or args.state is not None
@@ -923,6 +925,7 @@ def _run(args: argparse.Namespace) -> int:
                 agent_completion_registry=agent_completions,
                 repl_adapter_registry=repl_adapters,
                 recording=recording,
+                session=RuntimeSessionConfig(strict_stdio=args.strict_stdio),
             ),
         ) as active_host:
             host = active_host
@@ -1153,6 +1156,11 @@ def _add_run_flags(
         default=None,
     )
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument(
+        "--strict-stdio",
+        action="store_true",
+        help="fail on stdout/stderr writes while the terminal is active",
+    )
     parser.add_argument("--fps", type=int)
     parser.add_argument("--theme")
     parser.add_argument("--state", type=Path)

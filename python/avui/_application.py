@@ -10,6 +10,7 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Literal, TypeVar, overload
 from urllib.parse import quote
 from uuid import uuid4
+import weakref
 
 from avui._bootstrap import BootstrapState, bootstrap_builtins
 from avui.dom.view import View
@@ -104,6 +105,8 @@ class Application:
         cpu_overflow: Literal["fail-fast", "wait"] = "fail-fast",
         cpu_cancel_grace_ms: int = 2000,
         cpu_payload_limit: int = 16 * 1024 * 1024,
+        strict_stdio: bool = False,
+        stdio_diagnostic_sink: Callable[[str], None] | None = None,
     ) -> None:
         if not isinstance(title, str):
             raise TypeError("Application title must be text")
@@ -145,11 +148,18 @@ class Application:
             backend
         ):
             raise TypeError("Application backend must be a Backend, factory, or None")
+        if type(strict_stdio) is not bool:
+            raise TypeError("Application strict_stdio must be a boolean")
+        if stdio_diagnostic_sink is not None and not callable(stdio_diagnostic_sink):
+            raise TypeError("Application stdio diagnostic sink must be callable or None")
 
         self._id = identifier
         self._id_generated = generated
         self._title = title
         self._backend_source = backend
+        self._strict_stdio = strict_stdio
+        self._stdio_diagnostic_sink = stdio_diagnostic_sink
+        self._stdio_diagnostics: list[str] = []
         self._bootstrap = bootstrap_builtins()
         self._runtime: RuntimeApplication = RuntimeApplication(identifier, clock)
         try:
@@ -269,6 +279,19 @@ class Application:
         from avui.backend.base import Backend
 
         return self._backend_source if isinstance(self._backend_source, Backend) else None
+
+    @property
+    def stdio_diagnostics(self) -> tuple[str, ...]:
+        """Return bounded terminal-active standard-stream diagnostics."""
+
+        return tuple(self._stdio_diagnostics)
+
+    def _record_stdio_diagnostic(self, message: str) -> None:
+        if len(self._stdio_diagnostics) < 256:
+            self._stdio_diagnostics.append(message)
+        sink = self._stdio_diagnostic_sink
+        if sink is not None:
+            sink(message)
 
     def _require_configurable(self, operation: str) -> None:
         from avui.runtime.application import AppState
@@ -603,7 +626,7 @@ class Application:
         from avui.layout.engine import LayoutEngine, LayoutEngineConfig
         from avui.render.pipeline import FramePipeline
         from avui.runtime.event import EventEmitter, EventEmitterOrigin
-        from avui.runtime.session import RuntimeSession
+        from avui.runtime.session import RuntimeSession, RuntimeSessionConfig
         from avui.style.engine import StyleEngine
         from avui.tags.index import TagIndex
         from avui.widget.tree import WidgetTree, WidgetTreeConfig
@@ -651,7 +674,22 @@ class Application:
             pipeline.set_frame_observer(
                 lambda _frame: tree_reference.note_frame_committed()
             )
-            session = RuntimeSession(self._runtime, backend, pipeline)
+            application_ref = weakref.ref(self)
+
+            def record_stdio_diagnostic(message: str) -> None:
+                application = application_ref()
+                if application is not None:
+                    application._record_stdio_diagnostic(message)
+
+            session = RuntimeSession(
+                self._runtime,
+                backend,
+                pipeline,
+                RuntimeSessionConfig(
+                    strict_stdio=self._strict_stdio,
+                    stdio_diagnostic_sink=record_stdio_diagnostic,
+                ),
+            )
 
             def dispatch_event(event: Event) -> None:
                 router.dispatch_input(event)

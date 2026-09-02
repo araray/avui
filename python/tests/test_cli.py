@@ -473,6 +473,7 @@ def test_run_constructs_python_runtime_host_with_stable_flags(
                 "--trust",
                 "trusted",
                 "--strict",
+                "--strict-stdio",
                 "--fps",
                 "45",
                 "--theme",
@@ -495,6 +496,7 @@ def test_run_constructs_python_runtime_host_with_stable_flags(
     assert options.persistence_enabled is False
     assert options.force_ascii is True
     assert options.colors == "256"
+    assert options.session.strict_stdio is True
 
 
 def test_record_command_and_run_flag_are_exact_equivalent_machine_surfaces(

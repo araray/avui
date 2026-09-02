@@ -47,3 +47,20 @@ state, and internal model/binding invariants therefore retain stable structured
 codes, bounded context, and remediation instead of leaking generic runtime
 failures. The broader public argument/value audit remains tracked separately in
 the implementation progress matrix.
+
+## Terminal-active standard streams
+
+Interactive sessions temporarily guard both `sys.stdout` and `sys.stderr`,
+including their binary buffers. Stray writes become sanitized, bounded
+`stdio.stdout:` or `stdio.stderr:` diagnostics rather than corrupting the
+terminal display. Direct applications retain them in
+`Application.stdio_diagnostics`; declarative hosts retain them in their normal
+diagnostic list; `RuntimeSession.stdio_diagnostics` exposes the low-level
+records and counters.
+
+Use `Application(strict_stdio=True)`,
+`RuntimeSessionConfig(strict_stdio=True)`, or `avui run --strict-stdio` during
+development to raise structured code `runtime.strict_stdio_write` on the first
+write. Headless runs do not redirect streams. Managed suspension restores the
+original streams for the external activity and guards them again only after
+the terminal is reacquired.

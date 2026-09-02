@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
+import sys
 import threading
 
 import pytest
 
-from avui.backend import CapabilityProfile, HeadlessBackend, HeadlessConfig
+from avui import LifecycleError as PublicLifecycleError
+from avui.backend import BackendInfo, CapabilityProfile, HeadlessBackend, HeadlessConfig
 from avui.core import Rect, Size
 from avui.render import FramePipeline, Paintable, Painter
 from avui.runtime import (
@@ -60,6 +63,16 @@ class ResumeFailBackend(HeadlessBackend):
         if self.initialize_calls == 2:
             raise RuntimeError("resume failed")
         return super().initialize()
+
+
+class TerminalHeadlessBackend(HeadlessBackend):
+    """In-memory backend that advertises real terminal ownership."""
+
+    def initialize(self) -> CapabilityProfile:
+        return replace(
+            super().initialize(),
+            backend=BackendInfo("test-terminal", "1"),
+        )
 
 
 class Fixture:
@@ -126,6 +139,100 @@ def test_construction_is_inert_and_startup_commits_before_running() -> None:
     assert stopped.queue_messages == 1
     assert fixture.application.state is AppState.TERMINATED
     assert fixture.backend.shutdown_called
+    session.close()
+
+
+def test_terminal_active_stdio_is_sanitized_and_routed_to_diagnostics(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fixture = Fixture(
+        TerminalHeadlessBackend(HeadlessConfig(Size(20, 5), backend_version="test"))
+    )
+    diagnostics: list[str] = []
+    session = fixture.session(
+        RuntimeSessionConfig(stdio_diagnostic_sink=diagnostics.append)
+    )
+    original_stdout = sys.stdout
+    original_stderr = sys.stderr
+    session.start()
+    captured_stdout = sys.stdout
+
+    print("hello stdout")
+    sys.stderr.write("bad\x1b]52;c;hidden\x07\n")
+    sys.stdout.buffer.write(b"binary output\n")
+
+    assert session.stdio_capture_active
+    assert session.stdio_diagnostics == (
+        "stdio.stdout: hello stdout",
+        "stdio.stderr: bad",
+        "stdio.stdout: binary output",
+    )
+    assert diagnostics == list(session.stdio_diagnostics)
+    assert session.stdio_writes >= 3
+    assert session.stdio_diagnostics_dropped == 0
+    assert capsys.readouterr().out == ""
+
+    session.request_shutdown("done")
+    session.run_cycle()
+    session.close()
+    assert sys.stdout is original_stdout
+    assert sys.stderr is original_stderr
+    assert not session.stdio_capture_active
+
+    captured_stdout.write("after restore\n")
+    assert capsys.readouterr().out == "after restore\n"
+
+
+def test_managed_suspension_releases_and_then_reinstalls_stdio_capture(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fixture = Fixture(
+        TerminalHeadlessBackend(HeadlessConfig(Size(20, 5), backend_version="test"))
+    )
+    session = fixture.session()
+    session.start()
+
+    session.suspend_for(lambda: print("external activity"))
+    assert capsys.readouterr().out == "external activity\n"
+    assert session.stdio_capture_active
+    print("captured after resume")
+    assert session.stdio_diagnostics == (
+        "stdio.stdout: captured after resume",
+    )
+
+    session.request_shutdown("done")
+    session.run_cycle()
+    session.close()
+
+
+def test_strict_stdio_turns_terminal_active_write_into_structured_failure() -> None:
+    fixture = Fixture(
+        TerminalHeadlessBackend(HeadlessConfig(Size(20, 5), backend_version="test"))
+    )
+    session = fixture.session(RuntimeSessionConfig(strict_stdio=True))
+    original_stdout = sys.stdout
+    session.start()
+
+    with pytest.raises(PublicLifecycleError) as caught:
+        print("forbidden")
+
+    assert caught.value.code == "runtime.strict_stdio_write"
+    assert caught.value.context == {"stream": "stdout"}
+    assert "diagnostic sink" in caught.value.remediation
+    assert session.stdio_diagnostics == ("stdio.stdout: forbidden",)
+    session.close("strict stdio failure")
+    assert sys.stdout is original_stdout
+
+
+def test_headless_runtime_does_not_capture_standard_streams() -> None:
+    fixture = Fixture()
+    session = fixture.session(RuntimeSessionConfig(strict_stdio=True))
+    original_stdout = sys.stdout
+    session.start()
+    assert sys.stdout is original_stdout
+    assert not session.stdio_capture_active
+    session.request_shutdown("done")
+    session.run_cycle()
     session.close()
 
 
