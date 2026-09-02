@@ -3,6 +3,7 @@
 // backend is acquired only after a clean plan and visible trust classification.
 #include "avui_doctor.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstdint>
 #include <filesystem>
@@ -21,6 +22,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/backend/headless.hpp>
+#include <avui/config/repl_adapter_plugins.hpp>
 #include <avui/config/runtime_host.hpp>
 #include <avui/config/schema.hpp>
 #include <avui/config/validation.hpp>
@@ -74,6 +76,7 @@ struct Options {
   bool render_once = false;
   bool safe_mode = false;
   bool no_persist = false;
+  bool hardened_plugins = false;
   bool help = false;
 };
 
@@ -86,6 +89,7 @@ void print_usage(std::ostream &stream) {
             "[--theme NAME|PATH] "
             "[--colors {auto,truecolor,256,16,8,mono}]\n"
             "                [--state PATH] [--no-persist]\n"
+            "                [--plugin-path PATH]... [--hardened-plugins]\n"
             "                [--render-once | --safe-mode]\n"
             "       avui-run CONFIG --explain-layout "
             "[--widget SELECTOR] [--format {text,json}]\n"
@@ -264,6 +268,9 @@ Options parse_options(int argc, char **argv) {
       } else if (name == "--plugin-path") {
         options.plugin_paths.emplace_back(
             take_value(index, argc, argv, name, attached));
+      } else if (name == "--hardened-plugins") {
+        require_boolean_option(name, attached);
+        options.hardened_plugins = true;
       } else {
         throw UsageError("unknown option '" + name + "'");
       }
@@ -283,10 +290,8 @@ Options parse_options(int argc, char **argv) {
     }
   }
   if (options.mode == RunnerMode::Run &&
-      (options.format.has_value() || options.widget_selector.has_value() ||
-       !options.plugin_paths.empty())) {
-    throw UsageError(
-        "--format, --widget, and --plugin-path require a tooling mode");
+      (options.format.has_value() || options.widget_selector.has_value())) {
+    throw UsageError("--format and --widget require a tooling mode");
   }
   if (options.safe_mode &&
       (options.mode != RunnerMode::Run || options.render_once ||
@@ -303,7 +308,8 @@ Options parse_options(int argc, char **argv) {
        options.theme.has_value() || options.profile.has_value() ||
        options.trust.has_value() || options.no_shell || options.strict ||
        options.state.has_value() || options.no_persist ||
-       !options.arguments.empty() || !options.plugin_paths.empty())) {
+       !options.arguments.empty() || !options.plugin_paths.empty() ||
+       options.hardened_plugins)) {
     throw UsageError("--explain-layout accepts only --widget and --format");
   }
   if (options.mode == RunnerMode::Doctor &&
@@ -312,7 +318,8 @@ Options parse_options(int argc, char **argv) {
        options.theme.has_value() || options.profile.has_value() ||
        options.trust.has_value() || options.no_shell || options.strict ||
        options.state.has_value() || options.no_persist ||
-       !options.arguments.empty() || options.widget_selector.has_value())) {
+       !options.arguments.empty() || options.widget_selector.has_value() ||
+       options.hardened_plugins)) {
     throw UsageError("--doctor accepts only --plugin-path and --format");
   }
   return options;
@@ -336,6 +343,134 @@ std::set<std::string> trusted_capabilities() {
     }
   }
   return grants;
+}
+
+bool has_repl_manifest_suffix(const std::filesystem::path &path) {
+  const std::string name = path.filename().string();
+  return name.size() >= avui::config::kReplAdapterPluginSuffix.size() &&
+         name.compare(name.size() -
+                          avui::config::kReplAdapterPluginSuffix.size(),
+                      avui::config::kReplAdapterPluginSuffix.size(),
+                      avui::config::kReplAdapterPluginSuffix) == 0;
+}
+
+std::filesystem::path
+resolve_plugin_path(const Options &options,
+                    const avui::config::SourceDocument &document,
+                    std::size_t index, const std::string &spelling) {
+  std::filesystem::path selected(spelling);
+  if (selected.is_absolute()) {
+    return selected;
+  }
+  const std::string source =
+      document.location_for("/plugins/" + std::to_string(index) + "/path").file;
+  std::filesystem::path base = options.config.parent_path();
+  if (!source.empty() && source.front() != '<') {
+    base = std::filesystem::path(source).parent_path();
+  }
+  return base / selected;
+}
+
+void load_repl_adapter_plugins(
+    const Options &options, const avui::config::SourceDocument &document,
+    TrustStance trust, avui::config::ReplAdapterRegistry &registry,
+    avui::widgets::AgentCompletionRegistry &completions) {
+  const auto declarations = document.value.find("plugins");
+  if (declarations == document.value.end() || !declarations->is_array() ||
+      declarations->empty()) {
+    return;
+  }
+
+  avui::config::ReplAdapterDiscoveryOptions discovery;
+  discovery.roots = options.plugin_paths;
+  discovery.hardened = options.hardened_plugins;
+  for (std::size_t index = 0; index < declarations->size(); ++index) {
+    const auto &declaration = (*declarations)[index];
+    if (!declaration.is_object()) {
+      continue;
+    }
+    const auto name = declaration.find("name");
+    if (name == declaration.end() || !name->is_string()) {
+      continue;
+    }
+    const std::string package = name->get<std::string>();
+    if (!discovery.allowlist.insert(package).second) {
+      std::cerr << "avui: optional adapter disabled: package '" << package
+                << "' is declared more than once\n";
+      return;
+    }
+    if (trust == TrustStance::Trusted) {
+      discovery.trusted_plugins.insert(package);
+    }
+    const auto version = declaration.find("version");
+    if (version != declaration.end() && version->is_string()) {
+      discovery.selected_versions[package] = version->get<std::string>();
+    }
+    std::set<std::string> capabilities;
+    const auto declared_capabilities = declaration.find("capabilities");
+    if (declared_capabilities != declaration.end() &&
+        declared_capabilities->is_array()) {
+      for (const auto &capability : *declared_capabilities) {
+        if (capability.is_string()) {
+          capabilities.insert(capability.get<std::string>());
+        }
+      }
+    }
+    discovery.declared_capabilities[package] = std::move(capabilities);
+
+    const auto path = declaration.find("path");
+    if (path == declaration.end() || !path->is_string()) {
+      continue;
+    }
+    const std::filesystem::path resolved =
+        resolve_plugin_path(options, document, index, path->get<std::string>());
+    std::error_code error;
+    const bool regular = std::filesystem::is_regular_file(resolved, error);
+    if (has_repl_manifest_suffix(resolved) || (!error && regular)) {
+      discovery.explicit_manifests.push_back(resolved);
+      discovery.roots.push_back(resolved.parent_path());
+    } else {
+      discovery.roots.push_back(resolved);
+    }
+  }
+  if (trust == TrustStance::Trusted) {
+    discovery.granted_capabilities = trusted_capabilities();
+  }
+
+  avui::config::ReplAdapterPackageCatalog packages;
+  avui::config::ReplAdapterDiscoveryReport report;
+  try {
+    report = avui::config::ReplAdapterPluginLoader(registry, packages)
+                 .discover(discovery);
+  } catch (const std::exception &error) {
+    std::cerr << "avui: optional adapter disabled: " << error.what() << '\n';
+    return;
+  }
+  for (const auto &diagnostic : report.diagnostics) {
+    std::cerr << "avui: optional adapter disabled: " << diagnostic.message
+              << " [" << diagnostic.path.string() << "]\n";
+  }
+  for (const std::string &package : discovery.allowlist) {
+    if (std::find(report.loaded_plugins.begin(), report.loaded_plugins.end(),
+                  package) == report.loaded_plugins.end()) {
+      std::cerr << "avui: optional adapter disabled: selected package '"
+                << package << "' did not load\n";
+    }
+  }
+  for (const std::string &name : report.loaded_adapters) {
+    const auto *registration = registry.lookup(name);
+    if (registration == nullptr ||
+        registration->descriptor.kind !=
+            avui::config::ReplAdapterKind::Completion) {
+      continue;
+    }
+    try {
+      registry.install_completion(name, nlohmann::json::object(), completions);
+    } catch (const std::exception &error) {
+      std::cerr << "avui: optional adapter disabled: completion '" << name
+                << "' could not be installed: " << error.what() << '\n';
+    }
+  }
 }
 
 void configure_theme_override(const Options &options,
@@ -740,6 +875,7 @@ int run(const Options &options) {
   structural.strict_unknown_keys = options.strict;
   avui::config::RegistryValidationOptions registry;
   registry.profile_override = effective_profile;
+  registry.allow_optional_plugin_declarations = !explain_layout;
   avui::config::SemanticValidationOptions semantic;
   semantic.strict = options.strict;
   avui::config::SecurityValidationOptions security;
@@ -796,6 +932,16 @@ int run(const Options &options) {
   const bool render_once =
       !explain_layout && (options.render_once || dumb_terminal);
 
+  // Optional code is discovered and compatibility-checked while the terminal
+  // is still pristine. Safe mode returned above and one-frame/tooling paths do
+  // not import plugins.
+  avui::config::ReplAdapterRegistry repl_adapters;
+  avui::widgets::AgentCompletionRegistry agent_completions;
+  if (!explain_layout && !render_once) {
+    load_repl_adapter_plugins(options, *result.source.document, trust,
+                              repl_adapters, agent_completions);
+  }
+
   const WidgetSources sources =
       explain_layout ? planned_widget_sources(*result.plan) : WidgetSources{};
 
@@ -836,6 +982,7 @@ int run(const Options &options) {
   host_config.activate_providers = !explain_layout && !render_once;
   host_config.force_ascii = options.ascii;
   host_config.approval_trusted = trust == TrustStance::Trusted;
+  host_config.agent_completions = &agent_completions;
 
   std::unique_ptr<avui::config::DeclarativeRuntimeHost> host;
   try {

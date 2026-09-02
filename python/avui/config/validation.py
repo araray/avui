@@ -206,6 +206,7 @@ def declarative_catalog(
 class RegistryValidationOptions:
     catalog: DeclarativeCatalog = field(default_factory=core_declarative_catalog)
     profile_override: str | None = None
+    allow_optional_plugin_declarations: bool = False
     max_diagnostics: int = 256
 
 
@@ -505,6 +506,7 @@ def validate_app_registry(
             if (
                 isinstance(plugin_name, str)
                 and plugin_name not in settings.catalog.plugin_names
+                and not settings.allow_optional_plugin_declarations
             ):
                 sink.add(
                     _REGISTRY_PLUGIN,

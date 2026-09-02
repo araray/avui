@@ -47,6 +47,14 @@ from .config import (
 )
 from .control import current_implementation_capability_profile
 from .doctor import build_doctor_report, write_doctor_report
+from .widgets import (
+    AgentCompletionRegistry,
+    ReplAdapterDiagnostic,
+    ReplAdapterDiscoveryOptions,
+    ReplAdapterKind,
+    ReplAdapterPluginLoader,
+    ReplAdapterRegistry,
+)
 
 _VALIDATION_SCHEMA = "avui.validation/v1"
 _VERSION_SCHEMA = "avui.version/v1"
@@ -92,6 +100,136 @@ def _trusted_capabilities() -> frozenset[str]:
     return frozenset(grants)
 
 
+def _plugin_path(
+    document: object, config: Path, index: int, spelling: str
+) -> Path:
+    selected = Path(spelling)
+    if selected.is_absolute():
+        return selected
+    source = ""
+    location_for = getattr(document, "location_for", None)
+    if callable(location_for):
+        location = location_for(f"/plugins/{index}/path")
+        source = getattr(location, "file", "")
+    base = (
+        Path(source).parent
+        if isinstance(source, str) and source and not source.startswith("<")
+        else config.parent
+    )
+    return (base / selected).resolve(strict=False)
+
+
+def _load_repl_adapter_plugins(
+    args: argparse.Namespace, document: object
+) -> tuple[
+    ReplAdapterRegistry | None,
+    AgentCompletionRegistry | None,
+    tuple[ReplAdapterDiagnostic, ...],
+]:
+    value = getattr(document, "value", None)
+    declarations = value.get("plugins") if isinstance(value, dict) else None
+    if not isinstance(declarations, list) or not declarations:
+        return None, None, ()
+    allowlist: set[str] = set()
+    roots: list[Path] = list(args.plugin_paths)
+    explicit: list[Path] = []
+    versions: list[tuple[str, str]] = []
+    capabilities: list[tuple[str, frozenset[str]]] = []
+    for index, declaration in enumerate(declarations):
+        if not isinstance(declaration, dict):
+            continue
+        name = declaration.get("name")
+        if not isinstance(name, str):
+            continue
+        allowlist.add(name)
+        version = declaration.get("version")
+        if isinstance(version, str):
+            versions.append((name, version))
+        selected_capabilities = declaration.get("capabilities")
+        capabilities.append(
+            (
+                name,
+                frozenset(
+                    item
+                    for item in selected_capabilities
+                    if isinstance(item, str)
+                )
+                if isinstance(selected_capabilities, list)
+                else frozenset(),
+            )
+        )
+        path = declaration.get("path")
+        if not isinstance(path, str):
+            continue
+        resolved = _plugin_path(document, args.config, index, path)
+        if resolved.name.endswith(".avui-repl-plugin.json") or resolved.is_file():
+            explicit.append(resolved)
+            roots.append(resolved.parent)
+        else:
+            roots.append(resolved)
+    unique_roots = tuple(dict.fromkeys(path.resolve(strict=False) for path in roots))
+    registry = ReplAdapterRegistry()
+    trusted = (
+        frozenset(allowlist)
+        if args.trust == TrustStance.TRUSTED.value
+        else frozenset()
+    )
+    try:
+        report = ReplAdapterPluginLoader(registry).discover(
+            ReplAdapterDiscoveryOptions(
+                unique_roots,
+                frozenset(allowlist),
+                trusted,
+                _trusted_capabilities() if trusted else frozenset(),
+                hardened=args.hardened_plugins,
+                explicit_manifests=tuple(explicit),
+                selected_versions=tuple(versions),
+                declared_capabilities=tuple(capabilities),
+            )
+        )
+    except Exception as error:
+        return (
+            registry,
+            None,
+            (
+                ReplAdapterDiagnostic(
+                    "agent-adapter.options",
+                    " ".join(str(error).split())[:512],
+                    str(args.config),
+                ),
+            ),
+        )
+    diagnostics = list(report.diagnostics)
+    missing = sorted(allowlist - set(report.loaded_plugins))
+    for name in missing:
+        diagnostics.append(
+            ReplAdapterDiagnostic(
+                "agent-adapter.missing",
+                f"selected optional adapter package {name!r} did not load",
+                str(args.config),
+            )
+        )
+    completions = AgentCompletionRegistry()
+    for name in report.loaded_adapters:
+        registration = registry.lookup(name)
+        if (
+            registration is None
+            or registration.descriptor.kind is not ReplAdapterKind.COMPLETION
+        ):
+            continue
+        try:
+            registry.install_completion(name, {}, completions)
+        except Exception as error:
+            diagnostics.append(
+                ReplAdapterDiagnostic(
+                    "agent-adapter.install",
+                    " ".join(str(error).split())[:512],
+                    registration.descriptor.origin.path_or_uri,
+                )
+            )
+    return registry, completions, tuple(diagnostics)
+
+
 def _load(args: argparse.Namespace) -> ConstructionResult:
     arguments = _arguments(args.assignments)
     trust = TrustStance(args.trust)
@@ -100,7 +238,12 @@ def _load(args: argparse.Namespace) -> ConstructionResult:
         args.config,
         CompositionOptions(arguments=arguments),
         StructuralValidationOptions(strict_unknown_keys=args.strict),
-        RegistryValidationOptions(profile_override=args.profile),
+        RegistryValidationOptions(
+            profile_override=args.profile,
+            allow_optional_plugin_declarations=getattr(
+                args, "allow_optional_plugin_declarations", False
+            ),
+        ),
         SemanticValidationOptions(strict=args.strict),
         SecurityValidationOptions(
             trust=trust,
@@ -422,6 +565,7 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
     values.update(
         trust=TrustStance.INSPECT_ONLY.value,
         no_shell=True,
+        allow_optional_plugin_declarations=True,
     )
     load_args = argparse.Namespace(**values)
     try:
@@ -475,6 +619,7 @@ def _run(args: argparse.Namespace) -> int:
         values.update(
             trust=args.trust or TrustStance.RESTRICTED.value,
             profile=args.profile if explicit_trust else "restricted",
+            allow_optional_plugin_declarations=True,
         )
         if (
             not explicit_trust
@@ -520,6 +665,7 @@ def _run(args: argparse.Namespace) -> int:
     values.update(
         trust=args.trust or TrustStance.RESTRICTED.value,
         profile=args.profile if explicit_trust else "restricted",
+        allow_optional_plugin_declarations=True,
     )
     if (
         not explicit_trust
@@ -530,8 +676,9 @@ def _run(args: argparse.Namespace) -> int:
             f"avui: --profile {args.profile!r} requires explicit --trust; "
             "using restricted\n"
         )
+    load_args = argparse.Namespace(**values)
     try:
-        result = _load(argparse.Namespace(**values))
+        result = _load(load_args)
     except ValueError as error:
         sys.stderr.write(f"avui: {error}\n")
         return 2
@@ -539,6 +686,14 @@ def _run(args: argparse.Namespace) -> int:
         _write_diagnostics(result, args.config, sys.stderr)
         return _exit_code(result)
     _write_diagnostics(result, args.config, sys.stderr)
+    repl_adapters, agent_completions, adapter_diagnostics = (
+        _load_repl_adapter_plugins(load_args, result.source.document)
+    )
+    for diagnostic in adapter_diagnostics:
+        path = f" [{diagnostic.path}]" if diagnostic.path else ""
+        sys.stderr.write(
+            f"avui: optional adapter disabled: {diagnostic.message}{path}\n"
+        )
     try:
         with DeclarativeRuntimeHost(
             result.plan,
@@ -554,6 +709,8 @@ def _run(args: argparse.Namespace) -> int:
                 approval_trusted=(
                     values["trust"] == TrustStance.TRUSTED.value
                 ),
+                agent_completion_registry=agent_completions,
+                repl_adapter_registry=repl_adapters,
             ),
         ) as host:
             host.run()
@@ -686,6 +843,14 @@ def _add_run_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--theme")
     parser.add_argument("--state", type=Path)
     parser.add_argument("--no-persist", action="store_true")
+    parser.add_argument(
+        "--plugin-path",
+        dest="plugin_paths",
+        type=Path,
+        action="append",
+        default=[],
+    )
+    parser.add_argument("--hardened-plugins", action="store_true")
     parser.add_argument("--ascii", action="store_true")
     execution = parser.add_mutually_exclusive_group()
     execution.add_argument("--render-once", action="store_true")

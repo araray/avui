@@ -145,6 +145,17 @@ add_executable(avui_tests
 )
 add_executable(avui_exec_test_helper data/exec_test_helper.cpp)
 avui_set_warnings(avui_exec_test_helper)
+add_library(avui_repl_adapter_test_plugin MODULE
+    config/repl_adapter_test_plugin.cpp)
+target_include_directories(avui_repl_adapter_test_plugin PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+target_link_libraries(avui_repl_adapter_test_plugin PRIVATE
+    nlohmann_json::nlohmann_json)
+set_target_properties(avui_repl_adapter_test_plugin PROPERTIES
+    PREFIX ""
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN YES)
+avui_set_warnings(avui_repl_adapter_test_plugin)
 if(UNIX OR WIN32)
     add_executable(avui_view_worker_process_helper
         runtime/view_worker_process_helper.cpp)
@@ -164,6 +175,7 @@ if(UNIX)
         AVUI_VIEW_WORKER_PARENT_HARNESS="$<TARGET_FILE:avui_view_worker_parent_harness>")
 endif()
 add_dependencies(avui_tests avui_exec_test_helper)
+add_dependencies(avui_tests avui_repl_adapter_test_plugin)
 target_link_libraries(avui_tests PRIVATE avui_config GTest::gtest_main)
 avui_set_warnings(avui_tests)
 # Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
@@ -199,6 +211,8 @@ target_compile_definitions(avui_tests
     PRIVATE AVUI_CONTROL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/control")
 target_compile_definitions(avui_tests
     PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
+target_compile_definitions(avui_tests PRIVATE
+    AVUI_REPL_ADAPTER_TEST_PLUGIN="$<TARGET_FILE:avui_repl_adapter_test_plugin>")
 
 include(GoogleTest)
 gtest_discover_tests(avui_tests)

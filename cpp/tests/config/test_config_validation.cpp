@@ -553,6 +553,10 @@ plugins: [{name: charts, version: "1.0.0"}]
     EXPECT_EQ(
         diagnostic_count(registry_validate(source), "AVC-REGISTRY-PLUGIN"), 1u);
 
+    RegistryValidationOptions optional;
+    optional.allow_optional_plugin_declarations = true;
+    EXPECT_TRUE(registry_validate(source, std::move(optional)).ok());
+
     RegistryValidationOptions options;
     options.catalog.plugin_names.insert("charts");
     EXPECT_TRUE(registry_validate(source, std::move(options)).ok());

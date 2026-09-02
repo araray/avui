@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <regex>
@@ -12,6 +13,13 @@
 #include <tuple>
 #include <utility>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>
@@ -19,6 +27,7 @@
 
 #include <avui/config/schema.hpp>
 #include <avui/config/source.hpp>
+#include <avui/persistence/snapshot.hpp>
 
 namespace avui::config {
 namespace {
@@ -305,6 +314,68 @@ bool value_matches_kind(const ReplAdapterValue &value, ReplAdapterKind kind) {
   return false;
 }
 
+template <typename Callback> struct ModuleCallbackState {
+  // Declared first so reverse member destruction destroys plugin-defined
+  // callback storage while the module is still resident.
+  std::shared_ptr<void> module;
+  Callback callback;
+
+  ModuleCallbackState(std::shared_ptr<void> selected_module,
+                      Callback selected_callback)
+      : module(std::move(selected_module)),
+        callback(std::move(selected_callback)) {}
+};
+
+template <typename Callback>
+std::shared_ptr<ModuleCallbackState<Callback>>
+module_callback_state(const std::shared_ptr<void> &module, Callback callback) {
+  return std::make_shared<ModuleCallbackState<Callback>>(module,
+                                                         std::move(callback));
+}
+
+ReplAdapterValue keep_module_alive(ReplAdapterValue value,
+                                   const std::shared_ptr<void> &module) {
+  if (!module) {
+    return value;
+  }
+  if (auto *selected = std::get_if<ReplLineEditingBridge>(&value)) {
+    auto state = module_callback_state(module, std::move(*selected));
+    return ReplLineEditingBridge{
+        [state = std::move(state)](widgets::AgentComposer &composer) {
+          return state->callback(composer);
+        }};
+  }
+  if (auto *selected = std::get_if<ReplCompletionAdapter>(&value)) {
+    auto state = module_callback_state(module, std::move(*selected));
+    return ReplCompletionAdapter{
+        [state =
+             std::move(state)](const widgets::AgentCompletionRequest &request,
+                               widgets::AgentCompletionRegistry::Sink sink)
+            -> widgets::AgentCompletionRegistry::Cancel {
+          auto cancel = state->callback(request, std::move(sink));
+          if (!cancel) {
+            return {};
+          }
+          auto cancel_state =
+              module_callback_state(state->module, std::move(cancel));
+          return [cancel_state = std::move(cancel_state)] {
+            cancel_state->callback();
+          };
+        }};
+  }
+  if (auto *selected = std::get_if<ReplHistoryImportAdapter>(&value)) {
+    auto state = module_callback_state(module, std::move(*selected));
+    return ReplHistoryImportAdapter{
+        [state = std::move(state)] { return state->callback(); }};
+  }
+  auto state = module_callback_state(
+      module, std::move(std::get<ReplEventStreamAdapter>(value)));
+  return ReplEventStreamAdapter{
+      [state = std::move(state)](const nlohmann::json &event) {
+        state->callback(event);
+      }};
+}
+
 std::string validate_registration(const ReplAdapterRegistration &registration) {
   const ReplAdapterDescriptor &descriptor = registration.descriptor;
   if (!valid_name(descriptor.name)) {
@@ -387,6 +458,44 @@ void require_safe_directory(const std::filesystem::path &path) {
 #endif
 }
 
+void require_safe_file(const std::filesystem::path &path) {
+  std::error_code error;
+  const auto status = std::filesystem::status(path, error);
+  if (error || !std::filesystem::is_regular_file(status)) {
+    throw std::invalid_argument("plugin artifact is not a regular file");
+  }
+#ifndef _WIN32
+  struct stat details {};
+  if (::stat(path.c_str(), &details) != 0) {
+    throw std::runtime_error("plugin artifact metadata is unavailable");
+  }
+  if (details.st_uid != ::geteuid()) {
+    throw std::runtime_error(
+        "plugin artifact is not owned by the invoking user");
+  }
+  if ((details.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+    throw std::runtime_error("plugin artifact is group- or world-writable");
+  }
+#endif
+}
+
+void require_safe_directory_chain(const std::filesystem::path &root,
+                                  const std::filesystem::path &directory) {
+  require_safe_directory(root);
+  const auto relative = directory.lexically_relative(root);
+  if (relative.empty() && directory != root) {
+    throw std::runtime_error("plugin directory escapes its configured root");
+  }
+  std::filesystem::path current = root;
+  for (const auto &component : relative) {
+    if (component == "..") {
+      throw std::runtime_error("plugin directory escapes its configured root");
+    }
+    current /= component;
+    require_safe_directory(current);
+  }
+}
+
 std::string read_bounded_file(const std::filesystem::path &path) {
   std::ifstream input(path, std::ios::binary);
   if (!input) {
@@ -466,6 +575,7 @@ struct PluginManifest {
   std::string version;
   std::string publisher;
   std::string framework;
+  std::string module;
   std::set<std::string> capabilities;
   std::string sha256;
   std::vector<ManifestAdapter> adapters;
@@ -480,7 +590,8 @@ PluginManifest read_manifest(const std::filesystem::path &spelling,
     throw std::runtime_error(
         "plugin manifest must be a regular file inside its configured root");
   }
-  require_safe_directory(path.parent_path());
+  require_safe_directory_chain(root, path.parent_path());
+  require_safe_file(path);
   nlohmann::json document;
   try {
     document = nlohmann::json::parse(read_bounded_file(path));
@@ -495,15 +606,17 @@ PluginManifest read_manifest(const std::filesystem::path &spelling,
   if (manifest_string(document, "schema") != kReplAdapterPluginSchema) {
     throw std::invalid_argument("plugin manifest schema is unsupported");
   }
-  if (manifest_string(document, "module") != "registered") {
-    throw std::invalid_argument(
-        "native adapter manifest module must be 'registered'");
-  }
   PluginManifest manifest;
   manifest.name = manifest_string(document, "name");
   manifest.version = manifest_string(document, "version");
   manifest.publisher = manifest_string(document, "publisher");
   manifest.framework = manifest_string(document, "framework");
+  manifest.module = manifest_string(document, "module");
+  if (manifest.module != "registered" &&
+      std::filesystem::path(manifest.module).is_absolute()) {
+    throw std::invalid_argument(
+        "native adapter module path must be relative to its manifest");
+  }
   if (!valid_name(manifest.name) || !valid_name(manifest.publisher)) {
     throw std::invalid_argument(
         "plugin name and publisher must be stable names");
@@ -559,8 +672,7 @@ bool selected_identity(const std::set<std::string> &values,
 }
 
 void authorize(const PluginManifest &manifest,
-               const ReplAdapterDiscoveryOptions &options,
-               const ReplAdapterPackageRegistration &package) {
+               const ReplAdapterDiscoveryOptions &options) {
   if (!selected_identity(options.allowlist, manifest)) {
     throw std::runtime_error("plugin '" + manifest.name +
                              "' is not selected by the discovery allowlist");
@@ -587,12 +699,43 @@ void authorize(const PluginManifest &manifest,
     throw std::runtime_error("plugin '" + manifest.name +
                              "' lacks granted capabilities: " + detail.str());
   }
+  const auto selected_version = options.selected_versions.find(manifest.name);
+  if (selected_version != options.selected_versions.end() &&
+      !version_satisfies(manifest.version, selected_version->second)) {
+    throw std::runtime_error(
+        "plugin '" + manifest.name + "' version '" + manifest.version +
+        "' is outside the selected range '" + selected_version->second + "'");
+  }
+  const auto declared = options.declared_capabilities.find(manifest.name);
+  const std::set<std::string> empty;
+  const std::set<std::string> &declared_values =
+      declared == options.declared_capabilities.end() ? empty
+                                                      : declared->second;
+  std::set<std::string> adapter_requirements = required;
+  adapter_requirements.erase("plugins.load");
+  std::vector<std::string> undeclared;
+  std::set_difference(adapter_requirements.begin(), adapter_requirements.end(),
+                      declared_values.begin(), declared_values.end(),
+                      std::back_inserter(undeclared));
+  if (!undeclared.empty()) {
+    std::ostringstream detail;
+    for (std::size_t index = 0; index < undeclared.size(); ++index) {
+      detail << (index == 0 ? "" : ", ") << undeclared[index];
+    }
+    throw std::runtime_error("plugin '" + manifest.name +
+                             "' has undeclared capabilities: " + detail.str());
+  }
   if (!version_satisfies(options.framework_version, manifest.framework)) {
     throw std::runtime_error("plugin '" + manifest.name +
                              "' framework range '" + manifest.framework +
                              "' excludes running version '" +
                              options.framework_version + "'");
   }
+}
+
+void validate_registered_package(
+    const PluginManifest &manifest,
+    const ReplAdapterPackageRegistration &package) {
   if (package.publisher != manifest.publisher ||
       package.version != manifest.version ||
       package.capabilities != manifest.capabilities) {
@@ -608,13 +751,14 @@ void authorize(const PluginManifest &manifest,
 std::vector<ReplAdapterRegistration>
 registrations_from(const PluginManifest &manifest,
                    const std::filesystem::path &path,
-                   const ReplAdapterPackageRegistration &package) {
+                   const ReplAdapterPackageEntrypoint &entrypoint,
+                   std::shared_ptr<void> module_keepalive = {}) {
   std::set<std::string> expected;
   for (const ManifestAdapter &adapter : manifest.adapters) {
     expected.insert(adapter.name);
   }
   ReplAdapterPluginRegistrar registrar(expected);
-  package.entrypoint(registrar);
+  entrypoint(registrar);
   if (registrar.factories().size() != expected.size()) {
     throw std::runtime_error("plugin omitted one or more declared adapters");
   }
@@ -636,9 +780,91 @@ registrations_from(const PluginManifest &manifest,
                                                 manifest.publisher,
                                                 path.string(), manifest.sha256},
                               manifest.framework},
-        factory->second});
+        factory->second, module_keepalive});
   }
   return result;
+}
+
+std::string read_module_file(const std::filesystem::path &path) {
+  constexpr std::uintmax_t maximum = 64u * 1024u * 1024u;
+  std::ifstream input(path, std::ios::binary);
+  if (!input) {
+    throw std::runtime_error("native adapter module cannot be opened");
+  }
+  input.seekg(0, std::ios::end);
+  const auto end = input.tellg();
+  if (end < 0 || static_cast<std::uintmax_t>(end) > maximum) {
+    throw std::runtime_error("native adapter module exceeds the byte bound");
+  }
+  input.seekg(0, std::ios::beg);
+  return {std::istreambuf_iterator<char>(input),
+          std::istreambuf_iterator<char>()};
+}
+
+void require_bounded_module_file(const std::filesystem::path &path) {
+  constexpr std::uintmax_t maximum = 64u * 1024u * 1024u;
+  std::error_code error;
+  const std::uintmax_t size = std::filesystem::file_size(path, error);
+  if (error || size > maximum) {
+    throw std::runtime_error("native adapter module exceeds the byte bound");
+  }
+}
+
+struct NativeModule {
+  std::shared_ptr<void> handle;
+  NativeReplAdapterPluginEntrypoint entrypoint = nullptr;
+};
+
+NativeModule load_native_module(const std::filesystem::path &path) {
+#ifdef _WIN32
+  HMODULE raw = ::LoadLibraryW(path.wstring().c_str());
+  if (raw == nullptr) {
+    throw std::runtime_error("native adapter module could not be loaded");
+  }
+  std::shared_ptr<void> handle(raw, [](void *value) {
+    if (value != nullptr) {
+      ::FreeLibrary(static_cast<HMODULE>(value));
+    }
+  });
+  const FARPROC symbol = ::GetProcAddress(
+      raw, std::string(kNativeReplAdapterPluginEntrypoint).c_str());
+  if (symbol == nullptr) {
+    throw std::runtime_error("native adapter module is missing entrypoint '" +
+                             std::string(kNativeReplAdapterPluginEntrypoint) +
+                             "'");
+  }
+  NativeReplAdapterPluginEntrypoint entrypoint = nullptr;
+  static_assert(sizeof(entrypoint) == sizeof(symbol),
+                "Windows function pointer has an unexpected representation");
+  std::memcpy(&entrypoint, &symbol, sizeof(entrypoint));
+#else
+  void *raw = ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (raw == nullptr) {
+    const char *detail = ::dlerror();
+    throw std::runtime_error(
+        "native adapter module could not be loaded: " +
+        std::string(detail == nullptr ? "unknown loader failure" : detail));
+  }
+  std::shared_ptr<void> handle(raw, [](void *value) {
+    if (value != nullptr) {
+      (void)::dlclose(value);
+    }
+  });
+  (void)::dlerror();
+  void *symbol =
+      ::dlsym(raw, std::string(kNativeReplAdapterPluginEntrypoint).c_str());
+  const char *detail = ::dlerror();
+  if (detail != nullptr || symbol == nullptr) {
+    throw std::runtime_error("native adapter module is missing entrypoint '" +
+                             std::string(kNativeReplAdapterPluginEntrypoint) +
+                             "'");
+  }
+  NativeReplAdapterPluginEntrypoint entrypoint = nullptr;
+  static_assert(sizeof(entrypoint) == sizeof(symbol),
+                "POSIX function pointer has an unexpected representation");
+  std::memcpy(&entrypoint, &symbol, sizeof(entrypoint));
+#endif
+  return {std::move(handle), entrypoint};
 }
 
 } // namespace
@@ -767,7 +993,7 @@ ReplAdapterRegistry::create(std::string_view name,
     throw std::runtime_error("agent-adapter.factory: '" + std::string(name) +
                              "' returned the wrong adapter kind");
   }
-  return result;
+  return keep_module_alive(std::move(result), registration->module_keepalive);
 }
 
 void ReplAdapterRegistry::install_completion(
@@ -817,24 +1043,6 @@ std::size_t ReplAdapterRegistry::import_history(
       }
     }
     return 0;
-  }
-}
-
-ReplAdapterPluginRegistrar::ReplAdapterPluginRegistrar(
-    std::set<std::string> expected)
-    : expected_(std::move(expected)) {}
-
-void ReplAdapterPluginRegistrar::add(std::string name,
-                                     ReplAdapterFactory factory) {
-  if (expected_.count(name) == 0) {
-    throw std::invalid_argument(
-        "plugin attempted undeclared adapter registration '" + name + "'");
-  }
-  if (!factory) {
-    throw std::invalid_argument("plugin adapter factory is empty");
-  }
-  if (!factories_.emplace(std::move(name), std::move(factory)).second) {
-    throw std::invalid_argument("plugin registered an adapter twice");
   }
 }
 
@@ -976,15 +1184,47 @@ ReplAdapterDiscoveryReport ReplAdapterPluginLoader::discover(
     try {
       const PluginManifest manifest =
           read_manifest(candidate.first, candidate.second);
-      const ReplAdapterPackageRegistration *package =
-          packages_->lookup(manifest.name);
-      if (package == nullptr) {
-        throw std::runtime_error("registered adapter package '" +
-                                 manifest.name + "' is unavailable");
+      authorize(manifest, options);
+      std::vector<ReplAdapterRegistration> registrations;
+      if (manifest.module == "registered") {
+        const ReplAdapterPackageRegistration *package =
+            packages_->lookup(manifest.name);
+        if (package == nullptr) {
+          throw std::runtime_error("registered adapter package '" +
+                                   manifest.name + "' is unavailable");
+        }
+        validate_registered_package(manifest, *package);
+        registrations =
+            registrations_from(manifest, candidate.first, package->entrypoint);
+      } else {
+        std::error_code module_error;
+        const auto module_path = std::filesystem::canonical(
+            candidate.first.parent_path() / manifest.module, module_error);
+        if (module_error || !path_within(module_path, candidate.second)) {
+          throw std::runtime_error(
+              "native adapter module escapes its configured plugin root");
+        }
+        require_safe_directory_chain(candidate.second,
+                                     module_path.parent_path());
+        require_safe_file(module_path);
+        require_bounded_module_file(module_path);
+        if (!manifest.sha256.empty()) {
+          const std::string digest =
+              persistence::sha256_digest(read_module_file(module_path));
+          if (digest.substr(std::string("sha256:").size()) != manifest.sha256) {
+            throw std::runtime_error(
+                "native adapter module does not match its declared SHA-256");
+          }
+        }
+        NativeModule module = load_native_module(module_path);
+        const NativeReplAdapterPluginEntrypoint entrypoint = module.entrypoint;
+        registrations = registrations_from(
+            manifest, candidate.first,
+            [entrypoint](ReplAdapterPluginRegistrar &registrar) {
+              entrypoint(registrar);
+            },
+            std::move(module.handle));
       }
-      authorize(manifest, options, *package);
-      auto registrations =
-          registrations_from(manifest, candidate.first, *package);
       const ReplAdapterRegistrationResult added =
           registry_->add_all(registrations);
       if (!added.ok) {

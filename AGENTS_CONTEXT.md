@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R58; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R59; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -90,6 +90,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 658.
+- AVUI-AGT-022 is complete in both runtimes. Optional line-editing,
+  completion, sanitized history-import, and event-stream adapters use bounded
+  application registries and controlled trusted package discovery. Python
+  loads exact module files; native loads either programmatically registered
+  packages or exact-build modules while retaining code safely through every
+  callback. Both interactive runners discover and install completion adapters
+  before terminal acquisition. Safe mode and tooling never import plugins, and
+  any failure leaves ordinary unassisted editing available with a diagnostic.
 - The persistence foundation is now cross-runtime through durable storage:
   both runtimes provide the `avui.snapshot/v1` envelope, strict JSON/app/shape/
   bounds validation, canonical SHA-256 integrity, declared-only stable-ID
@@ -15060,3 +15068,47 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   capability/schema/failure tests pass. No CI/workflow file was touched.
 - Remaining for AVUI-AGT-022: standalone runner configuration/trust wiring and
   profile-level completion installation before terminal mode in both runtimes.
+
+### R59 — runner-integrated optional REPL adapters (AVUI-AGT-022 COMPLETE)
+
+- Both standalone runners now treat application `plugins:` declarations as
+  selected optional packages without weakening inert validation. Normal
+  interactive execution resolves declaration paths from their source
+  provenance, combines them with repeated `--plugin-path` roots, applies
+  selected version and declared-capability constraints, performs discovery
+  before terminal acquisition, and installs every completion adapter into the
+  composer registry. `--hardened-plugins` admits only explicitly declared
+  manifests. Safe mode, validation/inspection, layout explanation, and
+  render-once paths never import plugin code.
+- Native packages may now be application-registered or supplied as exact-build
+  dynamic modules exporting `avui_repl_adapter_plugin_v1`. The module, its
+  erased factory, and every produced callback have explicit lifetime ordering,
+  so no callable outlives unloaded code. Native module paths remain relative
+  and root-contained; Python and native loaders now check every containing
+  directory plus manifest/module ownership and write modes and enforce a 64
+  MiB module ceiling. Optional SHA-256 checks, framework/package version
+  checks, capability checks, and transactional exact registration remain in
+  front of code use.
+- Optional declarations are admitted by the runners' registry-validation pass
+  without making arbitrary declarative names globally valid. Loading still
+  requires the manifest allowlist and explicit trusted stance; every options,
+  discovery, import/load, registration, schema, and completion-install fault
+  is bounded and diagnostic-only.
+- Added `docs/repl_adapter_plugins.md` as the practical package/manifest and
+  entrypoint contract. Corrected restored file 15's traceability anchors:
+  AVUI-AGT-021, 022, and 023 now point to §10.5.1, §10.5.2, and §10.5.3 rather
+  than all pointing at the §10.5.4 panic subsection. The 658-item denominator
+  and canonical requirement text are unchanged.
+- Verification: the warning-clean native build succeeds; 40 focused native
+  validation/adapter/composer tests passed before final path hardening and all
+  8 directly affected native tests passed afterward. The real native runner
+  loaded the test module under a POSIX pseudo-terminal and exited cleanly. The
+  120-test Python CLI/config/host/composer/adapter slice passed; all 12 directly
+  affected Python adapter and runner tests passed again after final hardening.
+  The real native runner acceptance passed once more after the duplicate-
+  declaration guard. Both executable specification-example tests pass. Ruff
+  is clean and strict mypy remains clean across all 205 Python source files.
+  Diff hygiene is clean. No CI/workflow file was touched.
+- Next: implement AVUI-AGT-024's restore-first sanitized crash-report path and
+  connect its summary/export to the already provider/plugin/transport-inert
+  safe-mode UI.

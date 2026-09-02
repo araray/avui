@@ -688,6 +688,10 @@ application: {name: Demo, id: com.example.demo, profile: trusted}
 plugins: [{name: charts, version: "1.0.0"}]
 """
     assert diagnostic_count(registry_validate(source), "AVC-REGISTRY-PLUGIN") == 1
+    assert registry_validate(
+        source,
+        RegistryValidationOptions(allow_optional_plugin_declarations=True),
+    ).ok
     catalog = replace(core_declarative_catalog(), plugin_names=frozenset({"charts"}))
     assert registry_validate(source, RegistryValidationOptions(catalog=catalog)).ok
 

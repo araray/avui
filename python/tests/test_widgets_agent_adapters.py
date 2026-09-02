@@ -54,6 +54,7 @@ def _write_plugin(
     directory.mkdir(parents=True, mode=0o700)
     module = directory / "adapter.py"
     module.write_text(source if source is not None else _module(), encoding="utf-8")
+    module.chmod(0o600)
     adapters = [
         {
             "name": "example.line",
@@ -95,6 +96,7 @@ def _write_plugin(
         manifest["sha256"] = sha256
     path = directory / f"{package}.avui-repl-plugin.json"
     path.write_text(json.dumps(manifest), encoding="utf-8")
+    path.chmod(0o600)
     return path
 
 

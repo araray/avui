@@ -51,11 +51,13 @@ public:
 
   const std::filesystem::path &path() const { return path_; }
 
-  std::filesystem::path write_manifest(std::string package = "com.example.repl",
-                                       std::string publisher = "com.example",
-                                       std::string framework = ">=0.0.0 <1.0.0",
-                                       std::set<std::string> capabilities = {},
-                                       std::string sha256 = {}) const {
+  std::filesystem::path
+  write_manifest(std::string package = "com.example.repl",
+                 std::string publisher = "com.example",
+                 std::string framework = ">=0.0.0 <1.0.0",
+                 std::set<std::string> capabilities = {},
+                 std::string sha256 = {},
+                 std::string module = "registered") const {
     const std::filesystem::path directory = path_ / package;
     std::filesystem::create_directories(directory);
 #ifndef _WIN32
@@ -85,7 +87,7 @@ public:
         {"version", "1.2.3"},
         {"publisher", publisher},
         {"framework", framework},
-        {"module", "registered"},
+        {"module", std::move(module)},
         {"capabilities", capabilities},
         {"adapters", std::move(adapters)},
     };
@@ -100,6 +102,11 @@ public:
     if (!stream.good()) {
       throw std::runtime_error("cannot write adapter manifest");
     }
+#ifndef _WIN32
+    if (::chmod(result.c_str(), 0600) != 0) {
+      throw std::runtime_error("cannot secure adapter manifest");
+    }
+#endif
     return result;
   }
 
@@ -224,6 +231,60 @@ TEST(ReplAdapterPlugins, HardenedModeLoadsOnlyExplicitManifest) {
   EXPECT_EQ(registry.size(), 4u);
 }
 
+TEST(ReplAdapterPlugins, LoadsExactRootNativeModuleAndRetainsItsCallbacks) {
+  TempAdapterRoot root;
+  const std::filesystem::path source = AVUI_REPL_ADAPTER_TEST_PLUGIN;
+  const std::filesystem::path package_dir = root.path() / "com.example.repl";
+  const auto manifest =
+      root.write_manifest("com.example.repl", "com.example", ">=0.0.0 <1.0.0",
+                          {}, {}, source.filename().string());
+  const std::filesystem::path module = package_dir / source.filename();
+  std::error_code error;
+  ASSERT_TRUE(std::filesystem::copy_file(
+      source, module, std::filesystem::copy_options::overwrite_existing, error))
+      << error.message();
+#ifndef _WIN32
+  ASSERT_EQ(::chmod(module.c_str(), 0500), 0);
+#endif
+  ReplAdapterPackageCatalog packages;
+  ReplAdapterRegistry registry;
+  ReplAdapterDiscoveryOptions selected = options(root);
+  selected.hardened = true;
+  selected.explicit_manifests = {manifest};
+  const auto report =
+      ReplAdapterPluginLoader(registry, packages).discover(selected);
+  ASSERT_TRUE(report.diagnostics.empty())
+      << (report.diagnostics.empty() ? "" : report.diagnostics.front().message);
+  EXPECT_EQ(report.loaded_plugins,
+            (std::vector<std::string>{"com.example.repl"}));
+  EXPECT_EQ(registry.size(), 4u);
+
+  // The temporary loader is gone. Registry-produced functions retain the
+  // module independently and remain callable.
+  widgets::AgentComposer composer(widget_config("composer"));
+  std::vector<std::string> diagnostics;
+  EXPECT_EQ(registry.import_history(
+                "example.history", {{"entry", "from dynamic module"}}, composer,
+                [&diagnostics](std::string value) {
+                  diagnostics.push_back(std::move(value));
+                }),
+            1u);
+  ASSERT_EQ(composer.history().size(), 1u);
+  EXPECT_EQ(composer.history().front(), "from dynamic module");
+  EXPECT_TRUE(diagnostics.empty());
+
+  auto completion = std::get<ReplCompletionAdapter>(
+      registry.create("example.complete", nlohmann::json::object()));
+  auto cancel = completion(widgets::AgentCompletionRequest{},
+                           [](widgets::AgentCompletionResult) {});
+  completion = {};
+  for (const std::string &name : registry.names()) {
+    EXPECT_TRUE(registry.remove(name));
+  }
+  ASSERT_TRUE(cancel);
+  EXPECT_NO_THROW(cancel());
+}
+
 TEST(ReplAdapterPlugins, AuthorizationAndLoadFailuresAreTransactional) {
   TempAdapterRoot root;
   root.write_manifest("com.example.repl", "com.example", ">=0.0.0 <1.0.0",
@@ -249,6 +310,7 @@ TEST(ReplAdapterPlugins, AuthorizationAndLoadFailuresAreTransactional) {
   EXPECT_EQ(registry.size(), 0u);
 
   selected.trusted_plugins.insert("com.example");
+  selected.declared_capabilities["com.example.repl"] = {"network.http"};
   ReplAdapterPackageCatalog incomplete_packages;
   ASSERT_TRUE(
       incomplete_packages.add(package_registration(false, {"network.http"}))

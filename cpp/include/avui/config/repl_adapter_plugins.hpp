@@ -5,10 +5,13 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -69,7 +72,19 @@ using ReplAdapterFactory =
 
 struct ReplAdapterRegistration {
   ReplAdapterDescriptor descriptor;
+  // Dynamic packages keep their exact module alive through every produced
+  // adapter callback. This member precedes the factory so the factory's
+  // type-erased callable is destroyed before the native module is unloaded.
+  std::shared_ptr<void> module_keepalive = nullptr;
   ReplAdapterFactory factory;
+
+  ReplAdapterRegistration() = default;
+  ReplAdapterRegistration(ReplAdapterDescriptor selected_descriptor,
+                          ReplAdapterFactory selected_factory,
+                          std::shared_ptr<void> selected_keepalive = nullptr)
+      : descriptor(std::move(selected_descriptor)),
+        module_keepalive(std::move(selected_keepalive)),
+        factory(std::move(selected_factory)) {}
 };
 
 struct ReplAdapterRegistrationResult {
@@ -103,8 +118,20 @@ private:
 
 class ReplAdapterPluginRegistrar {
 public:
-  explicit ReplAdapterPluginRegistrar(std::set<std::string> expected);
-  void add(std::string name, ReplAdapterFactory factory);
+  explicit ReplAdapterPluginRegistrar(std::set<std::string> expected)
+      : expected_(std::move(expected)) {}
+  void add(std::string name, ReplAdapterFactory factory) {
+    if (expected_.count(name) == 0) {
+      throw std::invalid_argument(
+          "plugin attempted undeclared adapter registration '" + name + "'");
+    }
+    if (!factory) {
+      throw std::invalid_argument("plugin adapter factory is empty");
+    }
+    if (!factories_.emplace(std::move(name), std::move(factory)).second) {
+      throw std::invalid_argument("plugin registered an adapter twice");
+    }
+  }
   const std::map<std::string, ReplAdapterFactory, std::less<>> &
   factories() const noexcept {
     return factories_;
@@ -114,6 +141,14 @@ private:
   std::set<std::string> expected_;
   std::map<std::string, ReplAdapterFactory, std::less<>> factories_;
 };
+
+// Exact-version in-process entrypoint for native adapter modules. This is an
+// internal plugin ABI tied to the matching AVUI C++ build and framework range;
+// it is not the separately planned stable language-neutral AVUI C ABI.
+using NativeReplAdapterPluginEntrypoint =
+    void (*)(ReplAdapterPluginRegistrar &registrar);
+inline constexpr std::string_view kNativeReplAdapterPluginEntrypoint =
+    "avui_repl_adapter_plugin_v1";
 
 using ReplAdapterPackageEntrypoint =
     std::function<void(ReplAdapterPluginRegistrar &registrar)>;
@@ -146,6 +181,9 @@ struct ReplAdapterDiscoveryOptions {
   std::vector<std::filesystem::path> explicit_manifests;
   std::string framework_version = "0.0.0";
   std::size_t max_manifests = kMaxReplAdapterPluginManifests;
+  std::map<std::string, std::string, std::less<>> selected_versions;
+  std::map<std::string, std::set<std::string>, std::less<>>
+      declared_capabilities;
 };
 
 struct ReplAdapterDiagnostic {

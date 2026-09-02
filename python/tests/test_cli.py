@@ -493,6 +493,113 @@ def test_run_constructs_python_runtime_host_with_stable_flags(
     assert options.colors == "256"
 
 
+def test_run_loads_selected_repl_adapter_before_host_and_degrades_on_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    plugin_root = tmp_path / "plugins"
+    package_dir = plugin_root / "com.example.repl"
+    package_dir.mkdir(parents=True)
+    if os.name != "nt":
+        plugin_root.chmod(0o700)
+        package_dir.chmod(0o700)
+    module = package_dir / "adapter.py"
+    module.write_text(
+        "def avui_repl_adapter_plugin(api):\n"
+        "    api.register('example.complete', "
+        "lambda config: (lambda request, sink: None))\n",
+        encoding="utf-8",
+    )
+    manifest = package_dir / "com.example.repl.avui-repl-plugin.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": "avui.repl-adapter-plugin/v1",
+                "name": "com.example.repl",
+                "version": "1.2.3",
+                "publisher": "com.example",
+                "framework": ">=0.0.0 <1.0.0",
+                "module": "adapter.py",
+                "adapters": [
+                    {
+                        "name": "example.complete",
+                        "kind": "completion",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": False,
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    if os.name != "nt":
+        module.chmod(0o600)
+        manifest.chmod(0o600)
+    config = tmp_path / "adapter-app.yaml"
+    write_config(
+        config,
+        """schema: avui.app/v1
+application: {name: Adapter Demo, id: com.example.adapter, profile: trusted}
+plugins:
+  - {name: com.example.repl, version: '^1.0.0', capabilities: []}
+views:
+  main:
+    children:
+      - {type: agent-composer, id: composer, completion_adapter: example.complete}
+""",
+    )
+    host_configs: list[object] = []
+
+    class Host:
+        def __init__(
+            self, _plan: object, _document: object, _path: Path, options: object
+        ) -> None:
+            host_configs.append(options)
+
+        def __enter__(self) -> Host:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def run(self) -> None:
+            return None
+
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", Host)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    command = [
+        "run",
+        str(config),
+        "--trust",
+        "trusted",
+        "--plugin-path",
+        str(plugin_root),
+    ]
+    assert main(command) == 0
+    captured = capsys.readouterr()
+    assert "optional adapter disabled" not in captured.err
+    loaded = host_configs[-1]
+    assert loaded.repl_adapter_registry.names == ("example.complete",)
+    assert loaded.agent_completion_registry.lookup("example.complete") is not None
+
+    module.write_text(
+        "def avui_repl_adapter_plugin(api):\n"
+        "    raise RuntimeError('adapter unavailable')\n",
+        encoding="utf-8",
+    )
+    if os.name != "nt":
+        module.chmod(0o600)
+    assert main(command) == 0
+    captured = capsys.readouterr()
+    assert "optional adapter disabled: adapter unavailable" in captured.err
+    failed = host_configs[-1]
+    assert failed.repl_adapter_registry.names == ()
+    assert failed.agent_completion_registry.lookup("example.complete") is None
+
+
 def test_run_render_once_is_in_process_exact_and_provider_inert(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -949,12 +1056,72 @@ def test_native_runner_exits_after_one_interactive_lifecycle(tmp_path: Path) -> 
     if not runner.is_file():
         pytest.skip("native ANSI/VT runner was not built")
 
+    plugin_source = ROOT / "build" / "cpp" / "tests" / (
+        "avui_repl_adapter_test_plugin.dll"
+        if os.name == "nt"
+        else "avui_repl_adapter_test_plugin.so"
+    )
+    if not plugin_source.is_file():
+        pytest.skip("native REPL adapter test module was not built")
+    plugin_root = tmp_path / "plugins"
+    package_dir = plugin_root / "com.example.repl"
+    package_dir.mkdir(parents=True)
+    plugin_module = package_dir / plugin_source.name
+    plugin_module.write_bytes(plugin_source.read_bytes())
+    manifest = package_dir / "com.example.repl.avui-repl-plugin.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": "avui.repl-adapter-plugin/v1",
+                "name": "com.example.repl",
+                "version": "1.2.3",
+                "publisher": "com.example",
+                "framework": ">=0.0.0 <1.0.0",
+                "module": plugin_module.name,
+                "adapters": [
+                    {
+                        "name": f"example.{kind}",
+                        "kind": spelling,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": False,
+                        },
+                    }
+                    for kind, spelling in (
+                        ("line", "line-editing"),
+                        ("complete", "completion"),
+                        ("history", "history-import"),
+                        ("events", "event-stream"),
+                    )
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    plugin_root.chmod(0o700)
+    package_dir.chmod(0o700)
+    plugin_module.chmod(0o500)
+    manifest.chmod(0o600)
+
     config = tmp_path / "interactive.yaml"
     write_config(
         config,
-        minimal_source(
-            "views:\n  main:\n    children: [{type: label, id: ready, text: Ready}]\n"
-        ),
+        """schema: avui.app/v1
+application: {name: Adapter Demo, id: com.example.adapter, profile: trusted}
+plugins:
+  - name: com.example.repl
+    version: '^1.0.0'
+    capabilities: []
+    path: plugins/com.example.repl/com.example.repl.avui-repl-plugin.json
+views:
+  main:
+    children:
+      - type: stack
+        id: surface
+        children:
+          - {type: agent-composer, id: composer, completion_adapter: example.complete}
+          - {type: label, id: ready, text: Ready}
+""",
     )
 
     master_fd, slave_fd = pty.openpty()
@@ -969,7 +1136,15 @@ def test_native_runner_exits_after_one_interactive_lifecycle(tmp_path: Path) -> 
         fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
 
     process = subprocess.Popen(
-        [runner, config],
+        [
+            runner,
+            config,
+            "--trust",
+            "trusted",
+            "--plugin-path",
+            plugin_root,
+            "--hardened-plugins",
+        ],
         stdin=slave_fd,
         stdout=slave_fd,
         stderr=slave_fd,
@@ -1003,6 +1178,7 @@ def test_native_runner_exits_after_one_interactive_lifecycle(tmp_path: Path) -> 
     transcript = output.decode("utf-8", errors="replace")
     assert input_sent, transcript
     assert process.returncode == 0, transcript
+    assert "optional adapter disabled" not in transcript
     assert "runtime environment failure" not in transcript
 
 

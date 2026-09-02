@@ -966,6 +966,7 @@ SourceResult validate_app_registry(SourceDocument document,
             }
             const auto name = plugin.find("name");
             if (name != plugin.end() && name->is_string() &&
+                !options.allow_optional_plugin_declarations &&
                 !contains(options.catalog.plugin_names,
                           name->get<std::string>())) {
                 sink.add(kRegistryPluginCode,

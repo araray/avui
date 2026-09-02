@@ -33,6 +33,7 @@ MAX_PLUGIN_ROOTS = 32
 MAX_PLUGIN_MANIFESTS = 128
 MAX_PLUGIN_ADAPTERS = 64
 MAX_PLUGIN_MANIFEST_BYTES = 256 * 1024
+MAX_PLUGIN_MODULE_BYTES = 64 * 1024 * 1024
 MAX_PLUGIN_TEXT = 512
 
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9._/-]{0,127}$")
@@ -290,6 +291,8 @@ class ReplAdapterDiscoveryOptions:
     explicit_manifests: tuple[Path, ...] = ()
     framework_version: str = DEFAULT_FRAMEWORK_VERSION
     max_manifests: int = MAX_PLUGIN_MANIFESTS
+    selected_versions: tuple[tuple[str, str], ...] = ()
+    declared_capabilities: tuple[tuple[str, frozenset[str]], ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.roots, tuple) or any(
@@ -319,6 +322,28 @@ class ReplAdapterDiscoveryOptions:
             raise ValueError(
                 f"adapter manifest limit must be within 1..{MAX_PLUGIN_MANIFESTS}"
             )
+        selected_names: set[str] = set()
+        for name, selected_range in self.selected_versions:
+            if not isinstance(name, str) or not _NAME.fullmatch(name):
+                raise ValueError("selected adapter package name is invalid")
+            if name in selected_names:
+                raise ValueError("selected adapter package version is duplicated")
+            selected_names.add(name)
+            _validate_version_range(selected_range)
+        capability_names: set[str] = set()
+        for name, capabilities in self.declared_capabilities:
+            if not isinstance(name, str) or not _NAME.fullmatch(name):
+                raise ValueError("declared adapter package name is invalid")
+            if name in capability_names or not isinstance(capabilities, frozenset):
+                raise ValueError("declared adapter package capabilities are malformed")
+            capability_names.add(name)
+            if any(
+                not isinstance(value, str)
+                or len(value) > 64
+                or not _CAPABILITY.fullmatch(value)
+                for value in capabilities
+            ):
+                raise ValueError("declared adapter package capability is invalid")
 
 
 @dataclass(frozen=True, slots=True)
@@ -638,6 +663,26 @@ def _require_safe_directory(path: Path) -> None:
             raise PermissionError("plugin directory is group- or world-writable")
 
 
+def _require_safe_file(path: Path) -> None:
+    status = path.stat()
+    if not stat.S_ISREG(status.st_mode):
+        raise ValueError("plugin artifact is not a regular file")
+    if os.name != "nt":
+        if status.st_uid != os.geteuid():
+            raise PermissionError("plugin artifact is not owned by the invoking user")
+        if status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise PermissionError("plugin artifact is group- or world-writable")
+
+
+def _require_safe_directory_chain(root: Path, directory: Path) -> None:
+    relative = directory.relative_to(root)
+    current = root
+    _require_safe_directory(current)
+    for component in relative.parts:
+        current /= component
+        _require_safe_directory(current)
+
+
 def _strict_json(document: str) -> Mapping[str, Any]:
     def pairs(values: list[tuple[str, Any]]) -> dict[str, Any]:
         result: dict[str, Any] = {}
@@ -691,9 +736,8 @@ def _read_manifest(path: Path, root: Path) -> _PluginManifest:
     resolved = path.resolve(strict=True)
     if not _within(resolved, root):
         raise PermissionError("plugin manifest escapes its configured root")
-    _require_safe_directory(resolved.parent)
-    if not resolved.is_file():
-        raise ValueError("plugin manifest is not a regular file")
+    _require_safe_directory_chain(root, resolved.parent)
+    _require_safe_file(resolved)
     payload = resolved.read_bytes()
     if len(payload) > MAX_PLUGIN_MANIFEST_BYTES:
         raise ValueError("plugin manifest exceeds the configured byte bound")
@@ -732,6 +776,8 @@ def _read_manifest(path: Path, root: Path) -> _PluginManifest:
     module = (resolved.parent / module_spelling).resolve(strict=True)
     if not _within(module, root) or not module.is_file() or module.suffix != ".py":
         raise PermissionError("plugin module must be a Python file inside its root")
+    _require_safe_directory_chain(root, module.parent)
+    _require_safe_file(module)
     sha256 = document.get("sha256", "")
     if not isinstance(sha256, str) or (sha256 and not _SHA256.fullmatch(sha256)):
         raise ValueError("plugin sha256 must be lowercase hexadecimal")
@@ -809,11 +855,30 @@ def _authorize_manifest(
         raise PermissionError(
             f"plugin {manifest.name!r} lacks granted capabilities {missing!r}"
         )
+    selected_versions = dict(options.selected_versions)
+    selected_range = selected_versions.get(manifest.name)
+    if selected_range is not None and not _version_satisfies(
+        manifest.version, selected_range
+    ):
+        raise ValueError(
+            f"plugin {manifest.name!r} version {manifest.version!r} is outside "
+            f"the selected range {selected_range!r}"
+        )
+    declared_capabilities = dict(options.declared_capabilities)
+    declared = declared_capabilities.get(manifest.name, frozenset())
+    adapter_requirements = required - {"plugins.load"}
+    undeclared = sorted(adapter_requirements - declared)
+    if undeclared:
+        raise PermissionError(
+            f"plugin {manifest.name!r} has undeclared capabilities {undeclared!r}"
+        )
     if not _version_satisfies(options.framework_version, manifest.framework):
         raise ValueError(
             f"plugin {manifest.name!r} framework range {manifest.framework!r} "
             f"excludes running version {options.framework_version!r}"
         )
+    if manifest.module.stat().st_size > MAX_PLUGIN_MODULE_BYTES:
+        raise ValueError(f"plugin {manifest.name!r} module exceeds the byte bound")
     if manifest.sha256:
         digest = hashlib.sha256(manifest.module.read_bytes()).hexdigest()
         if digest != manifest.sha256:
@@ -882,6 +947,7 @@ __all__ = [
     "MAX_PLUGIN_ADAPTERS",
     "MAX_PLUGIN_MANIFESTS",
     "MAX_PLUGIN_MANIFEST_BYTES",
+    "MAX_PLUGIN_MODULE_BYTES",
     "MAX_PLUGIN_ROOTS",
     "REPL_ADAPTER_PLUGIN_SCHEMA",
     "REPL_ADAPTER_PLUGIN_SUFFIX",

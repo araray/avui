@@ -272,7 +272,7 @@ if(AVUI_BUILD_CONFIG)
             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
         PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
     )
-    target_link_libraries(avui_config PUBLIC avui_core PRIVATE yaml-cpp)
+    target_link_libraries(avui_config PUBLIC avui_core PRIVATE yaml-cpp ${CMAKE_DL_LIBS})
     avui_set_warnings(avui_config)
 endif()
 if(APPLE)

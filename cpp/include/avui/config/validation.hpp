@@ -65,6 +65,10 @@ struct RegistryValidationOptions {
     DeclarativeCatalog catalog = core_declarative_catalog();
     // CLI --profile seam. Empty uses application.profile from the document.
     std::optional<std::string> profile_override;
+    // A runtime loader may resolve selected optional package declarations
+    // after inert validation and before terminal mode. Type references still
+    // resolve only through the catalog; this flag applies only to plugins[].
+    bool allow_optional_plugin_declarations = false;
     std::size_t max_diagnostics = 256;
 };
 

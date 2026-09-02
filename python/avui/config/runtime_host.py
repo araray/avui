@@ -118,6 +118,7 @@ from avui.widgets import (
     DialogConfirmationService,
     DiffReviewActionService,
     PromptTemplateRegistry,
+    ReplAdapterRegistry,
     AgentTranscript,
     SplitPane,
     Tabs,
@@ -245,6 +246,7 @@ class RuntimeHostConfig:
     item_renderer_registry: ItemRendererRegistry | None = None
     canvas_renderer_registry: CanvasRendererRegistry | None = None
     agent_completion_registry: AgentCompletionRegistry | None = None
+    repl_adapter_registry: ReplAdapterRegistry | None = None
     prompt_template_registry: PromptTemplateRegistry | None = None
     composer_editor_activity: Callable[[str], str | None] | None = None
     tool_action_service: ToolActionService | None = None
@@ -378,6 +380,11 @@ class RuntimeHostConfig:
                 "agent completion registry",
                 self.agent_completion_registry,
                 AgentCompletionRegistry,
+            ),
+            (
+                "REPL adapter registry",
+                self.repl_adapter_registry,
+                ReplAdapterRegistry,
             ),
             (
                 "prompt template registry",
