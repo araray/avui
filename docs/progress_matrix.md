@@ -68,17 +68,20 @@ and the same writer assertion protects backend output, queue drain, mounted
 widget fields, and reactive properties. The public high-level provider
 lifecycle now also uses that owner: every registered provider starts, remains
 alive, cancels, restarts, and stops in one task in its exact provider scope.
-AVUI-PY-021 remains Partial because two process scheduling paths still have
-named gaps, but its default high-level timer, coroutine-callable, file, and first
-process paths are now loop-native. TimerProvider recursively owns one provider-
-scope loop handle; async CallableProvider callbacks and their timeouts are
-provider-scope tasks/handles; FileProvider reads and tails use the application-
-owned bounded blocking facility; and the POSIX snapshot CommandProvider uses
-`asyncio.create_subprocess_exec` with bounded incremental I/O and process-group
-fan-in. Windows and command-stream retain their stronger existing managed
-execution paths until equivalent asyncio ownership can be added without losing
-Job Object/tree or streaming guarantees. The declarative CLI/runtime host now
-uses the same async provider lifecycle and scoped blocking-worker service.
+AVUI-PY-021 remains Partial because Windows process scheduling still has one
+named ownership gap, but its default high-level timer, coroutine-callable, file,
+and POSIX process paths are now loop-native. TimerProvider recursively owns one
+provider-scope loop handle; async CallableProvider callbacks and their timeouts
+are provider-scope tasks/handles; FileProvider reads and tails use the
+application-owned bounded blocking facility; and the POSIX snapshot and
+command-stream providers use `asyncio.create_subprocess_exec` with bounded
+incremental I/O and process-group fan-in. Command streams retain their 512-
+record/50-ms batching, bounded eviction policies, incremental parser state, and
+generation-safe cancellation on that path. Windows retains its stronger
+existing managed execution path until equivalent asyncio ownership can be
+added without losing assign-before-resume Job Object/tree guarantees. The
+declarative CLI/runtime host uses the same async provider lifecycle and scoped
+blocking-worker service.
 
 ## Legend
 
@@ -267,7 +270,7 @@ is being folded into the main subject tables.
 | AVUI-PY-018 | Sealed curses import boundary | N/A | Done | The implementation now uses the exact `avui.backend.curses_backend` boundary for backend and terminfo access; architecture tests prove it is the sole curses importer and core imports remain curses-optional. |
 | AVUI-PY-019 | Curses mechanics and typed failures | N/A | Done | Single-window composition, batched commit, bounded color pairs, nonblocking input, resize/restoration, and translated backend failures are covered by deterministic and real-PTY tests. |
 | AVUI-PY-020 | Complete headless inspection artifacts | N/A | Done | The headless backend exposes cells, configurable plain text, styled runs, and canonical serialized display-list snapshots with golden tests. |
-| AVUI-PY-021 | Native provider realization on asyncio runtime | N/A | Partial | The full provider/parser/buffer family and managed argv-list process execution are substantial and corpus-tested. Both the code-first Application and declarative CLI/runtime host start and stop every provider inside one exact provider-scope TaskGroup task; root/provider cancellation, cleanup failure, restart, sync-wrapper, and existing-loop entry are covered. TimerProvider owns one recursively rearmed loop handle; default coroutine CallableProvider callbacks and their timeout/interval handles are child scope artifacts while synchronous/custom callbacks retain the bounded executor; default FileProvider snapshot/tail acquisition inherits the provider scope through an application-owned `ApplicationWorkers.run_blocking`, including bounded rejection, timeout, cancellation, and abandonment, while injected executors/direct VirtualClock hosts retain deterministic compatibility paths. Explicit timer cancellation is unregistered immediately from exact scope accounting. The default POSIX snapshot CommandProvider uses `asyncio.create_subprocess_exec` with argv execution (or explicit `/bin/sh -c`), incremental bounded stdout/stderr, process-group ownership, cancellation grace, descendant reaping, and shared parser/redaction finalization. Remaining gaps are asyncio ownership for command-stream and Windows without weakening streaming/Job Object guarantees. |
+| AVUI-PY-021 | Native provider realization on asyncio runtime | N/A | Partial | The full provider/parser/buffer family and managed argv-list process execution are substantial and corpus-tested. Both the code-first Application and declarative CLI/runtime host start and stop every provider inside one exact provider-scope TaskGroup task; root/provider cancellation, cleanup failure, restart, sync-wrapper, and existing-loop entry are covered. TimerProvider owns one recursively rearmed loop handle; default coroutine CallableProvider callbacks and their timeout/interval handles are child scope artifacts while synchronous/custom callbacks retain the bounded executor; default FileProvider snapshot/tail acquisition inherits the provider scope through an application-owned `ApplicationWorkers.run_blocking`, including bounded rejection, timeout, cancellation, and abandonment, while injected executors/direct VirtualClock hosts retain deterministic compatibility paths. Explicit timer cancellation is unregistered immediately from exact scope accounting. The default POSIX snapshot CommandProvider and CommandStreamProvider use `asyncio.create_subprocess_exec` with argv execution (or explicit `/bin/sh -c`), incremental bounded stdout/stderr, process-group ownership, cancellation grace, descendant reaping, and shared parser/redaction finalization. Stream batching still flushes at 512 records or 50 ms, every eviction policy remains bounded, and the loop-native `block` path drains capacity-sized fragments without blocking the writer. Code-first and declarative integration tests prove scoped launch, early time-batch delivery, lossless bounded flow, cancellation, and descendant reaping. The remaining gap is Windows asyncio ownership without weakening pre-execution Job Object assignment/tree guarantees. |
 | AVUI-PY-022 | Shared-schema declarative loader parity | N/A | Done | Python consumes the published shared schema/corpora, runs the ten-stage inert pipeline, accepts YAML/JSON, and has cross-runtime verdict/normalization/source-location coverage. |
 | AVUI-PY-023 | Stable Python CLI command set | N/A | Partial | `run`, `validate`/`check`, `config normalize`, `inspect`, `explain-layout`, `doctor`, `version`, and `schema` are native. `config migrate`, `record`, and `replay`, plus their required machine-readable acceptance surface, remain. |
 | AVUI-PY-024 | Optional MCP/AHP extras and runtime gates | N/A | Not started | Minimal installs have no adapter dependency, but the extras/plugins and declaration/consent gates do not exist yet. |

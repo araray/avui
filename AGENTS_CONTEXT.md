@@ -15872,3 +15872,49 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - AVUI-PY-021 remains Partial only for command-stream and Windows asyncio
   process ownership. Those adapters must preserve incremental bounded streaming
   and pre-execution Job Object assignment/tree termination respectively.
+
+### R76 — scoped asyncio POSIX command streams (AVUI-PY-021 PARTIAL)
+
+- Rechecked the recovered 17-file master specification set after the owner
+  confirmed the remaining documents had been found. Files 10–16 are present in
+  history from the complete-master restoration. A fresh structural audit found
+  620 definitions in files 00–14 plus the 38 DOC/MAINT/TEST requirements owned
+  by file 15, for the expected 658 total; every file-00–14 definition appears in
+  file 15's traceability table. All remain represented in
+  `docs/progress_matrix.md`, and this slice reconciles the concrete command-
+  stream clause of recovered AVUI-PY-021 against production behavior rather
+  than leaving it under the former broad partial row.
+- Default POSIX CommandStreamProvider runs now spawn as child tasks in the exact
+  provider TaskGroup and use `asyncio.create_subprocess_exec`. Explicit
+  executors, execution seams, secret services, sandbox hooks, stderr sinks, and
+  non-POSIX hosts retain the established bounded CommandStreamExecutor path, so
+  deterministic injection and the Windows Job Object implementation do not
+  regress. The process-global default stream executor is no longer allocated by
+  the high-level default POSIX path.
+- Sync and asyncio process drivers now share one incremental stream consumer for
+  parser, UTF-8/control-sequence state, redaction, malformed/skip/short-row
+  accounting, output bounds, sink failure, and finalization. The asyncio reader
+  supplies the existing 50-ms idle pulses, preserving the specified
+  512-record-or-50-ms batching deadline even while a long-lived child is silent.
+- Stream initial/restart and per-run timeout handles use the provider's loop
+  timer service on the async path and unregister immediately when cancelled.
+  Completion, rebinding, retry, timeout, generation isolation, and counter logic
+  remains shared with the worker realization.
+- The `block` record-buffer policy never waits on a threading condition from the
+  application loop. It ingests capacity-sized fragments and drains them through
+  the ordinary provider/manager lane, retaining arrival order and zero-drop
+  behavior while keeping the loop responsive. Other eviction policies retain
+  their existing bounded semantics.
+- Public integration tests prove a time-bounded batch reaches consumers while
+  the process is still alive, exact provider task/timer ownership, lossless
+  37-record delivery through a three-record `block` buffer, and descendant
+  process reaping on provider shutdown. A declarative-host test proves the same
+  scoped asyncio transport is selected for a declared command stream without
+  consuming an ApplicationWorkers slot.
+- Verification: complete Python suite **1873 passed, 18 skipped**; focused
+  command-stream/execution/public/declarative slice **55 passed**; repository
+  Ruff and strict mypy across all 227 production modules pass. Diff hygiene is
+  clean. No CI/workflow file was touched.
+- AVUI-PY-021 remains Partial only for Windows asyncio process ownership. The
+  next adapter must preserve suspended creation, assign-before-resume Job Object
+  ownership, bounded streaming, cancellation grace, and whole-tree reaping.

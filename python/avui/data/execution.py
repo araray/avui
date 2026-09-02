@@ -434,6 +434,7 @@ async def run_process_async(
     on_stdout_chunk: OutputChunkSink | None = None,
     stderr_log: StderrLogSink | None = None,
     *,
+    on_output_idle: OutputIdleSink | None = None,
     retain_stdout: bool = True,
 ) -> ExecResult:
     """Supervise one POSIX process tree with asyncio subprocess transports."""
@@ -444,6 +445,8 @@ async def run_process_async(
         raise TypeError("execution cancellation token has the wrong type")
     if on_stdout_chunk is not None and not callable(on_stdout_chunk):
         raise TypeError("stdout chunk sink must be callable")
+    if on_output_idle is not None and not callable(on_output_idle):
+        raise TypeError("output idle sink must be callable")
     if stderr_log is not None and not callable(stderr_log):
         raise TypeError("stderr log sink must be callable")
     if type(retain_stdout) is not bool:
@@ -515,7 +518,20 @@ async def run_process_async(
         nonlocal output_truncated, stdout_sink_failed
         seen = 0
         while True:
-            chunk = await stdout_stream.read(_READ_BYTES)
+            try:
+                chunk = await asyncio.wait_for(
+                    stdout_stream.read(_READ_BYTES),
+                    timeout=_POLL_SECONDS,
+                )
+            except TimeoutError:
+                if on_output_idle is not None:
+                    try:
+                        on_output_idle()
+                    except BaseException:
+                        stdout_sink_failed = True
+                        stop_reading.set()
+                        return
+                continue
             if not chunk:
                 return
             room = spec.max_output - seen

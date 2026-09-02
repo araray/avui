@@ -27,6 +27,8 @@ from avui.data import (
     BindingError,
     CommandProvider,
     CommandSpec,
+    CommandStreamProvider,
+    EvictionPolicy,
     FileMode,
     FileProvider,
     FileSpec,
@@ -598,6 +600,179 @@ async def test_public_provider_shutdown_reaps_async_command_process_tree(
     provider_scope = provider.provider_scope
     assert app.providers.application.async_runtime.counters(provider_scope).active == 2
     app.stop(reason="cancel command tree")
+    assert await asyncio.wait_for(running, timeout=2) == 0
+    await asyncio.sleep(0.7)
+    assert not sentinel.exists()
+    assert provider.state.value == ProviderState.STOPPED.value
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX asyncio process contract")
+async def test_public_command_stream_uses_scoped_asyncio_and_time_batches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    processes: list[asyncio.subprocess.Process] = []
+    original_spawn = asyncio.create_subprocess_exec
+
+    async def observe_spawn(
+        *argv: object,
+        **options: object,
+    ) -> asyncio.subprocess.Process:
+        process = await original_spawn(*argv, **options)  # type: ignore[arg-type]
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observe_spawn)
+    backend = HeadlessBackend()
+    app = Application(id="async-command-stream", backend=backend)
+    table = Table(id="stream-output")
+    app.set_root(Vertical(Label("Async command stream"), table))
+    script = (
+        "import time;"
+        "print('{\"step\":1,\"state\":\"starting\"}',flush=True);"
+        "time.sleep(.2);"
+        "print('{\"step\":2,\"state\":\"ready\"}',flush=True);"
+        "time.sleep(.2)"
+    )
+    provider = CommandStreamProvider(
+        ProviderConfig("stream", timeout_ms=2_000, jitter=0.0),
+        CommandSpec(
+            (sys.executable, "-c", script),
+            parser=ParserSpec("jsonl"),
+        ),
+    )
+    samples: list[Sample] = []
+    app.providers.add(provider)
+    app.providers.subscribe("stream", samples.append)
+    app.bind(
+        source="provider:stream.records",
+        target="widget:stream-output.rows",
+    )
+
+    running = asyncio.create_task(app.run_until_stopped())
+    try:
+        for _ in range(200):
+            if table.model.row_count >= 1:
+                break
+            await asyncio.sleep(0.005)
+        else:
+            pytest.fail("time-batched stream record did not reach the Table")
+        assert len(processes) == 1
+        assert processes[0].returncode is None
+        provider_scope = provider.provider_scope
+        counters = app.providers.application.async_runtime.counters(provider_scope)
+        assert counters.active == 2
+        assert counters.active_timers == 1
+
+        for _ in range(300):
+            if len(samples) >= 2 and "ready" in backend.plain_text():
+                break
+            await asyncio.sleep(0.005)
+        else:
+            pytest.fail("complete command stream did not reach the rendered Table")
+        records = [record for sample in samples for record in sample.value]
+        assert [record["step"] for record in records] == [1, 2]
+        assert provider.stream_counters.records == 2
+        assert provider.stream_counters.time_flushes >= 1
+    finally:
+        app.stop(reason="async command stream verified")
+
+    assert await asyncio.wait_for(running, timeout=2) == 0
+    assert provider.state.value == ProviderState.STOPPED.value
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX asyncio process contract")
+async def test_public_async_command_stream_block_buffer_is_lossless() -> None:
+    app = Application(id="async-command-stream-block", backend=HeadlessBackend())
+    table = Table(id="blocked-stream-output")
+    app.set_root(table)
+    script = (
+        "import json;"
+        "[print(json.dumps({'index':index}),flush=True) for index in range(37)]"
+    )
+    provider = CommandStreamProvider(
+        ProviderConfig("stream", timeout_ms=2_000, jitter=0.0),
+        CommandSpec(
+            (sys.executable, "-c", script),
+            parser=ParserSpec("jsonl"),
+        ),
+        buffer_capacity=3,
+        eviction=EvictionPolicy.BLOCK,
+    )
+    samples: list[Sample] = []
+    app.providers.add(provider)
+    app.providers.subscribe("stream", samples.append)
+    app.bind(
+        source="provider:stream.records",
+        target="widget:blocked-stream-output.rows",
+    )
+
+    running = asyncio.create_task(app.run_until_stopped())
+    try:
+        for _ in range(400):
+            delivered = sum(len(sample.value) for sample in samples)
+            if delivered == 37:
+                break
+            await asyncio.sleep(0.005)
+        else:
+            pytest.fail("bounded BLOCK stream did not deliver every record")
+        records = [record for sample in samples for record in sample.value]
+        assert [record["index"] for record in records] == list(range(37))
+        assert provider.buffer.dropped == 0
+        assert provider.stream_counters.records == 37
+    finally:
+        app.stop(reason="lossless block stream verified")
+
+    assert await asyncio.wait_for(running, timeout=2) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX asyncio process contract")
+async def test_public_provider_shutdown_reaps_async_command_stream_tree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spawned = asyncio.Event()
+    original_spawn = asyncio.create_subprocess_exec
+
+    async def observe_spawn(
+        *argv: object,
+        **options: object,
+    ) -> asyncio.subprocess.Process:
+        process = await original_spawn(*argv, **options)  # type: ignore[arg-type]
+        spawned.set()
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observe_spawn)
+    sentinel = tmp_path / "stream-child-escaped"
+    child = (
+        "import pathlib,sys,time;time.sleep(.5);"
+        "pathlib.Path(sys.argv[1]).write_text('escaped')"
+    )
+    parent = (
+        "import subprocess,sys,time;"
+        "print('{\"state\":\"started\"}',flush=True);"
+        "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
+        "time.sleep(30)"
+    )
+    app = Application(id="async-command-stream-cancel", backend=HeadlessBackend())
+    app.set_root(Label("Cancelling command stream"))
+    provider = CommandStreamProvider(
+        ProviderConfig("stream", timeout_ms=60_000, jitter=0.0),
+        CommandSpec(
+            (sys.executable, "-c", parent, child, str(sentinel)),
+            parser=ParserSpec("jsonl"),
+            kill_grace_ms=50,
+        ),
+    )
+    app.providers.add(provider)
+
+    running = asyncio.create_task(app.run_until_stopped())
+    await asyncio.wait_for(spawned.wait(), timeout=2)
+    provider_scope = provider.provider_scope
+    assert app.providers.application.async_runtime.counters(provider_scope).active == 2
+    app.stop(reason="cancel command stream tree")
     assert await asyncio.wait_for(running, timeout=2) == 0
     await asyncio.sleep(0.7)
     assert not sentinel.exists()

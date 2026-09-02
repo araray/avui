@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+import json
 from pathlib import Path
 import subprocess
+import sys
 import threading
 import time
 
@@ -47,6 +49,7 @@ from avui.config import (
 )
 from avui.core import Size
 from avui.data import (
+    CommandStreamProvider,
     Provider,
     ProviderConfig,
     ProviderFactoryServices,
@@ -376,6 +379,95 @@ def test_declarative_file_provider_uses_host_blocking_workers(
         assert host.workers.counters.completed == 1
         assert provider.state is ProviderState.STOPPED
         assert len(scopes) == 1 and scopes[0].torn_down
+    finally:
+        host.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX asyncio process contract")
+def test_declarative_command_stream_uses_provider_scoped_asyncio(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = tmp_path / "command-stream-app.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "schema": "avui.app/v1",
+                "application": {
+                    "name": "Command stream",
+                    "id": "com.example.async-command-stream",
+                    "profile": "core",
+                },
+                "providers": {
+                    "events": {
+                        "type": "command-stream",
+                        "argv": [
+                            sys.executable,
+                            "-c",
+                            (
+                                "import time;"
+                                "print('{\"state\":\"ready\"}',flush=True);"
+                                "time.sleep(30)"
+                            ),
+                        ],
+                        "timeout": 60,
+                        "parser": {"kind": "jsonl"},
+                    }
+                },
+                "views": {
+                    "main": {
+                        "children": [
+                            {"type": "label", "id": "root", "text": "Waiting"}
+                        ]
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    config_path.chmod(0o600)
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    backend = HeadlessBackend(HeadlessConfig(Size(80, 12)))
+    spawned_tasks: list[asyncio.Task[object] | None] = []
+    original_spawn = asyncio.create_subprocess_exec
+
+    async def observe_spawn(
+        *argv: object,
+        **options: object,
+    ) -> asyncio.subprocess.Process:
+        spawned_tasks.append(asyncio.current_task())
+        return await original_spawn(*argv, **options)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observe_spawn)
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config_path,
+        RuntimeHostConfig(
+            activate_providers=True,
+            force_ascii=True,
+            persistence_enabled=False,
+        ),
+        backend,
+    )
+    provider = host.providers.manager.lookup("events")
+    assert isinstance(provider, CommandStreamProvider)
+    observed_scopes: list[Scope] = []
+
+    def stop_after_sample(_sample: object) -> None:
+        observed_scopes.append(provider.provider_scope)
+        backend.request_shutdown()
+
+    host.providers.manager.subscribe("events", stop_after_sample)
+    try:
+        host.run()
+        assert len(spawned_tasks) == 1 and spawned_tasks[0] is not None
+        assert provider.stream_counters.records == 1
+        assert host.workers.counters.submitted == 0
+        assert provider.state is ProviderState.STOPPED
+        assert len(observed_scopes) == 1 and observed_scopes[0].torn_down
     finally:
         host.close()
 

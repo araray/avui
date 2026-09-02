@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -9,6 +10,7 @@ from enum import Enum
 import os
 import threading
 import time
+from typing import cast
 
 from avui.runtime import Lane, Message, PostResult
 from avui.secrets import SecretError, SecretProvider, SecretResolutionLimits
@@ -24,6 +26,7 @@ from .command import (
     CommandErrorKind,
     CommandResolutionError,
     CommandSpec,
+    ResolvedCommand,
     resolve_command,
 )
 from .execution import (
@@ -37,6 +40,7 @@ from .execution import (
     SandboxHookRegistry,
     StderrLogSink,
     run_process,
+    run_process_async,
 )
 from .models import JsonObject
 from .parsers import ParserPipeline, sanitize_for_parsing
@@ -49,7 +53,7 @@ from .provider import (
     ProviderMode,
     ProviderState,
 )
-from .redaction import ExplicitValueStreamRedactor, Redactor
+from .redaction import ExplicitValueStreamRedactor, RedactionPolicy, Redactor
 
 
 STREAM_BATCH_RECORDS = 512
@@ -366,6 +370,266 @@ def _execution_failure(
     )
 
 
+class _StreamConsumer:
+    """Shared incremental parser/batcher for sync and asyncio process drivers."""
+
+    def __init__(
+        self,
+        spec: CommandSpec,
+        execution: ExecSpec,
+        redaction: RedactionPolicy,
+        batch_sink: StreamBatchSink,
+        cancellation: ProcessCancellation,
+        stderr_log: StderrLogSink | None,
+        now_ms: StreamNow,
+    ) -> None:
+        self.spec = spec
+        self.execution = execution
+        self.redactor = Redactor(redaction)
+        self.token = cancellation
+        self.batch_sink = batch_sink
+        self.stderr_log = stderr_log
+        self.now_ms = now_ms
+        self.stdout_redactor = ExplicitValueStreamRedactor(
+            redaction, encoding=spec.encoding
+        )
+        self.stderr_redactor = (
+            ExplicitValueStreamRedactor(redaction, encoding=spec.encoding)
+            if stderr_log is not None
+            else None
+        )
+        self.sink_failed = False
+        self.batcher = StreamBatcher(self._emit)
+        self.pipeline = ParserPipeline(
+            spec.parser,
+            encoding=spec.encoding,
+            errors=spec.errors,
+            tab_width=spec.tab_width,
+            max_bytes=spec.max_parse_bytes,
+        )
+        self.counted_malformed = 0
+        self.counted_skipped = 0
+        self.counted_short_rows = 0
+        self.streamed_bytes = 0
+        self.forced_truncation = False
+        self.parse_failed = False
+
+    def _emit(self, batch: StreamBatch) -> None:
+        if self.sink_failed:
+            return
+        try:
+            self.batch_sink(batch)
+        except BaseException:
+            self.sink_failed = True
+            self.token.request()
+
+    def _selected_now(self) -> int:
+        value = self.now_ms()
+        if type(value) is not int or value < 0:
+            raise ValueError("command stream clock returned invalid monotonic ms")
+        return value
+
+    def _collect(self, records: Sequence[JsonObject] = ()) -> None:
+        selected: list[JsonObject] = []
+        for record in records:
+            value = self.redactor.redact_explicit(record)
+            if not isinstance(value, dict):
+                raise AssertionError("record redaction changed object shape")
+            selected.append(value)
+        malformed = self.pipeline.parser.malformed - self.counted_malformed
+        skipped = self.pipeline.parser.skipped - self.counted_skipped
+        short_rows = self.pipeline.parser.short_rows - self.counted_short_rows
+        self.counted_malformed = self.pipeline.parser.malformed
+        self.counted_skipped = self.pipeline.parser.skipped
+        self.counted_short_rows = self.pipeline.parser.short_rows
+        self.batcher.feed(
+            selected,
+            self._selected_now(),
+            malformed=malformed,
+            skipped=skipped,
+            short_rows=short_rows,
+        )
+
+    def stdout_chunk(self, chunk: bytes) -> None:
+        if self.token.requested or self.parse_failed or self.forced_truncation:
+            return
+        room = max(0, self.execution.max_output - self.streamed_bytes)
+        selected = chunk[:room]
+        self.streamed_bytes += len(selected)
+        if selected:
+            self.pipeline.feed_bytes(self.stdout_redactor.push(selected))
+            self._collect(self.pipeline.take_records())
+        if len(chunk) > room:
+            self.forced_truncation = True
+            self.token.request()
+        if self.pipeline.parser.run_error:
+            self.parse_failed = True
+            self.token.request()
+
+    def output_idle(self) -> None:
+        if not self.token.requested:
+            self.batcher.tick(self._selected_now())
+
+    def stderr_chunk(self, chunk: bytes) -> None:
+        stderr_log = self.stderr_log
+        stderr_redactor = self.stderr_redactor
+        assert stderr_log is not None and stderr_redactor is not None
+        selected = stderr_redactor.push(chunk)
+        if selected:
+            stderr_log(selected)
+
+    def finish(self, raw_result: ExecResult) -> CommandStreamRunResult:
+        stderr_log = self.stderr_log
+        stderr_redactor = self.stderr_redactor
+        if stderr_log is not None and stderr_redactor is not None:
+            try:
+                tail = stderr_redactor.finish()
+                if tail:
+                    stderr_log(tail)
+            except BaseException:
+                raw_result = ExecResult(
+                    ExecOutcome.SPAWN_FAILED,
+                    duration_ms=raw_result.duration_ms,
+                    error="stderr log sink failed: internal",
+                )
+        if self.forced_truncation:
+            raw_result = ExecResult(
+                ExecOutcome.TRUNCATED,
+                duration_ms=raw_result.duration_ms,
+                error=(
+                    "output exceeded max_output "
+                    f"({self.execution.max_output} bytes)"
+                ),
+            )
+
+        final_outcome = None
+        try:
+            if not self.pipeline.parser.run_error:
+                self.pipeline.feed_bytes(self.stdout_redactor.finish())
+                self._collect(self.pipeline.take_records())
+            final_outcome = self.pipeline.finish()
+            tail_records: list[JsonObject] = []
+            for record in final_outcome.records:
+                value = self.redactor.redact_explicit(record)
+                if not isinstance(value, dict):
+                    raise AssertionError("record redaction changed object shape")
+                tail_records.append(value)
+            self.batcher.feed(
+                tail_records,
+                self._selected_now(),
+                malformed=final_outcome.malformed - self.counted_malformed,
+                skipped=final_outcome.skipped - self.counted_skipped,
+                short_rows=final_outcome.short_rows - self.counted_short_rows,
+            )
+            batching = self.batcher.finish(self._selected_now())
+        except BaseException:
+            self.sink_failed = True
+            batching = self.batcher.counters
+
+        if self.sink_failed:
+            failure = PollResult.failure("command stream batch sink failed: internal")
+            return CommandStreamRunResult(
+                failure,
+                outcome=ExecOutcome.SPAWN_FAILED,
+                batching=batching,
+            )
+        parse_error = ""
+        malformed_total = 0
+        if final_outcome is not None:
+            malformed_total = final_outcome.malformed
+            if final_outcome.run_error:
+                parse_error = final_outcome.error
+        if self.parse_failed and not parse_error:
+            parse_error = self.pipeline.parser.error or "command stream parser failed"
+        if parse_error:
+            failure = _execution_failure(
+                raw_result,
+                self.execution,
+                self.spec,
+                self.redactor,
+                parse_error=parse_error,
+                malformed=malformed_total,
+            )
+            return CommandStreamRunResult(
+                failure,
+                outcome=raw_result.outcome,
+                batching=batching,
+            )
+        if self.token.requested and raw_result.outcome is not ExecOutcome.TRUNCATED:
+            return CommandStreamRunResult(
+                cancelled=True,
+                outcome=ExecOutcome.CANCELLED,
+                batching=batching,
+            )
+        if raw_result.ok(self.execution) and not raw_result.error:
+            return CommandStreamRunResult(
+                outcome=raw_result.outcome,
+                batching=batching,
+            )
+        failure = _execution_failure(
+            raw_result,
+            self.execution,
+            self.spec,
+            self.redactor,
+        )
+        return CommandStreamRunResult(
+            failure,
+            outcome=raw_result.outcome,
+            batching=batching,
+        )
+
+
+def _resolve_stream_command(
+    spec: CommandSpec,
+    params: Mapping[str, str] | None,
+    timeout_ms: int,
+    token: ProcessCancellation,
+    secret_provider: SecretProvider | None,
+    secret_limits: SecretResolutionLimits,
+    sandbox_hooks: SandboxHookRegistry | None,
+) -> ResolvedCommand | CommandStreamRunResult:
+    try:
+        resolved = resolve_command(
+            spec,
+            params,
+            timeout_ms=timeout_ms,
+            secret_provider=secret_provider,
+            secret_limits=secret_limits,
+        )
+    except CommandResolutionError as error:
+        return CommandStreamRunResult(poll=_resolution_failure(error))
+    if token.requested:
+        return CommandStreamRunResult(
+            cancelled=True,
+            outcome=ExecOutcome.CANCELLED,
+        )
+    execution = resolved.execution
+    if spec.sandbox_hook:
+        if sandbox_hooks is None:
+            return CommandStreamRunResult(
+                poll=PollResult(
+                    ok=False,
+                    error=f"spawn-failed (sandbox hook {spec.sandbox_hook!r}): "
+                    "hook registry unavailable",
+                    metadata={"sandbox_hook": spec.sandbox_hook},
+                ),
+                outcome=ExecOutcome.SPAWN_FAILED,
+            )
+        try:
+            execution = sandbox_hooks.apply(spec.sandbox_hook, execution)
+        except SandboxHookError:
+            return CommandStreamRunResult(
+                poll=PollResult(
+                    ok=False,
+                    error=f"spawn-failed (sandbox hook {spec.sandbox_hook!r}): "
+                    "internal",
+                    metadata={"sandbox_hook": spec.sandbox_hook},
+                ),
+                outcome=ExecOutcome.SPAWN_FAILED,
+            )
+    return ResolvedCommand(execution, resolved.redaction)
+
+
 def run_command_stream(
     spec: CommandSpec,
     batch_sink: StreamBatchSink,
@@ -395,53 +659,27 @@ def run_command_stream(
         raise TypeError("command stream cancellation token has the wrong type")
     if token.requested:
         return CommandStreamRunResult(cancelled=True, outcome=ExecOutcome.CANCELLED)
-    try:
-        resolved = resolve_command(
-            spec,
-            params,
-            timeout_ms=timeout_ms,
-            secret_provider=secret_provider,
-            secret_limits=secret_limits,
-        )
-    except CommandResolutionError as error:
-        return CommandStreamRunResult(poll=_resolution_failure(error))
+    resolved = _resolve_stream_command(
+        spec,
+        params,
+        timeout_ms,
+        token,
+        secret_provider,
+        secret_limits,
+        sandbox_hooks,
+    )
+    if isinstance(resolved, CommandStreamRunResult):
+        return resolved
     execution = resolved.execution
-    redactor = Redactor(resolved.redaction)
-    if token.requested:
-        return CommandStreamRunResult(cancelled=True, outcome=ExecOutcome.CANCELLED)
-    if spec.sandbox_hook:
-        if sandbox_hooks is None:
-            return CommandStreamRunResult(
-                poll=PollResult(
-                    ok=False,
-                    error=f"spawn-failed (sandbox hook {spec.sandbox_hook!r}): "
-                    "hook registry unavailable",
-                    metadata={"sandbox_hook": spec.sandbox_hook},
-                ),
-                outcome=ExecOutcome.SPAWN_FAILED,
-            )
-        try:
-            execution = sandbox_hooks.apply(spec.sandbox_hook, execution)
-        except SandboxHookError:
-            return CommandStreamRunResult(
-                poll=PollResult(
-                    ok=False,
-                    error=f"spawn-failed (sandbox hook {spec.sandbox_hook!r}): "
-                    "internal",
-                    metadata={"sandbox_hook": spec.sandbox_hook},
-                ),
-                outcome=ExecOutcome.SPAWN_FAILED,
-            )
     try:
-        stdout_redactor = ExplicitValueStreamRedactor(
-            resolved.redaction, encoding=spec.encoding
-        )
-        stderr_redactor = (
-            ExplicitValueStreamRedactor(
-                resolved.redaction, encoding=spec.encoding
-            )
-            if stderr_log is not None
-            else None
+        consumer = _StreamConsumer(
+            spec,
+            execution,
+            resolved.redaction,
+            batch_sink,
+            token,
+            stderr_log,
+            now_ms,
         )
     except ValueError:
         return CommandStreamRunResult(
@@ -450,96 +688,14 @@ def run_command_stream(
             )
         )
 
-    sink_failed = False
-
-    def emit(batch: StreamBatch) -> None:
-        nonlocal sink_failed
-        if sink_failed:
-            return
-        try:
-            batch_sink(batch)
-        except BaseException:
-            sink_failed = True
-            token.request()
-
-    batcher = StreamBatcher(emit)
-    pipeline = ParserPipeline(
-        spec.parser,
-        encoding=spec.encoding,
-        errors=spec.errors,
-        tab_width=spec.tab_width,
-        max_bytes=spec.max_parse_bytes,
-    )
-    counted_malformed = 0
-    counted_skipped = 0
-    counted_short_rows = 0
-    streamed_bytes = 0
-    forced_truncation = False
-    parse_failed = False
-
-    def selected_now() -> int:
-        value = now_ms()
-        if type(value) is not int or value < 0:
-            raise ValueError("command stream clock returned invalid monotonic ms")
-        return value
-
-    def collect(records: Sequence[JsonObject] = ()) -> None:
-        nonlocal counted_malformed, counted_short_rows, counted_skipped
-        selected: list[JsonObject] = []
-        for record in records:
-            value = redactor.redact_explicit(record)
-            if not isinstance(value, dict):
-                raise AssertionError("record redaction changed object shape")
-            selected.append(value)
-        malformed = pipeline.parser.malformed - counted_malformed
-        skipped = pipeline.parser.skipped - counted_skipped
-        short_rows = pipeline.parser.short_rows - counted_short_rows
-        counted_malformed = pipeline.parser.malformed
-        counted_skipped = pipeline.parser.skipped
-        counted_short_rows = pipeline.parser.short_rows
-        batcher.feed(
-            selected,
-            selected_now(),
-            malformed=malformed,
-            skipped=skipped,
-            short_rows=short_rows,
-        )
-
-    def stdout_chunk(chunk: bytes) -> None:
-        nonlocal forced_truncation, parse_failed, streamed_bytes
-        if token.requested or parse_failed or forced_truncation:
-            return
-        room = max(0, execution.max_output - streamed_bytes)
-        selected = chunk[:room]
-        streamed_bytes += len(selected)
-        if selected:
-            pipeline.feed_bytes(stdout_redactor.push(selected))
-            collect(pipeline.take_records())
-        if len(chunk) > room:
-            forced_truncation = True
-            token.request()
-        if pipeline.parser.run_error:
-            parse_failed = True
-            token.request()
-
-    def output_idle() -> None:
-        if not token.requested:
-            batcher.tick(selected_now())
-
-    def safe_stderr_log(chunk: bytes) -> None:
-        assert stderr_log is not None and stderr_redactor is not None
-        selected = stderr_redactor.push(chunk)
-        if selected:
-            stderr_log(selected)
-
     selected_execute = execute or _stream_process
     try:
         raw_result = selected_execute(
             execution,
             token,
-            stdout_chunk,
-            safe_stderr_log if stderr_log is not None else None,
-            output_idle,
+            consumer.stdout_chunk,
+            consumer.stderr_chunk if stderr_log is not None else None,
+            consumer.output_idle,
         )
     except BaseException:
         raw_result = ExecResult(
@@ -551,87 +707,83 @@ def run_command_stream(
             ExecOutcome.SPAWN_FAILED,
             error="process execution callback returned an invalid result",
         )
-    if stderr_log is not None and stderr_redactor is not None:
-        try:
-            tail = stderr_redactor.finish()
-            if tail:
-                stderr_log(tail)
-        except BaseException:
-            raw_result = ExecResult(
-                ExecOutcome.SPAWN_FAILED,
-                duration_ms=raw_result.duration_ms,
-                error="stderr log sink failed: internal",
-            )
-    if forced_truncation:
-        raw_result = ExecResult(
-            ExecOutcome.TRUNCATED,
-            duration_ms=raw_result.duration_ms,
-            error=f"output exceeded max_output ({execution.max_output} bytes)",
-        )
+    return consumer.finish(raw_result)
 
-    final_outcome = None
-    try:
-        if not pipeline.parser.run_error:
-            pipeline.feed_bytes(stdout_redactor.finish())
-            collect(pipeline.take_records())
-        final_outcome = pipeline.finish()
-        tail_records: list[JsonObject] = []
-        for record in final_outcome.records:
-            value = redactor.redact_explicit(record)
-            if not isinstance(value, dict):
-                raise AssertionError("record redaction changed object shape")
-            tail_records.append(value)
-        batcher.feed(
-            tail_records,
-            selected_now(),
-            malformed=final_outcome.malformed - counted_malformed,
-            skipped=final_outcome.skipped - counted_skipped,
-            short_rows=final_outcome.short_rows - counted_short_rows,
-        )
-        batching = batcher.finish(selected_now())
-    except BaseException:
-        sink_failed = True
-        batching = batcher.counters
 
-    if sink_failed:
-        failure = PollResult.failure("command stream batch sink failed: internal")
-        return CommandStreamRunResult(
-            failure, outcome=ExecOutcome.SPAWN_FAILED, batching=batching
-        )
-    parse_error = ""
-    malformed_total = 0
-    if final_outcome is not None:
-        malformed_total = final_outcome.malformed
-        if final_outcome.run_error:
-            parse_error = final_outcome.error
-    if parse_failed and not parse_error:
-        parse_error = pipeline.parser.error or "command stream parser failed"
-    if parse_error:
-        failure = _execution_failure(
-            raw_result,
-            execution,
-            spec,
-            redactor,
-            parse_error=parse_error,
-            malformed=malformed_total,
-        )
-        return CommandStreamRunResult(
-            failure, outcome=raw_result.outcome, batching=batching
-        )
-    if token.requested and raw_result.outcome is not ExecOutcome.TRUNCATED:
+async def _run_command_stream_async(
+    spec: CommandSpec,
+    batch_sink: StreamBatchSink,
+    params: Mapping[str, str] | None = None,
+    *,
+    timeout_ms: int = 30_000,
+    cancellation: ProcessCancellation | None = None,
+    secret_provider: SecretProvider | None = None,
+    secret_limits: SecretResolutionLimits = SecretResolutionLimits(),
+    sandbox_hooks: SandboxHookRegistry | None = None,
+    stderr_log: StderrLogSink | None = None,
+    now_ms: StreamNow = _steady_ms,
+) -> CommandStreamRunResult:
+    """Resolve, incrementally parse, and supervise one POSIX asyncio stream."""
+
+    if not isinstance(spec, CommandSpec):
+        raise TypeError("async command stream requires a CommandSpec")
+    if not callable(batch_sink):
+        raise TypeError("async command stream batch sink must be callable")
+    if not callable(now_ms):
+        raise TypeError("async command stream clock must be callable")
+    token = cancellation or ProcessCancellation()
+    if not isinstance(token, ProcessCancellation):
+        raise TypeError("async command stream cancellation token has the wrong type")
+    if token.requested:
         return CommandStreamRunResult(
             cancelled=True,
             outcome=ExecOutcome.CANCELLED,
-            batching=batching,
         )
-    if raw_result.ok(execution) and not raw_result.error:
-        return CommandStreamRunResult(
-            outcome=raw_result.outcome, batching=batching
-        )
-    failure = _execution_failure(raw_result, execution, spec, redactor)
-    return CommandStreamRunResult(
-        failure, outcome=raw_result.outcome, batching=batching
+    resolved = _resolve_stream_command(
+        spec,
+        params,
+        timeout_ms,
+        token,
+        secret_provider,
+        secret_limits,
+        sandbox_hooks,
     )
+    if isinstance(resolved, CommandStreamRunResult):
+        return resolved
+    try:
+        consumer = _StreamConsumer(
+            spec,
+            resolved.execution,
+            resolved.redaction,
+            batch_sink,
+            token,
+            stderr_log,
+            now_ms,
+        )
+    except ValueError:
+        return CommandStreamRunResult(
+            poll=PollResult.failure(
+                "resolved values are not encodable under parser policy"
+            )
+        )
+    try:
+        raw_result = await run_process_async(
+            resolved.execution,
+            token,
+            consumer.stdout_chunk,
+            consumer.stderr_chunk if stderr_log is not None else None,
+            on_output_idle=consumer.output_idle,
+            retain_stdout=False,
+        )
+    except asyncio.CancelledError:
+        token.request()
+        raise
+    except BaseException:
+        raw_result = ExecResult(
+            ExecOutcome.SPAWN_FAILED,
+            error="process execution callback failed: internal",
+        )
+    return consumer.finish(raw_result)
 
 
 @dataclass(frozen=True, slots=True)
@@ -641,6 +793,16 @@ class CommandStreamTask:
 
     def cancel(self) -> None:
         self.cancellation.request()
+
+
+@dataclass(frozen=True, slots=True)
+class _AsyncCommandStreamTask:
+    future: asyncio.Task[CommandStreamRunResult]
+    cancellation: ProcessCancellation
+
+    def cancel(self) -> None:
+        self.cancellation.request()
+        self.future.cancel()
 
 
 class CommandStreamExecutor:
@@ -818,9 +980,9 @@ class StreamBufferSnapshot:
 
 @dataclass(frozen=True, slots=True)
 class _RunState:
-    task: CommandStreamTask
+    task: CommandStreamTask | _AsyncCommandStreamTask
     generation: int
-    timeout_timer: int
+    timeout_timer: int | asyncio.TimerHandle
 
 
 _DEFAULT_EXECUTOR_LOCK = threading.Lock()
@@ -897,7 +1059,15 @@ class CommandStreamProvider(Provider):
             )
         )
         self._spec = spec
-        self._executor = executor or default_command_stream_executor()
+        self._async_process = (
+            executor is None
+            and execute is None
+            and sandbox_hooks is None
+            and secret_provider is None
+            and stderr_log is None
+            and os.name == "posix"
+        )
+        self._executor = executor
         self._execute = execute
         self._sandbox_hooks = sandbox_hooks
         self._secret_provider = secret_provider
@@ -919,6 +1089,7 @@ class CommandStreamProvider(Provider):
         self._pending_skipped = 0
         self._pending_short_rows = 0
         self._stream_counters = CommandStreamCounters()
+        self._loop_poll_timer: asyncio.TimerHandle | None = None
         self._flush_key = f"command-stream-flush:{config.id}"
         self._completion_key = f"command-stream-complete:{config.id}"
         if spec.shell and shell_warning is not None:
@@ -1002,10 +1173,15 @@ class CommandStreamProvider(Provider):
         # stop arrives.  Cancel and forget every owned task, not only the
         # currently accepted generation; the executor retains each Future
         # until completion, while this provider must not retain stale runs.
+        if self._loop_poll_timer is not None:
+            self._cancel_loop_timer(self._loop_poll_timer)
+            self._loop_poll_timer = None
+        if self._poll_timer and self._context is not None:
+            self.provider_scheduler.cancel(self._poll_timer)
+            self._poll_timer = 0
         for run in tuple(self._runs.values()):
             run.task.cancel()
-            if run.timeout_timer:
-                self.provider_scheduler.cancel(run.timeout_timer)
+            self._cancel_run_timer(run.timeout_timer)
         discarded = len(self._runs)
         self._runs.clear()
         self._superseded_runs.clear()
@@ -1028,7 +1204,37 @@ class CommandStreamProvider(Provider):
             )
             self._condition.notify_all()
 
+    def _cancel_run_timer(self, timer: int | asyncio.TimerHandle) -> None:
+        if isinstance(timer, asyncio.TimerHandle):
+            self._cancel_loop_timer(timer)
+        elif timer and self._context is not None:
+            self.provider_scheduler.cancel(timer)
+
+    def _cancel_loop_timer(self, timer: asyncio.TimerHandle) -> None:
+        context = self._context
+        if context is not None and context._cancel_timer is not None:
+            context._cancel_timer(timer)
+        else:
+            timer.cancel()
+
+    def _schedule_run_timer(
+        self,
+        delay_ms: int,
+        callback: Callable[[], None],
+    ) -> int | asyncio.TimerHandle:
+        context = self._context
+        if context is not None and context._call_later is not None:
+            return context._call_later(delay_ms / 1000, callback)
+        return self.provider_scheduler.call_later(
+            delay_ms,
+            callback,
+            self.provider_scope,
+        )
+
     def _schedule_spawn(self, delay_ms: int) -> None:
+        if self._loop_poll_timer is not None:
+            self._cancel_loop_timer(self._loop_poll_timer)
+            self._loop_poll_timer = None
         if self._poll_timer and self._context is not None:
             self.provider_scheduler.cancel(self._poll_timer)
             self._poll_timer = 0
@@ -1036,6 +1242,7 @@ class CommandStreamProvider(Provider):
 
         def due() -> None:
             self._poll_timer = 0
+            self._loop_poll_timer = None
             if generation != self._generation:
                 return
             if self.state is ProviderState.FAILED:
@@ -1047,30 +1254,69 @@ class CommandStreamProvider(Provider):
             }:
                 self._spawn()
 
-        self._poll_timer = self.provider_scheduler.call_later(
-            delay_ms, due, self.provider_scope
-        )
+        context = self._context
+        if context is not None and context._call_later is not None:
+            self._loop_poll_timer = context._call_later(delay_ms / 1000, due)
+        else:
+            self._poll_timer = self.provider_scheduler.call_later(
+                delay_ms, due, self.provider_scope
+            )
 
     def _spawn(self) -> None:
         generation = self._generation
         token = ProcessCancellation()
+        context = self._context
+        loop_owned = (
+            self._async_process
+            and context is not None
+            and context._spawn_task is not None
+        )
 
         def accept(batch: StreamBatch) -> None:
-            self._accept_batch(generation, token, batch)
+            self._accept_batch(
+                generation,
+                token,
+                batch,
+                loop_owned=loop_owned,
+            )
 
-        task = self._executor.submit(
-            self._spec,
-            accept,
-            dict(self._params),
-            timeout_ms=self.config.timeout_ms,
-            cancellation=token,
-            secret_provider=self._secret_provider,
-            secret_limits=self._secret_limits,
-            sandbox_hooks=self._sandbox_hooks,
-            stderr_log=self._stderr_log,
-            execute=self._execute,
-            now_ms=self._now_ms,
-        )
+        task: CommandStreamTask | _AsyncCommandStreamTask | None
+        if loop_owned:
+            assert context is not None and context._spawn_task is not None
+            future = cast(
+                asyncio.Task[CommandStreamRunResult],
+                context._spawn_task(
+                    _run_command_stream_async(
+                        self._spec,
+                        accept,
+                        dict(self._params),
+                        timeout_ms=self.config.timeout_ms,
+                        cancellation=token,
+                        secret_provider=self._secret_provider,
+                        secret_limits=self._secret_limits,
+                        sandbox_hooks=self._sandbox_hooks,
+                        stderr_log=self._stderr_log,
+                        now_ms=self._now_ms,
+                    ),
+                    f"avui-provider-command-stream:{self.id}:{self._next_run_id}",
+                ),
+            )
+            task = _AsyncCommandStreamTask(future, token)
+        else:
+            executor = self._executor or default_command_stream_executor()
+            task = executor.submit(
+                self._spec,
+                accept,
+                dict(self._params),
+                timeout_ms=self.config.timeout_ms,
+                cancellation=token,
+                secret_provider=self._secret_provider,
+                secret_limits=self._secret_limits,
+                sandbox_hooks=self._sandbox_hooks,
+                stderr_log=self._stderr_log,
+                execute=self._execute,
+                now_ms=self._now_ms,
+            )
         if task is None:
             self._bump("executor_rejected")
             self._deliver(
@@ -1082,10 +1328,9 @@ class CommandStreamProvider(Provider):
             return
         run_id = self._next_run_id
         self._next_run_id += 1
-        timeout_timer = self.provider_scheduler.call_later(
+        timeout_timer = self._schedule_run_timer(
             self.config.timeout_ms,
             lambda: self._on_run_timeout(run_id),
-            self.provider_scope,
         )
         self._runs[run_id] = _RunState(task, generation, timeout_timer)
         with self._condition:
@@ -1115,7 +1360,12 @@ class CommandStreamProvider(Provider):
         generation: int,
         token: ProcessCancellation,
         batch: StreamBatch,
+        *,
+        loop_owned: bool = False,
     ) -> None:
+        if loop_owned and self._buffer.policy is EvictionPolicy.BLOCK:
+            self._accept_blocking_batch_on_loop(generation, token, batch)
+            return
         with self._condition:
             if generation != self._accepting_generation or token.requested:
                 return
@@ -1133,21 +1383,54 @@ class CommandStreamProvider(Provider):
                 result = self._buffer.ingest(record)
                 if result is IngestResult.WOULD_BLOCK:
                     raise AssertionError("block buffer admitted without capacity")
-            self._pending_malformed += batch.malformed
-            self._pending_skipped += batch.skipped
-            self._pending_short_rows += batch.short_rows
-            updates: dict[str, int] = {
-                "batches": self._stream_counters.batches + 1,
-                "records": self._stream_counters.records + len(batch.records),
-            }
-            if batch.reason is StreamBatchReason.SIZE:
-                updates["size_flushes"] = self._stream_counters.size_flushes + 1
-            elif batch.reason is StreamBatchReason.TIME:
-                updates["time_flushes"] = self._stream_counters.time_flushes + 1
-            else:
-                updates["final_flushes"] = self._stream_counters.final_flushes + 1
-            self._stream_counters = replace(self._stream_counters, **updates)
+            self._note_batch_locked(batch)
             self._post_flush_locked(generation)
+
+    def _accept_blocking_batch_on_loop(
+        self,
+        generation: int,
+        token: ProcessCancellation,
+        batch: StreamBatch,
+    ) -> None:
+        """Drain full BLOCK buffers inline without ever waiting on the loop."""
+
+        offset = 0
+        with self._condition:
+            if generation != self._accepting_generation or token.requested:
+                return
+            self._note_batch_locked(batch)
+        while offset < len(batch.records):
+            with self._condition:
+                if generation != self._accepting_generation or token.requested:
+                    return
+                room = self._buffer.capacity - self._buffer.size
+                for record in batch.records[offset : offset + room]:
+                    result = self._buffer.ingest(record)
+                    if not result.accepted:
+                        raise AssertionError("block buffer rejected available capacity")
+                offset += room
+                if offset >= len(batch.records):
+                    self._post_flush_locked(generation)
+                    return
+            self._drain_records(generation)
+        with self._condition:
+            self._post_flush_locked(generation)
+
+    def _note_batch_locked(self, batch: StreamBatch) -> None:
+        self._pending_malformed += batch.malformed
+        self._pending_skipped += batch.skipped
+        self._pending_short_rows += batch.short_rows
+        updates: dict[str, int] = {
+            "batches": self._stream_counters.batches + 1,
+            "records": self._stream_counters.records + len(batch.records),
+        }
+        if batch.reason is StreamBatchReason.SIZE:
+            updates["size_flushes"] = self._stream_counters.size_flushes + 1
+        elif batch.reason is StreamBatchReason.TIME:
+            updates["time_flushes"] = self._stream_counters.time_flushes + 1
+        else:
+            updates["final_flushes"] = self._stream_counters.final_flushes + 1
+        self._stream_counters = replace(self._stream_counters, **updates)
 
     def _post_flush_locked(self, generation: int) -> None:
         if self._flush_posted or self._context is None:
@@ -1218,11 +1501,10 @@ class CommandStreamProvider(Provider):
         self._superseded_runs.difference_update(ready)
         self._update_active()
         for state in completed:
-            if state.timeout_timer:
-                self.provider_scheduler.cancel(state.timeout_timer)
+            self._cancel_run_timer(state.timeout_timer)
             try:
                 result = state.task.future.result()
-            except CancelledError:
+            except (CancelledError, asyncio.CancelledError):
                 result = CommandStreamRunResult(
                     cancelled=True, outcome=ExecOutcome.CANCELLED
                 )
