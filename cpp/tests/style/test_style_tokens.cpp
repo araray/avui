@@ -110,5 +110,58 @@ TEST(StyleTokens, UnknownTokenIsDiagnosticNotCrash) {
     EXPECT_EQ(s.bg, Color::named(5));
 }
 
+TEST(StyleTokens, DefinitionsAndDiagnosticsAreBounded) {
+    TokenTable table;
+    for (std::size_t index = 0; index < kMaxStyleTokens; ++index) {
+        EXPECT_TRUE(table.define("token.t" + std::to_string(index), Style{}));
+    }
+    EXPECT_EQ(table.size(), kMaxStyleTokens);
+    EXPECT_TRUE(table.define("token.t0", Style{})); // redefine at ceiling
+
+    Diagnostic diagnostic;
+    EXPECT_FALSE(table.define("token.overflow", Style{}, &diagnostic));
+    EXPECT_EQ(diagnostic.code, "style.token.capacity");
+    EXPECT_EQ(table.size(), kMaxStyleTokens);
+
+    const std::string oversized(1'000'000, 'x');
+    EXPECT_FALSE(table.define(oversized, Style{}, &diagnostic));
+    EXPECT_EQ(diagnostic.code, "style.token.name");
+    EXPECT_LE(diagnostic.context.size(), kMaxStyleDiagnosticBytes);
+    EXPECT_LE(diagnostic.message.size(), kMaxStyleDiagnosticBytes);
+    EXPECT_EQ(table.find(oversized), nullptr);
+
+    std::vector<Diagnostic> diagnostics(
+        kMaxStyleDiagnostics - 1,
+        Diagnostic{DiagSeverity::Error, "style.test.failure", "test",
+                   "test failure", "fix the test"});
+    StylePatch patch;
+    patch.token = "missing.one";
+    patch.fg = ColorRef{std::nullopt, "missing.two"};
+    resolve_patch(patch, TokenTable{}, &diagnostics);
+    ASSERT_EQ(diagnostics.size(), kMaxStyleDiagnostics);
+    EXPECT_EQ(diagnostics.back().code, "style.diagnostics.truncated");
+}
+
+TEST(StyleTokens, ResolutionSanitizesDiagnosticsAndRejectsAmbiguousRefs) {
+    StylePatch patch;
+    patch.token = std::string(1'000'000, 'x');
+    patch.fg = ColorRef{Color::named(1), "text.primary"};
+    std::vector<Diagnostic> diagnostics;
+    const std::string context = "\x1b]0;hostile\x07rule\nnext";
+
+    const Style resolved =
+        resolve_patch(patch, TokenTable{}, &diagnostics, context);
+    ASSERT_EQ(diagnostics.size(), 2u);
+    EXPECT_EQ(diagnostics[0].code, "style.token.unknown");
+    EXPECT_EQ(diagnostics[1].code, "style.color_ref.ambiguous");
+    EXPECT_FALSE(resolved.fg.has_value());
+    for (const Diagnostic& diagnostic : diagnostics) {
+        EXPECT_EQ(diagnostic.context.find('\x1b'), std::string::npos);
+        EXPECT_EQ(diagnostic.context.find('\n'), std::string::npos);
+        EXPECT_LE(diagnostic.context.size(), kMaxStyleDiagnosticBytes);
+        EXPECT_LE(diagnostic.message.size(), kMaxStyleDiagnosticBytes);
+    }
+}
+
 } // namespace
 } // namespace avui::style

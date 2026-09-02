@@ -123,7 +123,18 @@ from avui.layout import (
 from avui.render import PaintError
 from avui.runtime import AppState
 from avui.runtime import LifecycleError as RuntimeLifecycleError
-from avui.style import GlyphSet, Theme, compile_theme
+from avui.style import (
+    ColorRef,
+    Diagnostic,
+    DiagnosticSeverity,
+    GlyphSet,
+    StylePatch,
+    Theme,
+    TokenTable,
+    compile_theme,
+    normalize_token_name,
+    resolve_patch,
+)
 from avui.widget import DuplicateIdError as RuntimeDuplicateIdError
 from avui.widget import WidgetConfig
 from avui.widget import WidgetError as RuntimeWidgetError
@@ -175,6 +186,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "dom" / "view.py",
     PACKAGE_ROOT / "layout" / "containers.py",
     PACKAGE_ROOT / "style" / "theme.py",
+    PACKAGE_ROOT / "style" / "tokens.py",
     PACKAGE_ROOT / "widget" / "widget.py",
     PACKAGE_ROOT / "widgets" / "agent_adapters.py",
     PACKAGE_ROOT / "widgets" / "agent_composer.py",
@@ -601,6 +613,57 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
     assert theme_function.value.context == {
         "parameter": "theme",
         "source": "avui.style.compile_theme",
+    }
+
+    with pytest.raises(ArgumentError) as token_function:
+        normalize_token_name(object())  # type: ignore[arg-type]
+    assert token_function.value.context == {
+        "parameter": "name",
+        "source": "avui.style.normalize_token_name",
+    }
+
+    with pytest.raises(ArgumentError) as token_declaration:
+        ColorRef(token="bad token")
+    assert token_declaration.value.context == {
+        "maximum_bytes": 64,
+        "maximum_segment_bytes": 32,
+        "parameter": "token",
+        "source": "avui.style.ColorRef",
+    }
+
+    with pytest.raises(ArgumentError) as patch_declaration:
+        StylePatch(attrs=object())  # type: ignore[arg-type]
+    assert patch_declaration.value.context == {
+        "parameter": "attrs",
+        "source": "avui.style.StylePatch",
+    }
+
+    with pytest.raises(ArgumentError) as diagnostic_declaration:
+        Diagnostic(
+            DiagnosticSeverity.ERROR,
+            "not stable",
+            "test",
+            "failure",
+            "fix it",
+        )
+    assert diagnostic_declaration.value.context == {
+        "parameter": "code",
+        "source": "avui.style.Diagnostic",
+    }
+
+    token_table = TokenTable()
+    with pytest.raises(ArgumentError) as token_method:
+        token_table.define("text.primary", object())  # type: ignore[arg-type]
+    assert token_method.value.context == {
+        "parameter": "value",
+        "source": "avui.style.TokenTable.define",
+    }
+
+    with pytest.raises(ArgumentError) as token_resolution:
+        resolve_patch(object(), token_table)  # type: ignore[arg-type]
+    assert token_resolution.value.context == {
+        "parameter": "patch",
+        "source": "avui.style.resolve_patch",
     }
 
     with pytest.raises(ArgumentError) as adapter_declaration:

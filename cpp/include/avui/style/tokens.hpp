@@ -28,6 +28,12 @@ inline constexpr std::string_view kTokenTextPrimary = "text.primary";
 inline constexpr std::string_view kTokenStatusError = "status.error";
 inline constexpr std::string_view kTokenFocusBorder = "focus.border";
 
+// Resource ceilings for untrusted theme input (AVUI-SEC-004). The final
+// diagnostic slot is reserved for a visible truncation marker.
+inline constexpr std::size_t kMaxStyleTokens = 4096;
+inline constexpr std::size_t kMaxStyleDiagnostics = 4096;
+inline constexpr std::size_t kMaxStyleDiagnosticBytes = 4096;
+
 // Token-name grammar: dot-separated segments of [a-z 0-9 - _], ASCII-folded;
 // bounds mirror the tag bounds of file 08 §9.1.1 (segment ≤ 32, total ≤ 64,
 // AVUI-TAG-003 analogue).
@@ -82,7 +88,9 @@ struct StylePatch {
 class TokenTable {
 public:
     // Define/redefine a token. Returns false (and reports via `diag` when
-    // non-null) on an invalid name; nothing is defined then.
+    // non-null) on an invalid name or a new definition beyond the table
+    // ceiling; nothing is defined then. Redefinition remains legal at the
+    // ceiling.
     bool define(std::string_view name, Style value,
                 Diagnostic* diag = nullptr);
 
@@ -108,6 +116,6 @@ private:
 // section for the diagnostic.
 Style resolve_patch(const StylePatch& patch, const TokenTable& tokens,
                     std::vector<Diagnostic>* diags = nullptr,
-                    std::string context = {});
+                    std::string_view context = {});
 
 } // namespace avui::style

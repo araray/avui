@@ -38,6 +38,8 @@ from avui.style import (
     BorderWeight,
     ClassRule,
     ColorRef,
+    Diagnostic,
+    DiagnosticSeverity,
     GlyphSet,
     GlyphSetKind,
     StateIndicator,
@@ -56,6 +58,7 @@ from avui.style import (
     select_glyph_set,
     valid_token_name,
 )
+from avui.style.tokens import MAX_STYLE_DIAGNOSTICS, MAX_STYLE_TOKENS
 from avui.tags import Provenance, Tag, TagAssignment, TypeRegistry
 from avui.widget import WidgetTree, WidgetTreeConfig
 
@@ -200,6 +203,117 @@ def test_unknown_tokens_accumulate_without_crashing() -> None:
     ]
     assert all(item.context == "rule '.x'" for item in diagnostics)
     assert resolved == Style(bg=Color.named(5))
+
+
+def test_token_authoring_normalizes_and_rejects_invalid_public_values() -> None:
+    assert ColorRef(token="Text.Primary").token == "text.primary"
+    assert StylePatch(token="Status.Error").token == "status.error"
+
+    with pytest.raises(ArgumentError) as normalize_failure:
+        normalize_token_name(object())  # type: ignore[arg-type]
+    assert normalize_failure.value.context == {
+        "parameter": "name",
+        "source": "avui.style.normalize_token_name",
+    }
+
+    with pytest.raises(ArgumentError) as reference_failure:
+        ColorRef(token="bad token")
+    assert reference_failure.value.context == {
+        "maximum_bytes": 64,
+        "maximum_segment_bytes": 32,
+        "parameter": "token",
+        "source": "avui.style.ColorRef",
+    }
+    with pytest.raises(ArgumentError, match="cannot contain both"):
+        ColorRef(color=Color.named(1), token="text.primary")
+    with pytest.raises(ArgumentError) as patch_failure:
+        StylePatch(fg=object())  # type: ignore[arg-type]
+    assert patch_failure.value.context == {
+        "parameter": "fg",
+        "source": "avui.style.StylePatch",
+    }
+
+    table = TokenTable()
+    with pytest.raises(ArgumentError) as define_failure:
+        table.define("text.primary", object())  # type: ignore[arg-type]
+    assert define_failure.value.context == {
+        "parameter": "value",
+        "source": "avui.style.TokenTable.define",
+    }
+    with pytest.raises(ArgumentError, match="diagnostics must be a list"):
+        table.define("text.primary", Style(), ())  # type: ignore[arg-type]
+    with pytest.raises(ArgumentError) as find_failure:
+        table.find(object())  # type: ignore[arg-type]
+    assert find_failure.value.context == {
+        "parameter": "name",
+        "source": "avui.style.TokenTable.find",
+    }
+    with pytest.raises(ArgumentError) as resolve_failure:
+        resolve_patch(StylePatch(), table, context=object())  # type: ignore[arg-type]
+    assert resolve_failure.value.context == {
+        "parameter": "context",
+        "source": "avui.style.resolve_patch",
+    }
+
+
+def test_token_tables_and_diagnostics_have_visible_resource_ceilings() -> None:
+    table = TokenTable()
+    for index in range(MAX_STYLE_TOKENS):
+        assert table.define(f"token.t{index}", Style())
+    assert len(table) == MAX_STYLE_TOKENS
+    assert table.define("token.t0", Style(attrs=Attr.BOLD))
+
+    diagnostics: list[Diagnostic] = []
+    assert not table.define("token.overflow", Style(), diagnostics)
+    assert diagnostics[-1].code == "style.token.capacity"
+    assert len(table) == MAX_STYLE_TOKENS
+
+    oversized = "x" * 100_000
+    assert not table.define(oversized, Style(), diagnostics)
+    assert diagnostics[-1].code == "style.token.name"
+    assert len(diagnostics[-1].context.encode("utf-8")) <= 4096
+    assert len(diagnostics[-1].message.encode("utf-8")) <= 4096
+    assert table.find(oversized) is None
+
+    sentinel = Diagnostic(
+        DiagnosticSeverity.ERROR,
+        "style.test.failure",
+        "test",
+        "test failure",
+        "fix the test",
+    )
+    saturated = [sentinel] * (MAX_STYLE_DIAGNOSTICS - 1)
+    resolve_patch(
+        StylePatch(token="missing.one", fg=ColorRef(token="missing.two")),
+        TokenTable(),
+        saturated,
+    )
+    assert len(saturated) == MAX_STYLE_DIAGNOSTICS
+    assert saturated[-1].code == "style.diagnostics.truncated"
+
+
+def test_style_diagnostics_are_bounded_and_display_safe() -> None:
+    diagnostic = Diagnostic(
+        DiagnosticSeverity.ERROR,
+        "style.test.failure",
+        "\x1b]0;hostile\x07rule\nnext",
+        "bad\x1b[31m value\ncontinued",
+        "fix\tthis",
+    )
+    for value in (diagnostic.context, diagnostic.message, diagnostic.hint):
+        assert "\x1b" not in value
+        assert "\n" not in value
+        assert len(value.encode("utf-8")) <= 4096
+    with pytest.raises(ArgumentError, match="stable dotted"):
+        Diagnostic(
+            DiagnosticSeverity.ERROR,
+            "NOT STABLE",
+            "test",
+            "failure",
+            "fix it",
+        )
+    with pytest.raises(ArgumentError, match="byte bound"):
+        resolve_patch(StylePatch(), TokenTable(), context="x" * 4097)
 
 
 def selector_fixture() -> tuple[StyledNode, StyledNode, StyledNode, TypeRegistry]:

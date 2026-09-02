@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R113; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R114; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -118,9 +118,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   bounded Windows process enumeration, pre-allocation interface-table limits,
   and non-leaking injected reader failures. File 12's contradictory `system`
   optional-extra row is reconciled with file 06: AVUI-DAT-010 owns `system` as
-  core. AVUI-PY-007 covers **34 complete implementation modules** with **262
-  sites across 45 files** remaining; `style/tokens.py` leads at 11. CI remains
-  explicitly out of scope.
+  core. Semantic tokens now have bounded tables/diagnostics, display-safe
+  diagnostic fields, normalized code-first references, and complete structured
+  Python argument handling. AVUI-PY-007 covers **35 complete implementation
+  modules** with **251 sites across 44 files** remaining;
+  `data/binding_engine.py` and `widgets/status_surfaces.py` lead at 10 each.
+  CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17528,3 +17531,43 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean. No CI/workflow file was touched. Next practical slice is
   `style/tokens.py`, continuing the restored-spec reconciliation as the public
   boundary inventory is reduced.
+
+### R114 — bounded semantic-token authoring boundary (AVUI-STY-001 / AVUI-SEC-004 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled the semantic-token implementation against restored files 04, 12,
+  and 14. The existing 64-byte total / 32-byte segment ASCII token grammar is
+  retained, and code-first `ColorRef`/`StylePatch` references now use the same
+  ASCII-only normalization as theme documents and the native implementation.
+  Invalid authoring records fail before compilation rather than becoming a
+  surprising unknown-token result later.
+- Python `Diagnostic`, `ColorRef`, `StylePatch`, `TokenTable`,
+  `normalize_token_name`, and `resolve_patch` now validate every public input
+  through bounded, source/parameter-rich `ArgumentError`. Style diagnostic
+  fields are stable-code checked, valid UTF-8, single-line, display-safe, and
+  capped at 4,096 bytes. Oversized invalid names are previewed without copying
+  them into diagnostics, and oversized lookups return absent without a lookup
+  allocation.
+- Both runtimes cap semantic-token definitions and retained style diagnostics
+  at 4,096. Redefinition remains legal at capacity; a new definition is
+  rejected atomically with `style.token.capacity`; and the final diagnostic
+  slot is a visible `style.diagnostics.truncated` marker. Native patch
+  resolution also rejects aggregate `ColorRef` values containing both a
+  concrete color and a token, and sanitizes/bounds generated contexts and
+  messages.
+- The complete Python token module is now in the no-bare-builtins source gate.
+  AVUI-PY-007 advances to **35 converted implementation modules**. The fresh
+  manifest-reachable inventory is **251 explicit `TypeError`/`ValueError`
+  sites across 44 files**; `data/binding_engine.py` and
+  `widgets/status_surfaces.py` lead at 10 each, followed by
+  `data/binding_resolution.py`, `data/redaction.py`, `layout/engine.py`,
+  `style/engine.py`, `testing/harness.py`, `widgets/dialog.py`,
+  `widgets/virtualization.py`, `widgets/tree_view.py`, and `widgets/text.py`
+  at 9 each.
+- Verification is green: **33 focused Python style/public-error tests**, all
+  **8 native StyleTokens tests**, the complete Python suite at **1,992 passed
+  with 18 expected platform skips**, and the complete native suite at
+  **1,631/1,631**. Ruff is clean for Python/tests/scripts, strict mypy is clean
+  across all **230 source modules**, both generated API/schema drift checks
+  pass, and diff hygiene is clean. No CI/workflow file was touched. The next
+  implementation slice should be selected from the dependency-safe swarm plan
+  maintained in the external AVUI documentation repository.
