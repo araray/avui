@@ -13,8 +13,12 @@ import yaml  # type: ignore[import-untyped]
 
 import avui
 import avui.cli as cli
+from avui.backend import CapabilityProfile
 from avui.cli import main
 from avui.config_schema import published_schema_text
+from avui.core import Size
+from avui.persistence import ApplicationRecorder
+from avui.render import DisplayList
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -491,6 +495,153 @@ def test_run_constructs_python_runtime_host_with_stable_flags(
     assert options.persistence_enabled is False
     assert options.force_ascii is True
     assert options.colors == "256"
+
+
+def test_record_command_and_run_flag_are_exact_equivalent_machine_surfaces(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = tmp_path / "app.yaml"
+    write_config(config, minimal_source())
+    monkeypatch.setenv("TERM", "xterm-256color")
+
+    class Host:
+        def __init__(
+            self, _plan: object, _document: object, _path: Path, options: object
+        ) -> None:
+            self.options = options
+
+        def __enter__(self) -> Host:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def run(self) -> None:
+            recorder = self.options.recording
+            assert isinstance(recorder, ApplicationRecorder)
+            recorder.capture_capabilities(1, CapabilityProfile())
+            recorder.capture_frame(7, DisplayList(seq=2, size=Size(4, 1)))
+
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", Host)
+    positional = tmp_path / "positional.json"
+    flagged = tmp_path / "flagged.json"
+
+    assert (
+        main(
+            [
+                "record",
+                str(config),
+                str(positional),
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
+    positional_report = json.loads(capsys.readouterr().out)
+    assert positional_report["$schema"] == "avui.record-metadata/v1"
+    assert positional_report["streams"] == {
+        "capabilities": 1,
+        "clock": 1,
+        "display": 1,
+        "inputs": 0,
+        "providers": 0,
+    }
+
+    assert (
+        main(
+            [
+                "run",
+                str(config),
+                "--record",
+                str(flagged),
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
+    flagged_report = json.loads(capsys.readouterr().out)
+    assert flagged_report["streams"] == positional_report["streams"]
+    positional_document = json.loads(positional.read_text(encoding="utf-8"))
+    flagged_document = json.loads(flagged.read_text(encoding="utf-8"))
+    assert positional_document == flagged_document
+
+
+def test_replay_and_run_replay_verify_without_loading_config_or_live_sources(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    recording = tmp_path / "recording.json"
+    recorder = ApplicationRecorder(
+        application_id="com.example.replay",
+        application_version="1",
+        configuration={"schema": "avui.app/v1"},
+    )
+    recorder.capture_capabilities(1, CapabilityProfile())
+    recorder.capture_frame(9, DisplayList(seq=2, size=Size(3, 1)))
+    recorder.finalize(recording)
+
+    def host_must_not_construct(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("replay must not construct a live runtime host")
+
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", host_must_not_construct)
+    assert main(["replay", str(recording), "--format", "json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["$schema"] == "avui.replay-metadata/v1"
+    assert report["ok"] is True
+    assert report["frames_verified"] == 1
+    assert report["live_sources_activated"] is False
+    assert report["network_accessed"] is False
+
+    assert main(["run", "--replay", str(recording)]) == 0
+    text = capsys.readouterr().out
+    assert "replay: verified\n" in text
+    assert "frames verified: 1\n" in text
+
+
+def test_record_replay_validation_usage_and_environment_exit_codes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    invalid = tmp_path / "invalid.yaml"
+    write_config(invalid, "schema: avui.app/v1\napplication: {}\n")
+    output = tmp_path / "must-not-exist.json"
+
+    def host_must_not_construct(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("invalid recording input must not construct a host")
+
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", host_must_not_construct)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    assert main(["record", str(invalid), str(output)]) == 1
+    assert not output.exists()
+    capsys.readouterr()
+
+    missing = tmp_path / "missing.json"
+    assert main(["replay", str(missing)]) == 2
+    assert "cannot read recording" in capsys.readouterr().err
+
+    corrupt = tmp_path / "corrupt.json"
+    corrupt.write_text("{}", encoding="utf-8")
+    assert main(["replay", str(corrupt)]) == 1
+    assert "invalid recording" in capsys.readouterr().err
+
+    valid_config = tmp_path / "valid.yaml"
+    write_config(valid_config, minimal_source())
+    assert main(["run", str(valid_config), "--replay", str(corrupt)]) == 2
+    assert "cannot be combined with a configuration" in capsys.readouterr().err
+
+    assert main(["run", "--replay", str(corrupt), "--theme", "night"]) == 2
+    assert "accepts only replay PATH" in capsys.readouterr().err
+
+    monkeypatch.setenv("TERM", "dumb")
+    assert main(["record", str(valid_config), str(output)]) == 2
+    assert "requires an interactive terminal" in capsys.readouterr().err
+    assert not output.exists()
 
 
 def test_run_loads_selected_repl_adapter_before_host_and_degrades_on_failure(
@@ -1176,10 +1327,16 @@ def test_native_runner_exits_after_one_interactive_lifecycle(tmp_path: Path) -> 
     if not runner.is_file():
         pytest.skip("native ANSI/VT runner was not built")
 
-    plugin_source = ROOT / "build" / "cpp" / "tests" / (
-        "avui_repl_adapter_test_plugin.dll"
-        if os.name == "nt"
-        else "avui_repl_adapter_test_plugin.so"
+    plugin_source = (
+        ROOT
+        / "build"
+        / "cpp"
+        / "tests"
+        / (
+            "avui_repl_adapter_test_plugin.dll"
+            if os.name == "nt"
+            else "avui_repl_adapter_test_plugin.so"
+        )
     )
     if not plugin_source.is_file():
         pytest.skip("native REPL adapter test module was not built")
@@ -1563,9 +1720,7 @@ def test_native_runner_runtime_failure_writes_crash_pointer(
     write_config(
         config,
         minimal_source(
-            "views:\n"
-            "  main:\n"
-            "    children: [{type: label, id: status, text: Ready}]\n"
+            "views:\n  main:\n    children: [{type: label, id: status, text: Ready}]\n"
         ),
     )
     state_root = tmp_path / "state"
@@ -1582,10 +1737,7 @@ def test_native_runner_runtime_failure_writes_crash_pointer(
         },
     )
     crash_path = (
-        state_root
-        / "avui"
-        / "com.example.demo"
-        / "com.example.demo.crash.json"
+        state_root / "avui" / "com.example.demo" / "com.example.demo.crash.json"
     )
     assert result.returncode == 2
     assert result.stdout == ""

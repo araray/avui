@@ -56,6 +56,7 @@ from avui.focus import FocusManager, ScopeConfig, SuspendedStack
 from avui.input import make_chord
 from avui.layout import LayoutEngine, LayoutEngineConfig, OscillationDiagnostic
 from avui.persistence import (
+    ApplicationRecorder,
     AuditSegmentStore,
     AuditStorageConfig,
     AuditStorageError,
@@ -76,7 +77,7 @@ from avui.persistence import (
     capture_snapshot_section,
     capture_declared_fields,
 )
-from avui.render import FramePipeline, PipelineConfig
+from avui.render import DisplayList, FramePipeline, PipelineConfig
 from avui.runtime import (
     AppState,
     Application,
@@ -258,6 +259,7 @@ class RuntimeHostConfig:
     approval_trusted: bool = False
     approval_remembered_allowed: bool = False
     approval_preview_service: ApprovalPreviewService | None = None
+    recording: ApplicationRecorder | None = None
 
     def __post_init__(self) -> None:
         if self.view_id is not None and not isinstance(self.view_id, str):
@@ -304,6 +306,10 @@ class RuntimeHostConfig:
             raise TypeError(
                 "runtime host approval preview service must be typed or None"
             )
+        if self.recording is not None and not isinstance(
+            self.recording, ApplicationRecorder
+        ):
+            raise TypeError("runtime host recording must be an ApplicationRecorder")
         if not isinstance(self.session, RuntimeSessionConfig):
             raise TypeError("runtime host session config has the wrong type")
         if self.widget_registry is not None and not isinstance(
@@ -725,8 +731,12 @@ def _normalize_agent_model_settings(
         if default["provider"] is not None or selected["parameters"]:
             raise ValueError("agent model settings require a configured provider")
         return {"provider": None, "parameters": {}}
-    if not isinstance(provider, str) or provider not in _agent_model_provider_refs(plan):
-        raise ValueError(f"agent model settings reference unknown provider {provider!r}")
+    if not isinstance(provider, str) or provider not in _agent_model_provider_refs(
+        plan
+    ):
+        raise ValueError(
+            f"agent model settings reference unknown provider {provider!r}"
+        )
     defaults = default["parameters"]
     parameters = selected["parameters"]
     assert isinstance(defaults, dict)
@@ -969,6 +979,7 @@ class DeclarativeRuntimeHost:
         self._hooks: list[int] = []
         self._host_keymap_bindings: list[int] = []
         self._application_command_handlers: list[int] = []
+        self._recording_subscriptions: list[int] = []
         self._lifecycle_observer = 0
         self._view_event_observer = 0
         self._queue_overflow_observer = 0
@@ -1085,6 +1096,23 @@ class DeclarativeRuntimeHost:
             self.providers.manager,
             self.transforms.registry,
         )
+        if self.config.recording is not None:
+            recorder = self.config.recording
+
+            def record_provider_sample(sample: object) -> None:
+                from avui.data import Sample
+
+                if not isinstance(sample, Sample):
+                    raise TypeError("provider manager delivered a non-Sample value")
+                recorder.capture_provider(sample)
+
+            for provider_id in self.providers.provider_order:
+                self._recording_subscriptions.append(
+                    self.providers.manager.subscribe(
+                        provider_id,
+                        record_provider_sample,
+                    )
+                )
 
         self.theme_path = selected_theme_path(
             document,
@@ -1200,10 +1228,16 @@ class DeclarativeRuntimeHost:
         )
         tree_reference = weakref.ref(self.tree)
 
-        def note_committed_frame(_frame: object) -> None:
+        def note_committed_frame(frame: DisplayList) -> None:
             tree = tree_reference()
             if tree is not None:
                 tree.note_frame_committed()
+            recorder = self.config.recording
+            if recorder is not None:
+                capabilities = self.session.capabilities
+                if capabilities is not None:
+                    recorder.capture_capabilities(frame.seq, capabilities)
+                recorder.capture_frame(self.application.clock.now_ms, frame)
 
         self.pipeline.set_frame_observer(note_committed_frame)
 
@@ -1318,6 +1352,9 @@ class DeclarativeRuntimeHost:
         )
 
         def dispatch_input(event: Event) -> None:
+            recorder = self.config.recording
+            if recorder is not None:
+                recorder.capture_input(event)
             self.router.dispatch_input(event)
 
         self.session.set_event_handler(dispatch_input)
@@ -1390,6 +1427,19 @@ class DeclarativeRuntimeHost:
 
     def _detach_host_callbacks(self) -> list[BaseException]:
         errors: list[BaseException] = []
+        providers = getattr(self, "providers", None)
+        recording_subscriptions = getattr(self, "_recording_subscriptions", None)
+        if isinstance(providers, RuntimeProviderGraph) and isinstance(
+            recording_subscriptions, list
+        ):
+            identifiers = tuple(recording_subscriptions)
+            recording_subscriptions.clear()
+            for identifier in identifiers:
+                try:
+                    providers.manager.unsubscribe(identifier)
+                except BaseException as error:
+                    errors.append(error)
+
         commands = getattr(self, "commands", None)
         handlers = getattr(self, "_application_command_handlers", None)
         if isinstance(commands, CommandRegistry) and isinstance(handlers, list):
@@ -1834,9 +1884,7 @@ class DeclarativeRuntimeHost:
             }
             if transcript.persist_content:
                 transcript_declarations.append(
-                    PersistenceField(
-                        "content", "array", [], Sensitivity.SENSITIVE
-                    )
+                    PersistenceField("content", "array", [], Sensitivity.SENSITIVE)
                 )
                 transcript_values["content"] = transcript.model.persistence_content()
             fields["transcript"] = capture_declared_fields(
@@ -1854,20 +1902,14 @@ class DeclarativeRuntimeHost:
             composer_values: dict[str, object] = {}
             if composer.persist_history:
                 composer_declarations.append(
-                    PersistenceField(
-                        "history", "array", [], Sensitivity.SENSITIVE
-                    )
+                    PersistenceField("history", "array", [], Sensitivity.SENSITIVE)
                 )
                 composer_values["history"] = list(composer.history)
             if composer.persist_draft:
                 composer_declarations.append(
-                    PersistenceField(
-                        "draft", "string", None, Sensitivity.SENSITIVE
-                    )
+                    PersistenceField("draft", "string", None, Sensitivity.SENSITIVE)
                 )
-                composer_values["draft"] = composer.capture_persistence_field(
-                    "draft"
-                )
+                composer_values["draft"] = composer.capture_persistence_field("draft")
             fields["composer"] = capture_declared_fields(
                 PersistenceObject(
                     "agent-session.composer",
@@ -1922,18 +1964,14 @@ class DeclarativeRuntimeHost:
                 or type(raw.get("persist_content")) is not bool
                 or ("content" in raw and raw.get("persist_content") is not True)
             ):
-                self.diagnose(
-                    "agent-session restore ignored invalid transcript fields"
-                )
+                self.diagnose("agent-session restore ignored invalid transcript fields")
             else:
                 try:
                     transcript.model.restore_persistence(
                         raw["meta"], raw.get("content")
                     )
                 except (TypeError, ValueError) as error:
-                    self.diagnose(
-                        f"agent-session transcript restore ignored: {error}"
-                    )
+                    self.diagnose(f"agent-session transcript restore ignored: {error}")
 
         raw_composer = self._retained_agent_session_fields.get("composer")
         if raw_composer is None:
@@ -1953,8 +1991,7 @@ class DeclarativeRuntimeHost:
                 and (
                     not isinstance(raw_composer["history"], list)
                     or any(
-                        not isinstance(item, str)
-                        for item in raw_composer["history"]
+                        not isinstance(item, str) for item in raw_composer["history"]
                     )
                 )
             )
@@ -1966,10 +2003,7 @@ class DeclarativeRuntimeHost:
         ):
             self.diagnose("agent-session restore ignored invalid composer fields")
             return
-        prior = {
-            key: composer.capture_persistence_field(key)
-            for key in raw_composer
-        }
+        prior = {key: composer.capture_persistence_field(key) for key in raw_composer}
         attempted: list[str] = []
         try:
             for key, value in raw_composer.items():
@@ -2056,7 +2090,9 @@ class DeclarativeRuntimeHost:
                 or set(entry) != {"id", "weights"}
                 or not isinstance(entry["id"], str)
                 or not isinstance(entry["weights"], list)
-                or any(type(value) is not int or value <= 0 for value in entry["weights"])
+                or any(
+                    type(value) is not int or value <= 0 for value in entry["weights"]
+                )
                 or entry["id"] in seen
             ):
                 self.diagnose("agent-session restore ignored invalid layout state")
@@ -2085,9 +2121,7 @@ class DeclarativeRuntimeHost:
             try:
                 self._activate_restored_view(previous_view)
             except (TypeError, ValueError, RuntimeError) as rollback_error:
-                self.diagnose(
-                    f"agent-session View rollback failed: {rollback_error}"
-                )
+                self.diagnose(f"agent-session View rollback failed: {rollback_error}")
             self.diagnose(f"agent-session layout restore ignored: {error}")
 
     def _apply_agent_viewport_persistence(self) -> None:
@@ -2111,14 +2145,11 @@ class DeclarativeRuntimeHost:
         if raw is None:
             return
         try:
-            self._agent_model_settings = _normalize_agent_model_settings(
-                self.plan, raw
-            )
+            self._agent_model_settings = _normalize_agent_model_settings(self.plan, raw)
         except (TypeError, ValueError, RuntimeError) as error:
             self._agent_model_settings = deepcopy(self._agent_model_default)
             self.diagnose(
-                "agent-session model settings fell back to current defaults: "
-                f"{error}"
+                f"agent-session model settings fell back to current defaults: {error}"
             )
 
     def _apply_agent_session_persistence(self) -> None:

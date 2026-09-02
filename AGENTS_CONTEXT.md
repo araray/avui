@@ -15970,3 +15970,55 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   public failure/stdio audits. The broader matrix still contains substantial
   C ABI/control-adapter/packaging/conformance work, so the project goal remains
   active.
+
+### R78 — bounded five-stream application recording and headless replay
+
+- Added the reusable Python `avui.record/v1` persistence service. One recording
+  captures normalized input events, delivered `avui.sample/v1` provider
+  envelopes, resolved `avui.caps/v1` profiles, monotonic clock ticks, and
+  committed canonical `avui.display/v1` frames. Its header binds the Python
+  implementation/version, application identity/version, redaction-normalized
+  configuration digest, and monotonic clock domain.
+- Every stream passes through the shared deterministic redactor before
+  retention. The exact loader rejects unknown/missing fields, nested schema
+  violations, non-monotonic stream sequences, clock/display misalignment,
+  unknown majors, invalid bounds, and SHA-256 integrity mismatch before
+  exposing any item. Focused tests prove injected configuration/provider
+  secrets are absent from disk.
+- Recording uses constant-time incremental byte accounting with a 256 MiB
+  default and hard ceiling. An append that would exceed the bound is discarded
+  as one unit (clock and frame stay aligned), the envelope receives a clean
+  truncation marker, and finalization uses a private same-directory temporary,
+  fsync, atomic replacement, and POSIX `0600` mode. Final files are reloaded
+  through the strict decoder before metadata is returned.
+- `RuntimeHostConfig.recording` connects the service to the real declarative
+  host. Provider subscriptions are installed after the binding graph, input is
+  captured after runtime sequence/timestamp stamping and before routing, and
+  the existing successful-frame observer captures capabilities, the clock,
+  and the exact committed frame without weakening `WidgetTree` frame
+  notification. Host teardown removes recording subscriptions before provider
+  ownership closes.
+- Added the exact stable CLI spellings: `avui record CONFIG PATH` and
+  `avui run CONFIG --record PATH` share one handler; `avui replay PATH` and
+  `avui run --replay PATH` share one verifier. Both emit schema-versioned JSON
+  metadata. Replay loads no configuration, activates no live provider or
+  network source, reconstructs each frame through the real headless backend,
+  and reports the first divergence. `run --replay` rejects every non-replay
+  flag so positional and flag forms cannot silently differ.
+- Reconciled the restored specs without overstating them. AVUI-CLI-010 is Done
+  for Python; AVUI-SER-021, 022, and 024 are Done for Python. AVUI-SER-023
+  remains Partial because the current verifier reproduces recorded display
+  lists but does not rebuild an application and feed the recorded input/provider
+  streams through it. The restored envelope contract specifies only a
+  configuration digest, not embedded reconstruction material, so that final
+  step must not invent a private format extension. `config migrate` likewise
+  remains gated by the single published `avui.app/v1`, absent adjacent
+  transform, and absent destination naming rule.
+- Verification: complete Python suite **1884 passed, 18 skipped**; focused
+  recording/CLI/real-host/structured-error integration **53 passed**; repository Ruff and
+  strict mypy across all **228 production modules** pass; diff hygiene is clean.
+  No CI/workflow file was touched.
+- Next practical work should take an unblocked partial row: the AVUI-PY-007
+  method-by-method public failure audit is a compact candidate, while
+  control-backed `reload`, protocol recording, MCP/AHP, packaging, and full
+  reconstructed-runtime replay are broader dependency slices.

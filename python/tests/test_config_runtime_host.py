@@ -63,11 +63,14 @@ from avui.focus import ScopeConfig
 from avui.input import make_chord
 from avui.layout import OscillationDiagnostic
 from avui.persistence import (
+    ApplicationRecorder,
     RedactionResult,
     SnapshotEnvelope,
     SnapshotSection,
     decode_snapshot,
     encode_snapshot,
+    load_recording,
+    verify_recording,
 )
 from avui.runtime import (
     AppState,
@@ -406,7 +409,7 @@ def test_declarative_command_stream_uses_provider_scoped_asyncio(
                             "-c",
                             (
                                 "import time;"
-                                "print('{\"state\":\"ready\"}',flush=True);"
+                                'print(\'{"state":"ready"}\',flush=True);'
                                 "time.sleep(30)"
                             ),
                         ],
@@ -416,9 +419,7 @@ def test_declarative_command_stream_uses_provider_scoped_asyncio(
                 },
                 "views": {
                     "main": {
-                        "children": [
-                            {"type": "label", "id": "root", "text": "Waiting"}
-                        ]
+                        "children": [{"type": "label", "id": "root", "text": "Waiting"}]
                     }
                 },
             }
@@ -507,6 +508,59 @@ def test_static_provider_reaches_first_frame_and_quit_terminates() -> None:
         "mounted_widgets": (),
     }
     assert root.tree is None
+
+
+def test_runtime_host_records_real_provider_input_capability_clock_and_frame_streams(
+    tmp_path: Path,
+) -> None:
+    config_path = EXAMPLES / "hello.yaml"
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    recorder = ApplicationRecorder(
+        application_id="com.example.avui-hello",
+        application_version="0",
+        configuration=loaded.source.document.value,
+    )
+    backend = HeadlessBackend(HeadlessConfig(Size(100, 30)))
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config_path,
+        RuntimeHostConfig(
+            activate_providers=True,
+            force_ascii=True,
+            persistence_enabled=False,
+            recording=recorder,
+        ),
+        backend,
+    )
+    try:
+        host.start()
+        backend.push_event(
+            Event(
+                "input.text",
+                source="backend:headless",
+                payload={"text": "z"},
+            )
+        )
+        host.session.run_cycle()
+    finally:
+        host.close()
+
+    path = tmp_path / "runtime-recording.json"
+    recorder.finalize(path)
+    recording = load_recording(path)
+    assert len(recording.inputs) == 1
+    assert recording.inputs[0].type == "input.text"
+    assert len(recording.providers) == 1
+    assert recording.providers[0].value == (
+        "Hello from a declarative AVUI application."
+    )
+    assert len(recording.capabilities) == 1
+    assert recording.capabilities[0][1].backend.name == "headless"
+    assert len(recording.clock) == len(recording.display) == 1
+    assert verify_recording(recording).ok is True
 
     host.close()
     assert host.backend.shutdown_called  # type: ignore[attr-defined]
@@ -1981,12 +2035,8 @@ views:
     with pytest.raises(ValueError, match="unknown provider"):
         first.set_agent_model_settings("provider:missing", {})
     with pytest.raises(ValueError, match="do not match"):
-        first.set_agent_model_settings(
-            "provider:agent-backup", {"temperature": "hot"}
-        )
-    assert first.set_agent_model_settings(
-        "provider:agent-backup", {"temperature": 0.7}
-    )
+        first.set_agent_model_settings("provider:agent-backup", {"temperature": "hot"})
+    assert first.set_agent_model_settings("provider:agent-backup", {"temperature": 0.7})
     assert not first.set_agent_model_settings(
         "provider:agent-backup", {"temperature": 0.7}
     )
@@ -2076,9 +2126,7 @@ views:
             "section": "agent-session",
             "stable_id": "removed-split",
             "field": "",
-            "message": (
-                "stale snapshot id 'removed-split' in section 'agent-session'"
-            ),
+            "message": ("stale snapshot id 'removed-split' in section 'agent-session'"),
         }
     ]
     resumed.close()
@@ -2176,9 +2224,7 @@ views:
             force_ascii=True,
             state_path=state_path,
             persistence_instance_id="agent-migration-test",
-            persistence_redactor=lambda _context, value: RedactionResult.keep(
-                value
-            ),
+            persistence_redactor=lambda _context, value: RedactionResult.keep(value),
         ),
         HeadlessBackend(HeadlessConfig(Size(60, 12))),
     )

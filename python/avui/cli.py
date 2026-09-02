@@ -55,6 +55,14 @@ from .persistence.crash_report import (
     write_crash_report,
     write_diagnostics_export,
 )
+from .persistence.recording import (
+    ApplicationRecorder,
+    RecordingError,
+    RecordingIOError,
+    RecordingMetadata,
+    load_recording,
+    verify_recording,
+)
 from .text import ControlPolicy, SanitizeOptions, sanitize
 from .widgets import (
     AgentCompletionRegistry,
@@ -114,9 +122,7 @@ def _trusted_capabilities() -> frozenset[str]:
     return frozenset(grants)
 
 
-def _plugin_path(
-    document: object, config: Path, index: int, spelling: str
-) -> Path:
+def _plugin_path(document: object, config: Path, index: int, spelling: str) -> Path:
     selected = Path(spelling)
     if selected.is_absolute():
         return selected
@@ -164,9 +170,7 @@ def _load_repl_adapter_plugins(
             (
                 name,
                 frozenset(
-                    item
-                    for item in selected_capabilities
-                    if isinstance(item, str)
+                    item for item in selected_capabilities if isinstance(item, str)
                 )
                 if isinstance(selected_capabilities, list)
                 else frozenset(),
@@ -184,9 +188,7 @@ def _load_repl_adapter_plugins(
     unique_roots = tuple(dict.fromkeys(path.resolve(strict=False) for path in roots))
     registry = ReplAdapterRegistry()
     trusted = (
-        frozenset(allowlist)
-        if args.trust == TrustStance.TRUSTED.value
-        else frozenset()
+        frozenset(allowlist) if args.trust == TrustStance.TRUSTED.value else frozenset()
     )
     try:
         report = ReplAdapterPluginLoader(registry).discover(
@@ -405,9 +407,7 @@ def _inspect(args: argparse.Namespace) -> int:
         sys.stderr.write(f"avui: {error}\n")
         return 2
     report = build_app_inspection(result, args.config, TrustStance.INSPECT_ONLY)
-    report["capability_profile"] = (
-        current_implementation_capability_profile().to_json()
-    )
+    report["capability_profile"] = current_implementation_capability_profile().to_json()
     if args.output_format == "json":
         json.dump(report, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
         sys.stdout.write("\n")
@@ -682,7 +682,110 @@ def _host_crash_context(host: object) -> tuple[str, tuple[object, ...]]:
     )
 
 
+def _write_recording_metadata(metadata: RecordingMetadata, output_format: str) -> None:
+    if output_format == "json":
+        json.dump(
+            metadata.to_json(),
+            sys.stdout,
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        sys.stdout.write("\n")
+        return
+    suffix = " (truncated at the configured size limit)" if metadata.truncated else ""
+    sys.stdout.write(
+        f"recording: {metadata.path}\n"
+        f"frames: {metadata.frames}; input events: {metadata.input_events}; "
+        f"provider samples: {metadata.provider_samples}{suffix}\n"
+        f"redaction applied: {'yes' if metadata.redaction_applied else 'no'}\n"
+    )
+
+
+def _replay(args: argparse.Namespace) -> int:
+    try:
+        recording = load_recording(args.replay)
+        result = verify_recording(recording)
+    except RecordingIOError as error:
+        sys.stderr.write(f"avui: cannot read recording: {error}\n")
+        return 2
+    except RecordingError as error:
+        sys.stderr.write(f"avui: invalid recording: {error}\n")
+        return 1
+    try:
+        if args.output_format == "json":
+            json.dump(
+                result.to_json(),
+                sys.stdout,
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+            sys.stdout.write("\n")
+        else:
+            state = "verified" if result.ok else "diverged"
+            sys.stdout.write(
+                f"replay: {state}\n"
+                f"recording: {result.recording.path}\n"
+                f"frames verified: {result.frames_verified}\n"
+            )
+            if result.truncated:
+                sys.stdout.write("recording truncated: yes\n")
+            if result.reason is not None:
+                sys.stdout.write(f"reason: {_safe_cli_text(result.reason)}\n")
+    except (OSError, UnicodeError) as error:
+        sys.stderr.write(f"avui: cannot write replay report: {error}\n")
+        return 2
+    return 0 if result.ok else 1
+
+
+def _record(args: argparse.Namespace) -> int:
+    args.record = args.record_path
+    args.replay = None
+    return _run(args)
+
+
 def _run(args: argparse.Namespace) -> int:
+    replay_path = getattr(args, "replay", None)
+    recording_path = getattr(args, "record", None)
+    if replay_path is not None:
+        if args.config is not None or recording_path is not None:
+            sys.stderr.write(
+                "avui: replay cannot be combined with a configuration or --record\n"
+            )
+            return 2
+        replay_incompatible = (
+            bool(args.assignments)
+            or args.no_shell
+            or args.profile is not None
+            or args.trust is not None
+            or args.strict
+            or args.fps is not None
+            or args.theme is not None
+            or args.state is not None
+            or args.no_persist
+            or bool(args.plugin_paths)
+            or args.hardened_plugins
+            or args.render_once
+            or args.safe_mode
+            or args.crash_report is not None
+            or args.export_diagnostics is not None
+        )
+        if replay_incompatible:
+            sys.stderr.write(
+                "avui: run --replay accepts only replay PATH, --ascii, "
+                "--colors, and --format\n"
+            )
+            return 2
+        return _replay(args)
+    if args.config is None:
+        sys.stderr.write("avui: run requires CONFIG unless --replay is used\n")
+        return 2
+    if recording_path is not None and (args.render_once or args.safe_mode):
+        sys.stderr.write(
+            "avui: recording cannot be combined with --render-once or --safe-mode\n"
+        )
+        return 2
     if (args.crash_report is not None or args.export_diagnostics is not None) and not (
         args.safe_mode
     ):
@@ -693,6 +796,9 @@ def _run(args: argparse.Namespace) -> int:
     if args.safe_mode:
         return _run_safe_mode(args)
     dumb_terminal = os.environ.get("TERM") == "dumb"
+    if recording_path is not None and dumb_terminal:
+        sys.stderr.write("avui: recording requires an interactive terminal\n")
+        return 2
     if args.render_once or dumb_terminal:
         explicit_trust = args.trust is not None
         values = vars(args).copy()
@@ -747,11 +853,7 @@ def _run(args: argparse.Namespace) -> int:
         profile=args.profile if explicit_trust else "restricted",
         allow_optional_plugin_declarations=True,
     )
-    if (
-        not explicit_trust
-        and args.profile is not None
-        and args.profile != "restricted"
-    ):
+    if not explicit_trust and args.profile is not None and args.profile != "restricted":
         sys.stderr.write(
             f"avui: --profile {args.profile!r} requires explicit --trust; "
             "using restricted\n"
@@ -766,14 +868,42 @@ def _run(args: argparse.Namespace) -> int:
         _write_diagnostics(result, args.config, sys.stderr)
         return _exit_code(result)
     _write_diagnostics(result, args.config, sys.stderr)
-    repl_adapters, agent_completions, adapter_diagnostics = (
-        _load_repl_adapter_plugins(load_args, result.source.document)
+    repl_adapters, agent_completions, adapter_diagnostics = _load_repl_adapter_plugins(
+        load_args, result.source.document
     )
     for diagnostic in adapter_diagnostics:
         path = f" [{diagnostic.path}]" if diagnostic.path else ""
         sys.stderr.write(
             f"avui: optional adapter disabled: {diagnostic.message}{path}\n"
         )
+    recording: ApplicationRecorder | None = None
+    if recording_path is not None:
+        application = result.plan.to_json().get("application")
+        metadata = application if isinstance(application, dict) else {}
+        try:
+            recording = ApplicationRecorder(
+                application_id=str(metadata.get("id", "avui")),
+                application_version=str(metadata.get("version", "0")),
+                configuration=normalize_app_document(result),
+            )
+        except (TypeError, ValueError) as error:
+            sys.stderr.write(f"avui: cannot initialize recording: {error}\n")
+            return 1
+
+    def finish(exit_code: int) -> int:
+        if recording is None or recording_path is None:
+            return exit_code
+        try:
+            metadata = recording.finalize(recording_path)
+            _write_recording_metadata(metadata, args.output_format)
+        except RecordingIOError as error:
+            sys.stderr.write(f"avui: cannot write recording: {error}\n")
+            return 2
+        except (RecordingError, OSError, UnicodeError) as error:
+            sys.stderr.write(f"avui: cannot finalize recording: {error}\n")
+            return 1
+        return exit_code
+
     host: DeclarativeRuntimeHost | None = None
     lifecycle_state = "constructing"
     recent_events: tuple[object, ...] = ()
@@ -789,11 +919,10 @@ def _run(args: argparse.Namespace) -> int:
                 colors=args.colors,
                 persistence_enabled=False if args.no_persist else None,
                 state_path=args.state,
-                approval_trusted=(
-                    values["trust"] == TrustStance.TRUSTED.value
-                ),
+                approval_trusted=(values["trust"] == TrustStance.TRUSTED.value),
                 agent_completion_registry=agent_completions,
                 repl_adapter_registry=repl_adapters,
+                recording=recording,
             ),
         ) as active_host:
             host = active_host
@@ -803,66 +932,76 @@ def _run(args: argparse.Namespace) -> int:
                 lifecycle_state, recent_events = _host_crash_context(host)
                 raise
             lifecycle_state, recent_events = _host_crash_context(host)
-        return 0
+        return finish(0)
     except RuntimeHostError as error:
         if host is None:
             sys.stderr.write(f"avui: cannot run application: {error}\n")
-            return 2 if error.environment_error else 1
-        return _write_fatal_crash_report(
-            args,
-            result.plan.to_json(),
-            error,
-            lifecycle_state=lifecycle_state,
-            recent_events=recent_events,
-            exit_code=2 if error.environment_error else 1,
+            return finish(2 if error.environment_error else 1)
+        return finish(
+            _write_fatal_crash_report(
+                args,
+                result.plan.to_json(),
+                error,
+                lifecycle_state=lifecycle_state,
+                recent_events=recent_events,
+                exit_code=2 if error.environment_error else 1,
+            )
         )
     except BackendError as error:
         if host is None:
             sys.stderr.write(f"avui: terminal environment failure: {error}\n")
-            return 2
-        return _write_fatal_crash_report(
-            args,
-            result.plan.to_json(),
-            error,
-            lifecycle_state=lifecycle_state,
-            recent_events=recent_events,
-            exit_code=2,
+            return finish(2)
+        return finish(
+            _write_fatal_crash_report(
+                args,
+                result.plan.to_json(),
+                error,
+                lifecycle_state=lifecycle_state,
+                recent_events=recent_events,
+                exit_code=2,
+            )
         )
     except (OSError, UnicodeError) as error:
         if host is None:
             sys.stderr.write(f"avui: terminal environment failure: {error}\n")
-            return 2
-        return _write_fatal_crash_report(
-            args,
-            result.plan.to_json(),
-            error,
-            lifecycle_state=lifecycle_state,
-            recent_events=recent_events,
-            exit_code=2,
+            return finish(2)
+        return finish(
+            _write_fatal_crash_report(
+                args,
+                result.plan.to_json(),
+                error,
+                lifecycle_state=lifecycle_state,
+                recent_events=recent_events,
+                exit_code=2,
+            )
         )
     except (TypeError, ValueError, RuntimeError) as error:
         if host is None:
             sys.stderr.write(f"avui: runtime failure: {error}\n")
-            return 1
-        return _write_fatal_crash_report(
-            args,
-            result.plan.to_json(),
-            error,
-            lifecycle_state=lifecycle_state,
-            recent_events=recent_events,
-            exit_code=1,
+            return finish(1)
+        return finish(
+            _write_fatal_crash_report(
+                args,
+                result.plan.to_json(),
+                error,
+                lifecycle_state=lifecycle_state,
+                recent_events=recent_events,
+                exit_code=1,
+            )
         )
     except Exception as error:
         if host is None:
             sys.stderr.write(f"avui: runtime failure: {error}\n")
-            return 1
-        return _write_fatal_crash_report(
-            args,
-            result.plan.to_json(),
-            error,
-            lifecycle_state=lifecycle_state,
-            recent_events=recent_events,
-            exit_code=1,
+            return finish(1)
+        return finish(
+            _write_fatal_crash_report(
+                args,
+                result.plan.to_json(),
+                error,
+                lifecycle_state=lifecycle_state,
+                recent_events=recent_events,
+                exit_code=1,
+            )
         )
 
 
@@ -992,8 +1131,13 @@ def _add_inspection_flags(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_run_flags(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("config", type=Path)
+def _add_run_flags(
+    parser: argparse.ArgumentParser,
+    *,
+    config_optional: bool = False,
+    recording_flags: bool = True,
+) -> None:
+    parser.add_argument("config", type=Path, nargs="?" if config_optional else None)
     parser.add_argument(
         "--set",
         dest="assignments",
@@ -1032,6 +1176,13 @@ def _add_run_flags(parser: argparse.ArgumentParser) -> None:
         choices=("auto", "truecolor", "256", "16", "8", "mono"),
         default="auto",
     )
+    parser.add_argument(
+        "--format", dest="output_format", choices=("text", "json"), default="text"
+    )
+    if recording_flags:
+        capture = parser.add_mutually_exclusive_group()
+        capture.add_argument("--record", type=Path)
+        capture.add_argument("--replay", type=Path)
 
 
 def _add_explain_layout_flags(parser: argparse.ArgumentParser) -> None:
@@ -1085,8 +1236,26 @@ def _build_parser() -> argparse.ArgumentParser:
     doctor.set_defaults(handler=_doctor)
 
     run = commands.add_parser("run")
-    _add_run_flags(run)
+    _add_run_flags(run, config_optional=True)
     run.set_defaults(handler=_run)
+
+    record = commands.add_parser("record")
+    _add_run_flags(record, recording_flags=False)
+    record.add_argument("record_path", type=Path, metavar="PATH")
+    record.set_defaults(handler=_record)
+
+    replay = commands.add_parser("replay")
+    replay.add_argument("replay", type=Path, metavar="PATH")
+    replay.add_argument("--ascii", action="store_true")
+    replay.add_argument(
+        "--colors",
+        choices=("auto", "truecolor", "256", "16", "8", "mono"),
+        default="auto",
+    )
+    replay.add_argument(
+        "--format", dest="output_format", choices=("text", "json"), default="text"
+    )
+    replay.set_defaults(handler=_replay)
 
     validate = commands.add_parser("validate", aliases=["check"])
     _add_loading_flags(validate)
