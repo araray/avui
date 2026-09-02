@@ -316,11 +316,12 @@ class Widget(Paintable):
         parameter: str,
         message: str,
     ) -> ArgumentError:
+        owner_type = type(self)
         return ArgumentError(
             message,
             parameter=parameter,
             address=self.address,
-            source=f"avui.Widget.{operation}",
+            source=f"{owner_type.__module__}.{owner_type.__qualname__}.{operation}",
         )
 
     @property

@@ -36,6 +36,7 @@ from avui.data import (
     json_type_name,
 )
 from avui.events import EventContext, EventRouter
+from avui.errors import ArgumentError
 from avui.layout import (
     Bound,
     EllipsisPlacement,
@@ -93,6 +94,21 @@ _WHEEL_ROWS = 3
 _MISSING = object()
 
 
+def _table_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        context=context,
+        source=source,
+    )
+
+
 class TableSelectionMode(str, Enum):
     NONE = "none"
     ROW = "row"
@@ -139,13 +155,29 @@ class TableSortDescriptor:
 
     def __post_init__(self) -> None:
         if not isinstance(self.column, str):
-            raise TypeError("table sort column must be a string")
+            raise _table_argument(
+                "table sort column must be a string",
+                "column",
+                "avui.widgets.TableSortDescriptor",
+            )
         if not self.column:
-            raise ValueError("table sort column cannot be empty")
+            raise _table_argument(
+                "table sort column cannot be empty",
+                "column",
+                "avui.widgets.TableSortDescriptor",
+            )
         if not isinstance(self.direction, TableSortDirection):
-            raise TypeError("table sort direction must be a TableSortDirection")
+            raise _table_argument(
+                "table sort direction must be a TableSortDirection",
+                "direction",
+                "avui.widgets.TableSortDescriptor",
+            )
         if not isinstance(self.nulls, TableNulls):
-            raise TypeError("table null policy must be a TableNulls")
+            raise _table_argument(
+                "table null policy must be a TableNulls",
+                "nulls",
+                "avui.widgets.TableSortDescriptor",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,20 +277,48 @@ class TableColumnSpec:
     def __post_init__(self) -> None:
         for name in ("key", "header", "type", "missing_text", "cell_renderer"):
             if not isinstance(getattr(self, name), str):
-                raise TypeError(f"table column {name} must be a string")
+                raise _table_argument(
+                    f"table column {name} must be a string",
+                    name,
+                    "avui.widgets.TableColumnSpec",
+                )
         if not self.key:
-            raise ValueError("table column key cannot be empty")
+            raise _table_argument(
+                "table column key cannot be empty",
+                "key",
+                "avui.widgets.TableColumnSpec",
+            )
         if not isinstance(self.width, Length):
-            raise TypeError("table column width must be a Length")
+            raise _table_argument(
+                "table column width must be a Length",
+                "width",
+                "avui.widgets.TableColumnSpec",
+            )
         if type(self.min_width) is not int or type(self.max_width) is not int:
-            raise TypeError("table column widths must be integers")
+            raise _table_argument(
+                "table column widths must be integers",
+                "min_width/max_width",
+                "avui.widgets.TableColumnSpec",
+            )
         if not 1 <= self.min_width <= self.max_width <= 4096:
-            raise ValueError("table column widths must satisfy 1 <= min <= max <= 4096")
+            raise _table_argument(
+                "table column widths must satisfy 1 <= min <= max <= 4096",
+                "min_width/max_width",
+                "avui.widgets.TableColumnSpec",
+            )
         for name in ("hidden", "sortable", "filterable"):
             if type(getattr(self, name)) is not bool:
-                raise TypeError(f"table column {name} must be a boolean")
+                raise _table_argument(
+                    f"table column {name} must be a boolean",
+                    name,
+                    "avui.widgets.TableColumnSpec",
+                )
         if self.cell_renderer and not valid_command_id(self.cell_renderer):
-            raise ValueError("table cell renderer must be a namespaced registered name")
+            raise _table_argument(
+                "table cell renderer must be a namespaced registered name",
+                "cell_renderer",
+                "avui.widgets.TableColumnSpec",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,11 +330,23 @@ class TableConditionalStyle:
 
     def __post_init__(self) -> None:
         if not isinstance(self.column, str) or not self.column:
-            raise ValueError("conditional table style requires a column")
+            raise _table_argument(
+                "conditional table style requires a column",
+                "column",
+                "avui.widgets.TableConditionalStyle",
+            )
         if not isinstance(self.op, TablePredicateOp):
-            raise TypeError("conditional table style op must be a TablePredicateOp")
+            raise _table_argument(
+                "conditional table style op must be a TablePredicateOp",
+                "op",
+                "avui.widgets.TableConditionalStyle",
+            )
         if not isinstance(self.style, Style):
-            raise TypeError("conditional table style requires a Style")
+            raise _table_argument(
+                "conditional table style requires a Style",
+                "style",
+                "avui.widgets.TableConditionalStyle",
+            )
         object.__setattr__(self, "value", _json_copy(self.value))
 
 
@@ -286,7 +358,11 @@ class TableCellKey:
     def __post_init__(self) -> None:
         object.__setattr__(self, "row", _public_identity(self.row))
         if not isinstance(self.column, str) or not self.column:
-            raise ValueError("table cell key requires a column")
+            raise _table_argument(
+                "table cell key requires a column",
+                "column",
+                "avui.widgets.TableCellKey",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,7 +371,11 @@ class _SequenceKey:
 
     def __post_init__(self) -> None:
         if type(self.sequence) is not int or self.sequence < 0:
-            raise ValueError("table sequence identity must be non-negative")
+            raise _table_argument(
+                "table sequence identity must be non-negative",
+                "sequence",
+                "avui.widgets.Table",
+            )
 
 
 _RowIdentity: TypeAlias = StableKey | _SequenceKey
@@ -326,12 +406,20 @@ def _json_copy(value: object) -> JsonValue:
         nonlocal nodes
         nodes += 1
         if depth > 64 or nodes > 100_000:
-            raise ValueError("table JSON value exceeds structural bounds")
+            raise _table_argument(
+                "table JSON value exceeds structural bounds",
+                "value",
+                "avui.widgets.Table",
+            )
         if candidate is None or type(candidate) in {bool, int, str}:
             return cast(JsonValue, candidate)
         if type(candidate) is float:
             if not math.isfinite(candidate):
-                raise ValueError("table JSON number must be finite")
+                raise _table_argument(
+                    "table JSON number must be finite",
+                    "value",
+                    "avui.widgets.Table",
+                )
             return candidate
         if type(candidate) is list:
             return [copy_node(item, depth + 1) for item in candidate]
@@ -339,10 +427,18 @@ def _json_copy(value: object) -> JsonValue:
             output: dict[str, JsonValue] = {}
             for key, item in candidate.items():
                 if type(key) is not str:
-                    raise ValueError("table JSON object keys must be strings")
+                    raise _table_argument(
+                        "table JSON object keys must be strings",
+                        "value",
+                        "avui.widgets.Table",
+                    )
                 output[key] = copy_node(item, depth + 1)
             return output
-        raise ValueError("table value must be exact finite JSON")
+        raise _table_argument(
+            "table value must be exact finite JSON",
+            "value",
+            "avui.widgets.Table",
+        )
 
     return copy_node(value, 0)
 
@@ -358,7 +454,11 @@ def _public_identity(value: object) -> JsonValue:
         and copied["$seq"] >= 0
     ):
         return copied
-    raise ValueError("table row identity must be a scalar or {$seq: n}")
+    raise _table_argument(
+        "table row identity must be a scalar or {$seq: n}",
+        "row",
+        "avui.widgets.Table",
+    )
 
 
 def _identity_json(identity: _RowIdentity) -> JsonValue:
@@ -391,7 +491,11 @@ def _bounded_text_bytes(value: str, maximum: int) -> str:
 
 def _safe_line(value: str, maximum: int) -> str:
     if not isinstance(value, str):
-        raise TypeError("table text must be a string")
+        raise _table_argument(
+            "table text must be a string",
+            "value",
+            "avui.widgets.Table",
+        )
     return _bounded_text_bytes(sanitize(value).replace("\n", " "), maximum)
 
 
@@ -415,7 +519,11 @@ def _json_text(value: object) -> str:
 
 def _table_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("Table requires a WidgetConfig")
+        raise _table_argument(
+            "Table requires a WidgetConfig",
+            "config",
+            "avui.widgets.Table",
+        )
     return replace(
         config,
         type_name="Table" if config.type_name == "Widget" else config.type_name,
@@ -482,9 +590,17 @@ class _RowAnchor:
         identity_at: Callable[[int], _RowIdentity] | None,
     ) -> None:
         if type(row) is not int or type(row_count) is not int:
-            raise TypeError("table row positions must be integers")
+            raise _table_argument(
+                "table row positions must be integers",
+                "row/row_count",
+                "avui.widgets.Table",
+            )
         if row_count < 0 or row_count > MAX_ROW_COUNT:
-            raise ValueError("table row count exceeds the virtualization domain")
+            raise _table_argument(
+                "table row count exceeds the virtualization domain",
+                "row_count",
+                "avui.widgets.Table",
+            )
         if row_count == 0:
             self.row = 0
             self.identity = None
@@ -499,7 +615,11 @@ class _RowAnchor:
         identity_at: Callable[[int], _RowIdentity] | None,
     ) -> None:
         if type(delta) is not int:
-            raise TypeError("table row delta must be an integer")
+            raise _table_argument(
+                "table row delta must be an integer",
+                "delta",
+                "avui.widgets.Table",
+            )
         self.scroll_to(self.row + delta, row_count, identity_at)
 
 
@@ -560,13 +680,19 @@ class Table(DataWidget):
         id: str | None = None,
     ) -> None:
         if model is not None and not isinstance(model, TableModel):
-            raise TypeError("table.model must be a TableModel")
-        if config is not None and not isinstance(config, WidgetConfig):
-            raise TypeError("Table requires a WidgetConfig or None")
-        if config is not None and id is not None:
-            raise WidgetError(
-                "table.construction: config cannot be combined with id"
+            raise _table_argument(
+                "table.model must be a TableModel",
+                "model",
+                "avui.widgets.Table",
             )
+        if config is not None and not isinstance(config, WidgetConfig):
+            raise _table_argument(
+                "Table requires a WidgetConfig or None",
+                "config",
+                "avui.widgets.Table",
+            )
+        if config is not None and id is not None:
+            raise WidgetError("table.construction: config cannot be combined with id")
         generated = config is None and id is None
         infer_rows = config is None and model is None
         selected_config = config or WidgetConfig(
@@ -923,9 +1049,7 @@ class Table(DataWidget):
                         type_name = "number"
                     else:
                         type_name = "any"
-                    inferred.append(
-                        TableColumnSpec(key, header=key, type=type_name)
-                    )
+                    inferred.append(TableColumnSpec(key, header=key, type=type_name))
                 self.set_columns(inferred)
                 self._infer_rows = False
         before = self._model.version
@@ -940,16 +1064,32 @@ class Table(DataWidget):
 
     def set_columns(self, columns: Sequence[TableColumnSpec]) -> None:
         if not isinstance(columns, Sequence) or isinstance(columns, (str, bytes)):
-            raise TypeError("table columns must be a TableColumnSpec sequence")
+            raise self._public_argument_failure(
+                "set_columns",
+                "columns",
+                "table columns must be a TableColumnSpec sequence",
+            )
         if not columns or len(columns) > MAX_TABLE_COLUMNS:
-            raise ValueError(f"table.columns: expected 1..{MAX_TABLE_COLUMNS} columns")
+            raise self._public_argument_failure(
+                "set_columns",
+                "columns",
+                f"table.columns: expected 1..{MAX_TABLE_COLUMNS} columns",
+            )
         normalized: list[TableColumnSpec] = []
         keys: set[str] = set()
         for column in columns:
             if not isinstance(column, TableColumnSpec):
-                raise TypeError("table columns must contain TableColumnSpec values")
+                raise self._public_argument_failure(
+                    "set_columns",
+                    "columns",
+                    "table columns must contain TableColumnSpec values",
+                )
             if column.key in keys:
-                raise ValueError("table.columns: column keys must be unique")
+                raise self._public_argument_failure(
+                    "set_columns",
+                    "columns",
+                    "table.columns: column keys must be unique",
+                )
             keys.add(column.key)
             normalized.append(
                 replace(
@@ -980,7 +1120,11 @@ class Table(DataWidget):
         """Select a bounded sort worker before mounting the table."""
 
         if executor is not None and not isinstance(executor, TransformExecutor):
-            raise TypeError("table sort executor must be a TransformExecutor or None")
+            raise self._public_argument_failure(
+                "set_sort_executor",
+                "executor",
+                "table sort executor must be a TransformExecutor or None",
+            )
         if self.mounted:
             raise WidgetError(
                 "table sort executor must be selected before mount",
@@ -995,7 +1139,11 @@ class Table(DataWidget):
         """Select the managed-sort completion deadline before mounting."""
 
         if type(timeout_ms) is not int or timeout_ms <= 0:
-            raise ValueError("table sort timeout must be a positive integer")
+            raise self._public_argument_failure(
+                "set_sort_timeout_ms",
+                "timeout_ms",
+                "table sort timeout must be a positive integer",
+            )
         if self.mounted:
             raise WidgetError(
                 "table sort timeout must be selected before mount",
@@ -1035,7 +1183,11 @@ class Table(DataWidget):
 
     def set_filter_mode(self, mode: TableFilterMode) -> bool:
         if not isinstance(mode, TableFilterMode):
-            raise TypeError("table filter mode must be a TableFilterMode")
+            raise self._public_argument_failure(
+                "set_filter_mode",
+                "mode",
+                "table filter mode must be a TableFilterMode",
+            )
         return self._filter_mode.set(mode.value)
 
     @property
@@ -1052,7 +1204,11 @@ class Table(DataWidget):
 
     def set_selection_mode(self, mode: TableSelectionMode) -> bool:
         if not isinstance(mode, TableSelectionMode):
-            raise TypeError("table selection mode must be a TableSelectionMode")
+            raise self._public_argument_failure(
+                "set_selection_mode",
+                "mode",
+                "table selection mode must be a TableSelectionMode",
+            )
         return self._selection_mode.set(mode.value)
 
     @property
@@ -1137,8 +1293,10 @@ class Table(DataWidget):
 
     def set_auto_sample_bound(self, value: int) -> None:
         if type(value) is not int or not 1 <= value <= 100_000:
-            raise ValueError(
-                "table.auto_sample_bound: expected an integer in [1,100000]"
+            raise self._public_argument_failure(
+                "set_auto_sample_bound",
+                "value",
+                "table.auto_sample_bound: expected an integer in [1,100000]",
             )
         if self._auto_sample_bound == value:
             return
@@ -1148,20 +1306,30 @@ class Table(DataWidget):
 
     def set_conditional_styles(self, rules: Sequence[TableConditionalStyle]) -> None:
         if not isinstance(rules, Sequence) or isinstance(rules, (str, bytes)):
-            raise TypeError("conditional table styles must be a sequence")
+            raise self._public_argument_failure(
+                "set_conditional_styles",
+                "rules",
+                "conditional table styles must be a sequence",
+            )
         if len(rules) > MAX_CONDITIONAL_RULES:
-            raise ValueError(
-                f"table.conditional_styles: maximum is {MAX_CONDITIONAL_RULES} rules"
+            raise self._public_argument_failure(
+                "set_conditional_styles",
+                "rules",
+                f"table.conditional_styles: maximum is {MAX_CONDITIONAL_RULES} rules",
             )
         copied: list[TableConditionalStyle] = []
         for rule in rules:
             if not isinstance(rule, TableConditionalStyle):
-                raise TypeError(
-                    "conditional table styles must contain TableConditionalStyle values"
+                raise self._public_argument_failure(
+                    "set_conditional_styles",
+                    "rules",
+                    "conditional table styles must contain TableConditionalStyle values",
                 )
             if self._find_column(rule.column) is None:
-                raise ValueError(
-                    f"table.conditional_styles: unknown column {rule.column!r}"
+                raise self._public_argument_failure(
+                    "set_conditional_styles",
+                    "rules",
+                    f"table.conditional_styles: unknown column {rule.column!r}",
                 )
             copied.append(rule)
         self._conditional_styles = copied
@@ -1289,7 +1457,11 @@ class Table(DataWidget):
                 }
             )
             if not isinstance(rendered, str):
-                raise TypeError("renderer must return a string")
+                raise self._public_argument_failure(
+                    "_format_cell",
+                    "renderer result",
+                    "renderer must return a string",
+                )
             return (_safe_line(rendered, MAX_RENDERED_CELL_BYTES), False)
         except Exception:
             return (CELL_ERROR_GLYPH, True)
@@ -1312,7 +1484,11 @@ class Table(DataWidget):
             )
             rendered = renderer(cast(dict[str, Any], context))
             if not isinstance(rendered, str):
-                raise TypeError("renderer must return a string")
+                raise self._public_argument_failure(
+                    "_render_row",
+                    "renderer result",
+                    "renderer must return a string",
+                )
             return (_safe_line(rendered, MAX_RENDERED_CELL_BYTES), False)
         except Exception:
             return (CELL_ERROR_GLYPH, True)
@@ -1436,7 +1612,11 @@ class Table(DataWidget):
 
     def set_column_filter(self, column: str, pattern: str) -> bool:
         if not isinstance(column, str) or not isinstance(pattern, str):
-            raise TypeError("table column filter requires string values")
+            raise self._public_argument_failure(
+                "set_column_filter",
+                "column/pattern",
+                "table column filter requires string values",
+            )
         found = self._find_column(column)
         if found is None or not self._columns[found].filterable:
             self._diagnose(f"table.filter: column {column!r} is not filterable")
@@ -1509,7 +1689,11 @@ class Table(DataWidget):
 
     def add_binding_filter_observer(self, observer: Callable[[], None]) -> int:
         if not callable(observer):
-            raise TypeError("table.filter observer must be callable")
+            raise self._public_argument_failure(
+                "add_binding_filter_observer",
+                "observer",
+                "table.filter observer must be callable",
+            )
         identifier = self._next_binding_filter_observer
         self._next_binding_filter_observer += 1
         self._binding_filter_observers[identifier] = observer
@@ -1517,7 +1701,11 @@ class Table(DataWidget):
 
     def remove_binding_filter_observer(self, identifier: int) -> bool:
         if type(identifier) is not int:
-            raise TypeError("table.filter observer id must be an integer")
+            raise self._public_argument_failure(
+                "remove_binding_filter_observer",
+                "identifier",
+                "table.filter observer id must be an integer",
+            )
         return self._binding_filter_observers.pop(identifier, None) is not None
 
     def _notify_binding_filter_observers(self) -> None:
@@ -1532,9 +1720,17 @@ class Table(DataWidget):
         announce: bool = True,
     ) -> bool:
         if not isinstance(sorting, Sequence) or isinstance(sorting, (str, bytes)):
-            raise TypeError("table sorting must be a descriptor sequence")
+            raise self._public_argument_failure(
+                "set_sort",
+                "sorting",
+                "table sorting must be a descriptor sequence",
+            )
         if type(announce) is not bool:
-            raise TypeError("table sort announce flag must be a boolean")
+            raise self._public_argument_failure(
+                "set_sort",
+                "announce",
+                "table sort announce flag must be a boolean",
+            )
         if len(sorting) > MAX_SORT_COLUMNS:
             self._diagnose(f"table.sort: maximum is {MAX_SORT_COLUMNS} sort keys")
             return False
@@ -1542,7 +1738,11 @@ class Table(DataWidget):
         copied: list[TableSortDescriptor] = []
         for descriptor in sorting:
             if not isinstance(descriptor, TableSortDescriptor):
-                raise TypeError("table sorting must contain TableSortDescriptor values")
+                raise self._public_argument_failure(
+                    "set_sort",
+                    "sorting",
+                    "table sorting must contain TableSortDescriptor values",
+                )
             found = self._find_column(descriptor.column)
             if (
                 found is None
@@ -1561,8 +1761,10 @@ class Table(DataWidget):
 
     def cycle_sort(self, column: str, multi: bool = False) -> bool:
         if not isinstance(column, str) or type(multi) is not bool:
-            raise TypeError(
-                "table sort cycle requires a string column and boolean multi"
+            raise self._public_argument_failure(
+                "cycle_sort",
+                "column/multi",
+                "table sort cycle requires a string column and boolean multi",
             )
         found = self._find_column(column)
         if found is None or not self._columns[found].sortable:
@@ -2023,7 +2225,11 @@ class Table(DataWidget):
 
     def move_cursor(self, dx: int, dy: int) -> bool:
         if type(dx) is not int or type(dy) is not int:
-            raise TypeError("table cursor deltas must be integers")
+            raise self._public_argument_failure(
+                "move_cursor",
+                "dx/dy",
+                "table cursor deltas must be integers",
+            )
         visible = self._visible_column_indices()
         if not self._indices or not visible or (dx == 0 and dy == 0):
             return False
@@ -2042,13 +2248,21 @@ class Table(DataWidget):
 
     def move_cursor_page(self, pages: int) -> bool:
         if type(pages) is not int:
-            raise TypeError("table cursor page delta must be an integer")
+            raise self._public_argument_failure(
+                "move_cursor_page",
+                "pages",
+                "table cursor page delta must be an integer",
+            )
         page = max(1, self._rows_height() - 1)
         return self.move_cursor(0, pages * page)
 
     def move_cursor_edge(self, row_axis: bool, end: bool) -> bool:
         if type(row_axis) is not bool or type(end) is not bool:
-            raise TypeError("table cursor edge flags must be booleans")
+            raise self._public_argument_failure(
+                "move_cursor_edge",
+                "row_axis/end",
+                "table cursor edge flags must be booleans",
+            )
         visible = self._visible_column_indices()
         if not self._indices or not visible:
             return False
@@ -2161,7 +2375,11 @@ class Table(DataWidget):
 
     def replace_row_selection(self, rows: Sequence[object]) -> bool:
         if isinstance(rows, (str, bytes)) or not isinstance(rows, Sequence):
-            raise TypeError("table row selection replacement must be a sequence")
+            raise self._public_argument_failure(
+                "replace_row_selection",
+                "rows",
+                "table row selection replacement must be a sequence",
+            )
         if self._selection_mode_value not in {
             TableSelectionMode.ROW,
             TableSelectionMode.MULTI_ROW,
@@ -2199,7 +2417,11 @@ class Table(DataWidget):
 
     def replace_cell_selection(self, cells: Sequence[TableCellKey]) -> bool:
         if isinstance(cells, (str, bytes)) or not isinstance(cells, Sequence):
-            raise TypeError("table cell selection replacement must be a sequence")
+            raise self._public_argument_failure(
+                "replace_cell_selection",
+                "cells",
+                "table cell selection replacement must be a sequence",
+            )
         if self._selection_mode_value is not TableSelectionMode.CELL:
             if not cells:
                 return self.clear_selection()
@@ -2211,7 +2433,11 @@ class Table(DataWidget):
         selected: dict[tuple[_IdentityToken, str], _RowIdentity] = {}
         for cell in cells:
             if not isinstance(cell, TableCellKey):
-                raise TypeError("table cell selection requires TableCellKey values")
+                raise self._public_argument_failure(
+                    "replace_cell_selection",
+                    "cells",
+                    "table cell selection requires TableCellKey values",
+                )
             public = _public_identity(cell.row)
             identity: _RowIdentity = (
                 _SequenceKey(cast(int, public["$seq"]))
@@ -2256,7 +2482,11 @@ class Table(DataWidget):
 
     def click_cell(self, row: int, column: str) -> bool:
         if type(row) is not int or not isinstance(column, str):
-            raise TypeError("table click requires an integer row and string column")
+            raise self._public_argument_failure(
+                "click_cell",
+                "row/column",
+                "table click requires an integer row and string column",
+            )
         if (
             not 0 <= row < len(self._indices)
             or self._find_visible_column(column) is None
@@ -2273,7 +2503,11 @@ class Table(DataWidget):
 
     def scroll_to(self, row: int, column: int = 0) -> None:
         if type(row) is not int or row < 0 or type(column) is not int or column < 0:
-            raise TypeError("table scroll position must contain non-negative integers")
+            raise self._public_argument_failure(
+                "scroll_to",
+                "row/column",
+                "table scroll position must contain non-negative integers",
+            )
         self._scroll.scroll_to(row, len(self._indices), self._identity_at)
         self.scroll_columns(column - self._horizontal_scroll)
         self._note_visible_overflow()
@@ -2281,7 +2515,11 @@ class Table(DataWidget):
 
     def scroll_to_anchor(self, anchor: object, column: int = 0) -> bool:
         if type(column) is not int or column < 0:
-            raise TypeError("table scroll column must be a non-negative integer")
+            raise self._public_argument_failure(
+                "scroll_to_anchor",
+                "column",
+                "table scroll column must be a non-negative integer",
+            )
         public = _public_identity(anchor)
         identity: _RowIdentity
         if isinstance(public, dict):
@@ -2296,7 +2534,11 @@ class Table(DataWidget):
 
     def scroll_rows(self, delta: int) -> bool:
         if type(delta) is not int:
-            raise TypeError("table scroll delta must be an integer")
+            raise self._public_argument_failure(
+                "scroll_rows",
+                "delta",
+                "table scroll delta must be an integer",
+            )
         if not self._indices or delta == 0:
             return False
         before = self._scroll.row
@@ -2307,7 +2549,11 @@ class Table(DataWidget):
 
     def scroll_columns(self, delta_cells: int) -> bool:
         if type(delta_cells) is not int:
-            raise TypeError("table horizontal scroll delta must be an integer")
+            raise self._public_argument_failure(
+                "scroll_columns",
+                "delta_cells",
+                "table horizontal scroll delta must be an integer",
+            )
         if delta_cells == 0:
             return False
         before = self._horizontal_scroll
@@ -2490,7 +2736,11 @@ class Table(DataWidget):
 
     def resize_column(self, column: str, width: int) -> bool:
         if not isinstance(column, str) or type(width) is not int:
-            raise TypeError("table resize requires a string column and integer width")
+            raise self._public_argument_failure(
+                "resize_column",
+                "column/width",
+                "table resize requires a string column and integer width",
+            )
         found = self._find_column(column)
         if found is None:
             return False
@@ -2509,7 +2759,11 @@ class Table(DataWidget):
 
     def request_autowidth(self, column: str | None = None) -> bool:
         if column is not None and not isinstance(column, str):
-            raise TypeError("table autowidth column must be a string or None")
+            raise self._public_argument_failure(
+                "request_autowidth",
+                "column",
+                "table autowidth column must be a string or None",
+            )
         if column is not None:
             if self._find_column(column) is None:
                 return False
@@ -2577,17 +2831,27 @@ class Table(DataWidget):
             try:
                 for item in value:
                     if not isinstance(item, dict):
-                        raise ValueError("sort entry requires a column")
+                        raise self._public_argument_failure(
+                            "restore_persistence_field",
+                            "value",
+                            "sort entry requires a column",
+                        )
                     sort_column_value = item.get("column")
                     if not isinstance(sort_column_value, str):
-                        raise ValueError("sort entry requires a column")
+                        raise self._public_argument_failure(
+                            "restore_persistence_field",
+                            "value",
+                            "sort entry requires a column",
+                        )
                     direction_value = item.get("direction", "asc")
                     nulls_value = item.get("nulls", "last")
                     if not isinstance(direction_value, str) or not isinstance(
                         nulls_value, str
                     ):
-                        raise ValueError(
-                            "sort direction and null policy must be strings"
+                        raise self._public_argument_failure(
+                            "restore_persistence_field",
+                            "value",
+                            "sort direction and null policy must be strings",
                         )
                     sorting.append(
                         TableSortDescriptor(

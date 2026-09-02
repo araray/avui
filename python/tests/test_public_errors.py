@@ -48,18 +48,19 @@ from avui.runtime import LifecycleError as RuntimeLifecycleError
 from avui.widget import DuplicateIdError as RuntimeDuplicateIdError
 from avui.widget import WidgetError as RuntimeWidgetError
 from avui.tags import Provenance
-from avui.widgets import CallbackComposerExternalEditor
+from avui.widgets import CallbackComposerExternalEditor, Table, TableColumnSpec
 from avui.dom import Container, View, Widget
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "avui"
-CODE_FIRST_BOUNDARY_PATHS = (
+STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "_application.py",
     PACKAGE_ROOT / "_command.py",
     PACKAGE_ROOT / "dom" / "container.py",
     PACKAGE_ROOT / "dom" / "reactive.py",
     PACKAGE_ROOT / "dom" / "view.py",
     PACKAGE_ROOT / "widget" / "widget.py",
+    PACKAGE_ROOT / "widgets" / "table.py",
 )
 
 
@@ -162,7 +163,23 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
     assert widget_failure.value.context == {
         "address": "avui://app/avui/view/main/widget/status",
         "parameter": "tab_index",
-        "source": "avui.Widget.set_tab_index",
+        "source": "avui.widget.widget.Widget.set_tab_index",
+    }
+
+    with pytest.raises(ArgumentError) as table_declaration:
+        TableColumnSpec("")
+    assert table_declaration.value.context == {
+        "parameter": "key",
+        "source": "avui.widgets.TableColumnSpec",
+    }
+
+    table = Table(id="records")
+    with pytest.raises(ArgumentError) as table_method:
+        table.move_cursor("right", 0)  # type: ignore[arg-type]
+    assert table_method.value.context == {
+        "address": "avui://app/avui/view/main/widget/records",
+        "parameter": "dx/dy",
+        "source": "avui.widgets.table.Table.move_cursor",
     }
 
 
@@ -283,9 +300,9 @@ def test_curated_public_implementations_never_raise_bare_runtime_error() -> None
     assert not leaks
 
 
-def test_code_first_public_boundary_has_no_explicit_bare_builtin_failures() -> None:
+def test_converted_public_boundaries_have_no_explicit_bare_builtin_failures() -> None:
     leaks: set[tuple[str, int, str]] = set()
-    for path in CODE_FIRST_BOUNDARY_PATHS:
+    for path in STRUCTURED_ARGUMENT_BOUNDARY_PATHS:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Raise) or not isinstance(node.exc, ast.Call):

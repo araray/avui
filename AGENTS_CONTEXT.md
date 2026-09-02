@@ -16274,3 +16274,35 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   **230 source modules**; Python API/config-schema generated artifacts have no
   drift; touched files are formatter-clean; and diff hygiene is clean. No
   CI/workflow work is part of this slice.
+
+### R85 — complete Table argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **65** explicit bare `RuntimeError`/`TypeError`/`ValueError`
+  raises in `python/avui/widgets/table.py`. This includes public declaration
+  objects, exact-JSON and row-identity validation, constructor configuration,
+  sorting/filtering, renderer result checks, cursor/navigation, stable-key row
+  and cell selection, scrolling, resizing/autowidth, and persistence restore.
+- Direct instance argument checks use Widget's structured helper and therefore
+  carry the concrete runtime type's exact module/qualified-method source plus
+  the canonical widget address. Non-instance Table declarations and shared
+  validation helpers use `ArgumentError` with their exact source and rejected
+  parameter; address enrichment of shared validators remains in the broader
+  audit. The dynamic source also fixes subclass reporting generally:
+  `Table.move_cursor` now reports `avui.widgets.table.Table.move_cursor` rather
+  than the base Widget method name.
+- Extended the no-bare-builtins source gate to the full Table module and added
+  behavior assertions for both a `TableColumnSpec` declaration and an instance
+  method, including exact parameter/source/address context. Existing ordinary
+  `TypeError`/`ValueError` catch behavior remains intact through
+  `ArgumentError` inheritance.
+- The manifest-scoped inventory dropped by all **55** Table sites reachable
+  through curated exports: **972 sites across 72 files remain**. (The full
+  module count is larger because ten private helper/declaration paths are not
+  separate manifest roots but are still part of Table behavior and were also
+  converted.) Agent transcript is now the largest single file at 53 sites,
+  followed by widget containers and agent adapters at 40 each.
+- Verification is green: **36 focused Table/public-error tests passed**; the
+  complete Python suite passed **1913 tests with 18 expected platform skips**;
+  repository Ruff and strict mypy are clean across all **230 source modules**;
+  Python API/config-schema generated artifacts have no drift; touched files are
+  formatter-clean; and diff hygiene is clean. No CI/workflow work is included.
