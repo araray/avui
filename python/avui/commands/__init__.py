@@ -34,8 +34,16 @@ from .registry import (
     valid_command_id,
     validate_args,
 )
+from .decorator import (
+    COMMAND_DECLARATIONS_ATTRIBUTE,
+    CommandDeclaration,
+    command,
+    command_declarations,
+)
 
 __all__ = [
+    "COMMAND_DECLARATIONS_ATTRIBUTE",
+    "CommandDeclaration",
     "AgentInvocationPlan",
     "AliasMetadata",
     "ArgField",
@@ -66,4 +74,6 @@ __all__ = [
     "valid_capability_id",
     "valid_command_id",
     "validate_args",
+    "command",
+    "command_declarations",
 ]

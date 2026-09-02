@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
+from uuid import uuid4
 import weakref
 
 from avui.commands import (
@@ -14,6 +15,7 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.core import Point, Rect, Size, Visibility
+from avui.dom.container import Container
 from avui.events import EventContext, EventRouter
 from avui.layout import (
     Axis,
@@ -57,6 +59,7 @@ from avui.widget import (
     PersistenceField,
     Widget,
     WidgetConfig,
+    WidgetError,
 )
 
 from .text import display_width, ellipsize, first_line
@@ -366,7 +369,10 @@ def _grid_placements_from_json(
     ]
 
 
-class _ClippedContainer(Widget):
+class _ClippedContainer(Container):
+    def __init__(self, config: WidgetConfig, *children: Widget) -> None:
+        super().__init__(*children, _config=config)
+
     def paint_children(self, painter: Painter) -> None:
         if not self.clips_children:
             for child in self.children:
@@ -379,8 +385,43 @@ class _ClippedContainer(Widget):
 
 
 class Stack(_ClippedContainer):
-    def __init__(self, config: WidgetConfig, axis: Axis = Axis.VERTICAL) -> None:
-        super().__init__(_container_config(config, "Stack"))
+    def __init__(
+        self,
+        *children: Widget | WidgetConfig | Axis,
+        id: str | None = None,
+        axis: Axis = Axis.VERTICAL,
+    ) -> None:
+        selected_children: tuple[Widget, ...]
+        generated = False
+        if children and isinstance(children[0], WidgetConfig):
+            if id is not None:
+                raise WidgetError(
+                    "stack.construction: config cannot be combined with id"
+                )
+            config = children[0]
+            legacy_tail = children[1:]
+            if legacy_tail:
+                if len(legacy_tail) != 1 or not isinstance(legacy_tail[0], Axis):
+                    raise TypeError(
+                        "legacy Stack construction accepts only config and axis"
+                    )
+                if axis is not Axis.VERTICAL:
+                    raise TypeError("stack axis was specified more than once")
+                axis = legacy_tail[0]
+            selected_children = ()
+        else:
+            if any(not isinstance(child, Widget) for child in children):
+                raise TypeError("Stack positional children must be Widget instances")
+            generated = id is None
+            config = WidgetConfig(
+                id if id is not None else f"stack-{uuid4().hex}",
+                type_name="Stack",
+            )
+            selected_children = cast(tuple[Widget, ...], children)
+        if not isinstance(axis, Axis):
+            raise TypeError("stack axis must be an Axis")
+        super().__init__(_container_config(config, "Stack"), *selected_children)
+        self._id_generated = generated
         self._policy = StackLayout(axis=axis)
 
     @property

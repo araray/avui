@@ -1,5 +1,12 @@
 """Complete integer-only AVUI layout engine and container policies."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from avui.widget.widget import Widget
+
 from .box import (
     BoxModel,
     BoxRects,
@@ -76,6 +83,22 @@ from .units import (
     resolve_bound,
 )
 
+
+def Vertical(*children: Widget, id: str | None = None) -> Widget:
+    """Construct a vertical Stack without importing widgets at module load."""
+
+    from avui.widgets.containers import Stack
+
+    return Stack(*children, id=id, axis=Axis.VERTICAL)
+
+
+def Horizontal(*children: Widget, id: str | None = None) -> Widget:
+    """Construct a horizontal Stack without importing widgets at module load."""
+
+    from avui.widgets.containers import Stack
+
+    return Stack(*children, id=id, axis=Axis.HORIZONTAL)
+
 __all__ = [
     "DEFAULT_MIN_SIZE",
     "FILL_WEIGHT",
@@ -106,6 +129,7 @@ __all__ = [
     "FrameLayout",
     "GridLayout",
     "GridPlacement",
+    "Horizontal",
     "InvalidationCause",
     "LayoutContext",
     "LayoutEngine",
@@ -128,6 +152,7 @@ __all__ = [
     "StackLayout",
     "Track",
     "UnitError",
+    "Vertical",
     "ViewStackLayout",
     "below_min_size",
     "centered_message_rect",

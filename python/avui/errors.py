@@ -17,7 +17,8 @@ _MAX_CODE_BYTES = 128
 _MAX_MESSAGE_BYTES = 16 * 1024
 _MAX_REMEDIATION_BYTES = 4 * 1024
 _MAX_CONTEXT_BYTES = 16 * 1024
-_CODE = re.compile(r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)+$")
+_DOTTED_CODE = re.compile(r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)+$")
+_CATALOG_CODE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
 
 
 class ErrorCategory(str, Enum):
@@ -90,8 +91,13 @@ class AvuiError(RuntimeError):
         selected_message = _bounded_text(message, "error message", _MAX_MESSAGE_BYTES)
         selected_code = code or self.default_code
         _bounded_text(selected_code, "error code", _MAX_CODE_BYTES)
-        if _CODE.fullmatch(selected_code) is None:
-            raise ValueError("error code must be a stable dotted identifier")
+        if (
+            _DOTTED_CODE.fullmatch(selected_code) is None
+            and _CATALOG_CODE.fullmatch(selected_code) is None
+        ):
+            raise ValueError(
+                "error code must be a stable dotted or catalog identifier"
+            )
         selected_category = category or self.default_category
         if not isinstance(selected_category, ErrorCategory):
             raise TypeError("error category must be an ErrorCategory")

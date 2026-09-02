@@ -1,4 +1,22 @@
-"""Application runtime, clocks, scheduling, and normalized event records."""
+"""Application runtime, clocks, scheduling, and normalized event records.
+
+The session implementation is loaded on demand because it owns concrete backend
+integration.  Keeping that edge lazy lets model-only imports such as
+``from avui import Widget`` remain terminal- and backend-independent.
+"""
+
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .session import (
+        RuntimeCycle,
+        RuntimeSession,
+        RuntimeSessionConfig,
+        RuntimeSessionError,
+        RuntimeSuspensionHooks,
+        SuspendFramePolicy,
+    )
 
 from .application import (
     SHUTDOWN_GRACE_MS,
@@ -105,14 +123,6 @@ from .scheduler import (
     Throttler,
 )
 from .scope import Scope, ScopeCleanupError, ScopeKind
-from .session import (
-    RuntimeCycle,
-    RuntimeSession,
-    RuntimeSessionConfig,
-    RuntimeSessionError,
-    RuntimeSuspensionHooks,
-    SuspendFramePolicy,
-)
 from .view import (
     ViewLifecycleError,
     ViewLifecycleMode,
@@ -166,6 +176,28 @@ from .worker_process import (
     make_windows_view_worker_spawner,
 )
 from ._win32_worker_process import WindowsViewWorkerChildConnection
+
+_SESSION_EXPORTS = frozenset(
+    {
+        "RuntimeCycle",
+        "RuntimeSession",
+        "RuntimeSessionConfig",
+        "RuntimeSessionError",
+        "RuntimeSuspensionHooks",
+        "SuspendFramePolicy",
+    }
+)
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve backend-owning session types only when callers request them."""
+
+    if name not in _SESSION_EXPORTS:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    session_module = import_module(".session", __name__)
+    value = getattr(session_module, name)
+    globals()[name] = value
+    return value
 
 __all__ = [
     "DRAIN_CYCLE_BUDGET",

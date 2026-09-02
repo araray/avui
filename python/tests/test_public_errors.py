@@ -89,7 +89,7 @@ def test_public_hierarchy_is_complete_and_machine_readable() -> None:
 
 
 def test_context_and_identity_are_bounded_exact_json() -> None:
-    with pytest.raises(ValueError, match="stable dotted identifier"):
+    with pytest.raises(ValueError, match="stable dotted or catalog identifier"):
         AvuiError("broken", code="NOT STABLE")
     with pytest.raises(ValueError, match="exact JSON"):
         AvuiError("broken", context={"bad": float("nan")})

@@ -12,6 +12,7 @@ import json
 import math
 from threading import RLock
 from typing import Any, TypeAlias, cast
+from uuid import uuid4
 import weakref
 
 from avui.commands import (
@@ -549,16 +550,34 @@ class _IdentitySet:
 class Table(DataWidget):
     """A virtualized, sortable, filterable grid over a bounded TableModel."""
 
-    def __init__(self, config: WidgetConfig, model: TableModel | None = None) -> None:
+    def __init__(
+        self,
+        config: WidgetConfig | None = None,
+        model: TableModel | None = None,
+        *,
+        id: str | None = None,
+    ) -> None:
         if model is not None and not isinstance(model, TableModel):
             raise TypeError("table.model must be a TableModel")
-        super().__init__(_table_config(config))
+        if config is not None and not isinstance(config, WidgetConfig):
+            raise TypeError("Table requires a WidgetConfig or None")
+        if config is not None and id is not None:
+            raise WidgetError(
+                "table.construction: config cannot be combined with id"
+            )
+        generated = config is None and id is None
+        selected_config = config or WidgetConfig(
+            id if id is not None else f"table-{uuid4().hex}",
+            type_name="Table",
+        )
+        super().__init__(_table_config(selected_config))
+        self._id_generated = generated
         self._owned_model = model is None
         self._model = (
             model
             if model is not None
             else TableModel(
-                f"{config.id or 'table'}.model",
+                f"{selected_config.id}.model",
                 "id",
                 (ColumnMeta("id", "string", "auto"),),
             )

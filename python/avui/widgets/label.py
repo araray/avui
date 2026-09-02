@@ -18,6 +18,7 @@ from avui.widget import (
     PropertyError,
     Widget,
     WidgetConfig,
+    WidgetError,
 )
 
 from .text import (
@@ -70,8 +71,24 @@ def _label_config(config: WidgetConfig) -> WidgetConfig:
 class Label(Widget):
     """Non-editable, grapheme-safe text with an optional bounded marquee."""
 
-    def __init__(self, config: WidgetConfig) -> None:
-        super().__init__(_label_config(config))
+    def __init__(
+        self,
+        config: WidgetConfig | str | None = None,
+        *,
+        id: str | None = None,
+    ) -> None:
+        initial_text = ""
+        if isinstance(config, WidgetConfig):
+            if id is not None:
+                raise WidgetError(
+                    "label.construction: config cannot be combined with id"
+                )
+            super().__init__(_label_config(config))
+        else:
+            if config is not None and not isinstance(config, str):
+                raise TypeError("Label requires text, a WidgetConfig, or None")
+            initial_text = config or ""
+            super().__init__(id=id, type_name="Label")
         host = self.properties
         self._text = Property(
             host,
@@ -177,6 +194,8 @@ class Label(Widget):
         self._marquee_offset = 0
         self._marquee_forward = True
         self._suspended = False
+        if initial_text:
+            self._text.set(initial_text)
 
         self._selectable.add_observer(self._sync_selectable)
         self._marquee.add_observer(self._reset_marquee)

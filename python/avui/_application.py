@@ -1,0 +1,631 @@
+"""High-level library Application over the native AVUI runtime."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass
+from types import TracebackType
+from typing import TYPE_CHECKING, TypeVar, overload
+from urllib.parse import quote
+from uuid import uuid4
+
+from avui._bootstrap import BootstrapState, bootstrap_builtins
+from avui.dom.view import View
+from avui.errors import (
+    DuplicateIdError,
+    LifecycleError,
+    WidgetNotFoundError,
+)
+from avui.widget.widget import Widget
+
+if TYPE_CHECKING:
+    from avui.backend.base import Backend
+    from avui.commands.registry import CommandContext, CommandRegistry, CommandResult
+    from avui.data.manager import ProviderManager
+    from avui.events.router import EventRouter
+    from avui.focus.manager import FocusManager
+    from avui.layout.engine import LayoutEngine
+    from avui.render.pipeline import FramePipeline
+    from avui.runtime.application import AppState, Application as RuntimeApplication
+    from avui.runtime.clock import Clock
+    from avui.runtime.event import Event
+    from avui.runtime.session import RuntimeSession
+    from avui.style.engine import StyleEngine
+    from avui.tags.index import TagIndex
+    from avui.widget.tree import WidgetTree
+
+
+W = TypeVar("W", bound=Widget)
+
+
+@dataclass(slots=True)
+class _RuntimeOwners:
+    backend: Backend
+    pipeline: FramePipeline
+    layout: LayoutEngine
+    tags: TagIndex
+    styles: StyleEngine
+    focus: FocusManager
+    router: EventRouter
+    tree: WidgetTree
+    session: RuntimeSession
+
+
+def _validate_application_id(identifier: str | None) -> tuple[str, bool]:
+    if identifier is None:
+        return f"app-{uuid4().hex}", True
+    if (
+        not isinstance(identifier, str)
+        or not identifier
+        or "\x00" in identifier
+        or len(identifier.encode("utf-8")) > 256
+    ):
+        raise LifecycleError(
+            "application.identity: id must contain 1..256 non-NUL UTF-8 bytes",
+            code="runtime.invalid_application_id",
+        )
+    return identifier, False
+
+
+def _widget_preorder(root: Widget) -> tuple[Widget, ...]:
+    output: list[Widget] = []
+    pending = [root]
+    while pending:
+        current = pending.pop()
+        output.append(current)
+        pending.extend(reversed(current.children))
+    return tuple(output)
+
+
+class Application:
+    """Own a code-constructed AVUI application and its async runtime."""
+
+    def __init__(
+        self,
+        *,
+        id: str | None = None,
+        title: str = "",
+        backend: Backend | Callable[[], Backend] | None = None,
+        clock: Clock | None = None,
+    ) -> None:
+        if not isinstance(title, str):
+            raise TypeError("Application title must be text")
+        identifier, generated = _validate_application_id(id)
+
+        # Construction is the explicit bootstrap boundary. All imports below
+        # remain terminal-inert and all registries are application-local.
+        from avui.backend.base import Backend
+        from avui.commands.registry import (
+            CommandRegistry,
+            CommandResult,
+            HandlerTier,
+        )
+        from avui.data.manager import ProviderManager
+        from avui.runtime.application import Application as RuntimeApplication
+        from avui.runtime.event import EventEmitter, EventEmitterOrigin
+
+        if clock is not None:
+            try:
+                now_ms = clock.now_ms
+            except (AttributeError, TypeError) as error:
+                raise TypeError(
+                    "Application clock must implement Clock or be None"
+                ) from error
+            if type(now_ms) is not int or now_ms < 0:
+                raise TypeError(
+                    "Application clock must expose non-negative integer now_ms"
+                )
+        if backend is not None and not isinstance(backend, Backend) and not callable(
+            backend
+        ):
+            raise TypeError("Application backend must be a Backend, factory, or None")
+
+        self._id = identifier
+        self._id_generated = generated
+        self._title = title
+        self._backend_source = backend
+        self._bootstrap = bootstrap_builtins()
+        self._runtime: RuntimeApplication = RuntimeApplication(identifier, clock)
+        emitter = EventEmitter(
+            self._runtime.next_sequence,
+            self._runtime.clock,
+            "application:library",
+            EventEmitterOrigin.APPLICATION,
+        )
+        self.commands: CommandRegistry = CommandRegistry(emitter)
+        self.providers: ProviderManager = ProviderManager(self._runtime)
+        self._view: View | None = None
+        self._owners: _RuntimeOwners | None = None
+        self._hooks: list[int] = []
+        self._exit_code = 0
+        self._pending_stop_reason = ""
+        self._running = False
+        self._closed = False
+        self._context_entered = False
+
+        if not self.commands.register_command("app.quit", "Quit application"):
+            raise LifecycleError(
+                "application.commands: could not register app.quit",
+                code="runtime.application_command_registration",
+            )
+
+        def request_quit(_context: CommandContext) -> CommandResult:
+            self.stop(reason="app.quit")
+            return CommandResult.completed()
+
+        self._quit_handler = self.commands.add_handler(
+            "app.quit",
+            HandlerTier.APPLICATION,
+            identifier,
+            None,
+            request_quit,
+        )
+
+    @property
+    def id(self) -> str:
+        return self._id
+
+    @property
+    def app_id(self) -> str:
+        """Compatibility spelling used by the underlying runtime."""
+
+        return self._id
+
+    @property
+    def id_is_generated(self) -> bool:
+        return self._id_generated
+
+    @property
+    def title(self) -> str:
+        return self._title
+
+    @property
+    def state(self) -> AppState:
+        return self._runtime.state
+
+    @property
+    def registries(self) -> BootstrapState:
+        return self._bootstrap
+
+    @property
+    def view(self) -> View | None:
+        return self._view
+
+    @property
+    def backend(self) -> Backend | None:
+        owners = self._owners
+        if owners is not None:
+            return owners.backend
+        from avui.backend.base import Backend
+
+        return self._backend_source if isinstance(self._backend_source, Backend) else None
+
+    def _require_configurable(self, operation: str) -> None:
+        from avui.runtime.application import AppState
+
+        if self._closed or self._runtime.state is not AppState.CREATED:
+            raise LifecycleError(
+                f"application.{operation}: application is no longer configurable",
+                code="runtime.application_not_configurable",
+                context={"application_id": self._id, "state": self._runtime.state.value},
+            )
+
+    def set_root(self, root: Widget) -> None:
+        """Install the one main View root before startup."""
+
+        self.set_view(View(root, id="main", title=self._title))
+
+    def set_view(self, view: View) -> None:
+        self._require_configurable("set_view")
+        if not isinstance(view, View):
+            raise TypeError("Application view must be a View")
+        if self._view is not None:
+            raise LifecycleError(
+                "application.set_view: a root View is already installed",
+                code="runtime.application_view_already_set",
+                context={"application_id": self._id, "view_id": self._view.id},
+            )
+        if view.owned:
+            raise LifecycleError(
+                f"application.set_view: View {view.id!r} is already owned",
+                code="runtime.view_already_owned",
+            )
+        claims: dict[str, Widget] = {}
+        for widget in _widget_preorder(view.root):
+            existing = claims.get(widget.identifier)
+            if existing is not None:
+                raise DuplicateIdError(
+                    f"widget id {widget.identifier!r} appears more than once",
+                    context={
+                        "application_id": self._id,
+                        "view_id": view.id,
+                        "duplicate_id": widget.identifier,
+                        "existing_type": existing.type_name,
+                        "incoming_type": widget.type_name,
+                    },
+                )
+            claims[widget.identifier] = widget
+        self._runtime.views.add(view.id)
+        view._claim(self)
+        self._view = view
+
+    def _find(self, identifier: str) -> Widget | None:
+        if not isinstance(identifier, str):
+            raise TypeError("widget identifier must be text")
+        owners = self._owners
+        if owners is not None:
+            mounted = owners.tree.find(identifier)
+            if mounted is not None:
+                return mounted
+        view = self._view
+        if view is None:
+            return None
+        return next(
+            (
+                widget
+                for widget in _widget_preorder(view.root)
+                if widget.identifier == identifier
+            ),
+            None,
+        )
+
+    @overload
+    def get(self, identifier: str) -> Widget | None: ...
+
+    @overload
+    def get(self, identifier: str, expected_type: type[W]) -> W | None: ...
+
+    def get(
+        self, identifier: str, expected_type: type[W] | None = None
+    ) -> Widget | W | None:
+        if expected_type is not None and (
+            not isinstance(expected_type, type) or not issubclass(expected_type, Widget)
+        ):
+            raise TypeError("expected widget type must derive from Widget")
+        widget = self._find(identifier)
+        if widget is None or (
+            expected_type is not None and not isinstance(widget, expected_type)
+        ):
+            return None
+        return widget
+
+    @overload
+    def require(self, identifier: str) -> Widget: ...
+
+    @overload
+    def require(self, identifier: str, expected_type: type[W]) -> W: ...
+
+    def require(
+        self, identifier: str, expected_type: type[W] | None = None
+    ) -> Widget | W:
+        if expected_type is not None and (
+            not isinstance(expected_type, type) or not issubclass(expected_type, Widget)
+        ):
+            raise TypeError("expected widget type must derive from Widget")
+        widget = self._find(identifier)
+        if widget is not None and (
+            expected_type is None or isinstance(widget, expected_type)
+        ):
+            return widget
+        raise WidgetNotFoundError(
+            identifier,
+            expected_type=(
+                None if expected_type is None else expected_type.__name__
+            ),
+            actual_type=None if widget is None else type(widget).__name__,
+            address=f"avui://app/{quote(self._id, safe='-._~')}",
+        )
+
+    def _resolve_backend(self) -> Backend:
+        from avui.backend.base import Backend
+
+        selected = self._backend_source
+        if selected is None:
+            from avui.config.runtime_host import make_terminal_backend
+
+            return make_terminal_backend(self._runtime)
+        candidate = selected() if callable(selected) and not isinstance(selected, Backend) else selected
+        if not isinstance(candidate, Backend):
+            raise TypeError("Application backend factory must return a Backend")
+        return candidate
+
+    def _install_runtime_hooks(self, owners: _RuntimeOwners) -> None:
+        from avui.focus.manager import ScopeConfig
+
+        view = self._view
+        if view is None:
+            raise LifecycleError(
+                "application.startup: no root View is installed",
+                code="runtime.application_root_missing",
+            )
+
+        def resolve_theme(_application: RuntimeApplication) -> None:
+            capabilities = owners.session.capabilities
+            if capabilities is None:
+                raise LifecycleError(
+                    "application.startup: backend capabilities are unavailable",
+                    code="runtime.backend_capabilities_unavailable",
+                )
+            owners.styles.set_capabilities(capabilities)
+            owners.backend.set_title(view.title or self._title)
+
+        def mount_tree(_application: RuntimeApplication) -> None:
+            owners.tree.mount_view_root(
+                view.root,
+                self._runtime.views.lifecycle_scope(view.id),
+                (
+                    f"avui://app/{quote(self._id, safe='-._~')}"
+                    f"/view/{quote(view.id, safe='-._~')}/widget/"
+                ),
+                active=True,
+            )
+            self._runtime.views.activate(view.id, "library startup")
+            self._runtime.drain(4096)
+
+        def start_providers(_application: RuntimeApplication) -> None:
+            self.providers.start_all()
+            self._runtime.drain(4096)
+
+        def establish_focus(_application: RuntimeApplication) -> None:
+            owners.focus.push_scope(
+                ScopeConfig(view.id, view.root),
+                "library startup",
+            )
+
+        def first_frame_committed(_application: RuntimeApplication) -> None:
+            owners.tree.note_frame_committed()
+
+        def stop_providers(_application: RuntimeApplication) -> None:
+            self.providers.shutdown()
+
+        def unmount_tree(_application: RuntimeApplication) -> None:
+            while owners.focus.scope_depth:
+                if not owners.focus.pop_scope("application shutdown"):
+                    break
+            owners.tree.shutdown_unmount_all()
+
+        def enter_event_loop(_application: RuntimeApplication) -> None:
+            if self._pending_stop_reason:
+                owners.session.request_shutdown(self._pending_stop_reason)
+
+        for name, callback in (
+            ("resolve_theme", resolve_theme),
+            ("mount_tree", mount_tree),
+            ("init_providers_bindings", start_providers),
+            ("establish_initial_focus", establish_focus),
+            ("commit_first_frame", first_frame_committed),
+            ("cancel_providers_workers", stop_providers),
+            ("unmount_tree", unmount_tree),
+            ("enter_event_loop", enter_event_loop),
+        ):
+            self._hooks.append(self._runtime.set_step_hook(name, callback))
+
+    def _prepare(self) -> _RuntimeOwners:
+        if self._owners is not None:
+            return self._owners
+        if self._view is None:
+            raise LifecycleError(
+                "application.run: set_root() or set_view() is required",
+                code="runtime.application_root_missing",
+                context={"application_id": self._id},
+                remediation="Call app.set_root(widget) before starting the application.",
+            )
+
+        from avui.backend.capabilities import CapabilityProfile
+        from avui.events.router import EventRouter
+        from avui.focus.manager import FocusManager
+        from avui.layout.engine import LayoutEngine, LayoutEngineConfig
+        from avui.render.pipeline import FramePipeline
+        from avui.runtime.event import EventEmitter, EventEmitterOrigin
+        from avui.runtime.session import RuntimeSession
+        from avui.style.engine import StyleEngine
+        from avui.tags.index import TagIndex
+        from avui.widget.tree import WidgetTree, WidgetTreeConfig
+
+        backend = self._resolve_backend()
+        tags = TagIndex()
+        styles = StyleEngine(self._bootstrap.default_theme, CapabilityProfile())
+        pipeline = FramePipeline(backend, self._runtime.clock)
+        layout = LayoutEngine(LayoutEngineConfig(min_size=None))
+        emitter = EventEmitter(
+            self._runtime.next_sequence,
+            self._runtime.clock,
+            "application:library-runtime",
+            EventEmitterOrigin.APPLICATION,
+        )
+        focus = FocusManager(emitter)
+        router = EventRouter(emitter, self.commands)
+        tree: WidgetTree | None = None
+        session: RuntimeSession | None = None
+        try:
+            tree = WidgetTree(
+                WidgetTreeConfig(
+                    self._runtime.queue,
+                    tag_index=tags,
+                    style_engine=styles,
+                    pipeline=pipeline,
+                    layout_engine=layout,
+                    parent_scope=self._runtime.views.lifecycle_scope(self._view.id),
+                    address_prefix=(
+                        f"avui://app/{quote(self._id, safe='-._~')}"
+                        f"/view/{quote(self._view.id, safe='-._~')}/widget/"
+                    ),
+                    scheduler=self._runtime.scheduler,
+                    transform_registry=self._bootstrap.transforms,
+                    command_registry=self.commands,
+                    focus_manager=focus,
+                    router=router,
+                    widget_workers=self._runtime.widget_workers,
+                    provider_manager=self.providers,
+                )
+            )
+            tree_reference = tree
+            pipeline.set_frame_observer(
+                lambda _frame: tree_reference.note_frame_committed()
+            )
+            session = RuntimeSession(self._runtime, backend, pipeline)
+
+            def dispatch_event(event: Event) -> None:
+                router.dispatch_input(event)
+
+            session.set_event_handler(dispatch_event)
+            owners = _RuntimeOwners(
+                backend,
+                pipeline,
+                layout,
+                tags,
+                styles,
+                focus,
+                router,
+                tree,
+                session,
+            )
+            self._install_runtime_hooks(owners)
+        except BaseException as error:
+            cleanup: list[BaseException] = []
+            if session is not None:
+                try:
+                    session.close("application preparation failed")
+                except BaseException as cleanup_error:
+                    cleanup.append(cleanup_error)
+            if tree is not None:
+                try:
+                    tree.close()
+                except BaseException as cleanup_error:
+                    cleanup.append(cleanup_error)
+            if cleanup:
+                raise BaseExceptionGroup(
+                    "application preparation and cleanup failed",
+                    [error, *cleanup],
+                ) from error
+            raise
+        self._owners = owners
+        return owners
+
+    def stop(self, exit_code: int = 0, *, reason: str = "application stopped") -> None:
+        if type(exit_code) is not int or not 0 <= exit_code <= 255:
+            raise ValueError("application exit code must be an integer in [0, 255]")
+        if not isinstance(reason, str) or not reason:
+            raise ValueError("application stop reason must be non-empty text")
+        self._exit_code = exit_code
+        self._pending_stop_reason = reason
+        owners = self._owners
+        if owners is not None and self._running:
+            owners.session.request_shutdown(reason)
+
+    def run(self) -> int:
+        """Drive a private event loop when the calling thread has none."""
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.run_until_stopped())
+        raise LifecycleError(
+            "Application.run() cannot be used while an event loop is running",
+            code="AVUI-E-LOOP-ACTIVE",
+            retry_safe=True,
+            context={"application_id": self._id},
+            remediation="Use await app.run_until_stopped() inside the host event loop.",
+        )
+
+    async def run_until_stopped(self) -> int:
+        """Run on the host asyncio loop until shutdown completes."""
+
+        if self._closed:
+            raise LifecycleError(
+                "application.run: application is closed",
+                code="runtime.application_closed",
+            )
+        if self._running:
+            raise LifecycleError(
+                "application.run: application is already running",
+                code="runtime.application_already_running",
+            )
+        owners = self._prepare()
+        self._running = True
+        primary: BaseException | None = None
+        try:
+            await owners.session.run_async()
+        except BaseException as error:
+            primary = error
+        finally:
+            self._running = False
+        cleanup = self._finish_close()
+        if primary is not None and cleanup:
+            raise BaseExceptionGroup(
+                "application runtime and cleanup failed",
+                [primary, *cleanup],
+            ) from primary
+        if primary is not None:
+            raise primary
+        if len(cleanup) == 1:
+            raise cleanup[0]
+        if cleanup:
+            raise BaseExceptionGroup("application cleanup failed", cleanup)
+        return self._exit_code
+
+    def _finish_close(self) -> list[BaseException]:
+        if self._closed:
+            return []
+        self._closed = True
+        errors: list[BaseException] = []
+        owners, self._owners = self._owners, None
+        if owners is not None:
+            try:
+                owners.session.close()
+            except BaseException as error:
+                errors.append(error)
+            try:
+                owners.tree.close()
+            except BaseException as error:
+                errors.append(error)
+        for identifier in tuple(reversed(self._hooks)):
+            try:
+                self._runtime.remove_step_hook(identifier)
+            except BaseException as error:
+                errors.append(error)
+        self._hooks.clear()
+        try:
+            self.commands.remove_handler(self._quit_handler)
+        except BaseException as error:
+            errors.append(error)
+        try:
+            self.providers.close()
+        except BaseException as error:
+            errors.append(error)
+        return errors
+
+    async def __aenter__(self) -> Application:
+        if self._closed or self._context_entered:
+            raise LifecycleError(
+                "application.context: application cannot be entered",
+                code="runtime.application_context_invalid",
+            )
+        self._context_entered = True
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        del exc_type, exc_value, traceback
+        self._context_entered = False
+        if self._running:
+            self.stop(reason="application context exited")
+            return
+        if not self._closed:
+            from avui.runtime.application import AppState
+
+            if self._runtime.state is AppState.CREATED:
+                self._runtime.run_shutdown("application context exited")
+            errors = self._finish_close()
+            if len(errors) == 1:
+                raise errors[0]
+            if errors:
+                raise BaseExceptionGroup("application context cleanup failed", errors)
+
+
+__all__ = ["Application"]

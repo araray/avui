@@ -118,6 +118,9 @@ side-effect-free native Python services too.
 
 __version__ = "0.0.0"
 
+from ._command import command  # noqa: E402
+from .app import Application  # noqa: E402
+from .dom import Container, View, Widget, reactive  # noqa: E402
 from .errors import (  # noqa: E402  (version stays available during re-entry)
     AvuiError,
     BackendError,
@@ -139,11 +142,13 @@ from .errors import (  # noqa: E402  (version stays available during re-entry)
 )
 
 __all__ = [
+    "Application",
     "AvuiError",
     "BackendError",
     "BindingError",
     "CapabilityError",
     "CommandError",
+    "Container",
     "ConfigurationError",
     "DuplicateIdError",
     "ErrorCategory",
@@ -154,7 +159,11 @@ __all__ = [
     "ProviderError",
     "RenderError",
     "ValidationError",
+    "View",
+    "Widget",
     "WidgetError",
     "WidgetNotFoundError",
     "__version__",
+    "command",
+    "reactive",
 ]

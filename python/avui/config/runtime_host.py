@@ -2628,7 +2628,11 @@ class DeclarativeRuntimeHost:
                 "/runtime/composer-editor",
                 "composer editor activity is unavailable",
             )
-        return self.session.suspend_for(lambda: activity(draft))
+
+        def edit() -> str | None:
+            return activity(draft)
+
+        return self.session.suspend_for(edit)
 
     def _apply_reloaded_theme(self, theme: CompiledTheme) -> None:
         self.style_engine.apply_theme_change(theme)

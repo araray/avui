@@ -15253,3 +15253,51 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   a bare built-in argument/value failure and add exact address/source context
   to the remaining generic domain subclasses. Next afterward: the real
   high-level Application/View/Container facade and isolated bootstrap.
+
+### R63 — recovered high-level Python library contract (AVUI-PY-006/015 COMPLETE; AVUI-PY-002/003 PARTIAL)
+
+- Added real public `Application`, `View`, `Container`, and `Reactive` types
+  plus the `reactive()` and inert `command()` decorators. Top-level `avui`
+  re-exports that curated surface and the structured errors without importing
+  any backend module. `avui.app` and `avui.dom` are now concrete ownership
+  boundaries rather than compatibility aliases.
+- `Application` is an adapter over the established low-level Application,
+  RuntimeSession, WidgetTree, FramePipeline, layout, style, focus, router,
+  command, and provider services. It supports exactly one root View, duplicate
+  preflight, optional and required typed lookup, injected/default backends,
+  async context entry, `run_until_stopped()`, `run()`, structured stop/cleanup,
+  and the built-in `app.quit` command.
+- Active-loop `run()` now raises retryable `LifecycleError` code
+  `AVUI-E-LOOP-ACTIVE`, names `await app.run_until_stopped()` in remediation,
+  and leaves the application unstarted and reusable. Sync and async headless
+  runs have an executable canonical display-list equivalence proof.
+- Added application-local `bootstrap_builtins()` for pristine widget,
+  provider, transform, and compiled-theme registries. Passing an existing
+  state is idempotent; independent calls and Applications share no registry
+  mutation. The runtime facade now loads backend-owning session types lazily
+  while preserving strict static types through a `TYPE_CHECKING` edge.
+- Modernized the common Widget identity contract (`id=` keyword-only and
+  optional, generated IDs marked run-local), added positional ownership to
+  the public Container base, made every staged native container a real
+  Container, and added backwards-compatible concise `Label("text", id=...)`,
+  `Table(id=...)`, positional `Stack`, `Vertical`, and `Horizontal`
+  construction. Existing `WidgetConfig` forms remain supported.
+- Added chapter-12 contract tests for fresh-process import isolation, isolated
+  double bootstrap, generated/stable identity, positional children, native
+  reactive invalidation/observation, command metadata, typed get/require,
+  running-loop failure/reuse, sync/async lifecycle, and display-list parity.
+- Reconciled `docs/progress_matrix.md`: AVUI-PY-006 and AVUI-PY-015 are Done;
+  AVUI-PY-002/003 now name the smaller remaining topology/testing-facade
+  gaps. No CI/workflow file was touched.
+- Verification: complete Python suite `1806 passed, 18 skipped`; Ruff is clean;
+  strict mypy is clean across all 218 production source files; diff hygiene is
+  clean.
+- Next: reconcile the recovered worked example's remaining code-first data
+  facade. `app.providers.add("cpu", CallableProvider(callback, interval=...))`
+  and `app.bind(source=..., target="widget:...rows")` are not yet supported by
+  the older config-first provider/binding APIs, and Table's convenience path
+  still needs safe inferred record columns. Keep this gap Partial until the
+  whole provider-to-table example runs and renders through the real binding
+  engine; do not add a cosmetic adapter that bypasses provider scopes or
+  bounded binding queues. Then continue the named PY-002/003/004/007/008 and
+  PY-011…014 gaps in matrix order. CI remains explicitly deferred.
