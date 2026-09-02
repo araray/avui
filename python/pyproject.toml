@@ -42,7 +42,7 @@ dev = [
 include = ["avui*"]
 
 [tool.setuptools.package-data]
-"avui" = ["py.typed"]
+"avui" = ["api_surface.json", "py.typed"]
 "avui.schemas" = ["*.json"]
 
 [tool.pytest.ini_options]

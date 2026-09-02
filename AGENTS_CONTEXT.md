@@ -15391,3 +15391,47 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   gaps (AVUI-PY-011…014). Reconcile `plugins`/`tools` topology as their real
   implementations land; do not add empty placeholder packages. CI remains
   explicitly deferred by owner request.
+
+### R66 — generated classified Python API compatibility manifest
+
+- Added `python/api_surface_policy.toml` as the reviewable classification
+  source for all six AVUI-PY-003 facades. Core names default to stable; file-04
+  layout and file-05/file-09 staged families become provisional by their real
+  definition module; explicit overrides keep baseline widget registration and
+  Stack/Dock/Overlay/Scroll spellings stable where implementation modules are
+  shared. Unmatched rules or overrides are generation errors.
+- Added `scripts/generate_python_api_surface.py` and the deterministic packaged
+  `avui/api_surface.json` artifact. The generator parses literal facade
+  `__all__` declarations and definition sources, imports the live facades to
+  prove every spelling exists, records runtime kind and structured callable
+  signatures, validates policy/deprecation structure, and produces sorted JSON
+  without timestamps or hash-order dependence. Randomized `PYTHONHASHSEED`
+  runs are byte-identical.
+- The manifest covers exactly 692 qualified public spellings: 474 stable, 218
+  provisional, and zero internal names. Internal modules remain absent rather
+  than being accidentally promised. The artifact is included in wheel package
+  data and remains accessible through ordinary `importlib.resources`.
+- Generator modes now support intentional refresh, stdout publication, exact
+  checked-artifact drift detection, and comparison against a prior manifest.
+  The compatibility gate uses full SemVer precedence: stable removal,
+  downgrade, runtime-kind change, or signature change requires a major release;
+  provisional names may change in a minor release. Version regression fails.
+- Deprecation entries are closed and targeted: each must retain a stable name,
+  name a distinct stable replacement, specify a future SemVer removal release,
+  use standard `DeprecationWarning`, and carry a structured AVUI diagnostic
+  code. There are currently no deprecated curated names. Tests exercise valid
+  and invalid metadata rather than adding a synthetic deprecated alias.
+- Added `docs/python_api_surface.md` with the four practical generator commands
+  and compatibility rules. Reconciled `docs/progress_matrix.md`: AVUI-PY-005
+  moves from Not started to Partial, with only its explicit workflow/CI
+  connection left owner-deferred. No CI/workflow file was touched.
+- Verification: complete Python suite `1822 passed, 18 skipped`; focused API-
+  surface/metadata/architecture tests pass; generator drift and self-compare
+  pass; a locally built pure wheel contains both `avui/api_surface.json` and
+  `py.typed`; Ruff is clean; strict mypy is clean across 222 production modules
+  plus the generator (223 checked files); diff hygiene is clean.
+- Next: implement the asyncio-native coordinator and owned task-group layer of
+  AVUI-PY-011 over the existing bounded RuntimeQueue/Scope/Scheduler rather
+  than creating a second runtime. Then expose the scoped bounded `run_blocking`
+  and `run_cpu` services and foreign-thread adapters in AVUI-PY-012…014. CI
+  remains explicitly deferred by owner request.

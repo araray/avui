@@ -1,0 +1,86 @@
+schema = "avui.python-api-policy/v1"
+package = "avui"
+curated_modules = [
+    "avui",
+    "avui.widgets",
+    "avui.layout",
+    "avui.data",
+    "avui.style",
+    "avui.testing",
+]
+deprecations = []
+
+[defaults]
+"avui" = "stable"
+"avui.widgets" = "stable"
+"avui.layout" = "stable"
+"avui.data" = "stable"
+"avui.style" = "stable"
+"avui.testing" = "stable"
+
+# File 05's staged widget families and file 09's agent profile remain
+# provisional until their stable-1.0 promotion. The generated manifest expands
+# these source-level rules to every curated spelling.
+[[source_rules]]
+source_prefix = "avui.widgets.agent_"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.widgets.builtins"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.widgets.canvas_widget"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.widgets.choice_surfaces"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.widgets.containers"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.widgets.dialog"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.widgets.form_controls"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.widgets.operations_palette"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.widgets.status_surfaces"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.widgets.tree_view"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.layout.containers"
+classification = "provisional"
+
+[overrides]
+# The baseline built-in catalog and the core Stack/Dock/Overlay/Scroll
+# containers share modules with staged registrations, so their stable status
+# is stated explicitly.
+"avui.widgets.BASELINE_WIDGET_NAMES" = "stable"
+"avui.widgets.baseline_widget_registrations" = "stable"
+"avui.widgets.register_baseline_widgets" = "stable"
+"avui.widgets.MAX_CONTAINER_ITEMS" = "stable"
+"avui.widgets.Dock" = "stable"
+"avui.widgets.Overlay" = "stable"
+"avui.widgets.ScrollView" = "stable"
+"avui.widgets.Stack" = "stable"
+
+"avui.layout.DockEdge" = "stable"
+"avui.layout.DockLayout" = "stable"
+"avui.layout.OverlayLayout" = "stable"
+"avui.layout.OverlayPlacement" = "stable"
+"avui.layout.ScrollLayout" = "stable"
+"avui.layout.StackLayout" = "stable"
