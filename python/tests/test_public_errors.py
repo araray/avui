@@ -39,7 +39,13 @@ from avui.backend import BackendError as RuntimeBackendError
 from avui.backend import BackendErrorKind
 from avui.commands import CommandError as RuntimeCommandError
 from avui.data import BindingError as RuntimeBindingError
-from avui.data import ExplicitValueStreamRedactor
+from avui.data import (
+    ColumnMeta,
+    ExplicitValueStreamRedactor,
+    ModelRegistry,
+    ObjectModel,
+    json_type_matches,
+)
 from avui.data import ProviderError as RuntimeProviderError
 from avui.layout import UnitError
 from avui.render import PaintError
@@ -69,6 +75,7 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "avui"
 STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "_application.py",
     PACKAGE_ROOT / "_command.py",
+    PACKAGE_ROOT / "data" / "models.py",
     PACKAGE_ROOT / "dom" / "container.py",
     PACKAGE_ROOT / "dom" / "reactive.py",
     PACKAGE_ROOT / "dom" / "view.py",
@@ -284,6 +291,39 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "adapter": "missing",
         "parameter": "name",
         "source": "avui.widgets.ReplAdapterRegistry.create",
+    }
+
+    with pytest.raises(ArgumentError) as model_function:
+        json_type_matches(1, object())  # type: ignore[arg-type]
+    assert model_function.value.context == {
+        "parameter": "type_name",
+        "source": "avui.data.json_type_matches",
+    }
+
+    with pytest.raises(ArgumentError) as model_declaration:
+        ColumnMeta(7)  # type: ignore[arg-type]
+    assert model_declaration.value.context == {
+        "parameter": "name",
+        "source": "avui.data.ColumnMeta",
+    }
+
+    model_registry = ModelRegistry("errors")
+    object_model = model_registry.add(ObjectModel("settings"))
+    with pytest.raises(ArgumentError) as model_method:
+        object_model.field(7)  # type: ignore[arg-type]
+    assert model_method.value.context == {
+        "address": "avui://app/errors/model/settings",
+        "model_id": "settings",
+        "parameter": "name",
+        "source": "avui.data.models.ObjectModel.field",
+    }
+
+    with pytest.raises(ArgumentError) as model_registry_method:
+        model_registry.lookup(7)  # type: ignore[arg-type]
+    assert model_registry_method.value.context == {
+        "address": "avui://app/errors",
+        "parameter": "identifier",
+        "source": "avui.data.ModelRegistry.lookup",
     }
 
 

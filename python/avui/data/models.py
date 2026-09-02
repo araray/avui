@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import builtins
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -20,7 +20,7 @@ from typing import Protocol, TypeAlias, cast, runtime_checkable
 from urllib.parse import quote
 import weakref
 
-from avui.errors import ValidationError
+from avui.errors import ArgumentError, ValidationError
 from avui.runtime import (
     Application,
     Lane,
@@ -48,6 +48,23 @@ ScalarValidator: TypeAlias = Callable[[JsonValue], str | None]
 ValidationValidator: TypeAlias = Callable[[JsonValue], str | None]
 RecordComparator: TypeAlias = Callable[[JsonObject, JsonObject], bool]
 MODEL_NOTIFICATION_RECOVERY_MS = 50
+
+
+def _model_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,9 +111,18 @@ class MergeOutcome:
         for name in ("applied", "malformed", "key_collisions"):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
-                raise ValueError(f"merge outcome {name} must be non-negative")
+                raise _model_argument(
+                    f"merge outcome {name} must be non-negative",
+                    name,
+                    "avui.data.MergeOutcome",
+                    context={"minimum": 0},
+                )
         if not isinstance(self.error, str):
-            raise TypeError("merge outcome error must be a string")
+            raise _model_argument(
+                "merge outcome error must be a string",
+                "error",
+                "avui.data.MergeOutcome",
+            )
 
     @property
     def ok(self) -> bool:
@@ -177,7 +203,11 @@ def json_type_matches(value: object, type_name: str) -> bool:
     """Return whether an exact JSON value matches a Schema 7.2 type name."""
 
     if not isinstance(type_name, str):
-        raise TypeError("JSON type name must be a string")
+        raise _model_argument(
+            "JSON type name must be a string",
+            "type_name",
+            "avui.data.json_type_matches",
+        )
     if not _is_exact_json(value):
         return False
     if not type_name or type_name == "any":
@@ -233,7 +263,11 @@ def split_model_path(path: str) -> tuple[ModelPathSegment, ...]:
     """Parse a dotted/bracket model path or an RFC 6901 JSON Pointer."""
 
     if not isinstance(path, str):
-        raise TypeError("model path must be a string")
+        raise _model_argument(
+            "model path must be a string",
+            "path",
+            "avui.data.split_model_path",
+        )
     if not path:
         return ()
     if path.startswith("/"):
@@ -391,9 +425,17 @@ class Model(ABC):
 
     def __init__(self, kind: ModelKind, identifier: str) -> None:
         if not isinstance(kind, ModelKind):
-            raise TypeError("model kind must be a ModelKind")
+            raise _model_argument(
+                "model kind must be a ModelKind",
+                "kind",
+                "avui.data.Model",
+            )
         if not isinstance(identifier, str):
-            raise TypeError("model id must be a string")
+            raise _model_argument(
+                "model id must be a string",
+                "identifier",
+                "avui.data.Model",
+            )
         if not identifier:
             raise ModelError("model: empty id")
         self._kind = kind
@@ -408,6 +450,24 @@ class Model(ABC):
         self._notification_posted = False
         self._notification_timer: int | None = None
         self._notification_counters = ModelNotificationCounters()
+
+    def _argument_failure(
+        self,
+        operation: str,
+        parameter: str,
+        message: str,
+        *,
+        context: Mapping[str, object] | None = None,
+    ) -> ArgumentError:
+        selected_context = {"model_id": self.id, **dict(context or {})}
+        owner_type = type(self)
+        return _model_argument(
+            message,
+            parameter,
+            f"{owner_type.__module__}.{owner_type.__qualname__}.{operation}",
+            address=self.address or None,
+            context=selected_context,
+        )
 
     @property
     def kind(self) -> ModelKind:
@@ -441,7 +501,9 @@ class Model(ABC):
 
     def subscribe(self, observer: ModelObserver) -> int:
         if not callable(observer):
-            raise TypeError("model observer must be callable")
+            raise self._argument_failure(
+                "subscribe", "observer", "model observer must be callable"
+            )
         observer_id = self._next_observer_id
         self._next_observer_id += 1
         self._observers.append((observer_id, observer))
@@ -449,7 +511,11 @@ class Model(ABC):
 
     def unsubscribe(self, observer_id: int) -> bool:
         if type(observer_id) is not int:
-            raise TypeError("model observer id must be an integer")
+            raise self._argument_failure(
+                "unsubscribe",
+                "observer_id",
+                "model observer id must be an integer",
+            )
         for offset, (candidate, _observer) in enumerate(self._observers):
             if candidate == observer_id:
                 del self._observers[offset]
@@ -615,9 +681,15 @@ class ScalarModel(Model):
     ) -> None:
         super().__init__(ModelKind.SCALAR, identifier)
         if not isinstance(type_name, str):
-            raise TypeError("scalar model type must be a string")
+            raise self._argument_failure(
+                "__init__", "type_name", "scalar model type must be a string"
+            )
         if validator is not None and not callable(validator):
-            raise TypeError("scalar model validator must be callable or None")
+            raise self._argument_failure(
+                "__init__",
+                "validator",
+                "scalar model validator must be callable or None",
+            )
         candidate = _json(initial, context=f"scalar model {identifier!r} value")
         if not json_type_matches(candidate, type_name):
             raise ModelError(
@@ -687,13 +759,17 @@ class ObjectModel(Model):
 
     def field(self, name: str) -> JsonValue | None:
         if not isinstance(name, str):
-            raise TypeError("object model field name must be a string")
+            raise self._argument_failure(
+                "field", "name", "object model field name must be a string"
+            )
         value = self._object.get(name, _MISSING)
         return None if value is _MISSING else deepcopy(cast(JsonValue, value))
 
     def set_field(self, name: str, value: builtins.object) -> bool:
         if not isinstance(name, str):
-            raise TypeError("object model field name must be a string")
+            raise self._argument_failure(
+                "set_field", "name", "object model field name must be a string"
+            )
         candidate = _json(value, context=f"object model {self.id!r} field")
         if name in self._object and _json_equal(self._object[name], candidate):
             return False
@@ -703,7 +779,9 @@ class ObjectModel(Model):
 
     def remove_field(self, name: str) -> bool:
         if not isinstance(name, str):
-            raise TypeError("object model field name must be a string")
+            raise self._argument_failure(
+                "remove_field", "name", "object model field name must be a string"
+            )
         if name not in self._object:
             return False
         del self._object[name]
@@ -751,7 +829,9 @@ class KeyedListModel(RecordModel):
     def __init__(self, identifier: str, key_field: str) -> None:
         super().__init__(ModelKind.KEYED_LIST, identifier)
         if not isinstance(key_field, str):
-            raise TypeError("keyed-list key field must be a string")
+            raise self._argument_failure(
+                "__init__", "key_field", "keyed-list key field must be a string"
+            )
         if not key_field:
             raise ModelError(
                 f"keyed list {identifier!r}: a declared key field is required"
@@ -845,7 +925,11 @@ class KeyedListModel(RecordModel):
 
     def replace_all(self, records: Sequence[object]) -> None:
         if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
-            raise TypeError("keyed-list replacement must be a record sequence")
+            raise self._argument_failure(
+                "replace_all",
+                "records",
+                "keyed-list replacement must be a record sequence",
+            )
         collapsed, malformed, collisions = self._collapse(records)
         self._records = collapsed
         self._malformed += malformed
@@ -863,7 +947,9 @@ class KeyedListModel(RecordModel):
 
     def at(self, index: int) -> JsonObject:
         if type(index) is not int:
-            raise TypeError("keyed-list index must be an integer")
+            raise self._argument_failure(
+                "at", "index", "keyed-list index must be an integer"
+            )
         return deepcopy(self._records[index])
 
     def get(self, key: object) -> JsonObject | None:
@@ -896,7 +982,9 @@ class KeyedListModel(RecordModel):
 
     def sort_by(self, less: RecordComparator) -> None:
         if not callable(less):
-            raise TypeError("keyed-list comparator must be callable")
+            raise self._argument_failure(
+                "sort_by", "less", "keyed-list comparator must be callable"
+            )
 
         def compare(first: JsonObject, second: JsonObject) -> int:
             if less(deepcopy(first), deepcopy(second)):
@@ -938,7 +1026,11 @@ class KeyedListModel(RecordModel):
 
     def apply_merge(self, batch: object, policy: MergePolicy) -> MergeOutcome:
         if not isinstance(policy, MergePolicy):
-            raise TypeError("keyed-list merge policy must be a MergePolicy")
+            raise self._argument_failure(
+                "apply_merge",
+                "policy",
+                "keyed-list merge policy must be a MergePolicy",
+            )
         if not isinstance(batch, list):
             return MergeOutcome(
                 error=f"keyed list {self.id!r}: merge batch is not an array"
@@ -1009,7 +1101,11 @@ class TreeModel(Model):
     def __init__(self, identifier: str, node_key_field: str) -> None:
         super().__init__(ModelKind.TREE, identifier)
         if not isinstance(node_key_field, str):
-            raise TypeError("tree node key field must be a string")
+            raise self._argument_failure(
+                "__init__",
+                "node_key_field",
+                "tree node key field must be a string",
+            )
         if not node_key_field:
             raise ModelError(
                 f"tree {identifier!r}: a declared node key field is required"
@@ -1138,7 +1234,11 @@ class TreeModel(Model):
         if parent_node is None:
             raise ModelError(f"tree {self.id!r}: parent key not found")
         if not isinstance(values, Sequence) or isinstance(values, (str, bytes)):
-            raise TypeError("tree child batch must be a node-value sequence")
+            raise self._argument_failure(
+                "add_children",
+                "values",
+                "tree child batch must be a node-value sequence",
+            )
         if len(values) > self.MAX_NODES - len(self._nodes):
             raise ModelError(f"tree {self.id!r}: node bound reached")
 
@@ -1295,14 +1395,22 @@ class ColumnMeta:
     def __post_init__(self) -> None:
         for field in ("name", "type", "width_policy", "header"):
             if not isinstance(getattr(self, field), str):
-                raise TypeError(f"column metadata {field} must be a string")
+                raise _model_argument(
+                    f"column metadata {field} must be a string",
+                    field,
+                    "avui.data.ColumnMeta",
+                )
         if not self.name:
             raise ModelError("column metadata name cannot be empty")
         if self.type not in _COLUMN_TYPES:
             raise ModelError(f"column {self.name!r}: unknown JSON type {self.type!r}")
         for field in ("sortable", "filterable", "hidden"):
             if type(getattr(self, field)) is not bool:
-                raise TypeError(f"column metadata {field} must be a boolean")
+                raise _model_argument(
+                    f"column metadata {field} must be a boolean",
+                    field,
+                    "avui.data.ColumnMeta",
+                )
 
     def to_json(self) -> JsonObject:
         output: JsonObject = {
@@ -1363,11 +1471,17 @@ class TableModel(RecordModel):
     ) -> None:
         super().__init__(ModelKind.TABLE, identifier)
         if not isinstance(row_key, str):
-            raise TypeError("table row key must be a string")
+            raise self._argument_failure(
+                "__init__", "row_key", "table row key must be a string"
+            )
         if not row_key:
             raise ModelError(f"table {identifier!r}: a declared row key is required")
         if not isinstance(columns, Sequence) or isinstance(columns, (str, bytes)):
-            raise TypeError("table columns must be a ColumnMeta sequence")
+            raise self._argument_failure(
+                "__init__",
+                "columns",
+                "table columns must be a ColumnMeta sequence",
+            )
         if not columns or len(columns) > self.MAX_COLUMNS:
             raise ModelError(
                 f"table {identifier!r}: expected 1..{self.MAX_COLUMNS} columns"
@@ -1376,7 +1490,11 @@ class TableModel(RecordModel):
         names: set[str] = set()
         for column in columns:
             if not isinstance(column, ColumnMeta):
-                raise TypeError("table columns must contain ColumnMeta values")
+                raise self._argument_failure(
+                    "__init__",
+                    "columns",
+                    "table columns must contain ColumnMeta values",
+                )
             if column.name in names:
                 raise ModelError(
                     f"table {identifier!r}: duplicate column {column.name!r}"
@@ -1407,7 +1525,9 @@ class TableModel(RecordModel):
 
     def column(self, name: str) -> ColumnMeta | None:
         if not isinstance(name, str):
-            raise TypeError("table column name must be a string")
+            raise self._argument_failure(
+                "column", "name", "table column name must be a string"
+            )
         return self._columns_by_name.get(name)
 
     @property
@@ -1483,7 +1603,11 @@ class TableModel(RecordModel):
 
     def apply_merge(self, batch: object, policy: MergePolicy) -> MergeOutcome:
         if not isinstance(policy, MergePolicy):
-            raise TypeError("table merge policy must be a MergePolicy")
+            raise self._argument_failure(
+                "apply_merge",
+                "policy",
+                "table merge policy must be a MergePolicy",
+            )
         if not isinstance(batch, list):
             return MergeOutcome(error=f"table {self.id!r}: merge batch is not an array")
 
@@ -1589,7 +1713,9 @@ class ValidationModel(Model):
     def __init__(self, identifier: str, host: ObjectModel) -> None:
         super().__init__(ModelKind.VALIDATION, identifier)
         if not isinstance(host, ObjectModel):
-            raise TypeError("validation host must be an ObjectModel")
+            raise self._argument_failure(
+                "__init__", "host", "validation host must be an ObjectModel"
+            )
         self._host = host
         self._validators: list[tuple[str, ValidationValidator]] = []
         self._errors: dict[str, str] = {}
@@ -1612,7 +1738,11 @@ class ValidationModel(Model):
         if not isinstance(field, str) or not field:
             raise ModelError("validation field must be a non-empty string")
         if not callable(validator):
-            raise TypeError("validation callback must be callable")
+            raise self._argument_failure(
+                "add_validator",
+                "validator",
+                "validation callback must be callable",
+            )
         self._validators.append((field, validator))
         self._revalidate()
         self._notify_change()
@@ -1630,7 +1760,11 @@ class ValidationModel(Model):
 
     def field_error(self, field: str) -> str | None:
         if not isinstance(field, str):
-            raise TypeError("validation field name must be a string")
+            raise self._argument_failure(
+                "field_error",
+                "field",
+                "validation field name must be a string",
+            )
         return self._errors.get(field)
 
     def _revalidate(self) -> None:
@@ -1671,7 +1805,9 @@ class StreamModel(RecordModel):
     ) -> None:
         super().__init__(ModelKind.STREAM, identifier)
         if not isinstance(key_field, str):
-            raise TypeError("stream key field must be a string")
+            raise self._argument_failure(
+                "__init__", "key_field", "stream key field must be a string"
+            )
         self._key_field = key_field
         self._buffer = RecordBuffer(capacity, eviction)
         self._buffer_view = RecordBufferView(self._buffer)
@@ -1709,7 +1845,11 @@ class StreamModel(RecordModel):
 
     def apply_merge(self, batch: object, policy: MergePolicy) -> MergeOutcome:
         if not isinstance(policy, MergePolicy):
-            raise TypeError("stream merge policy must be a MergePolicy")
+            raise self._argument_failure(
+                "apply_merge",
+                "policy",
+                "stream merge policy must be a MergePolicy",
+            )
         if not isinstance(batch, list):
             return MergeOutcome(
                 error=f"stream {self.id!r}: merge batch is not an array"
@@ -1779,10 +1919,16 @@ class SelectionModel(Model):
     ) -> None:
         super().__init__(ModelKind.SELECTION, identifier)
         if not isinstance(host, Model):
-            raise TypeError("selection host must be a Model")
+            raise self._argument_failure(
+                "__init__", "host", "selection host must be a Model"
+            )
         source: object = host if keys is None else keys
         if not isinstance(source, KeySource):
-            raise TypeError("selection key source must implement contains_key")
+            raise self._argument_failure(
+                "__init__",
+                "keys",
+                "selection key source must implement contains_key",
+            )
         self._host = host
         self._keys = source
         self._cursor: StableKey | None = None
@@ -1894,9 +2040,18 @@ class SelectionModel(Model):
         }
 
 
-def _encode_address_segment(value: str, *, context: str) -> str:
+def _encode_address_segment(
+    value: str,
+    *,
+    context: str,
+    source: str = "avui.data.models._encode_address_segment",
+    parameter: str = "value",
+    address: str | None = None,
+) -> str:
     if not isinstance(value, str):
-        raise TypeError(f"{context} must be a string")
+        raise _model_argument(
+            f"{context} must be a string", parameter, source, address=address
+        )
     if not value or value in {".", ".."}:
         raise ModelError(f"{context} cannot form an address segment")
     try:
@@ -1918,9 +2073,16 @@ class ModelRegistry:
             self._queue = None
             self._scheduler = None
         else:
-            raise TypeError("model registry requires an Application or app id")
+            raise _model_argument(
+                "model registry requires an Application or app id",
+                "application",
+                "avui.data.ModelRegistry",
+            )
         self._application_segment = _encode_address_segment(
-            self._application_id, context="application id"
+            self._application_id,
+            context="application id",
+            source="avui.data.ModelRegistry",
+            parameter="application",
         )
         self._models: dict[str, Model] = {}
         self._closed_model_ids: tuple[str, ...] = ()
@@ -1928,12 +2090,23 @@ class ModelRegistry:
 
     def add(self, model: Model) -> Model:
         if not isinstance(model, Model):
-            raise TypeError("model registry requires a Model")
+            raise _model_argument(
+                "model registry requires a Model",
+                "model",
+                "avui.data.ModelRegistry.add",
+                address=f"avui://app/{self._application_segment}",
+            )
         if self._closed:
             raise ModelError("model registry: add after close")
         if model.id in self._models:
             raise ModelError(f"model registry: duplicate id {model.id!r}")
-        model_segment = _encode_address_segment(model.id, context="model id")
+        model_segment = _encode_address_segment(
+            model.id,
+            context="model id",
+            source="avui.data.ModelRegistry.add",
+            parameter="model",
+            address=f"avui://app/{self._application_segment}",
+        )
         address = f"avui://app/{self._application_segment}/model/{model_segment}"
         model._attach(address, self._queue, self._scheduler)
         self._models[model.id] = model
@@ -1941,7 +2114,12 @@ class ModelRegistry:
 
     def lookup(self, identifier: str) -> Model | None:
         if not isinstance(identifier, str):
-            raise TypeError("model lookup id must be a string")
+            raise _model_argument(
+                "model lookup id must be a string",
+                "identifier",
+                "avui.data.ModelRegistry.lookup",
+                address=f"avui://app/{self._application_segment}",
+            )
         return self._models.get(identifier)
 
     def address_of(self, identifier: str) -> str:
@@ -1953,9 +2131,7 @@ class ModelRegistry:
     @property
     def model_ids(self) -> tuple[str, ...]:
         return (
-            tuple(sorted(self._models))
-            if not self._closed
-            else self._closed_model_ids
+            tuple(sorted(self._models)) if not self._closed else self._closed_model_ids
         )
 
     @property
@@ -1983,8 +2159,4 @@ class ModelRegistry:
             raise BaseExceptionGroup("model registry close failed", errors)
 
     def __len__(self) -> int:
-        return (
-            len(self._models)
-            if not self._closed
-            else len(self._closed_model_ids)
-        )
+        return len(self._models) if not self._closed else len(self._closed_model_ids)

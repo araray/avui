@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R88; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R89; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16383,6 +16383,32 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   modules at 37 sites each, followed by execution/provider/agent-composer/
   choice-surface modules at 36.
 - Verification is green: **21 focused adapter/public-error tests passed**; the
+  complete Python suite passed **1914 tests with 18 expected platform skips**;
+  repository Ruff and strict mypy are clean across all **230 source modules**;
+  Python API/config-schema generated artifacts have no drift; touched files are
+  formatter-clean; and diff hygiene is clean. No CI/workflow work is included.
+
+### R89 — complete data-model argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **38** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/data/models.py`. Coverage includes exact-JSON type/path helpers,
+  merge outcomes, the abstract model observer boundary, scalar/object/keyed-list/
+  tree/table/validation/stream/selection models, column metadata, address
+  encoding, and the application-scoped model registry.
+- Model instance validation uses a shared dynamic helper that records the
+  concrete module/qualified method, model ID, and canonical `avui://` model
+  address once registered. Constructor/declaration helpers retain stable public
+  source and rejected parameter; registry methods carry the application address.
+  `ArgumentError` preserves existing `TypeError`/`ValueError` catches.
+- Extended the no-bare-builtins source gate to the complete model module.
+  Behavior assertions cover a public helper, declaration, registered model
+  method, and registry method with exact source/parameter/model/address context.
+- The manifest-scoped inventory dropped by all **37** exported model sites:
+  **802 sites across 68 files remain**. The additional private address-helper
+  site was converted too. File providers are now the largest module at 37 sites,
+  followed by execution, provider, agent-composer, and choice-surface modules at
+  36.
+- Verification is green: **37 focused model/public-error tests passed**; the
   complete Python suite passed **1914 tests with 18 expected platform skips**;
   repository Ruff and strict mypy are clean across all **230 source modules**;
   Python API/config-schema generated artifacts have no drift; touched files are
