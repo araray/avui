@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R101; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R102; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -92,14 +92,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- The complete Python command boundary is reconciled with restored file 06 and
-  files 12–14: all public failures are structured and catch-compatible;
-  argv/parameters, hook names, parallelism, worker pools, and pending work are
-  bounded; service/callback arguments fail before worker or process side
-  effects; and falsey callable executors remain valid callbacks. The
-  manifest-scoped AVUI-PY-007 inventory is now **424 sites across 56 files**.
-  Next is `widgets/text_view.py` at 19 sites, then `data/streaming.py` and
-  `data/providers.py` at 18 each. CI remains explicitly out of scope.
+- The complete Python TextView boundary is reconciled with restored files 04,
+  05, 12, and 14: its exported value records and public construction,
+  highlight/decoration, search, scroll, and selection calls now fail through
+  bounded structured arguments; hostile sequences and search sanitation have
+  explicit work ceilings; and scroll coordinates validate before mutation.
+  The manifest-scoped AVUI-PY-007 inventory is now **405 sites across 55
+  files**. Next are `data/streaming.py` and `data/providers.py` at 18 each,
+  then `widgets/text_area.py` at 17. CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -16951,3 +16951,48 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/widgets/text_view.py` boundary while preserving grapheme/cell
   geometry, stable scroll anchors, selection, streaming projection, and
   viewport-bounded rendering.
+
+### R102 — complete TextView argument boundary (AVUI-WID-015 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled Python TextView with restored file 04's hostile text rules, file
+  05's read-only log/search/follow/selection and virtualization contract, and
+  files 12–14's structured public-failure/resource rules. AVUI-WID-015 remains
+  Done; wrap caching, grapheme/cell geometry, stable scroll anchoring, follow,
+  incremental buffer decoding, ANSI/OSC handling, selection, presentation, and
+  viewport-bounded paint behavior are unchanged.
+- Converted all **30** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/widgets/text_view.py`; **19** were reachable through curated
+  public symbols. Exported `TextLocation`, `TextHighlightRule`,
+  `TextDecorationSpan`, `TextLineDecoration`, and `TextSearchMatch` records plus
+  TextView construction, highlight/decoration, scroll, search, and selection
+  calls now use catch-compatible `ArgumentError` with exact parameter/source
+  and the widget address whenever an instance exists. The whole module is in
+  the no-bare-builtins source gate.
+- Search/query sanitization reads at most 4,096 UTF-8 bytes before producing
+  the existing grapheme-safe 1,024-byte query. Highlight and line-decoration
+  sequences are consumed incrementally only through their declared 64- and
+  100,000-entry ceilings, contain hostile iteration failures, and retain typed
+  immutable entries. Highlight/decoration style-part names now also carry a
+  256-byte ASCII ceiling before they can expand the dynamic style-part set.
+- Direct scroll rows/pages/horizontal calls enforce signed-64 deltas with
+  address-aware context. Line and anchor scrolling enforce the canonical
+  signed-64 row, unsigned-64 line identity, and one-million-cell column bounds;
+  all coordinates validate before state mutation, so a bad column cannot move
+  the stable scroll anchor or pause follow mode before failing. A malformed
+  exact-shape anchor remains an availability miss (`False`), preserving the
+  existing native/direct API contract.
+- `docs/progress_matrix.md` records the hardened AVUI-WID-007…020 evidence and
+  advances AVUI-PY-007 to **24 converted modules**. Its manifest-scoped
+  inventory dropped by all 19 public TextView sites to **405 sites across 55
+  files**. Next are `data/providers.py` and `data/streaming.py` at 18 each,
+  followed by `widgets/text_area.py` at 17 and `widgets/text_buffer.py` at 16.
+- Verification is green: **40 focused TextView/TextArea/public-error tests**
+  passed; the complete Python suite passed **1941 tests with 18 expected
+  platform skips**. Repository Ruff and strict mypy are clean across all **230
+  source modules**; Python API/config-schema generated artifacts have no drift;
+  touched files are formatter-clean; and diff hygiene is clean. No native
+  product code or CI/workflow file was touched.
+- Next practical non-CI slice: convert and reconcile the complete
+  `python/avui/data/providers.py` boundary, preserving deterministic scripted
+  faults, timer scheduling, callable cancellation, bounded completion, and
+  provider lifecycle semantics.

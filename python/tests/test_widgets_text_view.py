@@ -5,9 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import time
+from typing import cast
 
 import pytest
 
+from avui import ArgumentError
 from avui.backend import CapabilityProfile
 from avui.commands import (
     CommandContext,
@@ -46,8 +48,11 @@ from avui.widgets import (
     TextAlign,
     TextBuffer,
     TextBufferConfig,
+    TextDecorationSpan,
     TextHighlightRule,
+    TextLineDecoration,
     TextLocation,
+    TextSearchMatch,
     TextView,
     TextWrap,
     register_baseline_widgets,
@@ -519,8 +524,60 @@ def test_highlight_property_and_public_type_failures_are_closed() -> None:
         )
     with pytest.raises(PropertyError, match="none, char, or word"):
         view.properties.assign_config("wrap", "soft")
-    with pytest.raises(ValueError):
+    with pytest.raises(ArgumentError):
         TextLocation(0, -1)
+
+
+def test_text_view_argument_boundary_is_structured_bounded_and_atomic() -> None:
+    with pytest.raises(ArgumentError) as location:
+        TextLocation(-1, 0)
+    assert location.value.context == {
+        "maximum": 2**64 - 1,
+        "minimum": 0,
+        "parameter": "line_id",
+        "source": "avui.widgets.TextLocation",
+    }
+    with pytest.raises(ArgumentError):
+        TextHighlightRule("match", "needle", case_sensitive=1)  # type: ignore[arg-type]
+    with pytest.raises(ArgumentError):
+        TextDecorationSpan(2, 1, "match")
+    with pytest.raises(ArgumentError):
+        TextLineDecoration(0, "line", cast(tuple[TextDecorationSpan, ...], []))
+    with pytest.raises(ArgumentError):
+        TextSearchMatch(0, 2, 1)
+    with pytest.raises(ArgumentError):
+        TextView(cast(WidgetConfig, object()))
+
+    view = TextView(WidgetConfig("argument-boundary"))
+    view.set_text("first\nsecond")
+    original_anchor = view.scroll_anchor
+    with pytest.raises(ArgumentError) as column:
+        view.scroll_to_line(1, 1_000_001)
+    assert column.value.context == {
+        "address": "avui://app/avui/view/main/widget/argument-boundary",
+        "parameter": "column",
+        "source": "avui.widgets.text_view.TextView.scroll_to_line",
+    }
+    assert view.scroll_anchor == original_anchor
+
+    with pytest.raises(ArgumentError) as search:
+        view.search("\ud800")
+    assert search.value.context == {
+        "address": "avui://app/avui/view/main/widget/argument-boundary",
+        "maximum_scan_bytes": 4_096,
+        "parameter": "query",
+        "source": "avui.widgets.text_view.TextView.search",
+    }
+    view.search("x" * 10_000)
+    assert len(view.search_query.encode("utf-8")) == MAX_TEXT_SEARCH_BYTES
+
+    with pytest.raises(ArgumentError) as selection:
+        view.set_selection(cast(TextLocation, object()), TextLocation())
+    assert selection.value.context == {
+        "address": "avui://app/avui/view/main/widget/argument-boundary",
+        "parameter": "start",
+        "source": "avui.widgets.text_view.TextView.set_selection",
+    }
 
 
 def test_buffer_observer_registry_metadata_and_disposal_are_complete() -> None:

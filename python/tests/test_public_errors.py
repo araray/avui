@@ -128,6 +128,8 @@ from avui.widgets import (
     Stack,
     Table,
     TableColumnSpec,
+    TextLocation,
+    TextView,
 )
 from avui.dom import Container, View, Widget
 
@@ -157,6 +159,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "widgets" / "containers.py",
     PACKAGE_ROOT / "widgets" / "operations_palette.py",
     PACKAGE_ROOT / "widgets" / "table.py",
+    PACKAGE_ROOT / "widgets" / "text_view.py",
 )
 
 
@@ -442,6 +445,24 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         }
     finally:
         command_executor.shutdown()
+
+    with pytest.raises(ArgumentError) as text_location:
+        TextLocation(0, -1)
+    assert text_location.value.context == {
+        "maximum": 2**63 - 1,
+        "minimum": 0,
+        "parameter": "grapheme",
+        "source": "avui.widgets.TextLocation",
+    }
+
+    text_view = TextView(WidgetConfig("text-view-errors"))
+    with pytest.raises(ArgumentError) as text_scroll:
+        text_view.scroll_rows(1, user=1)  # type: ignore[arg-type]
+    assert text_scroll.value.context == {
+        "address": "avui://app/avui/view/main/widget/text-view-errors",
+        "parameter": "user",
+        "source": "avui.widgets.text_view.TextView.scroll_rows",
+    }
 
     with pytest.raises(ArgumentError) as container_declaration:
         Stack(axis="vertical")  # type: ignore[arg-type]

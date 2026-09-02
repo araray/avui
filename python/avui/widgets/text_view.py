@@ -19,6 +19,7 @@ from avui.commands import (
 from avui.core import Point, Rect, Size
 from avui.core.persistence import JsonValue
 from avui.events import EventContext, EventRouter
+from avui.errors import ArgumentError
 from avui.layout import LayoutContext
 from avui.render import Attr, Painter, sanitize_sgr
 from avui.text import (
@@ -65,49 +66,130 @@ _MAX_SIGNED_64 = 2**63 - 1
 _MAX_UNSIGNED_64 = 2**64 - 1
 _MAX_UNSIGNED_32 = 2**32 - 1
 _MAX_SCROLL_COLUMN = 1_000_000
+_MAX_TEXT_STYLE_PART_BYTES = 256
+_MAX_TEXT_QUERY_SCAN_BYTES = 4 * MAX_TEXT_SEARCH_BYTES
 
 
-def _bounded_nonnegative(value: int, name: str, maximum: int) -> None:
+def _text_view_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
+def _valid_style_part(name: str) -> bool:
+    return (
+        bool(name)
+        and len(name) <= _MAX_TEXT_STYLE_PART_BYTES
+        and all(
+            character.isascii() and (character.isalnum() or character in "-_")
+            for character in name
+        )
+    )
+
+
+def _bounded_nonnegative(
+    value: int,
+    parameter: str,
+    source: str,
+    maximum: int,
+) -> None:
     if type(value) is not int or not 0 <= value <= maximum:
-        raise ValueError(f"{name} must be an integer in range 0..{maximum}")
+        raise _text_view_argument(
+            f"{parameter} is outside its supported integer range",
+            parameter,
+            source,
+            context={"minimum": 0, "maximum": maximum},
+        )
 
 
-def _signed_64(value: int, name: str) -> int:
+def _signed_64(
+    value: int,
+    parameter: str,
+    source: str,
+    address: str,
+) -> int:
     if type(value) is not int or not -(2**63) <= value < 2**63:
-        raise ValueError(f"{name} must be a signed 64-bit integer")
+        raise _text_view_argument(
+            f"{parameter} must be a signed 64-bit integer",
+            parameter,
+            source,
+            address=address,
+            context={"minimum": -(2**63), "maximum": _MAX_SIGNED_64},
+        )
     return value
 
 
 def _parse_scroll_to(args: Mapping[str, Any]) -> tuple[int | None, Any, int]:
+    source = "avui.widgets.text_view._parse_scroll_to"
     has_offset = "offset" in args
     has_anchor = "anchor" in args
     if has_offset == has_anchor:
-        raise ValueError("exactly one offset or anchor is required")
+        raise _text_view_argument(
+            "exactly one offset or anchor is required",
+            "offset/anchor",
+            source,
+        )
     if has_offset:
         if "column" in args:
-            raise ValueError("column belongs inside offset when offset is used")
+            raise _text_view_argument(
+                "column belongs inside offset when offset is used",
+                "column",
+                source,
+            )
         offset = args["offset"]
         if (
             not isinstance(offset, dict)
             or "row" not in offset
             or not set(offset) <= {"row", "column"}
         ):
-            raise ValueError("offset must be {row, column?} with no other fields")
+            raise _text_view_argument(
+                "offset must be {row, column?} with no other fields",
+                "offset",
+                source,
+            )
         row = offset["row"]
         column = offset.get("column", 0)
         if type(row) is not int or not 0 <= row <= _MAX_SIGNED_64:
-            raise ValueError("offset.row must be an integer in range 0..2^63-1")
+            raise _text_view_argument(
+                "offset.row is outside its supported integer range",
+                "offset.row",
+                source,
+                context={"minimum": 0, "maximum": _MAX_SIGNED_64},
+            )
         if type(column) is not int or not 0 <= column <= _MAX_SCROLL_COLUMN:
-            raise ValueError(
-                "offset.column must be an integer in range 0..1000000"
+            raise _text_view_argument(
+                "offset.column is outside its supported integer range",
+                "offset.column",
+                source,
+                context={"minimum": 0, "maximum": _MAX_SCROLL_COLUMN},
             )
         return row, None, column
     anchor = args["anchor"]
     if anchor is None:
-        raise ValueError("anchor must be a non-null exact JSON value")
+        raise _text_view_argument(
+            "anchor must be a non-null exact JSON value",
+            "anchor",
+            source,
+        )
     column = args.get("column", 0)
     if type(column) is not int or not 0 <= column <= _MAX_SCROLL_COLUMN:
-        raise ValueError("column must be an integer in range 0..1000000")
+        raise _text_view_argument(
+            "column is outside its supported integer range",
+            "column",
+            source,
+            context={"minimum": 0, "maximum": _MAX_SCROLL_COLUMN},
+        )
     return None, anchor, column
 
 
@@ -170,10 +252,38 @@ def _bounded_text_bytes(value: str, maximum: int) -> str:
     return "".join(output)
 
 
-def _one_line(value: str) -> str:
+def _one_line(
+    value: str,
+    *,
+    parameter: str = "value",
+    source: str = "avui.widgets.text_view._one_line",
+    address: str | None = None,
+) -> str:
     if not isinstance(value, str):
-        raise TypeError("text view query text must be a string")
-    flattened = sanitize(value).replace("\n", " ")
+        raise _text_view_argument(
+            "text view query text must be a string",
+            parameter,
+            source,
+            address=address,
+        )
+    prefix: list[str] = []
+    used = 0
+    try:
+        for character in value:
+            encoded = character.encode("utf-8")
+            if used + len(encoded) > _MAX_TEXT_QUERY_SCAN_BYTES:
+                break
+            prefix.append(character)
+            used += len(encoded)
+    except UnicodeEncodeError as error:
+        raise _text_view_argument(
+            "text view query text must contain valid Unicode",
+            parameter,
+            source,
+            address=address,
+            context={"maximum_scan_bytes": _MAX_TEXT_QUERY_SCAN_BYTES},
+        ) from error
+    flattened = sanitize("".join(prefix)).replace("\n", " ")
     return _bounded_text_bytes(flattened, MAX_TEXT_SEARCH_BYTES)
 
 
@@ -197,7 +307,11 @@ def _normalize_align(value: str) -> str:
 
 def _view_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("TextView requires a WidgetConfig")
+        raise _text_view_argument(
+            "TextView requires a WidgetConfig",
+            "config",
+            "avui.widgets.TextView",
+        )
     return replace(
         config,
         type_name="TextView" if config.type_name == "Widget" else config.type_name,
@@ -212,8 +326,9 @@ class TextLocation:
     grapheme: int = 0
 
     def __post_init__(self) -> None:
-        _bounded_nonnegative(self.line_id, "text location line_id", _MAX_UNSIGNED_64)
-        _bounded_nonnegative(self.grapheme, "text location grapheme", _MAX_SIGNED_64)
+        source = "avui.widgets.TextLocation"
+        _bounded_nonnegative(self.line_id, "line_id", source, _MAX_UNSIGNED_64)
+        _bounded_nonnegative(self.grapheme, "grapheme", source, _MAX_SIGNED_64)
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,10 +338,21 @@ class TextHighlightRule:
     case_sensitive: bool = True
 
     def __post_init__(self) -> None:
+        source = "avui.widgets.TextHighlightRule"
         if not isinstance(self.name, str) or not isinstance(self.needle, str):
-            raise TypeError("text highlight name and needle must be strings")
+            parameter = "name" if not isinstance(self.name, str) else "needle"
+            raise _text_view_argument(
+                "text highlight name and needle must be strings",
+                parameter,
+                source,
+            )
+        _one_line(self.needle, parameter="needle", source=source)
         if type(self.case_sensitive) is not bool:
-            raise TypeError("text highlight case sensitivity must be a boolean")
+            raise _text_view_argument(
+                "text highlight case sensitivity must be a boolean",
+                "case_sensitive",
+                source,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,14 +362,23 @@ class TextDecorationSpan:
     style_part: str
 
     def __post_init__(self) -> None:
+        source = "avui.widgets.TextDecorationSpan"
         _bounded_nonnegative(
-            self.grapheme_start, "decoration span start", _MAX_SIGNED_64
+            self.grapheme_start, "grapheme_start", source, _MAX_SIGNED_64
         )
-        _bounded_nonnegative(self.grapheme_end, "decoration span end", _MAX_SIGNED_64)
+        _bounded_nonnegative(self.grapheme_end, "grapheme_end", source, _MAX_SIGNED_64)
         if self.grapheme_start >= self.grapheme_end:
-            raise ValueError("decoration span must be a non-empty ordered range")
+            raise _text_view_argument(
+                "decoration span must be a non-empty ordered range",
+                "grapheme_start/grapheme_end",
+                source,
+            )
         if not isinstance(self.style_part, str):
-            raise TypeError("decoration span style part must be a string")
+            raise _text_view_argument(
+                "decoration span style part must be a string",
+                "style_part",
+                source,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,13 +388,29 @@ class TextLineDecoration:
     spans: tuple[TextDecorationSpan, ...] = ()
 
     def __post_init__(self) -> None:
-        _bounded_nonnegative(self.line_id, "line decoration ID", _MAX_UNSIGNED_64)
+        source = "avui.widgets.TextLineDecoration"
+        _bounded_nonnegative(self.line_id, "line_id", source, _MAX_UNSIGNED_64)
         if not isinstance(self.line_class, str):
-            raise TypeError("line decoration class must be a string")
+            raise _text_view_argument(
+                "line decoration class must be a string",
+                "line_class",
+                source,
+            )
         if not isinstance(self.spans, tuple) or any(
             not isinstance(span, TextDecorationSpan) for span in self.spans
         ):
-            raise TypeError("line decoration spans must be a tuple of typed spans")
+            raise _text_view_argument(
+                "line decoration spans must be a tuple of typed spans",
+                "spans",
+                source,
+            )
+        if len(self.spans) > MAX_TEXT_DECORATION_SPANS_PER_LINE:
+            raise _text_view_argument(
+                "line decoration spans exceed the per-line bound",
+                "spans",
+                source,
+                context={"maximum_items": MAX_TEXT_DECORATION_SPANS_PER_LINE},
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,21 +420,26 @@ class TextSearchMatch:
     grapheme_end: int = 0
 
     def __post_init__(self) -> None:
-        _bounded_nonnegative(
-            self.line_id, "text search match line_id", _MAX_UNSIGNED_64
-        )
+        source = "avui.widgets.TextSearchMatch"
+        _bounded_nonnegative(self.line_id, "line_id", source, _MAX_UNSIGNED_64)
         _bounded_nonnegative(
             self.grapheme_start,
-            "text search match grapheme_start",
+            "grapheme_start",
+            source,
             _MAX_SIGNED_64,
         )
         _bounded_nonnegative(
             self.grapheme_end,
-            "text search match grapheme_end",
+            "grapheme_end",
+            source,
             _MAX_SIGNED_64,
         )
         if self.grapheme_end < self.grapheme_start:
-            raise ValueError("text search match grapheme range must be ordered")
+            raise _text_view_argument(
+                "text search match grapheme range must be ordered",
+                "grapheme_start/grapheme_end",
+                source,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,9 +460,13 @@ class TextView(DataWidget):
 
     def __init__(self, config: WidgetConfig, buffer: TextBuffer | None = None) -> None:
         if buffer is not None and not isinstance(buffer, TextBuffer):
-            raise TypeError("text-view.buffer must be a TextBuffer")
+            raise _text_view_argument(
+                "text-view.buffer must be a TextBuffer",
+                "buffer",
+                "avui.widgets.TextView",
+            )
         super().__init__(_view_config(config))
-        self._buffer = buffer or TextBuffer()
+        self._buffer = TextBuffer() if buffer is None else buffer
         self._wrap_cache = TextWrapCache()
 
         host = self.properties
@@ -466,7 +626,11 @@ class TextView(DataWidget):
 
     def set_wrap(self, value: TextWrap) -> bool:
         if not isinstance(value, TextWrap):
-            raise TypeError("text view wrap must be a TextWrap")
+            raise self._public_argument_failure(
+                "set_wrap",
+                "value",
+                "text view wrap must be a TextWrap",
+            )
         return self._wrap.set(value.value)
 
     @property
@@ -475,7 +639,11 @@ class TextView(DataWidget):
 
     def set_align(self, value: TextAlign) -> bool:
         if not isinstance(value, TextAlign):
-            raise TypeError("text view alignment must be a TextAlign")
+            raise self._public_argument_failure(
+                "set_align",
+                "value",
+                "text view alignment must be a TextAlign",
+            )
         return self._align.set(value.value)
 
     @property
@@ -622,30 +790,51 @@ class TextView(DataWidget):
 
     @staticmethod
     def _valid_highlight_name(name: str) -> bool:
-        return bool(name) and all(
-            character.isascii() and (character.isalnum() or character in "-_")
-            for character in name
-        )
+        return _valid_style_part(name)
 
     def set_highlights(self, rules: Sequence[TextHighlightRule]) -> bool:
-        if isinstance(rules, (str, bytes)) or any(
-            not isinstance(rule, TextHighlightRule) for rule in rules
-        ):
-            raise TypeError(
-                "text view highlights must contain TextHighlightRule values"
+        if isinstance(rules, (str, bytes)) or not isinstance(rules, Sequence):
+            raise self._public_argument_failure(
+                "set_highlights",
+                "rules",
+                "text view highlights must be a sequence of TextHighlightRule values",
             )
-        if len(rules) > MAX_TEXT_HIGHLIGHT_RULES:
-            raise WidgetError(
-                f"text-view.highlight: at most {MAX_TEXT_HIGHLIGHT_RULES} rules are allowed"
-            )
+        typed_rules: list[TextHighlightRule] = []
+        try:
+            for index, rule in enumerate(rules):
+                if index >= MAX_TEXT_HIGHLIGHT_RULES:
+                    raise WidgetError(
+                        "text-view.highlight: at most "
+                        f"{MAX_TEXT_HIGHLIGHT_RULES} rules are allowed"
+                    )
+                if not isinstance(rule, TextHighlightRule):
+                    raise self._public_argument_failure(
+                        "set_highlights",
+                        "rules",
+                        "text view highlights must contain TextHighlightRule values",
+                    )
+                typed_rules.append(rule)
+        except (ArgumentError, WidgetError):
+            raise
+        except Exception as error:
+            raise self._public_argument_failure(
+                "set_highlights",
+                "rules",
+                "text view highlights could not be read safely",
+            ) from error
         names: set[str] = set()
         normalized: list[TextHighlightRule] = []
-        for rule in rules:
+        for rule in typed_rules:
             if not self._valid_highlight_name(rule.name):
                 raise WidgetError(
                     "text-view.highlight: name must use ASCII identifier characters"
                 )
-            needle = _one_line(rule.needle)
+            needle = _one_line(
+                rule.needle,
+                parameter="rules",
+                source="avui.widgets.text_view.TextView.set_highlights",
+                address=self.address,
+            )
             if not needle:
                 raise WidgetError("text-view.highlight: needle must not be empty")
             if rule.name in names:
@@ -664,16 +853,39 @@ class TextView(DataWidget):
         return dict(self._line_decorations)
 
     def set_line_decorations(self, decorations: Sequence[TextLineDecoration]) -> bool:
-        if isinstance(decorations, (str, bytes)) or any(
-            not isinstance(item, TextLineDecoration) for item in decorations
+        if isinstance(decorations, (str, bytes)) or not isinstance(
+            decorations, Sequence
         ):
-            raise TypeError("text line decorations must contain typed values")
-        if len(decorations) > MAX_TEXT_LINE_DECORATIONS:
-            raise WidgetError(
-                f"text-view.decorations: at most {MAX_TEXT_LINE_DECORATIONS} lines are allowed"
+            raise self._public_argument_failure(
+                "set_line_decorations",
+                "decorations",
+                "text line decorations must be a sequence of typed values",
             )
+        typed_decorations: list[TextLineDecoration] = []
+        try:
+            for index, item in enumerate(decorations):
+                if index >= MAX_TEXT_LINE_DECORATIONS:
+                    raise WidgetError(
+                        "text-view.decorations: at most "
+                        f"{MAX_TEXT_LINE_DECORATIONS} lines are allowed"
+                    )
+                if not isinstance(item, TextLineDecoration):
+                    raise self._public_argument_failure(
+                        "set_line_decorations",
+                        "decorations",
+                        "text line decorations must contain typed values",
+                    )
+                typed_decorations.append(item)
+        except (ArgumentError, WidgetError):
+            raise
+        except Exception as error:
+            raise self._public_argument_failure(
+                "set_line_decorations",
+                "decorations",
+                "text line decorations could not be read safely",
+            ) from error
         selected: dict[int, TextLineDecoration] = {}
-        for decoration in decorations:
+        for decoration in typed_decorations:
             line = self._buffer.find_line(decoration.line_id)
             if line is None or not self._valid_highlight_name(decoration.line_class):
                 raise WidgetError(
@@ -805,9 +1017,18 @@ class TextView(DataWidget):
         self._top_wrap_row = anchor.wrap_row
 
     def scroll_rows(self, delta: int, user: bool = True) -> bool:
-        delta = _signed_64(delta, "text view row scroll delta")
+        delta = _signed_64(
+            delta,
+            "delta",
+            "avui.widgets.text_view.TextView.scroll_rows",
+            self.address,
+        )
         if type(user) is not bool:
-            raise TypeError("text view user scroll flag must be a boolean")
+            raise self._public_argument_failure(
+                "scroll_rows",
+                "user",
+                "text view user scroll flag must be a boolean",
+            )
         requested = abs(delta)
         if requested > _MAX_SCROLL_STEPS:
             return self.scroll_document(delta > 0, user)
@@ -833,9 +1054,18 @@ class TextView(DataWidget):
         return True
 
     def scroll_pages(self, pages: int, user: bool = True) -> bool:
-        pages = _signed_64(pages, "text view page scroll delta")
+        pages = _signed_64(
+            pages,
+            "pages",
+            "avui.widgets.text_view.TextView.scroll_pages",
+            self.address,
+        )
         if type(user) is not bool:
-            raise TypeError("text view user scroll flag must be a boolean")
+            raise self._public_argument_failure(
+                "scroll_pages",
+                "user",
+                "text view user scroll flag must be a boolean",
+            )
         page = max(1, self.content_rect.size.height - 1)
         delta = pages * page
         if delta > _MAX_SIGNED_64:
@@ -846,7 +1076,12 @@ class TextView(DataWidget):
 
     def scroll_document(self, end: bool, user: bool = True) -> bool:
         if type(end) is not bool or type(user) is not bool:
-            raise TypeError("text view document scroll flags must be booleans")
+            parameter = "end" if type(end) is not bool else "user"
+            raise self._public_argument_failure(
+                "scroll_document",
+                parameter,
+                "text view document scroll flags must be booleans",
+            )
         before = _Anchor(self._top_line_id, self._top_wrap_row)
         if end:
             self._scroll_to_bottom()
@@ -863,7 +1098,12 @@ class TextView(DataWidget):
         return moved
 
     def scroll_horizontal(self, cells: int) -> bool:
-        cells = _signed_64(cells, "text view horizontal scroll delta")
+        cells = _signed_64(
+            cells,
+            "cells",
+            "avui.widgets.text_view.TextView.scroll_horizontal",
+            self.address,
+        )
         if self._wrap_value is not TextWrap.NONE or cells == 0:
             return False
         current = self._horizontal_scroll
@@ -875,9 +1115,17 @@ class TextView(DataWidget):
         return True
 
     def scroll_to_line(self, line: int, column: int = 0) -> None:
-        if type(line) is not int or line < 0 or type(column) is not int or column < 0:
-            raise TypeError(
-                "text-view scroll position must contain non-negative integers"
+        if type(line) is not int or not 0 <= line <= _MAX_SIGNED_64:
+            raise self._public_argument_failure(
+                "scroll_to_line",
+                "line",
+                "text-view scroll line is outside its supported range",
+            )
+        if type(column) is not int or not 0 <= column <= _MAX_SCROLL_COLUMN:
+            raise self._public_argument_failure(
+                "scroll_to_line",
+                "column",
+                "text-view scroll column is outside its supported range",
             )
         selected = min(line, self._buffer.size - 1)
         self._top_line_id = self._buffer.line(selected).id
@@ -890,16 +1138,20 @@ class TextView(DataWidget):
         self.mark_invalidated(InvalidationClass.PAINT)
 
     def scroll_to_anchor(self, anchor: object, column: int = 0) -> bool:
+        if type(column) is not int or not 0 <= column <= _MAX_SCROLL_COLUMN:
+            raise self._public_argument_failure(
+                "scroll_to_anchor",
+                "column",
+                "text-view scroll column is outside its supported range",
+            )
         if (
-            not isinstance(anchor, dict)
+            type(anchor) is not dict
             or set(anchor) != {"lineId", "wrapRow"}
             or type(anchor["lineId"]) is not int
             or anchor["lineId"] < 0
             or anchor["lineId"] >= 2**64
             or type(anchor["wrapRow"]) is not int
-            or anchor["wrapRow"] < 0
-            or type(column) is not int
-            or column < 0
+            or not 0 <= anchor["wrapRow"] <= _MAX_SIGNED_64
         ):
             return False
         if self._line_index(anchor["lineId"]) is None:
@@ -924,9 +1176,7 @@ class TextView(DataWidget):
         width = self._text_width()
         for index in range(self._buffer.size):
             plain = self._buffer.plain_line(index)
-            rows += len(
-                self._wrap_cache.rows(self._buffer.line(index), plain)
-            )
+            rows += len(self._wrap_cache.rows(self._buffer.line(index), plain))
             if rows > viewport or (
                 self._wrap_value is TextWrap.NONE and display_width(plain) > width
             ):
@@ -1068,10 +1318,23 @@ class TextView(DataWidget):
 
     def search(self, query: str, case_sensitive: bool = False) -> bool:
         if not isinstance(query, str):
-            raise TypeError("text view search query must be a string")
+            raise self._public_argument_failure(
+                "search",
+                "query",
+                "text view search query must be a string",
+            )
         if type(case_sensitive) is not bool:
-            raise TypeError("text view search case flag must be a boolean")
-        self._search_query = _one_line(query)
+            raise self._public_argument_failure(
+                "search",
+                "case_sensitive",
+                "text view search case flag must be a boolean",
+            )
+        self._search_query = _one_line(
+            query,
+            parameter="query",
+            source="avui.widgets.text_view.TextView.search",
+            address=self.address,
+        )
         self._search_case_sensitive = case_sensitive
         self._current_match = None
         self._rebuild_search()
@@ -1141,7 +1404,12 @@ class TextView(DataWidget):
 
     def set_selection(self, start: TextLocation, end: TextLocation) -> bool:
         if not isinstance(start, TextLocation) or not isinstance(end, TextLocation):
-            raise TypeError("text view selection requires TextLocation values")
+            parameter = "start" if not isinstance(start, TextLocation) else "end"
+            raise self._public_argument_failure(
+                "set_selection",
+                parameter,
+                "text view selection requires TextLocation values",
+            )
         if not self.selectable:
             raise WidgetError("text-view.selection: selection is disabled")
         start_line = self._line_index(start.line_id)
