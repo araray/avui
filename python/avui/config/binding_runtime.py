@@ -9,6 +9,7 @@ import json
 from typing import Any, NoReturn
 
 from avui.core import Point, Size
+from avui.errors import ConfigurationError
 from avui.data import (
     BindingContext,
     BindingDeclaration,
@@ -51,7 +52,7 @@ from .construction import ConstructionPlan
 from .widget_runtime import RuntimeWidgetForest
 
 
-class BindingConstructionError(RuntimeError):
+class BindingConstructionError(ConfigurationError):
     """A declarative binding cannot form a live resolved endpoint."""
 
     def __init__(self, binding_id: str, object_path: str, detail: str) -> None:

@@ -18,6 +18,8 @@ from avui.core import (
     Size,
     Visibility,
 )
+from avui.errors import DuplicateIdError as StructuredDuplicateIdError
+from avui.errors import WidgetError as WidgetError
 from avui.events.node import PointerPolicy
 from avui.layout import (
     BoxModel,
@@ -50,11 +52,7 @@ if TYPE_CHECKING:
     from .tree import WidgetTree
 
 
-class WidgetError(RuntimeError):
-    """A widget identity, lifecycle, structure, or state-contract failure."""
-
-
-class DuplicateIdError(WidgetError):
+class DuplicateIdError(StructuredDuplicateIdError):
     """An application ID claimed by two widgets, retaining both authorities."""
 
     def __init__(
@@ -70,7 +68,12 @@ class DuplicateIdError(WidgetError):
             f"widget.duplicate-id: id {duplicate_id!r} is already claimed "
             f"(existing claimant provenance: {existing_provenance.value}, "
             f"incoming claimant provenance: {incoming_provenance.value}) "
-            "(AVUI-DOM-006)"
+            "(AVUI-DOM-006)",
+            context={
+                "duplicate_id": duplicate_id,
+                "existing_provenance": existing_provenance.value,
+                "incoming_provenance": incoming_provenance.value,
+            },
         )
 
 

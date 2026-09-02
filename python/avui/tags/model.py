@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from enum import Enum
 import unicodedata
 
+from avui.errors import ValidationError
+
 MAX_TAG_LENGTH = 64
 MAX_SEGMENT_LENGTH = 32
 _TRIM_WHITESPACE = " \t\r\n\v\f"
@@ -33,7 +35,7 @@ class TagErrorReason(str, Enum):
     DERIVED_TAG_READ_ONLY = "DerivedTagReadOnly"
 
 
-class TagError(ValueError):
+class TagError(ValidationError):
     """Typed tag validation failure with source context."""
 
     def __init__(

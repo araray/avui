@@ -6,12 +6,14 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+from avui.errors import LayoutError
+
 MAX_CELLS_VALUE = 1_000_000
 MAX_PERCENT_VALUE = 10_000
 MAX_FR_WEIGHT = 10_000
 
 
-class UnitError(ValueError):
+class UnitError(LayoutError):
     """A layout-unit grammar or value-range violation."""
 
 

@@ -15,6 +15,7 @@ from typing import TypeVar, cast
 from avui.backend.base import Backend, InputModes
 from avui.backend.capabilities import CapabilityProfile, MouseMode
 from avui.core import Point, Rect
+from avui.errors import LifecycleError as StructuredLifecycleError
 from avui.render.pipeline import FramePipeline
 from avui.render.style import Style
 
@@ -23,7 +24,7 @@ from .event import Event
 from .queue import Lane, Message, PostResult, lane_batch_cap, lane_capacity
 
 
-class RuntimeSessionError(RuntimeError):
+class RuntimeSessionError(StructuredLifecycleError):
     pass
 
 

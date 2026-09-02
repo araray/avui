@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import NoReturn
 
+from avui.errors import CapabilityError
+
 
 class SecretError(str, Enum):
     NONE = "none"
@@ -122,7 +124,7 @@ class SecretResolutionError:
             raise TypeError("secret resolution reference parts must be text")
 
 
-class SecretResolutionFailure(RuntimeError):
+class SecretResolutionFailure(CapabilityError):
     """Value-free failure carrying only a closed kind and reference identity."""
 
     def __init__(self, error: SecretResolutionError) -> None:

@@ -18,6 +18,7 @@ from avui.commands import (
     KeymapLayer,
 )
 from avui.core import Availability, Enablement, Visibility
+from avui.errors import ConfigurationError
 from avui.input import parse_key_chord
 from avui.tags import (
     DiagnosticSeverity,
@@ -30,7 +31,7 @@ from .construction import ConstructionPlan
 from .widget_runtime import RuntimeWidgetForest
 
 
-class CommandConstructionError(RuntimeError):
+class CommandConstructionError(ConfigurationError):
     """A declarative alias or keymap cannot form a live route."""
 
     def __init__(self, command_id: str, object_path: str, detail: str) -> None:

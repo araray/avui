@@ -12,6 +12,7 @@ import signal
 import threading
 from types import MappingProxyType
 
+from avui.errors import CommandError
 from avui.secrets import (
     SecretError,
     SecretProvider,
@@ -60,7 +61,7 @@ class CommandErrorKind(str, Enum):
     INTERNAL = "internal"
 
 
-class CommandResolutionError(RuntimeError):
+class CommandResolutionError(CommandError):
     def __init__(
         self,
         kind: CommandErrorKind,

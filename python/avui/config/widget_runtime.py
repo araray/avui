@@ -8,6 +8,7 @@ import math
 from typing import Any, NoReturn, cast
 
 from avui.core import Point, Size
+from avui.errors import ConfigurationError
 from avui.data import (
     JsonValue,
     KeyedListModel,
@@ -60,7 +61,7 @@ from avui.widgets.builtins import (
 from .construction import ConstructionPlan
 
 
-class RuntimeConstructionError(RuntimeError):
+class RuntimeConstructionError(ConfigurationError):
     """A validated widget declaration that cannot form a live widget."""
 
     def __init__(self, widget_id: str, object_path: str, detail: str) -> None:

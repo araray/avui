@@ -22,6 +22,7 @@ from avui.core import (
     encode_segment,
     parse_address,
 )
+from avui.errors import WidgetError
 
 from .index import TagIndex
 from .model import Provenance, Tag, validate_assignment
@@ -83,7 +84,7 @@ class GroupResult:
         }
 
 
-class GroupOperationError(RuntimeError):
+class GroupOperationError(WidgetError):
     """A request-wide group-operation preflight or resolution failure."""
 
 

@@ -11,6 +11,7 @@ import json
 import math
 
 from avui.core import Address, Availability, address_to_string
+from avui.errors import LifecycleError
 
 from .clock import Clock
 from .event import Event, EventEmitter, EventPhase
@@ -32,11 +33,11 @@ class ViewState(str, Enum):
     TERMINATED = "TERMINATED"
 
 
-class ViewRegistryError(RuntimeError):
+class ViewRegistryError(LifecycleError):
     pass
 
 
-class ViewLifecycleError(RuntimeError):
+class ViewLifecycleError(LifecycleError):
     """Typed illegal View lifecycle edge."""
 
     def __init__(

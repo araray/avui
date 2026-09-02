@@ -12,6 +12,8 @@ from enum import Enum, auto
 import math
 from typing import Any, Final
 
+from avui.errors import ValidationError
+
 from .models import json_type_name
 from .regex_lite import BudgetRegex, RegexCompileError
 from .transforms import (
@@ -48,7 +50,7 @@ class TransformGrammarLimits:
                 raise ValueError(f"transform grammar {name} must be positive")
 
 
-class TransformCompileError(ValueError):
+class TransformCompileError(ValidationError):
     def __init__(self, message: str, position: int = 0) -> None:
         if not isinstance(message, str) or not message:
             raise ValueError("transform compile error requires a message")

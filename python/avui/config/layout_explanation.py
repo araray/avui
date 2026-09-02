@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from avui.core import Size
+from avui.errors import LayoutError
 from avui.layout import LayoutContext, LayoutEngine, LayoutRecord, LayoutRecorder
 from avui.style import compile_selector
 from avui.tags import TypeRegistry
@@ -18,7 +19,7 @@ from .model_runtime import instantiate_model_graph
 from .widget_runtime import RuntimeWidgetForest, instantiate_widget_forest
 
 
-class LayoutExplanationError(RuntimeError):
+class LayoutExplanationError(LayoutError):
     """Base error for a valid plan that cannot produce an explanation."""
 
 

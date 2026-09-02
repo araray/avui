@@ -30,6 +30,7 @@ from avui.data import (
     ProviderManager,
 )
 from avui.events import effectively_visible, hit_test
+from avui.errors import ProtocolError
 from avui.focus import FocusNode
 from avui.input import parse_key_chord
 from avui.runtime import AppState, Application, EventEmitter, ViewState
@@ -90,7 +91,7 @@ _WATCH_OBJECT_CLASSES: Final = frozenset(
 )
 
 
-class ControlObjectResolverError(ValueError):
+class ControlObjectResolverError(ProtocolError):
     """A live resolver or inspection report violates its bounded contract."""
 
 

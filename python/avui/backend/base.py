@@ -9,6 +9,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Sequence
 
 from avui.core import Point, Rect, Size
+from avui.errors import BackendError as StructuredBackendError
 from avui.render import Cell, Cursor, Style
 
 if TYPE_CHECKING:
@@ -22,11 +23,16 @@ class BackendErrorKind(str, Enum):
     FATAL = "fatal"
 
 
-class BackendError(RuntimeError):
+class BackendError(StructuredBackendError):
     """Typed backend failure with safe operation context."""
 
     def __init__(self, kind: BackendErrorKind, operation: str, detail: str) -> None:
-        super().__init__(f"{operation}: {detail}")
+        super().__init__(
+            f"{operation}: {detail}",
+            code="io.backend_operation_failed",
+            retry_safe=kind is BackendErrorKind.RECOVERABLE,
+            context={"kind": kind.value, "operation": operation},
+        )
         self.kind = kind
         self.operation = operation
 

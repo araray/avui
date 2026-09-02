@@ -10,6 +10,7 @@ from enum import Enum
 import math
 from typing import Any
 
+from avui.errors import ProviderError as StructuredProviderError
 from avui.runtime import RuntimeQueue, Scheduler, Scope
 
 from .sample import SampleError, _copy_exact_json
@@ -75,7 +76,7 @@ class ProviderReason:
     TEARDOWN_COMPLETE = "teardown-complete"
 
 
-class ProviderError(RuntimeError):
+class ProviderError(StructuredProviderError):
     """An invalid provider declaration, access, or lifecycle operation."""
 
     def __init__(
@@ -89,8 +90,19 @@ class ProviderError(RuntimeError):
             if isinstance(current_state, ProviderState)
             else current_state
         )
+        try:
+            provider_context = provider_id.encode("utf-8").decode("utf-8")
+        except UnicodeError:
+            provider_context = "<invalid-unicode>"
         super().__init__(
-            f"provider {provider_id!r}: cannot {operation} from state {state}"
+            f"provider {provider_id!r}: cannot {operation} from state {state}",
+            code="io.provider_invalid_state",
+            retry_safe=False,
+            context={
+                "provider_id": provider_context,
+                "current_state": state,
+                "operation": operation,
+            },
         )
         self.current_state = state
         self.operation = operation

@@ -8,6 +8,7 @@ from enum import Enum
 from types import MappingProxyType
 from avui.core import PersistenceField, Sensitivity
 from avui.core.persistence import JsonValue, exact_json_value
+from avui.errors import PersistenceError
 
 from .snapshot import SnapshotSection
 
@@ -20,7 +21,7 @@ class CaptureErrorCode(str, Enum):
     DUPLICATE_STABLE_ID = "duplicate-stable-id"
 
 
-class CaptureError(ValueError):
+class CaptureError(PersistenceError):
     """Declared state could not be safely projected into a snapshot."""
 
     def __init__(self, code: CaptureErrorCode, message: str) -> None:

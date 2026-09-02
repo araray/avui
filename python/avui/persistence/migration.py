@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
 
+from avui.errors import PersistenceError
+
 from .snapshot import SnapshotError, SnapshotSection
 
 SectionMigrator = Callable[[Mapping[str, object]], Mapping[str, object]]
@@ -19,7 +21,7 @@ class MigrationErrorCode(str, Enum):
     DUPLICATE_REGISTRATION = "duplicate-registration"
 
 
-class MigrationError(ValueError):
+class MigrationError(PersistenceError):
     def __init__(self, code: MigrationErrorCode, message: str) -> None:
         super().__init__(message)
         self.code = code

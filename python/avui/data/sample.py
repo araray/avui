@@ -11,8 +11,10 @@ import re
 from typing import Any, cast
 from urllib.parse import quote, unquote
 
+from avui.errors import ValidationError
 
-class SampleError(ValueError):
+
+class SampleError(ValidationError):
     """A sample envelope is not exact, finite Schema 7.1 data."""
 
 

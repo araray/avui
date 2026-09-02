@@ -19,6 +19,7 @@ from avui.control.audit import (
     AuditRecord,
 )
 from avui.core.persistence import JsonValue
+from avui.errors import PersistenceError
 
 AUDIT_LOG_SCHEMA: Final = "avui.auditlog/v1"
 DEFAULT_MAX_SEGMENT_RECORDS: Final = 512
@@ -29,7 +30,7 @@ _SEGMENT_NAME = re.compile(r"^seg_([0-9]{20})\.jsonl$")
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
-class AuditStorageError(RuntimeError):
+class AuditStorageError(PersistenceError):
     """The durable audit trail cannot be opened, verified, or extended."""
 
 

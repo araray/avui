@@ -9,13 +9,14 @@ import json
 from typing import Any, Mapping
 
 from avui.core import Point, Rect, Size
+from avui.errors import RenderError
 
 from .canvas import Canvas
 from .cell import Cell
 from .style import Attr, Color, ColorKind, Style
 
 
-class DisplayListError(ValueError):
+class DisplayListError(RenderError, ValueError):
     pass
 
 

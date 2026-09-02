@@ -11,11 +11,8 @@ import math
 from threading import RLock
 from typing import Any
 
+from avui.errors import CommandError as CommandError
 from avui.runtime import Event, EventEmitter, EventPhase
-
-
-class CommandError(ValueError):
-    """Invalid command metadata, arguments, or invocation contract."""
 
 
 def _json_copy(value: Any) -> Any:

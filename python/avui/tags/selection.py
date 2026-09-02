@@ -20,6 +20,7 @@ from avui.core import (
     address_to_string,
     parse_address,
 )
+from avui.errors import WidgetError
 from avui.runtime.application import Application
 
 from .index import QueryPlan, QueryResult, TagIndex
@@ -42,7 +43,7 @@ class SelectionMode(str, Enum):
     FROZEN = "frozen"
 
 
-class SelectionError(RuntimeError):
+class SelectionError(WidgetError):
     """A named-selection identity, query, resolution, or schema failure."""
 
 

@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
+from avui.errors import ValidationError
+
 
 DEFAULT_REGEX_BUDGET = 250_000
 MAX_REGEX_REPEAT = 256
@@ -19,7 +21,7 @@ MAX_REGEX_PATTERN_CODEPOINTS = 4_096
 _INFINITY = 2**32 - 1
 
 
-class RegexCompileError(ValueError):
+class RegexCompileError(ValidationError):
     """A malformed or unsupported bounded-regex declaration."""
 
     def __init__(self, message: str, position: int) -> None:

@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from avui.errors import ValidationError
+
 _SCHEME = "avui://"
 _UNRESERVED = frozenset(
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
@@ -47,7 +49,7 @@ class AddressErrorReason(str, Enum):
     INVALID_CHAIN = "InvalidChain"
 
 
-class AddressError(ValueError):
+class AddressError(ValidationError):
     """Typed address failure carrying the violated codec/chain rule."""
 
     def __init__(self, reason: AddressErrorReason, detail: str) -> None:

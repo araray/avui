@@ -10,6 +10,7 @@ from types import MappingProxyType
 
 from avui.core import PersistenceField, Sensitivity
 from avui.core.persistence import JsonValue
+from avui.errors import PersistenceError
 
 from .capture import CaptureError, validate_declared_value
 from .snapshot import SnapshotSection
@@ -24,7 +25,7 @@ class RestoreErrorCode(str, Enum):
     INVALID_DECLARATION = "invalid-declaration"
 
 
-class RestoreError(ValueError):
+class RestoreError(PersistenceError):
     def __init__(self, code: RestoreErrorCode, message: str) -> None:
         super().__init__(message)
         self.code = code

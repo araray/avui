@@ -16,6 +16,8 @@ from types import FunctionType
 from typing import Final, cast
 import weakref
 
+from avui.errors import ValidationError
+
 from .queue import Lane, Message, PostResult, RuntimeQueue
 from .scheduler import Scheduler
 from .scope import Scope
@@ -31,7 +33,7 @@ WidgetWorkerFunction = Callable[[object], object]
 WidgetWorkerCompletionCallback = Callable[["WidgetWorkerCompletion"], None]
 
 
-class WidgetWorkerRegistrationError(ValueError):
+class WidgetWorkerRegistrationError(ValidationError):
     """A callable cannot cross the worker boundary by qualified name."""
 
 

@@ -10,6 +10,8 @@ from enum import Enum
 import math
 from typing import Generic, Literal, TypeVar, cast
 
+from avui.errors import WidgetError
+
 T = TypeVar("T")
 
 JsonScalar = None | bool | int | float | str
@@ -32,7 +34,7 @@ class PropertyAssignStatus(str, Enum):
     REJECTED = "rejected"
 
 
-class PropertyError(ValueError):
+class PropertyError(WidgetError, ValueError):
     """A typed conversion, validation, or property-lifecycle failure."""
 
 

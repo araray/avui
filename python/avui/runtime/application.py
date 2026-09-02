@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from enum import Enum
 from threading import Lock
 
+from avui.errors import LifecycleError as StructuredLifecycleError
+
 from .clock import Clock, SystemClock
 from .queue import DRAIN_CYCLE_BUDGET, RuntimeQueue
 from .scheduler import Scheduler
@@ -76,7 +78,7 @@ SHUTDOWN_STEPS = (
 )
 
 
-class LifecycleError(RuntimeError):
+class LifecycleError(StructuredLifecycleError):
     """An invalid lifecycle operation with safe application context."""
 
     def __init__(
@@ -87,7 +89,13 @@ class LifecycleError(RuntimeError):
     ) -> None:
         super().__init__(
             f"avui lifecycle error: app {app_id!r} in state "
-            f"{current_state.value} cannot perform {operation!r}"
+            f"{current_state.value} cannot perform {operation!r}",
+            code="runtime.invalid_lifecycle_operation",
+            context={
+                "application_id": app_id,
+                "current_state": current_state.value,
+                "operation": operation,
+            },
         )
         self.current_state = current_state
         self.operation = operation

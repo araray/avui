@@ -13,6 +13,8 @@ from enum import Enum
 import math
 from typing import TYPE_CHECKING, Final, TypeAlias, cast
 
+from avui.errors import BindingError as BindingError
+
 from .backpressure import (
     DEFAULT_BINDING_QUEUE_DEPTH,
     BindingOverflow,
@@ -30,10 +32,6 @@ BINDING_SCHEMA: Final = "avui.binding/v1"
 DEFAULT_BINDING_WINDOW_SECONDS: Final = 0.05
 _MAX_BINDING_JSON_DEPTH: Final = 64
 _MAX_BINDING_JSON_NODES: Final = 100_000
-
-
-class BindingError(RuntimeError):
-    """A malformed declaration, reference, or binding endpoint."""
 
 
 class BindingDirection(str, Enum):

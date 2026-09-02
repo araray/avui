@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, NoReturn, cast
 
+from avui.errors import ConfigurationError
 from avui.data import (
     ColumnMeta,
     EvictionPolicy,
@@ -31,7 +32,7 @@ from .construction import ConstructionPlan
 _MAX_INITIAL_RECORDS = 1_000_000
 
 
-class ModelConstructionError(RuntimeError):
+class ModelConstructionError(ConfigurationError):
     """A validated model declaration that cannot form a live model."""
 
     def __init__(self, model_id: str, object_path: str, detail: str) -> None:

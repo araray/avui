@@ -14,6 +14,7 @@ from typing import NoReturn
 from urllib.parse import quote
 import weakref
 
+from avui.errors import ConfigurationError
 from avui.backend import (
     AnsiVtConfig,
     Backend,
@@ -165,7 +166,7 @@ from .widget_runtime import (
 )
 
 
-class RuntimeHostError(RuntimeError):
+class RuntimeHostError(ConfigurationError):
     """The declarative graph cannot enter or complete a live session."""
 
     def __init__(

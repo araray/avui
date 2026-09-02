@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import string
 from collections.abc import Iterable
 
+from avui.errors import ValidationError
+
 MODIFIER_ORDER = ("ctrl", "alt", "shift", "meta")
 _NAMED_KEYS = (
     "Space",
@@ -27,7 +29,7 @@ _NAMED_KEYS = (
 )
 
 
-class KeyError(ValueError):
+class KeyError(ValidationError):
     """Malformed, unknown, or unsupported key/chord spelling."""
 
 

@@ -17,6 +17,8 @@ import math
 from types import MappingProxyType
 from typing import Final, Mapping, Never, cast
 
+from avui.errors import PersistenceError
+
 SNAPSHOT_SCHEMA: Final = "avui.snapshot/v1"
 DEFAULT_MAX_SNAPSHOT_BYTES: Final = 16 * 1024 * 1024
 _MAX_JSON_DEPTH: Final = 64
@@ -36,7 +38,7 @@ class SnapshotErrorCode(str, Enum):
     INTEGRITY_MISMATCH = "integrity-mismatch"
 
 
-class SnapshotError(ValueError):
+class SnapshotError(PersistenceError):
     """A snapshot was malformed, unsafe, corrupt, or bound to another app."""
 
     def __init__(self, code: SnapshotErrorCode, message: str) -> None:

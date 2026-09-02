@@ -8,9 +8,10 @@ import json
 from typing import Any, Mapping, TypeVar
 
 from avui.core import Size
+from avui.errors import CapabilityError
 
 
-class CapabilityProfileError(ValueError):
+class CapabilityProfileError(CapabilityError):
     pass
 
 

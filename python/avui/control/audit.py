@@ -15,6 +15,7 @@ from typing import Final, cast
 from avui.core import canonicalize_address
 from avui.core.persistence import JsonValue, exact_json_value
 from avui.data.redaction import RedactionPolicy, Redactor
+from avui.errors import ProtocolError
 
 AUDIT_SCHEMA: Final = "avui.audit/v1"
 DEFAULT_MAX_AUDIT_RECORDS: Final = 10_000
@@ -56,7 +57,7 @@ _TIMESTAMP = re.compile(
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
-class AuditError(ValueError):
+class AuditError(ProtocolError):
     """An audit declaration or bounded-retention operation is invalid."""
 
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from enum import Enum
 
+from avui.errors import LifecycleError
+
 
 class ScopeKind(str, Enum):
     APPLICATION = "application"
@@ -15,7 +17,7 @@ class ScopeKind(str, Enum):
     BINDING = "binding"
 
 
-class ScopeCleanupError(RuntimeError):
+class ScopeCleanupError(LifecycleError):
     def __init__(self, errors: tuple[BaseException, ...]) -> None:
         super().__init__(f"{len(errors)} scope cleanup callback(s) failed")
         self.errors = errors

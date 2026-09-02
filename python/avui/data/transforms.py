@@ -12,6 +12,8 @@ import time
 from typing import Any
 import weakref
 
+from avui.errors import ValidationError
+
 from .models import (
     JsonPointerSegment,
     ModelError,
@@ -28,7 +30,7 @@ _MAX_TRANSFORM_JSON_DEPTH = 64
 _MAX_TRANSFORM_JSON_NODES = 100_000
 
 
-class TransformError(ValueError):
+class TransformError(ValidationError):
     """Invalid registry mutation; transform execution errors remain values."""
 
 

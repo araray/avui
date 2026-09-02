@@ -12,13 +12,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from avui.errors import ValidationError
+
 
 DEFAULT_REGEX_BUDGET = 250_000
 MAX_REGEX_REPEAT = 256
 MAX_REGEX_NESTING = 128
 
 
-class RegexCompileError(ValueError):
+class RegexCompileError(ValidationError):
     def __init__(self, message: str, position: int) -> None:
         super().__init__(message)
         self.message = message

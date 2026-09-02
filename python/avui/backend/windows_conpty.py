@@ -20,6 +20,7 @@ from typing import Protocol
 import weakref
 
 from avui.core import Size
+from avui.errors import BackendError as StructuredBackendError
 
 
 DEFAULT_MAX_PENDING_INPUT_BYTES = 1 << 20
@@ -41,7 +42,7 @@ class HostedTerminalErrorKind(str, Enum):
     INVALID_STATE = "invalid-state"
 
 
-class HostedTerminalError(RuntimeError):
+class HostedTerminalError(StructuredBackendError):
     """Typed hosted-terminal failure with a safe operation context."""
 
     def __init__(
@@ -56,7 +57,12 @@ class HostedTerminalError(RuntimeError):
             raise ValueError("hosted terminal error operation must be non-empty")
         if not isinstance(detail, str) or not detail:
             raise ValueError("hosted terminal error detail must be non-empty")
-        super().__init__(f"{operation}: {detail}")
+        super().__init__(
+            f"{operation}: {detail}",
+            code="io.hosted_terminal_error",
+            retry_safe=kind is HostedTerminalErrorKind.IO_FAILED,
+            context={"kind": kind.value, "operation": operation},
+        )
         self.kind = kind
         self.operation = operation
 

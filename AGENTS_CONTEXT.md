@@ -15219,3 +15219,37 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   boundary failures, then build the high-level `Application`/`View`/`Container`
   facade and explicit per-application bootstrap. Do not satisfy AVUI-PY-003
   with aliases that lack the specified behavior.
+
+### R62 — structured Python failure boundary (AVUI-PY-007 PARTIAL)
+
+- Added the standalone `avui.errors` hierarchy required by recovered file 12:
+  `AvuiError` plus configuration, validation, lifecycle, widget/not-found/
+  duplicate-ID, layout, render, backend, provider, binding, command,
+  persistence, plugin, and capability catch boundaries. The complete hierarchy
+  is re-exported from top-level `avui` without importing a backend or terminal.
+- Every structured error carries a bounded stable code, one of the five C-ABI-
+  compatible categories, retry safety (with `retryable` alias), an immutable
+  exact-JSON context capped at 16 KiB, and bounded remediation. `to_record()`
+  produces the language-neutral error projection. `WidgetNotFoundError`
+  provides the specified expected/actual type and address context plus
+  `app.get()` remediation.
+- Migrated every named production exception that directly inherited
+  `ValueError` or `RuntimeError` into the structured root while preserving
+  prior catch compatibility. Principal lifecycle, backend, provider, and
+  duplicate-widget failures now provide exact codes and contexts. Only the two
+  private Win32/ConPTY native API helper exceptions remain unstructured; their
+  containing backends translate them before public escape.
+- Added source-level enforcement against new named bare exception roots and
+  focused behavioral tests for top-level hierarchy, immutable/exact/bounded
+  context, record projection, lookup remediation, concrete-domain subclassing,
+  and retained `ValueError` compatibility. Added `docs/python_errors.md` as the
+  practical consumer contract.
+- Verification: the final complete Python suite passes with 1,801 passed and
+  18 skipped. An earlier run exposed only the control-envelope enum code being
+  set before its new base constructor; the corrected order passes both the
+  focused control/error slice and the final suite. Ruff and strict mypy are
+  clean across all 209 production source files.
+- Remaining for AVUI-PY-007: audit each curated public method that still emits
+  a bare built-in argument/value failure and add exact address/source context
+  to the remaining generic domain subclasses. Next afterward: the real
+  high-level Application/View/Container facade and isolated bootstrap.

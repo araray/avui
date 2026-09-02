@@ -10,6 +10,8 @@ from enum import Enum
 from types import MappingProxyType
 from weakref import ref
 
+from avui.errors import LifecycleError
+
 from .clock import Clock
 from .ipc import (
     IpcDecodeError,
@@ -201,7 +203,7 @@ class ViewWorkerStatus(str, Enum):
     EXHAUSTED = "exhausted"
 
 
-class ViewWorkerSupervisorError(RuntimeError):
+class ViewWorkerSupervisorError(LifecycleError):
     pass
 
 

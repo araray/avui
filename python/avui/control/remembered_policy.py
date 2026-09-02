@@ -12,6 +12,7 @@ import time
 from typing import Final, cast
 
 from avui.core.persistence import JsonValue, exact_json_value
+from avui.errors import CapabilityError
 from avui.persistence import SnapshotSection
 
 from .session import GrantId
@@ -25,7 +26,7 @@ _MAX_TIMESTAMP_MS: Final = (1 << 63) - 1
 _SEQUENCE = itertools.count(1)
 
 
-class RememberedPolicyError(ValueError):
+class RememberedPolicyError(CapabilityError):
     """A remembered decision or persisted policy section is invalid."""
 
 

@@ -8,6 +8,7 @@ from typing import Any
 
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.core import Size
+from avui.errors import RenderError
 from avui.layout import LayoutEngine, LayoutEngineConfig
 from avui.render import FramePipeline, PipelineConfig
 from avui.runtime import Application, VirtualClock
@@ -32,7 +33,7 @@ from .theme_runtime import (
 from .widget_runtime import instantiate_widget_forest
 
 
-class PlainRenderError(RuntimeError):
+class PlainRenderError(RenderError):
     """A one-frame application cannot be constructed or painted."""
 
     def __init__(self, detail: str, *, environment_error: bool = False) -> None:

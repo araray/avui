@@ -10,6 +10,7 @@ import re
 from typing import Final, Never, Sequence
 
 from avui import __version__
+from avui.errors import CapabilityError
 
 CAPABILITY_PROFILE: Final = "avui.capability/v1"
 CONTROL_ENVELOPE: Final = "avui.control/v1"
@@ -61,7 +62,7 @@ _DEVIATION_REASONS: Final = frozenset(
 _DEVIATION_ID = re.compile(r"^[A-Z0-9][A-Z0-9._-]*$")
 
 
-class CapabilityProfileError(ValueError):
+class CapabilityProfileError(CapabilityError):
     """An implementation capability profile violates Schema 11.3."""
 
 

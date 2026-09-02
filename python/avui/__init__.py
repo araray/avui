@@ -117,3 +117,44 @@ side-effect-free native Python services too.
 """
 
 __version__ = "0.0.0"
+
+from .errors import (  # noqa: E402  (version stays available during re-entry)
+    AvuiError,
+    BackendError,
+    BindingError,
+    CapabilityError,
+    CommandError,
+    ConfigurationError,
+    DuplicateIdError,
+    ErrorCategory,
+    LayoutError,
+    LifecycleError,
+    PersistenceError,
+    PluginError,
+    ProviderError,
+    RenderError,
+    ValidationError,
+    WidgetError,
+    WidgetNotFoundError,
+)
+
+__all__ = [
+    "AvuiError",
+    "BackendError",
+    "BindingError",
+    "CapabilityError",
+    "CommandError",
+    "ConfigurationError",
+    "DuplicateIdError",
+    "ErrorCategory",
+    "LayoutError",
+    "LifecycleError",
+    "PersistenceError",
+    "PluginError",
+    "ProviderError",
+    "RenderError",
+    "ValidationError",
+    "WidgetError",
+    "WidgetNotFoundError",
+    "__version__",
+]

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from avui.core import Point, Rect, Size
 from avui.core.geometry import viewport_rect
+from avui.errors import RenderError
 
 from .cell import Cell
 from .style import Style
@@ -138,7 +139,7 @@ class Canvas:
         return viewport_rect(self._size)
 
 
-class PaintError(RuntimeError):
+class PaintError(RenderError):
     pass
 
 

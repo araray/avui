@@ -20,6 +20,7 @@ from avui.commands import (
 )
 from avui.core import Point, Rect, Size, Visibility
 from avui.data import TreeModel
+from avui.errors import WidgetError
 from avui.events import EventContext, EventRouter
 from avui.focus import FocusManager
 from avui.layout import LayoutContext
@@ -130,7 +131,7 @@ class AgentGraphNode:
             raise TypeError("agent graph tags must be TagAssignment values")
 
 
-class AgentGraphError(ValueError):
+class AgentGraphError(WidgetError, ValueError):
     pass
 
 

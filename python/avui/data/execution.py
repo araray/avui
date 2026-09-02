@@ -15,6 +15,8 @@ import threading
 import time
 from types import MappingProxyType
 
+from avui.errors import CapabilityError, ValidationError
+
 from .models import JsonObject
 from .parsers import sanitize_for_parsing
 from .redaction import Redactor
@@ -30,7 +32,7 @@ _POLL_SECONDS = 0.010
 _HOOK_NAME = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 
 
-class TokenizeError(ValueError):
+class TokenizeError(ValidationError):
     def __init__(self, message: str, position: int) -> None:
         super().__init__(f"{message} at byte offset {position}")
         self.message = message
@@ -599,7 +601,7 @@ def run_process(
     )
 
 
-class SandboxHookError(RuntimeError):
+class SandboxHookError(CapabilityError):
     pass
 
 

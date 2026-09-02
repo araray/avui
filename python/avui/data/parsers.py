@@ -17,6 +17,7 @@ import json
 from types import MappingProxyType
 from typing import cast
 
+from avui.errors import ValidationError
 from avui.text import REPLACEMENT_CHAR, code_point_width
 
 from .models import JsonObject, JsonValue
@@ -46,7 +47,7 @@ MAX_TAB_WIDTH = 255
 _MAX_I64 = 2**63 - 1
 
 
-class ParserError(ValueError):
+class ParserError(ValidationError):
     """An invalid parser declaration or parser lifecycle operation."""
 
 

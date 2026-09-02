@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 import math
 from typing import Any, NoReturn
 
+from avui.errors import ConfigurationError
 from avui.data import (
     BackoffKind,
     CoalesceMode,
@@ -27,7 +28,7 @@ from avui.runtime import Application
 from .construction import ConstructionPlan
 
 
-class ProviderConstructionError(RuntimeError):
+class ProviderConstructionError(ConfigurationError):
     """A validated provider declaration cannot form a live provider."""
 
     def __init__(self, provider_id: str, object_path: str, detail: str) -> None:

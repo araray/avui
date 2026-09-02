@@ -11,6 +11,7 @@ from threading import Lock
 from typing import Final
 
 from avui.core import AddressError, canonicalize_address, encode_segment, parse_address
+from avui.errors import LifecycleError, ProtocolError
 from avui.runtime import Event, EventEmitter, Scheduler
 
 from .approval import ApprovalRegistry
@@ -24,11 +25,11 @@ MAX_CONTROL_SESSIONS: Final = 8
 MAX_GRANT_QUALIFIER_CHARACTERS: Final = 4_096
 
 
-class SessionError(ValueError):
+class SessionError(ProtocolError):
     """A control-session declaration or lifecycle transition is invalid."""
 
 
-class SessionCleanupError(RuntimeError):
+class SessionCleanupError(LifecycleError):
     """A transition completed, but one or more state-entry cleanups failed."""
 
     def __init__(self, errors: tuple[BaseException, ...]) -> None:

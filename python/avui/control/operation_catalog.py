@@ -10,6 +10,8 @@ import json
 from types import MappingProxyType
 from typing import Final, Mapping, Never
 
+from avui.errors import ProtocolError
+
 from .capabilities import CONTROL_GRANTS, CONTROL_OPERATIONS
 
 OPERATION_CATALOG_SCHEMA: Final = "avui.control.operations/v1"
@@ -35,7 +37,7 @@ _TARGET_CLASSES: Final = frozenset(
 )
 
 
-class OperationCatalogError(ValueError):
+class OperationCatalogError(ProtocolError):
     """The closed operation catalog is malformed or inconsistent."""
 
 

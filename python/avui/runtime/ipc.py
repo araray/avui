@@ -13,6 +13,8 @@ from types import MappingProxyType
 from typing import Final, Mapping
 import zlib
 
+from avui.errors import ProtocolError
+
 
 DEFAULT_MAX_FRAME: Final = 32 * 1024 * 1024
 ABSOLUTE_MAX_FRAME: Final = 0xFFFF_FFFF
@@ -90,7 +92,7 @@ class IpcDecodeBatch:
     errors: tuple[IpcDecodeError, ...]
 
 
-class IpcCodecError(RuntimeError):
+class IpcCodecError(ProtocolError):
     def __init__(self, code: IpcErrorCode, message: str) -> None:
         super().__init__(message)
         self.code = code
@@ -768,7 +770,7 @@ class IpcHandshakeErrorCode(str, Enum):
     NO_COMMON_CODEC = "no-common-codec"
 
 
-class IpcHandshakeError(RuntimeError):
+class IpcHandshakeError(ProtocolError):
     def __init__(self, code: IpcHandshakeErrorCode, message: str) -> None:
         super().__init__(message)
         self.code = code

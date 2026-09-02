@@ -9,6 +9,7 @@ import math
 from typing import Any, Callable, ClassVar, Final, cast
 
 from avui.core import validate_address
+from avui.errors import ValidationError
 
 from .clock import Clock
 
@@ -126,7 +127,7 @@ class EventErrorKind(str, Enum):
     RESERVED_NAMESPACE = "reserved_namespace"
 
 
-class EventError(ValueError):
+class EventError(ValidationError):
     """Typed Schema 5.3 validation failure."""
 
     def __init__(self, kind: EventErrorKind, detail: str) -> None:

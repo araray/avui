@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, NoReturn
 
+from avui.errors import ConfigurationError
 from avui.data import (
     TransformCompileError,
     TransformExpression,
@@ -16,7 +17,7 @@ from avui.data import (
 from .construction import ConstructionPlan
 
 
-class TransformConstructionError(RuntimeError):
+class TransformConstructionError(ConfigurationError):
     """A declarative transform cannot form a bounded live expression."""
 
     def __init__(self, transform_id: str, object_path: str, detail: str) -> None:

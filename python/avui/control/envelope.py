@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import Final, Mapping, Never, cast
 
 from avui.core import AddressError, canonicalize_address, parse_address
+from avui.errors import ProtocolError
 
 from .capabilities import CONTROL_ENVELOPE, DEFAULT_MAX_ENVELOPE_BYTES
 from .operation_catalog import OperationDescriptor, operation_catalog
@@ -36,14 +37,14 @@ class ControlErrorCode(str, Enum):
     ACTION_STALE = "action.stale"
 
 
-class ControlEnvelopeError(ValueError):
+class ControlEnvelopeError(ProtocolError):
     """A control envelope is malformed, unsupported, or inadmissible."""
 
     def __init__(self, code: ControlErrorCode, message: str) -> None:
         if not isinstance(code, ControlErrorCode):
             raise TypeError("control error code must be a ControlErrorCode")
+        super().__init__(message, code=code.value)
         self.code = code
-        super().__init__(message)
 
 
 def _fail(code: ControlErrorCode, message: str) -> Never:

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from avui.core import canonicalize_address, encode_segment
 from avui.core.persistence import JsonValue, exact_json_value
+from avui.errors import CapabilityError
 from avui.runtime import Event, EventEmitter, Scheduler, Scope
 
 from .audit import AuditClientIdentity, AuditEntry, AuditLog
@@ -28,7 +29,7 @@ MAX_RETAINED_APPROVALS: Final = 1_024
 MAX_APPROVAL_ARGUMENT_BYTES: Final = 65_536
 
 
-class ApprovalError(ValueError):
+class ApprovalError(CapabilityError):
     """An approval declaration or lifecycle transition is invalid."""
 
 

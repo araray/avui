@@ -20,6 +20,7 @@ from typing import Protocol, TypeAlias, cast, runtime_checkable
 from urllib.parse import quote
 import weakref
 
+from avui.errors import ValidationError
 from avui.runtime import (
     Application,
     Lane,
@@ -61,7 +62,7 @@ class ModelNotificationCounters:
         }
 
 
-class ModelError(RuntimeError):
+class ModelError(ValidationError):
     """A rejected model declaration, mutation, or registry operation."""
 
 

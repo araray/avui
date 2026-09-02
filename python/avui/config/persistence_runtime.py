@@ -7,6 +7,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 
 from avui.core import PersistenceField, Sensitivity
+from avui.errors import PersistenceError
 from avui.persistence import (
     MigrationDiagnostic,
     RestoreField,
@@ -23,7 +24,7 @@ from avui.persistence import (
 from .construction import ConstructionPlan
 
 
-class RuntimePersistenceError(ValueError):
+class RuntimePersistenceError(PersistenceError):
     """A validated persistence declaration cannot bind to runtime state."""
 
     def __init__(self, key: str, detail: str) -> None:
