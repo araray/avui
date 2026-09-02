@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R57; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R58; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -15036,3 +15036,27 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   focused Ruff and strict mypy pass. No CI/workflow file was touched.
 - Remaining for AVUI-AGT-022: matching native package discovery/registration
   and standalone-runner configuration/trust wiring in both realizations.
+
+### R58 — controlled native REPL adapter packages (AVUI-AGT-022 PARTIAL)
+
+- Added the matching native four-kind adapter registry under the configuration
+  component. It exposes typed line-editing, completion, history-import, and
+  event-stream values, schema-validates factory configuration through the
+  shared JSON-Schema validator, bridges completion into the existing composer
+  registry, and keeps history failures diagnostic-only.
+- Native package code is application-registered rather than ambiently linked
+  or searched. A bounded `avui.repl-adapter-plugin/v1` manifest selects one
+  registered package; loader preflight verifies exact package/publisher/version/
+  capability metadata, optional code hash, framework SemVer range, configured
+  root containment and permissions, discovery allowlist, explicit trusted-code
+  decision, and deployment grants. Hardened mode admits only explicitly named
+  manifests. Packages must register exactly their four-kind manifest surface;
+  conflicts and any entrypoint exception reject the entire package atomically.
+- This is the native registered-provider path required by AVUI-AGT-022 without
+  inventing a dynamic C++ ABI ahead of the separately tracked stable-ABI work.
+  General dynamically linked plugin distribution remains AVUI-PLG work rather
+  than a hidden unstable adapter ABI.
+- Verification: warning-clean native build and 6 focused discovery/trust/hash/
+  capability/schema/failure tests pass. No CI/workflow file was touched.
+- Remaining for AVUI-AGT-022: standalone runner configuration/trust wiring and
+  profile-level completion installation before terminal mode in both runtimes.

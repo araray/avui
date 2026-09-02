@@ -261,6 +261,7 @@ if(AVUI_BUILD_CONFIG)
         src/config/command_runtime.cpp
         src/config/theme_runtime.cpp
         src/config/runtime_host.cpp
+        src/config/repl_adapter_plugins.cpp
     )
     add_library(avui::config ALIAS avui_config)
     add_library(AVUI::config ALIAS avui_config)

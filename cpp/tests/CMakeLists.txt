@@ -29,6 +29,7 @@ add_executable(avui_tests
     config/test_config_command_runtime.cpp
     config/test_config_theme_runtime.cpp
     config/test_config_runtime_host.cpp
+    config/test_repl_adapter_plugins.cpp
     test_queue.cpp
     test_scope.cpp
     runtime/test_interrupt.cpp
