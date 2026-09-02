@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -12,6 +12,7 @@ import threading
 import time
 from typing import BinaryIO, cast
 
+from avui.errors import ArgumentError
 from avui.runtime import BlockingWorkRejectedError, Lane, Message, PostResult
 from avui.secrets import (
     SecretError,
@@ -60,6 +61,23 @@ FILE_READ_CHUNK_BYTES = 64 * 1024
 DEFAULT_TAIL_INTERVAL_MS = 1_000
 
 
+def _file_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
 class FileMode(str, Enum):
     READ = "read"
     TAIL = "tail"
@@ -79,33 +97,78 @@ class FileSpec:
 
     def __post_init__(self) -> None:
         if not isinstance(self.path, str) or not self.path or "\x00" in self.path:
-            raise ValueError("file path must be non-empty NUL-free text")
+            raise _file_argument(
+                "file path must be non-empty NUL-free text",
+                "path",
+                "avui.data.FileSpec",
+            )
         if not isinstance(self.mode, FileMode):
-            raise TypeError("file mode must be a FileMode")
+            raise _file_argument(
+                "file mode must be a FileMode", "mode", "avui.data.FileSpec"
+            )
         if type(self.max_bytes) is not int or not 1 <= self.max_bytes <= MAX_FILE_BYTES:
-            raise ValueError(f"file max_bytes must be in range 1..{MAX_FILE_BYTES}")
+            raise _file_argument(
+                f"file max_bytes must be in range 1..{MAX_FILE_BYTES}",
+                "max_bytes",
+                "avui.data.FileSpec",
+                context={"minimum": 1, "maximum": MAX_FILE_BYTES},
+            )
         if not isinstance(self.parser, ParserSpec):
-            raise TypeError("file parser must be a ParserSpec")
+            raise _file_argument(
+                "file parser must be a ParserSpec", "parser", "avui.data.FileSpec"
+            )
         if not isinstance(self.encoding, str) or not self.encoding:
-            raise ValueError("file encoding must be non-empty text")
-        if self.errors not in {"strict", "replace", "ignore"}:
-            raise ValueError("file errors must be strict, replace, or ignore")
+            raise _file_argument(
+                "file encoding must be non-empty text",
+                "encoding",
+                "avui.data.FileSpec",
+            )
+        if not isinstance(self.errors, str) or self.errors not in {
+            "strict",
+            "replace",
+            "ignore",
+        }:
+            raise _file_argument(
+                "file errors must be strict, replace, or ignore",
+                "errors",
+                "avui.data.FileSpec",
+            )
         if type(self.tab_width) is not int or not 0 <= self.tab_width <= 255:
-            raise ValueError("file tab_width must be in range 0..255")
+            raise _file_argument(
+                "file tab_width must be in range 0..255",
+                "tab_width",
+                "avui.data.FileSpec",
+                context={"minimum": 0, "maximum": 255},
+            )
         if (
             type(self.max_parse_bytes) is not int
             or not 1 <= self.max_parse_bytes <= MAX_PARSE_BYTES
         ):
-            raise ValueError(
-                f"file max_parse_bytes must be in range 1..{MAX_PARSE_BYTES}"
+            raise _file_argument(
+                f"file max_parse_bytes must be in range 1..{MAX_PARSE_BYTES}",
+                "max_parse_bytes",
+                "avui.data.FileSpec",
+                context={"minimum": 1, "maximum": MAX_PARSE_BYTES},
             )
         if self.max_parallel is not None and (
             type(self.max_parallel) is not int or self.max_parallel <= 0
         ):
-            raise ValueError("file max_parallel must be positive or None")
+            raise _file_argument(
+                "file max_parallel must be positive or None",
+                "max_parallel",
+                "avui.data.FileSpec",
+                context={"minimum": 1},
+            )
         # Declaration-time codec/parser validation; the state is intentionally
         # discarded because each read or tail generation owns a fresh pipeline.
-        _new_pipeline(self)
+        try:
+            _new_pipeline(self)
+        except (LookupError, TypeError, ValueError) as error:
+            raise _file_argument(
+                f"file parser or codec configuration is invalid: {error}",
+                "parser/encoding/errors",
+                "avui.data.FileSpec",
+            ) from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,13 +181,27 @@ class FileSweepFacts:
 
     def __post_init__(self) -> None:
         if not isinstance(self.path, str) or not self.path:
-            raise ValueError("file sweep path must be non-empty")
+            raise _file_argument(
+                "file sweep path must be non-empty",
+                "path",
+                "avui.data.FileSweepFacts",
+            )
         for name in ("offset_before", "bytes_read"):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
-                raise ValueError(f"file sweep {name} must be non-negative")
+                raise _file_argument(
+                    f"file sweep {name} must be non-negative",
+                    name,
+                    "avui.data.FileSweepFacts",
+                    context={"minimum": 0},
+                )
         if type(self.rotated) is not bool or type(self.truncated) is not bool:
-            raise TypeError("file sweep flags must be boolean")
+            parameter = "rotated" if type(self.rotated) is not bool else "truncated"
+            raise _file_argument(
+                "file sweep flags must be boolean",
+                parameter,
+                "avui.data.FileSweepFacts",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,9 +211,17 @@ class FileStreamBatch:
 
     def __post_init__(self) -> None:
         if not isinstance(self.batch, StreamBatch):
-            raise TypeError("file stream batch must contain a StreamBatch")
+            raise _file_argument(
+                "file stream batch must contain a StreamBatch",
+                "batch",
+                "avui.data.FileStreamBatch",
+            )
         if not isinstance(self.facts, FileSweepFacts):
-            raise TypeError("file stream batch facts must be typed")
+            raise _file_argument(
+                "file stream batch facts must be typed",
+                "facts",
+                "avui.data.FileStreamBatch",
+            )
 
 
 FileBatchSink = Callable[[FileStreamBatch], None]
@@ -150,11 +235,23 @@ class FileRunResult:
 
     def __post_init__(self) -> None:
         if self.poll is not None and not isinstance(self.poll, PollResult):
-            raise TypeError("file run poll must be typed or None")
+            raise _file_argument(
+                "file run poll must be typed or None",
+                "poll",
+                "avui.data.FileRunResult",
+            )
         if type(self.cancelled) is not bool:
-            raise TypeError("file run cancellation flag must be boolean")
+            raise _file_argument(
+                "file run cancellation flag must be boolean",
+                "cancelled",
+                "avui.data.FileRunResult",
+            )
         if self.facts is not None and not isinstance(self.facts, FileSweepFacts):
-            raise TypeError("file run facts must be typed or None")
+            raise _file_argument(
+                "file run facts must be typed or None",
+                "facts",
+                "avui.data.FileRunResult",
+            )
 
 
 def _new_pipeline(spec: FileSpec) -> ParserPipeline:
@@ -254,12 +351,33 @@ def run_file_read(
     """Perform one bounded, parsed whole-file snapshot on the caller's worker."""
 
     if not isinstance(spec, FileSpec) or spec.mode is not FileMode.READ:
-        raise TypeError("run_file_read requires a read-mode FileSpec")
-    token = cancellation or ProcessCancellation()
+        raise _file_argument(
+            "run_file_read requires a read-mode FileSpec",
+            "spec",
+            "avui.data.run_file_read",
+        )
+    token = ProcessCancellation() if cancellation is None else cancellation
     if not isinstance(token, ProcessCancellation):
-        raise TypeError("file cancellation token has the wrong type")
+        raise _file_argument(
+            "file cancellation token has the wrong type",
+            "cancellation",
+            "avui.data.run_file_read",
+            context={"path": spec.path},
+        )
+    if secret_provider is not None and not isinstance(secret_provider, SecretProvider):
+        raise _file_argument(
+            "file secret service has the wrong type",
+            "secret_provider",
+            "avui.data.run_file_read",
+            context={"path": spec.path},
+        )
     if not isinstance(secret_limits, SecretResolutionLimits):
-        raise TypeError("file secret limits have the wrong type")
+        raise _file_argument(
+            "file secret limits have the wrong type",
+            "secret_limits",
+            "avui.data.run_file_read",
+            context={"path": spec.path},
+        )
     if token.requested:
         return FileRunResult(cancelled=True)
     path, values, failure = _resolve_path(spec, secret_provider, secret_limits)
@@ -346,7 +464,11 @@ class FileTailCursor:
 
     def __init__(self, spec: FileSpec) -> None:
         if not isinstance(spec, FileSpec) or spec.mode is not FileMode.TAIL:
-            raise TypeError("file tail cursor requires a tail-mode FileSpec")
+            raise _file_argument(
+                "file tail cursor requires a tail-mode FileSpec",
+                "spec",
+                "avui.data.FileTailCursor",
+            )
         self._spec = spec
         self._pipeline = _new_pipeline(spec)
         self._counted_malformed = 0
@@ -418,12 +540,43 @@ class FileTailCursor:
         now_ms: Callable[[], int],
     ) -> FileRunResult:
         if not callable(batch_sink):
-            raise TypeError("file tail batch sink must be callable")
+            raise _file_argument(
+                "file tail batch sink must be callable",
+                "batch_sink",
+                "avui.data.FileTailCursor.sweep",
+                context={"path": self._spec.path},
+            )
         if not callable(now_ms):
-            raise TypeError("file tail clock must be callable")
-        token = cancellation or ProcessCancellation()
+            raise _file_argument(
+                "file tail clock must be callable",
+                "now_ms",
+                "avui.data.FileTailCursor.sweep",
+                context={"path": self._spec.path},
+            )
+        token = ProcessCancellation() if cancellation is None else cancellation
         if not isinstance(token, ProcessCancellation):
-            raise TypeError("file cancellation token has the wrong type")
+            raise _file_argument(
+                "file cancellation token has the wrong type",
+                "cancellation",
+                "avui.data.FileTailCursor.sweep",
+                context={"path": self._spec.path},
+            )
+        if secret_provider is not None and not isinstance(
+            secret_provider, SecretProvider
+        ):
+            raise _file_argument(
+                "file secret service has the wrong type",
+                "secret_provider",
+                "avui.data.FileTailCursor.sweep",
+                context={"path": self._spec.path},
+            )
+        if not isinstance(secret_limits, SecretResolutionLimits):
+            raise _file_argument(
+                "file secret limits have the wrong type",
+                "secret_limits",
+                "avui.data.FileTailCursor.sweep",
+                context={"path": self._spec.path},
+            )
         if not self._lock.acquire(blocking=False):
             return FileRunResult(PollResult.failure("file tail sweep overlapped"))
         try:
@@ -494,7 +647,12 @@ class FileTailCursor:
             try:
                 selected_now = now_ms()
                 if type(selected_now) is not int or selected_now < 0:
-                    raise ValueError("file tail clock returned invalid monotonic ms")
+                    raise _file_argument(
+                        "file tail clock returned invalid monotonic ms",
+                        "now_ms",
+                        "avui.data.FileTailCursor.sweep",
+                        context={"path": self._spec.path},
+                    )
                 if rotated:
                     parse_error = self._finish_identity(
                         batcher, old_redactor, selected_now
@@ -528,8 +686,11 @@ class FileTailCursor:
                     self._pipeline.feed_bytes(chunk)
                     selected_now = now_ms()
                     if type(selected_now) is not int or selected_now < 0:
-                        raise ValueError(
-                            "file tail clock returned invalid monotonic ms"
+                        raise _file_argument(
+                            "file tail clock returned invalid monotonic ms",
+                            "now_ms",
+                            "avui.data.FileTailCursor.sweep",
+                            context={"path": self._spec.path},
                         )
                     self._drain(batcher, current_redactor, selected_now)
                     if self._pipeline.parser.run_error:
@@ -538,7 +699,12 @@ class FileTailCursor:
                         break
                 selected_now = now_ms()
                 if type(selected_now) is not int or selected_now < 0:
-                    raise ValueError("file tail clock returned invalid monotonic ms")
+                    raise _file_argument(
+                        "file tail clock returned invalid monotonic ms",
+                        "now_ms",
+                        "avui.data.FileTailCursor.sweep",
+                        context={"path": self._spec.path},
+                    )
                 batcher.finish(selected_now)
             except BaseException:
                 token.request()
@@ -578,6 +744,20 @@ class FileTask:
     future: Future[FileRunResult]
     cancellation: ProcessCancellation
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.future, Future):
+            raise _file_argument(
+                "file task future must be typed",
+                "future",
+                "avui.data.FileTask",
+            )
+        if not isinstance(self.cancellation, ProcessCancellation):
+            raise _file_argument(
+                "file task cancellation must be typed",
+                "cancellation",
+                "avui.data.FileTask",
+            )
+
     def cancel(self) -> None:
         self.cancellation.request()
 
@@ -590,16 +770,30 @@ class FileExecutor:
         max_workers: int | None = None,
         max_pending: int | None = None,
     ) -> None:
+        if max_workers is not None and (
+            type(max_workers) is not int or max_workers <= 0
+        ):
+            raise _file_argument(
+                "file executor max_workers must be positive",
+                "max_workers",
+                "avui.data.FileExecutor",
+                context={"minimum": 1},
+            )
         workers = (
             min(32, max(1, (os.cpu_count() or 1) * 2))
             if max_workers is None
             else max_workers
         )
+        if max_pending is not None and (
+            type(max_pending) is not int or max_pending < workers
+        ):
+            raise _file_argument(
+                "file executor max_pending must cover all workers",
+                "max_pending",
+                "avui.data.FileExecutor",
+                context={"minimum": workers},
+            )
         pending = workers * 4 if max_pending is None else max_pending
-        if type(workers) is not int or workers <= 0:
-            raise ValueError("file executor max_workers must be positive")
-        if type(pending) is not int or pending < workers:
-            raise ValueError("file executor max_pending must cover all workers")
         self.max_workers = workers
         self.max_pending = pending
         self._pool = ThreadPoolExecutor(
@@ -616,10 +810,22 @@ class FileExecutor:
         cancellation: ProcessCancellation | None = None,
     ) -> FileTask | None:
         if not callable(work):
-            raise TypeError("file executor work must be callable")
+            raise _file_argument(
+                "file executor work must be callable",
+                "work",
+                "avui.data.FileExecutor.submit",
+            )
+        if cancellation is not None and not isinstance(
+            cancellation, ProcessCancellation
+        ):
+            raise _file_argument(
+                "file executor cancellation must be typed",
+                "cancellation",
+                "avui.data.FileExecutor.submit",
+            )
         if not self._capacity.acquire(blocking=False):
             return None
-        token = cancellation or ProcessCancellation()
+        token = ProcessCancellation() if cancellation is None else cancellation
         with self._lock:
             if self._shutdown:
                 self._capacity.release()
@@ -646,7 +852,12 @@ class FileExecutor:
 
     def shutdown(self, *, wait: bool = True, cancel: bool = True) -> None:
         if type(wait) is not bool or type(cancel) is not bool:
-            raise TypeError("file executor shutdown flags must be boolean")
+            parameter = "wait" if type(wait) is not bool else "cancel"
+            raise _file_argument(
+                "file executor shutdown flags must be boolean",
+                parameter,
+                "avui.data.FileExecutor.shutdown",
+            )
         with self._lock:
             if self._shutdown:
                 return
@@ -696,7 +907,12 @@ class FileProviderCounters:
         ):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
-                raise ValueError(f"file provider counter {name} must be non-negative")
+                raise _file_argument(
+                    f"file provider counter {name} must be non-negative",
+                    name,
+                    "avui.data.FileProviderCounters",
+                    context={"minimum": 0},
+                )
 
     def to_json(self) -> dict[str, int]:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -750,18 +966,49 @@ class FileProvider(Provider):
         secret_limits: SecretResolutionLimits = SecretResolutionLimits(),
         now_ms: Callable[[], int] = _steady_ms,
     ) -> None:
+        if not isinstance(config, ProviderConfig):
+            raise _file_argument(
+                "file provider requires a ProviderConfig",
+                "config",
+                "avui.data.FileProvider",
+            )
         if not isinstance(spec, FileSpec):
-            raise TypeError("file provider requires a FileSpec")
+            raise _file_argument(
+                "file provider requires a FileSpec",
+                "spec",
+                "avui.data.FileProvider",
+                context={"provider_id": config.id},
+            )
         if executor is not None and not isinstance(executor, FileExecutor):
-            raise TypeError("file provider executor has the wrong type")
+            raise _file_argument(
+                "file provider executor has the wrong type",
+                "executor",
+                "avui.data.FileProvider",
+                context={"provider_id": config.id, "path": spec.path},
+            )
         if secret_provider is not None and not isinstance(
             secret_provider, SecretProvider
         ):
-            raise TypeError("file provider secret service has the wrong type")
+            raise _file_argument(
+                "file provider secret service has the wrong type",
+                "secret_provider",
+                "avui.data.FileProvider",
+                context={"provider_id": config.id, "path": spec.path},
+            )
         if not isinstance(secret_limits, SecretResolutionLimits):
-            raise TypeError("file provider secret limits have the wrong type")
+            raise _file_argument(
+                "file provider secret limits have the wrong type",
+                "secret_limits",
+                "avui.data.FileProvider",
+                context={"provider_id": config.id, "path": spec.path},
+            )
         if not callable(now_ms):
-            raise TypeError("file provider clock must be callable")
+            raise _file_argument(
+                "file provider clock must be callable",
+                "now_ms",
+                "avui.data.FileProvider",
+                context={"provider_id": config.id, "path": spec.path},
+            )
         if config.overlap is OverlapPolicy.PARALLEL and spec.max_parallel is None:
             raise ProviderError(
                 ProviderState.CREATED,
@@ -771,10 +1018,7 @@ class FileProvider(Provider):
         if spec.mode is FileMode.TAIL and config.interval_ms is None:
             config = replace(config, interval_ms=DEFAULT_TAIL_INTERVAL_MS)
         coalesce = config.coalesce
-        if (
-            spec.mode is FileMode.TAIL
-            and coalesce is CoalesceMode.LATEST_VALUE
-        ):
+        if spec.mode is FileMode.TAIL and coalesce is CoalesceMode.LATEST_VALUE:
             coalesce = CoalesceMode.APPEND_CONCAT
         super().__init__(
             replace(
@@ -913,9 +1157,7 @@ class FileProvider(Provider):
             self._file_counters = replace(
                 self._file_counters,
                 active=0,
-                late_discarded=(
-                    self._file_counters.late_discarded + discarded
-                ),
+                late_discarded=(self._file_counters.late_discarded + discarded),
             )
             self._condition.notify_all()
 
@@ -1277,8 +1519,7 @@ class FileProvider(Provider):
                 self._bump("executor_rejected")
                 result = FileRunResult(
                     PollResult.failure(
-                        "executor submission queue full "
-                        "(AVUI-RUN-040 bounded skip)"
+                        "executor submission queue full (AVUI-RUN-040 bounded skip)"
                     )
                 )
             except BaseException:

@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R89; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R90; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16409,6 +16409,36 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   followed by execution, provider, agent-composer, and choice-surface modules at
   36.
 - Verification is green: **37 focused model/public-error tests passed**; the
+  complete Python suite passed **1914 tests with 18 expected platform skips**;
+  repository Ruff and strict mypy are clean across all **230 source modules**;
+  Python API/config-schema generated artifacts have no drift; touched files are
+  formatter-clean; and diff hygiene is clean. No CI/workflow work is included.
+
+### R90 — complete file-provider argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **37** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/data/file.py`. This covers file declarations and sweep/run facts,
+  whole-file reads, tail cursors and monotonic clocks, bounded executor/task
+  contracts, counters, and file-provider construction.
+- Public failures now use `ArgumentError` with exact public source and rejected
+  parameter plus safe path/provider/bound context where applicable. Existing
+  `TypeError`/`ValueError` catches remain compatible. File-provider constructor
+  validation occurs before dereferencing config and retains provider/path
+  context when those inputs are available.
+- Closed implicit failures outside the explicit AST inventory: codec/parser
+  declaration errors, unhashable error modes, falsey invalid cancellations,
+  executor arithmetic before type checking, untyped FileTask members, missing
+  secret-service/limit validation on both read and tail paths, and untyped
+  FileExecutor submission tokens.
+- Extended the no-bare-builtins source gate to the complete file module.
+  Behavior assertions cover declaration, implicit error-mode validation,
+  read-mode enforcement, executor sizing, and provider config validation with
+  exact source/parameter/bound context.
+- The manifest-scoped inventory dropped by all **37** file-provider sites:
+  **765 sites across 67 files remain**. Execution, provider core,
+  agent-composer, and choice-surface modules now tie for the largest remaining
+  file at 36 sites each.
+- Verification is green: **24 focused file/public-error tests passed**; the
   complete Python suite passed **1914 tests with 18 expected platform skips**;
   repository Ruff and strict mypy are clean across all **230 source modules**;
   Python API/config-schema generated artifacts have no drift; touched files are

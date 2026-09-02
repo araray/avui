@@ -42,9 +42,14 @@ from avui.data import BindingError as RuntimeBindingError
 from avui.data import (
     ColumnMeta,
     ExplicitValueStreamRedactor,
+    FileExecutor,
+    FileMode,
+    FileProvider,
+    FileSpec,
     ModelRegistry,
     ObjectModel,
     json_type_matches,
+    run_file_read,
 )
 from avui.data import ProviderError as RuntimeProviderError
 from avui.layout import UnitError
@@ -75,6 +80,7 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "avui"
 STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "_application.py",
     PACKAGE_ROOT / "_command.py",
+    PACKAGE_ROOT / "data" / "file.py",
     PACKAGE_ROOT / "data" / "models.py",
     PACKAGE_ROOT / "dom" / "container.py",
     PACKAGE_ROOT / "dom" / "reactive.py",
@@ -324,6 +330,42 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "address": "avui://app/errors",
         "parameter": "identifier",
         "source": "avui.data.ModelRegistry.lookup",
+    }
+
+    with pytest.raises(ArgumentError) as file_declaration:
+        FileSpec("")
+    assert file_declaration.value.context == {
+        "parameter": "path",
+        "source": "avui.data.FileSpec",
+    }
+
+    with pytest.raises(ArgumentError) as file_implicit_validation:
+        FileSpec("input.log", errors=[])  # type: ignore[arg-type]
+    assert file_implicit_validation.value.context == {
+        "parameter": "errors",
+        "source": "avui.data.FileSpec",
+    }
+
+    with pytest.raises(ArgumentError) as file_function:
+        run_file_read(FileSpec("input.log", FileMode.TAIL))
+    assert file_function.value.context == {
+        "parameter": "spec",
+        "source": "avui.data.run_file_read",
+    }
+
+    with pytest.raises(ArgumentError) as file_executor:
+        FileExecutor(max_workers="two")  # type: ignore[arg-type]
+    assert file_executor.value.context == {
+        "minimum": 1,
+        "parameter": "max_workers",
+        "source": "avui.data.FileExecutor",
+    }
+
+    with pytest.raises(ArgumentError) as file_provider:
+        FileProvider(object(), FileSpec("input.log"))  # type: ignore[arg-type]
+    assert file_provider.value.context == {
+        "parameter": "config",
+        "source": "avui.data.FileProvider",
     }
 
 
