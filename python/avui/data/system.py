@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, replace
@@ -11,6 +11,8 @@ import math
 import os
 import sys
 from typing import Any
+
+from avui.errors import ArgumentError
 
 from .file import FileRunResult, FileSpec, run_file_read
 from .parsers import ParserSpec
@@ -32,6 +34,27 @@ MAX_SYSTEM_FILE_BYTES = 1024 * 1024
 _UINT64_MAX = (1 << 64) - 1
 _MAX_INTERFACES = 1024
 _MAX_INTERFACE_NAME_BYTES = 256
+_MAX_LOGICAL_CPUS = 1024
+_MAX_PROCESS_TABLE_ROWS = 65_536
+
+
+def _system_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+    )
+
+
+class _SystemDataError(ValueError):
+    """Contained signal for malformed or inconsistent platform counters."""
 
 
 class SystemMetric(str, Enum):
@@ -50,23 +73,45 @@ class SystemSpec:
     path: str | None = None
 
     def __post_init__(self) -> None:
+        source = "avui.data.SystemSpec"
         if not isinstance(self.metric, SystemMetric):
-            raise TypeError("system metric must be a SystemMetric")
+            raise _system_argument(
+                "system metric must be a SystemMetric",
+                "metric",
+                source,
+            )
         if self.metric is SystemMetric.FILESYSTEM:
-            selected = os.path.abspath(os.sep if self.path is None else self.path)
+            if self.path is not None and not isinstance(self.path, str):
+                raise _system_argument(
+                    "filesystem metric path must be text or None",
+                    "path",
+                    source,
+                    context={"maximum_utf8_bytes": 4096},
+                )
+            selected = os.sep if self.path is None else self.path
             try:
                 encoded = selected.encode("utf-8", errors="strict")
             except UnicodeEncodeError as error:
-                raise ValueError(
-                    "filesystem metric path must be valid Unicode"
+                raise _system_argument(
+                    "filesystem metric path must be valid Unicode",
+                    "path",
+                    source,
+                    context={"maximum_utf8_bytes": 4096},
                 ) from error
             if not selected or "\0" in selected or len(encoded) > 4096:
-                raise ValueError(
-                    "filesystem metric path must be non-empty and at most 4096 UTF-8 bytes"
+                raise _system_argument(
+                    "filesystem metric path must be non-empty, NUL-free, and at most 4096 UTF-8 bytes",
+                    "path",
+                    source,
+                    context={"maximum_utf8_bytes": 4096},
                 )
             object.__setattr__(self, "path", selected)
         elif self.path is not None:
-            raise ValueError("system metric path is valid only for filesystem")
+            raise _system_argument(
+                "system metric path is valid only for filesystem",
+                "path",
+                source,
+            )
 
 
 SystemFileRead = Callable[[FileSpec], FileRunResult]
@@ -118,7 +163,7 @@ def _read_result(
 ) -> PollResult:
     try:
         result = read_file(spec)
-    except BaseException:
+    except Exception:
         return _failure(metric, f"system: {metric.value} reader failed: internal")
     if not isinstance(result, FileRunResult) or result.poll is None:
         return _failure(
@@ -129,14 +174,14 @@ def _read_result(
     if not poll.ok:
         return _failure(
             metric,
-            f"system: cannot read {spec.path}: {poll.error or 'unknown failure'}",
+            f"system: cannot read {spec.path}",
         )
     return poll
 
 
 def _raw_lines(poll: PollResult, source: str) -> list[str]:
     if not isinstance(poll.value, list):
-        raise ValueError(f"malformed {source} record list")
+        raise _SystemDataError(f"malformed {source} record list")
     lines: list[str] = []
     for record in poll.value:
         if (
@@ -144,14 +189,14 @@ def _raw_lines(poll: PollResult, source: str) -> list[str]:
             or set(record) != {"line"}
             or type(record["line"]) is not str
         ):
-            raise ValueError(f"malformed {source} record")
+            raise _SystemDataError(f"malformed {source} record")
         lines.append(record["line"])
     return lines
 
 
 def _bounded_uint(value: int, name: str) -> int:
     if type(value) is not int or not 0 <= value <= _UINT64_MAX:
-        raise ValueError(f"invalid {name}")
+        raise _SystemDataError(f"invalid {name}")
     return value
 
 
@@ -169,16 +214,16 @@ def _metadata(metric: SystemMetric, **facts: object) -> dict[str, object]:
 
 def _decimal(value: object, name: str) -> int:
     if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
-        raise ValueError(f"invalid {name}")
-    return int(value)
+        raise _SystemDataError(f"invalid {name}")
+    return _bounded_uint(int(value), name)
 
 
 def _load(value: object, name: str) -> float:
     if not isinstance(value, str):
-        raise ValueError(f"invalid {name}")
+        raise _SystemDataError(f"invalid {name}")
     selected = float(value)
     if not math.isfinite(selected) or selected < 0.0:
-        raise ValueError(f"invalid {name}")
+        raise _SystemDataError(f"invalid {name}")
     return selected
 
 
@@ -192,23 +237,27 @@ def _collect_linux_cpu(read_file: SystemFileRead) -> PollResult:
         aggregate = next(line for line in lines if line.startswith("cpu "))
         fields = aggregate.split()
         if len(fields) < 9 or fields[0] != "cpu":
-            raise ValueError("invalid aggregate")
+            raise _SystemDataError("invalid aggregate")
         counters = [_decimal(field, "CPU counter") for field in fields[1:9]]
         user_ticks = _checked_add(counters[0], counters[1])
         system_ticks = _checked_add(counters[2], counters[5], counters[6])
         idle_ticks = _checked_add(counters[3], counters[4])
         other_ticks = counters[7]
         total_ticks = _checked_add(user_ticks, system_ticks, idle_ticks, other_ticks)
-        logical_count = sum(
-            1
-            for line in lines
-            if line.startswith("cpu")
-            and len(line) > 3
-            and line.split(maxsplit=1)[0][3:].isdecimal()
-        )
+        logical_ids: set[int] = set()
+        for line in lines:
+            label = line.split(maxsplit=1)[0] if line else ""
+            suffix = label[3:] if label.startswith("cpu") else ""
+            if not suffix.isascii() or not suffix.isdecimal():
+                continue
+            identifier = _decimal(suffix, "CPU identifier")
+            if identifier in logical_ids or len(logical_ids) >= _MAX_LOGICAL_CPUS:
+                raise _SystemDataError("invalid CPU topology")
+            logical_ids.add(identifier)
+        logical_count = len(logical_ids)
         tick_hz = os.sysconf("SC_CLK_TCK")
         if type(tick_hz) is not int or tick_hz <= 0 or logical_count <= 0:
-            raise ValueError("invalid CPU topology")
+            raise _SystemDataError("invalid CPU topology")
         value = {
             "logical_count": logical_count,
             "tick_hz": tick_hz,
@@ -228,7 +277,7 @@ def _collect_linux_cpu(read_file: SystemFileRead) -> PollResult:
 
 def _meminfo_values(records: object) -> dict[str, int]:
     if not isinstance(records, list):
-        raise ValueError("invalid meminfo records")
+        raise _SystemDataError("invalid meminfo records")
     values: dict[str, int] = {}
     for record in records:
         if type(record) is not dict or "_error" in record:
@@ -237,7 +286,7 @@ def _meminfo_values(records: object) -> dict[str, int]:
         value = record.get("value")
         unit = record.get("unit", "")
         if type(name) is not str or type(value) is not int or value < 0:
-            raise ValueError("invalid meminfo record")
+            raise _SystemDataError("invalid meminfo record")
         scale = 1024 if unit == "kB" else 1 if unit == "" else 0
         if scale == 0:
             continue
@@ -263,7 +312,7 @@ def _collect_linux_memory(read_file: SystemFileRead) -> PollResult:
             ),
         )
         if available > total:
-            raise ValueError("available exceeds total")
+            raise _SystemDataError("available exceeds total")
         cached = _checked_add(values.get("Cached", 0), values.get("SReclaimable", 0))
         value = {
             "total_bytes": total,
@@ -290,7 +339,7 @@ def _status_kib(lines: list[str], name: str) -> int:
     line = next(line for line in lines if line.startswith(prefix))
     fields = line[len(prefix) :].split()
     if len(fields) != 2 or fields[1] != "kB":
-        raise ValueError(f"invalid {name}")
+        raise _SystemDataError(f"invalid {name}")
     return _checked_scale(_decimal(fields[0], name), 1024, name)
 
 
@@ -299,7 +348,7 @@ def _status_uint(lines: list[str], name: str) -> int:
     line = next(line for line in lines if line.startswith(prefix))
     fields = line[len(prefix) :].split()
     if len(fields) != 1:
-        raise ValueError(f"invalid {name}")
+        raise _SystemDataError(f"invalid {name}")
     return _decimal(fields[0], name)
 
 
@@ -342,7 +391,7 @@ def _collect_filesystem(spec: SystemSpec) -> PollResult:
         free = _checked_scale(facts.f_bfree, scale, "filesystem free")
         available = _checked_scale(facts.f_bavail, scale, "filesystem available")
         if free > total or available > total:
-            raise ValueError("filesystem counters exceed total")
+            raise _SystemDataError("filesystem counters exceed total")
         readonly_flag = getattr(os, "ST_RDONLY", 1)
         value = {
             "path": spec.path,
@@ -367,14 +416,20 @@ def _collect_linux_network(read_file: SystemFileRead) -> PollResult:
         interfaces: list[dict[str, object]] = []
         total_rx = 0
         total_tx = 0
+        names: set[str] = set()
         for line in lines[2:]:
             if ":" not in line:
-                raise ValueError("missing interface separator")
+                raise _SystemDataError("missing interface separator")
             name, fields_text = line.split(":", 1)
             name = name.strip()
             fields = fields_text.split()
-            if not name or len(name.encode("utf-8")) > 256 or len(fields) < 16:
-                raise ValueError("invalid interface row")
+            if (
+                not name
+                or name in names
+                or len(name.encode("utf-8")) > _MAX_INTERFACE_NAME_BYTES
+                or len(fields) < 16
+            ):
+                raise _SystemDataError("invalid interface row")
             rx_bytes = _decimal(fields[0], "network receive bytes")
             tx_bytes = _decimal(fields[8], "network transmit bytes")
             total_rx = _checked_add(total_rx, rx_bytes)
@@ -382,10 +437,11 @@ def _collect_linux_network(read_file: SystemFileRead) -> PollResult:
             interfaces.append(
                 {"name": name, "rx_bytes": rx_bytes, "tx_bytes": tx_bytes}
             )
+            names.add(name)
             if len(interfaces) > 1024:
-                raise ValueError("too many interfaces")
+                raise _SystemDataError("too many interfaces")
         if not interfaces:
-            raise ValueError("no interfaces")
+            raise _SystemDataError("no interfaces")
         value = {
             "interface_count": len(interfaces),
             "rx_bytes": total_rx,
@@ -615,12 +671,15 @@ def _collect_windows_cpu() -> PollResult:
         kernel_ticks = _filetime_ticks(kernel)
         user_ticks = _filetime_ticks(user)
         if kernel_ticks < idle_ticks:
-            raise ValueError("kernel below idle")
+            raise _SystemDataError("kernel below idle")
         system_ticks = kernel_ticks - idle_ticks
         total_ticks = _checked_add(user_ticks, system_ticks, idle_ticks)
         logical_count = os.cpu_count()
-        if type(logical_count) is not int or logical_count <= 0:
-            raise ValueError("invalid CPU topology")
+        if (
+            type(logical_count) is not int
+            or not 0 < logical_count <= _MAX_LOGICAL_CPUS
+        ):
+            raise _SystemDataError("invalid CPU topology")
         value = {
             "logical_count": logical_count,
             "tick_hz": 10_000_000,
@@ -726,7 +785,11 @@ def _collect_windows_process() -> PollResult:
         entry = _ProcessEntry32W()
         entry.dwSize = ctypes.sizeof(entry)
         present = bool(first(snapshot, ctypes.byref(entry)))
+        scanned = 0
         while present:
+            scanned += 1
+            if scanned > _MAX_PROCESS_TABLE_ROWS:
+                raise _SystemDataError("process table exceeds bound")
             if entry.th32ProcessID == pid:
                 parent_pid = int(entry.th32ParentProcessID)
                 thread_count = int(entry.cntThreads)
@@ -806,25 +869,39 @@ def _collect_windows_network() -> PollResult:
         ]
         query.restype = wintypes.DWORD
         size = wintypes.ULONG()
-        if query(None, ctypes.byref(size), False) != 122 or size.value < 4:
+        row_size = ctypes.sizeof(_MibIfRow)
+        table_limit = ctypes.sizeof(wintypes.DWORD) + _MAX_INTERFACES * row_size
+        if (
+            query(None, ctypes.byref(size), False) != 122
+            or size.value < ctypes.sizeof(wintypes.DWORD)
+            or size.value > table_limit
+        ):
             raise OSError("GetIfTable sizing")
-        storage = ctypes.create_string_buffer(size.value)
-        if query(storage, ctypes.byref(size), False) != 0:
+        capacity = size.value
+        storage = ctypes.create_string_buffer(capacity)
+        if query(storage, ctypes.byref(size), False) != 0 or size.value > capacity:
             raise OSError("GetIfTable")
         count = wintypes.DWORD.from_buffer(storage).value
         if not 0 < count <= _MAX_INTERFACES:
-            raise ValueError("invalid interface count")
-        row_size = ctypes.sizeof(_MibIfRow)
-        if 4 + count * row_size > size.value:
-            raise ValueError("truncated interface table")
+            raise _SystemDataError("invalid interface count")
+        if ctypes.sizeof(wintypes.DWORD) + count * row_size > size.value:
+            raise _SystemDataError("truncated interface table")
         interfaces: list[dict[str, object]] = []
+        names: set[str] = set()
         rx_total = 0
         tx_total = 0
         for index in range(count):
-            row = _MibIfRow.from_buffer(storage, 4 + index * row_size)
+            row = _MibIfRow.from_buffer(
+                storage,
+                ctypes.sizeof(wintypes.DWORD) + index * row_size,
+            )
             name = str(row.wszName)
-            if not name or len(name.encode("utf-8")) > _MAX_INTERFACE_NAME_BYTES:
-                raise ValueError("invalid interface name")
+            if (
+                not name
+                or name in names
+                or len(name.encode("utf-8")) > _MAX_INTERFACE_NAME_BYTES
+            ):
+                raise _SystemDataError("invalid interface name")
             rx_total = _checked_add(rx_total, int(row.dwInOctets))
             tx_total = _checked_add(tx_total, int(row.dwOutOctets))
             interfaces.append(
@@ -834,6 +911,7 @@ def _collect_windows_network() -> PollResult:
                     "tx_bytes": int(row.dwOutOctets),
                 }
             )
+            names.add(name)
         interfaces.sort(key=lambda row: str(row["name"]))
         value = {
             "interface_count": len(interfaces),
@@ -906,11 +984,11 @@ def _collect_darwin_cpu() -> PollResult:
             raise OSError("host_processor_info")
         required = processor_count.value * 4
         if (
-            not 0 < processor_count.value <= _MAX_INTERFACES
+            not 0 < processor_count.value <= _MAX_LOGICAL_CPUS
             or info_count.value != required
             or not raw_info
         ):
-            raise ValueError("invalid CPU topology")
+            raise _SystemDataError("invalid CPU topology")
         counters = ctypes.cast(raw_info, ctypes.POINTER(ctypes.c_uint32))
         user_ticks = 0
         system_ticks = 0
@@ -924,7 +1002,7 @@ def _collect_darwin_cpu() -> PollResult:
             idle_ticks = _checked_add(idle_ticks, int(counters[base + 2]))
         tick_hz = os.sysconf("SC_CLK_TCK")
         if type(tick_hz) is not int or tick_hz <= 0:
-            raise ValueError("invalid CPU clock")
+            raise _SystemDataError("invalid CPU clock")
         value = {
             "logical_count": processor_count.value,
             "tick_hz": tick_hz,
@@ -987,10 +1065,10 @@ def _collect_darwin_memory() -> PollResult:
             + ctypes.sizeof(ctypes.c_uint32)
         ) // ctypes.sizeof(ctypes.c_int32)
         if count.value < required_count:
-            raise ValueError("truncated virtual memory statistics")
+            raise _SystemDataError("truncated virtual memory statistics")
         page_size = os.sysconf("SC_PAGE_SIZE")
         if type(page_size) is not int or page_size <= 0:
-            raise ValueError("invalid page size")
+            raise _SystemDataError("invalid page size")
         free_bytes = _checked_scale(stats.free_count, page_size, "free memory")
         available_bytes = min(
             total.value,
@@ -1091,7 +1169,7 @@ def _collect_darwin_network() -> PollResult:
         while cursor:
             scanned += 1
             if scanned > _MAX_INTERFACES * 8:
-                raise ValueError("interface list exceeds bound")
+                raise _SystemDataError("interface list exceeds bound")
             entry = cursor.contents
             if (
                 entry.ifa_addr
@@ -1107,7 +1185,7 @@ def _collect_darwin_network() -> PollResult:
                     or name in names
                     or len(interfaces) >= _MAX_INTERFACES
                 ):
-                    raise ValueError("invalid interface name")
+                    raise _SystemDataError("invalid interface name")
                 names.add(name)
                 counters = ctypes.cast(
                     entry.ifa_data, ctypes.POINTER(_DarwinIfDataPrefix)
@@ -1123,7 +1201,7 @@ def _collect_darwin_network() -> PollResult:
                 )
             cursor = entry.ifa_next
         if not interfaces:
-            raise ValueError("no network interfaces")
+            raise _SystemDataError("no network interfaces")
         interfaces.sort(key=lambda row: str(row["name"]))
     except (
         AttributeError,
@@ -1163,10 +1241,20 @@ def collect_system_metric(
 ) -> PollResult:
     """Collect one bounded system snapshot through the total parser path."""
 
+    source = "avui.data.collect_system_metric"
     if not isinstance(spec, SystemSpec):
-        raise TypeError("system collection requires a SystemSpec")
+        raise _system_argument(
+            "system collection requires a SystemSpec",
+            "spec",
+            source,
+        )
     if not callable(read_file):
-        raise TypeError("system file reader must be callable")
+        raise _system_argument(
+            "system file reader must be callable",
+            "read_file",
+            source,
+            context={"metric": spec.metric.value},
+        )
     if sys.platform == "win32":
         if spec.metric is SystemMetric.CPU:
             return _collect_windows_cpu()
@@ -1245,16 +1333,16 @@ def collect_system_metric(
             or len(poll.value) != 1
             or not isinstance(poll.value[0], dict)
         ):
-            raise ValueError("invalid record count")
+            raise _SystemDataError("invalid record count")
         record = poll.value[0]
         run = record.get("run")
         if not isinstance(run, str) or run.count("/") != 1:
-            raise ValueError("invalid runnable field")
+            raise _SystemDataError("invalid runnable field")
         runnable_text, threads_text = run.split("/", 1)
         runnable = _decimal(runnable_text, "runnable")
         threads = _decimal(threads_text, "threads")
         if runnable > threads:
-            raise ValueError("runnable exceeds threads")
+            raise _SystemDataError("runnable exceeds threads")
         value = {
             "load1": _load(record.get("load1"), "load1"),
             "load5": _load(record.get("load5"), "load5"),
@@ -1284,10 +1372,27 @@ class SystemProvider(Provider):
         *,
         read_file: SystemFileRead = run_file_read,
     ) -> None:
+        source = "avui.data.SystemProvider"
+        if not isinstance(config, ProviderConfig):
+            raise _system_argument(
+                "system provider requires a ProviderConfig",
+                "config",
+                source,
+            )
         if not isinstance(spec, SystemSpec):
-            raise TypeError("system provider requires a SystemSpec")
+            raise _system_argument(
+                "system provider requires a SystemSpec",
+                "spec",
+                source,
+                context={"provider_id": config.id},
+            )
         if not callable(read_file):
-            raise TypeError("system provider file reader must be callable")
+            raise _system_argument(
+                "system provider file reader must be callable",
+                "read_file",
+                source,
+                context={"provider_id": config.id, "metric": spec.metric.value},
+            )
         super().__init__(
             replace(
                 config,

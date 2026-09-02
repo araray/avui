@@ -571,6 +571,24 @@ def test_manager_contains_callback_failures_and_keeps_fanout_live() -> None:
     assert manager.counters.sample_callback_failures == 1
 
 
+def test_manager_does_not_contain_process_fatal_callback_exceptions() -> None:
+    application = Application("fatal-callback", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ManualPush(ProviderConfig("source"))
+
+    def interrupt(_sample: Sample) -> None:
+        raise KeyboardInterrupt
+
+    manager.add(provider)
+    manager.subscribe("source", interrupt)
+    manager.start("source")
+    provider.emit(PollResult.good(7))
+
+    with pytest.raises(KeyboardInterrupt):
+        settle(application)
+    assert manager.counters.sample_callback_failures == 0
+
+
 def test_stop_discards_a_flow_deferred_sample_and_flushes_final_counters() -> None:
     application = Application("deferred-stop", VirtualClock())
     manager = ProviderManager(application)

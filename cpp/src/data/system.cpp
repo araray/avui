@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <fstream>
 #include <limits>
+#include <set>
 #include <sstream>
 #include <string_view>
 #include <utility>
@@ -33,6 +35,7 @@ namespace avui::data {
 namespace {
 
 extern const std::size_t kMaxInterfaces;
+extern const std::size_t kMaxLogicalCpus;
 extern const std::size_t kMaxInterfaceNameBytes;
 
 PollResult system_failure(SystemMetric metric, std::string message);
@@ -52,7 +55,7 @@ PollResult collect_darwin_cpu() {
         ::mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &processor_count,
         &raw_info, &info_count);
     if (queried != KERN_SUCCESS || raw_info == nullptr ||
-        processor_count == 0 || processor_count > kMaxInterfaces ||
+        processor_count == 0 || processor_count > kMaxLogicalCpus ||
         info_count !=
             processor_count * PROCESSOR_CPU_LOAD_INFO_COUNT) {
         if (raw_info != nullptr) {
@@ -337,8 +340,14 @@ namespace {
 constexpr std::size_t kMaxSystemFileBytes = 1024 * 1024;
 #endif
 constexpr std::size_t kMaxInterfaces = 1024;
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
+constexpr std::size_t kMaxLogicalCpus = 1024;
+#endif
 constexpr std::size_t kMaxInterfaceNameBytes = 256;
 constexpr std::size_t kMaxSystemPathBytes = 4096;
+#ifdef _WIN32
+constexpr std::size_t kMaxSystemProcessRows = 65536;
+#endif
 
 #ifdef __linux__
 struct TextRead {
@@ -627,7 +636,7 @@ PollResult collect_cpu() {
                               "system: cannot read /proc/stat");
     }
     std::vector<std::string_view> aggregate;
-    std::uint64_t logical_count = 0;
+    std::set<std::uint64_t> logical_ids;
     for (const std::string_view line : lines(read.text)) {
         const auto row = fields(line);
         if (row.empty()) {
@@ -638,13 +647,27 @@ PollResult collect_cpu() {
             continue;
         }
         if (row[0].size() > 3 && row[0].substr(0, 3) == "cpu") {
+            const std::string_view suffix = row[0].substr(3);
+            const bool numeric = !suffix.empty() &&
+                                 std::all_of(suffix.begin(), suffix.end(),
+                                             [](char value) {
+                                                 return value >= '0' && value <= '9';
+                                             });
             std::uint64_t index = 0;
-            if (parse_u64(row[0].substr(3), index)) {
-                ++logical_count;
+            if (numeric && !parse_u64(suffix, index)) {
+                return system_failure(SystemMetric::Cpu,
+                                      "system: malformed /proc/stat");
+            }
+            if (numeric) {
+                const auto inserted = logical_ids.insert(index);
+                if (!inserted.second || logical_ids.size() > kMaxLogicalCpus) {
+                    return system_failure(SystemMetric::Cpu,
+                                          "system: malformed /proc/stat");
+                }
             }
         }
     }
-    if (aggregate.size() < 9 || logical_count == 0) {
+    if (aggregate.size() < 9 || logical_ids.empty()) {
         return system_failure(SystemMetric::Cpu,
                               "system: malformed /proc/stat");
     }
@@ -675,7 +698,7 @@ PollResult collect_cpu() {
     }
     return system_good(
         SystemMetric::Cpu,
-        nlohmann::json{{"logical_count", logical_count},
+        nlohmann::json{{"logical_count", logical_ids.size()},
                        {"tick_hz", static_cast<std::uint64_t>(ticks)},
                        {"user_ticks", user},
                        {"system_ticks", system},
@@ -864,6 +887,7 @@ PollResult collect_network() {
     nlohmann::json interfaces = nlohmann::json::array();
     std::uint64_t receive_total = 0;
     std::uint64_t transmit_total = 0;
+    std::set<std::string> names;
     const auto rows = lines(read.text);
     for (std::size_t index = 2; index < rows.size(); ++index) {
         const std::size_t colon = rows[index].find(':');
@@ -881,8 +905,10 @@ PollResult collect_network() {
         const auto values = fields(rows[index].substr(colon + 1));
         std::uint64_t receive = 0;
         std::uint64_t transmit = 0;
+        const std::string owned_name(name);
         if (name.empty() || name.size() > kMaxInterfaceNameBytes ||
             !text::is_valid_utf8(name) || values.size() < 16 ||
+            !names.insert(owned_name).second ||
             !parse_u64(values[0], receive) ||
             !parse_u64(values[8], transmit) ||
             !add_to(receive, receive_total) ||
@@ -891,7 +917,7 @@ PollResult collect_network() {
             return system_failure(SystemMetric::Network,
                                   "system: malformed /proc/net/dev");
         }
-        interfaces.push_back(nlohmann::json{{"name", std::string(name)},
+        interfaces.push_back(nlohmann::json{{"name", owned_name},
                                             {"rx_bytes", receive},
                                             {"tx_bytes", transmit}});
     }
@@ -982,7 +1008,7 @@ PollResult collect_windows_cpu() {
     SYSTEM_INFO info{};
     ::GetNativeSystemInfo(&info);
     const DWORD processors = info.dwNumberOfProcessors;
-    if (processors == 0) {
+    if (processors == 0 || processors > kMaxLogicalCpus) {
         return system_failure(SystemMetric::Cpu,
                               "system: CPU topology unavailable");
     }
@@ -1052,8 +1078,15 @@ PollResult collect_windows_process() {
     }
     PROCESSENTRY32W entry{};
     entry.dwSize = sizeof(entry);
+    std::size_t scanned = 0;
+    bool bounded = true;
     if (::Process32FirstW(snapshot, &entry)) {
         do {
+            if (scanned == kMaxSystemProcessRows) {
+                bounded = false;
+                break;
+            }
+            ++scanned;
             if (entry.th32ProcessID == pid) {
                 parent_pid = entry.th32ParentProcessID;
                 thread_count = entry.cntThreads;
@@ -1062,7 +1095,7 @@ PollResult collect_windows_process() {
         } while (::Process32NextW(snapshot, &entry));
     }
     ::CloseHandle(snapshot);
-    if (thread_count == 0) {
+    if (!bounded || thread_count == 0) {
         return system_failure(SystemMetric::Process,
                               "system: current process not enumerated");
     }
@@ -1116,16 +1149,25 @@ PollResult collect_windows_filesystem(const SystemSpec& spec) {
 PollResult collect_windows_network() {
     ULONG bytes = 0;
     const DWORD initial = ::GetIfTable(nullptr, &bytes, FALSE);
-    if (initial != ERROR_INSUFFICIENT_BUFFER || bytes < sizeof(MIB_IFTABLE)) {
+    const std::size_t table_limit =
+        offsetof(MIB_IFTABLE, table) + kMaxInterfaces * sizeof(MIB_IFROW);
+    if (initial != ERROR_INSUFFICIENT_BUFFER ||
+        bytes < offsetof(MIB_IFTABLE, table) || bytes > table_limit) {
         return system_failure(SystemMetric::Network,
                               "system: network counter sizing failed");
     }
+    const ULONG capacity = bytes;
     std::vector<std::uint64_t> storage(
-        (static_cast<std::size_t>(bytes) + sizeof(std::uint64_t) - 1) /
+        (static_cast<std::size_t>(capacity) + sizeof(std::uint64_t) - 1) /
         sizeof(std::uint64_t));
     auto* table = reinterpret_cast<MIB_IFTABLE*>(storage.data());
     if (::GetIfTable(table, &bytes, FALSE) != NO_ERROR ||
-        table->dwNumEntries > kMaxInterfaces) {
+        bytes > capacity || table->dwNumEntries == 0 ||
+        table->dwNumEntries > kMaxInterfaces ||
+        offsetof(MIB_IFTABLE, table) +
+                static_cast<std::size_t>(table->dwNumEntries) *
+                    sizeof(MIB_IFROW) >
+            bytes) {
         return system_failure(SystemMetric::Network,
                               "system: network counter query failed");
     }
@@ -1133,6 +1175,7 @@ PollResult collect_windows_network() {
     rows.reserve(table->dwNumEntries);
     std::uint64_t receive_total = 0;
     std::uint64_t transmit_total = 0;
+    std::set<std::string> names;
     for (DWORD index = 0; index < table->dwNumEntries; ++index) {
         const MIB_IFROW& row = table->table[index];
         std::size_t name_length = 0;
@@ -1142,6 +1185,7 @@ PollResult collect_windows_network() {
         }
         std::string name;
         if (!wide_to_utf8(std::wstring_view(row.wszName, name_length), name) ||
+            !names.insert(name).second ||
             !add_to(row.dwInOctets, receive_total) ||
             !add_to(row.dwOutOctets, transmit_total)) {
             return system_failure(SystemMetric::Network,

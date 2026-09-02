@@ -54,14 +54,14 @@ state, and internal model/binding invariants therefore retain stable structured
 codes, bounded context, and remediation instead of leaking generic runtime
 failures. A second source gate covers the stable code-first entry modules for
 `Application`, `command`, `reactive`, `View`, `Container`, `Widget`, and the
-complete stable data-model, provider-core, provider-manager, file-provider, process-execution,
-concrete-provider, provider-registry, command-stream, binding
-declaration/reference/endpoint, streaming-adapter, layout-container-policy,
-theme, snapshot-command-provider, `Table`, `Canvas`, `AgentGraph`, `ListView`,
-`TextArea`, `TextBuffer`, `TextView`, `AgentTranscript`, `AgentComposer`, choice-surface,
-agent-adapter, and widget-container
-implementations, and rejects explicit bare `RuntimeError`, `TypeError`, or
-`ValueError` raises there. The remaining curated implementation argument
+complete stable data-model, provider-core, provider-manager, file-provider,
+process-execution, concrete-provider, provider-registry, command-stream,
+binding declaration/reference/endpoint, system-provider, streaming-adapter,
+layout-container-policy, theme, snapshot-command-provider, `Table`, `Canvas`,
+`AgentGraph`, `ListView`, `TextArea`, `TextBuffer`, `TextView`,
+`AgentTranscript`, `AgentComposer`, choice-surface, agent-adapter, and
+widget-container implementations, and rejects explicit bare `RuntimeError`,
+`TypeError`, or `ValueError` raises there. The remaining curated implementation argument
 boundaries are tracked with their exact current count in the implementation
 progress matrix.
 

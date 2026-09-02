@@ -1567,6 +1567,13 @@ TEST(SystemProviderTest, TypedMetricNamesAndFilesystemPathAreClosed) {
                      std::move(config),
                      SystemSpec{SystemMetric::Cpu, "/"}),
                  ProviderError);
+
+    ProviderConfig relative_config;
+    relative_config.id = "relative-path";
+    SystemProvider relative(
+        std::move(relative_config),
+        SystemSpec{SystemMetric::Filesystem, "relative-volume"});
+    EXPECT_EQ(relative.system_spec().path, "relative-volume");
 }
 
 TEST(SystemProviderTest, UnknownMetricFailsConstruction) {

@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R112; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R113; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -108,12 +108,19 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   failures, both command-provider variants retain at most 256 parameters / 16
   MiB, and native command streams now implement immediate parameter rebinding.
   ProviderManager now flushes exact final provider counters, contains and
-  counts hostile fan-out callbacks, discards flow-deferred samples at stop,
+  counts hostile ordinary fan-out callbacks while allowing process-fatal
+  exceptions to propagate, discards flow-deferred samples at stop,
   preserves the distinction between ordinary and flow-controlled subscribers,
   aborts fan-out after reentrant shutdown, exhaustively cleans up after native
-  stop failures, and guards counter/sample identity exhaustion. AVUI-PY-007 covers **33 complete implementation
-  modules** with **273 sites across 46 files** remaining; `data/system.py` and
-  `style/tokens.py` lead at 11 each. CI remains explicitly out of scope.
+  stop failures, and guards counter/sample identity exhaustion. The system
+  provider now has structured public arguments, exact cross-runtime path
+  spelling, bounded/unique CPU and interface topology, uint64 numeric parsing,
+  bounded Windows process enumeration, pre-allocation interface-table limits,
+  and non-leaking injected reader failures. File 12's contradictory `system`
+  optional-extra row is reconciled with file 06: AVUI-DAT-010 owns `system` as
+  core. AVUI-PY-007 covers **34 complete implementation modules** with **262
+  sites across 45 files** remaining; `style/tokens.py` leads at 11. CI remains
+  explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17475,3 +17482,49 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   strict mypy is clean across all **230 source modules**, both generated API/
   schema drift checks pass, and diff hygiene is clean. No CI/workflow file was
   touched. Next practical slice is `data/system.py` or `style/tokens.py`.
+
+### R113 — reconciled bounded system-provider boundary (AVUI-DAT-010 / AVUI-REL-006 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Re-audited the system provider against the complete restored specification,
+  especially files 03, 06, 12, and 14. The recovered material is now the
+  normative baseline for ongoing work. One genuine cross-chapter conflict was
+  fixed in the specification: file 12 no longer lists `system` as an optional
+  packaging extra, because file 06 owns it as a core-1.0 provider under
+  AVUI-DAT-010 and AVUI-PY-021 requires Python to realize that full contract.
+- Python `SystemSpec`, `collect_system_metric`, and `SystemProvider` now report
+  explicit public validation through bounded `ArgumentError` records with
+  stable parameter/source/provider context. The complete module is in the
+  no-bare-builtins source gate. Internal malformed platform records remain
+  contained as typed failed polls and injected reader exception/error text is
+  never copied into operator-facing output.
+- Python and native filesystem specs now preserve the caller's exact relative
+  or absolute path spelling. Numeric text is confined to uint64. Linux CPU IDs
+  and network-interface names must be unique and stay within declared bounds;
+  Windows CPU topology is bounded; Windows process enumeration stops after
+  65,536 rows; and Windows interface-table sizing is rejected before allocation
+  if it exceeds 1,024 rows. The returned Windows table size and duplicate names
+  are validated too. Darwin CPU topology uses the explicit logical-CPU bound.
+- AVUI-REL-006 is applied to provider callbacks and injected system readers:
+  ordinary `Exception` failures remain isolated and counted, while
+  `KeyboardInterrupt`, `SystemExit`, and other `BaseException` subclasses are
+  no longer swallowed by these boundaries and can enter the restoration path.
+- AVUI-PY-007 advances to **34 converted implementation modules**. The fresh
+  manifest-reachable audit is **262 explicit `TypeError`/`ValueError` sites
+  across 45 files**; `style/tokens.py` now leads at 11, followed by
+  `data/binding_engine.py` and `widgets/status_surfaces.py` at 10 each.
+- The progress matrix maps all **669/669** canonical IDs with no duplicate or
+  missing assignment: **324 Done, 284 Partial, 55 Not started, 5 Deferred /
+  optional, and 1 not applicable**. Strictly closed coverage is 48.4%; the
+  documented practical estimate is **70.3% full implementation completion**
+  when Partial counts as one-half and deferred/not-applicable rows are omitted.
+  The recovered-chapter introduction's stale 316-item count was corrected to
+  327, matching 669 minus the original 342.
+- Verification is green: **96 focused Python system/provider/public-error/API
+  tests**, strict warning-clean MinGW and Darwin cross-compilation of the native
+  system source, the complete Python suite at **1,989 passed with 18 expected
+  platform skips**, and the complete native suite at **1,629/1,629**. Ruff is
+  clean for Python/scripts, strict mypy is clean across all **230 source
+  modules**, both generated API/schema drift checks pass, and diff hygiene is
+  clean. No CI/workflow file was touched. Next practical slice is
+  `style/tokens.py`, continuing the restored-spec reconciliation as the public
+  boundary inventory is reduced.

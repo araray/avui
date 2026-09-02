@@ -817,7 +817,7 @@ class ProviderManager:
                 continue
             try:
                 disposition = subscriber.callback(subscriber.deferred)
-            except BaseException:
+            except Exception:
                 self._bump("sample_callback_failures")
                 disposition = SampleDisposition.ACCEPTED
             if not self._alive or entry.provider.state in {
@@ -905,7 +905,7 @@ class ProviderManager:
         if state_observer is not None:
             try:
                 state_observer(event)
-            except BaseException:
+            except Exception:
                 self._bump("state_observer_failures")
         if not self._alive:
             return
@@ -961,7 +961,7 @@ class ProviderManager:
             for _identifier, callback in tuple(entry.state_subscribers):
                 try:
                     callback(event)
-                except BaseException:
+                except Exception:
                     self._bump("state_callback_failures")
                 if not self._alive:
                     return
@@ -1082,7 +1082,7 @@ class ProviderManager:
                 continue
             try:
                 disposition = subscriber.callback(sample)
-            except BaseException:
+            except Exception:
                 self._bump("sample_callback_failures")
                 disposition = SampleDisposition.ACCEPTED
             if not self._alive or entry.provider.state in {

@@ -167,6 +167,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "data" / "models.py",
     PACKAGE_ROOT / "data" / "provider.py",
     PACKAGE_ROOT / "data" / "provider_registry.py",
+    PACKAGE_ROOT / "data" / "system.py",
     PACKAGE_ROOT / "data" / "providers.py",
     PACKAGE_ROOT / "data" / "streaming.py",
     PACKAGE_ROOT / "dom" / "container.py",

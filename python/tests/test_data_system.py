@@ -8,6 +8,7 @@ import sys
 
 import pytest
 
+from avui import ArgumentError
 from avui.data import (
     FileRunResult,
     FileSpec,
@@ -26,6 +27,7 @@ from avui.data import (
     collect_system_metric,
     register_native_providers,
 )
+from avui.data import system as system_module
 from avui.runtime import Application, VirtualClock
 
 
@@ -91,6 +93,59 @@ def test_system_declarations_are_closed_and_typed() -> None:
     assert provider.system_spec == SystemSpec(SystemMetric.LOADAVG)
 
 
+def test_system_public_argument_failures_are_structured_and_paths_match_native() -> None:
+    with pytest.raises(ArgumentError) as metric:
+        SystemSpec("cpu")  # type: ignore[arg-type]
+    assert metric.value.context == {
+        "parameter": "metric",
+        "source": "avui.data.SystemSpec",
+    }
+
+    with pytest.raises(ArgumentError) as path:
+        SystemSpec(SystemMetric.FILESYSTEM, object())  # type: ignore[arg-type]
+    assert path.value.context == {
+        "maximum_utf8_bytes": 4096,
+        "parameter": "path",
+        "source": "avui.data.SystemSpec",
+    }
+    assert SystemSpec(SystemMetric.FILESYSTEM, "relative-volume").path == (
+        "relative-volume"
+    )
+
+    with pytest.raises(ArgumentError) as collection:
+        collect_system_metric(object())  # type: ignore[arg-type]
+    assert collection.value.context == {
+        "parameter": "spec",
+        "source": "avui.data.collect_system_metric",
+    }
+
+    config = ProviderConfig("system-errors")
+    with pytest.raises(ArgumentError) as provider_config:
+        SystemProvider(object())  # type: ignore[arg-type]
+    assert provider_config.value.context == {
+        "parameter": "config",
+        "source": "avui.data.SystemProvider",
+    }
+    with pytest.raises(ArgumentError) as provider_spec:
+        SystemProvider(config, object())  # type: ignore[arg-type]
+    assert provider_spec.value.context == {
+        "parameter": "spec",
+        "provider_id": "system-errors",
+        "source": "avui.data.SystemProvider",
+    }
+
+
+def test_reader_fatal_exceptions_are_not_swallowed() -> None:
+    def interrupt(_spec: FileSpec) -> FileRunResult:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        collect_system_metric(
+            SystemSpec(SystemMetric.LOADAVG),
+            read_file=interrupt,
+        )
+
+
 def test_loadavg_is_typed_and_malformed_input_fails_closed() -> None:
     observed: list[FileSpec] = []
 
@@ -118,6 +173,7 @@ def test_loadavg_is_typed_and_malformed_input_fails_closed() -> None:
         [{"load1": "nan", "load5": "0", "load15": "0", "run": "1/2", "last_pid": "3"}],
         [{"load1": "0", "load5": "0", "load15": "0", "run": "3/2", "last_pid": "3"}],
         [{"load1": "0", "load5": "0", "load15": "0", "run": "x/2", "last_pid": "3"}],
+        [{"load1": "0", "load5": "0", "load15": "0", "run": f"{2**64}/2", "last_pid": "3"}],
     ):
 
         def read_malformed(_spec: FileSpec) -> FileRunResult:
@@ -240,6 +296,123 @@ def test_cpu_memory_process_and_network_snapshots_are_bounded_and_typed() -> Non
     }
 
 
+def test_linux_topology_and_interface_identity_fail_closed() -> None:
+    def duplicate_cpu(spec: FileSpec) -> FileRunResult:
+        assert spec.path == "/proc/stat"
+        return _read_result(
+            _raw_records(
+                "cpu 1 0 1 1 0 0 0 0",
+                "cpu0 1 0 1 1 0 0 0 0",
+                "cpu0 1 0 1 1 0 0 0 0",
+            )
+        )
+
+    cpu = collect_system_metric(
+        SystemSpec(SystemMetric.CPU),
+        read_file=duplicate_cpu,
+    )
+    assert not cpu.ok
+    assert cpu.error == "system: malformed /proc/stat"
+
+    def duplicate_network(spec: FileSpec) -> FileRunResult:
+        assert spec.path == "/proc/net/dev"
+        row = "eth0: 1 0 0 0 0 0 0 0 2 0 0 0 0 0 0 0"
+        return _read_result(_raw_records("header", "header", row, row))
+
+    network = collect_system_metric(
+        SystemSpec(SystemMetric.NETWORK),
+        read_file=duplicate_network,
+    )
+    assert not network.ok
+    assert network.error == "system: malformed /proc/net/dev"
+
+
+class _FakeWindowsCall:
+    def __init__(self, callback: Callable[..., int]) -> None:
+        self._callback = callback
+        self.argtypes: object = None
+        self.restype: object = None
+
+    def __call__(self, *args: object) -> int:
+        return self._callback(*args)
+
+
+def test_windows_interface_table_size_is_bounded_before_allocation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    row_size = system_module.ctypes.sizeof(system_module._MibIfRow)
+    limit = (
+        system_module.ctypes.sizeof(system_module.wintypes.DWORD)
+        + system_module._MAX_INTERFACES * row_size
+    )
+
+    def oversized(_table: object, size_pointer: object, _ordered: object) -> int:
+        size_pointer._obj.value = limit + 1  # type: ignore[attr-defined]
+        return 122
+
+    class Library:
+        GetIfTable = _FakeWindowsCall(oversized)
+
+    def forbidden_allocation(_size: int) -> object:
+        raise AssertionError("oversized table must be rejected before allocation")
+
+    monkeypatch.setattr(system_module, "_windows_library", lambda _name: Library())
+    monkeypatch.setattr(
+        system_module.ctypes,
+        "create_string_buffer",
+        forbidden_allocation,
+    )
+
+    result = system_module._collect_windows_network()
+    assert not result.ok
+    assert result.error == "system: network counter query failed"
+
+
+def test_windows_process_enumeration_has_a_hard_work_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[int] = []
+
+    def one(*_args: object) -> int:
+        return 1
+
+    def snapshot(*_args: object) -> int:
+        return 17
+
+    def another_process(_snapshot: object, entry_pointer: object) -> int:
+        entry = entry_pointer._obj  # type: ignore[attr-defined]
+        entry.th32ProcessID = os.getpid() + 1
+        entry.cntThreads = 1
+        return 1
+
+    def close(handle: object) -> int:
+        closed.append(int(handle))
+        return 1
+
+    class Kernel:
+        GetCurrentProcess = _FakeWindowsCall(one)
+        GetProcessTimes = _FakeWindowsCall(one)
+        CreateToolhelp32Snapshot = _FakeWindowsCall(snapshot)
+        Process32FirstW = _FakeWindowsCall(another_process)
+        Process32NextW = _FakeWindowsCall(another_process)
+        CloseHandle = _FakeWindowsCall(close)
+
+    class Psapi:
+        GetProcessMemoryInfo = _FakeWindowsCall(one)
+
+    monkeypatch.setattr(system_module, "_MAX_PROCESS_TABLE_ROWS", 3)
+    monkeypatch.setattr(
+        system_module,
+        "_windows_library",
+        lambda name: Kernel() if name == "kernel32" else Psapi(),
+    )
+
+    result = system_module._collect_windows_process()
+    assert not result.ok
+    assert result.error == "system: process counter query failed"
+    assert closed == [17]
+
+
 def test_filesystem_snapshot_conserves_space() -> None:
     result = collect_system_metric(SystemSpec(SystemMetric.FILESYSTEM))
     assert result.ok, result.error
@@ -339,6 +512,9 @@ def test_invalid_reader_results_and_exceptions_are_typed_failures() -> None:
     readers: tuple[Callable[[FileSpec], object], ...] = (
         lambda _spec: object(),
         lambda _spec: FileRunResult(),
+        lambda _spec: FileRunResult(
+            PollResult.failure("\x1b]52;c;private-reader-secret\x07")
+        ),
         lambda _spec: (_ for _ in ()).throw(RuntimeError("private backend text")),
     )
     for reader in readers:
@@ -349,3 +525,4 @@ def test_invalid_reader_results_and_exceptions_are_typed_failures() -> None:
         assert not result.ok
         assert result.metadata == {"metric": "loadavg"}
         assert "private backend text" not in result.error
+        assert "private-reader-secret" not in result.error
