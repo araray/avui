@@ -99,6 +99,33 @@ TEST(CanvasRendererRegistry, ValidatesMetadataAndConflictOrigins) {
     CanvasRendererRegistration huge_name = renderer("huge-name", "test");
     huge_name.metadata.accessible_name.assign(4097, 'x');
     EXPECT_FALSE(registry.add(std::move(huge_name)).ok);
+
+    CanvasRendererRegistration many_parts = renderer("many-parts", "test");
+    many_parts.metadata.style_parts.assign(kMaxCanvasStyleParts + 1, "plot");
+    EXPECT_FALSE(registry.add(std::move(many_parts)).ok);
+
+    CanvasRendererRegistration huge_origin = renderer("huge-origin", "test");
+    huge_origin.origin.assign(kMaxCanvasOriginBytes + 1, 'x');
+    EXPECT_FALSE(registry.add(std::move(huge_origin)).ok);
+}
+
+TEST(CanvasRendererRegistry, CapacityIsBoundedAndSanitizesMetadata) {
+    CanvasRendererRegistry registry;
+    for (std::size_t index = 0; index < kMaxCanvasRenderers; ++index) {
+        CanvasRendererRegistration value =
+            renderer("renderer-" + std::to_string(index), "test");
+        ASSERT_TRUE(registry.add(std::move(value)).ok);
+    }
+    EXPECT_FALSE(registry.add(renderer("one-too-many", "test")).ok);
+    EXPECT_EQ(registry.size(), kMaxCanvasRenderers);
+
+    CanvasRendererRegistry sanitized;
+    CanvasRendererRegistration value = renderer("sanitized", "test");
+    value.metadata.accessible_name = "safe\x1b]52;c;secret\x07 name";
+    ASSERT_TRUE(sanitized.add(std::move(value)).ok);
+    ASSERT_NE(sanitized.lookup("sanitized"), nullptr);
+    EXPECT_EQ(sanitized.lookup("sanitized")->metadata.accessible_name,
+              "safe name");
 }
 
 TEST_F(CanvasFixture, ResolvesNamedRendererAndPaintsInLocalCoordinates) {
@@ -250,6 +277,15 @@ TEST(CanvasWidget, InCodeCallbackMetadataUsesTheSameValidationContract) {
     EXPECT_THROW(widget.set_paint_callback(
                      [](Painter&, const CanvasRenderContext&) {}, {}, metadata),
                  WidgetError);
+    EXPECT_EQ(widget.inspect()["renderer_source"], "none");
+
+    EXPECT_THROW(widget.set_paint_callback(
+                     {}, [](Size available) { return available; }),
+                 std::invalid_argument);
+    CanvasRendererMetadata orphan_metadata;
+    orphan_metadata.accessible_name = "orphan";
+    EXPECT_THROW(widget.set_paint_callback({}, {}, orphan_metadata),
+                 std::invalid_argument);
     EXPECT_EQ(widget.inspect()["renderer_source"], "none");
 }
 

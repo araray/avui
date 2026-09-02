@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 import gc
 import weakref
 
 import pytest
 
+from avui.errors import ArgumentError
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.core import Lifecycle, Point, Rect, Size
 from avui.data import WidgetBindingRegistry, make_property_adapter
@@ -36,6 +38,7 @@ from avui.widgets import (
     register_baseline_widgets,
     register_canvas_widgets,
 )
+import avui.widgets.canvas_widget as canvas_widget_module
 
 
 def _renderer(name: str, origin: str) -> CanvasRendererRegistration:
@@ -114,18 +117,69 @@ def test_canvas_renderer_registry_validates_metadata_and_conflict_origins() -> N
             metadata=CanvasRendererMetadata(("plot", "plot")),
         )
     ).ok
-    assert not registry.add(
-        replace(
-            _renderer("huge-name", "test"),
-            metadata=CanvasRendererMetadata(accessible_name="é" * 2049),
-        )
-    ).ok
+    with pytest.raises(ArgumentError) as accessibility_failure:
+        CanvasRendererMetadata(accessible_name="é" * 2049)
+    assert accessibility_failure.value.context["parameter"] == "accessible_name"
     assert not registry.add(
         replace(
             _renderer("bad-role", "test"),
             metadata=CanvasRendererMetadata(semantic_role="Chart"),
         )
     ).ok
+
+
+class _BrokenParts(list[str]):
+    def __iter__(self) -> Iterator[str]:
+        yield "plot"
+        raise RuntimeError("hostile style-parts iteration")
+
+
+class _BrokenPartStyles(Mapping[str, Style]):
+    def __getitem__(self, key: str) -> Style:
+        if key == "plot":
+            return Style()
+        raise KeyError(key)
+
+    def __iter__(self) -> Iterator[str]:
+        yield "plot"
+        raise RuntimeError("hostile part-style iteration")
+
+    def __len__(self) -> int:
+        return 2
+
+
+def test_canvas_public_records_bound_and_own_hostile_metadata() -> None:
+    with pytest.raises(ArgumentError) as parts_failure:
+        CanvasRendererMetadata(_BrokenParts())
+    assert parts_failure.value.context["parameter"] == "style_parts"
+
+    with pytest.raises(ArgumentError) as context_failure:
+        CanvasRenderContext(Size(), Style(), _BrokenPartStyles())
+    assert context_failure.value.context["parameter"] == "part_styles"
+
+    metadata = CanvasRendererMetadata(
+        accessible_name="safe\x1b]52;c;secret\x07 name"
+    )
+    assert metadata.accessible_name == "safe name"
+
+
+def test_canvas_registry_and_callback_resources_are_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(canvas_widget_module, "_MAX_CANVAS_RENDERERS", 1)
+    registry = CanvasRendererRegistry()
+    assert registry.add(_renderer("first", "test")).ok
+    capacity = registry.add(_renderer("second", "test"))
+    assert not capacity.ok
+    assert "capacity" in capacity.diagnostic
+    assert registry.names == ("first",)
+
+    widget = CanvasWidget(WidgetConfig("bounded-canvas"))
+    with pytest.raises(ArgumentError) as measure_failure:
+        widget.set_paint_callback(None, lambda available: available)
+    assert measure_failure.value.context["parameter"] == "measure"
+    assert measure_failure.value.context["address"] == widget.address
+    assert widget.inspect()["renderer_source"] == "none"
 
 
 def test_canvas_resolves_named_renderer_and_paints_in_local_coordinates() -> None:

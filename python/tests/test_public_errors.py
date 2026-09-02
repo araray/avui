@@ -175,6 +175,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "widgets" / "agent_adapters.py",
     PACKAGE_ROOT / "widgets" / "agent_composer.py",
     PACKAGE_ROOT / "widgets" / "agent_transcript.py",
+    PACKAGE_ROOT / "widgets" / "canvas_widget.py",
     PACKAGE_ROOT / "widgets" / "choice_surfaces.py",
     PACKAGE_ROOT / "widgets" / "containers.py",
     PACKAGE_ROOT / "widgets" / "operations_palette.py",

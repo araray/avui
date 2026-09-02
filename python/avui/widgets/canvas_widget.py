@@ -7,8 +7,11 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
 from avui.core import Size
+from avui.errors import ArgumentError
 from avui.layout import LayoutContext
 from avui.render import Painter, Style
+from avui.text import sanitize
+from avui.text._unicode import scalar_text
 from avui.widget import (
     DataWidget,
     InvalidationClass,
@@ -24,6 +27,197 @@ from avui.widget import (
 
 MAX_CANVAS_RENDERER_NAME = 128
 MAX_CANVAS_ACCESSIBILITY_BYTES = 4096
+_MAX_CANVAS_STYLE_PARTS = 64
+_MAX_CANVAS_RENDERERS = 1024
+_MAX_CANVAS_ORIGIN_BYTES = 256
+_MAX_CANVAS_DIAGNOSTIC_BYTES = 16 * 1024
+_CANVAS_TEXT_CHUNK_CHARACTERS = 1024
+
+
+def _canvas_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+    )
+
+
+def _bounded_scalar_text(
+    value: str,
+    maximum: int,
+    *,
+    label: str,
+    parameter: str,
+    source: str,
+) -> str:
+    if type(value) is not str:
+        raise _canvas_argument(f"{label} must be a string", parameter, source)
+    fragments: list[str] = []
+    byte_length = 0
+    for offset in range(0, len(value), _CANVAS_TEXT_CHUNK_CHARACTERS):
+        fragment = scalar_text(value[offset : offset + _CANVAS_TEXT_CHUNK_CHARACTERS])
+        byte_length += len(fragment.encode("utf-8"))
+        if byte_length > maximum:
+            raise _canvas_argument(
+                f"{label} exceeds {maximum} UTF-8 bytes",
+                parameter,
+                source,
+                context={"maximum_bytes": maximum},
+            )
+        fragments.append(fragment)
+    return "".join(fragments)
+
+
+def _bounded_safe_text(
+    value: str,
+    maximum: int,
+    *,
+    label: str,
+    parameter: str,
+    source: str,
+) -> str:
+    owned = _bounded_scalar_text(
+        value,
+        maximum,
+        label=label,
+        parameter=parameter,
+        source=source,
+    )
+    safe = sanitize(owned)
+    if len(safe.encode("utf-8")) > maximum:
+        raise _canvas_argument(
+            f"{label} expands beyond {maximum} UTF-8 bytes after sanitization",
+            parameter,
+            source,
+            context={"maximum_bytes": maximum},
+        )
+    return safe
+
+
+def _bounded_style_parts(value: Sequence[str]) -> tuple[str, ...]:
+    source = "avui.widgets.CanvasRendererMetadata"
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        raise _canvas_argument(
+            "canvas renderer style parts must be a sequence of strings",
+            "style_parts",
+            source,
+        )
+    try:
+        iterator = iter(value)
+    except Exception as error:
+        raise _canvas_argument(
+            "canvas renderer style parts could not be read safely",
+            "style_parts",
+            source,
+        ) from error
+    parts: list[str] = []
+    for index in range(_MAX_CANVAS_STYLE_PARTS + 1):
+        try:
+            part = next(iterator)
+        except StopIteration:
+            break
+        except Exception as error:
+            raise _canvas_argument(
+                "canvas renderer style parts could not be read safely",
+                "style_parts",
+                source,
+            ) from error
+        if index == _MAX_CANVAS_STYLE_PARTS:
+            raise _canvas_argument(
+                "canvas renderer style parts exceed their declared limit",
+                "style_parts",
+                source,
+                context={"maximum": _MAX_CANVAS_STYLE_PARTS},
+            )
+        parts.append(
+            _bounded_scalar_text(
+                part,
+                MAX_CANVAS_RENDERER_NAME,
+                label="canvas renderer style part",
+                parameter="style_parts",
+                source=source,
+            )
+        )
+    return tuple(parts)
+
+
+def _bounded_part_styles(value: Mapping[str, Style]) -> Mapping[str, Style]:
+    source = "avui.widgets.CanvasRenderContext"
+    if not isinstance(value, Mapping):
+        raise _canvas_argument(
+            "canvas render context part styles must be a mapping",
+            "part_styles",
+            source,
+        )
+    try:
+        iterator = iter(value.items())
+    except Exception as error:
+        raise _canvas_argument(
+            "canvas render context part styles could not be read safely",
+            "part_styles",
+            source,
+        ) from error
+    owned: dict[str, Style] = {}
+    for index in range(_MAX_CANVAS_STYLE_PARTS + 1):
+        try:
+            item = next(iterator)
+        except StopIteration:
+            break
+        except Exception as error:
+            raise _canvas_argument(
+                "canvas render context part styles could not be read safely",
+                "part_styles",
+                source,
+            ) from error
+        if index == _MAX_CANVAS_STYLE_PARTS:
+            raise _canvas_argument(
+                "canvas render context part styles exceed their declared limit",
+                "part_styles",
+                source,
+                context={"maximum": _MAX_CANVAS_STYLE_PARTS},
+            )
+        try:
+            name, style = item
+        except Exception as error:
+            raise _canvas_argument(
+                "canvas render context part styles must contain name/style pairs",
+                "part_styles",
+                source,
+            ) from error
+        owned_name = _bounded_scalar_text(
+            name,
+            MAX_CANVAS_RENDERER_NAME,
+            label="canvas render context part name",
+            parameter="part_styles",
+            source=source,
+        )
+        if not valid_widget_name(owned_name):
+            raise _canvas_argument(
+                "canvas render context part names must be stable widget names",
+                "part_styles",
+                source,
+            )
+        if not isinstance(style, Style):
+            raise _canvas_argument(
+                "canvas render context part styles must map names to Style",
+                "part_styles",
+                source,
+            )
+        if owned_name in owned:
+            raise _canvas_argument(
+                "canvas render context part names must be unique",
+                "part_styles",
+                source,
+            )
+        owned[owned_name] = style
+    return MappingProxyType(owned)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,16 +229,20 @@ class CanvasRenderContext:
     part_styles: Mapping[str, Style] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.size, Size) or not isinstance(self.style, Style):
-            raise TypeError("canvas render context requires Size and Style values")
-        if not isinstance(self.part_styles, Mapping) or any(
-            not isinstance(name, str) or not isinstance(style, Style)
-            for name, style in self.part_styles.items()
-        ):
-            raise TypeError("canvas render context part styles must map names to Style")
-        object.__setattr__(
-            self, "part_styles", MappingProxyType(dict(self.part_styles))
-        )
+        source = "avui.widgets.CanvasRenderContext"
+        if not isinstance(self.size, Size):
+            raise _canvas_argument(
+                "canvas render context size must be a Size",
+                "size",
+                source,
+            )
+        if not isinstance(self.style, Style):
+            raise _canvas_argument(
+                "canvas render context style must be a Style",
+                "style",
+                source,
+            )
+        object.__setattr__(self, "part_styles", _bounded_part_styles(self.part_styles))
 
 
 CanvasPaintCallback = Callable[[Painter, CanvasRenderContext], None]
@@ -59,14 +257,31 @@ class CanvasRendererMetadata:
     accessible_value: str = ""
 
     def __post_init__(self) -> None:
-        if isinstance(self.style_parts, (str, bytes)) or any(
-            not isinstance(part, str) for part in self.style_parts
-        ):
-            raise TypeError("canvas renderer style parts must be a sequence of strings")
-        for name in ("semantic_role", "accessible_name", "accessible_value"):
-            if not isinstance(getattr(self, name), str):
-                raise TypeError(f"canvas renderer {name} must be a string")
-        object.__setattr__(self, "style_parts", tuple(self.style_parts))
+        source = "avui.widgets.CanvasRendererMetadata"
+        object.__setattr__(self, "style_parts", _bounded_style_parts(self.style_parts))
+        object.__setattr__(
+            self,
+            "semantic_role",
+            _bounded_scalar_text(
+                self.semantic_role,
+                MAX_CANVAS_RENDERER_NAME,
+                label="canvas renderer semantic_role",
+                parameter="semantic_role",
+                source=source,
+            ),
+        )
+        for name in ("accessible_name", "accessible_value"):
+            object.__setattr__(
+                self,
+                name,
+                _bounded_safe_text(
+                    getattr(self, name),
+                    MAX_CANVAS_ACCESSIBILITY_BYTES,
+                    label=f"canvas renderer {name}",
+                    parameter=name,
+                    source=source,
+                ),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,16 +294,53 @@ class CanvasRendererRegistration:
     override_existing: bool = False
 
     def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or not isinstance(self.origin, str):
-            raise TypeError("canvas renderer name and origin must be strings")
+        source = "avui.widgets.CanvasRendererRegistration"
+        object.__setattr__(
+            self,
+            "name",
+            _bounded_scalar_text(
+                self.name,
+                MAX_CANVAS_RENDERER_NAME,
+                label="canvas renderer name",
+                parameter="name",
+                source=source,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "origin",
+            _bounded_safe_text(
+                self.origin,
+                _MAX_CANVAS_ORIGIN_BYTES,
+                label="canvas renderer origin",
+                parameter="origin",
+                source=source,
+            ),
+        )
         if self.paint is not None and not callable(self.paint):
-            raise TypeError("canvas renderer paint callback must be callable or None")
+            raise _canvas_argument(
+                "canvas renderer paint callback must be callable or None",
+                "paint",
+                source,
+            )
         if self.measure is not None and not callable(self.measure):
-            raise TypeError("canvas renderer measure callback must be callable or None")
+            raise _canvas_argument(
+                "canvas renderer measure callback must be callable or None",
+                "measure",
+                source,
+            )
         if not isinstance(self.metadata, CanvasRendererMetadata):
-            raise TypeError("canvas renderer metadata must be CanvasRendererMetadata")
+            raise _canvas_argument(
+                "canvas renderer metadata must be CanvasRendererMetadata",
+                "metadata",
+                source,
+            )
         if type(self.override_existing) is not bool:
-            raise TypeError("canvas renderer override flag must be a boolean")
+            raise _canvas_argument(
+                "canvas renderer override flag must be a boolean",
+                "override_existing",
+                source,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,10 +349,24 @@ class CanvasRendererRegistrationResult:
     diagnostic: str = ""
 
     def __post_init__(self) -> None:
-        if type(self.ok) is not bool or not isinstance(self.diagnostic, str):
-            raise TypeError(
-                "canvas renderer registration result requires bool and string values"
+        source = "avui.widgets.CanvasRendererRegistrationResult"
+        if type(self.ok) is not bool:
+            raise _canvas_argument(
+                "canvas renderer registration result ok must be a boolean",
+                "ok",
+                source,
             )
+        object.__setattr__(
+            self,
+            "diagnostic",
+            _bounded_safe_text(
+                self.diagnostic,
+                _MAX_CANVAS_DIAGNOSTIC_BYTES,
+                label="canvas renderer registration diagnostic",
+                parameter="diagnostic",
+                source=source,
+            ),
+        )
 
 
 def _valid_semantic_role(value: str) -> bool:
@@ -185,13 +451,21 @@ class CanvasRendererRegistry:
         self, registration: CanvasRendererRegistration
     ) -> CanvasRendererRegistrationResult:
         if not isinstance(registration, CanvasRendererRegistration):
-            raise TypeError(
-                "canvas renderer registry add requires CanvasRendererRegistration"
+            raise _canvas_argument(
+                "canvas renderer registry add requires CanvasRendererRegistration",
+                "registration",
+                "avui.widgets.CanvasRendererRegistry.add",
             )
         validation = _validate_registration(registration)
         if not validation.ok:
             return validation
         existing = self._renderers.get(registration.name)
+        if existing is None and len(self._renderers) >= _MAX_CANVAS_RENDERERS:
+            return CanvasRendererRegistrationResult(
+                False,
+                "canvas.renderer.capacity: registry is full at "
+                f"{_MAX_CANVAS_RENDERERS} entries",
+            )
         if existing is not None:
             both = (
                 f"existing origin {existing.origin!r}, incoming origin "
@@ -213,9 +487,14 @@ class CanvasRendererRegistry:
         return CanvasRendererRegistrationResult(True)
 
     def lookup(self, name: str) -> CanvasRendererRegistration | None:
-        if not isinstance(name, str):
-            raise TypeError("canvas renderer lookup name must be a string")
-        return self._renderers.get(name)
+        owned_name = _bounded_scalar_text(
+            name,
+            MAX_CANVAS_RENDERER_NAME,
+            label="canvas renderer lookup name",
+            parameter="name",
+            source="avui.widgets.CanvasRendererRegistry.lookup",
+        )
+        return self._renderers.get(owned_name)
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -231,7 +510,11 @@ class CanvasRendererRegistry:
 
 def _canvas_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("CanvasWidget requires a WidgetConfig")
+        raise _canvas_argument(
+            "CanvasWidget requires a WidgetConfig",
+            "config",
+            "avui.widgets.CanvasWidget",
+        )
     return replace(
         config,
         type_name="Canvas" if config.type_name == "Widget" else config.type_name,
@@ -299,12 +582,42 @@ class CanvasWidget(DataWidget):
         metadata: CanvasRendererMetadata | None = None,
     ) -> None:
         if paint is not None and not callable(paint):
-            raise TypeError("canvas paint callback must be callable or None")
+            raise self._public_argument_failure(
+                "set_paint_callback",
+                "paint",
+                "canvas paint callback must be callable or None",
+            )
         if measure is not None and not callable(measure):
-            raise TypeError("canvas measure callback must be callable or None")
-        selected_metadata = metadata or CanvasRendererMetadata()
+            raise self._public_argument_failure(
+                "set_paint_callback",
+                "measure",
+                "canvas measure callback must be callable or None",
+            )
+        selected_metadata = (
+            CanvasRendererMetadata() if metadata is None else metadata
+        )
         if not isinstance(selected_metadata, CanvasRendererMetadata):
-            raise TypeError("canvas callback metadata must be CanvasRendererMetadata")
+            raise self._public_argument_failure(
+                "set_paint_callback",
+                "metadata",
+                "canvas callback metadata must be CanvasRendererMetadata",
+            )
+        if paint is None and measure is not None:
+            raise self._public_argument_failure(
+                "set_paint_callback",
+                "measure",
+                "canvas measure callback requires a paint callback",
+            )
+        if (
+            paint is None
+            and metadata is not None
+            and selected_metadata != CanvasRendererMetadata()
+        ):
+            raise self._public_argument_failure(
+                "set_paint_callback",
+                "metadata",
+                "canvas callback metadata requires a paint callback",
+            )
         if paint is not None:
             validation = _validate_registration(
                 CanvasRendererRegistration(
@@ -316,7 +629,14 @@ class CanvasWidget(DataWidget):
                 )
             )
             if not validation.ok:
-                raise WidgetError(validation.diagnostic)
+                raise WidgetError(
+                    validation.diagnostic,
+                    code="runtime.canvas_renderer_invalid",
+                    address=self.address,
+                    source="avui.widgets.CanvasWidget.set_paint_callback",
+                    context={"widget_id": self.identifier},
+                    remediation="Correct the renderer metadata and retry registration.",
+                )
         self._code_paint = paint
         self._code_measure = measure
         self._code_metadata = selected_metadata

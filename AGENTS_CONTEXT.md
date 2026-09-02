@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R105; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R107; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -92,18 +92,18 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- TextArea and the shared TextBuffer substrate are reconciled with restored
-  files 04–06 and 12–14. TextBuffer decodes even a single huge caller input in
-  fixed chunks, applies hard cross-runtime config/observer/wrap-cache ceilings,
-  visibly counts cache eviction, contains hostile retention iteration, checks
-  monotonic counter exhaustion, and preserves exact evicted identities. Its
-  complete Python public boundary is structured and mutation-safe. AVUI-PY-007
-  now covers **28 complete implementation modules**; its manifest-scoped
-  inventory is **336 sites across 51 files**. Next are
-  `widgets/canvas_widget.py` at 15, `widgets/agent_graph.py` at 14,
-  `widgets/list_view.py` at 13, then `data/command_provider.py`,
-  `data/manager.py`, `data/system.py`, and `style/tokens.py` at 11 each. CI
-  remains explicitly out of scope.
+- TextArea, the shared TextBuffer substrate, and Canvas are reconciled with
+  restored files 04–06 and 12–14. Canvas renderer names, origins, semantic and
+  accessibility metadata, style parts, render contexts, diagnostics, and
+  registries are now bounded and defensively owned in both runtimes; retained
+  text is sanitized, hostile Python iteration is contained, and orphan
+  measure/metadata callbacks are rejected before state changes. Its complete
+  Python public boundary is structured and address-aware. AVUI-PY-007 now
+  covers **29 complete implementation modules**; its manifest-scoped inventory
+  is **321 sites across 50 files**. Next are `widgets/agent_graph.py` at 14 and
+  `widgets/list_view.py` at 13; `data/command_provider.py`, `data/manager.py`,
+  `data/system.py`, and `style/tokens.py` have 11 each. CI remains explicitly
+  out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17195,3 +17195,43 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/widgets/canvas_widget.py`, preserving bounded custom-renderer
   metadata, paint/measure callback ownership, worker delegation, and lifecycle
   cleanup.
+
+### R107 — reconciled bounded Canvas boundary (AVUI-WID-034 HARDENING; AVUI-SEC-004 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled restored file 05's Canvas/custom painter contract and file 14's
+  hostile-resource rule against both runtimes. Canvas remains backend-neutral:
+  paint receives only its bounded local `Painter`, declarative configuration
+  resolves stable registered names, runtime callbacks remain unserialized, and
+  long-running work continues through qualified-name worker delegation.
+- Renderer registries now stop at 1,024 entries and reject capacity without
+  mutation. Names, semantic roles, and style-part names stop at 128 bytes;
+  origins stop at 256 bytes; accessibility fields stop at 4 KiB; and each
+  renderer exposes at most 64 unique style parts. Both runtimes sanitize
+  retained origin/accessibility text before storage and validation. Python
+  additionally owns caller collections through bounded iteration, contains
+  hostile iteration, and bounds retained diagnostics to 16 KiB.
+- A measure callback or non-default metadata can no longer be installed
+  without a paint callback. Rejections happen before widget mutation. Python
+  callback and metadata failures now carry stable structured arguments with
+  source, parameter, and canonical widget address when mounted; invalid
+  renderer metadata raises a structured `WidgetError` with remediation.
+  Existing callback snapshotting, lifecycle cleanup, registry resolution,
+  worker cancellation, and bounded painter behavior remain intact.
+- Converted all **15** manifest-visible explicit bare `TypeError`/`ValueError`
+  sites in `python/avui/widgets/canvas_widget.py`; the module now contains no
+  explicit bare runtime/argument/value raise and is in the source gate.
+  AVUI-PY-007 advances to **29 converted modules**. Its independently rerun
+  manifest audit is **321 sites across 50 files**. Next are
+  `widgets/agent_graph.py` at 14 and `widgets/list_view.py` at 13;
+  `data/command_provider.py`, `data/manager.py`, `data/system.py`, and
+  `style/tokens.py` have 11 each.
+- Verification is green: **23 focused Python Canvas/public-error tests**, all
+  **14 native Canvas registrations**, the complete Python suite at **1,962
+  passed with 18 expected platform skips**, and the complete native suite at
+  **1,608/1,608**. Repository Ruff and strict mypy are clean across all **230
+  source modules**; generated Python API/config-schema artifacts and diff
+  hygiene are clean. No CI/workflow file was touched.
+- Next practical non-CI slice: reconcile and convert
+  `python/avui/widgets/agent_graph.py`, preserving bounded DAG validation,
+  model/widget reconciliation, timer and handler ownership, capability-checked
+  task actions, virtualization, and terminal cleanup.

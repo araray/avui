@@ -5,6 +5,7 @@
 #include <set>
 #include <utility>
 
+#include <avui/text/sanitize.hpp>
 #include <avui/widget/registry.hpp>
 #include <avui/widget/widget_tree.hpp>
 
@@ -12,7 +13,7 @@ namespace avui::widgets {
 namespace {
 
 bool valid_metadata_name(std::string_view value) {
-    if (value.empty() || value.size() > 128) {
+    if (value.empty() || value.size() > kMaxCanvasRendererName) {
         return false;
     }
     return std::all_of(value.begin(), value.end(), [](char ch) {
@@ -24,7 +25,8 @@ bool valid_metadata_name(std::string_view value) {
 
 std::optional<std::string>
 validate_registration(const CanvasRendererRegistration& value) {
-    if (value.name.size() > 128 || !valid_widget_name(value.name)) {
+    if (value.name.size() > kMaxCanvasRendererName ||
+        !valid_widget_name(value.name)) {
         return "canvas.renderer.name: '" + value.name +
                "' is not a stable lowercase-hyphenated name";
     }
@@ -32,22 +34,29 @@ validate_registration(const CanvasRendererRegistration& value) {
         return "canvas.renderer.paint: '" + value.name +
                "' registers no paint callback";
     }
-    if (value.origin.empty()) {
+    if (value.origin.empty() || value.origin.size() > kMaxCanvasOriginBytes) {
         return "canvas.renderer.origin: '" + value.name +
-               "' must declare an origin";
+               "' must declare a bounded origin";
     }
     if (!valid_metadata_name(value.metadata.semantic_role)) {
         return "canvas.renderer.accessibility: '" + value.name +
                "' must declare a stable semantic role";
     }
-    if (value.metadata.accessible_name.size() > 4096 ||
-        value.metadata.accessible_value.size() > 4096) {
+    if (value.metadata.accessible_name.size() >
+            kMaxCanvasAccessibilityBytes ||
+        value.metadata.accessible_value.size() >
+            kMaxCanvasAccessibilityBytes) {
         return "canvas.renderer.accessibility: '" + value.name +
                "' name/value metadata exceeds 4096 bytes";
     }
+    if (value.metadata.style_parts.size() > kMaxCanvasStyleParts) {
+        return "canvas.renderer.style-part: '" + value.name +
+               "' declares too many style parts";
+    }
     std::set<std::string> parts;
     for (const std::string& part : value.metadata.style_parts) {
-        if (!valid_widget_name(part)) {
+        if (part.size() > kMaxCanvasRendererName ||
+            !valid_widget_name(part)) {
             return "canvas.renderer.style-part: '" + value.name +
                    "' declares invalid part '" + part + "'";
         }
@@ -63,10 +72,20 @@ validate_registration(const CanvasRendererRegistration& value) {
 
 CanvasRendererRegistrationResult
 CanvasRendererRegistry::add(CanvasRendererRegistration value) {
+    value.origin = text::sanitize(value.origin);
+    value.metadata.accessible_name =
+        text::sanitize(value.metadata.accessible_name);
+    value.metadata.accessible_value =
+        text::sanitize(value.metadata.accessible_value);
     if (const auto error = validate_registration(value)) {
         return {false, *error};
     }
     const auto found = renderers_.find(value.name);
+    if (found == renderers_.end() &&
+        renderers_.size() >= kMaxCanvasRenderers) {
+        return {false, "canvas.renderer.capacity: registry is full at " +
+                           std::to_string(kMaxCanvasRenderers) + " entries"};
+    }
     if (found != renderers_.end()) {
         const std::string both = "existing origin '" + found->second.origin +
                                  "', incoming origin '" + value.origin + "'";
@@ -86,6 +105,9 @@ CanvasRendererRegistry::add(CanvasRendererRegistration value) {
 
 const CanvasRendererRegistration*
 CanvasRendererRegistry::lookup(std::string_view name) const {
+    if (name.size() > kMaxCanvasRendererName) {
+        return nullptr;
+    }
     const auto found = renderers_.find(std::string(name));
     return found == renderers_.end() ? nullptr : &found->second;
 }
@@ -118,7 +140,9 @@ CanvasWidget::CanvasWidget(WidgetConfig config)
           PropertyDeclaration<std::string> declaration;
           declaration.invalidation = InvalidationClass::Measure;
           declaration.normalize = [](const std::string& value) {
-              if (!value.empty() && !valid_widget_name(value)) {
+              if (!value.empty() &&
+                  (value.size() > kMaxCanvasRendererName ||
+                   !valid_widget_name(value))) {
                   throw PropertyError(
                       "canvas.renderer: expected a stable lowercase-"
                       "hyphenated registered name");
@@ -143,6 +167,18 @@ CanvasWidget::CanvasWidget(WidgetConfig config)
 void CanvasWidget::set_paint_callback(CanvasPaintCallback paint,
                                       CanvasMeasureCallback measure,
                                       CanvasRendererMetadata metadata) {
+    const bool metadata_present = !metadata.style_parts.empty() ||
+                                  metadata.semantic_role != "img" ||
+                                  !metadata.accessible_name.empty() ||
+                                  !metadata.accessible_value.empty();
+    if (!paint && measure) {
+        throw std::invalid_argument(
+            "canvas measure callback requires a paint callback");
+    }
+    if (!paint && metadata_present) {
+        throw std::invalid_argument(
+            "canvas callback metadata requires a paint callback");
+    }
     if (paint) {
         CanvasRendererRegistration declaration;
         declaration.name = "in-code";

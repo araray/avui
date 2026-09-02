@@ -15,6 +15,12 @@
 
 namespace avui::widgets {
 
+inline constexpr std::size_t kMaxCanvasRendererName = 128;
+inline constexpr std::size_t kMaxCanvasAccessibilityBytes = 4096;
+inline constexpr std::size_t kMaxCanvasStyleParts = 64;
+inline constexpr std::size_t kMaxCanvasRenderers = 1024;
+inline constexpr std::size_t kMaxCanvasOriginBytes = 256;
+
 struct CanvasRenderContext {
     Size size;
     Style style;
