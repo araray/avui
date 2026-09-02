@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R56; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R57; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -15010,3 +15010,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   CI/workflow file was touched.
 - Next: implement AVUI-AGT-022 optional adapter discovery/trust and graceful
   failure, then AVUI-AGT-024 restore-first crash reporting.
+
+### R57 — controlled Python REPL adapter packages (AVUI-AGT-022 PARTIAL)
+
+- Added an application-scoped registry for the four optional adapter kinds
+  from file 09: line editing, completion, one-way history import, and agent
+  event streams. Registrations carry stable names, valid JSON Schemas, SemVer,
+  framework ranges, capability requirements, and complete origin metadata;
+  duplicate registration names both origins, explicit override is diagnostic,
+  and factory configuration is schema-validated before any adapter runs.
+- Added actual Python plugin-file loading through bounded
+  `avui.repl-adapter-plugin/v1` manifests. Discovery scans only configured
+  roots, never ambient import paths; hardened mode loads only explicitly named
+  manifests. Root ownership/write-mode, discovery allowlist, explicit trusted-
+  code decision, `plugins.load` plus adapter capabilities, framework range,
+  optional SHA-256, manifest/module containment, manifest size/count, and exact
+  declared adapter registration are checked before registrations commit.
+- Plugin registration is transactional. A malformed manifest, incompatible or
+  unauthorized package, missing factory, duplicate, import exception, invalid
+  configuration, or adapter exception leaves the core profile usable and
+  reports a bounded diagnostic. Completion adapters bridge into the existing
+  completion registry; history-source failure returns no imported entries and
+  does not impair ordinary composer editing.
+- Verification: 10 focused Python adapter discovery/trust/failure tests pass;
+  focused Ruff and strict mypy pass. No CI/workflow file was touched.
+- Remaining for AVUI-AGT-022: matching native package discovery/registration
+  and standalone-runner configuration/trust wiring in both realizations.
