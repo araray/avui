@@ -15,6 +15,7 @@ from typing import cast
 
 import pytest
 
+from avui import ArgumentError, ValidationError
 from avui.data.execution import (
     DEFAULT_MAX_OUTPUT,
     STDERR_HEAD_BYTES,
@@ -92,6 +93,20 @@ def test_cmd_tokenizer_matches_no_shell_contract() -> None:
     assert shlex_quote("plain-1.txt") == "plain-1.txt"
     assert shlex_quote("") == "''"
     assert shlex_quote("it's") == "'it'\\''s'"
+    with pytest.raises(TokenizeError) as multibyte_position:
+        shlex_split("é |")
+    assert multibyte_position.value.position == 3
+    assert multibyte_position.value.context == {
+        "parameter": "command",
+        "position": 3,
+        "source": "avui.data.shlex_split",
+    }
+    with pytest.raises(ArgumentError) as nul_quote:
+        shlex_quote("not\x00executable")
+    assert nul_quote.value.context == {
+        "parameter": "value",
+        "source": "avui.data.shlex_quote",
+    }
 
 
 def test_execution_declaration_is_closed_and_defensively_normalized() -> None:
@@ -316,6 +331,26 @@ async def test_async_process_exec_preserves_argv_and_enforces_output_bound() -> 
 
 
 @pytest.mark.asyncio
+async def test_async_process_rejects_invalid_arguments_before_platform_work() -> None:
+    with pytest.raises(ArgumentError) as invalid_spec:
+        await run_process_async(cast(ExecSpec, object()))
+    assert invalid_spec.value.context == {
+        "parameter": "spec",
+        "source": "avui.data.execution.run_process_async",
+    }
+
+    with pytest.raises(ArgumentError) as invalid_idle_sink:
+        await run_process_async(
+            _python("pass"),
+            on_output_idle=cast(Callable[[], None], object()),
+        )
+    assert invalid_idle_sink.value.context == {
+        "parameter": "on_output_idle",
+        "source": "avui.data.execution.run_process_async",
+    }
+
+
+@pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="POSIX asyncio process contract")
 async def test_async_process_timeout_and_token_cancel_kill_the_process_group(
     tmp_path: Path,
@@ -414,6 +449,34 @@ def test_error_records_are_display_safe_structured_and_redacted() -> None:
     }
     with pytest.raises(ValueError):
         result.error_record("not-an-address")
+    with pytest.raises(ArgumentError) as unknown_encoding:
+        result.error_record(
+            "avui://app/main/provider/test",
+            encoding="not-an-avui-codec",
+        )
+    assert unknown_encoding.value.context == {
+        "address": "avui://app/main/provider/test",
+        "parameter": "encoding",
+        "source": "avui.data.ExecResult.error_record",
+    }
+
+    undecodable = ExecResult(
+        ExecOutcome.SPAWN_FAILED,
+        stderr_head=b"\xff",
+        error="decode failed",
+    )
+    with pytest.raises(ValidationError) as strict_decode:
+        undecodable.error_record(
+            "avui://app/main/provider/test",
+            errors="strict",
+        )
+    assert strict_decode.value.code == "io.execution_decode_failed"
+    assert strict_decode.value.context == {
+        "address": "avui://app/main/provider/test",
+        "encoding": "utf-8",
+        "errors": "strict",
+        "source": "avui.data.ExecResult.error_record",
+    }
 
 
 def test_sandbox_hook_registry_is_closed_and_contains_hook_faults() -> None:
@@ -445,9 +508,7 @@ def test_sandbox_hook_registry_is_closed_and_contains_hook_faults() -> None:
         deliveries.append("original")
         registry.register(
             "replace-me",
-            lambda current: (
-                deliveries.append("replacement") or current
-            ),
+            lambda current: deliveries.append("replacement") or current,
             replace=True,
         )
         return spec
@@ -467,6 +528,21 @@ def test_process_executor_is_bounded_off_caller_and_shutdown_cancels() -> None:
         ProcessExecutor(max_workers=1, max_pending=0)
 
     executor = ProcessExecutor(max_workers=1, max_pending=1)
+    with pytest.raises(ArgumentError) as invalid_spec:
+        executor.submit(cast(ExecSpec, object()))
+    assert invalid_spec.value.context == {
+        "parameter": "spec",
+        "source": "avui.data.ProcessExecutor.submit",
+    }
+    with pytest.raises(ArgumentError) as invalid_cancellation:
+        executor.submit(
+            _python("pass"),
+            cancellation=cast(ProcessCancellation, object()),
+        )
+    assert invalid_cancellation.value.context == {
+        "parameter": "cancellation",
+        "source": "avui.data.ProcessExecutor.submit",
+    }
     thread_names: list[str] = []
     task = executor.submit(
         _python("import time;print('ready',flush=True);time.sleep(30)"),

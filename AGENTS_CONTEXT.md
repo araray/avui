@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R90; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R91; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16443,3 +16443,44 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   repository Ruff and strict mypy are clean across all **230 source modules**;
   Python API/config-schema generated artifacts have no drift; touched files are
   formatter-clean; and diff hygiene is clean. No CI/workflow work is included.
+
+### R91 — complete process-execution argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **49** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/data/execution.py`; **36** belonged to manifest-exported source
+  blocks. Coverage includes command tokenization/quoting, execution and result
+  declarations, sync/async process entry points, error-record projection,
+  sandbox-hook registration/lookup/application, cancellation tasks, and the
+  bounded process executor.
+- Public argument failures now use `ArgumentError` with the exact rejected
+  parameter and public source, plus bounds, hook identity, or canonical
+  provider address where applicable. `TokenizeError` remains the typed syntax
+  failure but now carries source/parameter/position context. Strict stderr
+  decoding failures use structured code `io.execution_decode_failed` with the
+  provider address and codec declaration rather than leaking
+  `UnicodeDecodeError`.
+- Closed implicit and pre-validation failures outside the AST inventory:
+  tokenization now reports true UTF-8 byte offsets rather than Python character
+  indexes; quote/token inputs reject invalid Unicode and non-executable NUL;
+  non-sequence exit-code declarations no longer fail in `tuple()`; result
+  methods validate their specification, codec, error mode, and redactor;
+  registry `has`/`lookup`/`apply` reject unhashable or unstable names before
+  dictionary access; `ProcessTask` validates both owned members; executor sizing
+  is checked before arithmetic; and `submit` validates every argument before
+  consuming bounded capacity while preserving exact-`None` cancellation
+  selection.
+- Extended the no-bare-builtins source gate to the complete execution module.
+  Behavior assertions cover tokenization byte positions, declaration and result
+  methods, sync/async entry points, codec/decode paths, registry lookup and
+  application, task ownership, executor sizing, and rejection before executor
+  capacity acquisition.
+- The manifest-scoped inventory dropped by all **36** exported execution sites:
+  **729 sites across 66 files remain**. Provider core, agent-composer, and
+  choice-surface modules now tie for the largest remaining file at 36 sites
+  each.
+- Verification is green: **28 focused execution/public-error tests passed**;
+  the complete Python suite passed **1915 tests with 18 expected platform
+  skips**; repository Ruff and strict mypy are clean across all **230 source
+  modules**; Python API/config-schema generated artifacts have no drift; touched
+  files are formatter-clean; and diff hygiene is clean. No CI/workflow work is
+  included.

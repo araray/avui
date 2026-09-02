@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from concurrent.futures import Future
 import importlib
 import inspect
 import json
@@ -41,6 +42,9 @@ from avui.commands import CommandError as RuntimeCommandError
 from avui.data import BindingError as RuntimeBindingError
 from avui.data import (
     ColumnMeta,
+    ExecOutcome,
+    ExecResult,
+    ExecSpec,
     ExplicitValueStreamRedactor,
     FileExecutor,
     FileMode,
@@ -48,8 +52,14 @@ from avui.data import (
     FileSpec,
     ModelRegistry,
     ObjectModel,
+    ProcessCancellation,
+    ProcessExecutor,
+    ProcessTask,
+    SandboxHookRegistry,
     json_type_matches,
     run_file_read,
+    run_process,
+    shlex_split,
 )
 from avui.data import ProviderError as RuntimeProviderError
 from avui.layout import UnitError
@@ -80,6 +90,7 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "avui"
 STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "_application.py",
     PACKAGE_ROOT / "_command.py",
+    PACKAGE_ROOT / "data" / "execution.py",
     PACKAGE_ROOT / "data" / "file.py",
     PACKAGE_ROOT / "data" / "models.py",
     PACKAGE_ROOT / "dom" / "container.py",
@@ -366,6 +377,70 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
     assert file_provider.value.context == {
         "parameter": "config",
         "source": "avui.data.FileProvider",
+    }
+
+    with pytest.raises(ArgumentError) as tokenize_function:
+        shlex_split(object())  # type: ignore[arg-type]
+    assert tokenize_function.value.context == {
+        "parameter": "command",
+        "source": "avui.data.shlex_split",
+    }
+
+    with pytest.raises(ArgumentError) as execution_declaration:
+        ExecSpec(("echo",), ok_exit_codes=3)  # type: ignore[arg-type]
+    assert execution_declaration.value.context == {
+        "parameter": "ok_exit_codes",
+        "source": "avui.data.ExecSpec",
+    }
+
+    execution_result = ExecResult(ExecOutcome.EXITED, exit_code=0)
+    with pytest.raises(ArgumentError) as result_method:
+        execution_result.ok(object())  # type: ignore[arg-type]
+    assert result_method.value.context == {
+        "parameter": "spec",
+        "source": "avui.data.ExecResult.ok",
+    }
+
+    with pytest.raises(ArgumentError) as process_function:
+        run_process(object())  # type: ignore[arg-type]
+    assert process_function.value.context == {
+        "parameter": "spec",
+        "source": "avui.data.run_process",
+    }
+
+    sandbox_hooks = SandboxHookRegistry()
+    with pytest.raises(ArgumentError) as sandbox_lookup:
+        sandbox_hooks.has([])  # type: ignore[arg-type]
+    assert sandbox_lookup.value.context == {
+        "parameter": "name",
+        "source": "avui.data.SandboxHookRegistry.has",
+    }
+
+    with pytest.raises(ArgumentError) as sandbox_application:
+        sandbox_hooks.apply("missing", object())  # type: ignore[arg-type]
+    assert sandbox_application.value.context == {
+        "hook": "missing",
+        "parameter": "spec",
+        "source": "avui.data.SandboxHookRegistry.apply",
+    }
+
+    with pytest.raises(ArgumentError) as process_task:
+        ProcessTask(object(), ProcessCancellation())  # type: ignore[arg-type]
+    assert process_task.value.context == {
+        "parameter": "future",
+        "source": "avui.data.ProcessTask",
+    }
+    typed_future: Future[ExecResult] = Future()
+    typed_cancellation = ProcessCancellation()
+    ProcessTask(typed_future, typed_cancellation).cancel()
+    assert typed_cancellation.requested
+
+    with pytest.raises(ArgumentError) as process_executor:
+        ProcessExecutor(max_workers="two")  # type: ignore[arg-type]
+    assert process_executor.value.context == {
+        "minimum": 1,
+        "parameter": "max_workers",
+        "source": "avui.data.ProcessExecutor",
     }
 
 

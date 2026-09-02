@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -16,7 +17,7 @@ import threading
 import time
 from types import MappingProxyType
 
-from avui.errors import CapabilityError, ValidationError
+from avui.errors import ArgumentError, CapabilityError, ErrorCategory, ValidationError
 
 from .models import JsonObject
 from .parsers import sanitize_for_parsing
@@ -33,9 +34,43 @@ _POLL_SECONDS = 0.010
 _HOOK_NAME = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 
 
+def _execution_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
 class TokenizeError(ValidationError):
     def __init__(self, message: str, position: int) -> None:
-        super().__init__(f"{message} at byte offset {position}")
+        if not isinstance(message, str) or not message:
+            raise _execution_argument(
+                "tokenization message must be non-empty text",
+                "message",
+                "avui.data.TokenizeError",
+            )
+        if type(position) is not int or position < 0:
+            raise _execution_argument(
+                "tokenization position must be a non-negative byte offset",
+                "position",
+                "avui.data.TokenizeError",
+                context={"minimum": 0},
+            )
+        super().__init__(
+            f"{message} at byte offset {position}",
+            source="avui.data.shlex_split",
+            context={"parameter": "command", "position": position},
+        )
         self.message = message
         self.position = position
 
@@ -48,11 +83,27 @@ def shlex_split(command: str) -> tuple[str, ...]:
     """Tokenize POSIX shell words while rejecting unquoted shell constructs."""
 
     if not isinstance(command, str):
-        raise TypeError("cmd declaration must be a string")
+        raise _execution_argument(
+            "cmd declaration must be a string",
+            "command",
+            "avui.data.shlex_split",
+        )
+    try:
+        command.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _execution_argument(
+            "cmd declaration must contain valid UTF-8 text",
+            "command",
+            "avui.data.shlex_split",
+        ) from error
     words: list[str] = []
     word: list[str] = []
     have_word = False
     position = 0
+
+    def tokenize_error(message: str, character_position: int) -> TokenizeError:
+        byte_position = len(command[:character_position].encode("utf-8"))
+        return TokenizeError(message, byte_position)
 
     def flush() -> None:
         nonlocal have_word
@@ -68,11 +119,11 @@ def shlex_split(command: str) -> tuple[str, ...]:
             position += 1
             continue
         if character == "\x00":
-            raise TokenizeError("NUL is not valid in a cmd string", position)
+            raise tokenize_error("NUL is not valid in a cmd string", position)
         have_word = True
         if character == "\\":
             if position + 1 >= len(command):
-                raise TokenizeError("trailing backslash", position)
+                raise tokenize_error("trailing backslash", position)
             if command[position + 1] != "\n":
                 word.append(command[position + 1])
             position += 2
@@ -80,7 +131,7 @@ def shlex_split(command: str) -> tuple[str, ...]:
         if character == "'":
             close = command.find("'", position + 1)
             if close < 0:
-                raise TokenizeError("unterminated single quote", position)
+                raise tokenize_error("unterminated single quote", position)
             word.append(command[position + 1 : close])
             position = close + 1
             continue
@@ -104,17 +155,17 @@ def shlex_split(command: str) -> tuple[str, ...]:
                     position += 2
                 else:
                     if selected == "\x00":
-                        raise TokenizeError(
+                        raise tokenize_error(
                             "NUL is not valid in a cmd string", position
                         )
                     word.append(selected)
                     position += 1
             if position >= len(command):
-                raise TokenizeError("unterminated double quote", start)
+                raise tokenize_error("unterminated double quote", start)
             position += 1
             continue
         if _shell_metacharacter(character):
-            raise TokenizeError(
+            raise tokenize_error(
                 f"shell metacharacter {character!r} is invalid in cmd "
                 "(no shell is invoked)",
                 position,
@@ -127,7 +178,25 @@ def shlex_split(command: str) -> tuple[str, ...]:
 
 def shlex_quote(value: str) -> str:
     if not isinstance(value, str):
-        raise TypeError("shell quote value must be a string")
+        raise _execution_argument(
+            "shell quote value must be a string",
+            "value",
+            "avui.data.shlex_quote",
+        )
+    if "\x00" in value:
+        raise _execution_argument(
+            "shell quote value must not contain NUL",
+            "value",
+            "avui.data.shlex_quote",
+        )
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _execution_argument(
+            "shell quote value must contain valid UTF-8 text",
+            "value",
+            "avui.data.shlex_quote",
+        ) from error
     if not value:
         return "''"
     safe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-"
@@ -151,31 +220,71 @@ class ExecOutcome(str, Enum):
     CANCELLED = "cancelled"
 
 
-def _text_sequence(value: object, name: str) -> tuple[str, ...]:
+def _text_sequence(
+    value: object,
+    name: str,
+    *,
+    parameter: str,
+    source: str,
+) -> tuple[str, ...]:
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
-        raise TypeError(f"execution {name} must be a sequence of strings")
+        raise _execution_argument(
+            f"execution {name} must be a sequence of strings",
+            parameter,
+            source,
+        )
     selected = tuple(value)
     if not all(isinstance(item, str) for item in selected):
-        raise TypeError(f"execution {name} must contain only strings")
+        raise _execution_argument(
+            f"execution {name} must contain only strings",
+            parameter,
+            source,
+        )
     if any("\x00" in item for item in selected):
-        raise ValueError(f"execution {name} must not contain NUL")
+        raise _execution_argument(
+            f"execution {name} must not contain NUL",
+            parameter,
+            source,
+        )
     try:
         for item in selected:
             item.encode("utf-8")
     except UnicodeEncodeError as error:
-        raise ValueError(f"execution {name} must contain valid UTF-8 text") from error
+        raise _execution_argument(
+            f"execution {name} must contain valid UTF-8 text",
+            parameter,
+            source,
+        ) from error
     return selected
 
 
-def _utf8_exec_text(value: object, name: str) -> str:
+def _utf8_exec_text(
+    value: object,
+    name: str,
+    *,
+    parameter: str,
+    source: str,
+) -> str:
     if not isinstance(value, str):
-        raise TypeError(f"execution {name} must be a string")
+        raise _execution_argument(
+            f"execution {name} must be a string",
+            parameter,
+            source,
+        )
     if "\x00" in value:
-        raise ValueError(f"execution {name} must not contain NUL")
+        raise _execution_argument(
+            f"execution {name} must not contain NUL",
+            parameter,
+            source,
+        )
     try:
         value.encode("utf-8")
     except UnicodeEncodeError as error:
-        raise ValueError(f"execution {name} must contain valid UTF-8 text") from error
+        raise _execution_argument(
+            f"execution {name} must contain valid UTF-8 text",
+            parameter,
+            source,
+        ) from error
     return value
 
 
@@ -196,57 +305,139 @@ class ExecSpec:
     kill_grace_ms: int = 2_000
 
     def __post_init__(self) -> None:
-        argv = _text_sequence(self.argv, "argv")
-        if type(self.shell) is not bool or type(self.shell_quoted) is not bool:
-            raise TypeError("execution shell flags must be booleans")
-        shell_command = _utf8_exec_text(self.shell_command, "shell_command")
+        source = "avui.data.ExecSpec"
+        argv = _text_sequence(
+            self.argv,
+            "argv",
+            parameter="argv",
+            source=source,
+        )
+        if type(self.shell) is not bool:
+            raise _execution_argument(
+                "execution shell flag must be a boolean",
+                "shell",
+                source,
+            )
+        if type(self.shell_quoted) is not bool:
+            raise _execution_argument(
+                "execution shell_quoted flag must be a boolean",
+                "shell_quoted",
+                source,
+            )
+        shell_command = _utf8_exec_text(
+            self.shell_command,
+            "shell_command",
+            parameter="shell_command",
+            source=source,
+        )
         if self.shell:
             if argv or not self.shell_command:
-                raise ValueError(
-                    "shell execution requires shell_command and forbids argv"
+                raise _execution_argument(
+                    "shell execution requires shell_command and forbids argv",
+                    "argv/shell_command",
+                    source,
                 )
         elif not argv or not argv[0] or self.shell_command:
-            raise ValueError(
-                "non-shell execution requires non-empty argv and forbids shell_command"
+            raise _execution_argument(
+                "non-shell execution requires non-empty argv and forbids shell_command",
+                "argv/shell_command",
+                source,
             )
-        cwd = _utf8_exec_text(self.cwd, "cwd")
+        cwd = _utf8_exec_text(
+            self.cwd,
+            "cwd",
+            parameter="cwd",
+            source=source,
+        )
         if not isinstance(self.env, Mapping):
-            raise TypeError("execution env must be a string mapping")
+            raise _execution_argument(
+                "execution env must be a string mapping",
+                "env",
+                source,
+            )
         environment: dict[str, str] = {}
         for key, value in self.env.items():
-            selected_key = _utf8_exec_text(key, "environment name")
+            selected_key = _utf8_exec_text(
+                key,
+                "environment name",
+                parameter="env",
+                source=source,
+            )
             if not selected_key or "=" in selected_key:
-                raise ValueError(
-                    "environment names must be non-empty and contain no '=' or NUL"
+                raise _execution_argument(
+                    "environment names must be non-empty and contain no '=' or NUL",
+                    "env",
+                    source,
                 )
-            environment[selected_key] = _utf8_exec_text(value, "environment value")
+            environment[selected_key] = _utf8_exec_text(
+                value,
+                "environment value",
+                parameter="env",
+                source=source,
+            )
         if type(self.env_clear) is not bool:
-            raise TypeError("execution env_clear must be a boolean")
+            raise _execution_argument(
+                "execution env_clear must be a boolean",
+                "env_clear",
+                source,
+            )
         if (
             type(self.max_output) is not int
             or not 1 <= self.max_output <= MAX_EXEC_BYTES
         ):
-            raise ValueError(
-                f"execution max_output must be in range 1..{MAX_EXEC_BYTES}"
+            raise _execution_argument(
+                f"execution max_output must be in range 1..{MAX_EXEC_BYTES}",
+                "max_output",
+                source,
+                context={"minimum": 1, "maximum": MAX_EXEC_BYTES},
             )
         if not isinstance(self.stderr_mode, StderrDisposition):
-            raise TypeError("execution stderr_mode must be a StderrDisposition")
+            raise _execution_argument(
+                "execution stderr_mode must be a StderrDisposition",
+                "stderr_mode",
+                source,
+            )
+        if isinstance(self.ok_exit_codes, (str, bytes)) or not isinstance(
+            self.ok_exit_codes, Sequence
+        ):
+            raise _execution_argument(
+                "execution ok_exit_codes must be a sequence of integers",
+                "ok_exit_codes",
+                source,
+            )
         exit_codes = tuple(self.ok_exit_codes)
         if not exit_codes or any(type(code) is not int for code in exit_codes):
-            raise ValueError("execution ok_exit_codes must contain integers")
+            raise _execution_argument(
+                "execution ok_exit_codes must contain integers",
+                "ok_exit_codes",
+                source,
+            )
         if len(set(exit_codes)) != len(exit_codes):
-            raise ValueError("execution ok_exit_codes must be unique")
+            raise _execution_argument(
+                "execution ok_exit_codes must be unique",
+                "ok_exit_codes",
+                source,
+            )
         for name in ("timeout_ms", "kill_grace_ms"):
             value = getattr(self, name)
             if type(value) is not int or not 0 <= value <= MAX_EXEC_MS:
-                raise ValueError(f"execution {name} must be non-negative int64")
+                raise _execution_argument(
+                    f"execution {name} must be non-negative int64",
+                    name,
+                    source,
+                    context={"minimum": 0, "maximum": MAX_EXEC_MS},
+                )
         if (
             isinstance(self.kill_signal, bool)
             or not isinstance(self.kill_signal, int)
             or int(self.kill_signal)
             not in {int(selected) for selected in signal.valid_signals()}
         ):
-            raise ValueError("execution kill_signal must be a valid signal number")
+            raise _execution_argument(
+                "execution kill_signal must be a valid signal number",
+                "kill_signal",
+                source,
+            )
         object.__setattr__(self, "argv", argv)
         object.__setattr__(self, "shell_command", shell_command)
         object.__setattr__(self, "cwd", cwd)
@@ -270,9 +461,19 @@ class ExecSpec:
         kill_signal: int = signal.SIGTERM,
         kill_grace_ms: int = 2_000,
     ) -> ExecSpec:
+        if not isinstance(command, str):
+            raise _execution_argument(
+                "cmd declaration must be a string",
+                "command",
+                "avui.data.ExecSpec.from_cmd",
+            )
         argv = shlex_split(command)
         if not argv:
-            raise ValueError("cmd declaration resolves to empty argv")
+            raise _execution_argument(
+                "cmd declaration resolves to empty argv",
+                "command",
+                "avui.data.ExecSpec.from_cmd",
+            )
         return cls(
             argv=argv,
             shell_quoted=shell_quoted,
@@ -299,24 +500,66 @@ class ExecResult:
     error: str = ""
 
     def __post_init__(self) -> None:
+        source = "avui.data.ExecResult"
         if not isinstance(self.outcome, ExecOutcome):
-            raise TypeError("execution outcome must be typed")
+            raise _execution_argument(
+                "execution outcome must be typed",
+                "outcome",
+                source,
+            )
         if self.exit_code is not None and type(self.exit_code) is not int:
-            raise TypeError("execution exit_code must be an integer or None")
+            raise _execution_argument(
+                "execution exit_code must be an integer or None",
+                "exit_code",
+                source,
+            )
         if self.term_signal is not None and type(self.term_signal) is not int:
-            raise TypeError("execution term_signal must be an integer or None")
+            raise _execution_argument(
+                "execution term_signal must be an integer or None",
+                "term_signal",
+                source,
+            )
         if not isinstance(self.stdout_bytes, bytes) or not isinstance(
             self.stderr_head, bytes
         ):
-            raise TypeError("execution output must be bytes")
+            parameter = (
+                "stdout_bytes"
+                if not isinstance(self.stdout_bytes, bytes)
+                else "stderr_head"
+            )
+            raise _execution_argument(
+                "execution output must be bytes",
+                parameter,
+                source,
+            )
         if len(self.stderr_head) > STDERR_HEAD_BYTES:
-            raise ValueError("execution stderr head exceeds its bound")
+            raise _execution_argument(
+                "execution stderr head exceeds its bound",
+                "stderr_head",
+                source,
+                context={"maximum_bytes": STDERR_HEAD_BYTES},
+            )
         if type(self.duration_ms) is not int or self.duration_ms < 0:
-            raise ValueError("execution duration must be non-negative")
+            raise _execution_argument(
+                "execution duration must be non-negative",
+                "duration_ms",
+                source,
+                context={"minimum": 0},
+            )
         if not isinstance(self.error, str):
-            raise TypeError("execution error must be text")
+            raise _execution_argument(
+                "execution error must be text",
+                "error",
+                source,
+            )
 
     def ok(self, spec: ExecSpec) -> bool:
+        if not isinstance(spec, ExecSpec):
+            raise _execution_argument(
+                "execution result comparison requires an ExecSpec",
+                "spec",
+                "avui.data.ExecResult.ok",
+            )
         return (
             self.outcome is ExecOutcome.EXITED and self.exit_code in spec.ok_exit_codes
         )
@@ -330,14 +573,67 @@ class ExecResult:
         redactor: Redactor | None = None,
     ) -> JsonObject:
         if not valid_provider_address(provider_address):
-            raise ValueError("execution error record requires a provider address")
-        selected = redactor or Redactor()
-        stderr = sanitize_for_parsing(
-            self.stderr_head, encoding=encoding, errors=errors
-        )
-        error = sanitize_for_parsing(self.error)
+            raise _execution_argument(
+                "execution error record requires a provider address",
+                "provider_address",
+                "avui.data.ExecResult.error_record",
+            )
+        if not isinstance(encoding, str) or not encoding:
+            raise _execution_argument(
+                "execution error-record encoding must be non-empty text",
+                "encoding",
+                "avui.data.ExecResult.error_record",
+                address=provider_address,
+            )
+        try:
+            codecs.lookup(encoding)
+        except LookupError as error:
+            raise _execution_argument(
+                "execution error-record encoding is unknown",
+                "encoding",
+                "avui.data.ExecResult.error_record",
+                address=provider_address,
+            ) from error
+        if not isinstance(errors, str) or errors not in {
+            "strict",
+            "replace",
+            "ignore",
+        }:
+            raise _execution_argument(
+                "execution error-record errors must be strict, replace, or ignore",
+                "errors",
+                "avui.data.ExecResult.error_record",
+                address=provider_address,
+            )
+        if redactor is not None and not isinstance(redactor, Redactor):
+            raise _execution_argument(
+                "execution error-record redactor has the wrong type",
+                "redactor",
+                "avui.data.ExecResult.error_record",
+                address=provider_address,
+            )
+        selected = Redactor() if redactor is None else redactor
+        try:
+            stderr = sanitize_for_parsing(
+                self.stderr_head,
+                encoding=encoding,
+                errors=errors,
+            )
+        except UnicodeError as decode_error:
+            raise ValidationError(
+                "execution stderr could not be decoded",
+                code="io.execution_decode_failed",
+                category=ErrorCategory.IO,
+                context={"encoding": encoding, "errors": errors},
+                address=provider_address,
+                source="avui.data.ExecResult.error_record",
+                remediation=(
+                    "Select replace or ignore decoding, or correct the process encoding."
+                ),
+            ) from decode_error
+        error_text = sanitize_for_parsing(self.error)
         return {
-            "_error": selected.redact_text(error or self.outcome.value),
+            "_error": selected.redact_text(error_text or self.outcome.value),
             "duration_ms": self.duration_ms,
             "exit_code": self.exit_code,
             "provider": provider_address,
@@ -428,6 +724,69 @@ async def _wait_for_process_cancellation(token: ProcessCancellation) -> None:
         await asyncio.sleep(_POLL_SECONDS)
 
 
+def _process_call_arguments(
+    spec: ExecSpec,
+    cancellation: ProcessCancellation | None,
+    on_stdout_chunk: OutputChunkSink | None,
+    stderr_log: StderrLogSink | None,
+    on_output_idle: OutputIdleSink | None,
+    retain_stdout: bool,
+    *,
+    source: str,
+) -> tuple[
+    ExecSpec,
+    ProcessCancellation,
+    OutputChunkSink | None,
+    StderrLogSink | None,
+    OutputIdleSink | None,
+    bool,
+]:
+    if not isinstance(spec, ExecSpec):
+        raise _execution_argument(
+            "process execution requires an ExecSpec",
+            "spec",
+            source,
+        )
+    if cancellation is not None and not isinstance(cancellation, ProcessCancellation):
+        raise _execution_argument(
+            "execution cancellation token has the wrong type",
+            "cancellation",
+            source,
+        )
+    if on_stdout_chunk is not None and not callable(on_stdout_chunk):
+        raise _execution_argument(
+            "stdout chunk sink must be callable",
+            "on_stdout_chunk",
+            source,
+        )
+    if on_output_idle is not None and not callable(on_output_idle):
+        raise _execution_argument(
+            "output idle sink must be callable",
+            "on_output_idle",
+            source,
+        )
+    if stderr_log is not None and not callable(stderr_log):
+        raise _execution_argument(
+            "stderr log sink must be callable",
+            "stderr_log",
+            source,
+        )
+    if type(retain_stdout) is not bool:
+        raise _execution_argument(
+            "retain_stdout must be a boolean",
+            "retain_stdout",
+            source,
+        )
+    return (
+        spec,
+        ProcessCancellation() if cancellation is None else cancellation,
+        on_stdout_chunk,
+        stderr_log,
+        on_output_idle,
+        retain_stdout,
+    )
+
+
 async def run_process_async(
     spec: ExecSpec,
     cancellation: ProcessCancellation | None = None,
@@ -439,20 +798,23 @@ async def run_process_async(
 ) -> ExecResult:
     """Supervise one POSIX process tree with asyncio subprocess transports."""
 
-    if not isinstance(spec, ExecSpec):
-        raise TypeError("run_process_async requires an ExecSpec")
-    if cancellation is not None and not isinstance(cancellation, ProcessCancellation):
-        raise TypeError("execution cancellation token has the wrong type")
-    if on_stdout_chunk is not None and not callable(on_stdout_chunk):
-        raise TypeError("stdout chunk sink must be callable")
-    if on_output_idle is not None and not callable(on_output_idle):
-        raise TypeError("output idle sink must be callable")
-    if stderr_log is not None and not callable(stderr_log):
-        raise TypeError("stderr log sink must be callable")
-    if type(retain_stdout) is not bool:
-        raise TypeError("retain_stdout must be a boolean")
+    (
+        spec,
+        cancel,
+        on_stdout_chunk,
+        stderr_log,
+        on_output_idle,
+        retain_stdout,
+    ) = _process_call_arguments(
+        spec,
+        cancellation,
+        on_stdout_chunk,
+        stderr_log,
+        on_output_idle,
+        retain_stdout,
+        source="avui.data.execution.run_process_async",
+    )
     start_ns = time.monotonic_ns()
-    cancel = cancellation or ProcessCancellation()
     if cancel.requested:
         return ExecResult(
             ExecOutcome.CANCELLED,
@@ -574,12 +936,8 @@ async def run_process_async(
             if room > 0:
                 stderr_head.extend(chunk[:room])
 
-    stdout_task = asyncio.create_task(
-        read_stdout(), name="avui-process-stdout"
-    )
-    stderr_task = asyncio.create_task(
-        read_stderr(), name="avui-process-stderr"
-    )
+    stdout_task = asyncio.create_task(read_stdout(), name="avui-process-stdout")
+    stderr_task = asyncio.create_task(read_stderr(), name="avui-process-stderr")
     wait_task = asyncio.create_task(process.wait(), name="avui-process-wait")
     cancel_task = asyncio.create_task(
         _wait_for_process_cancellation(cancel),
@@ -594,9 +952,7 @@ async def run_process_async(
     try:
         loop = asyncio.get_running_loop()
         deadline = (
-            None
-            if spec.timeout_ms == 0
-            else loop.time() + spec.timeout_ms / 1000
+            None if spec.timeout_ms == 0 else loop.time() + spec.timeout_ms / 1000
         )
         timeout = None if deadline is None else max(0.0, deadline - loop.time())
         await asyncio.wait(
@@ -635,9 +991,7 @@ async def run_process_async(
             )
         else:
             await wait_task
-            remaining = (
-                None if deadline is None else max(0.0, deadline - loop.time())
-            )
+            remaining = None if deadline is None else max(0.0, deadline - loop.time())
             try:
                 await asyncio.wait_for(
                     asyncio.gather(stdout_task, stderr_task),
@@ -646,9 +1000,7 @@ async def run_process_async(
             except TimeoutError:
                 if output_truncated:
                     outcome = ExecOutcome.TRUNCATED
-                    error = (
-                        f"output exceeded max_output ({spec.max_output} bytes)"
-                    )
+                    error = f"output exceeded max_output ({spec.max_output} bytes)"
                 elif stdout_sink_failed:
                     outcome = ExecOutcome.SPAWN_FAILED
                     error = "stdout chunk sink failed: internal"
@@ -728,20 +1080,23 @@ def run_process(
 ) -> ExecResult:
     """Synchronously supervise one process tree; call from a worker thread."""
 
-    if not isinstance(spec, ExecSpec):
-        raise TypeError("run_process requires an ExecSpec")
-    if cancellation is not None and not isinstance(cancellation, ProcessCancellation):
-        raise TypeError("execution cancellation token has the wrong type")
-    if on_stdout_chunk is not None and not callable(on_stdout_chunk):
-        raise TypeError("stdout chunk sink must be callable")
-    if on_output_idle is not None and not callable(on_output_idle):
-        raise TypeError("output idle sink must be callable")
-    if stderr_log is not None and not callable(stderr_log):
-        raise TypeError("stderr log sink must be callable")
-    if type(retain_stdout) is not bool:
-        raise TypeError("retain_stdout must be a boolean")
+    (
+        spec,
+        cancel,
+        on_stdout_chunk,
+        stderr_log,
+        on_output_idle,
+        retain_stdout,
+    ) = _process_call_arguments(
+        spec,
+        cancellation,
+        on_stdout_chunk,
+        stderr_log,
+        on_output_idle,
+        retain_stdout,
+        source="avui.data.run_process",
+    )
     start_ns = time.monotonic_ns()
-    cancel = cancellation or ProcessCancellation()
     if cancel.requested:
         return ExecResult(
             ExecOutcome.CANCELLED,
@@ -926,6 +1281,30 @@ class SandboxHookError(CapabilityError):
 SandboxHook = Callable[[ExecSpec], ExecSpec]
 
 
+def _hook_name(
+    name: object,
+    *,
+    source: str,
+) -> str:
+    if not isinstance(name, str) or _HOOK_NAME.fullmatch(name) is None:
+        raise _execution_argument(
+            "sandbox hook name must be a stable lowercase name",
+            "name",
+            source,
+        )
+    return name
+
+
+def _hook_context(name: str) -> Mapping[str, object]:
+    try:
+        encoded = name.encode("utf-8")
+    except UnicodeEncodeError:
+        return {"hook_characters": len(name)}
+    if len(encoded) <= 1024:
+        return {"hook": name}
+    return {"hook_bytes": len(encoded)}
+
+
 class SandboxHookRegistry:
     __slots__ = ("_hooks", "_lock")
 
@@ -934,18 +1313,33 @@ class SandboxHookRegistry:
         self._lock = threading.RLock()
 
     def register(self, name: str, hook: SandboxHook, *, replace: bool = False) -> None:
-        if not isinstance(name, str) or _HOOK_NAME.fullmatch(name) is None:
-            raise ValueError("sandbox hook name must be a stable lowercase name")
+        name = _hook_name(name, source="avui.data.SandboxHookRegistry.register")
         if not callable(hook):
-            raise TypeError("sandbox hook must be callable")
+            raise _execution_argument(
+                "sandbox hook must be callable",
+                "hook",
+                "avui.data.SandboxHookRegistry.register",
+                context=_hook_context(name),
+            )
         if type(replace) is not bool:
-            raise TypeError("sandbox hook replace flag must be a boolean")
+            raise _execution_argument(
+                "sandbox hook replace flag must be a boolean",
+                "replace",
+                "avui.data.SandboxHookRegistry.register",
+                context=_hook_context(name),
+            )
         with self._lock:
             if name in self._hooks and not replace:
-                raise ValueError(f"sandbox hook {name!r} is already registered")
+                raise _execution_argument(
+                    "sandbox hook is already registered",
+                    "name",
+                    "avui.data.SandboxHookRegistry.register",
+                    context=_hook_context(name),
+                )
             self._hooks[name] = hook
 
     def has(self, name: str) -> bool:
+        name = _hook_name(name, source="avui.data.SandboxHookRegistry.has")
         with self._lock:
             return name in self._hooks
 
@@ -954,20 +1348,39 @@ class SandboxHookRegistry:
             return tuple(sorted(self._hooks))
 
     def lookup(self, name: str) -> SandboxHook | None:
+        name = _hook_name(name, source="avui.data.SandboxHookRegistry.lookup")
         with self._lock:
             return self._hooks.get(name)
 
     def apply(self, name: str, spec: ExecSpec) -> ExecSpec:
+        name = _hook_name(name, source="avui.data.SandboxHookRegistry.apply")
+        if not isinstance(spec, ExecSpec):
+            raise _execution_argument(
+                "sandbox hook application requires an ExecSpec",
+                "spec",
+                "avui.data.SandboxHookRegistry.apply",
+                context=_hook_context(name),
+            )
         hook = self.lookup(name)
         if hook is None:
-            raise SandboxHookError(f"sandbox hook {name!r} is not registered")
+            raise SandboxHookError(
+                "sandbox hook is not registered",
+                source="avui.data.SandboxHookRegistry.apply",
+                context=_hook_context(name),
+            )
         try:
             result = hook(spec)
         except BaseException as error:
-            raise SandboxHookError(f"sandbox hook {name!r} failed: internal") from error
+            raise SandboxHookError(
+                "sandbox hook failed: internal",
+                source="avui.data.SandboxHookRegistry.apply",
+                context=_hook_context(name),
+            ) from error
         if not isinstance(result, ExecSpec):
             raise SandboxHookError(
-                f"sandbox hook {name!r} returned an invalid execution declaration"
+                "sandbox hook returned an invalid execution declaration",
+                source="avui.data.SandboxHookRegistry.apply",
+                context=_hook_context(name),
             )
         return result
 
@@ -976,6 +1389,20 @@ class SandboxHookRegistry:
 class ProcessTask:
     future: Future[ExecResult]
     cancellation: ProcessCancellation
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.future, Future):
+            raise _execution_argument(
+                "process task future must be typed",
+                "future",
+                "avui.data.ProcessTask",
+            )
+        if not isinstance(self.cancellation, ProcessCancellation):
+            raise _execution_argument(
+                "process task cancellation must be typed",
+                "cancellation",
+                "avui.data.ProcessTask",
+            )
 
     def cancel(self) -> None:
         self.cancellation.request()
@@ -999,16 +1426,30 @@ class ProcessExecutor:
         max_workers: int | None = None,
         max_pending: int | None = None,
     ) -> None:
+        if max_workers is not None and (
+            type(max_workers) is not int or max_workers <= 0
+        ):
+            raise _execution_argument(
+                "process executor max_workers must be positive",
+                "max_workers",
+                "avui.data.ProcessExecutor",
+                context={"minimum": 1},
+            )
         workers = (
             min(32, max(1, (os.cpu_count() or 1) * 2))
             if max_workers is None
             else max_workers
         )
+        if max_pending is not None and (
+            type(max_pending) is not int or max_pending < workers
+        ):
+            raise _execution_argument(
+                "process executor max_pending must cover all workers",
+                "max_pending",
+                "avui.data.ProcessExecutor",
+                context={"minimum": workers},
+            )
         pending = workers * 4 if max_pending is None else max_pending
-        if type(workers) is not int or workers <= 0:
-            raise ValueError("process executor max_workers must be positive")
-        if type(pending) is not int or pending < workers:
-            raise ValueError("process executor max_pending must cover all workers")
         self.max_workers = workers
         self.max_pending = pending
         self._pool = ThreadPoolExecutor(
@@ -1026,9 +1467,35 @@ class ProcessExecutor:
         on_stdout_chunk: OutputChunkSink | None = None,
         stderr_log: StderrLogSink | None = None,
     ) -> ProcessTask | None:
+        if not isinstance(spec, ExecSpec):
+            raise _execution_argument(
+                "process executor requires an ExecSpec",
+                "spec",
+                "avui.data.ProcessExecutor.submit",
+            )
+        if cancellation is not None and not isinstance(
+            cancellation, ProcessCancellation
+        ):
+            raise _execution_argument(
+                "process executor cancellation has the wrong type",
+                "cancellation",
+                "avui.data.ProcessExecutor.submit",
+            )
+        if on_stdout_chunk is not None and not callable(on_stdout_chunk):
+            raise _execution_argument(
+                "process executor stdout sink must be callable",
+                "on_stdout_chunk",
+                "avui.data.ProcessExecutor.submit",
+            )
+        if stderr_log is not None and not callable(stderr_log):
+            raise _execution_argument(
+                "process executor stderr sink must be callable",
+                "stderr_log",
+                "avui.data.ProcessExecutor.submit",
+            )
         if not self._capacity.acquire(blocking=False):
             return None
-        token = cancellation or ProcessCancellation()
+        token = ProcessCancellation() if cancellation is None else cancellation
         with self._lock:
             if self._shutdown:
                 self._capacity.release()
@@ -1060,8 +1527,18 @@ class ProcessExecutor:
             return len(self._active)
 
     def shutdown(self, *, wait: bool = True, cancel: bool = True) -> None:
-        if type(wait) is not bool or type(cancel) is not bool:
-            raise TypeError("process executor shutdown flags must be booleans")
+        if type(wait) is not bool:
+            raise _execution_argument(
+                "process executor wait flag must be a boolean",
+                "wait",
+                "avui.data.ProcessExecutor.shutdown",
+            )
+        if type(cancel) is not bool:
+            raise _execution_argument(
+                "process executor cancel flag must be a boolean",
+                "cancel",
+                "avui.data.ProcessExecutor.shutdown",
+            )
         with self._lock:
             if self._shutdown:
                 return
