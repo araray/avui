@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R86; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R87; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16327,6 +16327,31 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   sites were converted too. The largest next modules are widget containers and
   agent adapters at 40 sites each, then data models and file providers at 37.
 - Verification is green: **19 focused transcript/public-error tests passed**;
+  the complete Python suite passed **1913 tests with 18 expected platform
+  skips**; repository Ruff and strict mypy are clean across all **230 source
+  modules**; Python API/config-schema generated artifacts have no drift; touched
+  files are formatter-clean; and diff hygiene is clean. No CI/workflow work is
+  included.
+
+### R87 — complete widget-container argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **56** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/widgets/containers.py`. This covers shared sequence/index/config
+  validators and the public Stack, Dock, Overlay, ScrollView, Flex, Grid, Frame,
+  Tabs, and SplitPane construction/mutation/paint paths.
+- Instance methods use Widget's shared structured helper or propagate the exact
+  method source and canonical widget address through shared validators.
+  Pre-construction failures name the public class and rejected parameter.
+  Sequence bounds additionally retain safe numeric/item limits; grid's dynamic
+  legacy `ValueError` validator is translated before it can escape.
+- Extended the no-bare-builtins source gate to the complete containers module.
+  Behavior assertions cover a constructor, direct instance validation, and a
+  shared-helper failure with exact source/parameter/address context.
+- The manifest-scoped inventory dropped by all **40** exported container sites:
+  **879 sites across 70 files remain**. Sixteen additional private helper sites
+  were converted too. Agent adapters are now the largest module at 40 sites,
+  followed by data models and file providers at 37.
+- Verification is green: **50 focused container/public-error tests passed**;
   the complete Python suite passed **1913 tests with 18 expected platform
   skips**; repository Ruff and strict mypy are clean across all **230 source
   modules**; Python API/config-schema generated artifacts have no drift; touched

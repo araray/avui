@@ -54,6 +54,8 @@ from avui.widgets import (
     AgentTranscriptConfig,
     AgentTranscriptModel,
     CallbackComposerExternalEditor,
+    Grid,
+    Stack,
     Table,
     TableColumnSpec,
 )
@@ -69,6 +71,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "dom" / "view.py",
     PACKAGE_ROOT / "widget" / "widget.py",
     PACKAGE_ROOT / "widgets" / "agent_transcript.py",
+    PACKAGE_ROOT / "widgets" / "containers.py",
     PACKAGE_ROOT / "widgets" / "table.py",
 )
 
@@ -215,6 +218,31 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "address": "avui://app/avui/view/main/widget/transcript-errors",
         "parameter": "mode",
         "source": "avui.widgets.agent_transcript.AgentTranscript.set_timestamp_mode",
+    }
+
+    with pytest.raises(ArgumentError) as container_declaration:
+        Stack(axis="vertical")  # type: ignore[arg-type]
+    assert container_declaration.value.context == {
+        "parameter": "axis",
+        "source": "avui.widgets.Stack",
+    }
+
+    stack = Stack(id="layout-errors")
+    with pytest.raises(ArgumentError) as container_method:
+        stack.set_gap(-1)
+    assert container_method.value.context == {
+        "address": "avui://app/avui/view/main/widget/layout-errors",
+        "parameter": "gap",
+        "source": "avui.widgets.containers.Stack.set_gap",
+    }
+
+    grid = Grid(WidgetConfig("grid-errors"))
+    with pytest.raises(ArgumentError) as container_helper:
+        grid.set_rows("auto")  # type: ignore[arg-type]
+    assert container_helper.value.context == {
+        "address": "avui://app/avui/view/main/widget/grid-errors",
+        "parameter": "rows",
+        "source": "avui.widgets.containers.Grid.set_rows",
     }
 
 

@@ -17,6 +17,7 @@ from avui.commands import (
 from avui.core import Point, Rect, Size, Visibility
 from avui.dom.container import Container
 from avui.events import EventContext, EventRouter
+from avui.errors import ArgumentError
 from avui.layout import (
     Axis,
     BoxModel,
@@ -73,9 +74,32 @@ MAX_SPLIT_CHILDREN = 4096
 _MAX_INT32 = 2**31 - 1
 
 
-def _container_config(config: WidgetConfig, type_name: str) -> WidgetConfig:
+def _container_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
+def _container_config(
+    config: WidgetConfig, type_name: str, source: str | None = None
+) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError(f"{type_name} requires a WidgetConfig")
+        raise _container_argument(
+            f"{type_name} requires a WidgetConfig",
+            "config",
+            source or "avui.widgets.containers._container_config",
+        )
     if config.type_name == "Widget":
         return replace(config, type_name=type_name)
     return config
@@ -100,16 +124,41 @@ def _widget_within_subtree(node: Widget, root: Widget) -> bool:
     return False
 
 
-def _child_index(value: int) -> int:
+def _child_index(
+    value: int,
+    *,
+    source: str = "avui.widgets.containers._child_index",
+    parameter: str = "child_index",
+    address: str | None = None,
+) -> int:
     if type(value) is not int or value < 0:
-        raise ValueError("container child index must be a non-negative integer")
+        raise _container_argument(
+            "container child index must be a non-negative integer",
+            parameter,
+            source,
+            address=address,
+            context={"minimum": 0},
+        )
     return value
 
 
-def _bounded_child_index(value: int, kind: str) -> int:
-    index = _child_index(value)
+def _bounded_child_index(
+    value: int,
+    kind: str,
+    *,
+    source: str = "avui.widgets.containers._bounded_child_index",
+    parameter: str = "child_index",
+    address: str | None = None,
+) -> int:
+    index = _child_index(value, source=source, parameter=parameter, address=address)
     if index >= MAX_CONTAINER_ITEMS:
-        raise ValueError(f"{kind} child index must be below 4096")
+        raise _container_argument(
+            f"{kind} child index must be below 4096",
+            parameter,
+            source,
+            address=address,
+            context={"maximum_exclusive": MAX_CONTAINER_ITEMS},
+        )
     return index
 
 
@@ -119,9 +168,7 @@ def _nonnegative_int32(value: int, path: str) -> int:
     return value
 
 
-def _normalize_split_vector(
-    value: list[Any], path: str, maximum: int
-) -> list[Any]:
+def _normalize_split_vector(value: list[Any], path: str, maximum: int) -> list[Any]:
     if len(value) > MAX_SPLIT_CHILDREN:
         raise PropertyError(f"{path}: at most 4096 values are allowed")
     output: list[Any] = []
@@ -135,21 +182,48 @@ def _normalize_split_vector(
 
 
 def _split_vector_json(
-    values: Sequence[int], path: str, maximum: int
+    values: Sequence[int],
+    path: str,
+    maximum: int,
+    *,
+    source: str = "avui.widgets.containers._split_vector_json",
+    parameter: str = "values",
+    address: str | None = None,
 ) -> list[Any]:
     if isinstance(values, (str, bytes)):
-        raise TypeError(f"{path} must contain integer values")
+        raise _container_argument(
+            f"{path} must contain integer values", parameter, source, address=address
+        )
     try:
         selected = list(values)
     except TypeError as error:
-        raise TypeError(f"{path} must contain integer values") from error
+        raise _container_argument(
+            f"{path} must contain integer values", parameter, source, address=address
+        ) from error
     if len(selected) > MAX_SPLIT_CHILDREN:
-        raise ValueError(f"{path} allows at most 4096 values")
+        raise _container_argument(
+            f"{path} allows at most 4096 values",
+            parameter,
+            source,
+            address=address,
+            context={"maximum_items": MAX_SPLIT_CHILDREN},
+        )
     for item in selected:
         if type(item) is not int:
-            raise TypeError(f"{path} must contain integer values")
+            raise _container_argument(
+                f"{path} must contain integer values",
+                parameter,
+                source,
+                address=address,
+            )
         if not 1 <= item <= maximum:
-            raise ValueError(f"{path} values must be in [1, {maximum}]")
+            raise _container_argument(
+                f"{path} values must be in [1, {maximum}]",
+                parameter,
+                source,
+                address=address,
+                context={"minimum": 1, "maximum": maximum},
+            )
     return selected
 
 
@@ -183,13 +257,37 @@ _FLEX_ITEM_MEMBERS = frozenset({"grow", "shrink", "align_self"})
 _GRID_PLACEMENT_MEMBERS = frozenset({"row", "column", "row_span", "column_span"})
 
 
-def _flex_item_json(item: FlexItem, path: str) -> dict[str, Any]:
+def _flex_item_json(
+    item: FlexItem,
+    path: str,
+    *,
+    source: str = "avui.widgets.containers._flex_item_json",
+    parameter: str = "items",
+    address: str | None = None,
+) -> dict[str, Any]:
     if not isinstance(item, FlexItem):
-        raise TypeError("flex items must contain FlexItem values")
+        raise _container_argument(
+            "flex items must contain FlexItem values",
+            parameter,
+            source,
+            address=address,
+        )
     if not 0 <= item.grow <= MAX_FR_WEIGHT:
-        raise ValueError(f"{path}.grow must be in [0, {MAX_FR_WEIGHT}]")
+        raise _container_argument(
+            f"{path}.grow must be in [0, {MAX_FR_WEIGHT}]",
+            parameter,
+            source,
+            address=address,
+            context={"field": "grow", "minimum": 0, "maximum": MAX_FR_WEIGHT},
+        )
     if not 0 <= item.shrink <= MAX_FR_WEIGHT:
-        raise ValueError(f"{path}.shrink must be in [0, {MAX_FR_WEIGHT}]")
+        raise _container_argument(
+            f"{path}.shrink must be in [0, {MAX_FR_WEIGHT}]",
+            parameter,
+            source,
+            address=address,
+            context={"field": "shrink", "minimum": 0, "maximum": MAX_FR_WEIGHT},
+        )
     return {
         "grow": item.grow,
         "shrink": item.shrink,
@@ -239,17 +337,36 @@ def _flex_items_from_json(value: Sequence[Mapping[str, Any]]) -> list[FlexItem]:
     ]
 
 
-def _lengths_json(values: Sequence[Length], path: str) -> list[Any]:
+def _lengths_json(
+    values: Sequence[Length],
+    path: str,
+    *,
+    source: str = "avui.widgets.containers._lengths_json",
+    parameter: str = "values",
+    address: str | None = None,
+) -> list[Any]:
     if isinstance(values, (str, bytes)):
-        raise TypeError(f"{path} must contain Length values")
+        raise _container_argument(
+            f"{path} must contain Length values", parameter, source, address=address
+        )
     try:
         selected = list(values)
     except TypeError as error:
-        raise TypeError(f"{path} must contain Length values") from error
+        raise _container_argument(
+            f"{path} must contain Length values", parameter, source, address=address
+        ) from error
     if len(selected) > MAX_GRID_TRACKS:
-        raise ValueError(f"{path} allows at most 4096 tracks")
+        raise _container_argument(
+            f"{path} allows at most 4096 tracks",
+            parameter,
+            source,
+            address=address,
+            context={"maximum_items": MAX_GRID_TRACKS},
+        )
     if any(not isinstance(item, Length) for item in selected):
-        raise TypeError(f"{path} must contain Length values")
+        raise _container_argument(
+            f"{path} must contain Length values", parameter, source, address=address
+        )
     return [length_to_json(item) for item in selected]
 
 
@@ -270,17 +387,34 @@ def _normalize_tracks(value: list[Any], path: str) -> list[Any]:
     return output
 
 
-def _grid_placement_json(placement: GridPlacement, path: str) -> dict[str, Any]:
+def _grid_placement_json(
+    placement: GridPlacement,
+    path: str,
+    *,
+    source: str = "avui.widgets.containers._grid_placement_json",
+    parameter: str = "placements",
+    address: str | None = None,
+) -> dict[str, Any]:
     if not isinstance(placement, GridPlacement):
-        raise TypeError("grid placements must contain GridPlacement values")
-    _validate_grid_bounds(
-        placement.row,
-        placement.column,
-        placement.row_span,
-        placement.column_span,
-        path,
-        ValueError,
-    )
+        raise _container_argument(
+            "grid placements must contain GridPlacement values",
+            parameter,
+            source,
+            address=address,
+        )
+    try:
+        _validate_grid_bounds(
+            placement.row,
+            placement.column,
+            placement.row_span,
+            placement.column_span,
+            path,
+            ValueError,
+        )
+    except ValueError as error:
+        raise _container_argument(
+            str(error), parameter, source, address=address
+        ) from error
     return {
         "row": placement.row,
         "column": placement.column,
@@ -402,16 +536,26 @@ class Stack(_ClippedContainer):
             legacy_tail = children[1:]
             if legacy_tail:
                 if len(legacy_tail) != 1 or not isinstance(legacy_tail[0], Axis):
-                    raise TypeError(
-                        "legacy Stack construction accepts only config and axis"
+                    raise _container_argument(
+                        "legacy Stack construction accepts only config and axis",
+                        "children",
+                        "avui.widgets.Stack",
                     )
                 if axis is not Axis.VERTICAL:
-                    raise TypeError("stack axis was specified more than once")
+                    raise _container_argument(
+                        "stack axis was specified more than once",
+                        "axis",
+                        "avui.widgets.Stack",
+                    )
                 axis = legacy_tail[0]
             selected_children = ()
         else:
             if any(not isinstance(child, Widget) for child in children):
-                raise TypeError("Stack positional children must be Widget instances")
+                raise _container_argument(
+                    "Stack positional children must be Widget instances",
+                    "children",
+                    "avui.widgets.Stack",
+                )
             generated = id is None
             config = WidgetConfig(
                 id if id is not None else f"stack-{uuid4().hex}",
@@ -419,8 +563,13 @@ class Stack(_ClippedContainer):
             )
             selected_children = cast(tuple[Widget, ...], children)
         if not isinstance(axis, Axis):
-            raise TypeError("stack axis must be an Axis")
-        super().__init__(_container_config(config, "Stack"), *selected_children)
+            raise _container_argument(
+                "stack axis must be an Axis", "axis", "avui.widgets.Stack"
+            )
+        super().__init__(
+            _container_config(config, "Stack", "avui.widgets.Stack"),
+            *selected_children,
+        )
         self._id_generated = generated
         self._policy = StackLayout(axis=axis)
 
@@ -442,7 +591,9 @@ class Stack(_ClippedContainer):
 
     def set_axis(self, axis: Axis) -> bool:
         if not isinstance(axis, Axis):
-            raise TypeError("stack axis must be an Axis")
+            raise self._public_argument_failure(
+                "set_axis", "axis", "stack axis must be an Axis"
+            )
         if axis is self._policy.axis:
             return False
         self._policy.axis = axis
@@ -451,7 +602,9 @@ class Stack(_ClippedContainer):
 
     def set_gap(self, gap: int) -> bool:
         if type(gap) is not int or gap < 0:
-            raise ValueError("stack gap must be a non-negative integer")
+            raise self._public_argument_failure(
+                "set_gap", "gap", "stack gap must be a non-negative integer"
+            )
         if gap == self._policy.gap:
             return False
         self._policy.gap = gap
@@ -460,7 +613,9 @@ class Stack(_ClippedContainer):
 
     def set_cross_fill(self, fill: bool) -> bool:
         if type(fill) is not bool:
-            raise TypeError("stack cross-fill flag must be a boolean")
+            raise self._public_argument_failure(
+                "set_cross_fill", "fill", "stack cross-fill flag must be a boolean"
+            )
         if fill == self._policy.cross_fill:
             return False
         self._policy.cross_fill = fill
@@ -469,13 +624,19 @@ class Stack(_ClippedContainer):
 
     def set_tracks(self, tracks: Sequence[Length]) -> bool:
         if isinstance(tracks, (str, bytes)):
-            raise TypeError("stack tracks must contain Length values")
+            raise self._public_argument_failure(
+                "set_tracks", "tracks", "stack tracks must contain Length values"
+            )
         try:
             selected = list(tracks)
         except TypeError as error:
-            raise TypeError("stack tracks must contain Length values") from error
+            raise self._public_argument_failure(
+                "set_tracks", "tracks", "stack tracks must contain Length values"
+            ) from error
         if any(not isinstance(track, Length) for track in selected):
-            raise TypeError("stack tracks must contain Length values")
+            raise self._public_argument_failure(
+                "set_tracks", "tracks", "stack tracks must contain Length values"
+            )
         if selected == self._policy.tracks:
             return False
         self._policy.tracks = selected
@@ -483,9 +644,15 @@ class Stack(_ClippedContainer):
         return True
 
     def set_track(self, child_index: int, track: Length) -> bool:
-        index = _child_index(child_index)
+        index = _child_index(
+            child_index,
+            source="avui.widgets.containers.Stack.set_track",
+            address=self.address,
+        )
         if not isinstance(track, Length):
-            raise TypeError("stack track must be a Length")
+            raise self._public_argument_failure(
+                "set_track", "track", "stack track must be a Length"
+            )
         if index >= len(self._policy.tracks):
             self._policy.tracks.extend(
                 Length.auto() for _ in range(index + 1 - len(self._policy.tracks))
@@ -506,7 +673,7 @@ class Stack(_ClippedContainer):
 
 class Dock(_ClippedContainer):
     def __init__(self, config: WidgetConfig) -> None:
-        super().__init__(_container_config(config, "Dock"))
+        super().__init__(_container_config(config, "Dock", "avui.widgets.Dock"))
         self._policy = DockLayout()
 
     @property
@@ -519,13 +686,19 @@ class Dock(_ClippedContainer):
 
     def set_edges(self, edges: Sequence[DockEdge]) -> bool:
         if isinstance(edges, (str, bytes)):
-            raise TypeError("dock edges must contain DockEdge values")
+            raise self._public_argument_failure(
+                "set_edges", "edges", "dock edges must contain DockEdge values"
+            )
         try:
             selected = list(edges)
         except TypeError as error:
-            raise TypeError("dock edges must contain DockEdge values") from error
+            raise self._public_argument_failure(
+                "set_edges", "edges", "dock edges must contain DockEdge values"
+            ) from error
         if any(not isinstance(edge, DockEdge) for edge in selected):
-            raise TypeError("dock edges must contain DockEdge values")
+            raise self._public_argument_failure(
+                "set_edges", "edges", "dock edges must contain DockEdge values"
+            )
         if selected == self._policy.edges:
             return False
         self._policy.edges = selected
@@ -534,13 +707,19 @@ class Dock(_ClippedContainer):
 
     def set_extents(self, extents: Sequence[Length]) -> bool:
         if isinstance(extents, (str, bytes)):
-            raise TypeError("dock extents must contain Length values")
+            raise self._public_argument_failure(
+                "set_extents", "extents", "dock extents must contain Length values"
+            )
         try:
             selected = list(extents)
         except TypeError as error:
-            raise TypeError("dock extents must contain Length values") from error
+            raise self._public_argument_failure(
+                "set_extents", "extents", "dock extents must contain Length values"
+            ) from error
         if any(not isinstance(extent, Length) for extent in selected):
-            raise TypeError("dock extents must contain Length values")
+            raise self._public_argument_failure(
+                "set_extents", "extents", "dock extents must contain Length values"
+            )
         if selected == self._policy.extents:
             return False
         self._policy.extents = selected
@@ -548,9 +727,15 @@ class Dock(_ClippedContainer):
         return True
 
     def set_edge(self, child_index: int, edge: DockEdge) -> bool:
-        index = _child_index(child_index)
+        index = _child_index(
+            child_index,
+            source="avui.widgets.containers.Dock.set_edge",
+            address=self.address,
+        )
         if not isinstance(edge, DockEdge):
-            raise TypeError("dock edge must be a DockEdge")
+            raise self._public_argument_failure(
+                "set_edge", "edge", "dock edge must be a DockEdge"
+            )
         if index >= len(self._policy.edges):
             self._policy.edges.extend(
                 DockEdge.TOP for _ in range(index + 1 - len(self._policy.edges))
@@ -562,9 +747,15 @@ class Dock(_ClippedContainer):
         return True
 
     def set_extent(self, child_index: int, extent: Length) -> bool:
-        index = _child_index(child_index)
+        index = _child_index(
+            child_index,
+            source="avui.widgets.containers.Dock.set_extent",
+            address=self.address,
+        )
         if not isinstance(extent, Length):
-            raise TypeError("dock extent must be a Length")
+            raise self._public_argument_failure(
+                "set_extent", "extent", "dock extent must be a Length"
+            )
         if index >= len(self._policy.extents):
             self._policy.extents.extend(
                 Length.auto() for _ in range(index + 1 - len(self._policy.extents))
@@ -585,7 +776,7 @@ class Dock(_ClippedContainer):
 
 class Overlay(_ClippedContainer):
     def __init__(self, config: WidgetConfig) -> None:
-        super().__init__(_container_config(config, "Overlay"))
+        super().__init__(_container_config(config, "Overlay", "avui.widgets.Overlay"))
         self._policy = OverlayLayout()
 
     @property
@@ -594,15 +785,25 @@ class Overlay(_ClippedContainer):
 
     def set_placements(self, placements: Sequence[OverlayPlacement]) -> bool:
         if isinstance(placements, (str, bytes)):
-            raise TypeError("overlay placements must contain OverlayPlacement values")
+            raise self._public_argument_failure(
+                "set_placements",
+                "placements",
+                "overlay placements must contain OverlayPlacement values",
+            )
         try:
             selected = list(placements)
         except TypeError as error:
-            raise TypeError(
-                "overlay placements must contain OverlayPlacement values"
+            raise self._public_argument_failure(
+                "set_placements",
+                "placements",
+                "overlay placements must contain OverlayPlacement values",
             ) from error
         if any(not isinstance(placement, OverlayPlacement) for placement in selected):
-            raise TypeError("overlay placements must contain OverlayPlacement values")
+            raise self._public_argument_failure(
+                "set_placements",
+                "placements",
+                "overlay placements must contain OverlayPlacement values",
+            )
         if selected == self._policy.placements:
             return False
         self._policy.placements = selected
@@ -610,9 +811,18 @@ class Overlay(_ClippedContainer):
         return True
 
     def set_placement(self, child_index: int, origin: Point, size: Size) -> bool:
-        index = _child_index(child_index)
+        index = _child_index(
+            child_index,
+            source="avui.widgets.containers.Overlay.set_placement",
+            address=self.address,
+        )
         if not isinstance(origin, Point) or not isinstance(size, Size):
-            raise TypeError("overlay placement requires Point and Size values")
+            parameter = "origin" if not isinstance(origin, Point) else "size"
+            raise self._public_argument_failure(
+                "set_placement",
+                parameter,
+                "overlay placement requires Point and Size values",
+            )
         if index >= len(self._policy.placements):
             self._policy.placements.extend(
                 OverlayPlacement()
@@ -635,7 +845,9 @@ class Overlay(_ClippedContainer):
 
 class ScrollView(_ClippedContainer):
     def __init__(self, config: WidgetConfig) -> None:
-        super().__init__(_container_config(config, "Scroll-view"))
+        super().__init__(
+            _container_config(config, "Scroll-view", "avui.widgets.ScrollView")
+        )
         self._policy = ScrollLayout()
         self._requested_offset = Point()
 
@@ -673,7 +885,10 @@ class ScrollView(_ClippedContainer):
 
     def set_scroll_axes(self, x: bool, y: bool) -> bool:
         if type(x) is not bool or type(y) is not bool:
-            raise TypeError("scroll axis flags must be booleans")
+            parameter = "x" if type(x) is not bool else "y"
+            raise self._public_argument_failure(
+                "set_scroll_axes", parameter, "scroll axis flags must be booleans"
+            )
         if x == self._policy.scroll_x and y == self._policy.scroll_y:
             return False
         self._policy.scroll_x = x
@@ -683,14 +898,20 @@ class ScrollView(_ClippedContainer):
 
     def scroll_to(self, x: int, y: int) -> None:
         if type(x) is not int or type(y) is not int:
-            raise TypeError("scroll offsets must be integers")
+            parameter = "x" if type(x) is not int else "y"
+            raise self._public_argument_failure(
+                "scroll_to", parameter, "scroll offsets must be integers"
+            )
         self._requested_offset = Point(x, y)
         self._policy.set_offsets(x, y)
         self.mark_invalidated(InvalidationClass.PAINT)
 
     def scroll_by(self, dx: int, dy: int) -> None:
         if type(dx) is not int or type(dy) is not int:
-            raise TypeError("scroll deltas must be integers")
+            parameter = "dx" if type(dx) is not int else "dy"
+            raise self._public_argument_failure(
+                "scroll_by", parameter, "scroll deltas must be integers"
+            )
         self.scroll_to(self._policy.offset_x + dx, self._policy.offset_y + dy)
 
     def on_measure(self, context: LayoutContext, available: Size) -> Size:
@@ -724,8 +945,10 @@ class Flex(_ClippedContainer):
 
     def __init__(self, config: WidgetConfig, axis: Axis = Axis.HORIZONTAL) -> None:
         if not isinstance(axis, Axis):
-            raise TypeError("flex axis must be an Axis")
-        super().__init__(_container_config(config, "Flex"))
+            raise _container_argument(
+                "flex axis must be an Axis", "axis", "avui.widgets.Flex"
+            )
+        super().__init__(_container_config(config, "Flex", "avui.widgets.Flex"))
         self._policy = FlexLayout(axis=axis)
         host = self.properties
         self._axis = Property(
@@ -847,7 +1070,9 @@ class Flex(_ClippedContainer):
 
     def set_axis(self, axis: Axis) -> bool:
         if not isinstance(axis, Axis):
-            raise TypeError("flex axis must be an Axis")
+            raise self._public_argument_failure(
+                "set_axis", "axis", "flex axis must be an Axis"
+            )
         return self._axis.set(axis.value)
 
     def set_gap(self, gap: int) -> bool:
@@ -855,34 +1080,60 @@ class Flex(_ClippedContainer):
 
     def set_justify(self, justify: FlexJustify) -> bool:
         if not isinstance(justify, FlexJustify):
-            raise TypeError("flex justify must be a FlexJustify")
+            raise self._public_argument_failure(
+                "set_justify", "justify", "flex justify must be a FlexJustify"
+            )
         return self._justify.set(justify.value)
 
     def set_align_items(self, align: FlexAlign) -> bool:
         if not isinstance(align, FlexAlign):
-            raise TypeError("flex align_items must be a FlexAlign")
+            raise self._public_argument_failure(
+                "set_align_items", "align", "flex align_items must be a FlexAlign"
+            )
         if align is FlexAlign.AUTO:
-            raise ValueError("flex align_items cannot be auto")
+            raise self._public_argument_failure(
+                "set_align_items", "align", "flex align_items cannot be auto"
+            )
         return self._align_items.set(align.value)
 
     def set_items(self, items: Sequence[FlexItem]) -> bool:
         if isinstance(items, (str, bytes)):
-            raise TypeError("flex items must contain FlexItem values")
+            raise self._public_argument_failure(
+                "set_items", "items", "flex items must contain FlexItem values"
+            )
         try:
             selected = list(items)
         except TypeError as error:
-            raise TypeError("flex items must contain FlexItem values") from error
+            raise self._public_argument_failure(
+                "set_items", "items", "flex items must contain FlexItem values"
+            ) from error
         if len(selected) > MAX_CONTAINER_ITEMS:
-            raise ValueError("flex allows at most 4096 item declarations")
+            raise self._public_argument_failure(
+                "set_items", "items", "flex allows at most 4096 item declarations"
+            )
         encoded = [
-            _flex_item_json(item, f"flex.items/{index}")
+            _flex_item_json(
+                item,
+                f"flex.items/{index}",
+                source="avui.widgets.containers.Flex.set_items",
+                address=self.address,
+            )
             for index, item in enumerate(selected)
         ]
         return self._items.set(encoded)
 
     def set_item(self, child_index: int, item: FlexItem) -> bool:
-        index = _bounded_child_index(child_index, "flex")
-        _flex_item_json(item, f"flex.items/{index}")
+        source = "avui.widgets.containers.Flex.set_item"
+        index = _bounded_child_index(
+            child_index, "flex", source=source, address=self.address
+        )
+        _flex_item_json(
+            item,
+            f"flex.items/{index}",
+            source=source,
+            parameter="item",
+            address=self.address,
+        )
         selected = list(self._policy.items)
         if index >= len(selected):
             selected.extend(FlexItem() for _ in range(index + 1 - len(selected)))
@@ -901,7 +1152,7 @@ class Grid(_ClippedContainer):
     """Bounded two-axis track container with explicit child placement."""
 
     def __init__(self, config: WidgetConfig) -> None:
-        super().__init__(_container_config(config, "Grid"))
+        super().__init__(_container_config(config, "Grid", "avui.widgets.Grid"))
         self._policy = GridLayout()
         host = self.properties
         self._rows: Property[list[Any]] = Property(
@@ -1028,10 +1279,26 @@ class Grid(_ClippedContainer):
         return tuple(self._policy.placements)
 
     def set_rows(self, rows: Sequence[Length]) -> bool:
-        return self._rows.set(_lengths_json(rows, "grid rows"))
+        return self._rows.set(
+            _lengths_json(
+                rows,
+                "grid rows",
+                source="avui.widgets.containers.Grid.set_rows",
+                parameter="rows",
+                address=self.address,
+            )
+        )
 
     def set_columns(self, columns: Sequence[Length]) -> bool:
-        return self._columns.set(_lengths_json(columns, "grid columns"))
+        return self._columns.set(
+            _lengths_json(
+                columns,
+                "grid columns",
+                source="avui.widgets.containers.Grid.set_columns",
+                parameter="columns",
+                address=self.address,
+            )
+        )
 
     def set_row_gap(self, gap: int) -> bool:
         return self._row_gap.set(gap)
@@ -1048,24 +1315,48 @@ class Grid(_ClippedContainer):
 
     def set_placements(self, placements: Sequence[GridPlacement]) -> bool:
         if isinstance(placements, (str, bytes)):
-            raise TypeError("grid placements must contain GridPlacement values")
+            raise self._public_argument_failure(
+                "set_placements",
+                "placements",
+                "grid placements must contain GridPlacement values",
+            )
         try:
             selected = list(placements)
         except TypeError as error:
-            raise TypeError(
-                "grid placements must contain GridPlacement values"
+            raise self._public_argument_failure(
+                "set_placements",
+                "placements",
+                "grid placements must contain GridPlacement values",
             ) from error
         if len(selected) > MAX_CONTAINER_ITEMS:
-            raise ValueError("grid allows at most 4096 placement declarations")
+            raise self._public_argument_failure(
+                "set_placements",
+                "placements",
+                "grid allows at most 4096 placement declarations",
+            )
         encoded = [
-            _grid_placement_json(placement, f"grid.placements/{index}")
+            _grid_placement_json(
+                placement,
+                f"grid.placements/{index}",
+                source="avui.widgets.containers.Grid.set_placements",
+                address=self.address,
+            )
             for index, placement in enumerate(selected)
         ]
         return self._placements.set(encoded)
 
     def set_placement(self, child_index: int, placement: GridPlacement) -> bool:
-        index = _bounded_child_index(child_index, "grid")
-        _grid_placement_json(placement, f"grid.placements/{index}")
+        source = "avui.widgets.containers.Grid.set_placement"
+        index = _bounded_child_index(
+            child_index, "grid", source=source, address=self.address
+        )
+        _grid_placement_json(
+            placement,
+            f"grid.placements/{index}",
+            source=source,
+            parameter="placement",
+            address=self.address,
+        )
         selected = list(self._policy.placements)
         if index >= len(selected):
             selected.extend(GridPlacement() for _ in range(index + 1 - len(selected)))
@@ -1084,7 +1375,7 @@ class Frame(_ClippedContainer):
     """Themed border/panel container around exactly one content child."""
 
     def __init__(self, config: WidgetConfig) -> None:
-        super().__init__(_container_config(config, "Frame"))
+        super().__init__(_container_config(config, "Frame", "avui.widgets.Frame"))
         self._policy = FrameLayout()
         host = self.properties
         self._title = Property(
@@ -1192,7 +1483,9 @@ class Frame(_ClippedContainer):
 
     def paint(self, painter: Painter) -> None:
         if not isinstance(painter, Painter):
-            raise TypeError("widget paint requires a Painter")
+            raise self._public_argument_failure(
+                "paint", "painter", "widget paint requires a Painter"
+            )
         if self.visibility is not Visibility.VISIBLE:
             return
         box = resolve_box(self.arranged_rect, self.box_model)
@@ -1290,7 +1583,7 @@ class Tabs(_ClippedContainer):
     """Mounted-state-preserving view stack with per-page focus history."""
 
     def __init__(self, config: WidgetConfig) -> None:
-        super().__init__(_container_config(config, "Tabs"))
+        super().__init__(_container_config(config, "Tabs", "avui.widgets.Tabs"))
         self._policy = ViewStackLayout()
         self._focus_history: dict[str, str] = {}
         self._commands: CommandRegistry | None = None
@@ -1310,13 +1603,9 @@ class Tabs(_ClippedContainer):
 
     def _normalize_active_index(self, value: int) -> int:
         if not 0 <= value < MAX_TAB_CHILDREN:
-            raise PropertyError(
-                "tabs.active_index: expected an integer in [0, 4095]"
-            )
+            raise PropertyError("tabs.active_index: expected an integer in [0, 4095]")
         if self.children and value >= len(self.children):
-            raise PropertyError(
-                "tabs.active_index: exceeds the current child count"
-            )
+            raise PropertyError("tabs.active_index: exceeds the current child count")
         return value
 
     def _effective_active_index(self, requested: int) -> int:
@@ -1351,8 +1640,8 @@ class Tabs(_ClippedContainer):
 
         manager = None if self.tree is None else self.tree.focus_manager
         focused = None if self.tree is None else self.tree.focused_widget
-        moving_focus = (
-            focused is not None and _widget_within_subtree(focused, old_child)
+        moving_focus = focused is not None and _widget_within_subtree(
+            focused, old_child
         )
         if moving_focus and focused is not None:
             self._focus_history[old_child.identifier] = focused.identifier
@@ -1462,6 +1751,7 @@ class Tabs(_ClippedContainer):
 
         def disabled(_context: CommandContext) -> str:
             return "active presentation scope does not contain multiple views"
+
         self._command_handlers.extend(
             (
                 self._commands.add_handler(
@@ -1545,8 +1835,12 @@ class SplitPane(_ClippedContainer):
         axis: Axis = Axis.HORIZONTAL,
     ) -> None:
         if not isinstance(axis, Axis):
-            raise TypeError("split axis must be an Axis")
-        super().__init__(_container_config(config, "SplitPane"))
+            raise _container_argument(
+                "split axis must be an Axis", "axis", "avui.widgets.SplitPane"
+            )
+        super().__init__(
+            _container_config(config, "SplitPane", "avui.widgets.SplitPane")
+        )
         self._policy = SplitPaneLayout(axis=axis)
         self._router: EventRouter | None = None
         self._router_handlers: list[int] = []
@@ -1641,17 +1935,33 @@ class SplitPane(_ClippedContainer):
 
     def set_axis(self, axis: Axis) -> bool:
         if not isinstance(axis, Axis):
-            raise TypeError("split axis must be an Axis")
+            raise self._public_argument_failure(
+                "set_axis", "axis", "split axis must be an Axis"
+            )
         return self._axis.set(axis.value)
 
     def set_weights(self, weights: Sequence[int]) -> bool:
         return self._weights.set(
-            _split_vector_json(weights, "split weights", MAX_SPLIT_WEIGHT)
+            _split_vector_json(
+                weights,
+                "split weights",
+                MAX_SPLIT_WEIGHT,
+                source="avui.widgets.containers.SplitPane.set_weights",
+                parameter="weights",
+                address=self.address,
+            )
         )
 
     def set_minima(self, minima: Sequence[int]) -> bool:
         return self._minima.set(
-            _split_vector_json(minima, "split minima", MAX_SPLIT_MINIMUM)
+            _split_vector_json(
+                minima,
+                "split minima",
+                MAX_SPLIT_MINIMUM,
+                source="avui.widgets.containers.SplitPane.set_minima",
+                parameter="minima",
+                address=self.address,
+            )
         )
 
     def resize_divider(self, divider_index: int, delta: int) -> bool:
