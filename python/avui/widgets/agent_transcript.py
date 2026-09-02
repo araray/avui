@@ -34,6 +34,7 @@ from avui.widget import (
     PropertyError,
     Sensitivity,
     WidgetConfig,
+    WidgetError,
 )
 
 from .text_buffer import TextBuffer, TextBufferConfig, TextBufferPoint
@@ -917,7 +918,12 @@ class AgentTranscriptStream:
 
     def feed(self, chunk: str, sequence: int, now_ms: int) -> None:
         if self._finished:
-            raise RuntimeError("cannot feed a finished agent transcript stream")
+            raise WidgetError(
+                "cannot feed a finished agent transcript stream",
+                code="runtime.transcript_stream_closed",
+                context={"block_id": self._active_block_id, "operation": "feed"},
+                remediation="Create a new transcript stream for additional tokens.",
+            )
         self._process(self._sequencer.observe(sequence, {"text": chunk}), now_ms)
 
     def flush_due(self, now_ms: int) -> bool:
@@ -945,8 +951,14 @@ class AgentTranscriptStream:
         self._tokens.finish(now_ms)
         self._drain_batches()
         if not self._model.set_status(self._active_block_id, status, error_digest):
-            raise RuntimeError(
-                "agent transcript stream could not finalize its active block"
+            raise WidgetError(
+                "agent transcript stream could not finalize its active block",
+                code="runtime.transcript_finalize_failed",
+                context={
+                    "block_id": self._active_block_id,
+                    "status": status.value,
+                },
+                remediation="Verify that the active transcript block still exists before finalizing.",
             )
         self._finished = True
 

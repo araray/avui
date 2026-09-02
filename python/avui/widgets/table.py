@@ -982,7 +982,13 @@ class Table(DataWidget):
         if executor is not None and not isinstance(executor, TransformExecutor):
             raise TypeError("table sort executor must be a TransformExecutor or None")
         if self.mounted:
-            raise RuntimeError("table sort executor must be selected before mount")
+            raise WidgetError(
+                "table sort executor must be selected before mount",
+                code="runtime.widget_configuration_locked",
+                context={"widget_id": self.identifier, "field": "sort_executor"},
+                address=self.address,
+                remediation="Configure the sort executor before mounting the table.",
+            )
         self._sort_executor = executor
 
     def set_sort_timeout_ms(self, timeout_ms: int) -> None:
@@ -991,7 +997,13 @@ class Table(DataWidget):
         if type(timeout_ms) is not int or timeout_ms <= 0:
             raise ValueError("table sort timeout must be a positive integer")
         if self.mounted:
-            raise RuntimeError("table sort timeout must be selected before mount")
+            raise WidgetError(
+                "table sort timeout must be selected before mount",
+                code="runtime.widget_configuration_locked",
+                context={"widget_id": self.identifier, "field": "sort_timeout_ms"},
+                address=self.address,
+                remediation="Configure the sort timeout before mounting the table.",
+            )
         self._sort_timeout_ms = timeout_ms
 
     @property

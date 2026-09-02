@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Callable
 from types import TracebackType
 
-from avui import Application
+from avui import Application, LifecycleError
 from avui.backend.headless import HeadlessBackend, HeadlessConfig
 from avui.geometry import Size
 from avui.input.keys import parse_key_chord
@@ -73,13 +73,24 @@ class HeadlessHarness:
             Message(Lane.INTERNAL, lambda: None, "testing.harness.wake")
         )
         if result is PostResult.REJECTED:
-            raise RuntimeError("headless harness could not wake the runtime queue")
+            raise LifecycleError(
+                "headless harness could not wake the runtime queue",
+                code="runtime.harness_queue_rejected",
+                retry_safe=True,
+                context={"application_id": self.application.id, "lane": "internal"},
+                remediation="Drain the bounded runtime queue and retry the harness operation.",
+            )
 
     async def start(self, *, timeout: float = 2.0) -> None:
         """Start and wait until the first frame commits."""
 
         if self._task is not None:
-            raise RuntimeError("headless harness has already been started")
+            raise LifecycleError(
+                "headless harness has already been started",
+                code="runtime.harness_already_started",
+                context={"application_id": self.application.id, "operation": "start"},
+                remediation="Reuse the active harness or close it before creating another run.",
+            )
         self._task = asyncio.create_task(
             self.application.run_until_stopped(),
             name=f"avui-headless:{self.application.id}",

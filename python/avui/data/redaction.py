@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import json
 from typing import cast
 
+from avui.errors import LifecycleError
+
 from .models import JsonObject, JsonValue
 from .sample import SampleError, _copy_exact_json
 
@@ -207,7 +209,12 @@ class ExplicitValueStreamRedactor:
 
     def push(self, chunk: bytes) -> bytes:
         if self._finished:
-            raise RuntimeError("cannot push to a finished stream redactor")
+            raise LifecycleError(
+                "cannot push to a finished stream redactor",
+                code="runtime.redaction_stream_closed",
+                context={"operation": "push"},
+                remediation="Create a new stream redactor for additional input.",
+            )
         if not isinstance(chunk, bytes):
             raise TypeError("stream redactor chunks must be bytes")
         self._pending += chunk

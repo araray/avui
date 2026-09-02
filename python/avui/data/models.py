@@ -795,10 +795,20 @@ class KeyedListModel(RecordModel):
         for offset, record in enumerate(self._records):
             key = self._record_key(record)
             if key is None:
-                raise RuntimeError("keyed-list invariant: malformed stored record")
+                raise ModelError(
+                    "keyed-list contains a stored record without its stable key",
+                    code="runtime.model_invariant",
+                    context={"model_id": self.id, "invariant": "stored-key"},
+                    remediation="Rebuild the model from validated keyed records.",
+                )
             token = _key_token(key)
             if token in self._index:
-                raise RuntimeError("keyed-list invariant: duplicate stored key")
+                raise ModelError(
+                    "keyed-list contains duplicate stored stable keys",
+                    code="runtime.model_invariant",
+                    context={"model_id": self.id, "invariant": "duplicate-key"},
+                    remediation="Rebuild the model from records with unique stable keys.",
+                )
             self._index[token] = offset
 
     def upsert(self, record: object) -> bool:
@@ -875,7 +885,12 @@ class KeyedListModel(RecordModel):
         for record in self._records:
             key = self._record_key(record)
             if key is None:
-                raise RuntimeError("keyed-list invariant: malformed stored record")
+                raise ModelError(
+                    "keyed-list contains a stored record without its stable key",
+                    code="runtime.model_invariant",
+                    context={"model_id": self.id, "invariant": "keys-projection"},
+                    remediation="Rebuild the model from validated keyed records.",
+                )
             output.append(deepcopy(key))
         return tuple(output)
 
@@ -944,7 +959,12 @@ class KeyedListModel(RecordModel):
             for record in collapsed:
                 key = self._record_key(record)
                 if key is None:
-                    raise RuntimeError("keyed-list invariant: collapsed record key")
+                    raise ModelError(
+                        "keyed-list merge produced a record without its stable key",
+                        code="runtime.model_invariant",
+                        context={"model_id": self.id, "invariant": "merge-key"},
+                        remediation="Reject the malformed merge batch and rebuild from validated records.",
+                    )
                 token = _key_token(key)
                 offset = next_index.get(token)
                 if offset is None:
@@ -1055,14 +1075,24 @@ class TreeModel(Model):
         else:
             parent = self._nodes.get(_key_token(node.parent))
             if parent is None:
-                raise RuntimeError("tree invariant: missing stored parent")
+                raise ModelError(
+                    "tree node references a missing stored parent",
+                    code="runtime.model_invariant",
+                    context={"model_id": self.id, "invariant": "missing-parent"},
+                    remediation="Rebuild the tree from a validated parent/child graph.",
+                )
             siblings = parent.children
         token = _key_token(node.key)
         for offset, key in enumerate(siblings):
             if _key_token(key) == token:
                 del siblings[offset]
                 return
-        raise RuntimeError("tree invariant: node missing from sibling list")
+        raise ModelError(
+            "tree node is missing from its stored sibling list",
+            code="runtime.model_invariant",
+            context={"model_id": self.id, "invariant": "missing-sibling"},
+            remediation="Rebuild the tree from a validated parent/child graph.",
+        )
 
     def _in_subtree(self, root: StableKey, key: StableKey) -> bool:
         target = _key_token(key)
@@ -1503,7 +1533,12 @@ class TableModel(RecordModel):
         for record in collapsed:
             key = self._record_key(record)
             if key is None:
-                raise RuntimeError("table invariant: collapsed row has no key")
+                raise ModelError(
+                    "table upsert produced a row without its stable key",
+                    code="runtime.model_invariant",
+                    context={"model_id": self.id, "invariant": "upsert-key"},
+                    remediation="Reject the malformed upsert batch and rebuild from validated rows.",
+                )
             existing = None
             for offset in range(self._buffer.size):
                 candidate_key = self._record_key(self._buffered_ref(offset).record)

@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import ast
+import importlib
+import inspect
+import json
 from pathlib import Path
+import textwrap
 from types import MappingProxyType
 
 import pytest
@@ -31,6 +35,7 @@ from avui.backend import BackendError as RuntimeBackendError
 from avui.backend import BackendErrorKind
 from avui.commands import CommandError as RuntimeCommandError
 from avui.data import BindingError as RuntimeBindingError
+from avui.data import ExplicitValueStreamRedactor
 from avui.data import ProviderError as RuntimeProviderError
 from avui.layout import UnitError
 from avui.render import PaintError
@@ -39,6 +44,7 @@ from avui.runtime import LifecycleError as RuntimeLifecycleError
 from avui.widget import DuplicateIdError as RuntimeDuplicateIdError
 from avui.widget import WidgetError as RuntimeWidgetError
 from avui.tags import Provenance
+from avui.widgets import CallbackComposerExternalEditor
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "avui"
@@ -170,3 +176,61 @@ def test_named_production_exceptions_do_not_bypass_the_structured_root() -> None
     assert direct_builtins == {
         ("backend/windows_terminal.py", "WindowsApiError")
     }
+
+
+def test_curated_public_implementations_never_raise_bare_runtime_error() -> None:
+    manifest = json.loads((PACKAGE_ROOT / "api_surface.json").read_text())
+    inspected: set[tuple[str, int]] = set()
+    leaks: set[tuple[str, int, str]] = set()
+    for symbol in manifest["symbols"]:
+        module_name, export_name = symbol["name"].rsplit(".", 1)
+        exported = getattr(importlib.import_module(module_name), export_name)
+        if not (inspect.isclass(exported) or inspect.isfunction(exported)):
+            continue
+        try:
+            source_path = inspect.getsourcefile(exported)
+            lines, start = inspect.getsourcelines(exported)
+        except (OSError, TypeError):
+            continue
+        assert source_path is not None
+        identity = (source_path, start)
+        if identity in inspected:
+            continue
+        inspected.add(identity)
+        tree = ast.parse(textwrap.dedent("".join(lines)), filename=source_path)
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Raise)
+                and isinstance(node.exc, ast.Call)
+                and isinstance(node.exc.func, ast.Name)
+                and node.exc.func.id == "RuntimeError"
+            ):
+                leaks.add(
+                    (
+                        Path(source_path).relative_to(PACKAGE_ROOT).as_posix(),
+                        start + node.lineno - 1,
+                        exported.__name__,
+                    )
+                )
+    assert not leaks
+
+
+def test_curated_closed_service_failures_carry_code_context_and_remediation() -> None:
+    redactor = ExplicitValueStreamRedactor()
+    redactor.finish()
+    with pytest.raises(LifecycleError) as redaction_failure:
+        redactor.push(b"later")
+    assert redaction_failure.value.code == "runtime.redaction_stream_closed"
+    assert redaction_failure.value.context == {"operation": "push"}
+    assert "new stream redactor" in redaction_failure.value.remediation
+
+    editor = CallbackComposerExternalEditor(lambda draft: draft)
+    editor.close()
+    with pytest.raises(WidgetError) as editor_failure:
+        editor.edit("draft")
+    assert editor_failure.value.code == "runtime.external_editor_closed"
+    assert editor_failure.value.context == {
+        "operation": "edit",
+        "service": "callback",
+    }
+    assert "live external-editor service" in editor_failure.value.remediation

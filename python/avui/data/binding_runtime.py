@@ -470,7 +470,12 @@ class Binding:
         if self._resolved.source.kind is BindingRefKind.PROVIDER:
             providers = self._context.providers
             if providers is None:
-                raise RuntimeError("resolved provider binding lost its manager")
+                raise BindingError(
+                    "resolved provider binding lost its manager",
+                    code="runtime.binding_invariant",
+                    context={"binding_id": self.id, "endpoint": "provider-source"},
+                    remediation="Rebuild the binding against a live provider manager.",
+                )
             subscribe = (
                 providers.subscribe_flow
                 if self._queue.config.overflow is BindingOverflow.PAUSE_UPSTREAM
@@ -498,7 +503,12 @@ class Binding:
         elif self._resolved.source.kind is BindingRefKind.MODEL:
             model = self._resolved.source_model
             if model is None:
-                raise RuntimeError("resolved model binding lost its source")
+                raise BindingError(
+                    "resolved model binding lost its source",
+                    code="runtime.binding_invariant",
+                    context={"binding_id": self.id, "endpoint": "model-source"},
+                    remediation="Re-resolve the binding against a live source model.",
+                )
             if forward:
                 self._last_source_model_value = model.value_at(
                     self._resolved.source.path
@@ -525,7 +535,12 @@ class Binding:
         if self._resolved.target.kind is BindingRefKind.WIDGET:
             adapter = self._resolved.target_adapter
             if adapter is None or adapter.observe is None:
-                raise RuntimeError("resolved reverse widget target is not observable")
+                raise BindingError(
+                    "resolved reverse widget target is not observable",
+                    code="runtime.binding_invariant",
+                    context={"binding_id": self.id, "endpoint": "widget-target"},
+                    remediation="Expose an observable widget target or use one-way binding.",
+                )
 
             def target_widget_changed() -> None:
                 binding = lease.binding
@@ -536,7 +551,12 @@ class Binding:
         else:
             model = self._resolved.target_model
             if model is None:
-                raise RuntimeError("resolved reverse model target is unavailable")
+                raise BindingError(
+                    "resolved reverse model target is unavailable",
+                    code="runtime.binding_invariant",
+                    context={"binding_id": self.id, "endpoint": "model-target"},
+                    remediation="Re-resolve the binding against a live target model.",
+                )
             self._last_target_model_value = model.value_at(self._resolved.target.path)
 
             def target_model_changed(_changed: Model) -> None:
@@ -755,7 +775,12 @@ class Binding:
             return
         scheduler = self._services.scheduler
         if scheduler is None:
-            raise RuntimeError("window binding lost its required scheduler")
+            raise BindingError(
+                "window binding lost its required scheduler",
+                code="runtime.binding_invariant",
+                context={"binding_id": self.id, "service": "scheduler"},
+                remediation="Construct windowed bindings with a live scheduler service.",
+            )
         if self._window_timer or not self._enabled:
             return
         delay_ms = max(1, math.ceil(self._declaration.update_window_seconds * 1000))

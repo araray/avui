@@ -39,3 +39,11 @@ Wrong Python call shapes may still use ordinary `TypeError` where the public
 API follows normal Python argument semantics. Operational/configuration
 failures that cross AVUI domain boundaries use `AvuiError` subclasses; private
 native API helpers are translated before they escape their backend module.
+
+The API-surface audit inspects the implementations behind every curated class
+and function, including private methods on exported classes, and rejects bare
+`RuntimeError` raises. Closed services, exhausted streams, invalid runtime
+state, and internal model/binding invariants therefore retain stable structured
+codes, bounded context, and remediation instead of leaking generic runtime
+failures. The broader public argument/value audit remains tracked separately in
+the implementation progress matrix.

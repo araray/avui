@@ -310,7 +310,12 @@ class CallbackComposerExternalEditor(ComposerExternalEditorService):
     def edit(self, draft: str) -> str | None:
         callback = self._callback
         if callback is None:
-            raise RuntimeError("external editor is closed")
+            raise WidgetError(
+                "external editor is closed",
+                code="runtime.external_editor_closed",
+                context={"service": "callback", "operation": "edit"},
+                remediation="Attach a live external-editor service before editing.",
+            )
         result = callback(draft)
         if result is not None and not isinstance(result, str):
             raise TypeError("external editor must return text or None")
@@ -342,7 +347,12 @@ class ManagedComposerExternalEditor(ComposerExternalEditorService):
         session = self._session
         callback = self._callback
         if session is None or callback is None:
-            raise RuntimeError("external editor is closed")
+            raise WidgetError(
+                "external editor is closed",
+                code="runtime.external_editor_closed",
+                context={"service": "managed", "operation": "edit"},
+                remediation="Attach a live managed external-editor service before editing.",
+            )
         result = session.suspend_for(lambda: callback(draft))
         if result is not None and not isinstance(result, str):
             raise TypeError("external editor must return text or None")

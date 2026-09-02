@@ -12,6 +12,7 @@ import threading
 import time
 from typing import cast
 
+from avui.errors import LifecycleError
 from avui.runtime import BlockingWorkRejectedError, Lane, Message, PostResult
 from avui.secrets import SecretError, SecretProvider, SecretResolutionLimits
 
@@ -263,7 +264,12 @@ class StreamBatcher:
 
     def _require_active(self) -> None:
         if self._finished:
-            raise RuntimeError("cannot operate on a finished stream batcher")
+            raise LifecycleError(
+                "cannot operate on a finished stream batcher",
+                code="runtime.stream_batcher_closed",
+                context={"operation": "ingest"},
+                remediation="Create a new stream batcher for additional records.",
+            )
 
 
 @dataclass(frozen=True, slots=True)

@@ -18,6 +18,8 @@ from typing import Any, cast
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from jsonschema.exceptions import SchemaError, ValidationError  # type: ignore[import-untyped]
 
+from avui.errors import PluginError
+
 from .agent_composer import (
     AgentCompletionRegistration,
     AgentCompletionRegistry,
@@ -433,7 +435,16 @@ class ReplAdapterPluginLoader:
                 for registration in registrations:
                     result = self._registry.add(registration)
                     if not result.ok:
-                        raise RuntimeError(result.diagnostic)
+                        raise PluginError(
+                            result.diagnostic,
+                            code="capability.plugin_registration_failed",
+                            context={
+                                "plugin": manifest.name,
+                                "adapter": registration.descriptor.name,
+                                "manifest": str(manifest_path),
+                            },
+                            remediation="Correct the adapter registration conflict and reload the plugin.",
+                        )
                 loaded_plugins.append(manifest.name)
                 loaded_adapters.extend(
                     registration.descriptor.name for registration in registrations

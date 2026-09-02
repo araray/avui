@@ -16022,3 +16022,32 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   method-by-method public failure audit is a compact candidate, while
   control-backed `reload`, protocol recording, MCP/AHP, packaging, and full
   reconstructed-runtime replay are broader dependency slices.
+
+### R79 — curated public runtime failures are structured (AVUI-PY-007 PARTIAL)
+
+- Audited the implementation source behind every class and function in the
+  packaged curated API manifest, including private methods on exported classes.
+  The audit initially found bare `RuntimeError` escapes in data models,
+  bindings, stream/redaction lifecycle, the public testing harness, tables,
+  operations-palette services, and agent adapter/composer/transcript services.
+- Converted every such escape to the closest required `AvuiError` domain:
+  `ModelError`, `BindingError`, `LifecycleError`, `WidgetError`, or
+  `PluginError`. Each operational failure now has a stable code, bounded exact
+  context, retry classification, and a remediation hint while preserving the
+  existing hierarchy's `RuntimeError` compatibility for callers that used the
+  built-in catch boundary.
+- Added a manifest-driven regression test that resolves every curated exported
+  class/function and rejects any bare `RuntimeError` anywhere in its complete
+  implementation source. Focused behavior assertions also prove exact
+  lifecycle codes/context/remediation for a finished streaming redactor and a
+  closed external-editor service.
+- Verification: complete Python suite **1886 passed, 18 skipped**; focused
+  public/data/testing/widget slice **168 passed**; repository Ruff and strict
+  mypy across all **228 production modules** pass; diff hygiene is clean. No
+  CI/workflow file was touched.
+- AVUI-PY-007 remains honestly Partial under the recovered file-12 wording.
+  The curated surface is now free of generic runtime failures, but the broader
+  method-by-method bare argument/value conversion and exact address/config
+  source enrichment where applicable remain. The complete restored 00–16 spec
+  set is authoritative for that continuation; do not weaken it to match older
+  implementation assumptions.

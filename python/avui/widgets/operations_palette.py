@@ -49,7 +49,7 @@ from avui.tags import (
     TypeRegistry,
     compile_widget_targeting,
 )
-from avui.widget import Widget, WidgetTree
+from avui.widget import Widget, WidgetError, WidgetTree
 
 from .choice_surfaces import CommandPalette
 
@@ -191,7 +191,12 @@ class OperationsPaletteCommandPolicy:
     ) -> None:
         audit = self._audit
         if audit is None:
-            raise RuntimeError("operations command policy is closed")
+            raise WidgetError(
+                "operations command policy is closed",
+                code="runtime.operations_policy_closed",
+                context={"operation": "audit"},
+                remediation="Attach a live operations command policy before invocation.",
+            )
         audit.append(
             AuditEntry(
                 self._selected_session_id(),
@@ -657,7 +662,12 @@ class OperationsPaletteCatalog:
             raise TypeError("operations palette context must be typed")
         command_registry = self._commands
         if self._closed or command_registry is None:
-            raise RuntimeError("operations palette catalog is closed")
+            raise WidgetError(
+                "operations palette catalog is closed",
+                code="runtime.operations_catalog_closed",
+                context={"operation": "project"},
+                remediation="Create or attach a live operations catalog before projecting it.",
+            )
         providers = self._providers
         widgets = self._widgets
 
@@ -966,7 +976,12 @@ class OperationsPaletteBinding:
         palette = self._palette
         context_provider = self._context
         if self._closed or catalog is None or palette is None:
-            raise RuntimeError("operations palette binding is closed")
+            raise WidgetError(
+                "operations palette binding is closed",
+                code="runtime.operations_binding_closed",
+                context={"operation": "refresh"},
+                remediation="Attach a live operations palette binding before refreshing it.",
+            )
         context = None if context_provider is None else context_provider()
         projection = catalog.populate(
             palette.model,
