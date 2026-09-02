@@ -710,6 +710,7 @@ def test_run_safe_mode_is_in_process_and_provider_inert(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     config = tmp_path / "app.yaml"
     marker = tmp_path / "provider-must-not-run"
     write_config(
@@ -745,8 +746,127 @@ def test_run_safe_mode_is_in_process_and_provider_inert(
         "plugins: disabled (0 declared)\n"
         "control transports: disabled\n"
         "terminal: not acquired\n"
+        "crash report: none\n"
+        "crash summary: none\n"
+        "diagnostics export: not requested\n"
     )
     assert not marker.exists()
+
+
+def test_safe_mode_summarizes_crash_and_exports_diagnostics(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    config = tmp_path / "app.yaml"
+    write_config(
+        config,
+        minimal_source(
+            "views:\n"
+            "  main:\n"
+            "    children: [{type: label, id: greeting, text: hello}]\n"
+        ),
+    )
+    crash_path = tmp_path / "input" / "demo.crash.json"
+    cli.write_crash_report(
+        crash_path,
+        cli.build_crash_report(
+            application_id="com.example.demo",
+            application_version="1.0.0",
+            lifecycle_state="failed",
+            error=RuntimeError("provider failed"),
+            created_at="2026-09-01T12:00:00.000Z",
+        ),
+    )
+    export_path = tmp_path / "output" / "diagnostics.json"
+
+    assert (
+        main(
+            [
+                "run",
+                str(config),
+                "--safe-mode",
+                "--crash-report",
+                str(crash_path),
+                "--export-diagnostics",
+                str(export_path),
+            ]
+        )
+        == 0
+    )
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert f"crash report: {crash_path}\n" in captured.out
+    assert "crash summary: RuntimeError: provider failed\n" in captured.out
+    assert f"diagnostics export: {export_path.absolute()}\n" in captured.out
+    exported = json.loads(export_path.read_text(encoding="utf-8"))
+    assert exported["schema"] == "avui.diagnostics/v1"
+    assert exported["runtimeServices"] == "disabled"
+    assert exported["terminal"] == "not-acquired"
+    assert exported["crashReport"]["schema"] == "avui.crash/v1"
+
+
+def test_live_fatal_report_is_written_only_after_host_cleanup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("TERM", "xterm-256color")
+    config = tmp_path / "app.yaml"
+    state_path = tmp_path / "state" / "snapshot.json"
+    write_config(
+        config,
+        minimal_source(
+            "views:\n"
+            "  main:\n"
+            "    children: [{type: label, id: greeting, text: hello}]\n"
+        ),
+    )
+    observations: list[str] = []
+
+    class FakeState:
+        value = "terminated"
+
+    class FakeApplication:
+        state = FakeState()
+
+    class FailingHost:
+        application = FakeApplication()
+        diagnostics = ["bounded diagnostic"]
+
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def __enter__(self) -> FailingHost:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            observations.append("closed")
+
+        def run(self) -> None:
+            observations.append("run")
+            raise RuntimeError("secret failure detail")
+
+    real_write = cli.write_crash_report
+
+    def observed_write(path: Path, report: dict[str, object]) -> Path:
+        observations.append("write")
+        return real_write(path, report)
+
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", FailingHost)
+    monkeypatch.setattr(cli, "write_crash_report", observed_write)
+    assert main(["run", str(config), "--state", str(state_path)]) == 1
+    captured = capsys.readouterr()
+    crash_path = state_path.parent / "com.example.demo.crash.json"
+    assert observations == ["run", "closed", "write"]
+    assert captured.err.endswith(
+        f"avui: fatal error; crash report: {crash_path.absolute()}\n"
+    )
+    assert "secret failure detail" not in captured.err
+    report = json.loads(crash_path.read_text(encoding="utf-8"))
+    assert report["lifecycleState"] == "terminated"
+    assert report["recentEvents"][-1]["summary"] == "bounded diagnostic"
 
 
 def test_explain_layout_runs_in_process_with_selector_and_stable_report(
@@ -1357,7 +1477,11 @@ def test_native_runner_safe_mode_validates_without_starting_runtime_services(
         check=False,
         capture_output=True,
         text=True,
-        env={**os.environ, "TERM": "xterm-256color"},
+        env={
+            **os.environ,
+            "TERM": "xterm-256color",
+            "XDG_STATE_HOME": str(tmp_path / "state"),
+        },
     )
     assert result.returncode == 0
     assert not marker.exists()
@@ -1375,8 +1499,49 @@ def test_native_runner_safe_mode_validates_without_starting_runtime_services(
         "plugins: disabled (0 declared)\n"
         "control transports: disabled\n"
         "terminal: not acquired\n"
+        "crash report: none\n"
+        "crash summary: none\n"
+        "diagnostics export: not requested\n"
     )
     assert "\x1b" not in result.stdout
+
+    crash_path = tmp_path / "input" / "native.crash.json"
+    cli.write_crash_report(
+        crash_path,
+        cli.build_crash_report(
+            application_id="com.example.recovery",
+            application_version="1.0.0",
+            lifecycle_state="failed",
+            error=RuntimeError("native recovery fixture"),
+            created_at="2026-09-01T12:00:00.000Z",
+        ),
+    )
+    export_path = tmp_path / "output" / "native-diagnostics.json"
+    inspected = subprocess.run(
+        [
+            runner,
+            config,
+            "--safe-mode",
+            "--crash-report",
+            crash_path,
+            "--export-diagnostics",
+            export_path,
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "TERM": "xterm-256color",
+            "XDG_STATE_HOME": str(tmp_path / "state"),
+        },
+    )
+    assert inspected.returncode == 0
+    assert f"crash report: {crash_path}\n" in inspected.stdout
+    assert "crash summary: RuntimeError: native recovery fixture\n" in inspected.stdout
+    exported = json.loads(export_path.read_text(encoding="utf-8"))
+    assert exported["schema"] == "avui.diagnostics/v1"
+    assert exported["runtimeServices"] == "disabled"
 
     incompatible = subprocess.run(
         [runner, config, "--safe-mode", "--render-once"],
@@ -1386,6 +1551,51 @@ def test_native_runner_safe_mode_validates_without_starting_runtime_services(
     )
     assert incompatible.returncode == 2
     assert "cannot be combined" in incompatible.stderr
+
+
+def test_native_runner_runtime_failure_writes_crash_pointer(
+    tmp_path: Path,
+) -> None:
+    runner = ROOT / "build" / "cpp" / "avui-run"
+    if not runner.is_file():
+        pytest.skip("native ANSI/VT runner was not built")
+    config = tmp_path / "fatal.yaml"
+    write_config(
+        config,
+        minimal_source(
+            "views:\n"
+            "  main:\n"
+            "    children: [{type: label, id: status, text: Ready}]\n"
+        ),
+    )
+    state_root = tmp_path / "state"
+
+    result = subprocess.run(
+        [runner, config],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "TERM": "xterm-256color",
+            "XDG_STATE_HOME": str(state_root),
+        },
+    )
+    crash_path = (
+        state_root
+        / "avui"
+        / "com.example.demo"
+        / "com.example.demo.crash.json"
+    )
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr.count("avui: fatal error; crash report:") == 1
+    assert result.stderr.endswith(f"crash report: {crash_path}\n")
+    assert "runtime environment failure" not in result.stderr
+    report = json.loads(crash_path.read_text(encoding="utf-8"))
+    assert report["schema"] == "avui.crash/v1"
+    assert report["application"]["id"] == "com.example.demo"
+    assert report["retention"]["payloadPolicy"] == "metadata-only"
 
 
 def test_native_runner_selects_named_and_file_themes_with_stable_exit_codes(

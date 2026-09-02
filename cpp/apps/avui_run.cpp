@@ -26,8 +26,10 @@
 #include <avui/config/runtime_host.hpp>
 #include <avui/config/schema.hpp>
 #include <avui/config/validation.hpp>
+#include <avui/persistence/crash_report.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/style/selector.hpp>
+#include <avui/text/sanitize.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
 
@@ -57,6 +59,15 @@ public:
   using std::runtime_error::runtime_error;
 };
 
+std::string safe_cli_text(std::string_view value) {
+  avui::text::SanitizeOptions options;
+  options.control = avui::text::ControlPolicy::Drop;
+  std::string safe = avui::text::sanitize(value, options);
+  std::replace(safe.begin(), safe.end(), '\n', ' ');
+  std::replace(safe.begin(), safe.end(), '\r', ' ');
+  return safe;
+}
+
 struct Options {
   std::filesystem::path config;
   std::map<std::string, nlohmann::json> arguments;
@@ -65,6 +76,8 @@ struct Options {
   std::optional<std::uint32_t> fps;
   std::optional<std::string> theme;
   std::optional<std::filesystem::path> state;
+  std::optional<std::filesystem::path> crash_report;
+  std::optional<std::filesystem::path> diagnostics_export;
   std::optional<ColorLevel> colors;
   std::optional<OutputFormat> format;
   std::optional<std::string> widget_selector;
@@ -90,7 +103,8 @@ void print_usage(std::ostream &stream) {
             "[--colors {auto,truecolor,256,16,8,mono}]\n"
             "                [--state PATH] [--no-persist]\n"
             "                [--plugin-path PATH]... [--hardened-plugins]\n"
-            "                [--render-once | --safe-mode]\n"
+            "                [--render-once | --safe-mode]"
+            " [--crash-report PATH] [--export-diagnostics PATH]\n"
             "       avui-run CONFIG --explain-layout "
             "[--widget SELECTOR] [--format {text,json}]\n"
             "       avui-run --doctor [--plugin-path PATH]... "
@@ -246,6 +260,12 @@ Options parse_options(int argc, char **argv) {
       } else if (name == "--safe-mode") {
         require_boolean_option(name, attached);
         options.safe_mode = true;
+      } else if (name == "--crash-report") {
+        options.crash_report = std::filesystem::path(
+            take_value(index, argc, argv, name, attached));
+      } else if (name == "--export-diagnostics") {
+        options.diagnostics_export = std::filesystem::path(
+            take_value(index, argc, argv, name, attached));
       } else if (name == "--explain-layout") {
         require_boolean_option(name, attached);
         if (mode_selected) {
@@ -301,6 +321,12 @@ Options parse_options(int argc, char **argv) {
     throw UsageError("--safe-mode cannot be combined with a runtime mode, "
                      "--render-once, --fps, --theme, --state, --no-persist, "
                      "--ascii, --colors, or --trust");
+  }
+  if (!options.safe_mode &&
+      (options.crash_report.has_value() ||
+       options.diagnostics_export.has_value())) {
+    throw UsageError(
+        "--crash-report and --export-diagnostics require --safe-mode");
   }
   if (options.mode == RunnerMode::ExplainLayout &&
       (options.render_once || options.safe_mode || options.fps.has_value() ||
@@ -619,9 +645,46 @@ std::size_t declared_count(const nlohmann::json &plan, std::string_view key) {
              : 0;
 }
 
-void write_safe_mode_report(const avui::config::ConstructionPlan &plan,
+void write_safe_mode_report(const Options &options,
+                            const avui::config::ConstructionPlan &plan,
                             bool executable_artifact) {
   const nlohmann::json &application = plan.value.at("application");
+  const std::string application_id = application.at("id").get<std::string>();
+  const std::filesystem::path crash_path = options.crash_report.value_or(
+      avui::persistence::resolve_crash_report_path(application_id));
+  std::optional<nlohmann::json> crash_report;
+  std::string crash_line = "crash report: none";
+  std::string crash_summary_line = "crash summary: none";
+  if (std::filesystem::exists(crash_path)) {
+    try {
+      crash_report = avui::persistence::load_crash_report(crash_path);
+      const auto summary =
+          avui::persistence::summarize_crash_report(crash_path, *crash_report);
+      crash_line = "crash report: " + safe_cli_text(summary.path.string());
+      crash_summary_line =
+          "crash summary: " + summary.type + ": " + summary.summary;
+    } catch (const std::exception &) {
+      crash_line = "crash report: unreadable";
+      crash_summary_line = "crash summary: unavailable";
+    }
+  }
+  std::string diagnostics_line = "diagnostics export: not requested";
+  if (options.diagnostics_export.has_value()) {
+    const nlohmann::json configuration = {
+        {"valid", true},
+        {"profile", application.at("profile")},
+        {"classification", executable_artifact ? "executable" : "inert"},
+        {"views", declared_count(plan.value, "views")},
+        {"widgets", declared_count(plan.value, "widgets")},
+        {"providers", declared_count(plan.value, "provider_order")},
+        {"commands", declared_count(plan.value, "command_order")},
+        {"plugins", declared_count(plan.value.at("declarations"), "plugins")},
+    };
+    const auto exported = avui::persistence::write_diagnostics_export(
+        *options.diagnostics_export, application, configuration, crash_report);
+    diagnostics_line =
+        "diagnostics export: " + safe_cli_text(exported.string());
+  }
   std::cout << "AVUI safe mode\n"
             << "configuration: valid\n"
             << "application: "
@@ -640,7 +703,10 @@ void write_safe_mode_report(const avui::config::ConstructionPlan &plan,
             << declared_count(plan.value.at("declarations"), "plugins")
             << " declared)\n"
             << "control transports: disabled\n"
-            << "terminal: not acquired\n";
+            << "terminal: not acquired\n"
+            << crash_line << '\n'
+            << crash_summary_line << '\n'
+            << diagnostics_line << '\n';
   if (!std::cout) {
     throw std::runtime_error("safe-mode output write failed");
   }
@@ -839,6 +905,43 @@ void shutdown_host(avui::config::DeclarativeRuntimeHost &host,
   }
 }
 
+std::string plan_application_version(const nlohmann::json &application) {
+  const auto version = application.find("version");
+  return version != application.end() && version->is_string()
+             ? version->get<std::string>()
+             : "0.0.0";
+}
+
+int write_fatal_crash_report(
+    const Options &options, const nlohmann::json &application,
+    const std::exception &error, int exit_code, std::string lifecycle_state,
+    const std::vector<std::string> &diagnostics = {}) {
+  try {
+    const std::string application_id =
+        application.at("id").get<std::string>();
+    avui::persistence::CrashReportContext context;
+    context.application_id = application_id;
+    context.application_version = plan_application_version(application);
+    context.lifecycle_state = std::move(lifecycle_state);
+    context.terminal_profile = "ansi-vt";
+    context.recent_events.reserve(diagnostics.size());
+    for (const std::string &diagnostic : diagnostics) {
+      context.recent_events.push_back(
+          {{"type", "diagnostic"}, {"summary", diagnostic}});
+    }
+    const auto report = avui::persistence::build_crash_report(context, error);
+    const auto path = avui::persistence::resolve_crash_report_path(
+        application_id, options.state);
+    const auto written = avui::persistence::write_crash_report(path, report);
+    std::cerr << "avui: fatal error; crash report: "
+              << safe_cli_text(written.string())
+              << '\n';
+  } catch (...) {
+    std::cerr << "avui: fatal error; crash report unavailable\n";
+  }
+  return exit_code;
+}
+
 int run(const Options &options) {
   if (options.mode == RunnerMode::Doctor) {
     const nlohmann::json report =
@@ -913,7 +1016,8 @@ int run(const Options &options) {
   std::cerr << '\n';
 
   if (safe_mode) {
-    write_safe_mode_report(*result.plan, classification.executable_artifact);
+    write_safe_mode_report(options, *result.plan,
+                           classification.executable_artifact);
     return 0;
   }
 
@@ -983,6 +1087,10 @@ int run(const Options &options) {
   host_config.force_ascii = options.ascii;
   host_config.approval_trusted = trust == TrustStance::Trusted;
   host_config.agent_completions = &agent_completions;
+  // The construction plan is moved into the host. Retain only inert metadata
+  // required by a post-restoration fatal report.
+  const nlohmann::json crash_application =
+      result.plan->value.at("application");
 
   std::unique_ptr<avui::config::DeclarativeRuntimeHost> host;
   try {
@@ -1030,6 +1138,18 @@ int run(const Options &options) {
     std::cerr << "avui: layout explanation failed: " << error.what() << '\n';
     return 1;
   } catch (const std::exception &error) {
+    if (!explain_layout && !render_once) {
+      const std::string lifecycle_state =
+          host == nullptr ? "unknown"
+                          : avui::to_string(host->application().state());
+      const std::vector<std::string> diagnostics =
+          host == nullptr ? std::vector<std::string>{} : host->diagnostics();
+      // RuntimeSession restores on the throwing path; destroying the host here
+      // completes all remaining cleanup before diagnostics touch stderr.
+      host.reset();
+      return write_fatal_crash_report(options, crash_application, error, 2,
+                                      lifecycle_state, diagnostics);
+    }
     std::cerr << "avui: runtime environment failure: " << error.what() << '\n';
     return 2;
   }

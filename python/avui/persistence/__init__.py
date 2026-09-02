@@ -1,45 +1,5 @@
 """Versioned, JSON-only AVUI persistence primitives."""
 
-from .capture import (
-    CaptureContext,
-    CaptureError,
-    CaptureErrorCode,
-    PersistenceObject,
-    RedactionResult,
-    Redactor,
-    capture_declared_fields,
-    capture_snapshot_section,
-    validate_declared_value,
-)
-from .audit_storage import (
-    AUDIT_LOG_SCHEMA,
-    DEFAULT_MAX_SEGMENT_BYTES,
-    DEFAULT_MAX_SEGMENT_RECORDS,
-    AuditSegmentStore,
-    AuditStorageConfig,
-    AuditStorageError,
-)
-from .migration import (
-    MigrationDiagnostic,
-    MigrationDiagnosticCode,
-    MigrationError,
-    MigrationErrorCode,
-    MigrationResult,
-    SectionMigrationRegistry,
-    SectionMigrator,
-    SectionValidator,
-)
-from .restore import (
-    RestoreDiagnostic,
-    RestoreDiagnosticCode,
-    RestoreError,
-    RestoreErrorCode,
-    RestoreField,
-    RestoreObject,
-    RestorePhase,
-    RestorePlan,
-    plan_restore,
-)
 from .snapshot import (
     DEFAULT_MAX_SNAPSHOT_BYTES,
     SNAPSHOT_SCHEMA,
@@ -70,6 +30,58 @@ from .storage import (
     WriteStatus,
     resolve_snapshot_paths,
 )
+from .capture import (
+    CaptureContext,
+    CaptureError,
+    CaptureErrorCode,
+    PersistenceObject,
+    RedactionResult,
+    Redactor,
+    capture_declared_fields,
+    capture_snapshot_section,
+    validate_declared_value,
+)
+from .crash_report import (
+    CRASH_REPORT_SCHEMA,
+    DEFAULT_MAX_CRASH_REPORT_BYTES,
+    DIAGNOSTICS_EXPORT_SCHEMA,
+    CrashReportSummary,
+    build_crash_report,
+    load_crash_report,
+    resolve_crash_report_path,
+    summarize_crash_report,
+    write_crash_report,
+    write_diagnostics_export,
+)
+from .migration import (
+    MigrationDiagnostic,
+    MigrationDiagnosticCode,
+    MigrationError,
+    MigrationErrorCode,
+    MigrationResult,
+    SectionMigrationRegistry,
+    SectionMigrator,
+    SectionValidator,
+)
+from .restore import (
+    RestoreDiagnostic,
+    RestoreDiagnosticCode,
+    RestoreError,
+    RestoreErrorCode,
+    RestoreField,
+    RestoreObject,
+    RestorePhase,
+    RestorePlan,
+    plan_restore,
+)
+from .audit_storage import (
+    AUDIT_LOG_SCHEMA,
+    DEFAULT_MAX_SEGMENT_BYTES,
+    DEFAULT_MAX_SEGMENT_RECORDS,
+    AuditSegmentStore,
+    AuditStorageConfig,
+    AuditStorageError,
+)
 from .export import (
     ExportDataset,
     ExportFormat,
@@ -84,16 +96,20 @@ from .export import (
 
 __all__ = [
     "AUDIT_LOG_SCHEMA",
+    "CRASH_REPORT_SCHEMA",
+    "DEFAULT_MAX_CRASH_REPORT_BYTES",
     "DEFAULT_MAX_SNAPSHOT_BYTES",
     "DEFAULT_MAX_SEGMENT_BYTES",
     "DEFAULT_MAX_SEGMENT_RECORDS",
     "DEFAULT_WRITE_INTERVAL_MS",
+    "DIAGNOSTICS_EXPORT_SCHEMA",
     "MINIMUM_MAX_SNAPSHOT_BYTES",
     "MINIMUM_WRITE_INTERVAL_MS",
     "SNAPSHOT_SCHEMA",
     "CaptureContext",
     "CaptureError",
     "CaptureErrorCode",
+    "CrashReportSummary",
     "ExportDataset",
     "ExportFormat",
     "ExportOperationResult",
@@ -145,9 +161,15 @@ __all__ = [
     "SectionValidator",
     "capture_declared_fields",
     "capture_snapshot_section",
+    "build_crash_report",
     "decode_snapshot",
     "encode_snapshot",
+    "load_crash_report",
     "plan_restore",
     "resolve_snapshot_paths",
+    "resolve_crash_report_path",
+    "summarize_crash_report",
     "validate_declared_value",
+    "write_crash_report",
+    "write_diagnostics_export",
 ]

@@ -47,6 +47,15 @@ from .config import (
 )
 from .control import current_implementation_capability_profile
 from .doctor import build_doctor_report, write_doctor_report
+from .persistence.crash_report import (
+    build_crash_report,
+    load_crash_report,
+    resolve_crash_report_path,
+    summarize_crash_report,
+    write_crash_report,
+    write_diagnostics_export,
+)
+from .text import ControlPolicy, SanitizeOptions, sanitize
 from .widgets import (
     AgentCompletionRegistry,
     ReplAdapterDiagnostic,
@@ -58,6 +67,11 @@ from .widgets import (
 
 _VALIDATION_SCHEMA = "avui.validation/v1"
 _VERSION_SCHEMA = "avui.version/v1"
+_CLI_TEXT_OPTIONS = SanitizeOptions(control=ControlPolicy.DROP)
+
+
+def _safe_cli_text(value: object) -> str:
+    return sanitize(str(value), _CLI_TEXT_OPTIONS).replace("\n", " ").strip()
 
 
 class _Parser(argparse.ArgumentParser):
@@ -585,6 +599,48 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
         return 2
     classification = _classification(result)
     artifact = "executable" if classification["executable_artifact"] else "inert"
+    application_id = str(application.get("id", ""))
+    crash_path = (
+        args.crash_report
+        if args.crash_report is not None
+        else resolve_crash_report_path(application_id)
+    )
+    crash_report: dict[str, object] | None = None
+    crash_line = "crash report: none"
+    crash_summary_line = "crash summary: none"
+    if crash_path.exists():
+        try:
+            crash_report = load_crash_report(crash_path)
+            summary = summarize_crash_report(crash_path, crash_report)
+            crash_line = f"crash report: {_safe_cli_text(summary.path)}"
+            crash_summary_line = f"crash summary: {summary.kind}: {summary.summary}"
+        except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+            crash_line = "crash report: unreadable"
+            crash_summary_line = "crash summary: unavailable"
+    diagnostics_line = "diagnostics export: not requested"
+    if args.export_diagnostics is not None:
+        try:
+            exported = write_diagnostics_export(
+                args.export_diagnostics,
+                application=application,
+                configuration={
+                    "valid": True,
+                    "profile": application.get("profile", ""),
+                    "classification": artifact,
+                    "views": _declared_count(plan, "views"),
+                    "widgets": _declared_count(plan, "widgets"),
+                    "providers": _declared_count(plan, "provider_order"),
+                    "commands": _declared_count(plan, "command_order"),
+                    "plugins": _declared_count(declarations, "plugins"),
+                },
+                crash_report=crash_report,
+            )
+            diagnostics_line = f"diagnostics export: {_safe_cli_text(exported)}"
+        except (OSError, UnicodeError, ValueError) as error:
+            sys.stderr.write(
+                f"avui: cannot export diagnostics: {_safe_cli_text(error)}\n"
+            )
+            return 2
     try:
         sys.stdout.write(
             "AVUI safe mode\n"
@@ -602,6 +658,9 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
             f"({_declared_count(declarations, 'plugins')} declared)\n"
             "control transports: disabled\n"
             "terminal: not acquired\n"
+            f"{crash_line}\n"
+            f"{crash_summary_line}\n"
+            f"{diagnostics_line}\n"
         )
     except (OSError, UnicodeError) as error:
         sys.stderr.write(f"avui: cannot write safe-mode report: {error}\n")
@@ -609,7 +668,28 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
     return 0
 
 
+def _host_crash_context(host: object) -> tuple[str, tuple[object, ...]]:
+    application = getattr(host, "application", None)
+    state = getattr(application, "state", None)
+    lifecycle = getattr(state, "value", "unknown")
+    diagnostics = getattr(host, "diagnostics", ())
+    if not isinstance(diagnostics, (list, tuple)):
+        diagnostics = ()
+    return str(lifecycle), tuple(
+        {"type": "diagnostic", "summary": message}
+        for message in diagnostics
+        if isinstance(message, str)
+    )
+
+
 def _run(args: argparse.Namespace) -> int:
+    if (args.crash_report is not None or args.export_diagnostics is not None) and not (
+        args.safe_mode
+    ):
+        sys.stderr.write(
+            "avui: --crash-report and --export-diagnostics require --safe-mode\n"
+        )
+        return 2
     if args.safe_mode:
         return _run_safe_mode(args)
     dumb_terminal = os.environ.get("TERM") == "dumb"
@@ -694,6 +774,9 @@ def _run(args: argparse.Namespace) -> int:
         sys.stderr.write(
             f"avui: optional adapter disabled: {diagnostic.message}{path}\n"
         )
+    host: DeclarativeRuntimeHost | None = None
+    lifecycle_state = "constructing"
+    recent_events: tuple[object, ...] = ()
     try:
         with DeclarativeRuntimeHost(
             result.plan,
@@ -712,21 +795,108 @@ def _run(args: argparse.Namespace) -> int:
                 agent_completion_registry=agent_completions,
                 repl_adapter_registry=repl_adapters,
             ),
-        ) as host:
-            host.run()
+        ) as active_host:
+            host = active_host
+            try:
+                host.run()
+            except Exception:
+                lifecycle_state, recent_events = _host_crash_context(host)
+                raise
+            lifecycle_state, recent_events = _host_crash_context(host)
         return 0
     except RuntimeHostError as error:
-        sys.stderr.write(f"avui: cannot run application: {error}\n")
-        return 2 if error.environment_error else 1
+        if host is None:
+            sys.stderr.write(f"avui: cannot run application: {error}\n")
+            return 2 if error.environment_error else 1
+        return _write_fatal_crash_report(
+            args,
+            result.plan.to_json(),
+            error,
+            lifecycle_state=lifecycle_state,
+            recent_events=recent_events,
+            exit_code=2 if error.environment_error else 1,
+        )
     except BackendError as error:
-        sys.stderr.write(f"avui: terminal environment failure: {error}\n")
-        return 2
+        if host is None:
+            sys.stderr.write(f"avui: terminal environment failure: {error}\n")
+            return 2
+        return _write_fatal_crash_report(
+            args,
+            result.plan.to_json(),
+            error,
+            lifecycle_state=lifecycle_state,
+            recent_events=recent_events,
+            exit_code=2,
+        )
     except (OSError, UnicodeError) as error:
-        sys.stderr.write(f"avui: terminal environment failure: {error}\n")
-        return 2
+        if host is None:
+            sys.stderr.write(f"avui: terminal environment failure: {error}\n")
+            return 2
+        return _write_fatal_crash_report(
+            args,
+            result.plan.to_json(),
+            error,
+            lifecycle_state=lifecycle_state,
+            recent_events=recent_events,
+            exit_code=2,
+        )
     except (TypeError, ValueError, RuntimeError) as error:
-        sys.stderr.write(f"avui: runtime failure: {error}\n")
-        return 1
+        if host is None:
+            sys.stderr.write(f"avui: runtime failure: {error}\n")
+            return 1
+        return _write_fatal_crash_report(
+            args,
+            result.plan.to_json(),
+            error,
+            lifecycle_state=lifecycle_state,
+            recent_events=recent_events,
+            exit_code=1,
+        )
+    except Exception as error:
+        if host is None:
+            sys.stderr.write(f"avui: runtime failure: {error}\n")
+            return 1
+        return _write_fatal_crash_report(
+            args,
+            result.plan.to_json(),
+            error,
+            lifecycle_state=lifecycle_state,
+            recent_events=recent_events,
+            exit_code=1,
+        )
+
+
+def _write_fatal_crash_report(
+    args: argparse.Namespace,
+    plan: dict[str, object],
+    error: BaseException,
+    *,
+    lifecycle_state: str,
+    recent_events: Sequence[object],
+    exit_code: int,
+) -> int:
+    application = plan.get("application")
+    metadata = application if isinstance(application, dict) else {}
+    application_id = str(metadata.get("id", "avui"))
+    application_version = str(metadata.get("version", "0.0.0"))
+    try:
+        path = resolve_crash_report_path(application_id, state_path=args.state)
+        report = build_crash_report(
+            application_id=application_id,
+            application_version=application_version,
+            lifecycle_state=lifecycle_state,
+            error=error,
+            terminal_profile=os.environ.get("TERM_PROGRAM", "ansi-vt"),
+            recent_events=recent_events,
+        )
+        written = write_crash_report(path, report)
+    except BaseException:
+        sys.stderr.write("avui: fatal error; crash report unavailable\n")
+    else:
+        sys.stderr.write(
+            f"avui: fatal error; crash report: {_safe_cli_text(written)}\n"
+        )
+    return exit_code
 
 
 def _explain_layout(args: argparse.Namespace) -> int:
@@ -855,6 +1025,8 @@ def _add_run_flags(parser: argparse.ArgumentParser) -> None:
     execution = parser.add_mutually_exclusive_group()
     execution.add_argument("--render-once", action="store_true")
     execution.add_argument("--safe-mode", action="store_true")
+    parser.add_argument("--crash-report", type=Path)
+    parser.add_argument("--export-diagnostics", type=Path)
     parser.add_argument(
         "--colors",
         choices=("auto", "truecolor", "256", "16", "8", "mono"),

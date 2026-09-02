@@ -219,6 +219,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/persistence/migration.cpp
     src/persistence/restore.cpp
     src/persistence/storage.cpp
+    src/persistence/crash_report.cpp
     src/persistence/audit_storage.cpp
     src/persistence/export.cpp
 )

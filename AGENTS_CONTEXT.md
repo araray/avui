@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R59; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R60; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -98,6 +98,17 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   callback. Both interactive runners discover and install completion adapters
   before terminal acquisition. Safe mode and tooling never import plugins, and
   any failure leaves ordinary unassisted editing available with a diagnostic.
+- AVUI-AGT-024 and AVUI-OBS-007 are complete in both runtimes. Fatal
+  interactive paths finish RuntimeSession/host cleanup before any error
+  summary, atomically replace a private bounded `avui.crash/v1` report, and
+  print one sanitized crash-path line. Report assembly retains only bounded
+  diagnostic event metadata plus a structured/redacted exception chain; it
+  never copies widget text or provider payloads. `run --safe-mode` remains
+  inspect-only and terminal-free, starts no providers/plugins/transports/
+  commands, summarizes the latest or selected crash artifact, and can export a
+  redacted `avui.diagnostics/v1` bundle. Expected construction/content errors
+  that occur before terminal acquisition remain ordinary concise diagnostics,
+  not crash reports.
 - The persistence foundation is now cross-runtime through durable storage:
   both runtimes provide the `avui.snapshot/v1` envelope, strict JSON/app/shape/
   bounds validation, canonical SHA-256 integrity, declared-only stable-ID
@@ -15112,3 +15123,59 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: implement AVUI-AGT-024's restore-first sanitized crash-report path and
   connect its summary/export to the already provider/plugin/transport-inert
   safe-mode UI.
+
+### R60 — restore-first crash reports and inert recovery export (AVUI-AGT-024 / AVUI-OBS-007 COMPLETE)
+
+- Added matching public crash-report services in
+  `python/avui/persistence/crash_report.py` and
+  `cpp/{include,src}/avui/persistence/crash_report.*`. Both produce the shared
+  `avui.crash/v1` JSON artifact with application/framework/platform/terminal/
+  lifecycle metadata, a 64-entry metadata-only recent diagnostic tail, a
+  16-entry structured exception chain carrying the AVUI-PLG-023 fields, and an
+  explicit payload-exclusion policy. Text fields are bounded, OSC/control
+  content is stripped, redaction runs before serialization, and the complete
+  document is capped at 256 KiB.
+- Crash files use the application state directory (or the parent of explicit
+  `--state`), private 0700/0600 modes on POSIX, fsynced same-directory atomic
+  replacement, and overwrite the stable `<app>.crash.json` path. The native
+  Windows path uses `CreateFileW` plus write-through `MoveFileExW`; Python uses
+  `mkstemp`, `fsync`, and `os.replace`.
+- Interactive runner failures now retain lifecycle/diagnostic metadata, finish
+  host cleanup first, write the artifact, then emit exactly one concise
+  sanitized `avui: fatal error; crash report: <path>` line. Native runner
+  cleanup is explicit (`host.reset()`) before report assembly. Python's context
+  manager exit is observed before its reporter. Expected validation,
+  construction, and content/environment errors before terminal acquisition
+  keep their existing direct diagnostics and do not generate false crash
+  reports.
+- Both `run --safe-mode` implementations remain inspect-only and return before
+  plugin loading, backend/runtime-host construction, provider activation,
+  control transport, or command execution. They now accept
+  `--crash-report PATH` to inspect a selected bounded artifact and
+  `--export-diagnostics PATH` to atomically write a redacted
+  `avui.diagnostics/v1` bundle; absent flags use the application's stable
+  latest crash path. New flags are rejected outside safe mode.
+- Added `docs/crash_recovery.md` with the runner behavior, artifact/privacy
+  contract, safe-mode commands, export workflow, and embedding-order rule.
+- Reordered Python persistence facade initialization so snapshot/storage names
+  are published before control/audit modules can re-enter the package. This
+  removes a latent direct-`import avui.persistence` cycle and keeps the new
+  crash API available from the curated facade.
+- Reconciled `docs/progress_matrix.md`: AVUI-AGT-024 and AVUI-OBS-007 are now
+  explicit Done rows; M4/M5 and the work queue no longer claim crash reporting
+  remains. Broader observability and reliability groups stay Partial because
+  their unrelated logger/metrics/inspector/error-boundary and release-evidence
+  clauses remain.
+- Verification: warning-clean native `avui_tests` and `avui_cli` builds; all 52
+  focused native CrashReport/RuntimeSession/ConfigRuntimeHost tests pass. The
+  63-test Python CLI/crash/storage/snapshot slice and full 39-test CLI suite
+  pass, including cleanup-order observation, native non-TTY fatal reporting,
+  cross-runtime safe-mode crash inspection, inert diagnostics export, bounds,
+  redaction, overwrite, and private-mode checks. Ruff is clean and strict mypy
+  passes all 206 Python source files. The terminal-free `avui_core` and
+  `avui-run-core-only` targets also build successfully. No CI/workflow file was
+  touched.
+- Next: follow the matrix queue: complete Python public package topology and
+  native package metadata/visibility before the stable ABI/bindings slice;
+  reconcile each recovered requirement row against existing evidence before
+  changing status.
