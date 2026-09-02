@@ -163,6 +163,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "data" / "binding.py",
     PACKAGE_ROOT / "data" / "execution.py",
     PACKAGE_ROOT / "data" / "file.py",
+    PACKAGE_ROOT / "data" / "manager.py",
     PACKAGE_ROOT / "data" / "models.py",
     PACKAGE_ROOT / "data" / "provider.py",
     PACKAGE_ROOT / "data" / "provider_registry.py",

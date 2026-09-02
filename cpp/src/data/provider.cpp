@@ -2,12 +2,29 @@
 // (AVUI-DAT-002/003/005/006/007/008/017).
 #include <avui/data/provider.hpp>
 
+#include <exception>
 #include <limits>
 #include <utility>
 
 #include <avui/runtime/scope.hpp>
 
 namespace avui::data {
+
+namespace {
+
+template <typename Integer> void saturated_increment(Integer& value) noexcept {
+    if (value != std::numeric_limits<Integer>::max()) {
+        ++value;
+    }
+}
+
+template <typename Integer>
+void saturated_add(Integer& value, Integer amount) noexcept {
+    const Integer maximum = std::numeric_limits<Integer>::max();
+    value = amount > maximum - value ? maximum : value + amount;
+}
+
+} // namespace
 
 const char* to_string(ProviderState state) noexcept {
     switch (state) {
@@ -158,6 +175,22 @@ Provider::Provider(ProviderConfig config) : config_(std::move(config)) {
     }
 }
 
+std::uint64_t Provider::next_sequence() {
+    if (sequence_ == std::numeric_limits<std::uint64_t>::max()) {
+        throw ProviderError(to_string(state_),
+                            "allocate sample sequence (uint64 exhausted)", id());
+    }
+    return ++sequence_;
+}
+
+void Provider::inject_sequence_gap(std::uint64_t count) {
+    if (count > std::numeric_limits<std::uint64_t>::max() - sequence_) {
+        throw ProviderError(to_string(state_),
+                            "inject sequence gap (uint64 exhausted)", id());
+    }
+    sequence_ += count;
+}
+
 Provider::~Provider() {
     *alive_ = false; // pending timer/scope callbacks become no-ops
     cancel_timers();
@@ -178,7 +211,7 @@ void Provider::start(ProviderContext context) {
     if (state_ == ProviderState::STOPPED) {
         // Explicit re-start (Table 7.3): fresh acquisition cycle, restart
         // counter incremented; failure/backoff state resets below.
-        ++counters_.restarts;
+        saturated_increment(counters_.restarts);
         transition(ProviderState::STARTING, provider_reason::kRestart);
     } else {
         transition(ProviderState::STARTING, provider_reason::kStart);
@@ -279,20 +312,50 @@ void Provider::stop_impl(const std::string& reason) {
     if (state_ == ProviderState::STOPPED || state_ == ProviderState::STOPPING) {
         return; // idempotent stop (AVUI-RUN-026 rule 6 analogue)
     }
-    transition(ProviderState::STOPPING, reason);
+    std::exception_ptr failure;
+    try {
+        transition(ProviderState::STOPPING, reason);
+    } catch (...) {
+        failure = std::current_exception();
+    }
     // Table 7.3 cleanup obligations: timers cancelled, the provider scope
     // cancelled (owned tasks/subscriptions cancel with it), queue posts
     // from this provider's context rejected thereafter (manager-side).
-    cancel_timers();
-    if (has_context_ && ctx_.scope != nullptr) {
-        ctx_.scope->cancel();
+    try {
+        cancel_timers();
+    } catch (...) {
+        if (!failure) {
+            failure = std::current_exception();
+        }
     }
-    on_stop();
+    if (has_context_ && ctx_.scope != nullptr) {
+        try {
+            ctx_.scope->cancel();
+        } catch (...) {
+            if (!failure) {
+                failure = std::current_exception();
+            }
+        }
+    }
+    try {
+        on_stop();
+    } catch (...) {
+        if (!failure) {
+            failure = std::current_exception();
+        }
+    }
     flow_paused_ = false;
-    transition(ProviderState::STOPPED, provider_reason::kTeardownComplete);
-    // TODO(spec file 13): flush final counters to the observability feed;
-    // they remain readable via counters() meanwhile.
+    try {
+        transition(ProviderState::STOPPED, provider_reason::kTeardownComplete);
+    } catch (...) {
+        if (!failure) {
+            failure = std::current_exception();
+        }
+    }
     has_context_ = false;
+    if (failure) {
+        std::rethrow_exception(failure);
+    }
 }
 
 void Provider::mark_ready() {
@@ -310,8 +373,8 @@ void Provider::note_stale() {
 }
 
 void Provider::note_failure(std::string error_digest) {
-    ++counters_.failures;
-    ++counters_.consecutive_failures;
+    saturated_increment(counters_.failures);
+    saturated_increment(counters_.consecutive_failures);
     // Retry/backoff bookkeeping is driven by the polling engine; here only
     // the classification transitions of Table 7.3.
     if (state_ == ProviderState::READY || state_ == ProviderState::STALE) {
@@ -326,7 +389,7 @@ void Provider::note_failure(std::string error_digest) {
 }
 
 void Provider::note_probe_entered() {
-    ++counters_.probes;
+    saturated_increment(counters_.probes);
     transition(ProviderState::DEGRADED, provider_reason::kProbe);
 }
 
@@ -383,7 +446,7 @@ void Provider::deliver(PollResult result) {
 }
 
 void Provider::handle_outcome(const PollResult& result) {
-    counters_.malformed += result.malformed;
+    saturated_add(counters_.malformed, result.malformed);
     if (result.no_sample) {
         // Successful source contact without production (tail sweep with no
         // appended bytes): recovery counts, last-good is untouched.
@@ -523,7 +586,7 @@ ProviderRefreshResult Provider::execute_poll() {
         return ProviderRefreshResult::failed(
             "provider '" + id() + "' is not in a refreshable state");
     }
-    ++counters_.polls;
+    saturated_increment(counters_.polls);
     last_poll_start_ms_ = now_ms();
     PollResult result;
     try {

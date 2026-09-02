@@ -271,6 +271,7 @@ class CoalesceMode(str, Enum):
 
 
 _MAX_MS = 2**63 - 1
+_MAX_U64 = 2**64 - 1
 
 
 def _bounded_ms(
@@ -559,12 +560,16 @@ class ProviderCounters:
             "consecutive_failures",
         ):
             value = getattr(self, name)
-            if type(value) is not int or value < 0:
+            maximum = 2**32 - 1 if name == "consecutive_failures" else 2**64 - 1
+            if type(value) is not int or not 0 <= value <= maximum:
+                context = {"minimum": 0}
+                if type(value) is int and value > maximum:
+                    context["maximum"] = maximum
                 raise _provider_argument(
-                    f"provider counter {name} must be non-negative",
+                    f"provider counter {name} must be an unsigned bounded integer",
                     name,
                     "avui.data.ProviderCounters",
-                    context={"minimum": 0},
+                    context=context,
                 )
 
     def to_json(self) -> dict[str, int]:
@@ -609,12 +614,15 @@ class ProviderStateChange:
             source,
             allow_empty=True,
         )
-        if type(self.restart_count) is not int or self.restart_count < 0:
+        if (
+            type(self.restart_count) is not int
+            or not 0 <= self.restart_count <= 2**64 - 1
+        ):
             raise _provider_argument(
-                "provider state change restart_count must be non-negative",
+                "provider state change restart_count must be a uint64 integer",
                 "restart_count",
                 source,
-                context={"minimum": 0},
+                context={"minimum": 0, "maximum": 2**64 - 1},
             )
 
 
@@ -885,22 +893,28 @@ class Provider(ABC):
                 "avui.data.Provider._increment_counter",
                 context={"minimum": 0},
             )
+        maximum = 2**32 - 1 if name == "consecutive_failures" else _MAX_U64
         self._counters = replace(
             self._counters,
-            **{name: getattr(self._counters, name) + amount},
+            **{name: min(maximum, getattr(self._counters, name) + amount)},
         )
 
     def _next_sequence(self) -> int:
+        if self._sequence >= _MAX_U64:
+            raise self._state_error(
+                "allocate sample sequence after uint64 exhaustion",
+                "avui.data.Provider._next_sequence",
+            )
         self._sequence += 1
         return self._sequence
 
     def _inject_sequence_gap(self, count: int) -> None:
-        if type(count) is not int or count < 0:
+        if type(count) is not int or not 0 <= count <= _MAX_U64 - self._sequence:
             raise self._argument(
-                "provider sequence gap must be non-negative",
+                "provider sequence gap must fit the remaining uint64 domain",
                 "count",
                 "avui.data.Provider._inject_sequence_gap",
-                context={"minimum": 0},
+                context={"minimum": 0, "maximum": _MAX_U64 - self._sequence},
             )
         self._sequence += count
 

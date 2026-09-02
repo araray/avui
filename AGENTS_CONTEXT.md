@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R111; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R112; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -98,10 +98,7 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   renderer text, visible truncation/rejection/failure accounting, safe integer
   navigation, and a bounded item-renderer registry whose diagnostics cannot
   retain arbitrary callback exception text. Its complete Python public
-  boundary is structured and address-aware. AVUI-PY-007 now covers **32
-  complete implementation modules**; its manifest-scoped inventory is **284
-  sites across 47 files**. `data/manager.py`, `data/system.py`, and
-  `style/tokens.py` lead with 11 each. The restored
+  boundary is structured and address-aware. The restored
   AVUI-DAT-025 wording also exposed and drove closure of a real KeyedList gap:
   it now joins Table/Stream on the bounded RecordBuffer substrate with
   declarative capacity/eviction, monotonic identity, and visible loss/malformed
@@ -110,8 +107,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   pipeline. Snapshot command-provider arguments/counters now use structured
   failures, both command-provider variants retain at most 256 parameters / 16
   MiB, and native command streams now implement immediate parameter rebinding.
-  Next practical work returns to the three leading 11-site structured-error
-  modules. CI remains explicitly out of scope.
+  ProviderManager now flushes exact final provider counters, contains and
+  counts hostile fan-out callbacks, discards flow-deferred samples at stop,
+  preserves the distinction between ordinary and flow-controlled subscribers,
+  aborts fan-out after reentrant shutdown, exhaustively cleans up after native
+  stop failures, and guards counter/sample identity exhaustion. AVUI-PY-007 covers **33 complete implementation
+  modules** with **273 sites across 46 files** remaining; `data/system.py` and
+  `style/tokens.py` lead at 11 each. CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17431,3 +17433,45 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - No CI/workflow file is in scope or touched. Next practical slice is one of
   the three remaining 11-site leaders, preferably `data/manager.py` because it
   owns provider fan-out, pause/resume, subscription, and shutdown lifecycles.
+
+### R112 — provider-manager terminal accounting and failure containment (AVUI-DAT-003…007/009 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled restored files 03, 06, 12, 13, and 14 against both provider
+  managers. A terminal `provider.state.changed` event now carries the exact
+  final provider-counter snapshot after manager-owned pending, ordered, and
+  flow-deferred samples have been discarded and counted. A stopped provider
+  therefore cannot later deliver a retained flow-control sample.
+- State observers, state subscribers, sample subscribers, and resumed
+  flow-subscriber callbacks are isolated from the manager/event-dispatch path.
+  A hostile callback is counted in one of three explicit saturating counters;
+  later consumers still receive the event or immutable sample, and arbitrary
+  callback exception text is not retained.
+- Ordinary Python subscriptions now ignore a returned pause disposition just
+  like the native `void` callback contract; only `subscribe_flow` may stop a
+  capable provider. Fan-out aborts immediately if a callback shuts the manager
+  down, and a flow callback that unsubscribes itself cannot leave a phantom
+  deferred sample or paused provider behind.
+- Native provider stop now completes timer cancellation, scope cancellation,
+  subclass cleanup, the STOPPED transition, and context release even when one
+  cleanup step throws. ProviderManager stop/shutdown continues through every
+  provider before reporting the first failure, and its destructor releases
+  callback owners and performs best-effort non-throwing cleanup.
+- Provider/manager counters saturate at their declared unsigned domains rather
+  than wrapping. Sample sequence allocation and injected gaps fail explicitly
+  at uint64 exhaustion in both runtimes; Python subscription identifiers also
+  fail with a structured lifecycle error instead of growing beyond the shared
+  domain. Empty native callbacks are rejected before registration.
+- All eleven explicit bare argument failures in `python/avui/data/manager.py`
+  are now address-aware `ArgumentError` or structured internal lifecycle
+  failures. The module is in the source gate. AVUI-PY-007 advances to **33
+  converted implementation modules**; the independently rerun manifest audit
+  is **273 sites across 46 files**. `data/system.py` and `style/tokens.py` lead
+  at 11 sites, followed by `data/binding_engine.py` and
+  `widgets/status_surfaces.py` at 10.
+- Verification is green: **75 focused Python provider/public-error/API tests**
+  and **29 focused native provider-manager tests** pass. The complete Python
+  suite passes **1,983 tests with 18 expected platform skips**, and the complete
+  native CTest suite passes **1,629/1,629**. Ruff is clean for Python/scripts,
+  strict mypy is clean across all **230 source modules**, both generated API/
+  schema drift checks pass, and diff hygiene is clean. No CI/workflow file was
+  touched. Next practical slice is `data/system.py` or `style/tokens.py`.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -12,6 +12,7 @@ import random
 from typing import Any, overload
 from urllib.parse import quote
 
+from avui.errors import ArgumentError, LifecycleError
 from avui.runtime import (
     Application,
     Event,
@@ -65,6 +66,32 @@ PROVIDER_STATE_FANOUT_CAPACITY = 64
 PROVIDER_FANOUT_RECOVERY_MS = 50
 
 
+def _manager_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
+def _manager_invariant(message: str, source: str) -> LifecycleError:
+    return LifecycleError(
+        message,
+        code="runtime.provider_manager_invariant",
+        source=source,
+        remediation="Stop the affected provider and inspect manager diagnostics.",
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderManagerCounters:
     sample_queue_rejected: int = 0
@@ -76,6 +103,20 @@ class ProviderManagerCounters:
     flow_pauses: int = 0
     flow_resumes: int = 0
     flow_deferred: int = 0
+    sample_callback_failures: int = 0
+    state_callback_failures: int = 0
+    state_observer_failures: int = 0
+
+    def __post_init__(self) -> None:
+        for name in self.__dataclass_fields__:
+            value = getattr(self, name)
+            if type(value) is not int or not 0 <= value <= _MAX_U64:
+                raise _manager_argument(
+                    "provider manager counters must be uint64 integers",
+                    name,
+                    "avui.data.ProviderManagerCounters",
+                    context={"minimum": 0, "maximum": _MAX_U64},
+                )
 
     def to_json(self) -> dict[str, int]:
         return {
@@ -88,6 +129,9 @@ class ProviderManagerCounters:
             "flow_pauses": self.flow_pauses,
             "flow_resumes": self.flow_resumes,
             "flow_deferred": self.flow_deferred,
+            "sample_callback_failures": self.sample_callback_failures,
+            "state_callback_failures": self.state_callback_failures,
+            "state_observer_failures": self.state_observer_failures,
         }
 
 
@@ -105,7 +149,10 @@ def _append_concat(first: Sample, latest: Sample) -> Sample:
     first_value = first.value
     latest_value = latest.value
     if type(first_value) is not list or type(latest_value) is not list:
-        raise TypeError("append-concat requires record-batch arrays")
+        raise _manager_invariant(
+            "append-concat requires record-batch arrays",
+            "avui.data.manager._append_concat",
+        )
     metadata = latest.metadata
     batch_count, saturated = _saturated_add(
         _metadata_count(first.metadata, "coalesced_batches", 1),
@@ -148,6 +195,7 @@ class _SampleSubscription:
     identifier: int
     callback: SampleSubscriber
     deferred: Sample | None = None
+    flow_control: bool = False
 
 
 @dataclass(slots=True)
@@ -174,9 +222,17 @@ class ProviderManager:
         wall_now: Callable[[], int] | None = None,
     ) -> None:
         if not isinstance(application, Application):
-            raise TypeError("provider manager requires an Application")
+            raise _manager_argument(
+                "provider manager requires an Application",
+                "application",
+                "avui.data.ProviderManager",
+            )
         if wall_now is not None and not callable(wall_now):
-            raise TypeError("provider manager wall clock must be callable or None")
+            raise _manager_argument(
+                "provider manager wall clock must be callable or None",
+                "wall_now",
+                "avui.data.ProviderManager",
+            )
         self._application: Application | None = application
         self._emitter: EventEmitter | None = EventEmitter(
             application.next_sequence,
@@ -202,7 +258,11 @@ class ProviderManager:
         runner: Callable[[Callable[[], Any]], Coroutine[Any, Any, Any]],
     ) -> None:
         if not callable(runner):
-            raise TypeError("provider manager blocking runner must be callable")
+            raise _manager_argument(
+                "provider manager blocking runner must be callable",
+                "runner",
+                "avui.data.ProviderManager._install_async_blocking_runner",
+            )
         self._async_blocking_runner = runner
 
     @property
@@ -237,9 +297,19 @@ class ProviderManager:
         return not self._alive
 
     def _bump(self, name: str, amount: int = 1) -> None:
+        if name not in ProviderManagerCounters.__dataclass_fields__:
+            raise _manager_invariant(
+                "provider manager counter name is not registered",
+                "avui.data.ProviderManager._bump",
+            )
+        if type(amount) is not int or amount < 0:
+            raise _manager_invariant(
+                "provider manager counter increment must be non-negative",
+                "avui.data.ProviderManager._bump",
+            )
         self._counters = replace(
             self._counters,
-            **{name: getattr(self._counters, name) + amount},
+            **{name: min(_MAX_U64, getattr(self._counters, name) + amount)},
         )
 
     @property
@@ -267,11 +337,19 @@ class ProviderManager:
             claimed_id: str | None = None
         else:
             if not isinstance(provider_or_id, str) or not provider_or_id:
-                raise ValueError("provider manager claimed id must be non-empty text")
+                raise _manager_argument(
+                    "provider manager claimed id must be non-empty text",
+                    "identifier",
+                    "avui.data.ProviderManager.add",
+                )
             selected = provider
             claimed_id = provider_or_id
         if not isinstance(selected, Provider):
-            raise TypeError("provider manager add requires a Provider")
+            raise _manager_argument(
+                "provider manager add requires a Provider",
+                "provider",
+                "avui.data.ProviderManager.add",
+            )
         if self._shutdown:
             raise ProviderError("-", "register after manager shutdown", selected.id)
         application = self.application
@@ -316,11 +394,21 @@ class ProviderManager:
 
     def lookup(self, provider_id: str) -> Provider | None:
         if not isinstance(provider_id, str):
-            raise TypeError("provider lookup id must be a string")
+            raise _manager_argument(
+                "provider lookup id must be a string",
+                "provider_id",
+                "avui.data.ProviderManager.lookup",
+            )
         entry = self._entries.get(provider_id)
         return None if entry is None else entry.provider
 
     def _entry(self, provider_id: str) -> _Entry:
+        if not isinstance(provider_id, str):
+            raise _manager_argument(
+                "provider id must be a string",
+                "provider_id",
+                "avui.data.ProviderManager",
+            )
         entry = self._entries.get(provider_id)
         if entry is None:
             raise ProviderError("-", "access unknown provider", provider_id)
@@ -498,13 +586,7 @@ class ProviderManager:
     ) -> None:
         if not self._alive:
             return
-        if entry.pending is not None:
-            entry.provider._note_dropped_post()
-        for _sample in entry.ordered_samples:
-            entry.provider._note_dropped_post()
-        entry.pending = None
-        entry.append_concat_sealed = False
-        entry.ordered_samples.clear()
+        self._discard_pending_samples(entry)
         try:
             self._maybe_cancel_fanout_recovery(entry)
         except BaseException as error:
@@ -514,6 +596,19 @@ class ProviderManager:
                 entry.scope.teardown()
             except BaseException as error:
                 errors.append(error)
+
+    def _discard_pending_samples(self, entry: _Entry) -> None:
+        if entry.pending is not None:
+            entry.provider._note_dropped_post()
+        for _sample in entry.ordered_samples:
+            entry.provider._note_dropped_post()
+        for subscriber in entry.sample_subscribers:
+            if subscriber.deferred is not None:
+                entry.provider._note_dropped_post()
+                subscriber.deferred = None
+        entry.pending = None
+        entry.append_concat_sealed = False
+        entry.ordered_samples.clear()
 
     async def stop_async(
         self,
@@ -664,21 +759,38 @@ class ProviderManager:
             raise BaseExceptionGroup(message, errors)
 
     def _next_subscription_id(self) -> int:
+        if self._next_subscription >= _MAX_U64:
+            raise LifecycleError(
+                "provider manager subscription identifier space is exhausted",
+                code="runtime.provider_subscription_id_exhausted",
+                source="avui.data.ProviderManager.subscribe",
+                remediation="Close and replace the provider manager before subscribing again.",
+            )
         self._next_subscription += 1
         return self._next_subscription
 
     def subscribe(self, provider_id: str, callback: SampleSubscriber) -> int:
-        if not callable(callback):
-            raise TypeError("provider sample subscriber must be callable")
         entry = self._entry(provider_id)
+        if not callable(callback):
+            raise _manager_argument(
+                "provider sample subscriber must be callable",
+                "callback",
+                "avui.data.ProviderManager.subscribe",
+                address=entry.provider.address,
+            )
         identifier = self._next_subscription_id()
         entry.sample_subscribers.append(_SampleSubscription(identifier, callback))
         return identifier
 
     def subscribe_flow(self, provider_id: str, callback: SampleSubscriber) -> int:
-        if not callable(callback):
-            raise TypeError("provider sample subscriber must be callable")
         entry = self._entry(provider_id)
+        if not callable(callback):
+            raise _manager_argument(
+                "provider sample subscriber must be callable",
+                "callback",
+                "avui.data.ProviderManager.subscribe_flow",
+                address=entry.provider.address,
+            )
         if not entry.provider.supports_flow_control():
             raise ProviderError(
                 entry.provider.state,
@@ -686,7 +798,9 @@ class ProviderManager:
                 entry.provider.id,
             )
         identifier = self._next_subscription_id()
-        entry.sample_subscribers.append(_SampleSubscription(identifier, callback))
+        entry.sample_subscribers.append(
+            _SampleSubscription(identifier, callback, flow_control=True)
+        )
         return identifier
 
     def resume(self, identifier: int) -> bool:
@@ -701,8 +815,15 @@ class ProviderManager:
             )
             if subscriber is None or subscriber.deferred is None:
                 continue
-            disposition = subscriber.callback(subscriber.deferred)
-            if not self._alive:
+            try:
+                disposition = subscriber.callback(subscriber.deferred)
+            except BaseException:
+                self._bump("sample_callback_failures")
+                disposition = SampleDisposition.ACCEPTED
+            if not self._alive or entry.provider.state in {
+                ProviderState.STOPPING,
+                ProviderState.STOPPED,
+            }:
                 return False
             if disposition is SampleDisposition.PAUSE:
                 return False
@@ -712,9 +833,14 @@ class ProviderManager:
         return False
 
     def subscribe_state(self, provider_id: str, callback: StateSubscriber) -> int:
-        if not callable(callback):
-            raise TypeError("provider state subscriber must be callable")
         entry = self._entry(provider_id)
+        if not callable(callback):
+            raise _manager_argument(
+                "provider state subscriber must be callable",
+                "callback",
+                "avui.data.ProviderManager.subscribe_state",
+                address=entry.provider.address,
+            )
         identifier = self._next_subscription_id()
         entry.state_subscribers.append((identifier, callback))
         return identifier
@@ -736,7 +862,11 @@ class ProviderManager:
 
     def set_state_observer(self, observer: StateObserver | None) -> None:
         if observer is not None and not callable(observer):
-            raise TypeError("provider state observer must be callable or None")
+            raise _manager_argument(
+                "provider state observer must be callable or None",
+                "observer",
+                "avui.data.ProviderManager.set_state_observer",
+            )
         if not self._alive:
             if observer is None:
                 return
@@ -749,7 +879,17 @@ class ProviderManager:
         emitter = self._emitter
         if not self._alive or emitter is None:
             return
-        payload = {
+        entry = self._entries.get(provider.id)
+        if entry is not None and change.to_state is ProviderState.STOPPED:
+            self._discard_pending_samples(entry)
+        if (
+            entry is not None
+            and len(entry.pending_states) == PROVIDER_STATE_FANOUT_CAPACITY
+        ):
+            entry.pending_states.popleft()
+            provider._note_dropped_post()
+            self._bump("state_dropped")
+        payload: dict[str, Any] = {
             "provider": provider.address,
             "provider_id": provider.id,
             "from": change.from_state.json_spelling,
@@ -758,10 +898,15 @@ class ProviderManager:
             "error": change.error_digest or None,
             "restarts": change.restart_count,
         }
+        if change.to_state is ProviderState.STOPPED:
+            payload["counters"] = provider.counters.to_json()
         event = emitter.emit("provider.state.changed", payload, provider.address)
         state_observer = self._state_observer
         if state_observer is not None:
-            state_observer(event)
+            try:
+                state_observer(event)
+            except BaseException:
+                self._bump("state_observer_failures")
         if not self._alive:
             return
         entry = self._entries.get(provider.id)
@@ -769,10 +914,6 @@ class ProviderManager:
             return
         if not entry.state_subscribers:
             return
-        if len(entry.pending_states) == PROVIDER_STATE_FANOUT_CAPACITY:
-            entry.pending_states.popleft()
-            provider._note_dropped_post()
-            self._bump("state_dropped")
         entry.pending_states.append(event)
         self._post_state_fanout(provider.id)
         self._arm_fanout_recovery(provider.id)
@@ -818,7 +959,10 @@ class ProviderManager:
             self._bump("state_recovered")
         for event in events:
             for _identifier, callback in tuple(entry.state_subscribers):
-                callback(event)
+                try:
+                    callback(event)
+                except BaseException:
+                    self._bump("state_callback_failures")
                 if not self._alive:
                     return
         self._maybe_cancel_fanout_recovery(entry)
@@ -936,10 +1080,30 @@ class ProviderManager:
             if subscriber.deferred is not None:
                 entry.provider._note_dropped_post()
                 continue
-            disposition = subscriber.callback(sample)
-            if not self._alive:
+            try:
+                disposition = subscriber.callback(sample)
+            except BaseException:
+                self._bump("sample_callback_failures")
+                disposition = SampleDisposition.ACCEPTED
+            if not self._alive or entry.provider.state in {
+                ProviderState.STOPPING,
+                ProviderState.STOPPED,
+            }:
                 return
-            if disposition is not SampleDisposition.PAUSE:
+            if (
+                not subscriber.flow_control
+                or disposition is not SampleDisposition.PAUSE
+            ):
+                continue
+            subscriber = next(
+                (
+                    candidate
+                    for candidate in entry.sample_subscribers
+                    if candidate.identifier == identifier
+                ),
+                None,
+            )
+            if subscriber is None:
                 continue
             subscriber.deferred = sample
             self._bump("flow_deferred")
@@ -1121,7 +1285,10 @@ class ProviderManager:
             elif not entry.append_concat_sealed:
                 pending_value = entry.pending.value
                 if type(pending_value) is not list:
-                    raise TypeError("append-concat pending value is not an array")
+                    raise _manager_invariant(
+                        "append-concat pending value is not an array",
+                        "avui.data.ProviderManager._publish_sample",
+                    )
                 if (
                     len(pending_value) <= DEFAULT_RECORD_CAPACITY
                     and sample_size <= DEFAULT_RECORD_CAPACITY - len(pending_value)

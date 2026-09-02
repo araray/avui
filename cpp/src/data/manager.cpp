@@ -2,6 +2,7 @@
 #include <avui/data/manager.hpp>
 
 #include <algorithm>
+#include <exception>
 #include <limits>
 
 #include <avui/core/address.hpp>
@@ -51,6 +52,12 @@ std::uint64_t saturated_add(std::uint64_t left, std::uint64_t right,
     return left + right;
 }
 
+void saturated_increment(std::uint64_t& value) noexcept {
+    if (value != std::numeric_limits<std::uint64_t>::max()) {
+        ++value;
+    }
+}
+
 Sample append_concat(const Sample& first, const Sample& latest) {
     Sample combined = latest;
     combined.value = first.value;
@@ -95,7 +102,10 @@ nlohmann::json ProviderManagerCounters::to_json() const {
             {"state_dropped", state_dropped},
             {"flow_pauses", flow_pauses},
             {"flow_resumes", flow_resumes},
-            {"flow_deferred", flow_deferred}};
+            {"flow_deferred", flow_deferred},
+            {"sample_callback_failures", sample_callback_failures},
+            {"state_callback_failures", state_callback_failures},
+            {"state_observer_failures", state_observer_failures}};
 }
 
 ProviderManager::ProviderManager(Application& app)
@@ -103,9 +113,21 @@ ProviderManager::ProviderManager(Application& app)
       emitter_([this] { return app_.next_sequence(); }, app.clock(),
                "runtime:provider-manager") {}
 
-ProviderManager::~ProviderManager() {
+ProviderManager::~ProviderManager() noexcept {
     *alive_ = false;
-    shutdown();
+    state_observer_ = {};
+    for (auto& [id, entry] : providers_) {
+        (void)id;
+        discard_pending_samples(entry);
+        entry.sample_subs.clear();
+        entry.state_subs.clear();
+    }
+    try {
+        shutdown();
+    } catch (...) {
+        // Destruction is a best-effort cleanup boundary. Explicit shutdown
+        // reports failures; a destructor must never terminate the process.
+    }
     for (auto& [id, entry] : providers_) {
         (void)id;
         if (entry.fanout_timer != 0) {
@@ -223,7 +245,45 @@ void ProviderManager::start(std::string_view id) {
 
 void ProviderManager::stop(std::string_view id, std::string reason) {
     Entry& entry = entry_of(id);
-    entry.provider->stop(std::move(reason));
+    std::exception_ptr failure;
+    try {
+        entry.provider->stop(std::move(reason));
+    } catch (...) {
+        failure = std::current_exception();
+    }
+    discard_pending_samples(entry);
+    try {
+        maybe_cancel_fanout_recovery(entry);
+    } catch (...) {
+        if (!failure) {
+            failure = std::current_exception();
+        }
+    }
+    // The application root owns provider scopes. A normal application
+    // shutdown tears down and destroys those children before an embedding
+    // necessarily destroys its ProviderManager. The provider's registered
+    // scope cleanup has already stopped it in that state, so consult the
+    // still-live root marker before touching the non-owning child pointer
+    // (AVUI-RUN-035/036, AVUI-DAT-003).
+    if (!app_.root_scope().torn_down() && entry.scope != nullptr &&
+        !entry.scope->torn_down()) {
+        try {
+            entry.scope->teardown();
+        } catch (...) {
+            if (!failure) {
+                failure = std::current_exception();
+            }
+        }
+    }
+    if (app_.root_scope().torn_down()) {
+        entry.scope = nullptr;
+    }
+    if (failure) {
+        std::rethrow_exception(failure);
+    }
+}
+
+void ProviderManager::discard_pending_samples(Entry& entry) {
     if (entry.pending.has_value()) {
         entry.provider->note_dropped_post();
     }
@@ -233,19 +293,11 @@ void ProviderManager::stop(std::string_view id, std::string reason) {
     entry.pending.reset();
     entry.append_concat_sealed = false;
     entry.ordered_samples.clear();
-    maybe_cancel_fanout_recovery(entry);
-    // The application root owns provider scopes. A normal application
-    // shutdown tears down and destroys those children before an embedding
-    // necessarily destroys its ProviderManager. The provider's registered
-    // scope cleanup has already stopped it in that state, so consult the
-    // still-live root marker before touching the non-owning child pointer
-    // (AVUI-RUN-035/036, AVUI-DAT-003).
-    if (!app_.root_scope().torn_down() && entry.scope != nullptr &&
-        !entry.scope->torn_down()) {
-        entry.scope->teardown();
-    }
-    if (app_.root_scope().torn_down()) {
-        entry.scope = nullptr;
+    for (auto& subscription : entry.sample_subs) {
+        if (subscription.deferred.has_value()) {
+            entry.provider->note_dropped_post();
+            subscription.deferred.reset();
+        }
     }
 }
 
@@ -274,8 +326,18 @@ void ProviderManager::start_all() {
 }
 
 void ProviderManager::stop_all() {
+    std::exception_ptr failure;
     for (const auto& id : provider_ids()) {
-        stop(id);
+        try {
+            stop(id);
+        } catch (...) {
+            if (!failure) {
+                failure = std::current_exception();
+            }
+        }
+    }
+    if (failure) {
+        std::rethrow_exception(failure);
     }
 }
 
@@ -291,7 +353,12 @@ ProviderManager::SubscriptionId
 ProviderManager::subscribe(std::string_view provider_id,
                            std::function<void(const Sample&)> callback) {
     Entry& entry = entry_of(provider_id);
-    const SubscriptionId id = next_sub_id_++;
+    if (!callback) {
+        throw ProviderError(to_string(entry.provider->state()),
+                            "subscribe empty sample callback",
+                            entry.provider->id());
+    }
+    const SubscriptionId id = next_subscription_id();
     entry.sample_subs.push_back(Entry::SampleSubscription{
         id,
         [callback = std::move(callback)](const Sample& sample) {
@@ -306,13 +373,18 @@ ProviderManager::SubscriptionId ProviderManager::subscribe_flow(
     std::string_view provider_id,
     std::function<SampleDisposition(const Sample&)> callback) {
     Entry& entry = entry_of(provider_id);
+    if (!callback) {
+        throw ProviderError(to_string(entry.provider->state()),
+                            "subscribe empty flow callback",
+                            entry.provider->id());
+    }
     if (!entry.provider->supports_flow_control()) {
         throw ProviderError(to_string(entry.provider->state()),
                             "subscribe with pause-upstream (flow control "
                             "unsupported)",
                             entry.provider->id());
     }
-    const SubscriptionId id = next_sub_id_++;
+    const SubscriptionId id = next_subscription_id();
     entry.sample_subs.push_back(
         Entry::SampleSubscription{id, std::move(callback), std::nullopt});
     return id;
@@ -331,7 +403,17 @@ bool ProviderManager::resume(SubscriptionId id) {
         }
         const Sample sample = *found->deferred;
         const auto callback = found->callback;
-        if (callback(sample) == SampleDisposition::Pause) {
+        SampleDisposition disposition = SampleDisposition::Accepted;
+        try {
+            disposition = callback(sample);
+        } catch (...) {
+            saturated_increment(counters_.sample_callback_failures);
+        }
+        if (entry.provider->state() == ProviderState::STOPPING ||
+            entry.provider->state() == ProviderState::STOPPED) {
+            return false;
+        }
+        if (disposition == SampleDisposition::Pause) {
             return false;
         }
         found = std::find_if(entry.sample_subs.begin(), entry.sample_subs.end(),
@@ -351,8 +433,26 @@ ProviderManager::SubscriptionId
 ProviderManager::subscribe_state(std::string_view provider_id,
                                  std::function<void(const Event&)> callback) {
     Entry& entry = entry_of(provider_id);
-    const SubscriptionId id = next_sub_id_++;
+    if (!callback) {
+        throw ProviderError(to_string(entry.provider->state()),
+                            "subscribe empty state callback",
+                            entry.provider->id());
+    }
+    const SubscriptionId id = next_subscription_id();
     entry.state_subs.emplace_back(id, std::move(callback));
+    return id;
+}
+
+ProviderManager::SubscriptionId ProviderManager::next_subscription_id() {
+    if (next_sub_id_ == 0) {
+        throw ProviderError("-", "allocate subscription id (exhausted)", "*");
+    }
+    const SubscriptionId id = next_sub_id_;
+    if (next_sub_id_ == std::numeric_limits<SubscriptionId>::max()) {
+        next_sub_id_ = 0;
+    } else {
+        ++next_sub_id_;
+    }
     return id;
 }
 
@@ -385,7 +485,16 @@ void ProviderManager::publish_state_change(Provider& provider,
     // AVUI-DAT-007: every transition publishes provider.state.changed with
     // the provider address, previous/current state, reason code, and error
     // digest where applicable.
-    const nlohmann::json payload = {
+    Entry& entry = entry_of(provider);
+    if (change.to == ProviderState::STOPPED) {
+        discard_pending_samples(entry);
+    }
+    if (entry.pending_states.size() == kProviderStateFanoutCapacity) {
+        entry.pending_states.pop_front();
+        entry.provider->note_dropped_post();
+        saturated_increment(counters_.state_dropped);
+    }
+    nlohmann::json payload = {
         {"provider", provider.address()},
         {"provider_id", provider.id()},
         {"from", json_spelling(change.from)},
@@ -395,22 +504,23 @@ void ProviderManager::publish_state_change(Provider& provider,
                       ? nlohmann::json(nullptr)
                       : nlohmann::json(change.error_digest)},
         {"restarts", change.restart_count}};
+    if (change.to == ProviderState::STOPPED) {
+        payload["counters"] = provider.counters().to_json();
+    }
     const Event event =
         emitter_.emit("provider.state.changed", payload, provider.address());
     const auto state_observer = state_observer_;
     if (state_observer) {
-        state_observer(event);
+        try {
+            state_observer(event);
+        } catch (...) {
+            saturated_increment(counters_.state_observer_failures);
+        }
     }
     // The bindable fan-out rides lane 2 like every provider-originated
     // delivery (AVUI-DAT-001).
-    Entry& entry = entry_of(provider);
     if (entry.state_subs.empty()) {
         return;
-    }
-    if (entry.pending_states.size() == kProviderStateFanoutCapacity) {
-        entry.pending_states.pop_front();
-        entry.provider->note_dropped_post();
-        ++counters_.state_dropped;
     }
     entry.pending_states.push_back(event);
     post_state_fanout(provider.id());
@@ -434,7 +544,7 @@ void ProviderManager::post_state_fanout(std::string_view provider_id) {
         }
     };
     if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
-        ++counters_.state_queue_rejected;
+        saturated_increment(counters_.state_queue_rejected);
     }
 }
 
@@ -459,13 +569,17 @@ void ProviderManager::deliver_state_fanout(std::string_view provider_id,
         entry.pending_states.pop_front();
     }
     if (recovered && !events.empty()) {
-        ++counters_.state_recovered;
+        saturated_increment(counters_.state_recovered);
     }
     for (const Event& event : events) {
         const auto subscribers = entry.state_subs;
         for (const auto& [subscription_id, callback] : subscribers) {
             (void)subscription_id;
-            callback(event);
+            try {
+                callback(event);
+            } catch (...) {
+                saturated_increment(counters_.state_callback_failures);
+            }
         }
     }
     maybe_cancel_fanout_recovery(entry);
@@ -476,7 +590,7 @@ std::uint64_t ProviderManager::enqueue_ordered_sample(Entry& entry,
     if (entry.ordered_samples.size() == kProviderOrderedFanoutCapacity) {
         entry.ordered_samples.pop_front();
         entry.provider->note_dropped_post();
-        ++counters_.ordered_dropped;
+        saturated_increment(counters_.ordered_dropped);
     }
     const std::uint64_t sequence = sample.sequence;
     entry.ordered_samples.push_back(std::move(sample));
@@ -500,7 +614,7 @@ void ProviderManager::post_ordered_fanout(std::string_view provider_id,
         }
     };
     if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
-        ++counters_.sample_queue_rejected;
+        saturated_increment(counters_.sample_queue_rejected);
     }
 }
 
@@ -542,7 +656,7 @@ void ProviderManager::deliver_ordered_fanout(std::string_view provider_id,
         delivered = true;
     }
     if (recovered && delivered) {
-        ++counters_.sample_recovered;
+        saturated_increment(counters_.sample_recovered);
     }
     maybe_cancel_fanout_recovery(entry);
 }
@@ -566,7 +680,7 @@ void ProviderManager::deliver_pending_sample(std::string_view provider_id,
         entry.provider->note_dropped_post();
     } else {
         if (recovered) {
-            ++counters_.sample_recovered;
+            saturated_increment(counters_.sample_recovered);
         }
         entry.provider->note_sample_posted();
         fanout_sample(entry, sample);
@@ -596,7 +710,17 @@ void ProviderManager::fanout_sample(Entry& entry, const Sample& sample) {
             continue;
         }
         const auto callback = found->callback;
-        if (callback(sample) != SampleDisposition::Pause) {
+        SampleDisposition disposition = SampleDisposition::Accepted;
+        try {
+            disposition = callback(sample);
+        } catch (...) {
+            saturated_increment(counters_.sample_callback_failures);
+        }
+        if (entry.provider->state() == ProviderState::STOPPING ||
+            entry.provider->state() == ProviderState::STOPPED) {
+            return;
+        }
+        if (disposition != SampleDisposition::Pause) {
             continue;
         }
         found = std::find_if(entry.sample_subs.begin(), entry.sample_subs.end(),
@@ -607,9 +731,9 @@ void ProviderManager::fanout_sample(Entry& entry, const Sample& sample) {
             continue;
         }
         found->deferred = sample;
-        ++counters_.flow_deferred;
+        saturated_increment(counters_.flow_deferred);
         if (!entry.provider->flow_paused() && entry.provider->pause_flow()) {
-            ++counters_.flow_pauses;
+            saturated_increment(counters_.flow_pauses);
         }
     }
 }
@@ -622,7 +746,7 @@ void ProviderManager::resume_provider_if_clear(Entry& entry) {
                     });
     if (!blocked && entry.provider->flow_paused() &&
         entry.provider->resume_flow()) {
-        ++counters_.flow_resumes;
+        saturated_increment(counters_.flow_resumes);
         post_resumed_fanout(entry.provider->id());
     }
 }
@@ -644,7 +768,7 @@ void ProviderManager::post_resumed_fanout(std::string_view provider_id) {
         }
     };
     if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
-        ++counters_.sample_queue_rejected;
+        saturated_increment(counters_.sample_queue_rejected);
     }
     arm_fanout_recovery(id);
 }
@@ -779,7 +903,7 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
             }
         };
         if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
-            ++counters_.sample_queue_rejected;
+            saturated_increment(counters_.sample_queue_rejected);
         }
         arm_fanout_recovery(id);
         return;
@@ -822,7 +946,7 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
                 }
             };
             if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
-                ++counters_.sample_queue_rejected;
+                saturated_increment(counters_.sample_queue_rejected);
             }
         }
     } else {

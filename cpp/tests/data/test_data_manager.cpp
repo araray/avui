@@ -3,6 +3,7 @@
 // coalescing, and stop/restart semantics.
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -24,6 +25,39 @@ class ManualPush final : public Provider {
         mutable_config().mode = ProviderMode::Push;
     }
     void emit(PollResult result) { deliver(std::move(result)); }
+};
+
+class FlowPush final : public Provider {
+  public:
+    explicit FlowPush(ProviderConfig config) : Provider(std::move(config)) {
+        mutable_config().mode = ProviderMode::Push;
+    }
+    void emit(PollResult result) { deliver(std::move(result)); }
+    bool supports_flow_control() const override { return true; }
+    void exhaust_sequence() {
+        inject_sequence_gap(std::numeric_limits<std::uint64_t>::max());
+    }
+};
+
+class StopProbe final : public Provider {
+  public:
+    StopProbe(ProviderConfig config, std::vector<std::string>& stopped,
+              bool fail)
+        : Provider(std::move(config)), stopped_(&stopped), fail_(fail) {
+        mutable_config().mode = ProviderMode::Push;
+    }
+
+  protected:
+    void on_stop() override {
+        stopped_->push_back(id());
+        if (fail_) {
+            throw std::runtime_error("hostile stop");
+        }
+    }
+
+  private:
+    std::vector<std::string>* stopped_;
+    bool fail_;
 };
 
 struct ManagerFixture : ::testing::Test {
@@ -396,6 +430,127 @@ TEST_F(ManagerFixture, StateSubscriberFanOutOverLane2) {
     ASSERT_EQ(changes.size(), 2u);
     EXPECT_EQ(changes[0].type, "provider.state.changed");
     EXPECT_EQ(changes[1].payload.at("to"), "ready");
+}
+
+TEST_F(ManagerFixture, CallbackFailuresAreContainedAndCounted) {
+    ManualPush* provider = add_push("callback-failures");
+    std::vector<Sample> samples;
+    std::vector<Event> states;
+    manager.set_state_observer(
+        [](const Event&) { throw std::runtime_error("observer failed"); });
+    manager.subscribe_state(
+        "callback-failures",
+        [](const Event&) { throw std::runtime_error("state failed"); });
+    manager.subscribe_state(
+        "callback-failures",
+        [&states](const Event& event) { states.push_back(event); });
+    manager.subscribe(
+        "callback-failures",
+        [](const Sample&) { throw std::runtime_error("sample failed"); });
+    manager.subscribe(
+        "callback-failures",
+        [&samples](const Sample& sample) { samples.push_back(sample); });
+
+    manager.start("callback-failures");
+    provider->emit(PollResult::good(7));
+    pump();
+
+    EXPECT_EQ(states.size(), 2u);
+    EXPECT_EQ(samples.size(), 1u);
+    EXPECT_EQ(manager.counters().state_observer_failures, 2u);
+    EXPECT_EQ(manager.counters().state_callback_failures, 2u);
+    EXPECT_EQ(manager.counters().sample_callback_failures, 1u);
+}
+
+TEST_F(ManagerFixture, StopDropsDeferredSampleAndFlushesFinalCounters) {
+    ProviderConfig config;
+    config.id = "deferred-stop";
+    auto provider = std::make_unique<FlowPush>(std::move(config));
+    FlowPush* raw = provider.get();
+    manager.add(std::move(provider));
+    std::vector<Event> events;
+    manager.set_state_observer(
+        [&events](const Event& event) { events.push_back(event); });
+    const auto subscription = manager.subscribe_flow(
+        "deferred-stop", [](const Sample&) { return SampleDisposition::Pause; });
+    manager.start("deferred-stop");
+    raw->emit(PollResult::good("deferred"));
+    pump();
+    ASSERT_TRUE(raw->flow_paused());
+
+    manager.stop("deferred-stop");
+
+    EXPECT_FALSE(raw->flow_paused());
+    EXPECT_FALSE(manager.resume(subscription));
+    EXPECT_EQ(raw->counters().dropped, 1u);
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.back().payload.at("to"), "stopped");
+    EXPECT_EQ(events.back().payload.at("counters"), raw->counters().to_json());
+}
+
+TEST_F(ManagerFixture, SampleCallbackShutdownAbortsRemainingFanout) {
+    ProviderConfig config;
+    config.id = "callback-shutdown";
+    auto provider = std::make_unique<FlowPush>(std::move(config));
+    FlowPush* raw = provider.get();
+    manager.add(std::move(provider));
+    std::vector<Sample> later_samples;
+    const auto subscription = manager.subscribe_flow(
+        "callback-shutdown", [this](const Sample&) {
+            manager.shutdown();
+            return SampleDisposition::Pause;
+        });
+    manager.subscribe("callback-shutdown", [&later_samples](const Sample& sample) {
+        later_samples.push_back(sample);
+    });
+    manager.start("callback-shutdown");
+
+    raw->emit(PollResult::good("stop-now"));
+    pump();
+
+    EXPECT_EQ(raw->state(), ProviderState::STOPPED);
+    EXPECT_FALSE(raw->flow_paused());
+    EXPECT_FALSE(manager.resume(subscription));
+    EXPECT_TRUE(later_samples.empty());
+}
+
+TEST_F(ManagerFixture, EmptyCallbacksAreRejectedBeforeRegistration) {
+    add_static("empty-callback", 1);
+    EXPECT_THROW(
+        manager.subscribe("empty-callback", std::function<void(const Sample&)>{}),
+        ProviderError);
+    EXPECT_THROW(manager.subscribe_state(
+                     "empty-callback", std::function<void(const Event&)>{}),
+                 ProviderError);
+}
+
+TEST_F(ManagerFixture, ProviderSampleSequenceNeverWraps) {
+    ProviderConfig config;
+    config.id = "bounded-sequence";
+    auto provider = std::make_unique<FlowPush>(std::move(config));
+    FlowPush* raw = provider.get();
+    manager.add(std::move(provider));
+    raw->exhaust_sequence();
+    EXPECT_THROW(raw->next_sequence(), ProviderError);
+}
+
+TEST_F(ManagerFixture, ShutdownContinuesAfterHostileProviderStop) {
+    std::vector<std::string> stopped;
+    ProviderConfig hostile_config;
+    hostile_config.id = "alpha";
+    manager.add(std::make_unique<StopProbe>(std::move(hostile_config), stopped,
+                                            true));
+    ProviderConfig healthy_config;
+    healthy_config.id = "beta";
+    manager.add(std::make_unique<StopProbe>(std::move(healthy_config), stopped,
+                                            false));
+    manager.start_all();
+
+    EXPECT_THROW(manager.shutdown(), std::runtime_error);
+
+    EXPECT_EQ(stopped, (std::vector<std::string>{"alpha", "beta"}));
+    EXPECT_EQ(manager.lookup("alpha")->state(), ProviderState::STOPPED);
+    EXPECT_EQ(manager.lookup("beta")->state(), ProviderState::STOPPED);
 }
 
 TEST_F(ManagerFixture, UnsubscribeStopsDelivery) {

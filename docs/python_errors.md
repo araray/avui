@@ -54,7 +54,7 @@ state, and internal model/binding invariants therefore retain stable structured
 codes, bounded context, and remediation instead of leaking generic runtime
 failures. A second source gate covers the stable code-first entry modules for
 `Application`, `command`, `reactive`, `View`, `Container`, `Widget`, and the
-complete stable data-model, provider-core, file-provider, process-execution,
+complete stable data-model, provider-core, provider-manager, file-provider, process-execution,
 concrete-provider, provider-registry, command-stream, binding
 declaration/reference/endpoint, streaming-adapter, layout-container-policy,
 theme, snapshot-command-provider, `Table`, `Canvas`, `AgentGraph`, `ListView`,

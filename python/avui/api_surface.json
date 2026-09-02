@@ -5281,6 +5281,24 @@
             "default": 0,
             "kind": "positional-or-keyword",
             "name": "flow_deferred"
+          },
+          {
+            "annotation": "int",
+            "default": 0,
+            "kind": "positional-or-keyword",
+            "name": "sample_callback_failures"
+          },
+          {
+            "annotation": "int",
+            "default": 0,
+            "kind": "positional-or-keyword",
+            "name": "state_callback_failures"
+          },
+          {
+            "annotation": "int",
+            "default": 0,
+            "kind": "positional-or-keyword",
+            "name": "state_observer_failures"
           }
         ],
         "return": "None"

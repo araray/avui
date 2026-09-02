@@ -56,6 +56,9 @@ struct ProviderManagerCounters {
     std::uint64_t flow_pauses = 0;
     std::uint64_t flow_resumes = 0;
     std::uint64_t flow_deferred = 0;
+    std::uint64_t sample_callback_failures = 0;
+    std::uint64_t state_callback_failures = 0;
+    std::uint64_t state_observer_failures = 0;
 
     nlohmann::json to_json() const;
 };
@@ -72,7 +75,7 @@ class ProviderManager {
     // observer — observer and subscription callbacks must outlive the
     // manager (the application-level diagnostics feed does).
     explicit ProviderManager(Application& app);
-    ~ProviderManager(); // shutdown(): stop all, tear down provider scopes
+    ~ProviderManager() noexcept; // best-effort stop/teardown; never throws
 
     ProviderManager(const ProviderManager&) = delete;
     ProviderManager& operator=(const ProviderManager&) = delete;
@@ -179,6 +182,8 @@ class ProviderManager {
     void recover_fanout(std::string_view provider_id);
     void fanout_sample(Entry& entry, const Sample& sample);
     void resume_provider_if_clear(Entry& entry);
+    void discard_pending_samples(Entry& entry);
+    SubscriptionId next_subscription_id();
     Entry& entry_of(const Provider& provider);
     Entry& entry_of(std::string_view id);
 

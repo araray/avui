@@ -24,9 +24,11 @@ from avui.data import (
     OverlapPolicy,
     Provider,
     ProviderConfig,
+    ProviderCounters,
     ProviderError,
     ProviderFactoryServices,
     ProviderManager,
+    ProviderManagerCounters,
     ProviderMode,
     ProviderRefreshStatus,
     ProviderRegistration,
@@ -65,6 +67,11 @@ class ManualPush(Provider):
 
     def emit(self, result: PollResult) -> None:
         self._deliver(result)
+
+
+class FlowPush(ManualPush):
+    def supports_flow_control(self) -> bool:
+        return True
 
 
 class ScriptedPoll(Provider):
@@ -535,6 +542,181 @@ def test_state_observer_may_remove_itself_during_delivery() -> None:
     manager.add(StaticProvider(ProviderConfig("fixed"), 7))
     manager.start("fixed")
     assert calls == 1
+
+
+def test_manager_contains_callback_failures_and_keeps_fanout_live() -> None:
+    application = Application("callback-failures", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ManualPush(ProviderConfig("source"))
+    samples: list[Sample] = []
+    states: list[Event] = []
+
+    def fail(_value: object) -> None:
+        raise RuntimeError("hostile callback detail must not escape")
+
+    manager.add(provider)
+    manager.set_state_observer(fail)
+    manager.subscribe_state("source", fail)
+    manager.subscribe_state("source", states.append)
+    manager.subscribe("source", fail)
+    manager.subscribe("source", samples.append)
+    manager.start("source")
+    provider.emit(PollResult.good(7))
+    settle(application)
+
+    assert [event.payload["to"] for event in states] == ["starting", "ready"]
+    assert [sample.value for sample in samples] == [7]
+    assert manager.counters.state_observer_failures == 2
+    assert manager.counters.state_callback_failures == 2
+    assert manager.counters.sample_callback_failures == 1
+
+
+def test_stop_discards_a_flow_deferred_sample_and_flushes_final_counters() -> None:
+    application = Application("deferred-stop", VirtualClock())
+    manager = ProviderManager(application)
+    provider = FlowPush(ProviderConfig("source"))
+    events: list[Event] = []
+    manager.add(provider)
+    manager.set_state_observer(events.append)
+    subscription = manager.subscribe_flow(
+        "source", lambda _sample: SampleDisposition.PAUSE
+    )
+    manager.start("source")
+    provider.emit(PollResult.good("deferred"))
+    settle(application)
+    assert provider.flow_paused
+
+    manager.stop("source")
+
+    assert not provider.flow_paused
+    assert not manager.resume(subscription)
+    assert provider.counters.dropped == 1
+    assert events[-1].payload["to"] == "stopped"
+    assert events[-1].payload["counters"] == provider.counters.to_json()
+
+
+def test_regular_subscription_cannot_pause_provider_flow() -> None:
+    application = Application("regular-subscription", VirtualClock())
+    manager = ProviderManager(application)
+    provider = FlowPush(ProviderConfig("source"))
+    samples: list[int] = []
+
+    def request_pause(sample: Sample) -> SampleDisposition:
+        samples.append(sample.value)
+        return SampleDisposition.PAUSE
+
+    manager.add(provider)
+    manager.subscribe("source", request_pause)
+    manager.start("source")
+    provider.emit(PollResult.good(1))
+    settle(application)
+    provider.emit(PollResult.good(2))
+    settle(application)
+
+    assert samples == [1, 2]
+    assert not provider.flow_paused
+    assert manager.counters.flow_deferred == 0
+
+
+def test_sample_callback_shutdown_aborts_remaining_fanout() -> None:
+    application = Application("callback-shutdown", VirtualClock())
+    manager = ProviderManager(application)
+    provider = FlowPush(ProviderConfig("source"))
+    later_samples: list[Sample] = []
+
+    def shutdown(_sample: Sample) -> SampleDisposition:
+        manager.shutdown()
+        return SampleDisposition.PAUSE
+
+    manager.add(provider)
+    subscription = manager.subscribe_flow("source", shutdown)
+    manager.subscribe("source", later_samples.append)
+    manager.start("source")
+    provider.emit(PollResult.good("stop-now"))
+    settle(application)
+
+    assert provider.state is ProviderState.STOPPED
+    assert not provider.flow_paused
+    assert not manager.resume(subscription)
+    assert later_samples == []
+
+
+def test_flow_callback_self_unsubscribe_cannot_leave_phantom_pause() -> None:
+    application = Application("callback-unsubscribe", VirtualClock())
+    manager = ProviderManager(application)
+    provider = FlowPush(ProviderConfig("source"))
+    later_samples: list[Sample] = []
+    subscription = 0
+
+    def unsubscribe(_sample: Sample) -> SampleDisposition:
+        assert manager.unsubscribe(subscription)
+        return SampleDisposition.PAUSE
+
+    manager.add(provider)
+    subscription = manager.subscribe_flow("source", unsubscribe)
+    manager.subscribe("source", later_samples.append)
+    manager.start("source")
+    provider.emit(PollResult.good("still-live"))
+    settle(application)
+
+    assert [sample.value for sample in later_samples] == ["still-live"]
+    assert not provider.flow_paused
+    assert manager.counters.flow_deferred == 0
+
+
+def test_manager_counter_values_are_uint64_and_saturate() -> None:
+    with pytest.raises(ArgumentError) as invalid:
+        ProviderManagerCounters(sample_queue_rejected=-1)
+    assert invalid.value.context == {
+        "maximum": 2**64 - 1,
+        "minimum": 0,
+        "parameter": "sample_queue_rejected",
+        "source": "avui.data.ProviderManagerCounters",
+    }
+
+    manager = ProviderManager(Application("counter-saturation", VirtualClock()))
+    manager._counters = ProviderManagerCounters(sample_queue_rejected=2**64 - 1)
+    manager._bump("sample_queue_rejected")
+    assert manager.counters.sample_queue_rejected == 2**64 - 1
+
+
+def test_provider_counter_and_sequence_domains_never_wrap() -> None:
+    with pytest.raises(ArgumentError) as invalid:
+        ProviderCounters(samples=2**64)
+    assert invalid.value.context == {
+        "maximum": 2**64 - 1,
+        "minimum": 0,
+        "parameter": "samples",
+        "source": "avui.data.ProviderCounters",
+    }
+
+    provider = ManualPush(ProviderConfig("bounded-domain"))
+    provider._counters = ProviderCounters(dropped=2**64 - 1)
+    provider._note_dropped_post()
+    assert provider.counters.dropped == 2**64 - 1
+    provider._sequence = 2**64 - 1
+    with pytest.raises(ProviderError, match="uint64 exhaustion"):
+        provider._next_sequence()
+
+
+def test_manager_argument_failures_are_structured_and_addressed() -> None:
+    with pytest.raises(ArgumentError) as constructor:
+        ProviderManager(object())  # type: ignore[arg-type]
+    assert constructor.value.context == {
+        "parameter": "application",
+        "source": "avui.data.ProviderManager",
+    }
+
+    application = Application("manager-errors", VirtualClock())
+    manager = ProviderManager(application)
+    manager.add(StaticProvider(ProviderConfig("source"), 1))
+    with pytest.raises(ArgumentError) as subscriber:
+        manager.subscribe("source", object())  # type: ignore[arg-type]
+    assert subscriber.value.context == {
+        "address": "avui://app/manager-errors/provider/source",
+        "parameter": "callback",
+        "source": "avui.data.ProviderManager.subscribe",
+    }
 
 
 def test_manager_fans_one_acquisition_to_isolated_identical_envelopes() -> None:

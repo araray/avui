@@ -32,6 +32,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -281,11 +282,19 @@ class Provider {
 
     // Envelope sequence domain (Table 7.5): strictly monotonic per provider
     // instance; assigned by the manager when wrapping a sample.
-    std::uint64_t next_sequence() { return ++sequence_; }
+    std::uint64_t next_sequence();
 
     // Manager-facing accounting hooks (Table 7.3 final counters).
-    void note_sample_posted() { ++counters_.samples; }
-    void note_dropped_post() { ++counters_.dropped; }
+    void note_sample_posted() {
+        if (counters_.samples != std::numeric_limits<std::uint64_t>::max()) {
+            ++counters_.samples;
+        }
+    }
+    void note_dropped_post() {
+        if (counters_.dropped != std::numeric_limits<std::uint64_t>::max()) {
+            ++counters_.dropped;
+        }
+    }
 
     // --- lifecycle (driven by the provider manager) ---
 
@@ -345,7 +354,7 @@ class Provider {
     void deliver(PollResult result);
     // Sequence-gap injection for the `test` provider's fault-injection
     // script (AVUI-DAT-011); §7.5.3 gap detection consumes it downstream.
-    void inject_sequence_gap(std::uint64_t n) { sequence_ += n; }
+    void inject_sequence_gap(std::uint64_t n);
 
     // Subclass resource hooks. on_start runs in STARTING and MUST either
     // call mark_ready() (or simply return — the base then marks READY) or
@@ -371,7 +380,11 @@ class Provider {
         return has_context_ ? &ctx_ : nullptr;
     }
     std::int64_t now_ms() const;
-    void note_poll_started() { ++counters_.polls; }
+    void note_poll_started() {
+        if (counters_.polls != std::numeric_limits<std::uint64_t>::max()) {
+            ++counters_.polls;
+        }
+    }
     // Scheduler access for subclasses (e.g. the timer provider's ticks);
     // timers registered here are the provider's to cancel in on_stop().
     Scheduler& scheduler() { return *ctx_.scheduler; }
