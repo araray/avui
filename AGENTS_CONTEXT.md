@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R74; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R75; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -15837,3 +15837,38 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   async provider lifecycle. The later command-stream and Windows adapters must
   retain bounded streaming and pre-execution Job Object ownership rather than
   trading those guarantees for superficial scheduling uniformity.
+
+### R75 — asyncio-native declarative provider lifecycle (AVUI-PY-021 PARTIAL)
+
+- RuntimeProviderGraph now has async start/stop fan-in that preserves its
+  dependency order, partial-start rollback, reverse cleanup semantics, provider
+  state checks, and grouped cleanup failures while delegating each provider to
+  ProviderManager's exact-scope asyncio lifecycle.
+- DeclarativeRuntimeHost full execution now selects async startup/shutdown hooks
+  before entering RuntimeSession. Its synchronous `run()` remains the safe
+  wrapper that drives a private loop, and new `run_async()` uses the caller's
+  active loop directly. Both construct the command graph synchronously at the
+  existing ordered step, then await provider activation before first-frame
+  completion and await provider scope fan-in during cancellation.
+- The host now owns an ApplicationWorkers service and installs its private
+  bounded blocking runner into the declarative ProviderManager. Consequently a
+  declared FileProvider uses the same provider-scoped bounded worker path as the
+  code-first Application. Workers shut down after provider fan-in and before
+  runtime teardown; construction unwind and normal close retain idempotent
+  fallbacks.
+- `DeclarativeRuntimeHost.start()` deliberately remains the deterministic
+  startup-only inspection/testing path and therefore uses the established
+  Scheduler/executor compatibility realization. Product execution through the
+  CLI calls `run()`, which is asyncio-native. Existing construction, lifecycle,
+  persistence, control, CLI, and manual-cycle tests remain unchanged.
+- Regressions prove declarative sync-wrapper and existing-loop runs execute
+  `on_start`/`on_stop` in the same provider Task and exact provider scope, close
+  the host worker service, and tear the scope down. A secret-backed declared
+  FileProvider proves real off-writer acquisition through host ApplicationWorkers
+  before clean async shutdown. The focused provider/runtime-host/CLI slice is
+  **89 passed**; the complete Python suite is **1869 passed, 18 skipped**.
+  Repository Ruff and strict mypy across all 227 production modules pass. No
+  CI/workflow file was touched.
+- AVUI-PY-021 remains Partial only for command-stream and Windows asyncio
+  process ownership. Those adapters must preserve incremental bounded streaming
+  and pre-execution Job Object assignment/tree termination respectively.

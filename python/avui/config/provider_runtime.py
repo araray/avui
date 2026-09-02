@@ -100,6 +100,26 @@ class RuntimeProviderGraph:
                 )
             raise
 
+    async def start_async(self) -> None:
+        if self._closed:
+            raise ProviderError("-", "start closed graph", "*")
+        if self._started:
+            raise ProviderError(ProviderState.READY, "start graph twice", "*")
+        self._started = True
+        try:
+            for identifier in reversed(self._provider_order):
+                self._started_order.append(identifier)
+                await self.manager.start_async(identifier)
+        except BaseException as error:
+            try:
+                await self.stop_async()
+            except BaseException as cleanup_error:
+                raise BaseExceptionGroup(
+                    "provider graph async start and cleanup failed",
+                    [error, cleanup_error],
+                )
+            raise
+
     def stop(self) -> None:
         errors: list[BaseException] = []
         for identifier in self._started_order:
@@ -115,6 +135,22 @@ class RuntimeProviderGraph:
             raise errors[0]
         if errors:
             raise BaseExceptionGroup("provider graph stop failed", errors)
+
+    async def stop_async(self) -> None:
+        errors: list[BaseException] = []
+        for identifier in self._started_order:
+            provider = self.manager.lookup(identifier)
+            if provider is not None and provider.state is not ProviderState.STOPPED:
+                try:
+                    await self.manager.stop_async(identifier)
+                except BaseException as error:
+                    errors.append(error)
+        self._started_order.clear()
+        self._started = False
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("provider graph async stop failed", errors)
 
     def close(self) -> None:
         if self._closed:

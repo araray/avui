@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -79,6 +80,7 @@ from avui.render import FramePipeline, PipelineConfig
 from avui.runtime import (
     AppState,
     Application,
+    ApplicationWorkers,
     Event,
     EventEmitter,
     EventPhase,
@@ -933,6 +935,7 @@ class DeclarativeRuntimeHost:
         if not isinstance(self.config, RuntimeHostConfig):
             raise TypeError("runtime host config has the wrong type")
         self.application = Application(_application_value(plan, "id"))
+        self.workers = ApplicationWorkers(self.application)
         self.backend = backend or make_terminal_backend(
             self.application, self.config.colors
         )
@@ -1064,6 +1067,11 @@ class DeclarativeRuntimeHost:
         self.providers: RuntimeProviderGraph = instantiate_provider_graph(
             plan, self.application, self.provider_services
         )
+
+        async def run_provider_blocking(work: Callable[[], object]) -> object:
+            return await self.workers.run_blocking(work)
+
+        self.providers.manager._install_async_blocking_runner(run_provider_blocking)
 
         def observe_provider_state(event: Event) -> None:
             self._publish_direct(event)
@@ -1530,6 +1538,10 @@ class DeclarativeRuntimeHost:
         providers = getattr(self, "providers", None)
         if isinstance(providers, RuntimeProviderGraph):
             attempt(providers.close)
+
+        workers = getattr(self, "workers", None)
+        if isinstance(workers, ApplicationWorkers):
+            attempt(workers.close)
 
         persistence_timer = getattr(self, "_persistence_timer", 0)
         self._persistence_timer = 0
@@ -2903,6 +2915,8 @@ class DeclarativeRuntimeHost:
         self._host_keymap_bindings.append(registration)
 
     def _install_lifecycle_hooks(self) -> None:
+        self._async_provider_lifecycle = False
+
         def resolve_theme(_application: Application) -> None:
             capabilities = self.session.capabilities
             if capabilities is None:
@@ -2950,7 +2964,7 @@ class DeclarativeRuntimeHost:
                     self.diagnose,
                 ),
             )
-            if self.config.activate_providers:
+            if self.config.activate_providers and not self._async_provider_lifecycle:
                 self.providers.start()
             self.application.drain(4096)
 
@@ -2975,7 +2989,8 @@ class DeclarativeRuntimeHost:
         def cancel_services(_application: Application) -> None:
             if self.theme_watcher is not None:
                 self.theme_watcher.stop()
-            self.providers.stop()
+            if not self._async_provider_lifecycle:
+                self.providers.stop()
             self._prepare_shutdown_persistence()
 
         def flush_persistence(_application: Application) -> None:
@@ -3038,11 +3053,65 @@ class DeclarativeRuntimeHost:
         ):
             self._hooks.append(self.application.set_step_hook(name, callback))
 
+    def _enable_async_provider_lifecycle(self) -> None:
+        if self._async_provider_lifecycle:
+            return
+        if self.application.state is not AppState.CREATED:
+            raise RuntimeHostError(
+                "/runtime/providers",
+                "async provider lifecycle must be selected before startup",
+            )
+        self._async_provider_lifecycle = True
+
+        async def initialize_providers(_application: Application) -> None:
+            if self.config.activate_providers:
+                await self.providers.start_async()
+            self.application.drain(4096)
+
+        async def stop_providers(_application: Application) -> None:
+            errors: list[BaseException] = []
+            try:
+                await self.providers.stop_async()
+            except BaseException as error:
+                errors.append(error)
+            try:
+                await self.workers.shutdown()
+            except BaseException as error:
+                errors.append(error)
+            if len(errors) == 1:
+                raise errors[0]
+            if errors:
+                raise BaseExceptionGroup(
+                    "declarative async provider cleanup failed",
+                    errors,
+                )
+
+        self._hooks.append(
+            self.application.set_async_step_hook(
+                "init_providers_bindings",
+                initialize_providers,
+            )
+        )
+        self._hooks.append(
+            self.application.set_async_step_hook(
+                "cancel_providers_workers",
+                stop_providers,
+            )
+        )
+
     def start(self) -> None:
         self.session.start()
 
     def run(self) -> None:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            self._enable_async_provider_lifecycle()
         self.session.run()
+
+    async def run_async(self) -> None:
+        self._enable_async_provider_lifecycle()
+        await self.session.run_async()
 
     def close(self) -> None:
         if self._closed:
@@ -3093,6 +3162,7 @@ class DeclarativeRuntimeHost:
         attempt(self.selections.close)
         attempt(self.bindings.close)
         attempt(self.providers.close)
+        attempt(self.workers.close)
         persistence_timer = self._persistence_timer
         self._persistence_timer = 0
         if persistence_timer:

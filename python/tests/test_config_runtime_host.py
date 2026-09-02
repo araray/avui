@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from pathlib import Path
 import subprocess
+import threading
 import time
 
 import pytest
@@ -44,7 +46,15 @@ from avui.config import (
     load_fully_validated_app,
 )
 from avui.core import Size
-from avui.data import ProviderFactoryServices
+from avui.data import (
+    Provider,
+    ProviderConfig,
+    ProviderFactoryServices,
+    ProviderManager,
+    ProviderMode,
+    ProviderRegistration,
+    ProviderState,
+)
 from avui.events import ChannelHub
 from avui.focus import ScopeConfig
 from avui.input import make_chord
@@ -64,12 +74,14 @@ from avui.runtime import (
     Message,
     PostResult,
     RuntimeSessionConfig,
+    Scope,
     ScopeKind,
     SuspendFramePolicy,
     ThreadExecutor,
     ViewState,
     lane_capacity,
 )
+from avui.secrets import SecretProbeResult, SecretProvider, SecretResult
 from avui.widget import ConfirmationRequest, ItemRendererRegistry, TextValidatorRegistry
 from avui.widgets import (
     AgentCompletionRegistry,
@@ -87,6 +99,49 @@ import avui.config.runtime_host as runtime_host_module
 
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
+
+
+class AsyncLifecycleProbe(Provider):
+    def __init__(
+        self,
+        config: ProviderConfig,
+        manager: ProviderManager,
+        backend: HeadlessBackend,
+    ) -> None:
+        super().__init__(config)
+        self._manager = manager
+        self._backend = backend
+        self.start_task: asyncio.Task[object] | None = None
+        self.stop_task: asyncio.Task[object] | None = None
+        self.start_scope: Scope | None = None
+        self.stop_scope: Scope | None = None
+
+    def on_start(self) -> None:
+        self.start_task = asyncio.current_task()
+        self.start_scope = self._manager.application.async_runtime.current_scope
+        self._backend.request_shutdown()
+
+    def on_stop(self) -> None:
+        self.stop_task = asyncio.current_task()
+        self.stop_scope = self._manager.application.async_runtime.current_scope
+
+
+class RecordingPathSecrets(SecretProvider):
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.thread_id = 0
+
+    def resolve(self, provider: str, path: str) -> SecretResult:
+        assert (provider, path) == ("vault", "file")
+        self.thread_id = threading.get_ident()
+        return SecretResult.success(str(self.path))
+
+    def configured_providers(self) -> tuple[str, ...]:
+        return ("vault",)
+
+    def probe(self, provider: str) -> SecretProbeResult:
+        del provider
+        return SecretProbeResult.reachable_result()
 
 
 class RejectingConfirmations:
@@ -142,6 +197,58 @@ def host_at(
     )
 
 
+def async_lifecycle_host() -> tuple[DeclarativeRuntimeHost, AsyncLifecycleProbe]:
+    path = EXAMPLES / "hello.yaml"
+    loaded = load_fully_validated_app(path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    declaration = loaded.plan.value["declarations"]["providers"]["greeting"]
+    assert isinstance(declaration, dict)
+    declaration["type"] = "async-lifecycle-probe"
+    registry = core_provider_registry()
+    backend = HeadlessBackend(HeadlessConfig(Size(100, 30)))
+    created: list[AsyncLifecycleProbe] = []
+
+    def create_probe(
+        config: ProviderConfig,
+        _declaration: dict[str, object],
+        services: ProviderFactoryServices,
+    ) -> Provider:
+        assert services.provider_manager is not None
+        provider = AsyncLifecycleProbe(
+            config,
+            services.provider_manager,
+            backend,
+        )
+        created.append(provider)
+        return provider
+
+    registration = registry.add(
+        ProviderRegistration(
+            "async-lifecycle-probe",
+            ProviderMode.PULL,
+            "replace",
+            create_probe,
+            origin="test:async-lifecycle",
+        )
+    )
+    assert registration.ok
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        path,
+        RuntimeHostConfig(
+            activate_providers=True,
+            force_ascii=True,
+            persistence_enabled=False,
+            provider_services=RuntimeProviderServices(registry=registry),
+        ),
+        backend,
+    )
+    assert len(created) == 1
+    return host, created[0]
+
+
 def invoke_outcome(host: DeclarativeRuntimeHost, command: str) -> str:
     result = host.commands.invoke(command, None, CommandContext())
     assert result.status is CommandStatus.COMPLETED
@@ -178,6 +285,99 @@ def test_starts_and_paints_every_example_without_activating_commands() -> None:
         host.close()
         assert host.application.state is AppState.TERMINATED
         assert host.models.closed
+
+
+def test_declarative_run_owns_provider_lifecycle_in_asyncio_scope() -> None:
+    host, provider = async_lifecycle_host()
+    try:
+        host.run()
+        assert host.application.state is AppState.TERMINATED
+        assert not host.providers.started
+        assert host.workers.closed
+        assert provider.start_task is not None
+        assert provider.stop_task is provider.start_task
+        assert provider.start_scope is provider.stop_scope
+        assert provider.start_scope is not None
+        assert provider.start_scope.kind is ScopeKind.PROVIDER
+        assert provider.start_scope.torn_down
+    finally:
+        host.close()
+
+
+@pytest.mark.asyncio
+async def test_declarative_run_async_uses_the_calling_loop() -> None:
+    host, provider = async_lifecycle_host()
+    loop = asyncio.get_running_loop()
+    try:
+        await host.run_async()
+        assert provider.start_task is not None
+        assert provider.start_task.get_loop() is loop
+        assert provider.stop_task is provider.start_task
+        assert host.application.state is AppState.TERMINATED
+        assert host.workers.closed
+    finally:
+        host.close()
+
+
+def test_declarative_file_provider_uses_host_blocking_workers(
+    tmp_path: Path,
+) -> None:
+    data_path = tmp_path / "records.log"
+    data_path.write_text("declarative file\n", encoding="utf-8")
+    config_path = tmp_path / "file-app.yaml"
+    config_path.write_text(
+        "schema: avui.app/v1\n"
+        "application: {name: File, id: com.example.async-file, profile: core}\n"
+        "providers:\n"
+        "  records:\n"
+        "    type: file\n"
+        "    path: '${secret:vault/file}'\n"
+        "    parser: {kind: lines}\n"
+        "views:\n"
+        "  main:\n"
+        "    children:\n"
+        "      - {type: label, id: root, text: Waiting}\n",
+        encoding="utf-8",
+    )
+    config_path.chmod(0o600)
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    backend = HeadlessBackend(HeadlessConfig(Size(80, 12)))
+    secrets = RecordingPathSecrets(data_path)
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config_path,
+        RuntimeHostConfig(
+            activate_providers=True,
+            force_ascii=True,
+            persistence_enabled=False,
+            provider_services=RuntimeProviderServices(
+                factories=ProviderFactoryServices(secret_provider=secrets)
+            ),
+        ),
+        backend,
+    )
+    provider = host.providers.manager.lookup("records")
+    assert provider is not None
+    scopes: list[Scope] = []
+
+    def stop_after_sample(_sample: object) -> None:
+        scopes.append(provider.provider_scope)
+        backend.request_shutdown()
+
+    host.providers.manager.subscribe("records", stop_after_sample)
+    writer_thread = threading.get_ident()
+    try:
+        host.run()
+        assert secrets.thread_id not in {0, writer_thread}
+        assert host.workers.counters.submitted == 1
+        assert host.workers.counters.completed == 1
+        assert provider.state is ProviderState.STOPPED
+        assert len(scopes) == 1 and scopes[0].torn_down
+    finally:
+        host.close()
 
 
 def test_static_provider_reaches_first_frame_and_quit_terminates() -> None:
