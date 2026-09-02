@@ -57,11 +57,13 @@ from avui.data import (
     ExecOutcome,
     ExecResult,
     ExecSpec,
+    EventStreamAdapter,
     ExplicitValueStreamRedactor,
     FileExecutor,
     FileMode,
     FileProvider,
     FileSpec,
+    LineStreamAdapter,
     ModelRegistry,
     ObjectModel,
     PollResult,
@@ -80,18 +82,23 @@ from avui.data import (
     ProviderMode,
     ProviderState,
     ProviderStateChange,
+    RecordBuffer,
     SandboxHookRegistry,
     StaticProvider,
     RetryConfig,
     SourceLocation,
     StreamBatch,
     StreamBatchCounters,
+    StreamSequencer,
+    StreamSequencerConfig,
     TestProvider,
     TestStep as ProviderTestStep,
     TestStepKind as ProviderTestStepKind,
     TimerProvider,
+    TokenStreamAdapter,
     WidgetBindingRegistry,
     json_type_matches,
+    make_gap_marker,
     parse_binding_ref,
     resolve_command,
     run_command,
@@ -99,6 +106,7 @@ from avui.data import (
     run_file_read,
     run_process,
     shlex_split,
+    streaming_buffer,
 )
 from avui.data import ProviderError as RuntimeProviderError
 from avui.layout import (
@@ -157,6 +165,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "data" / "provider.py",
     PACKAGE_ROOT / "data" / "provider_registry.py",
     PACKAGE_ROOT / "data" / "providers.py",
+    PACKAGE_ROOT / "data" / "streaming.py",
     PACKAGE_ROOT / "dom" / "container.py",
     PACKAGE_ROOT / "dom" / "reactive.py",
     PACKAGE_ROOT / "dom" / "view.py",
@@ -974,6 +983,63 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
     assert test_declaration.value.context == {
         "parameter": "steps",
         "source": "avui.data.TestProvider",
+    }
+
+    with pytest.raises(ArgumentError) as gap_marker:
+        make_gap_marker(-1, 0)
+    assert gap_marker.value.context == {
+        "maximum": 2**64 - 1,
+        "minimum": 0,
+        "parameter": "from_sequence",
+        "source": "avui.data.make_gap_marker",
+    }
+
+    with pytest.raises(ArgumentError) as sequencer_config:
+        StreamSequencerConfig(reorder_window=0)
+    assert sequencer_config.value.context == {
+        "maximum": 4096,
+        "minimum": 1,
+        "parameter": "reorder_window",
+        "source": "avui.data.StreamSequencerConfig",
+    }
+
+    with pytest.raises(ArgumentError) as sequencer:
+        StreamSequencer(object())  # type: ignore[arg-type]
+    assert sequencer.value.context == {
+        "parameter": "config",
+        "source": "avui.data.StreamSequencer",
+    }
+
+    with pytest.raises(ArgumentError) as line_adapter:
+        LineStreamAdapter(object())  # type: ignore[arg-type]
+    assert line_adapter.value.context == {
+        "parameter": "buffer",
+        "source": "avui.data.LineStreamAdapter",
+    }
+
+    with pytest.raises(ArgumentError) as token_adapter:
+        TokenStreamAdapter(RecordBuffer(1), frame_ms=0)
+    assert token_adapter.value.context == {
+        "maximum": 60_000,
+        "minimum": 1,
+        "parameter": "frame_ms",
+        "source": "avui.data.TokenStreamAdapter",
+    }
+
+    with pytest.raises(ArgumentError) as event_adapter:
+        EventStreamAdapter(RecordBuffer(1), sequence_field=object())  # type: ignore[arg-type]
+    assert event_adapter.value.context == {
+        "parameter": "sequence_field",
+        "source": "avui.data.EventStreamAdapter",
+    }
+
+    with pytest.raises(ArgumentError) as stream_buffer:
+        streaming_buffer(0)
+    assert stream_buffer.value.context == {
+        "maximum": 1_000_000,
+        "minimum": 1,
+        "parameter": "capacity",
+        "source": "avui.data.streaming_buffer",
     }
 
     with pytest.raises(ProviderError) as provider_lifecycle:

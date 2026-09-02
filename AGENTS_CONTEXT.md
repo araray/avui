@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R103; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R104; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -92,16 +92,19 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- The complete Python concrete-provider boundary is reconciled with restored
-  file 06's deterministic test-provider contract and files 12–14's structured
-  failure/resource rules. Callable work is explicitly bounded; scripted test
-  inputs are bounded, copied, and hostile-iteration safe; the shared schema
-  now exposes the `malformed` fault already supported in Python; and the native
-  factory validates and consumes every scripted fault field instead of
-  silently defaulting invalid input. The manifest-scoped AVUI-PY-007 inventory
-  is now **387 sites across 54 files**. Next is `data/streaming.py` at 18,
-  followed by `widgets/text_area.py` at 17 and `widgets/text_buffer.py` at 16.
-  CI remains explicitly out of scope.
+- The shared Python/native line, token, and event adapters are reconciled with
+  restored file 06's AVUI-DAT-029 contract and file 14's allocation-bound
+  rule. Adapter-owned partial input, emitted records, exact event JSON, and
+  reorder retention are independently bounded; decoding and control-string
+  sanitization span producer chunks; sequence exhaustion cannot wrap; every
+  malformed, truncated, gap, duplicate, late-drop, and destination-buffer
+  loss remains visible. Synchronous adapters reject `block` buffers because
+  their feed contract has no pause/resume path. The complete Python streaming
+  module now uses structured public failures. The manifest-scoped AVUI-PY-007
+  inventory is **369 sites across 53 files**. Next is
+  `widgets/text_area.py` at 17, followed by `widgets/text_buffer.py` at 16,
+  `widgets/canvas_widget.py` at 15, and `widgets/agent_graph.py` at 14. CI
+  remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17046,3 +17049,52 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next practical non-CI slice: convert and reconcile the complete
   `python/avui/data/streaming.py` boundary while preserving bounded decoding,
   cancellation, queue ownership, framing, and provider lifecycle semantics.
+
+### R104 — bounded cross-runtime streaming adapters (AVUI-DAT-029 COMPLETE; AVUI-SEC-004 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled restored file 06's streaming contract with both concrete
+  implementations. The previous adapters relied too heavily on the destination
+  record buffer: a newline-free line could grow without limit, one oversized
+  token chunk could become an oversized nominally 4,096-byte batch, event and
+  reorder retention lacked exact structural/byte ownership bounds, and split
+  token control strings were not sanitized.
+- Line adapters now decode and sanitize fixed-size input chunks, retain at most
+  1 MiB of a partial record, emit one visible truncated record with exact
+  malformed/truncated accounting, discard only the rest of that line, and
+  recover at its newline. Token adapters preserve incremental decoder and
+  ANSI/CSI/OSC/DCS sanitizer state, split at real 4,096-byte UTF-8 boundaries,
+  enforce non-decreasing signed-64 monotonic time before mutation, and retain
+  reusable segment flush semantics required by transcript gap handling.
+- Event adapters now defensively own exact finite JSON under a 64-level,
+  100,000-node, configurable 1 MiB default/16 MiB maximum record bound and a
+  16 MiB aggregate reorder-window bound. Invalid JSON, sequence fields, and
+  sequence values are contained and counted. Sequencers cover all three late
+  policies, count duplicate-ahead drops, handle the complete uint64 domain
+  without wrap, make malformed gap-marker inspection total, and expose
+  idempotent terminal finish behavior. Synchronous adapters reject `block`
+  buffers because their feed API provides no producer pause/resume contract.
+- Converted all **18** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/data/streaming.py` to structured, catch-compatible argument or
+  lifecycle failures with exact parameter/source context. The whole module is
+  now in the no-bare-builtins source gate. AVUI-PY-007 advances to **26
+  converted modules**; its manifest-scoped inventory is **369 sites across 53
+  files**. Next are `widgets/text_area.py` at 17,
+  `widgets/text_buffer.py` at 16, `widgets/canvas_widget.py` at 15, and
+  `widgets/agent_graph.py` at 14.
+- `docs/progress_matrix.md` now gives AVUI-DAT-029 its own complete evidence
+  row and records the strengthened transcript/tool-streaming and Python-error
+  evidence. `docs/python_errors.md` includes the streaming boundary. The
+  generated Python API manifest records the compatible optional
+  `StreamSequencerConfig.max_record_bytes` parameter.
+- Verification is green: **31 focused Python streaming/transcript/public-error
+  tests** and **20 focused native streaming registrations** pass; the complete
+  Python suite passes **1,954 tests with 18 expected platform skips**, and the
+  complete native CTest suite passes all **1,603 registrations**. Ruff is clean
+  for the owned `python/` and `scripts/` trees, strict mypy is clean across all
+  **230 source modules**, the Python API/config-schema artifacts have no drift,
+  touched Python files are formatter-clean, and diff hygiene is clean. No
+  CI/workflow file was touched.
+- Next practical non-CI slice: convert and reconcile the complete
+  `python/avui/widgets/text_area.py` boundary while preserving grapheme-domain
+  editing, bounded paste/undo, selection, scrolling, wrapping, and lifecycle
+  semantics.

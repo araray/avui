@@ -3,6 +3,8 @@
 // markers, and the three late-data policies.
 #include <gtest/gtest.h>
 
+#include <limits>
+#include <stdexcept>
 #include <string>
 
 #include <avui/data/streaming.hpp>
@@ -48,6 +50,23 @@ TEST(LineAdapter, SplitControlStringsNeverExposeTheirPayload) {
     EXPECT_EQ(a.buffer().front().record.at("line"), "beforeafter");
 }
 
+TEST(LineAdapter, OversizedLinesAreBoundedVisibleAndRecoverAtNewline) {
+    LineStreamAdapter a(big_buffer());
+    const std::string oversized(LineStreamAdapter::kMaxRecordBytes + 1, 'x');
+    EXPECT_EQ(a.feed(oversized), 1u);
+    EXPECT_EQ(a.feed("\nok\n"), 1u);
+    ASSERT_EQ(a.buffer().size(), 2u);
+    EXPECT_TRUE(a.buffer().at(0).record.at("_truncated").get<bool>());
+    EXPECT_LE(a.buffer().at(0).record.at("line").get<std::string>().size(),
+              LineStreamAdapter::kMaxRecordBytes);
+    EXPECT_EQ(a.buffer().at(1).record.at("line"), "ok");
+    EXPECT_EQ(a.malformed(), 1u);
+    EXPECT_EQ(a.truncated(), 1u);
+    a.finish();
+    a.finish();
+    EXPECT_THROW(a.feed("closed"), std::logic_error);
+}
+
 // --- token adapter ---
 
 TEST(TokenAdapter, CoalescesToFrameCadence) {
@@ -80,6 +99,39 @@ TEST(TokenAdapter, FlushesDueBatchWithoutAnotherProducerChunk) {
     EXPECT_FALSE(a.flush_due(200));
     ASSERT_EQ(a.buffer().size(), 1u);
     EXPECT_EQ(a.buffer().front().record.at("text"), "pending");
+}
+
+TEST(TokenAdapter, LargeChunksSplitAtTheRealByteCapAndControlsStayHidden) {
+    TokenStreamAdapter split(big_buffer(), 60000);
+    const std::string text(TokenStreamAdapter::kBatchBytes * 2 + 17, 'x');
+    split.feed(text, 0);
+    split.finish(0);
+    ASSERT_EQ(split.buffer().size(), 3u);
+    std::string joined;
+    for (std::size_t index = 0; index < split.buffer().size(); ++index) {
+        const std::string batch =
+            split.buffer().at(index).record.at("text").get<std::string>();
+        EXPECT_LE(batch.size(), TokenStreamAdapter::kBatchBytes);
+        joined += batch;
+    }
+    EXPECT_EQ(joined, text);
+
+    TokenStreamAdapter sanitized(big_buffer(), 60000);
+    sanitized.feed("safe\x1b]", 1);
+    sanitized.feed("52;c;hidden", 2);
+    sanitized.feed("\x07" "end", 3);
+    sanitized.finish(3);
+    ASSERT_EQ(sanitized.buffer().size(), 1u);
+    EXPECT_EQ(sanitized.buffer().front().record.at("text"), "safeend");
+}
+
+TEST(TokenAdapter, RejectsClockRegressionBeforeMutation) {
+    TokenStreamAdapter a(big_buffer(), 33);
+    a.feed("first", 10);
+    EXPECT_THROW(a.feed("lost", 9), std::invalid_argument);
+    a.finish(10);
+    ASSERT_EQ(a.buffer().size(), 1u);
+    EXPECT_EQ(a.buffer().front().record.at("text"), "first");
 }
 
 // --- event adapter + sequencing ---
@@ -179,6 +231,66 @@ TEST(EventAdapter, MalformedEventsAreCounted) {
     a.feed_event({{"seq", 1}, {"msg", "ok"}});
     EXPECT_EQ(a.malformed(), 2u);
     EXPECT_EQ(a.buffer().size(), 1u);
+}
+
+TEST(EventAdapter, Uint64SequenceDomainDoesNotWrapOrThrow) {
+    EventStreamAdapter a(big_buffer(), "seq", StreamSequencer::Config{});
+    const auto maximum = std::numeric_limits<std::uint64_t>::max();
+    a.feed_event({{"seq", maximum}});
+    a.feed_event({{"seq", 0}});
+    ASSERT_EQ(a.buffer().size(), 2u);
+    EXPECT_EQ(a.buffer().at(0).record.at("seq"), maximum);
+    EXPECT_EQ(a.sequencer().late(), 1u);
+    EXPECT_THROW(make_gap_marker(0, maximum), std::invalid_argument);
+    EXPECT_FALSE(is_gap_marker({{"_gap", "yes"}}));
+}
+
+TEST(EventAdapter, DuplicateAheadRecordsAreDroppedAndCounted) {
+    StreamSequencer::Config cfg;
+    cfg.policy = LatePolicy::ReorderWindow;
+    cfg.reorder_window = 4;
+    EventStreamAdapter a(big_buffer(), "seq", cfg);
+    a.feed_event({{"seq", 1}});
+    a.feed_event({{"seq", 3}, {"value", "first"}});
+    a.feed_event({{"seq", 3}, {"value", "duplicate"}});
+    EXPECT_EQ(a.sequencer().late(), 1u);
+    EXPECT_EQ(a.sequencer().late_dropped(), 1u);
+    a.feed_event({{"seq", 2}});
+    ASSERT_EQ(a.buffer().size(), 3u);
+    EXPECT_EQ(a.buffer().at(2).record.at("value"), "first");
+}
+
+TEST(EventAdapter, ExactJsonAndLifecycleBoundsAreEnforced) {
+    StreamSequencer::Config cfg;
+    cfg.max_record_bytes = 64;
+    EventStreamAdapter a(big_buffer(), "", cfg);
+    a.feed_event({{"payload", std::string(64, 'x')}});
+    EXPECT_EQ(a.malformed(), 1u);
+    EXPECT_TRUE(a.buffer().empty());
+    a.feed_event({{"payload", std::string(1, static_cast<char>(0xFF))}});
+    EXPECT_EQ(a.malformed(), 2u);
+    EXPECT_TRUE(a.buffer().empty());
+    a.finish();
+    a.finish();
+    EXPECT_THROW(a.feed_event({{"value", 1}}), std::logic_error);
+
+    cfg.max_record_bytes = 0;
+    EXPECT_THROW(static_cast<void>(StreamSequencer{cfg}), std::invalid_argument);
+    cfg = StreamSequencer::Config{};
+    cfg.reorder_window = 0;
+    EXPECT_THROW(static_cast<void>(StreamSequencer{cfg}), std::invalid_argument);
+}
+
+TEST(StreamingAdapters, RejectBlockBuffersWithoutAFlowControlContract) {
+    EXPECT_THROW(LineStreamAdapter(
+                     RecordBuffer(1, EvictionPolicy::Block)),
+                 std::invalid_argument);
+    EXPECT_THROW(TokenStreamAdapter(
+                     RecordBuffer(1, EvictionPolicy::Block)),
+                 std::invalid_argument);
+    EXPECT_THROW(EventStreamAdapter(
+                     RecordBuffer(1, EvictionPolicy::Block)),
+                 std::invalid_argument);
 }
 
 } // namespace

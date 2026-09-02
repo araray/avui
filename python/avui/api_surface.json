@@ -6433,6 +6433,12 @@
             "default": true,
             "kind": "positional-or-keyword",
             "name": "gap_markers"
+          },
+          {
+            "annotation": "int",
+            "default": 1048576,
+            "kind": "positional-or-keyword",
+            "name": "max_record_bytes"
           }
         ],
         "return": "None"

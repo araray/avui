@@ -57,14 +57,19 @@ bool is_gap_marker(const nlohmann::json& record);
 // stream.
 class StreamSequencer {
   public:
+    static constexpr std::size_t kDefaultMaxRecordBytes = 1024 * 1024;
+    static constexpr std::size_t kMaximumRecordBytes = 16 * 1024 * 1024;
+    static constexpr std::size_t kMaximumWindowBytes = 16 * 1024 * 1024;
+
     struct Config {
         LatePolicy policy = LatePolicy::AcceptIfNewer;
         std::size_t reorder_window = 64; // ReorderWindow bound
         bool gap_markers = true;         // insert synthetic markers on gaps
+        std::size_t max_record_bytes = kDefaultMaxRecordBytes;
     };
 
-    StreamSequencer() = default;
-    explicit StreamSequencer(Config config) : config_(config) {}
+    StreamSequencer();
+    explicit StreamSequencer(Config config);
 
     // Observe one record with its sequence number; returns the records to
     // emit, in order (0..n, including synthetic gap markers).
@@ -78,20 +83,30 @@ class StreamSequencer {
     std::uint64_t late_dropped() const { return late_dropped_; }
     std::uint64_t reordered() const { return reordered_; }
     std::uint64_t missing() const { return missing_; }    // records lost in gaps
+    const Config& config() const { return config_; }
 
   private:
+    struct WindowRecord {
+        nlohmann::json record;
+        std::size_t bytes = 0;
+    };
+
     std::vector<nlohmann::json> gap_records(std::uint64_t from_excl_expected,
                                             std::uint64_t to_incl_last_missing);
     std::vector<nlohmann::json> drain_window();
+    void advance_after(std::uint64_t sequence);
 
     Config config_;
     std::optional<std::uint64_t> expected_; // next in-order sequence
-    std::map<std::uint64_t, nlohmann::json> window_; // ReorderWindow buffer
+    bool sequence_exhausted_ = false;
+    std::map<std::uint64_t, WindowRecord> window_; // ReorderWindow buffer
+    std::size_t window_bytes_ = 0;
     std::uint64_t gaps_ = 0;
     std::uint64_t late_ = 0;
     std::uint64_t late_dropped_ = 0;
     std::uint64_t reordered_ = 0;
     std::uint64_t missing_ = 0;
+    bool finished_ = false;
 };
 
 // --- the three adapters (§7.5.3) ---
@@ -102,8 +117,9 @@ class StreamSequencer {
 // state both span arbitrary feed() boundaries.
 class LineStreamAdapter {
   public:
-    explicit LineStreamAdapter(RecordBuffer buffer)
-        : buffer_(std::move(buffer)) {}
+    static constexpr std::size_t kMaxRecordBytes = 1024 * 1024;
+
+    explicit LineStreamAdapter(RecordBuffer buffer);
 
     // Feed raw bytes; complete sanitized lines are ingested into the
     // bounded buffer. Returns how many lines this call ingested.
@@ -113,14 +129,22 @@ class LineStreamAdapter {
 
     RecordBuffer& buffer() { return buffer_; }
     const RecordBuffer& buffer() const { return buffer_; }
+    std::uint64_t malformed() const { return malformed_; }
+    std::uint64_t truncated() const { return truncated_; }
 
   private:
     void ingest_line(const std::string& line);
+    std::size_t append_segment(std::string_view segment);
+    std::size_t consume_sanitized(std::string_view text);
 
     RecordBuffer buffer_;
     text::Utf8Decoder decoder_;
     IncrementalParserSanitizer sanitizer_;
     std::string pending_;
+    bool discarding_oversize_ = false;
+    std::uint64_t malformed_ = 0;
+    std::uint64_t truncated_ = 0;
+    bool finished_ = false;
 };
 
 // Token adapter: partial-completion chunks coalesced into render-friendly
@@ -146,12 +170,17 @@ class TokenStreamAdapter {
     std::uint64_t batches() const { return batches_; }
 
   private:
+    void validate_now(std::int64_t now_ms);
+    void append_sanitized(std::string_view text, std::int64_t now_ms);
     void emit_batch();
 
     RecordBuffer buffer_;
     std::int64_t frame_ms_;
+    text::Utf8Decoder decoder_;
+    IncrementalParserSanitizer sanitizer_;
     std::string pending_;
     std::int64_t window_start_ms_ = 0;
+    std::optional<std::int64_t> last_now_ms_;
     std::uint64_t batches_ = 0;
 };
 
@@ -162,13 +191,9 @@ class TokenStreamAdapter {
 // arrival order.
 class EventStreamAdapter {
   public:
-    EventStreamAdapter(RecordBuffer buffer)
-        : buffer_(std::move(buffer)) {}
+    EventStreamAdapter(RecordBuffer buffer);
     EventStreamAdapter(RecordBuffer buffer, std::string sequence_field,
-                       StreamSequencer::Config sequencer)
-        : buffer_(std::move(buffer)),
-          sequence_field_(std::move(sequence_field)),
-          sequencer_(sequencer) {}
+                       StreamSequencer::Config sequencer);
 
     // Non-object events are counted malformed and dropped (totality).
     void feed_event(nlohmann::json event);
@@ -184,6 +209,7 @@ class EventStreamAdapter {
     std::string sequence_field_;
     StreamSequencer sequencer_;
     std::uint64_t malformed_ = 0;
+    bool finished_ = false;
 };
 
 } // namespace avui::data
