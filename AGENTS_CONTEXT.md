@@ -15350,3 +15350,44 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `avui.typing` protocols plus the remaining Table 13.1 architecture checks;
   afterward address the asyncio task/service gaps rather than adding more
   low-level aliases. CI remains explicitly deferred by owner request.
+
+### R65 — stable Python typing and headless testing facade
+
+- Added terminal-inert `avui.typing` protocols and recursive exact-JSON value
+  aliases, with the stable helpers re-exported from top-level `avui` without
+  importing any backend module. Fresh-process tests enforce that boundary.
+- Added the complete stable `avui.testing` facade required by Table 13.1. It
+  exposes the production HeadlessBackend, VirtualClock, normalized Event,
+  TestProvider/TestStep doubles, a real high-level HeadlessHarness, and
+  dependency-free plain-text/display-list/frame-sequence golden assertions
+  with readable unified diffs.
+- HeadlessHarness owns the ordinary high-level Application and therefore uses
+  the native RuntimeSession, provider/binding graph, widget tree, layout,
+  frame pipeline, and cleanup path. It supports bounded startup/condition/text
+  waits, normalized key/text/event injection, explicit virtual-time advance,
+  frame history, snapshot/text inspection, async context ownership, and clean
+  complete teardown. It does not duplicate runtime semantics.
+- A full-suite ordering failure exposed an important fake-time edge: a
+  provider completing after frame one could correctly schedule a throttled
+  repaint while the virtual clock remained fixed. Bounded harness waits now
+  pump virtual time by a configurable millisecond step (`advance_ms=0` opts
+  out) and wake the writer. The regression deliberately holds provider output
+  until after frame one, proving the second frame renders independently of
+  test order rather than relying on a race.
+- Expanded executable architecture boundaries: `avui.dom` cannot import a
+  backend; no production module may import `avui.testing`; the complete
+  testing facade imports in a fresh process; top-level typing remains backend-
+  inert. `AVUI-PY-003` is now Done. `AVUI-PY-002` remains Partial only for the
+  specified `plugins`/`tools` package topology and config/concrete-extension
+  edge; `AVUI-PY-004` remains Partial for the complete curated annotation
+  audit and strict pyright proof; `AVUI-PY-005` remains Not started.
+- Reconciled `docs/progress_matrix.md` to the restored file-12 contract and
+  current 2026-09-02 implementation. No CI/workflow file was touched.
+- Verification: complete Python suite `1814 passed, 18 skipped`; the exact
+  public-application → testing-facade ordering regression passes; Ruff is
+  clean; strict mypy is clean across all 222 production source files.
+- Next: generate the classified API-surface manifest for AVUI-PY-005 now that
+  the curated surface is concrete, then continue the asyncio task/service
+  gaps (AVUI-PY-011…014). Reconcile `plugins`/`tools` topology as their real
+  implementations land; do not add empty placeholder packages. CI remains
+  explicitly deferred by owner request.

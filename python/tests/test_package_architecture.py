@@ -102,6 +102,8 @@ def test_render_widgets_and_test_support_do_not_cross_forbidden_edges() -> None:
         assert not any(name.startswith("avui.widgets") for name in _imports(path))
     for path in sorted((PACKAGE_ROOT / "widgets").rglob("*.py")):
         assert not any(name == "curses" or name.startswith("curses.") for name in _imports(path))
+    for path in sorted((PACKAGE_ROOT / "dom").rglob("*.py")):
+        assert not any(name.startswith("avui.backend") for name in _imports(path))
     for path in _production_modules():
         if "testing" not in path.relative_to(PACKAGE_ROOT).parts:
             assert not any(name.startswith("avui.testing") for name in _imports(path))
@@ -111,6 +113,32 @@ def test_core_startup_does_not_import_optional_extension_packages() -> None:
     forbidden = ("avui.plugins", "avui.testing", "avui.mcp", "avui.ahp")
     for path in (PACKAGE_ROOT / "__init__.py", PACKAGE_ROOT / "core" / "__init__.py"):
         assert not any(name.startswith(forbidden) for name in _imports(path))
+
+
+def test_public_typing_is_runtime_inert_and_testing_facade_is_complete() -> None:
+    script = """
+import sys
+import avui.typing
+assert not any(
+    name == "avui.backend" or name.startswith("avui.backend.")
+    for name in sys.modules
+)
+from avui.testing import (
+    Event, HeadlessBackend, HeadlessConfig, HeadlessHarness, TestProvider,
+    TestStep, TestStepKind, TrailingSpacePolicy, VirtualClock,
+    assert_display_list, assert_frame_sequence, assert_plain_text,
+)
+"""
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = str(PYTHON_ROOT)
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_library_never_configures_process_logging() -> None:
