@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
 import weakref
@@ -15,6 +15,7 @@ from avui.commands import (
     CommandRegistry,
     CommandResult,
     CommandStatus,
+    valid_capability_id,
 )
 from avui.control import (
     ApprovalOrigin,
@@ -31,13 +32,16 @@ from avui.control import (
     INTERNAL_AUDIT_IDENTITY,
 )
 from avui.core import (
+    AddressError,
     Availability,
     Enablement,
     Visibility,
     canonicalize_address,
     encode_segment,
+    parse_address,
 )
 from avui.data import KeyedListModel, ProviderManager, ProviderState
+from avui.errors import ArgumentError
 from avui.runtime import Event
 from avui.tags import (
     Diagnostic,
@@ -50,6 +54,7 @@ from avui.tags import (
     compile_widget_targeting,
 )
 from avui.widget import Widget, WidgetError, WidgetTree
+from avui.text import sanitize
 
 from .choice_surfaces import CommandPalette
 
@@ -57,6 +62,147 @@ DEFAULT_OPERATIONS_RECENT_CAPACITY = 20
 MAX_OPERATIONS_RECENT_CAPACITY = 256
 DEFAULT_OPERATIONS_CATALOG_ITEMS = 16_384
 MAX_OPERATIONS_CATALOG_ITEMS = 65_536
+_MAX_OPERATIONS_CAPABILITIES = 64
+_MAX_OPERATIONS_SESSION_GRANTS = 1_024
+_MAX_OPERATIONS_SCOPED_GRANTS = 4_096
+_MAX_OPERATIONS_SESSION_ID_BYTES = 256
+_MAX_OPERATIONS_DIAGNOSTIC_BYTES = 1_024
+_MAX_OPERATIONS_DIAGNOSTIC_SCAN_BYTES = 4_096
+
+
+def _operations_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+    )
+
+
+def _validate_bounded_text(
+    value: object,
+    *,
+    parameter: str,
+    source: str,
+    maximum: int,
+    empty: bool = False,
+) -> str:
+    if not isinstance(value, str) or (not empty and not value) or "\x00" in value:
+        raise _operations_argument(
+            f"{parameter} must be bounded text",
+            parameter,
+            source,
+            context={"maximum_utf8_bytes": maximum},
+        )
+    try:
+        size = len(value.encode("utf-8"))
+    except UnicodeEncodeError as error:
+        raise _operations_argument(
+            f"{parameter} must contain valid Unicode text",
+            parameter,
+            source,
+            context={"maximum_utf8_bytes": maximum},
+        ) from error
+    if size > maximum:
+        raise _operations_argument(
+            f"{parameter} exceeds its UTF-8 byte bound",
+            parameter,
+            source,
+            context={"maximum_utf8_bytes": maximum},
+        )
+    return value
+
+
+def _bounded_safe_diagnostic(value: object) -> str:
+    try:
+        selected = str(value)
+    except BaseException:
+        selected = "operations palette callback failed"
+    prefix: list[str] = []
+    used = 0
+    try:
+        for character in selected:
+            try:
+                piece = character.encode("utf-8")
+            except UnicodeEncodeError:
+                character = "�"
+                piece = character.encode("utf-8")
+            if used + len(piece) > _MAX_OPERATIONS_DIAGNOSTIC_SCAN_BYTES:
+                break
+            prefix.append(character)
+            used += len(piece)
+        selected = sanitize("".join(prefix)).replace("\n", " ").strip()
+        encoded = selected.encode("utf-8")
+    except BaseException:
+        return "operations palette callback failed"
+    if not selected:
+        return "operations palette callback failed"
+    if len(encoded) <= _MAX_OPERATIONS_DIAGNOSTIC_BYTES:
+        return selected
+    marker = "…"
+    maximum = _MAX_OPERATIONS_DIAGNOSTIC_BYTES - len(marker.encode("utf-8"))
+    return encoded[:maximum].decode("utf-8", errors="ignore").rstrip() + marker
+
+
+def _validated_capability_grants(value: object) -> frozenset[str]:
+    source = "avui.widgets.OperationsPaletteCommandPolicy"
+    if isinstance(value, (str, bytes)) or not isinstance(value, Iterable):
+        raise _operations_argument(
+            "operations policy grants must be a bounded iterable of strings containing capability IDs",
+            "granted_capabilities",
+            source,
+            context={"maximum_items": _MAX_OPERATIONS_CAPABILITIES},
+        )
+    try:
+        iterator = iter(value)
+    except Exception as error:
+        raise _operations_argument(
+            "operations policy grants must be a bounded iterable of strings containing capability IDs",
+            "granted_capabilities",
+            source,
+            context={"maximum_items": _MAX_OPERATIONS_CAPABILITIES},
+        ) from error
+    selected: set[str] = set()
+    try:
+        for index, item in enumerate(iterator):
+            if index >= _MAX_OPERATIONS_CAPABILITIES:
+                raise _operations_argument(
+                    "operations policy grants exceed their item bound",
+                    "granted_capabilities",
+                    source,
+                    context={"maximum_items": _MAX_OPERATIONS_CAPABILITIES},
+                )
+            if not valid_capability_id(item):
+                raise _operations_argument(
+                    "operations policy grants must contain bounded capability IDs",
+                    "granted_capabilities",
+                    source,
+                    context={"item_index": index},
+                )
+            if item in selected:
+                raise _operations_argument(
+                    "operations policy grants must not contain duplicate capability IDs",
+                    "granted_capabilities",
+                    source,
+                    context={"item_index": index},
+                )
+            selected.add(item)
+    except ArgumentError:
+        raise
+    except Exception as error:
+        raise _operations_argument(
+            "operations policy grants could not be read safely",
+            "granted_capabilities",
+            source,
+            context={"maximum_items": _MAX_OPERATIONS_CAPABILITIES},
+        ) from error
+    return frozenset(selected)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,10 +211,26 @@ class OperationsCapabilityStatus:
     reason: str = ""
 
     def __post_init__(self) -> None:
-        if type(self.granted) is not bool or not isinstance(self.reason, str):
-            raise TypeError("operations capability status is malformed")
+        source = "avui.widgets.OperationsCapabilityStatus"
+        if type(self.granted) is not bool:
+            raise _operations_argument(
+                "operations capability grant status must be a boolean",
+                "granted",
+                source,
+            )
+        _validate_bounded_text(
+            self.reason,
+            parameter="reason",
+            source=source,
+            maximum=_MAX_OPERATIONS_DIAGNOSTIC_BYTES,
+            empty=True,
+        )
         if self.granted and self.reason:
-            raise ValueError("granted operations capability has no warning")
+            raise _operations_argument(
+                "granted operations capability status must not carry a warning",
+                "reason",
+                source,
+            )
 
 
 class OperationsPaletteCommandPolicy:
@@ -84,23 +246,66 @@ class OperationsPaletteCommandPolicy:
         granted_capabilities: Iterable[str] = (),
         session_id: Callable[[], str] | str = "local-agent-session",
     ) -> None:
+        source = "avui.widgets.OperationsPaletteCommandPolicy"
         if not isinstance(commands, CommandRegistry):
-            raise TypeError("operations policy requires a CommandRegistry")
+            raise _operations_argument(
+                "operations policy requires a CommandRegistry",
+                "commands",
+                source,
+            )
         if not isinstance(app_address, str):
-            raise TypeError("operations policy application address must be text")
-        if canonicalize_address(app_address) != app_address:
-            raise ValueError("operations policy application address must be canonical")
+            raise _operations_argument(
+                "operations policy application address must be text",
+                "app_address",
+                source,
+            )
+        try:
+            parsed_address = parse_address(app_address)
+            canonical_address = canonicalize_address(app_address)
+        except (AddressError, TypeError) as error:
+            raise _operations_argument(
+                "operations policy application address must be canonical",
+                "app_address",
+                source,
+            ) from error
+        if parsed_address.chain or canonical_address != app_address:
+            raise _operations_argument(
+                "operations policy requires a canonical application address",
+                "app_address",
+                source,
+            )
         if not isinstance(approvals, ApprovalRegistry):
-            raise TypeError("operations policy requires an ApprovalRegistry")
+            raise _operations_argument(
+                "operations policy requires an ApprovalRegistry",
+                "approvals",
+                source,
+            )
+        if approvals._app_address != app_address:
+            raise _operations_argument(
+                "operations policy approval registry belongs to a different application",
+                "approvals",
+                source,
+            )
         if not isinstance(audit, AuditLog):
-            raise TypeError("operations policy requires an AuditLog")
-        if isinstance(granted_capabilities, (str, bytes)):
-            raise TypeError("operations policy grants must be an iterable of strings")
-        selected = frozenset(granted_capabilities)
-        if any(not isinstance(item, str) for item in selected):
-            raise TypeError("operations policy grants must be strings")
+            raise _operations_argument(
+                "operations policy requires an AuditLog",
+                "audit",
+                source,
+            )
+        selected = _validated_capability_grants(granted_capabilities)
         if not (isinstance(session_id, str) or callable(session_id)):
-            raise TypeError("operations policy session ID must be text or callable")
+            raise _operations_argument(
+                "operations policy session ID must be text or callable",
+                "session_id",
+                source,
+            )
+        if isinstance(session_id, str):
+            _validate_bounded_text(
+                session_id,
+                parameter="session_id",
+                source=source,
+                maximum=_MAX_OPERATIONS_SESSION_ID_BYTES,
+            )
         self._commands: CommandRegistry | None = commands
         self._app_address = app_address
         self._approvals: ApprovalRegistry | None = approvals
@@ -109,6 +314,7 @@ class OperationsPaletteCommandPolicy:
         self._session_id = session_id
         self._session_grants: set[str] = set()
         self._scoped_grants: set[tuple[str, str]] = set()
+        self._pending_approvals: set[str] = set()
         self._counter = 0
         self._closed = False
 
@@ -120,19 +326,38 @@ class OperationsPaletteCommandPolicy:
         if self._closed:
             return
         self._closed = True
+        approvals = self._approvals
+        errors: list[BaseException] = []
+        if approvals is not None:
+            for identifier in tuple(self._pending_approvals):
+                try:
+                    approvals.withdraw(identifier)
+                except BaseException as error:
+                    errors.append(error)
+        self._pending_approvals.clear()
         self._commands = None
         self._approvals = None
         self._audit = None
         self._session_id = ""
         self._session_grants.clear()
         self._scoped_grants.clear()
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("operations command policy close failed", errors)
 
     def _selected_session_id(self) -> str:
         selected = self._session_id
         value = selected() if callable(selected) else selected
-        if not isinstance(value, str) or not value or len(value) > 256:
-            raise ValueError("operations policy session ID must be bounded text")
-        return value
+        return _validate_bounded_text(
+            value,
+            parameter="session_id",
+            source=(
+                "avui.widgets.operations_palette."
+                "OperationsPaletteCommandPolicy._selected_session_id"
+            ),
+            maximum=_MAX_OPERATIONS_SESSION_ID_BYTES,
+        )
 
     def capability_status(
         self,
@@ -140,6 +365,28 @@ class OperationsPaletteCommandPolicy:
         capability: str,
         _context: CommandContext | None = None,
     ) -> OperationsCapabilityStatus:
+        source = (
+            "avui.widgets.operations_palette."
+            "OperationsPaletteCommandPolicy.capability_status"
+        )
+        _validate_bounded_text(
+            command_id,
+            parameter="command_id",
+            source=source,
+            maximum=1_024,
+        )
+        if not valid_capability_id(capability):
+            raise _operations_argument(
+                "operations capability must be a bounded capability ID",
+                "capability",
+                source,
+            )
+        if _context is not None and not isinstance(_context, CommandContext):
+            raise _operations_argument(
+                "operations capability context must be a CommandContext or None",
+                "context",
+                source,
+            )
         if self._closed:
             return OperationsCapabilityStatus(False, "command policy is closed")
         if (
@@ -156,9 +403,26 @@ class OperationsPaletteCommandPolicy:
         return f"{self._app_address}/command/{encode_segment(command_id)}"
 
     def _next_identity(self, context: CommandContext) -> tuple[str, str]:
+        if not isinstance(context, CommandContext):
+            raise _operations_argument(
+                "operations command context must be a CommandContext",
+                "context",
+                "avui.widgets.operations_palette.OperationsPaletteCommandPolicy.invoke",
+            )
+        if context.trace_id:
+            trace_id = _validate_bounded_text(
+                context.trace_id,
+                parameter="context.trace_id",
+                source=(
+                    "avui.widgets.operations_palette."
+                    "OperationsPaletteCommandPolicy.invoke"
+                ),
+                maximum=_MAX_OPERATIONS_SESSION_ID_BYTES,
+            )
+        else:
+            trace_id = ""
         self._counter += 1
-        trace_id = context.trace_id or f"palette-{self._counter}"
-        return trace_id, f"palette_{self._counter}"
+        return trace_id or f"palette-{self._counter}", f"palette_{self._counter}"
 
     @staticmethod
     def _risk(capability: str) -> ApprovalRisk:
@@ -227,14 +491,15 @@ class OperationsPaletteCommandPolicy:
         payload: dict[str, Any],
         redacted_payload: dict[str, Any],
     ) -> None:
+        safe_error = "" if not result.error else _bounded_safe_diagnostic(result.error)
         self._append_audit(
             trace_id=trace_id,
             event="operation.result",
             status=result.status.value,
             target=self._target(command_id),
-            payload={**payload, "error": result.error or None},
-            redacted_payload={**redacted_payload, "error": result.error or None},
-            error_code=(result.error or None)
+            payload={**payload, "error": safe_error or None},
+            redacted_payload={**redacted_payload, "error": safe_error or None},
+            error_code=f"command.{result.status.value}"
             if result.status not in {CommandStatus.COMPLETED, CommandStatus.PENDING}
             else None,
         )
@@ -257,6 +522,11 @@ class OperationsPaletteCommandPolicy:
             )
         context.trace_id = trace_id
         result = commands.invoke(command_id, arguments, context)
+        if result.status not in {CommandStatus.COMPLETED, CommandStatus.PENDING}:
+            result = replace(
+                result,
+                error=_bounded_safe_diagnostic(result.error),
+            )
         if result.status is CommandStatus.PENDING:
             commands.observe_pending(
                 trace_id,
@@ -286,6 +556,9 @@ class OperationsPaletteCommandPolicy:
         approvals = self._approvals
         if self._closed or commands is None or approvals is None:
             return CommandResult.failed("operations command policy is closed")
+        trace_id = ""
+        payload: dict[str, Any] | None = None
+        redacted_payload: dict[str, Any] | None = None
         try:
             plan = commands.prepare_invocation(command_id, arguments)
             trace_id, approval_prefix = self._next_identity(context)
@@ -380,9 +653,24 @@ class OperationsPaletteCommandPolicy:
                     capability_resource=target,
                 )
                 record = approvals.create(request)
+                approval_id = record.request.identifier
+                self._pending_approvals.add(approval_id)
 
                 def terminal(selected: ApprovalRecord) -> None:
-                    if self._closed:
+                    self._pending_approvals.discard(approval_id)
+                    if self._closed or selected.verdict is None:
+                        cancelled = CommandResult(
+                            CommandStatus.CANCELLED,
+                            error="command approval was withdrawn",
+                            correlation_id=trace_id,
+                        )
+                        self._audit_result(
+                            command_id,
+                            trace_id,
+                            cancelled,
+                            payload,
+                            redacted_payload,
+                        )
                         return
                     if selected.verdict is not ApprovalVerdict.ALLOW:
                         denied = CommandResult(
@@ -399,17 +687,45 @@ class OperationsPaletteCommandPolicy:
                         )
                         return
                     if selected.scope is ApprovalScope.SESSION:
-                        self._session_grants.add(next_capability)
+                        if len(self._session_grants) < _MAX_OPERATIONS_SESSION_GRANTS:
+                            self._session_grants.add(next_capability)
+                        else:
+                            approved_once.add(next_capability)
                     elif selected.scope in {
                         ApprovalScope.SCOPED,
                         ApprovalScope.REMEMBERED,
                     }:
-                        self._scoped_grants.add((next_capability, command_id))
+                        if len(self._scoped_grants) < _MAX_OPERATIONS_SCOPED_GRANTS:
+                            self._scoped_grants.add((next_capability, command_id))
+                        else:
+                            approved_once.add(next_capability)
                     else:
                         approved_once.add(next_capability)
-                    request_next()
+                    try:
+                        request_next()
+                    except Exception as error:
+                        failed = CommandResult(
+                            CommandStatus.FAILED,
+                            error=_bounded_safe_diagnostic(error),
+                            correlation_id=trace_id,
+                        )
+                        self._audit_result(
+                            command_id,
+                            trace_id,
+                            failed,
+                            payload,
+                            redacted_payload,
+                        )
 
-                approvals.set_terminal_sink(record.request.identifier, terminal)
+                try:
+                    approvals.set_terminal_sink(approval_id, terminal)
+                except BaseException:
+                    self._pending_approvals.discard(approval_id)
+                    try:
+                        approvals.withdraw(approval_id)
+                    except BaseException:
+                        pass
+                    raise
 
             request_next()
             return CommandResult(
@@ -417,11 +733,23 @@ class OperationsPaletteCommandPolicy:
                 correlation_id=trace_id,
             )
         except Exception as error:
-            return CommandResult(
+            failed = CommandResult(
                 CommandStatus.FAILED,
-                error=str(error),
-                correlation_id=context.trace_id,
+                error=_bounded_safe_diagnostic(error),
+                correlation_id=trace_id,
             )
+            if trace_id and payload is not None and redacted_payload is not None:
+                try:
+                    self._audit_result(
+                        command_id,
+                        trace_id,
+                        failed,
+                        payload,
+                        redacted_payload,
+                    )
+                except Exception:
+                    pass
+            return failed
 
 
 class OperationObjectKind(str, Enum):
@@ -436,16 +764,27 @@ class OperationsPaletteOptions:
     max_items: int = DEFAULT_OPERATIONS_CATALOG_ITEMS
 
     def __post_init__(self) -> None:
+        source = "avui.widgets.OperationsPaletteOptions"
         if (
             type(self.recent_capacity) is not int
             or not 0 <= self.recent_capacity <= MAX_OPERATIONS_RECENT_CAPACITY
         ):
-            raise ValueError("operations palette recent capacity must be in [0,256]")
+            raise _operations_argument(
+                "operations palette recent capacity must be in [0, 256]",
+                "recent_capacity",
+                source,
+                context={"minimum": 0, "maximum": MAX_OPERATIONS_RECENT_CAPACITY},
+            )
         if (
             type(self.max_items) is not int
             or not 1 <= self.max_items <= MAX_OPERATIONS_CATALOG_ITEMS
         ):
-            raise ValueError("operations palette item bound must be in [1,65536]")
+            raise _operations_argument(
+                "operations palette item bound must be in [1, 65536]",
+                "max_items",
+                source,
+                context={"minimum": 1, "maximum": MAX_OPERATIONS_CATALOG_ITEMS},
+            )
 
 
 @dataclass(slots=True)
@@ -566,20 +905,45 @@ class OperationsPaletteCatalog:
         options: OperationsPaletteOptions = OperationsPaletteOptions(),
         command_policy: OperationsPaletteCommandPolicy | None = None,
     ) -> None:
+        source = "avui.widgets.OperationsPaletteCatalog"
         if not isinstance(commands, CommandRegistry):
-            raise TypeError("operations palette requires a CommandRegistry")
+            raise _operations_argument(
+                "operations palette requires a CommandRegistry",
+                "commands",
+                source,
+            )
         if providers is not None and not isinstance(providers, ProviderManager):
-            raise TypeError("operations palette providers must be typed or None")
+            raise _operations_argument(
+                "operations palette providers must be a ProviderManager or None",
+                "providers",
+                source,
+            )
         if widgets is not None and not isinstance(widgets, WidgetTree):
-            raise TypeError("operations palette widget tree must be typed or None")
+            raise _operations_argument(
+                "operations palette widget tree must be a WidgetTree or None",
+                "widgets",
+                source,
+            )
         if not isinstance(options, OperationsPaletteOptions):
-            raise TypeError("operations palette options must be typed")
+            raise _operations_argument(
+                "operations palette options must be OperationsPaletteOptions",
+                "options",
+                source,
+            )
         if command_policy is not None and not isinstance(
             command_policy, OperationsPaletteCommandPolicy
         ):
-            raise TypeError("operations palette command policy must be typed or None")
+            raise _operations_argument(
+                "operations palette command policy must be typed or None",
+                "command_policy",
+                source,
+            )
         if command_policy is not None and command_policy.commands is not commands:
-            raise ValueError("operations palette policy uses a different registry")
+            raise _operations_argument(
+                "operations palette command policy uses a different registry",
+                "command_policy",
+                source,
+            )
         self._commands: CommandRegistry | None = commands
         self._providers: ProviderManager | None = providers
         self._widgets: WidgetTree | None = widgets
@@ -608,6 +972,7 @@ class OperationsPaletteCatalog:
         self._providers = None
         self._widgets = None
         self._command_policy = None
+        self._recent.clear()
         if self._observer_finalizer.alive:
             self._observer_finalizer()
 
@@ -656,10 +1021,18 @@ class OperationsPaletteCatalog:
         context: CommandContext | None = None,
     ) -> OperationsPaletteProjection:
         if not isinstance(query, str):
-            raise TypeError("operations palette query must be a string")
-        selected_context = context or CommandContext()
+            raise _operations_argument(
+                "operations palette query must be a string",
+                "query",
+                "avui.widgets.operations_palette.OperationsPaletteCatalog.project",
+            )
+        selected_context = CommandContext() if context is None else context
         if not isinstance(selected_context, CommandContext):
-            raise TypeError("operations palette context must be typed")
+            raise _operations_argument(
+                "operations palette context must be a CommandContext or None",
+                "context",
+                "avui.widgets.operations_palette.OperationsPaletteCatalog.project",
+            )
         command_registry = self._commands
         if self._closed or command_registry is None:
             raise WidgetError(
@@ -900,7 +1273,18 @@ class OperationsPaletteCatalog:
         context: CommandContext | None = None,
     ) -> OperationsPaletteProjection:
         if not isinstance(model, KeyedListModel):
-            raise TypeError("operations palette target must be a KeyedListModel")
+            raise _operations_argument(
+                "operations palette target must be a KeyedListModel",
+                "model",
+                "avui.widgets.operations_palette.OperationsPaletteCatalog.populate",
+            )
+        if model.declared_key != "id":
+            raise _operations_argument(
+                "operations palette target model must use the 'id' key field",
+                "model",
+                "avui.widgets.operations_palette.OperationsPaletteCatalog.populate",
+                context={"expected_key": "id", "actual_key": model.declared_key},
+            )
         projection = self.project(query, context)
         model.replace_all(projection.records)
         return projection
@@ -915,14 +1299,43 @@ class OperationsPaletteBinding:
         palette: CommandPalette,
         context: Callable[[], CommandContext] | None = None,
     ) -> None:
+        source = "avui.widgets.OperationsPaletteBinding"
         if not isinstance(catalog, OperationsPaletteCatalog):
-            raise TypeError("operations binding requires a typed catalog")
+            raise _operations_argument(
+                "operations binding requires an OperationsPaletteCatalog",
+                "catalog",
+                source,
+            )
         if not isinstance(palette, CommandPalette):
-            raise TypeError("operations binding requires a CommandPalette")
+            raise _operations_argument(
+                "operations binding requires a CommandPalette",
+                "palette",
+                source,
+            )
         if context is not None and not callable(context):
-            raise TypeError("operations binding context must be callable or None")
+            raise _operations_argument(
+                "operations binding context must be callable or None",
+                "context",
+                source,
+            )
         if palette.model_pre_filtered:
-            raise ValueError("command palette already has a projector")
+            raise _operations_argument(
+                "command palette already has a projector",
+                "palette",
+                source,
+            )
+        if palette._model_refresh is not None:
+            raise _operations_argument(
+                "command palette already has a model refresh callback",
+                "palette",
+                source,
+            )
+        if catalog._command_policy is not None and palette._command_invoker is not None:
+            raise _operations_argument(
+                "command palette already has a command invoker",
+                "palette",
+                source,
+            )
         self._catalog: OperationsPaletteCatalog | None = catalog
         self._palette: CommandPalette | None = palette
         self._context: Callable[[], CommandContext] | None = context
@@ -932,6 +1345,11 @@ class OperationsPaletteBinding:
         self._closed = False
         self._last_projection = OperationsPaletteProjection()
         self._filter_observer = 0
+        self._owns_pre_filtered = False
+        self._installed_refresh: Callable[[], None] | None = None
+        self._installed_invoker: (
+            Callable[[str, dict[str, Any], CommandContext], CommandResult] | None
+        ) = None
 
         owner = weakref.ref(self)
 
@@ -946,10 +1364,13 @@ class OperationsPaletteBinding:
                 selected.refresh()
 
         try:
+            self._owns_pre_filtered = True
             palette.set_model_pre_filtered(True)
+            self._installed_refresh = refresh_before_open
             palette.set_model_refresh(refresh_before_open)
             if self._command_policy is not None:
-                palette.set_command_invoker(self._command_policy.invoke)
+                self._installed_invoker = self._command_policy.invoke
+                palette.set_command_invoker(self._installed_invoker)
             self._filter_observer = palette.filter_property.add_observer(filter_changed)
             self.refresh()
         except BaseException as construction_error:
@@ -998,6 +1419,9 @@ class OperationsPaletteBinding:
         self._closed = True
         palette, self._palette = self._palette, None
         observer, self._filter_observer = self._filter_observer, 0
+        owns_pre_filtered, self._owns_pre_filtered = self._owns_pre_filtered, False
+        installed_refresh, self._installed_refresh = self._installed_refresh, None
+        installed_invoker, self._installed_invoker = self._installed_invoker, None
         self._catalog = None
         self._context = None
         self._command_policy = None
@@ -1007,15 +1431,21 @@ class OperationsPaletteBinding:
                 palette.filter_property.remove_observer(observer)
             except BaseException as error:
                 errors.append(error)
-        if palette is not None:
+        if palette is not None and owns_pre_filtered:
             try:
                 palette.set_model_pre_filtered(False)
             except BaseException as error:
                 errors.append(error)
+        if palette is not None and palette._model_refresh is installed_refresh:
             try:
                 palette.set_model_refresh(None)
             except BaseException as error:
                 errors.append(error)
+        if (
+            palette is not None
+            and installed_invoker is not None
+            and palette._command_invoker is installed_invoker
+        ):
             try:
                 palette.set_command_invoker(None)
             except BaseException as error:

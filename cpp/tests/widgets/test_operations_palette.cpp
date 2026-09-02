@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <avui/data/manager.hpp>
 #include <avui/data/providers.hpp>
@@ -255,6 +257,112 @@ TEST(OperationsPalette,
     EXPECT_EQ(again.status, commands::CommandStatus::Completed);
     EXPECT_EQ(received.size(), 2u);
     EXPECT_TRUE(approvals.pending_identifiers().empty());
+}
+
+TEST(OperationsPalette,
+     PolicyBoundsAuthoritySanitizesFailuresAndWithdrawsOwnedApproval) {
+  VirtualClock clock;
+  Application application("policy-close", clock);
+  EventEmitter emitter{[&] { return application.next_sequence(); }, clock,
+                       "policy-close"};
+  commands::CommandRegistry commands{emitter};
+  ASSERT_TRUE(commands.register_command("deploy.apply", "Deploy", {},
+                                        commands::CommandExposure::local_only(),
+                                        {"process.execute"}));
+  commands.add_handler("deploy.apply", commands::HandlerTier::Application, "",
+                       nullptr, [](const commands::CommandContext &) {
+                         return commands::CommandResult::completed();
+                       });
+  ASSERT_TRUE(commands.register_command("unsafe.fail", "Fail"));
+  commands.add_handler(
+      "unsafe.fail", commands::HandlerTier::Application, "", nullptr,
+      [](const commands::CommandContext &) -> commands::CommandResult {
+        throw std::runtime_error("\x1b]52;clipboard\x07" +
+                                 std::string(2'000, 'x'));
+      });
+
+  control::AuditLog audit;
+  control::ApprovalRegistryOptions approval_options;
+  approval_options.trusted = true;
+  control::ApprovalRegistry approvals("avui://app/policy-close",
+                                      application.scheduler(), emitter, {},
+                                      approval_options, &audit);
+
+  std::set<std::string> excessive_grants;
+  for (std::size_t index = 0; index < 65; ++index) {
+    excessive_grants.insert("capability." + std::to_string(index));
+  }
+  EXPECT_THROW(
+      OperationsPaletteCommandPolicy(commands, "avui://app/policy-close",
+                                     approvals, audit, excessive_grants),
+      std::invalid_argument);
+  EXPECT_THROW(OperationsPaletteCommandPolicy(commands, "avui://app/other",
+                                              approvals, audit),
+               std::invalid_argument);
+
+  OperationsPaletteCommandPolicy policy(commands, "avui://app/policy-close",
+                                        approvals, audit, {},
+                                        [] { return "session-close"; });
+  const commands::CommandResult failure = policy.invoke("unsafe.fail", {}, {});
+  EXPECT_EQ(failure.status, commands::CommandStatus::Failed);
+  EXPECT_LE(failure.error.size(), 1'024u);
+  EXPECT_EQ(failure.error.find('\x1b'), std::string::npos);
+
+  const commands::CommandResult pending = policy.invoke("deploy.apply", {}, {});
+  ASSERT_EQ(pending.status, commands::CommandStatus::Pending);
+  ASSERT_EQ(approvals.pending_identifiers().size(), 1u);
+
+  policy.close();
+
+  EXPECT_TRUE(approvals.pending_identifiers().empty());
+  const std::vector<control::AuditRecord> records = audit.records();
+  const auto cancelled = std::find_if(
+      records.begin(), records.end(), [&](const control::AuditRecord &item) {
+        return item.event == "operation.result" &&
+               item.trace_id == pending.correlation_id;
+      });
+  ASSERT_NE(cancelled, records.end());
+  EXPECT_EQ(cancelled->status, "cancelled");
+  ASSERT_TRUE(cancelled->error_code.has_value());
+  EXPECT_EQ(*cancelled->error_code, "command.cancelled");
+  policy.close();
+}
+
+TEST(OperationsPalette,
+     CatalogAndBindingRejectConflictsAndPreserveCallerInvoker) {
+  VirtualClock clock;
+  Application application("binding-owner", clock);
+  EventEmitter emitter{[&] { return application.next_sequence(); }, clock,
+                       "binding-owner"};
+  commands::CommandRegistry commands{emitter};
+  OperationsPaletteCatalog catalog(commands);
+
+  data::KeyedListModel wrong_key("wrong-key", "key");
+  EXPECT_THROW(catalog.populate(wrong_key, ""), std::invalid_argument);
+
+  WidgetConfig refresh_config;
+  refresh_config.id = "refresh-conflict";
+  CommandPalette refresh_conflict(refresh_config);
+  refresh_conflict.set_model_refresh([] {});
+  EXPECT_THROW(OperationsPaletteBinding(catalog, refresh_conflict),
+               std::invalid_argument);
+  EXPECT_TRUE(refresh_conflict.has_model_refresh());
+  EXPECT_FALSE(refresh_conflict.model_pre_filtered());
+
+  WidgetConfig owner_config;
+  owner_config.id = "binding-owner";
+  CommandPalette owner_palette(owner_config);
+  owner_palette.set_command_invoker(
+      [](std::string_view, nlohmann::json, commands::CommandContext) {
+        return commands::CommandResult::completed();
+      });
+  {
+    OperationsPaletteBinding binding(catalog, owner_palette);
+    EXPECT_TRUE(owner_palette.has_command_invoker());
+    EXPECT_TRUE(owner_palette.has_model_refresh());
+  }
+  EXPECT_TRUE(owner_palette.has_command_invoker());
+  EXPECT_FALSE(owner_palette.has_model_refresh());
 }
 
 } // namespace

@@ -111,6 +111,7 @@ from avui.widgets import (
     CommandPalette,
     Grid,
     Menu,
+    OperationsPaletteOptions,
     ReplAdapterDiscoveryOptions,
     ReplAdapterOrigin,
     ReplAdapterRegistry,
@@ -143,6 +144,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "widgets" / "agent_transcript.py",
     PACKAGE_ROOT / "widgets" / "choice_surfaces.py",
     PACKAGE_ROOT / "widgets" / "containers.py",
+    PACKAGE_ROOT / "widgets" / "operations_palette.py",
     PACKAGE_ROOT / "widgets" / "table.py",
 )
 
@@ -348,6 +350,15 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "address": "avui://app/avui/view/main/widget/palette-errors",
         "parameter": "value",
         "source": "avui.widgets.choice_surfaces.CommandPalette.set_model_pre_filtered",
+    }
+
+    with pytest.raises(ArgumentError) as operations_declaration:
+        OperationsPaletteOptions(recent_capacity=-1)
+    assert operations_declaration.value.context == {
+        "maximum": 256,
+        "minimum": 0,
+        "parameter": "recent_capacity",
+        "source": "avui.widgets.OperationsPaletteOptions",
     }
 
     with pytest.raises(ArgumentError) as container_declaration:

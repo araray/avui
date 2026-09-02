@@ -168,6 +168,7 @@ public:
   std::size_t withdraw_session(std::string_view session_id);
   std::vector<std::string> identifiers() const;
   std::vector<std::string> pending_identifiers() const;
+  std::string_view app_address() const noexcept { return app_address_; }
 
   void close();
   bool closed() const noexcept { return closed_; }

@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R98; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R99; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -92,6 +92,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
+- The complete cross-runtime operations-palette boundary is reconciled with
+  restored AVUI-AGT-023 and the structured-error/resource/approval obligations.
+  Python public arguments now fail through bounded `ArgumentError`; both
+  runtimes cap configured grants at 64 validated capability IDs, require
+  canonical same-app approval routing, make command failures display-safe and
+  byte-bounded, withdraw and terminally audit policy-owned approvals on close,
+  refuse callback-slot conflicts, and preserve callbacks they do not own. The
+  manifest-scoped AVUI-PY-007 inventory is now **467 sites across 58 files**.
+  Next is the complete `data/provider_registry.py` boundary at 23 sites, then
+  `data/command.py` at 20. CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -16786,3 +16796,68 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   sites, followed by `data/provider_registry.py` at 23 and `data/command.py` at
   20. Next practical non-CI slice: convert the complete operations-palette
   boundary while preserving capability/approval and atomic catalog semantics.
+
+### R99 — reconciled operations-palette boundary and ownership (AVUI-AGT-023 COMPLETE; AVUI-PY-007 PARTIAL)
+
+- Reconciled the restored file-09 operations-palette requirement with its
+  file-05 widget, file-10 approval/control, file-13 audit, and file-14 bounded-
+  resource/error obligations. AVUI-AGT-023 remains honestly Done: this slice
+  fixes boundary and lifecycle contradictions in the existing complete
+  behavior; it does not infer completion merely from the restored prose.
+- Converted all **26** explicit bare `TypeError`/`ValueError` raises reachable
+  through the exported `python/avui/widgets/operations_palette.py` classes.
+  Capability-status/options declarations, policy/catalog/binding constructors,
+  capability lookup, projection, and population now raise catch-compatible
+  `ArgumentError` with exact parameter/public source and machine-readable
+  bounds or key context.
+- Capability grant admission is a bounded streaming validation: text and
+  non-iterables fail directly, hostile iterators are contained, duplicate or
+  malformed capability IDs fail at their exact item, and an infinite iterable
+  is consumed only through the 65th item needed to prove violation of the
+  64-item ceiling. Session IDs and trace IDs enforce valid Unicode, no NUL, and
+  the 256-byte control/audit bound. The policy also rejects non-application
+  addresses and approval registries belonging to a different application.
+- Command failure diagnostics returned to the palette are sanitized of terminal
+  control content and truncated to 1,024 UTF-8 bytes. Audit outcome codes are
+  now stable identifiers such as `command.failed`/`command.cancelled`, never an
+  arbitrary exception string. Approval grants retained by the policy are
+  bounded; errors while advancing a multi-capability continuation receive a
+  terminal operation result.
+- The policy tracks each exact approval it creates. `close()` withdraws all of
+  them exhaustively before releasing the registry/audit graph; the withdrawal
+  produces a correlated cancelled result, and repeated close is inert. The
+  live binding now reserves its projector/refresh/invoker slots before mutation,
+  rejects an existing conflicting owner, rolls back partial construction, and
+  clears refresh/invoker callbacks only when their identity is still the exact
+  callback it installed. A pre-existing invoker used without a policy and a
+  caller replacement made after binding are preserved.
+- `OperationsPaletteCatalog.populate()` now rejects a keyed-list model whose
+  declared key is not the required `id`, avoiding a late collision/malformed-
+  record path. Catalog close also releases its bounded recent-command tail.
+  The complete module is added to the no-bare-builtins source gate.
+- The native policy/catalog/binding now enforce the same same-application,
+  grant/session/trace/diagnostic, pending-approval withdrawal, stable audit-
+  code, keyed-model, and callback-slot ownership contracts. ApprovalRegistry
+  exposes its immutable application address for the authority check, while
+  CommandPalette exposes only boolean callback-slot presence for tests and
+  keeps ownership bookkeeping internal to its operations binding.
+- `docs/progress_matrix.md` records the strengthened AVUI-AGT-023 evidence and
+  advances AVUI-PY-007 to **21 converted modules**. The manifest-scoped inventory
+  dropped by all **26** operations-palette sites: **467 sites across 58 files
+  remain**. `data/provider_registry.py` is now largest at 23, followed by
+  `data/command.py` at 20 and `widgets/text_view.py` at 19.
+- Reconciled the stale AVUI-PY-005 matrix count with the checked generated API
+  manifest: the six curated facades currently expose **693 names**, comprising
+  **475 stable** and **218 provisional** symbols. The extra stable symbol is the
+  already-exported structured `ArgumentError`; no API artifact changed here.
+- Verification is green: **46 focused Python operations-palette/choice-
+  surface/public-error tests** and **4 focused native operations-palette tests
+  passed**; the complete Python suite passed **1938 tests with 18 expected
+  platform skips**, and all **1595 native CTest registrations passed**. The
+  warning-enabled native target build, repository Ruff, strict mypy across all
+  **230 source modules**, Python API/config-schema generated-artifact checks,
+  and diff hygiene are clean. No CI/workflow file was touched.
+- Next practical non-CI slice: convert and reconcile the complete
+  `python/avui/data/provider_registry.py` boundary, preserving lifecycle,
+  discovery, registration, and cleanup semantics while closing hostile-input
+  and ownership gaps exposed by the restored files 06, 13, and 14.

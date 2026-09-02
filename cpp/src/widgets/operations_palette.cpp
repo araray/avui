@@ -12,12 +12,48 @@
 #include <avui/control/approval.hpp>
 #include <avui/control/audit.hpp>
 #include <avui/core/address.hpp>
+#include <avui/text/sanitize.hpp>
+#include <avui/text/utf8.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/choice_surfaces.hpp>
 
 namespace avui::widgets {
 namespace {
+
+constexpr std::size_t kMaximumOperationsCapabilities = 64;
+constexpr std::size_t kMaximumOperationsSessionGrants = 1'024;
+constexpr std::size_t kMaximumOperationsScopedGrants = 4'096;
+constexpr std::size_t kMaximumOperationsIdentityBytes = 256;
+constexpr std::size_t kMaximumOperationsDiagnosticBytes = 1'024;
+constexpr std::size_t kMaximumOperationsDiagnosticScanBytes = 4'096;
+
+bool bounded_identity(std::string_view value, bool empty = false) {
+    return (empty || !value.empty()) &&
+           value.size() <= kMaximumOperationsIdentityBytes &&
+           value.find('\0') == std::string_view::npos &&
+           text::is_valid_utf8(value);
+}
+
+std::string bounded_safe_diagnostic(std::string_view value) {
+    const std::string_view prefix = value.substr(
+        0, std::min(value.size(), kMaximumOperationsDiagnosticScanBytes));
+    std::string output = text::sanitize(prefix);
+    std::replace(output.begin(), output.end(), '\n', ' ');
+    if (output.empty()) {
+        return "operations palette callback failed";
+    }
+    if (output.size() <= kMaximumOperationsDiagnosticBytes) {
+        return output;
+    }
+    constexpr std::string_view marker = "\xe2\x80\xa6";
+    output.resize(kMaximumOperationsDiagnosticBytes - marker.size());
+    while (!output.empty() && !text::is_valid_utf8(output)) {
+        output.pop_back();
+    }
+    output.append(marker);
+    return output;
+}
 
 class CatalogNode final : public tags::TaggableNode {
   public:
@@ -174,6 +210,7 @@ struct OperationsPaletteCommandPolicyState {
     std::set<std::string> configured_grants;
     std::set<std::string> session_grants;
     std::set<std::pair<std::string, std::string>> scoped_grants;
+    std::set<std::string> pending_approvals;
     OperationsPaletteCommandPolicy::SessionIdProvider session_id;
     std::uint64_t counter = 0;
     bool closed = false;
@@ -197,8 +234,7 @@ std::string selected_session_id(
     const OperationsPaletteCommandPolicyState& state) {
     const std::string selected =
         state.session_id ? state.session_id() : "local-agent-session";
-    if (selected.empty() || selected.size() > 256 ||
-        selected.find('\0') != std::string::npos) {
+    if (!bounded_identity(selected)) {
         throw std::invalid_argument(
             "operations policy session ID must be bounded text");
     }
@@ -255,7 +291,7 @@ void append_audit(OperationsPaletteCommandPolicyState& state,
                   std::string capability_result = "granted",
                   std::optional<std::string> approval_ref = std::nullopt,
                   std::optional<std::string> error_code = std::nullopt) {
-    if (state.closed || state.audit == nullptr) {
+    if (state.audit == nullptr) {
         throw std::logic_error("operations command policy is closed");
     }
     control::AuditEntry entry;
@@ -281,24 +317,26 @@ void append_audit(OperationsPaletteCommandPolicyState& state,
 void audit_result(OperationsPaletteCommandPolicyState& state,
                   const PendingPaletteInvocation& pending,
                   const commands::CommandResult& result) {
+    const std::string safe_error = result.error.empty()
+                                       ? std::string{}
+                                       : bounded_safe_diagnostic(result.error);
     nlohmann::json payload = {
         {"command", pending.command_id},
         {"arguments", pending.plan.effective_args},
         {"capabilities", pending.plan.capabilities},
-        {"error", result.error.empty() ? nlohmann::json(nullptr)
-                                        : nlohmann::json(result.error)}};
+        {"error", safe_error.empty() ? nlohmann::json(nullptr)
+                                     : nlohmann::json(safe_error)}};
     nlohmann::json redacted = payload;
     redacted["arguments"] = pending.plan.redacted_args;
-    std::optional<std::string> error;
+    std::optional<std::string> error_code;
     if (result.status != commands::CommandStatus::Completed &&
-        result.status != commands::CommandStatus::Pending &&
-        !result.error.empty()) {
-        error = result.error;
+        result.status != commands::CommandStatus::Pending) {
+        error_code = "command." + command_status(result.status);
     }
     append_audit(state, pending.trace_id, "operation.result",
                  command_status(result.status), pending.target, payload,
                  redacted, std::nullopt, "granted", std::nullopt,
-                 std::move(error));
+                 std::move(error_code));
 }
 
 commands::CommandResult execute_pending(
@@ -313,6 +351,10 @@ commands::CommandResult execute_pending(
     pending->context.trace_id = pending->trace_id;
     commands::CommandResult result = state->commands->invoke(
         pending->command_id, pending->arguments, pending->context);
+    if (result.status != commands::CommandStatus::Completed &&
+        result.status != commands::CommandStatus::Pending) {
+        result.error = bounded_safe_diagnostic(result.error);
+    }
     if (result.status == commands::CommandStatus::Pending) {
         const std::weak_ptr<OperationsPaletteCommandPolicyState> weak_state =
             state;
@@ -367,33 +409,79 @@ void request_next(
     request.capability_resource = pending->target;
     const control::ApprovalRecord record =
         state->approvals->create(std::move(request));
+    const std::string approval_id = record.request.identifier;
+    state->pending_approvals.insert(approval_id);
     const std::weak_ptr<OperationsPaletteCommandPolicyState> weak_state = state;
-    state->approvals->set_terminal_sink(
-        record.request.identifier,
-        [weak_state, pending, capability = *next](
-            const control::ApprovalRecord& selected) {
-            const auto state = weak_state.lock();
-            if (!state || state->closed) {
-                return;
-            }
-            if (selected.verdict != control::ApprovalVerdict::Allow) {
-                commands::CommandResult denied = commands::CommandResult::failed(
-                    "operator denied command capability");
-                denied.correlation_id = pending->trace_id;
-                audit_result(*state, *pending, denied);
-                return;
-            }
-            if (selected.scope == control::ApprovalScope::Session) {
-                state->session_grants.insert(capability);
-            } else if (selected.scope == control::ApprovalScope::Scoped ||
-                       selected.scope == control::ApprovalScope::Remembered) {
-                state->scoped_grants.insert(
-                    {capability, pending->command_id});
-            } else {
-                pending->approved_once.insert(capability);
-            }
-            request_next(state, pending);
-        });
+    try {
+        state->approvals->set_terminal_sink(
+            approval_id,
+            [weak_state, pending, approval_id, capability = *next](
+                const control::ApprovalRecord& selected) {
+                const auto state = weak_state.lock();
+                if (!state) {
+                    return;
+                }
+                state->pending_approvals.erase(approval_id);
+                if (state->closed || !selected.verdict.has_value()) {
+                    commands::CommandResult cancelled;
+                    cancelled.status = commands::CommandStatus::Cancelled;
+                    cancelled.error = "command approval was withdrawn";
+                    cancelled.correlation_id = pending->trace_id;
+                    audit_result(*state, *pending, cancelled);
+                    return;
+                }
+                if (selected.verdict != control::ApprovalVerdict::Allow) {
+                    commands::CommandResult denied =
+                        commands::CommandResult::failed(
+                            "operator denied command capability");
+                    denied.correlation_id = pending->trace_id;
+                    audit_result(*state, *pending, denied);
+                    return;
+                }
+                if (selected.scope == control::ApprovalScope::Session) {
+                    if (state->session_grants.size() <
+                        kMaximumOperationsSessionGrants) {
+                        state->session_grants.insert(capability);
+                    } else {
+                        pending->approved_once.insert(capability);
+                    }
+                } else if (selected.scope == control::ApprovalScope::Scoped ||
+                           selected.scope ==
+                               control::ApprovalScope::Remembered) {
+                    if (state->scoped_grants.size() <
+                        kMaximumOperationsScopedGrants) {
+                        state->scoped_grants.insert(
+                            {capability, pending->command_id});
+                    } else {
+                        pending->approved_once.insert(capability);
+                    }
+                } else {
+                    pending->approved_once.insert(capability);
+                }
+                try {
+                    request_next(state, pending);
+                } catch (const std::exception& error) {
+                    commands::CommandResult failed =
+                        commands::CommandResult::failed(
+                            bounded_safe_diagnostic(error.what()));
+                    failed.correlation_id = pending->trace_id;
+                    audit_result(*state, *pending, failed);
+                } catch (...) {
+                    commands::CommandResult failed =
+                        commands::CommandResult::failed(
+                            "operations palette callback failed");
+                    failed.correlation_id = pending->trace_id;
+                    audit_result(*state, *pending, failed);
+                }
+            });
+    } catch (...) {
+        state->pending_approvals.erase(approval_id);
+        try {
+            state->approvals->withdraw(approval_id);
+        } catch (...) {
+        }
+        throw;
+    }
 }
 
 } // namespace
@@ -407,6 +495,15 @@ OperationsPaletteCommandPolicy::OperationsPaletteCommandPolicy(
         avui::parse(app_address).object_class() != "app") {
         throw std::invalid_argument(
             "operations policy application address must be canonical");
+    }
+    if (approvals.app_address() != app_address) {
+        throw std::invalid_argument(
+            "operations policy approval registry belongs to a different "
+            "application");
+    }
+    if (granted_capabilities.size() > kMaximumOperationsCapabilities) {
+        throw std::invalid_argument(
+            "operations policy grants exceed their 64-item bound");
     }
     for (const std::string& capability : granted_capabilities) {
         if (!commands::valid_capability_id(capability)) {
@@ -428,6 +525,16 @@ OperationsPaletteCommandPolicy::~OperationsPaletteCommandPolicy() { close(); }
 OperationsCapabilityStatus OperationsPaletteCommandPolicy::capability_status(
     std::string_view command_id, std::string_view capability,
     const commands::CommandContext&) const {
+    if (command_id.empty() || command_id.size() > 1'024 ||
+        command_id.find('\0') != std::string_view::npos ||
+        !text::is_valid_utf8(command_id)) {
+        throw std::invalid_argument(
+            "operations capability command ID must be bounded valid text");
+    }
+    if (!commands::valid_capability_id(capability)) {
+        throw std::invalid_argument(
+            "operations capability must be a bounded capability ID");
+    }
     if (!state_) {
         return {false, "command policy is closed"};
     }
@@ -441,6 +548,11 @@ commands::CommandResult OperationsPaletteCommandPolicy::invoke(
         return commands::CommandResult::failed(
             "operations command policy is closed");
     }
+    if (!context.trace_id.empty() && !bounded_identity(context.trace_id)) {
+        return commands::CommandResult::failed(
+            "operations command trace ID must be bounded valid text");
+    }
+    const std::string requested_trace_id = context.trace_id;
     try {
         auto pending = std::make_shared<PendingPaletteInvocation>();
         pending->command_id = std::string(command_id);
@@ -486,8 +598,14 @@ commands::CommandResult OperationsPaletteCommandPolicy::invoke(
         return result;
     } catch (const std::exception& error) {
         commands::CommandResult result =
-            commands::CommandResult::failed(error.what());
-        result.correlation_id = context.trace_id;
+            commands::CommandResult::failed(
+                bounded_safe_diagnostic(error.what()));
+        result.correlation_id = requested_trace_id;
+        return result;
+    } catch (...) {
+        commands::CommandResult result = commands::CommandResult::failed(
+            "operations palette callback failed");
+        result.correlation_id = requested_trace_id;
         return result;
     }
 }
@@ -502,6 +620,18 @@ void OperationsPaletteCommandPolicy::close() noexcept {
         return;
     }
     state_->closed = true;
+    control::ApprovalRegistry* approvals = state_->approvals;
+    const std::vector<std::string> pending(state_->pending_approvals.begin(),
+                                           state_->pending_approvals.end());
+    if (approvals != nullptr) {
+        for (const std::string& identifier : pending) {
+            try {
+                approvals->withdraw(identifier);
+            } catch (...) {
+            }
+        }
+    }
+    state_->pending_approvals.clear();
     state_->commands = nullptr;
     state_->approvals = nullptr;
     state_->audit = nullptr;
@@ -834,6 +964,10 @@ OperationsPaletteProjection OperationsPaletteCatalog::project(
 OperationsPaletteProjection OperationsPaletteCatalog::populate(
     data::KeyedListModel& model, std::string_view query,
     const commands::CommandContext& context) const {
+    if (model.declared_key() != "id") {
+        throw std::invalid_argument(
+            "operations palette target model must use the 'id' key field");
+    }
     OperationsPaletteProjection projection = project(query, context);
     model.replace_all(projection.records);
     return projection;
@@ -849,16 +983,26 @@ OperationsPaletteBinding::OperationsPaletteBinding(
     if (palette_.model_pre_filtered()) {
         throw std::invalid_argument("command palette already has a projector");
     }
+    if (palette_.model_refresh_) {
+        throw std::invalid_argument(
+            "command palette already has a model refresh callback");
+    }
+    if (command_policy_ != nullptr && palette_.command_invoker_) {
+        throw std::invalid_argument(
+            "command palette already has a command invoker");
+    }
     palette_.set_model_pre_filtered(true);
     try {
-        palette_.set_model_refresh([this] { refresh(); });
+        palette_.model_refresh_ = [this] { refresh(); };
+        palette_.model_refresh_owner_ = this;
         if (command_policy_ != nullptr) {
-            palette_.set_command_invoker(
+            palette_.command_invoker_ =
                 [this](std::string_view id, nlohmann::json arguments,
                        commands::CommandContext context) {
                     return command_policy_->invoke(
                         id, std::move(arguments), std::move(context));
-                });
+                };
+            palette_.command_invoker_owner_ = this;
         }
         filter_observer_ = palette_.filter_property().add_observer(
             [this](const std::string&, const std::string&) { refresh(); });
@@ -868,8 +1012,14 @@ OperationsPaletteBinding::OperationsPaletteBinding(
             palette_.filter_property().remove_observer(filter_observer_);
             filter_observer_ = 0;
         }
-        palette_.set_model_refresh({});
-        palette_.set_command_invoker({});
+        if (palette_.model_refresh_owner_ == this) {
+            palette_.model_refresh_ = {};
+            palette_.model_refresh_owner_ = nullptr;
+        }
+        if (palette_.command_invoker_owner_ == this) {
+            palette_.command_invoker_ = {};
+            palette_.command_invoker_owner_ = nullptr;
+        }
         palette_.set_model_pre_filtered(false);
         throw;
     }
@@ -880,8 +1030,14 @@ OperationsPaletteBinding::~OperationsPaletteBinding() {
         palette_.filter_property().remove_observer(filter_observer_);
     }
     palette_.set_model_pre_filtered(false);
-    palette_.set_model_refresh({});
-    palette_.set_command_invoker({});
+    if (palette_.model_refresh_owner_ == this) {
+        palette_.model_refresh_ = {};
+        palette_.model_refresh_owner_ = nullptr;
+    }
+    if (palette_.command_invoker_owner_ == this) {
+        palette_.command_invoker_ = {};
+        palette_.command_invoker_owner_ = nullptr;
+    }
 }
 
 const OperationsPaletteProjection& OperationsPaletteBinding::refresh() {

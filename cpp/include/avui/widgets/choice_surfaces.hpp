@@ -22,6 +22,7 @@ namespace avui::widgets {
 
 class ChoicePopupLayer;
 class ChoicePopupPanel;
+class OperationsPaletteBinding;
 
 inline constexpr std::size_t kMaxPaletteArgumentFields = 64;
 inline constexpr std::size_t kMaxPaletteArgumentValueBytes = 16 * 1024;
@@ -95,6 +96,7 @@ class ChoiceSurface : public DataWidget {
     friend class ChoicePopupLayer;
     friend class ChoicePopupPanel;
     friend class CommandPalette;
+    friend class OperationsPaletteBinding;
 
     struct Item {
         nlohmann::json key;
@@ -174,9 +176,11 @@ class ChoiceSurface : public DataWidget {
     std::vector<std::size_t> root_projection_;
     bool model_pre_filtered_ = false;
     std::function<void()> model_refresh_;
+    const void* model_refresh_owner_ = nullptr;
     std::function<commands::CommandResult(
         std::string_view, nlohmann::json, commands::CommandContext)>
         command_invoker_;
+    const void* command_invoker_owner_ = nullptr;
     std::vector<nlohmann::json> separator_keys_;
     nlohmann::json submenu_defs_ = nlohmann::json::array();
     std::string structure_error_;
@@ -259,11 +263,19 @@ class CommandPalette final : public ChoiceSurface {
         std::string_view, nlohmann::json, commands::CommandContext)>;
     void set_command_invoker(CommandInvoker invoker) {
         command_invoker_ = std::move(invoker);
+        command_invoker_owner_ = nullptr;
+    }
+    bool has_command_invoker() const noexcept {
+        return static_cast<bool>(command_invoker_);
     }
     bool model_pre_filtered() const noexcept { return model_pre_filtered_; }
     void set_model_pre_filtered(bool value);
     void set_model_refresh(std::function<void()> refresh) {
         model_refresh_ = std::move(refresh);
+        model_refresh_owner_ = nullptr;
+    }
+    bool has_model_refresh() const noexcept {
+        return static_cast<bool>(model_refresh_);
     }
 };
 

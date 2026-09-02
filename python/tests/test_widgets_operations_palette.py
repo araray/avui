@@ -24,11 +24,13 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.data import KeyedListModel, ProviderConfig, ProviderManager, StaticProvider
+from avui.errors import ArgumentError
 from avui.runtime import Application, EventEmitter, VirtualClock
 from avui.tags import Provenance
 from avui.widget import Property, WidgetConfig, WidgetTree, WidgetTreeConfig
 from avui.widgets import CommandPalette, Label
 from avui.widgets.operations_palette import (
+    OperationsCapabilityStatus,
     OperationsPaletteBinding,
     OperationsPaletteCatalog,
     OperationsPaletteCommandPolicy,
@@ -36,10 +38,91 @@ from avui.widgets.operations_palette import (
 )
 
 
-def _record(
-    records: list[dict[str, Any]], record_id: str
-) -> dict[str, Any] | None:
+def _record(records: list[dict[str, Any]], record_id: str) -> dict[str, Any] | None:
     return next((item for item in records if item["id"] == record_id), None)
+
+
+def test_operations_public_arguments_are_structured_and_bounded() -> None:
+    with pytest.raises(ArgumentError) as status_failure:
+        OperationsCapabilityStatus(1)  # type: ignore[arg-type]
+    assert status_failure.value.context == {
+        "parameter": "granted",
+        "source": "avui.widgets.OperationsCapabilityStatus",
+    }
+
+    with pytest.raises(ArgumentError) as options_failure:
+        OperationsPaletteOptions(max_items=0)
+    assert options_failure.value.context == {
+        "maximum": 65_536,
+        "minimum": 1,
+        "parameter": "max_items",
+        "source": "avui.widgets.OperationsPaletteOptions",
+    }
+
+    with pytest.raises(ArgumentError) as catalog_failure:
+        OperationsPaletteCatalog(object())  # type: ignore[arg-type]
+    assert catalog_failure.value.context == {
+        "parameter": "commands",
+        "source": "avui.widgets.OperationsPaletteCatalog",
+    }
+
+    clock = VirtualClock()
+    commands = CommandRegistry(EventEmitter(lambda: 1, clock, "arguments"))
+    catalog = OperationsPaletteCatalog(commands)
+    with pytest.raises(ArgumentError) as query_failure:
+        catalog.project(object())  # type: ignore[arg-type]
+    assert query_failure.value.context == {
+        "parameter": "query",
+        "source": "avui.widgets.operations_palette.OperationsPaletteCatalog.project",
+    }
+    with pytest.raises(ArgumentError) as model_failure:
+        catalog.populate(KeyedListModel("wrong-key", "key"))
+    assert model_failure.value.context == {
+        "actual_key": "key",
+        "expected_key": "id",
+        "parameter": "model",
+        "source": "avui.widgets.operations_palette.OperationsPaletteCatalog.populate",
+    }
+    catalog.close()
+
+
+def test_operations_policy_rejects_hostile_grant_stream_at_exact_bound() -> None:
+    clock = VirtualClock()
+    application = Application("grant-bound", clock)
+    emitter = EventEmitter(application.next_sequence, clock, "grant-bound")
+    commands = CommandRegistry(emitter)
+    audit = AuditLog()
+    approvals = ApprovalRegistry(
+        "avui://app/grant-bound",
+        application.scheduler,
+        emitter,
+        audit=audit,
+        trusted=True,
+    )
+    consumed: list[int] = []
+
+    def grants() -> Any:
+        index = 0
+        while True:
+            consumed.append(index)
+            yield f"capability.{index}"
+            index += 1
+
+    with pytest.raises(ArgumentError) as failure:
+        OperationsPaletteCommandPolicy(
+            commands,
+            "avui://app/grant-bound",
+            approvals,
+            audit,
+            granted_capabilities=grants(),
+        )
+    assert failure.value.context == {
+        "maximum_items": 64,
+        "parameter": "granted_capabilities",
+        "source": "avui.widgets.OperationsPaletteCommandPolicy",
+    }
+    assert consumed == list(range(65))
+    approvals.close()
 
 
 def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
@@ -80,9 +163,7 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
     providers = ProviderManager(application)
     providers.add(StaticProvider(ProviderConfig("metrics"), 42))
 
-    tree = WidgetTree(
-        WidgetTreeConfig(application.queue, command_registry=commands)
-    )
+    tree = WidgetTree(WidgetTreeConfig(application.queue, command_registry=commands))
     target = Label(WidgetConfig("status"))
     target.assign_tag("user:critical", Provenance.CODE)
     tree.mount_root(target)
@@ -175,9 +256,7 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
         OperationsPaletteBinding(catalog, failed_palette, unavailable_context)
     assert not failed_palette.model_pre_filtered
     assert failed_palette._model_refresh is None
-    assert (
-        failed_palette.filter_property.observer_count == failed_filter_observers
-    )
+    assert failed_palette.filter_property.observer_count == failed_filter_observers
 
     bounded = OperationsPaletteCatalog(
         commands,
@@ -197,9 +276,7 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
 def test_capability_search_routes_consent_before_audited_invocation() -> None:
     clock = VirtualClock()
     application = Application("guarded-operations", clock)
-    emitter = EventEmitter(
-        application.next_sequence, clock, "guarded-operations"
-    )
+    emitter = EventEmitter(application.next_sequence, clock, "guarded-operations")
     commands = CommandRegistry(emitter)
     received: list[dict[str, Any]] = []
     assert commands.register_command(
@@ -265,9 +342,7 @@ def test_capability_search_routes_consent_before_audited_invocation() -> None:
     assert direct["disabled"] is False
     assert direct["capabilities"] == ["process.execute"]
     assert direct["unmet_capabilities"] == ["process.execute"]
-    assert direct["capability_warning"] == (
-        "approval required: process.execute"
-    )
+    assert direct["capability_warning"] == ("approval required: process.execute")
 
     secret = "must-not-be-retained"
     result = policy.invoke(
@@ -280,9 +355,7 @@ def test_capability_search_routes_consent_before_audited_invocation() -> None:
     pending = approvals.pending_identifiers
     assert len(pending) == 1
     approvals.present(pending[0])
-    approvals.decide_operator(
-        pending[0], ApprovalVerdict.ALLOW, ApprovalScope.SESSION
-    )
+    approvals.decide_operator(pending[0], ApprovalVerdict.ALLOW, ApprovalScope.SESSION)
     assert received == [{"environment": "staging", "token": secret}]
     operation_records = [
         record
@@ -293,9 +366,7 @@ def test_capability_search_routes_consent_before_audited_invocation() -> None:
         "operation.invoke",
         "operation.result",
     ]
-    assert {record.trace_id for record in operation_records} == {
-        result.correlation_id
-    }
+    assert {record.trace_id for record in operation_records} == {result.correlation_id}
     assert "arguments.token" in operation_records[0].redaction_fields
 
     again = policy.invoke(
@@ -312,6 +383,101 @@ def test_capability_search_routes_consent_before_audited_invocation() -> None:
     approvals.close()
 
 
+def test_policy_close_withdraws_owned_approval_and_audits_cancellation() -> None:
+    clock = VirtualClock()
+    application = Application("policy-close", clock)
+    emitter = EventEmitter(application.next_sequence, clock, "policy-close")
+    commands = CommandRegistry(emitter)
+    assert commands.register_command(
+        "deploy.apply",
+        "Deploy",
+        capabilities=("process.execute",),
+    )
+    commands.add_handler(
+        "deploy.apply",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: CommandResult.completed(),
+    )
+    audit = AuditLog()
+    approvals = ApprovalRegistry(
+        "avui://app/policy-close",
+        application.scheduler,
+        emitter,
+        audit=audit,
+        trusted=True,
+    )
+    policy = OperationsPaletteCommandPolicy(
+        commands,
+        "avui://app/policy-close",
+        approvals,
+        audit,
+        session_id="session-close",
+    )
+
+    pending = policy.invoke("deploy.apply", {}, CommandContext())
+    assert pending.status is CommandStatus.PENDING
+    assert len(approvals.pending_identifiers) == 1
+
+    policy.close()
+
+    assert approvals.pending_identifiers == ()
+    operation_results = [
+        record for record in audit.records if record.event == "operation.result"
+    ]
+    assert len(operation_results) == 1
+    assert operation_results[0].status == "cancelled"
+    assert operation_results[0].error_code == "command.cancelled"
+    policy.close()
+    approvals.close()
+
+
+def test_policy_sanitizes_and_bounds_command_failure_diagnostics() -> None:
+    clock = VirtualClock()
+    application = Application("safe-failure", clock)
+    emitter = EventEmitter(application.next_sequence, clock, "safe-failure")
+    commands = CommandRegistry(emitter)
+    assert commands.register_command("unsafe.fail", "Fail")
+
+    def fail(_context: CommandContext) -> CommandResult:
+        raise RuntimeError("\x1b]52;clipboard\x07" + "x" * 2_000)
+
+    commands.add_handler(
+        "unsafe.fail",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        fail,
+    )
+    audit = AuditLog()
+    approvals = ApprovalRegistry(
+        "avui://app/safe-failure",
+        application.scheduler,
+        emitter,
+        audit=audit,
+        trusted=True,
+    )
+    policy = OperationsPaletteCommandPolicy(
+        commands,
+        "avui://app/safe-failure",
+        approvals,
+        audit,
+    )
+
+    result = policy.invoke("unsafe.fail", {}, CommandContext())
+
+    assert result.status is CommandStatus.FAILED
+    assert "\x1b" not in result.error
+    assert len(result.error.encode("utf-8")) <= 1_024
+    operation_result = next(
+        record for record in audit.records if record.event == "operation.result"
+    )
+    assert operation_result.error_code == "command.failed"
+    policy.close()
+    approvals.close()
+
+
 def test_catalog_close_is_terminal_after_hostile_observer_removal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -320,9 +486,7 @@ def test_catalog_close_is_terminal_after_hostile_observer_removal(
     calls: list[int] = []
     remove_observer = CommandRegistry.remove_observer
 
-    def hostile_remove(
-        selected: CommandRegistry, observer_id: int
-    ) -> bool:
+    def hostile_remove(selected: CommandRegistry, observer_id: int) -> bool:
         calls.append(observer_id)
         remove_observer(selected, observer_id)
         raise RuntimeError("observer removal failed after cleanup")
@@ -392,31 +556,23 @@ def test_binding_close_attempts_every_detach_and_becomes_terminal(
     set_pre_filtered = CommandPalette.set_model_pre_filtered
     set_model_refresh = CommandPalette.set_model_refresh
 
-    def hostile_remove(
-        selected: Property[Any], selected_observer_id: int
-    ) -> bool:
+    def hostile_remove(selected: Property[Any], selected_observer_id: int) -> bool:
         calls.append("observer")
         remove_observer(selected, selected_observer_id)
         raise RuntimeError("filter observer removal failed after cleanup")
 
-    def hostile_pre_filtered(
-        selected: CommandPalette, value: bool
-    ) -> bool:
+    def hostile_pre_filtered(selected: CommandPalette, value: bool) -> bool:
         calls.append("pre-filtered")
         set_pre_filtered(selected, value)
         raise RuntimeError("pre-filtered reset failed after cleanup")
 
-    def hostile_refresh(
-        selected: CommandPalette, refresh: Any
-    ) -> None:
+    def hostile_refresh(selected: CommandPalette, refresh: Any) -> None:
         calls.append("refresh")
         set_model_refresh(selected, refresh)
         raise RuntimeError("refresh reset failed after cleanup")
 
     monkeypatch.setattr(Property, "remove_observer", hostile_remove)
-    monkeypatch.setattr(
-        CommandPalette, "set_model_pre_filtered", hostile_pre_filtered
-    )
+    monkeypatch.setattr(CommandPalette, "set_model_pre_filtered", hostile_pre_filtered)
     monkeypatch.setattr(CommandPalette, "set_model_refresh", hostile_refresh)
 
     with pytest.raises(
@@ -451,9 +607,7 @@ def test_binding_construction_preserves_original_error_before_cleanup_faults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = VirtualClock()
-    commands = CommandRegistry(
-        EventEmitter(lambda: 1, clock, "binding-construction")
-    )
+    commands = CommandRegistry(EventEmitter(lambda: 1, clock, "binding-construction"))
     catalog = OperationsPaletteCatalog(commands)
     palette = CommandPalette(WidgetConfig("binding-construction"))
     filter_observers = palette.filter_property.observer_count
@@ -464,31 +618,23 @@ def test_binding_construction_preserves_original_error_before_cleanup_faults(
     def unavailable_context() -> CommandContext:
         raise RuntimeError("context construction failed")
 
-    def hostile_remove(
-        selected: Property[Any], observer_id: int
-    ) -> bool:
+    def hostile_remove(selected: Property[Any], observer_id: int) -> bool:
         remove_observer(selected, observer_id)
         raise RuntimeError("construction observer cleanup failed")
 
-    def hostile_pre_filtered(
-        selected: CommandPalette, value: bool
-    ) -> bool:
+    def hostile_pre_filtered(selected: CommandPalette, value: bool) -> bool:
         changed = set_pre_filtered(selected, value)
         if not value:
             raise RuntimeError("construction pre-filter cleanup failed")
         return changed
 
-    def hostile_refresh(
-        selected: CommandPalette, refresh: Any
-    ) -> None:
+    def hostile_refresh(selected: CommandPalette, refresh: Any) -> None:
         set_model_refresh(selected, refresh)
         if refresh is None:
             raise RuntimeError("construction refresh cleanup failed")
 
     monkeypatch.setattr(Property, "remove_observer", hostile_remove)
-    monkeypatch.setattr(
-        CommandPalette, "set_model_pre_filtered", hostile_pre_filtered
-    )
+    monkeypatch.setattr(CommandPalette, "set_model_pre_filtered", hostile_pre_filtered)
     monkeypatch.setattr(CommandPalette, "set_model_refresh", hostile_refresh)
 
     with pytest.raises(
@@ -513,25 +659,19 @@ def test_binding_construction_rolls_back_real_then_failing_initial_mode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = VirtualClock()
-    commands = CommandRegistry(
-        EventEmitter(lambda: 1, clock, "binding-initial-mode")
-    )
+    commands = CommandRegistry(EventEmitter(lambda: 1, clock, "binding-initial-mode"))
     catalog = OperationsPaletteCatalog(commands)
     palette = CommandPalette(WidgetConfig("binding-initial-mode"))
     filter_observers = palette.filter_property.observer_count
     set_pre_filtered = CommandPalette.set_model_pre_filtered
 
-    def hostile_initial_mode(
-        selected: CommandPalette, value: bool
-    ) -> bool:
+    def hostile_initial_mode(selected: CommandPalette, value: bool) -> bool:
         changed = set_pre_filtered(selected, value)
         if value:
             raise RuntimeError("initial mode failed after mutation")
         return changed
 
-    monkeypatch.setattr(
-        CommandPalette, "set_model_pre_filtered", hostile_initial_mode
-    )
+    monkeypatch.setattr(CommandPalette, "set_model_pre_filtered", hostile_initial_mode)
 
     with pytest.raises(RuntimeError, match="initial mode failed after mutation"):
         OperationsPaletteBinding(catalog, palette)
@@ -569,3 +709,69 @@ def test_binding_close_releases_catalog_palette_and_context_graph() -> None:
     assert palette_ref() is None
     assert context_ref() is None
     assert commands._observers == []
+
+
+def test_binding_preserves_callbacks_it_did_not_install_or_no_longer_owns() -> None:
+    clock = VirtualClock()
+    commands = CommandRegistry(EventEmitter(lambda: 1, clock, "binding-owner"))
+    catalog = OperationsPaletteCatalog(commands)
+    palette = CommandPalette(WidgetConfig("binding-owner"))
+
+    def existing_invoker(
+        _command: str,
+        _arguments: dict[str, Any],
+        _context: CommandContext,
+    ) -> CommandResult:
+        return CommandResult.completed()
+
+    palette.set_command_invoker(existing_invoker)
+    binding = OperationsPaletteBinding(catalog, palette)
+
+    def replacement_refresh() -> None:
+        return None
+
+    palette.set_model_refresh(replacement_refresh)
+    binding.close()
+
+    assert palette._model_refresh is replacement_refresh
+    assert palette._command_invoker is existing_invoker
+    catalog.close()
+
+
+def test_binding_rejects_existing_owned_callback_slots_before_mutation() -> None:
+    clock = VirtualClock()
+    application = Application("binding-conflict", clock)
+    emitter = EventEmitter(application.next_sequence, clock, "binding-conflict")
+    commands = CommandRegistry(emitter)
+    audit = AuditLog()
+    approvals = ApprovalRegistry(
+        "avui://app/binding-conflict",
+        application.scheduler,
+        emitter,
+        audit=audit,
+        trusted=True,
+    )
+    policy = OperationsPaletteCommandPolicy(
+        commands,
+        "avui://app/binding-conflict",
+        approvals,
+        audit,
+    )
+    catalog = OperationsPaletteCatalog(commands, command_policy=policy)
+    palette = CommandPalette(WidgetConfig("binding-conflict"))
+    palette.set_command_invoker(lambda *_args: CommandResult.completed())
+    observer_count = palette.filter_property.observer_count
+
+    with pytest.raises(ArgumentError) as failure:
+        OperationsPaletteBinding(catalog, palette)
+
+    assert failure.value.context == {
+        "parameter": "palette",
+        "source": "avui.widgets.OperationsPaletteBinding",
+    }
+    assert palette.filter_property.observer_count == observer_count
+    assert not palette.model_pre_filtered
+    assert palette._model_refresh is None
+    catalog.close()
+    policy.close()
+    approvals.close()
