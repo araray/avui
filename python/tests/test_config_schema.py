@@ -68,10 +68,15 @@ def test_binding_update_schema_matches_the_runtime_contract() -> None:
     for update in (
         {"mode": "sample-every-N", "sample_n": 5},
         {"mode": "sample-every-N", "n": 0},
+        {"mode": "sample-every-N", "n": 2**32},
         {"mode": "window", "window": 0},
+        {"mode": "window", "window": 9_223_372_036_854_775},
     ):
         assert tuple(validator.iter_errors({**base, "update": update}))
     assert tuple(validator.iter_errors({**base, "stale_after": 0}))
+    assert tuple(validator.iter_errors({**base, "stale_after": 9_223_372_036_854_775}))
+    assert tuple(validator.iter_errors({**base, "queue": {"depth": 1_000_001}}))
+    assert tuple(validator.iter_errors({**base, "transform": ["identity"] * 4_097}))
 
 
 def test_provider_scheduling_schema_matches_the_runtime_contract() -> None:
@@ -245,9 +250,7 @@ def test_approval_policy_schema_is_closed_typed_and_request_class_bounded() -> N
         },
         {
             "approvals": {
-                "timeouts": {
-                    "model.export": {"timeout_ms": 999, "on_timeout": "ask"}
-                }
+                "timeouts": {"model.export": {"timeout_ms": 999, "on_timeout": "ask"}}
             }
         },
     ):

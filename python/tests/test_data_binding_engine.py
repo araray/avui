@@ -11,6 +11,7 @@ import weakref
 
 import pytest
 
+from avui import ArgumentError
 from avui.data import (
     BindingContext,
     BindingDeclaration,
@@ -415,9 +416,7 @@ def test_engine_close_completes_bindings_scopes_and_executor_after_failures(
 
 def test_engine_close_releases_application_context_transforms_and_callbacks() -> None:
     class CallbackOwner:
-        def transform(
-            self, value: Any, _args: Mapping[str, Any]
-        ) -> TransformResult:
+        def transform(self, value: Any, _args: Mapping[str, Any]) -> TransformResult:
             return TransformResult.success(value)
 
         def observe(self, _record: Any) -> None:
@@ -455,9 +454,7 @@ def test_engine_close_releases_application_context_transforms_and_callbacks() ->
         _ = engine.application
     with pytest.raises(BindingError, match="validate after close"):
         engine.validate(
-            BindingDeclaration(
-                "late", "model:source.value", "model:target.value"
-            )
+            BindingDeclaration("late", "model:source.value", "model:target.value")
         )
     with pytest.raises(BindingError, match="error sink after close"):
         engine.set_error_sink(owner.observe)
@@ -820,7 +817,7 @@ def test_default_and_custom_fail_application_boundaries_are_explicit() -> None:
     assert len(records) == 1
 
 
-@pytest.mark.parametrize("invalid_id", [".", "..", "\ud800"])
+@pytest.mark.parametrize("invalid_id", [".", ".."])
 def test_invalid_address_segments_fail_before_scope_or_subscription(
     invalid_id: str,
 ) -> None:
@@ -839,3 +836,17 @@ def test_invalid_address_segments_fail_before_scope_or_subscription(
         fixture.engine.add(declaration)
     assert fixture.application.root_scope.child_count == 0
     assert fixture.engine.size == 0
+
+
+def test_invalid_unicode_binding_id_fails_at_value_construction() -> None:
+    with pytest.raises(ArgumentError) as failure:
+        BindingDeclaration(
+            "\ud800",
+            "model:source.value",
+            "model:target.value",
+            type="int",
+        )
+    assert failure.value.context == {
+        "parameter": "id",
+        "source": "avui.data.BindingDeclaration",
+    }

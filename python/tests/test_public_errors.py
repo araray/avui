@@ -41,6 +41,7 @@ from avui.backend import BackendErrorKind
 from avui.commands import CommandError as RuntimeCommandError
 from avui.data import BindingError as RuntimeBindingError
 from avui.data import (
+    BindingDeclaration,
     ColumnMeta,
     CommandSpec,
     CommandStreamExecutor,
@@ -69,9 +70,12 @@ from avui.data import (
     ProviderStateChange,
     SandboxHookRegistry,
     RetryConfig,
+    SourceLocation,
     StreamBatch,
     StreamBatchCounters,
+    WidgetBindingRegistry,
     json_type_matches,
+    parse_binding_ref,
     run_command_stream,
     run_file_read,
     run_process,
@@ -123,6 +127,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "_application.py",
     PACKAGE_ROOT / "_command.py",
     PACKAGE_ROOT / "data" / "command_stream.py",
+    PACKAGE_ROOT / "data" / "binding.py",
     PACKAGE_ROOT / "data" / "execution.py",
     PACKAGE_ROOT / "data" / "file.py",
     PACKAGE_ROOT / "data" / "models.py",
@@ -490,6 +495,42 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
     assert model_function.value.context == {
         "parameter": "type_name",
         "source": "avui.data.json_type_matches",
+    }
+
+    with pytest.raises(ArgumentError) as binding_location:
+        SourceLocation(line=-1)
+    assert binding_location.value.context == {
+        "maximum": 2**32 - 1,
+        "minimum": 0,
+        "parameter": "line",
+        "source": "avui.data.SourceLocation",
+    }
+
+    with pytest.raises(ArgumentError) as binding_declaration:
+        BindingDeclaration(
+            "binding-errors",
+            "model:source",
+            "widget:target.value",
+            direction="one-way",  # type: ignore[arg-type]
+        )
+    assert binding_declaration.value.context == {
+        "parameter": "direction",
+        "source": "avui.data.BindingDeclaration",
+    }
+
+    with pytest.raises(ArgumentError) as binding_reference:
+        parse_binding_ref(object())  # type: ignore[arg-type]
+    assert binding_reference.value.context == {
+        "parameter": "text",
+        "source": "avui.data.parse_binding_ref",
+    }
+
+    binding_registry = WidgetBindingRegistry()
+    with pytest.raises(ArgumentError) as binding_lookup:
+        binding_registry.property([], "text")  # type: ignore[arg-type]
+    assert binding_lookup.value.context == {
+        "parameter": "identifier",
+        "source": "avui.data.WidgetBindingRegistry.property",
     }
 
     with pytest.raises(ArgumentError) as model_declaration:

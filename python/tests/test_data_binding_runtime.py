@@ -53,6 +53,7 @@ from avui.data import (
     WidgetBindingRegistry,
     make_property_adapter,
 )
+from avui.data.binding import MAX_BINDING_ERROR_TEXT_BYTES
 from avui.core import Availability
 from avui.runtime import (
     Application,
@@ -128,9 +129,7 @@ class Fixture:
     def drain(self) -> int:
         return self.application.drain(4096)
 
-    def wait_until(
-        self, predicate: Callable[[], bool], timeout: float = 2.0
-    ) -> bool:
+    def wait_until(self, predicate: Callable[[], bool], timeout: float = 2.0) -> bool:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             self.drain()
@@ -473,9 +472,7 @@ def test_detach_cancels_binding_stale_timer_and_future_projection() -> None:
 
 def test_detach_releases_complete_runtime_graph_and_retained_samples() -> None:
     class CallbackOwner:
-        def transform(
-            self, value: Any, _args: Mapping[str, Any]
-        ) -> TransformResult:
+        def transform(self, value: Any, _args: Mapping[str, Any]) -> TransformResult:
             return TransformResult.success(value)
 
         def observe(self, _record: BindingErrorRecord) -> None:
@@ -497,9 +494,12 @@ def test_detach_releases_complete_runtime_graph_and_retained_samples() -> None:
         error_sink=owner.observe,
         error_boundary=owner.observe,
     )
-    assert binding._queue.push(
-        Sample(7.0, 0, sequence=1, source_id="avui://app/test/provider/source")
-    ) is BindingPush.QUEUED
+    assert (
+        binding._queue.push(
+            Sample(7.0, 0, sequence=1, source_id="avui://app/test/provider/source")
+        )
+        is BindingPush.QUEUED
+    )
     queue_counters = binding.queue_counters
 
     application_ref = weakref.ref(fixture.application)
@@ -684,6 +684,38 @@ def test_transform_and_validation_failures_capture_exact_context() -> None:
     assert transform.errors[0].sample_sequence == 1
     assert validation.counters.errors == 2
     assert validation.errors[-1].message.endswith("not in validate.enum")
+
+
+def test_hostile_transform_diagnostic_is_sanitized_and_bounded() -> None:
+    fixture = Fixture()
+    source = ObjectModel("source", {"value": 1.0})
+    fixture.models.add(source)
+    fixture.progress("target")
+    fixture.transforms.add(
+        "hostile",
+        lambda _value, _args: TransformResult.failure(
+            "\x1b]0;hidden title\x07\ud800" + "x" * 100_000
+        ),
+    )
+    binding = fixture.bind(
+        BindingDeclaration(
+            "hostile",
+            "model:source.value",
+            "widget:target.value",
+            transform=("hostile",),
+        )
+    )
+
+    source.set_field("value", 2.0)
+    fixture.drain()
+
+    assert binding.counters.errors == 1
+    message = binding.errors[0].message
+    assert len(message.encode("utf-8")) <= MAX_BINDING_ERROR_TEXT_BYTES
+    assert message.endswith("…")
+    assert "hidden title" not in message
+    assert "\x1b" not in message
+    assert "\ud800" not in message
 
 
 def test_nonfinite_transform_output_routes_to_error_policy() -> None:
@@ -883,15 +915,15 @@ def test_rejected_managed_transform_completion_times_out_and_recovers() -> None:
         fixture.drain()
         assert entered.wait(5)
         for _ in range(lane_capacity(Lane.PROVIDER)):
-            assert fixture.application.queue.post(
-                Message(Lane.PROVIDER, lambda: None)
-            ) is PostResult.ACCEPTED
+            assert (
+                fixture.application.queue.post(Message(Lane.PROVIDER, lambda: None))
+                is PostResult.ACCEPTED
+            )
 
         release.set()
         deadline = time.monotonic() + 5
         while (
-            binding.counters.worker_queue_rejected != 1
-            and time.monotonic() < deadline
+            binding.counters.worker_queue_rejected != 1 and time.monotonic() < deadline
         ):
             time.sleep(0.001)
         assert binding.counters.worker_queue_rejected == 1
@@ -1099,13 +1131,16 @@ def test_evicted_binding_pump_recovers_pending_update() -> None:
 
     source.set_field("value", 23)
     for index in range(lane_capacity(Lane.PROVIDER)):
-        assert application.queue.post(
-            Message(
-                Lane.PROVIDER,
-                lambda: None,
-                coalesce_key=f"binding-filler:{index}",
+        assert (
+            application.queue.post(
+                Message(
+                    Lane.PROVIDER,
+                    lambda: None,
+                    coalesce_key=f"binding-filler:{index}",
+                )
             )
-        ) is PostResult.ACCEPTED
+            is PostResult.ACCEPTED
+        )
     assert binding.queue_counters.delivered == 0
 
     clock.advance_ms(BINDING_PUMP_RECOVERY_MS)
@@ -1420,9 +1455,7 @@ def test_widget_binding_retains_resolved_adapters_across_registry_mutation() -> 
     )
     replacement_value = replacement.properties.find("value")
     assert replacement_value is not None
-    fixture.widgets.expose(
-        "source", "value", make_property_adapter(replacement_value)
-    )
+    fixture.widgets.expose("source", "value", make_property_adapter(replacement_value))
     assert fixture.widgets.unregister_widget("source")
     assert fixture.widgets.widget("source") is None
 

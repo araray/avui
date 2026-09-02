@@ -35,6 +35,7 @@ from .backpressure import (
     UpdateMode,
 )
 from .binding import (
+    MAX_BINDING_ERROR_TEXT_BYTES,
     NO_FALLBACK,
     BindingDeclaration,
     BindingDirection,
@@ -57,6 +58,7 @@ from .models import (
     json_type_matches,
     json_type_name,
 )
+from .parsers import sanitize_for_parsing
 from .sample import Sample, SampleQuality
 from .transform_executor import TransformExecutor
 from .transforms import TransformPlacement, TransformRegistry
@@ -68,6 +70,18 @@ _UNSET = object()
 
 BindingErrorSink: TypeAlias = Callable[[BindingErrorRecord], None]
 _DeliveryResult = TypeVar("_DeliveryResult")
+
+
+def _bounded_binding_error_message(message: str) -> str:
+    scan_limit = MAX_BINDING_ERROR_TEXT_BYTES * 4
+    input_truncated = len(message) > scan_limit
+    safe = sanitize_for_parsing(message[:scan_limit])
+    encoded = safe.encode("utf-8")
+    if input_truncated or len(encoded) > MAX_BINDING_ERROR_TEXT_BYTES:
+        suffix = "…"
+        prefix = encoded[: MAX_BINDING_ERROR_TEXT_BYTES - len(suffix.encode())]
+        safe = prefix.decode("utf-8", errors="ignore") + suffix
+    return safe or "binding update failed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1095,7 +1109,9 @@ class Binding:
                 # Record providers project their raw batch through the canonical
                 # ``.records`` spelling used by both declarative and code APIs.
                 pass
-            elif self._queue.config.mode is UpdateMode.WINDOW and isinstance(value, list):
+            elif self._queue.config.mode is UpdateMode.WINDOW and isinstance(
+                value, list
+            ):
                 value = [
                     _path_value(item, self._resolved.source_path) for item in value
                 ]
@@ -1442,6 +1458,7 @@ class Binding:
         transform_name: str | None = None,
         transform_index: int | None = None,
     ) -> None:
+        message = _bounded_binding_error_message(message)
         self._counters = replace(
             self._counters,
             errors=self._counters.errors + 1,

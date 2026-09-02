@@ -47,10 +47,17 @@ def string(
     return value
 
 
-def array(items: Json, *, unique: bool = False) -> Json:
+def array(
+    items: Json,
+    *,
+    unique: bool = False,
+    maximum_items: int | None = None,
+) -> Json:
     value: Json = {"type": "array", "items": items}
     if unique:
         value["uniqueItems"] = True
+    if maximum_items is not None:
+        value["maxItems"] = maximum_items
     return value
 
 
@@ -77,6 +84,10 @@ def ref(name: str) -> Json:
 
 
 def generated_schema() -> Json:
+    max_binding_seconds = 9_223_372_036_854_774
+    max_binding_transforms = 4_096
+    max_binding_queue_depth = 1_000_000
+    max_uint32 = 2**32 - 1
     identifier = string(pattern=r"^[A-Za-z][A-Za-z0-9._/-]{0,127}$")
     alias = string(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
     registered_type = string(pattern=r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
@@ -262,14 +273,22 @@ def generated_schema() -> Json:
             "mode": {
                 "enum": ["latest-value", "every-sample", "sample-every-N", "window"]
             },
-            "n": positive_integer,
-            "window": positive_number,
+            "n": {"type": "integer", "minimum": 1, "maximum": max_uint32},
+            "window": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": max_binding_seconds,
+            },
         },
         required=("mode",),
     )
     binding_queue = strict_object(
         {
-            "depth": positive_integer,
+            "depth": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": max_binding_queue_depth,
+            },
             "overflow": {"enum": ["coalesce-latest", "drop-oldest", "pause-upstream"]},
         }
     )
@@ -280,7 +299,9 @@ def generated_schema() -> Json:
             "target": reference,
             "type": string(minimum=1),
             "direction": {"enum": ["one-way", "one-way-to-source", "two-way"]},
-            "transform": array(string()),
+            "transform": array(
+                string(maximum=4_096), maximum_items=max_binding_transforms
+            ),
             "on_null": {"enum": ["skip", "fallback", "error"]},
             "fallback": True,
             "on_error": {
@@ -293,7 +314,11 @@ def generated_schema() -> Json:
                 ]
             },
             "merge": {"enum": ["replace", "append", "upsert"]},
-            "stale_after": positive_number,
+            "stale_after": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": max_binding_seconds,
+            },
             "update": binding_update,
             "queue": binding_queue,
             "validate": {"type": "object"},

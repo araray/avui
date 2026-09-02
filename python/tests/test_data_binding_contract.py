@@ -6,6 +6,7 @@ from copy import deepcopy
 
 import pytest
 
+from avui import ArgumentError
 from avui.data import (
     BINDING_SCHEMA,
     NO_FALLBACK,
@@ -24,6 +25,11 @@ from avui.data import (
     WidgetBindingRegistry,
     make_property_adapter,
     parse_binding_ref,
+)
+from avui.data.binding import (
+    MAX_BINDING_QUEUE_DEPTH,
+    MAX_BINDING_TEXT_BYTES,
+    MAX_BINDING_TRANSFORMS,
 )
 from avui.widget import PropertyAssignStatus, PropertyError, WidgetConfig
 from avui.widgets import Label, ProgressBar
@@ -151,6 +157,77 @@ def test_binding_json_values_reject_cycles_and_nonfinite_numbers() -> None:
         BindingDeclaration.from_json(minimal(fallback=cycle))
     with pytest.raises(BindingError, match="finite JSON"):
         BindingDeclaration.from_json(minimal(validate={"enum": [float("nan")]}))
+    with pytest.raises(BindingError, match="JSON domain"):
+        BindingDeclaration.from_json(minimal(fallback=2**64))
+
+
+def test_binding_declaration_enforces_resource_and_platform_bounds() -> None:
+    with pytest.raises(ArgumentError) as queue_depth:
+        BindingDeclaration(
+            "bounded",
+            "model:source",
+            "widget:target.value",
+            queue_depth=MAX_BINDING_QUEUE_DEPTH + 1,
+        )
+    assert queue_depth.value.context == {
+        "maximum": MAX_BINDING_QUEUE_DEPTH,
+        "minimum": 1,
+        "parameter": "queue_depth",
+        "source": "avui.data.BindingDeclaration",
+    }
+
+    with pytest.raises(BindingError, match="positive integer"):
+        BindingDeclaration.from_json(
+            minimal(queue={"depth": MAX_BINDING_QUEUE_DEPTH + 1})
+        )
+    with pytest.raises(ArgumentError) as transforms:
+        BindingDeclaration(
+            "bounded",
+            "model:source",
+            "widget:target.value",
+            transform=("identity",) * (MAX_BINDING_TRANSFORMS + 1),
+        )
+    assert transforms.value.context == {
+        "maximum_items": MAX_BINDING_TRANSFORMS,
+        "parameter": "transform",
+        "source": "avui.data.BindingDeclaration",
+    }
+    with pytest.raises(ArgumentError) as identifier:
+        BindingDeclaration(
+            "x" * (MAX_BINDING_TEXT_BYTES + 1),
+            "model:source",
+            "widget:target.value",
+        )
+    assert identifier.value.context == {
+        "maximum_bytes": MAX_BINDING_TEXT_BYTES,
+        "parameter": "id",
+        "source": "avui.data.BindingDeclaration",
+    }
+    with pytest.raises(ArgumentError) as location:
+        SourceLocation(line=2**32)
+    assert location.value.context == {
+        "maximum": 2**32 - 1,
+        "minimum": 0,
+        "parameter": "line",
+        "source": "avui.data.SourceLocation",
+    }
+
+
+def test_widget_binding_lookup_validation_is_atomic() -> None:
+    label = Label(WidgetConfig(id="label"))
+    text = label.properties.find("text")
+    assert text is not None
+    adapter = make_property_adapter(text)
+    registry = WidgetBindingRegistry()
+    registry.register_widget("label", label)
+
+    with pytest.raises(ArgumentError):
+        registry.expose("label", [], adapter)  # type: ignore[arg-type]
+    with pytest.raises(ArgumentError):
+        registry.property([], "text")  # type: ignore[arg-type]
+
+    assert registry.widget_ids() == ("label",)
+    assert registry.property("label", "text") is None
 
 
 def test_binding_reference_parsing_and_canonical_node() -> None:

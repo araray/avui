@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R97; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R98; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16745,3 +16745,44 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/data/binding.py` boundary, preserving binding scheduling,
   resolution, and atomic update semantics while adding exact source/address
   and bounded-input regressions.
+
+### R98 — restored-doc reconciliation and complete binding argument boundary (AVUI-PY-007 PARTIAL)
+
+- Rechecked the restored files 10–16 against the live implementation ledger
+  after the owner confirmed that the remaining documents had been found. The
+  authoritative inventory remains **669** canonical requirements: files 00–14
+  own 631, file 15 owns 38 and traces all 669 exactly once, and file 16 owns no
+  IDs. Every requirement reference in Appendix 16 resolves to an owning row;
+  its four YAML/JSON worked pairs remain executable, equivalent, and valid
+  through the shared loader. No status was changed merely because a chapter or
+  appendix republishes an existing requirement.
+- Converted all **29** manifest-exported explicit bare `TypeError`/`ValueError`
+  raises in `python/avui/data/binding.py`. Direct BindingDeclaration,
+  SourceLocation, BindingRef, BindingErrorRecord, PropertyAdapter, parsing, and
+  widget-endpoint registry argument failures now raise catch-compatible
+  `ArgumentError` with exact parameter and public source context. Declarative
+  parsing retains `BindingError`, so configuration failures continue through
+  the existing diagnostic pipeline rather than leaking code-first exceptions.
+- Reconciled the restored bounded-resource and cross-platform contracts beyond
+  the explicit inventory. Binding strings, transform chains, counters,
+  durations, queue depth, fallback/validation JSON, error records, and endpoint
+  registries are closed and bounded; JSON is defensively copied and rejects
+  cycles, excessive depth/nodes/bytes, invalid Unicode, non-finite values, and
+  integers outside the native signed-64/unsigned-64 domain. Malformed registry
+  lookups validate before mutation and cannot leak unhashable-key failures.
+- The generated shared `avui.app/v1` schema now carries the same declarative
+  transform-count/text, uint32 sample cadence, int64-millisecond duration, and
+  one-million-envelope queue ceilings. Both published schema copies were
+  regenerated, and schema regressions reject each over-bound declaration.
+- Extended the no-bare-builtins source gate to the complete binding module.
+  Focused binding/config/schema/appendix/public-error coverage passed **152
+  tests**. The complete Python suite passed **1932 tests with 18 expected
+  platform skips**; repository Ruff and strict mypy are clean across all **230
+  source modules**; Python API/config-schema generated artifacts have no drift;
+  touched files are formatter-clean; and diff hygiene is clean. No CI/workflow
+  work is included.
+- The manifest-scoped inventory dropped by all **29** binding sites: **493
+  sites across 59 files remain**. `widgets/operations_palette.py` is next at 26
+  sites, followed by `data/provider_registry.py` at 23 and `data/command.py` at
+  20. Next practical non-CI slice: convert the complete operations-palette
+  boundary while preserving capability/approval and atomic catalog semantics.
