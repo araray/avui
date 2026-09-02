@@ -14,7 +14,6 @@ from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from enum import Enum
-from functools import cmp_to_key
 import math
 from typing import Protocol, TypeAlias, cast, runtime_checkable
 from urllib.parse import quote
@@ -34,6 +33,7 @@ from .buffers import (
     BufferedRecord,
     EvictionPolicy,
     IngestResult,
+    MAX_RECORD_CAPACITY,
     RecordBuffer,
     RecordBufferView,
 )
@@ -826,7 +826,13 @@ class ObjectModel(Model):
 class KeyedListModel(RecordModel):
     """Ordered records with a declared, unique, stable scalar key."""
 
-    def __init__(self, identifier: str, key_field: str) -> None:
+    def __init__(
+        self,
+        identifier: str,
+        key_field: str,
+        buffer_capacity: int = 10_000,
+        eviction: EvictionPolicy = EvictionPolicy.DROP_OLDEST,
+    ) -> None:
         super().__init__(ModelKind.KEYED_LIST, identifier)
         if not isinstance(key_field, str):
             raise self._argument_failure(
@@ -836,8 +842,33 @@ class KeyedListModel(RecordModel):
             raise ModelError(
                 f"keyed list {identifier!r}: a declared key field is required"
             )
+        if (
+            type(buffer_capacity) is not int
+            or not 1 <= buffer_capacity <= MAX_RECORD_CAPACITY
+        ):
+            raise self._argument_failure(
+                "__init__",
+                "buffer_capacity",
+                f"keyed-list buffer capacity must be in [1,{MAX_RECORD_CAPACITY}]",
+            )
+        if not isinstance(eviction, EvictionPolicy):
+            raise self._argument_failure(
+                "__init__",
+                "eviction",
+                "keyed-list eviction must be an EvictionPolicy",
+            )
+        if eviction is EvictionPolicy.SUMMARIZE and key_field in {
+            "_summary",
+            "count",
+            "text",
+        }:
+            raise ModelError(
+                f"keyed list {identifier!r}: summarize eviction reserves "
+                "_summary, count, and text marker fields"
+            )
         self._key_field = key_field
-        self._records: list[JsonObject] = []
+        self._buffer = RecordBuffer(buffer_capacity, eviction)
+        self._buffer_view = RecordBufferView(self._buffer)
         self._index: dict[tuple[str, bool | int | float | str], int] = {}
         self._malformed = 0
         self._key_collisions = 0
@@ -855,15 +886,25 @@ class KeyedListModel(RecordModel):
         return self._key_collisions
 
     @property
+    def buffer(self) -> RecordBufferView:
+        return self._buffer_view
+
+    @property
     def size(self) -> int:
-        return len(self._records)
+        return self._buffer.size
 
     def __len__(self) -> int:
-        return len(self._records)
+        return self._buffer.size
 
     @property
     def records(self) -> tuple[JsonObject, ...]:
-        return tuple(deepcopy(record) for record in self._records)
+        return tuple(
+            cast(JsonObject, deepcopy(item.record))
+            for item in self._buffer.records
+        )
+
+    def _record_ref(self, index: int) -> JsonObject:
+        return cast(JsonObject, self._buffer._at_ref(index).record)
 
     def _record_key(self, value: object) -> StableKey | None:
         if not isinstance(value, dict) or self._key_field not in value:
@@ -872,7 +913,8 @@ class KeyedListModel(RecordModel):
 
     def _reindex(self) -> None:
         self._index = {}
-        for offset, record in enumerate(self._records):
+        for offset in range(self._buffer.size):
+            record = self._record_ref(offset)
             key = self._record_key(record)
             if key is None:
                 raise ModelError(
@@ -891,23 +933,48 @@ class KeyedListModel(RecordModel):
                 )
             self._index[token] = offset
 
+    def _normalize_summary_marker(self) -> None:
+        if (
+            self._buffer.policy is not EvictionPolicy.SUMMARIZE
+            or self._buffer.empty
+            or not self._buffer._at_ref(0).synthetic_summary
+        ):
+            return
+        marker = cast(JsonObject, deepcopy(self._buffer._at_ref(0).record))
+        key = f"avui.summary.{self._buffer._at_ref(0).seq}"
+        retained = {
+            _key_token(found)
+            for index in range(1, self._buffer.size)
+            if (found := self._record_key(self._record_ref(index))) is not None
+        }
+        while _key_token(key) in retained:
+            key += "_"
+        marker[self._key_field] = key
+        self._buffer.replace_at(0, marker)
+
     def upsert(self, record: object) -> bool:
         try:
             candidate = _json_object(record, context=f"keyed list {self.id!r} record")
         except ModelError:
             self._malformed += 1
+            self._notify_change()
             return False
         key = self._record_key(candidate)
         if key is None:
             self._malformed += 1
+            self._notify_change()
             return False
         token = _key_token(key)
         offset = self._index.get(token)
         if offset is None:
-            self._index[token] = len(self._records)
-            self._records.append(candidate)
+            result = self._buffer.ingest(candidate)
+            if result.accepted:
+                self._normalize_summary_marker()
+                self._reindex()
+            self._notify_change()
+            return result.accepted
         else:
-            self._records[offset] = candidate
+            self._buffer.replace_at(offset, candidate)
         self._notify_change()
         return True
 
@@ -918,7 +985,7 @@ class KeyedListModel(RecordModel):
         offset = self._index.get(_key_token(stable))
         if offset is None:
             return False
-        del self._records[offset]
+        self._buffer._erase_at(offset)
         self._reindex()
         self._notify_change()
         return True
@@ -930,17 +997,32 @@ class KeyedListModel(RecordModel):
                 "records",
                 "keyed-list replacement must be a record sequence",
             )
+        if len(records) > MAX_RECORD_CAPACITY:
+            raise ModelError(
+                f"keyed list {self.id!r}: replacement batch exceeds "
+                f"{MAX_RECORD_CAPACITY} records"
+            )
         collapsed, malformed, collisions = self._collapse(records)
-        self._records = collapsed
+        if (
+            self._buffer.policy is EvictionPolicy.BLOCK
+            and len(collapsed) > self._buffer.capacity
+        ):
+            raise ModelError(
+                f"keyed list {self.id!r}: replacement exceeds blocking buffer capacity"
+            )
+        self._buffer.clear()
+        for record in collapsed:
+            self._buffer.ingest(record)
+            self._normalize_summary_marker()
         self._malformed += malformed
         self._key_collisions += collisions
         self._reindex()
         self._notify_change()
 
     def clear(self) -> bool:
-        if not self._records:
+        if self._buffer.empty:
             return False
-        self._records.clear()
+        self._buffer.clear()
         self._index.clear()
         self._notify_change()
         return True
@@ -950,11 +1032,11 @@ class KeyedListModel(RecordModel):
             raise self._argument_failure(
                 "at", "index", "keyed-list index must be an integer"
             )
-        return deepcopy(self._records[index])
+        return deepcopy(self._record_ref(index))
 
     def get(self, key: object) -> JsonObject | None:
         offset = self.find(key)
-        return None if offset is None else deepcopy(self._records[offset])
+        return None if offset is None else deepcopy(self._record_ref(offset))
 
     def find(self, key: object) -> int | None:
         stable = _stable_key_or_none(key)
@@ -968,7 +1050,8 @@ class KeyedListModel(RecordModel):
     @property
     def keys(self) -> tuple[StableKey, ...]:
         output: list[StableKey] = []
-        for record in self._records:
+        for index in range(self._buffer.size):
+            record = self._record_ref(index)
             key = self._record_key(record)
             if key is None:
                 raise ModelError(
@@ -986,14 +1069,12 @@ class KeyedListModel(RecordModel):
                 "sort_by", "less", "keyed-list comparator must be callable"
             )
 
-        def compare(first: JsonObject, second: JsonObject) -> int:
-            if less(deepcopy(first), deepcopy(second)):
-                return -1
-            if less(deepcopy(second), deepcopy(first)):
-                return 1
-            return 0
-
-        self._records = sorted(self._records, key=cmp_to_key(compare))
+        self._buffer._stable_sort(
+            lambda first, second: less(
+                deepcopy(cast(JsonObject, first)),
+                deepcopy(cast(JsonObject, second)),
+            )
+        )
         self._reindex()
         self._notify_change()
 
@@ -1035,6 +1116,13 @@ class KeyedListModel(RecordModel):
             return MergeOutcome(
                 error=f"keyed list {self.id!r}: merge batch is not an array"
             )
+        if len(batch) > MAX_RECORD_CAPACITY:
+            return MergeOutcome(
+                error=(
+                    f"keyed list {self.id!r}: merge batch exceeds "
+                    f"{MAX_RECORD_CAPACITY} records"
+                )
+            )
         if policy is MergePolicy.APPEND:
             return MergeOutcome(
                 error=(
@@ -1043,11 +1131,28 @@ class KeyedListModel(RecordModel):
                 )
             )
         collapsed, malformed, collisions = self._collapse(batch)
+        applied = 0
         if policy is MergePolicy.REPLACE:
-            next_records = collapsed
+            if (
+                self._buffer.policy is EvictionPolicy.BLOCK
+                and len(collapsed) > self._buffer.capacity
+            ):
+                return MergeOutcome(
+                    malformed=malformed,
+                    key_collisions=collisions,
+                    error=(
+                        f"keyed list {self.id!r}: replacement exceeds "
+                        "blocking buffer capacity"
+                    ),
+                )
+            self._buffer.clear()
+            for record in collapsed:
+                result = self._buffer.ingest(record)
+                if result.accepted:
+                    applied += 1
+                    self._normalize_summary_marker()
+            self._reindex()
         else:
-            next_records = deepcopy(self._records)
-            next_index = dict(self._index)
             for record in collapsed:
                 key = self._record_key(record)
                 if key is None:
@@ -1058,30 +1163,43 @@ class KeyedListModel(RecordModel):
                         remediation="Reject the malformed merge batch and rebuild from validated records.",
                     )
                 token = _key_token(key)
-                offset = next_index.get(token)
+                offset = self._index.get(token)
                 if offset is None:
-                    next_index[token] = len(next_records)
-                    next_records.append(record)
+                    result = self._buffer.ingest(record)
+                    if result.accepted:
+                        applied += 1
+                        self._normalize_summary_marker()
+                        self._reindex()
                 else:
-                    next_records[offset] = record
-        self._records = next_records
+                    self._buffer.replace_at(offset, record)
+                    applied += 1
         self._malformed += malformed
         self._key_collisions += collisions
         self._reindex()
         self._notify_change()
-        return MergeOutcome(len(collapsed), malformed, collisions)
+        return MergeOutcome(applied, malformed, collisions)
 
     def to_json(self) -> JsonValue:
+        buffered = self._buffer.records
         return {
-            "rows": [deepcopy(record) for record in self._records],
+            "rows": [deepcopy(item.record) for item in buffered],
+            "buffer_records": [
+                {"seq": item.seq, "record": deepcopy(item.record)}
+                for item in buffered
+            ],
             "key": self._key_field,
+            "capacity": self._buffer.capacity,
+            "eviction": self._buffer.policy.value,
+            "dropped": self._buffer.dropped,
+            "ingested": self._buffer.ingested,
+            "summarized": self._buffer.summarized,
             "malformed": self._malformed,
             "key_collisions": self._key_collisions,
         }
 
     def value_at(self, path: str) -> JsonValue:
         if path == "rows":
-            return [deepcopy(record) for record in self._records]
+            return [deepcopy(item.record) for item in self._buffer.records]
         return super().value_at(path)
 
 

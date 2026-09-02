@@ -49,7 +49,8 @@ models:
   items:
     type: keyed-list
     key: id
-    values: [{id: a, text: Alpha}, {id: b, text: Beta}]
+    buffer: {capacity: 2, eviction: drop-oldest}
+    values: [{id: a, text: Alpha}, {id: b, text: Beta}, {id: c, text: Gamma}]
   chosen: {type: selection, host: model:items, keys: [b]}
   nodes:
     type: tree
@@ -101,6 +102,8 @@ views: {}
     ASSERT_NE(form->field("name"), nullptr);
     EXPECT_EQ(*form->field("name"), "Ada");
     EXPECT_EQ(items->size(), 2u);
+    EXPECT_EQ(items->keys(), (std::vector<nlohmann::json>{"b", "c"}));
+    EXPECT_EQ(items->buffer().dropped(), 1u);
     ASSERT_EQ(chosen->selected().size(), 1u);
     EXPECT_EQ(chosen->selected()[0], "b");
     EXPECT_TRUE(nodes->contains("root"));

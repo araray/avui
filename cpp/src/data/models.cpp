@@ -630,13 +630,22 @@ bool ObjectModel::set_value_at(std::string_view path,
 
 // --- KeyedListModel ---
 
-KeyedListModel::KeyedListModel(std::string id, std::string key_field)
+KeyedListModel::KeyedListModel(std::string id, std::string key_field,
+                               std::size_t buffer_capacity,
+                               EvictionPolicy eviction)
     : RecordModel(ModelKind::KeyedList, std::move(id)),
-      key_field_(std::move(key_field)) {
+      key_field_(std::move(key_field)), buffer_(buffer_capacity, eviction) {
     if (key_field_.empty()) {
         throw ModelError("keyed list '" + Model::id() +
                          "': a declared key field is "
                          "required (Table 7.18)");
+    }
+    if (eviction == EvictionPolicy::Summarize &&
+        (key_field_ == "_summary" || key_field_ == "count" ||
+         key_field_ == "text")) {
+        throw ModelError("keyed list '" + Model::id() +
+                         "': summarize eviction reserves _summary, count, "
+                         "and text marker fields");
     }
 }
 
@@ -644,10 +653,39 @@ bool KeyedListModel::key_usable(const nlohmann::json& key) noexcept {
     return usable_record_key(key);
 }
 
+void KeyedListModel::normalize_summary_marker() {
+    if (buffer_.policy() != EvictionPolicy::Summarize || buffer_.empty() ||
+        !buffer_.front().synthetic_summary) {
+        return;
+    }
+    nlohmann::json marker = buffer_.front().record;
+    std::string key = "avui.summary." + std::to_string(buffer_.front().seq);
+    const auto collides = [this](const std::string& candidate) {
+        for (std::size_t index = 1; index < buffer_.size(); ++index) {
+            const auto found = buffer_.at(index).record.find(key_field_);
+            if (found != buffer_.at(index).record.end() && *found == candidate) {
+                return true;
+            }
+        }
+        return false;
+    };
+    while (collides(key)) {
+        key.push_back('_');
+    }
+    marker[key_field_] = std::move(key);
+    buffer_.replace_at(0, std::move(marker));
+}
+
 void KeyedListModel::rebuild_index() {
     index_.clear();
-    for (std::size_t offset = 0; offset < records_.size(); ++offset) {
-        index_.emplace(records_[offset][key_field_], offset);
+    for (std::size_t offset = 0; offset < buffer_.size(); ++offset) {
+        const nlohmann::json& record = buffer_.at(offset).record;
+        if (!record.is_object() || !record.contains(key_field_) ||
+            !key_usable(record[key_field_])) {
+            throw ModelError("keyed list '" + id() +
+                             "': retained record lost its stable key");
+        }
+        index_.emplace(record[key_field_], offset);
     }
 }
 
@@ -655,17 +693,27 @@ bool KeyedListModel::upsert(nlohmann::json record) {
     if (!record.is_object() || !record.contains(key_field_) ||
         !key_usable(record[key_field_])) {
         ++malformed_; // missing/null key: counted malformed (Table 7.13)
+        notify_change();
         return false;
     }
     const nlohmann::json key = record[key_field_];
     if (const auto at = find(key); at.has_value()) {
-        records_[*at] = std::move(record); // in place: order survives
+        buffer_.replace_at(*at, std::move(record)); // order + seq survive
+        notify_change();
+        return true;
+    }
+    const IngestResult result = buffer_.ingest(std::move(record));
+    if (result == IngestResult::Appended ||
+        result == IngestResult::AppendedWithEviction) {
+        normalize_summary_marker();
+        rebuild_index();
     } else {
-        index_.emplace(key, records_.size());
-        records_.push_back(std::move(record));
+        // Drop-newest changes visible accounting; block changes the attempted
+        // ingest count. Notify so inspector/metrics consumers can re-read it.
     }
     notify_change();
-    return true;
+    return result == IngestResult::Appended ||
+           result == IngestResult::AppendedWithEviction;
 }
 
 bool KeyedListModel::remove(const nlohmann::json& key) {
@@ -673,13 +721,17 @@ bool KeyedListModel::remove(const nlohmann::json& key) {
     if (!at.has_value()) {
         return false;
     }
-    records_.erase(records_.begin() + static_cast<std::ptrdiff_t>(*at));
+    (void)buffer_.erase_at(*at);
     rebuild_index();
     notify_change();
     return true;
 }
 
 void KeyedListModel::replace_all(const std::vector<nlohmann::json>& records) {
+    if (records.size() > RecordBuffer::kMaxCapacity) {
+        throw ModelError("keyed list '" + id() +
+                         "': replacement batch exceeds 1000000 records");
+    }
     std::vector<nlohmann::json> next;
     next.reserve(records.size());
     std::map<nlohmann::json, std::size_t> next_index;
@@ -701,23 +753,32 @@ void KeyedListModel::replace_all(const std::vector<nlohmann::json>& records) {
             next.push_back(r);
         }
     }
-    records_ = std::move(next);
-    index_ = std::move(next_index);
+    if (buffer_.policy() == EvictionPolicy::Block &&
+        next.size() > buffer_.capacity()) {
+        throw ModelError("keyed list '" + id() +
+                         "': replacement exceeds blocking buffer capacity");
+    }
+    buffer_.clear();
+    for (auto& record : next) {
+        (void)buffer_.ingest(std::move(record));
+        normalize_summary_marker();
+    }
+    rebuild_index();
     notify_change();
 }
 
 void KeyedListModel::clear() {
-    if (records_.empty()) {
+    if (buffer_.empty()) {
         return;
     }
-    records_.clear();
+    buffer_.clear();
     index_.clear();
     notify_change();
 }
 
 const nlohmann::json* KeyedListModel::get(const nlohmann::json& key) const {
     const auto at = find(key);
-    return at.has_value() ? &records_[*at] : nullptr;
+    return at.has_value() ? &buffer_.at(*at).record : nullptr;
 }
 
 std::optional<std::size_t>
@@ -732,8 +793,9 @@ KeyedListModel::find(const nlohmann::json& key) const {
 
 std::vector<nlohmann::json> KeyedListModel::keys() const {
     std::vector<nlohmann::json> out;
-    out.reserve(records_.size());
-    for (const auto& r : records_) {
+    out.reserve(buffer_.size());
+    for (std::size_t index = 0; index < buffer_.size(); ++index) {
+        const auto& r = buffer_.at(index).record;
         out.push_back(r.value(key_field_, nlohmann::json()));
     }
     return out;
@@ -742,7 +804,7 @@ std::vector<nlohmann::json> KeyedListModel::keys() const {
 void KeyedListModel::sort_by(
     const std::function<bool(const nlohmann::json&, const nlohmann::json&)>&
         less) {
-    std::stable_sort(records_.begin(), records_.end(), less);
+    buffer_.stable_sort(less);
     rebuild_index();
     notify_change();
 }
@@ -754,6 +816,11 @@ MergeOutcome KeyedListModel::apply_merge(const nlohmann::json& batch,
         outcome.error = "keyed list '" + id() +
                         "': merge batch is not an "
                         "array";
+        return outcome;
+    }
+    if (batch.size() > RecordBuffer::kMaxCapacity) {
+        outcome.error = "keyed list '" + id() +
+                        "': merge batch exceeds 1000000 records";
         return outcome;
     }
     if (policy == MergePolicy::Append) {
@@ -785,20 +852,39 @@ MergeOutcome KeyedListModel::apply_merge(const nlohmann::json& batch,
         }
     }
     if (policy == MergePolicy::Replace) {
-        records_ = collapsed;
-        index_ = std::move(collapsed_index);
-        outcome.applied = collapsed.size();
+        if (buffer_.policy() == EvictionPolicy::Block &&
+            collapsed.size() > buffer_.capacity()) {
+            outcome.error = "keyed list '" + id() +
+                            "': replacement exceeds blocking buffer capacity";
+            return outcome;
+        }
+        buffer_.clear();
+        for (auto& record : collapsed) {
+            const IngestResult result = buffer_.ingest(std::move(record));
+            if (result == IngestResult::Appended ||
+                result == IngestResult::AppendedWithEviction) {
+                ++outcome.applied;
+                normalize_summary_marker();
+            }
+        }
+        rebuild_index();
     } else { // Upsert: replace in place preserving order; new keys append.
-        for (const nlohmann::json& record : collapsed) {
+        for (nlohmann::json& record : collapsed) {
             const nlohmann::json& key = record[key_field_];
             if (const auto at = find(key); at.has_value()) {
-                records_[*at] = record;
+                buffer_.replace_at(*at, std::move(record));
+                ++outcome.applied;
             } else {
-                index_.emplace(key, records_.size());
-                records_.push_back(record);
+                const IngestResult result = buffer_.ingest(std::move(record));
+                if (result == IngestResult::Appended ||
+                    result == IngestResult::AppendedWithEviction) {
+                    ++outcome.applied;
+                    normalize_summary_marker();
+                    rebuild_index();
+                }
             }
-            ++outcome.applied;
         }
+        rebuild_index();
     }
     malformed_ += outcome.malformed;
     key_collisions_ += outcome.key_collisions;
@@ -807,15 +893,32 @@ MergeOutcome KeyedListModel::apply_merge(const nlohmann::json& batch,
 }
 
 nlohmann::json KeyedListModel::to_json() const {
-    return {{"rows", records_},
+    nlohmann::json rows = nlohmann::json::array();
+    nlohmann::json buffered = nlohmann::json::array();
+    for (std::size_t index = 0; index < buffer_.size(); ++index) {
+        const BufferedRecord& item = buffer_.at(index);
+        rows.push_back(item.record);
+        buffered.push_back({{"seq", item.seq}, {"record", item.record}});
+    }
+    return {{"rows", std::move(rows)},
+            {"buffer_records", std::move(buffered)},
             {"key", key_field_},
+            {"capacity", buffer_.capacity()},
+            {"eviction", to_string(buffer_.policy())},
+            {"dropped", buffer_.dropped()},
+            {"ingested", buffer_.ingested()},
+            {"summarized", buffer_.summarized()},
             {"malformed", malformed_},
             {"key_collisions", key_collisions_}};
 }
 
 nlohmann::json KeyedListModel::value_at(std::string_view path) const {
     if (path == "rows") {
-        return records_;
+        nlohmann::json rows = nlohmann::json::array();
+        for (std::size_t index = 0; index < buffer_.size(); ++index) {
+            rows.push_back(buffer_.at(index).record);
+        }
+        return rows;
     }
     return Model::value_at(path);
 }

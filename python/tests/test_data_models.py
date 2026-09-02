@@ -164,6 +164,55 @@ def test_keyed_list_upsert_preserves_order_identity_and_value_isolation() -> Non
     assert not model.remove(2)
 
 
+def test_keyed_list_buffer_bounds_identity_and_loss_accounting() -> None:
+    model = KeyedListModel("rows", "id", 2, EvictionPolicy.DROP_OLDEST)
+    assert model.upsert({"id": "a"})
+    assert model.upsert({"id": "b"})
+    before = {item.record["id"]: item.seq for item in model.buffer.records}
+    assert model.upsert({"id": "b", "value": 2})
+    assert model.buffer.records[1].seq == before["b"]
+    assert model.upsert({"id": "c"})
+    assert model.keys == ("b", "c")
+    assert model.buffer.dropped == 1
+    assert tuple(item.seq for item in model.buffer.records) == (1, 2)
+    projection = model.to_json()
+    assert isinstance(projection, dict)
+    assert projection["capacity"] == 2
+    assert projection["eviction"] == "drop-oldest"
+    assert projection["dropped"] == 1
+    assert projection["buffer_records"] == [
+        {"seq": 1, "record": {"id": "b", "value": 2}},
+        {"seq": 2, "record": {"id": "c"}},
+    ]
+    model.sort_by(lambda left, right: str(left["id"]) > str(right["id"]))
+    assert model.keys == ("c", "b")
+    assert model.buffer.find_by_seq(1) == 1
+    assert model.buffer.find_by_seq(2) == 0
+
+    first = KeyedListModel("first", "id", 1, EvictionPolicy.DROP_NEWEST)
+    assert first.upsert({"id": 1})
+    assert not first.upsert({"id": 2})
+    assert first.keys == (1,) and first.buffer.dropped == 1
+
+    blocked = KeyedListModel("blocked", "id", 1, EvictionPolicy.BLOCK)
+    blocked.replace_all([{"id": 1}])
+    with pytest.raises(ModelError, match="blocking buffer capacity"):
+        blocked.replace_all([{"id": 2}, {"id": 3}])
+    assert blocked.keys == (1,)
+
+
+def test_keyed_list_summarize_marker_keeps_a_stable_key() -> None:
+    model = KeyedListModel("summary", "id", 3, EvictionPolicy.SUMMARIZE)
+    model.replace_all([{"id": index} for index in range(5)])
+    assert model.size == 3
+    assert model.buffer.dropped == 3
+    assert model.buffer.summarized == 3
+    assert len(model.keys) == 3
+    marker = model.at(0)
+    assert marker["_summary"] is True
+    assert isinstance(marker["id"], str)
+
+
 def test_keyed_list_replacement_enforces_unique_keys_atomically() -> None:
     model = KeyedListModel("rows", "id")
     versions: list[int] = []

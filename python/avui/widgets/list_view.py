@@ -1403,6 +1403,10 @@ class ListView(DataWidget):
                 )
         if self.show_count and content.size.height > 0:
             count = f"{len(self._indices)}/{self._model.size}"
+            if self._model.buffer.dropped:
+                count += f" · {self._model.buffer.dropped} dropped"
+            if self._model.malformed_count:
+                count += f" · {self._model.malformed_count} malformed"
             count_style = self.resolved_part_style("count")
             count_style = replace(count_style, attrs=count_style.attrs | Attr.DIM)
             painter.write_text(
@@ -1869,6 +1873,15 @@ class ListView(DataWidget):
             "row_key": self._model.declared_key,
             "model_size": self._model.size,
             "visible_size": len(self._indices),
+            "model_counters": {
+                "capacity": self._model.buffer.capacity,
+                "eviction": self._model.buffer.policy.value,
+                "dropped": self._model.buffer.dropped,
+                "ingested": self._model.buffer.ingested,
+                "summarized": self._model.buffer.summarized,
+                "malformed": self._model.malformed_count,
+                "key_collisions": self._model.key_collisions,
+            },
             "selection_mode": self._selection_mode.get(),
             "sort": self._sort.get(),
             "filter": self.filter,

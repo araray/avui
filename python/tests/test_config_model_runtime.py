@@ -43,7 +43,8 @@ models:
   items:
     type: keyed-list
     key: id
-    values: [{id: a, text: Alpha}, {id: b, text: Beta}]
+    buffer: {capacity: 2, eviction: drop-oldest}
+    values: [{id: a, text: Alpha}, {id: b, text: Beta}, {id: c, text: Gamma}]
   chosen: {type: selection, host: model:items, keys: [b]}
   nodes:
     type: tree
@@ -81,6 +82,7 @@ views: {}
     assert isinstance(count, ScalarModel) and count.value == 7
     assert isinstance(form, ObjectModel) and form.field("name") == "Ada"
     assert isinstance(items, KeyedListModel) and items.size == 2
+    assert items.keys == ("b", "c") and items.buffer.dropped == 1
     assert isinstance(chosen, SelectionModel) and chosen.selected == ("b",)
     assert isinstance(nodes, TreeModel) and nodes.parent_of("child") == "root"
     assert isinstance(rows, TableModel)

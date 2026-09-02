@@ -211,6 +211,28 @@ TEST(TableGolden, HeaderRowsCursorSelectionAndGridAreExact) {
     EXPECT_EQ(paint_rows(table, 9, 3)[0], "id \xE2\x94\x82name ");
 }
 
+TEST(Table, CountsFooterAndInspectionSurfaceModelLoss) {
+    data::TableModel model("bounded", "id", standard_columns(), 2,
+                           data::EvictionPolicy::DropOldest);
+    const data::MergeOutcome outcome = model.apply_merge(
+        nlohmann::json::array(
+            {row("a", "alpha", 1), row("b", "beta", 2),
+             row("c", "gamma", 3), nlohmann::json::object()}),
+        data::MergePolicy::Upsert);
+    EXPECT_EQ(outcome.malformed, 1u);
+    EXPECT_EQ(model.buffer().dropped(), 1u);
+    Table table(config("bounded-table"), model);
+    table.show_counts_property().set(true);
+
+    const auto rows = paint_rows(table, 48, 4);
+    EXPECT_NE(rows.back().find("1 dropped"), std::string::npos);
+    EXPECT_NE(rows.back().find("1 malformed"), std::string::npos);
+    const auto counters = table.inspect()["table"]["model_counters"];
+    EXPECT_EQ(counters["capacity"], 2);
+    EXPECT_EQ(counters["dropped"], 1);
+    EXPECT_EQ(counters["malformed"], 1);
+}
+
 TEST(TablePersistence, ColumnWidthsUseTheNormativeDomainDeclaration) {
     data::TableModel model("table-model", "id", standard_columns());
     replace(model, {{{"id", "a"}, {"name", "alpha"}, {"score", 1}},

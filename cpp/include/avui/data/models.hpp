@@ -280,7 +280,10 @@ class KeyedListModel final : public RecordModel, public KeySource {
     // `key_field` is the declared stable key (Table 7.18); records without a
     // present, non-null, equality-comparable (string/number/bool) key value
     // are counted malformed and skipped.
-    KeyedListModel(std::string id, std::string key_field);
+    KeyedListModel(
+        std::string id, std::string key_field,
+        std::size_t buffer_capacity = RecordBuffer::kDefaultCapacity,
+        EvictionPolicy eviction = EvictionPolicy::DropOldest);
 
     const std::string& declared_key() const override { return key_field_; }
 
@@ -293,9 +296,10 @@ class KeyedListModel final : public RecordModel, public KeySource {
     void replace_all(const std::vector<nlohmann::json>& records);
     void clear();
 
-    std::size_t size() const { return records_.size(); }
+    const RecordBuffer& buffer() const { return buffer_; }
+    std::size_t size() const { return buffer_.size(); }
     const nlohmann::json& at(std::size_t index) const {
-        return records_[index];
+        return buffer_.at(index).record;
     }
     const nlohmann::json* get(const nlohmann::json& key) const;
     std::optional<std::size_t> find(const nlohmann::json& key) const;
@@ -319,10 +323,11 @@ class KeyedListModel final : public RecordModel, public KeySource {
 
   private:
     static bool key_usable(const nlohmann::json& key) noexcept;
+    void normalize_summary_marker();
     void rebuild_index();
 
     std::string key_field_;
-    std::vector<nlohmann::json> records_;
+    RecordBuffer buffer_;
     std::map<nlohmann::json, std::size_t> index_;
     std::uint64_t malformed_ = 0;
     std::uint64_t key_collisions_ = 0;

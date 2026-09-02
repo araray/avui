@@ -256,6 +256,30 @@ def test_defaults_validation_owned_model_and_registration() -> None:
     assert isinstance(factory(WidgetConfig("factory")), Table)
 
 
+def test_counts_footer_and_inspection_surface_model_loss() -> None:
+    source = TableModel(
+        "bounded",
+        "id",
+        standard_columns(),
+        buffer_capacity=2,
+    )
+    outcome = source.apply_merge(
+        [row("a", "alpha", 1), row("b", "beta", 2), row("c", "gamma", 3), {}],
+        MergePolicy.UPSERT,
+    )
+    assert outcome.malformed == 1 and source.buffer.dropped == 1
+    table = Table(WidgetConfig("bounded-table"), source)
+    table.show_counts_property.set(True)
+
+    rows, _canvas = paint(table, 48, 4)
+    assert "1 dropped" in rows[-1]
+    assert "1 malformed" in rows[-1]
+    counters = table.inspect()["table"]["model_counters"]
+    assert counters["capacity"] == 2
+    assert counters["dropped"] == 1
+    assert counters["malformed"] == 1
+
+
 def test_persistence_adapters_round_trip_compound_table_state() -> None:
     model = TableModel(
         "table-model",

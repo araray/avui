@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R109; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R110; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -102,10 +102,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   complete implementation modules**; its manifest-scoped inventory is **294
   sites across 48 files**. `data/command_provider.py`, `data/manager.py`,
   `data/system.py`, and `style/tokens.py` lead with 11 each. The restored
-  AVUI-DAT-025 wording also exposed a separate real gap: manually populated
-  record models do not yet all own declared capacity/eviction/accounting and
-  inspector/metrics/widget-stat propagation. That substrate reconciliation is
-  the next practical non-CI slice. CI remains explicitly out of scope.
+  AVUI-DAT-025 wording also exposed and drove closure of a real KeyedList gap:
+  it now joins Table/Stream on the bounded RecordBuffer substrate with
+  declarative capacity/eviction, monotonic identity, and visible loss/malformed
+  accounting in inspection and enabled ListView/Table footers. AVUI-DAT-025
+  remains Partial only on its dependency on the broader AVUI-OBS-002 metrics
+  pipeline. Next practical work returns to the four leading 11-site
+  structured-error modules. CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17335,3 +17338,51 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next practical non-CI slice: reconcile AVUI-DAT-025 across the native and
   Python record-model substrate and its inspector/metrics/widget-stat
   consumers before returning to the remaining structured-error inventory.
+
+### R110 — bounded KeyedList record substrate (AVUI-DAT-025/026/031 HARDENING; AVUI-REL-001…015 HARDENING)
+
+- Reconciled restored file 06's literal “every record-bearing model” rule.
+  TableModel and StreamModel already owned RecordBuffer; KeyedListModel was the
+  missing concrete RecordModel and previously retained an unbounded vector/
+  list. Both runtimes now give KeyedList a declared buffer capacity (10,000 by
+  default, 1,000,000 maximum), one of all four Table 7.15 eviction policies,
+  cumulative ingested/dropped/summarized counters, and per-record monotonic
+  sequence identity.
+- Existing-key upsert replaces in place without changing buffer order or
+  record sequence. Explicit sorting preserves sequences and stable declared
+  keys; RecordBuffer sequence lookup detects reordered storage and remains
+  correct. Arbitrary removal preserves surviving identity. Replacement and
+  merge batches stop at 1,000,000 inputs, blocking replacement rejects before
+  mutation, and drop-newest/drop-oldest outcomes remain visible through the
+  buffer counters.
+- Summarize eviction synthesizes a collision-safe declared stable key on its
+  retained marker, so ListView and keyed selection cannot encounter a marker
+  without an identity. The three marker metadata field names are rejected as
+  keyed-list keys when summarize is selected because one JSON member cannot
+  simultaneously carry marker metadata and an independent declared key.
+- Declarative keyed-list models now consume the already-published `buffer`
+  object exactly like table and stream models. Non-evicting initial overflow
+  fails during construction; drop-oldest/summarize initial values retain the
+  configured tail and account every eviction.
+- KeyedList inspection now includes raw binding-compatible `rows`, sequenced
+  `buffer_records`, capacity, eviction, ingested, dropped, summarized,
+  malformed, and collision fields. ListView and Table inspection publish the
+  same model counters, and their existing `show_count`/`show_counts` footers
+  append nonzero dropped and malformed totals without changing the zero-loss
+  golden output.
+- Verification is green: **113 focused Python model/buffer/config/widget/API
+  tests** and **15 focused native buffer/keyed-list/config/ListView/Table
+  tests** pass. The complete Python suite passes **1,973 tests with 18 expected
+  platform skips**, and the complete native CTest suite passes **1,620/1,620**.
+  Ruff is clean for Python/scripts, strict mypy is clean across all **230
+  source modules**, both generated Python API/config-schema checks and diff
+  hygiene are clean. No CI/workflow file was touched.
+- AVUI-DAT-025 remains honestly Partial only for its explicit “in metrics”
+  clause. The project does not yet have the unified AVUI-OBS-002 metrics
+  pipeline/endpoint; model inspector state and widget statistics are complete,
+  but inventing a private model-only metrics path would duplicate that pending
+  observability owner.
+- Next practical non-CI slice: resume AVUI-PY-007 with one of the four
+  11-site leaders (`data/command_provider.py`, `data/manager.py`,
+  `data/system.py`, or `style/tokens.py`), reconciling its restored-spec
+  resource and lifecycle obligations at the same time.

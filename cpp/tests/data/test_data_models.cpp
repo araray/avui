@@ -180,6 +180,56 @@ TEST(KeyedListModel, UpsertRemoveOrderingAndStableKeys) {
     EXPECT_EQ(m.key_collisions(), 1u);
 }
 
+TEST(KeyedListModel, BufferBoundsIdentityAndLossAccounting) {
+    KeyedListModel model("rows", "id", 2, EvictionPolicy::DropOldest);
+    ASSERT_TRUE(model.upsert({{"id", "a"}}));
+    ASSERT_TRUE(model.upsert({{"id", "b"}}));
+    const std::uint64_t b_seq = model.buffer().at(1).seq;
+    ASSERT_TRUE(model.upsert({{"id", "b"}, {"value", 2}}));
+    EXPECT_EQ(model.buffer().at(1).seq, b_seq);
+    ASSERT_TRUE(model.upsert({{"id", "c"}}));
+    EXPECT_EQ(model.keys(), (std::vector<json>{"b", "c"}));
+    EXPECT_EQ(model.buffer().dropped(), 1u);
+    EXPECT_EQ(model.buffer().at(0).seq, 1u);
+    EXPECT_EQ(model.buffer().at(1).seq, 2u);
+    const json projection = model.to_json();
+    EXPECT_EQ(projection["capacity"], 2);
+    EXPECT_EQ(projection["eviction"], "drop-oldest");
+    EXPECT_EQ(projection["dropped"], 1);
+    EXPECT_EQ(projection["buffer_records"][0]["seq"], 1);
+    model.sort_by([](const json& left, const json& right) {
+        return left.at("id").get<std::string>() >
+               right.at("id").get<std::string>();
+    });
+    EXPECT_EQ(model.keys(), (std::vector<json>{"c", "b"}));
+    EXPECT_EQ(model.buffer().find_by_seq(1), 1u);
+    EXPECT_EQ(model.buffer().find_by_seq(2), 0u);
+
+    KeyedListModel first("first", "id", 1, EvictionPolicy::DropNewest);
+    EXPECT_TRUE(first.upsert({{"id", 1}}));
+    EXPECT_FALSE(first.upsert({{"id", 2}}));
+    EXPECT_EQ(first.keys(), (std::vector<json>{1}));
+    EXPECT_EQ(first.buffer().dropped(), 1u);
+
+    KeyedListModel blocked("blocked", "id", 1, EvictionPolicy::Block);
+    blocked.replace_all({{{"id", 1}}});
+    EXPECT_THROW(blocked.replace_all({{{"id", 2}}, {{"id", 3}}}),
+                 ModelError);
+    EXPECT_EQ(blocked.keys(), (std::vector<json>{1}));
+}
+
+TEST(KeyedListModel, SummarizeMarkerKeepsAStableKey) {
+    KeyedListModel model("summary", "id", 3, EvictionPolicy::Summarize);
+    model.replace_all(
+        {{{"id", 0}}, {{"id", 1}}, {{"id", 2}}, {{"id", 3}}, {{"id", 4}}});
+    ASSERT_EQ(model.size(), 3u);
+    EXPECT_EQ(model.buffer().dropped(), 3u);
+    EXPECT_EQ(model.buffer().summarized(), 3u);
+    EXPECT_EQ(model.keys().size(), 3u);
+    EXPECT_TRUE(model.at(0).value("_summary", false));
+    EXPECT_TRUE(model.at(0).at("id").is_string());
+}
+
 TEST(KeyedListModel, MergeAlgebra) {
     KeyedListModel m("rows", "k");
     // Upsert merge: in-place replace + appends, in-batch duplicate collapse.

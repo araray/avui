@@ -8,6 +8,7 @@ retention is explicit, bounded, and observable through cumulative counters.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum
@@ -76,10 +77,13 @@ class IngestResult(str, Enum):
 class BufferedRecord:
     seq: int
     record: _JsonValue
+    synthetic_summary: bool = False
 
     def __post_init__(self) -> None:
         _integer(self.seq, name="buffer record sequence")
         object.__setattr__(self, "record", _json(self.record))
+        if type(self.synthetic_summary) is not bool:
+            raise TypeError("buffer record synthetic-summary flag must be boolean")
 
 
 def make_summary_marker(evicted_count: int) -> dict[str, _JsonValue]:
@@ -123,6 +127,7 @@ class RecordBuffer:
         self._dropped = 0
         self._ingested = 0
         self._summarized = 0
+        self._sequence_ordered = True
 
     @property
     def capacity(self) -> int:
@@ -161,7 +166,7 @@ class RecordBuffer:
 
     @staticmethod
     def _copy(value: BufferedRecord) -> BufferedRecord:
-        return BufferedRecord(value.seq, value.record)
+        return BufferedRecord(value.seq, value.record, value.synthetic_summary)
 
     def _at_ref(self, index: int) -> BufferedRecord:
         offset = _integer(index, name="record buffer index")
@@ -214,11 +219,11 @@ class RecordBuffer:
         ):
             self._summarized += 1
             self._dropped += 1
-            if is_summary_marker(self._records[0].record):
+            if self._records[0].synthetic_summary:
                 del self._records[1]
                 marker = self._records[0]
                 self._records[0] = BufferedRecord(
-                    marker.seq, make_summary_marker(self._summarized)
+                    marker.seq, make_summary_marker(self._summarized), True
                 )
                 return
             marker_seq = self._records[0].seq
@@ -228,7 +233,7 @@ class RecordBuffer:
             self._summarized += 1
             self._records.appendleft(
                 BufferedRecord(
-                    marker_seq, make_summary_marker(self._summarized)
+                    marker_seq, make_summary_marker(self._summarized), True
                 )
             )
             return
@@ -242,19 +247,54 @@ class RecordBuffer:
             self._records.popleft()
         return removed
 
+    def _erase_at(self, index: int) -> bool:
+        offset = _integer(index, name="record buffer index")
+        if offset >= len(self._records):
+            return False
+        del self._records[offset]
+        return True
+
+    def _stable_sort(
+        self, less: Callable[[_JsonValue, _JsonValue], bool]
+    ) -> None:
+        def compare(first: BufferedRecord, second: BufferedRecord) -> int:
+            if less(first.record, second.record):
+                return -1
+            if less(second.record, first.record):
+                return 1
+            return 0
+
+        from functools import cmp_to_key
+
+        self._records = deque(sorted(self._records, key=cmp_to_key(compare)))
+        if len(self._records) > 1:
+            self._sequence_ordered = False
+
     def clear(self) -> bool:
         if not self._records:
             return False
         self._records.clear()
+        self._sequence_ordered = True
         return True
 
     def replace_at(self, index: int, record: object) -> None:
         offset = _integer(index, name="record buffer index")
         previous = self._records[offset]
-        self._records[offset] = BufferedRecord(previous.seq, _json(record))
+        self._records[offset] = BufferedRecord(
+            previous.seq, _json(record), previous.synthetic_summary
+        )
 
     def find_by_seq(self, sequence: int) -> int | None:
         wanted = _integer(sequence, name="record sequence")
+        if not self._sequence_ordered:
+            return next(
+                (
+                    index
+                    for index, record in enumerate(self._records)
+                    if record.seq == wanted
+                ),
+                None,
+            )
         low = 0
         high = len(self._records)
         while low < high:

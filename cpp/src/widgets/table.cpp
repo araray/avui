@@ -2471,8 +2471,16 @@ void Table::paint_content(Painter& painter) const {
     }
 
     if (show_counts_.get() && content.size.height > 0) {
-        const std::string count = std::to_string(indices_.size()) + "/" +
-                                  std::to_string(model_.row_count());
+        std::string count = std::to_string(indices_.size()) + "/" +
+                            std::to_string(model_.row_count());
+        if (model_.buffer().dropped() != 0) {
+            count += " · " + std::to_string(model_.buffer().dropped()) +
+                     " dropped";
+        }
+        if (model_.malformed_count() != 0) {
+            count += " · " + std::to_string(model_.malformed_count()) +
+                     " malformed";
+        }
         Style count_style = resolved_style();
         count_style.attrs = count_style.attrs.with(Attr::Dim);
         painter.write_text(Point{content.origin.x, content.bottom() - 1},
@@ -3110,6 +3118,14 @@ nlohmann::json Table::inspect() const {
         {"renderer_configuration_error", renderer_configuration_error_},
         {"pin_columns", pin_columns_.get()},
         {"show_counts", show_counts_.get()},
+        {"model_counters",
+         {{"capacity", model_.buffer().capacity()},
+          {"eviction", data::to_string(model_.buffer().policy())},
+          {"dropped", model_.buffer().dropped()},
+          {"ingested", model_.buffer().ingested()},
+          {"summarized", model_.buffer().summarized()},
+          {"malformed", model_.malformed_count()},
+          {"key_collisions", model_.key_collisions()}}},
         {"row_renderer", row_renderer_.get()},
         {"extra_cells", extra_cells_.get()},
         {"cursor_key", logical_cursor.has_value() ? *logical_cursor

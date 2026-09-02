@@ -98,6 +98,19 @@ def test_summarize_collapses_runs_and_keeps_marker_identity() -> None:
     }
     assert (buffer.dropped, buffer.summarized) == (3, 3)
 
+    hostile = RecordBuffer(3, EvictionPolicy.SUMMARIZE)
+    hostile.ingest({"_summary": True, "text": "user record"})
+    hostile.ingest(record(1))
+    hostile.ingest(record(2))
+    hostile.ingest(record(3))
+    assert hostile.front.synthetic_summary
+    assert hostile.front.record == {
+        "_summary": True,
+        "count": 2,
+        "text": "… 2 older rows",
+    }
+    assert hostile.dropped == 2
+
 
 def test_replace_clear_and_consume_keep_monotonic_sequence_domain() -> None:
     buffer = RecordBuffer(3)

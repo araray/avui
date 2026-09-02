@@ -3131,6 +3131,10 @@ class Table(DataWidget):
 
         if self._show_counts.get() and content.size.height > 0:
             count = f"{len(self._indices)}/{self._model.row_count}"
+            if self._model.buffer.dropped:
+                count += f" · {self._model.buffer.dropped} dropped"
+            if self._model.malformed_count:
+                count += f" · {self._model.malformed_count} malformed"
             count_style = self.resolved_style()
             count_style = replace(count_style, attrs=count_style.attrs | Attr.DIM)
             painter.write_text(
@@ -3867,6 +3871,15 @@ class Table(DataWidget):
             "renderer_configuration_error": self._renderer_configuration_error,
             "pin_columns": self._pin_columns.get(),
             "show_counts": self._show_counts.get(),
+            "model_counters": {
+                "capacity": self._model.buffer.capacity,
+                "eviction": self._model.buffer.policy.value,
+                "dropped": self._model.buffer.dropped,
+                "ingested": self._model.buffer.ingested,
+                "summarized": self._model.buffer.summarized,
+                "malformed": self._model.malformed_count,
+                "key_collisions": self._model.key_collisions,
+            },
             "row_renderer": self._row_renderer.get(),
             "extra_cells": self._extra_cells.get(),
             "cursor_key": self.cursor_identity,

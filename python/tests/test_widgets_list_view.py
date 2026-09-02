@@ -13,7 +13,7 @@ import pytest
 
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
 from avui.core import Lifecycle, Point, Rect, Size
-from avui.data import KeyedListModel
+from avui.data import EvictionPolicy, KeyedListModel
 from avui.errors import ArgumentError
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
@@ -587,8 +587,32 @@ def test_rows_count_cursor_selection_and_filter_match_paint_exactly() -> None:
     assert canvas.cell(Point(1, 0)).style.attrs & Attr.UNDERLINE
 
 
+def test_count_footer_and_inspection_surface_model_loss() -> None:
+    source = KeyedListModel("bounded", "id", 2, EvictionPolicy.DROP_OLDEST)
+    source.replace_all([{"id": 1}, {"id": 2}, {"id": 3}])
+    assert not source.upsert({"missing": True})
+    view = ListView(WidgetConfig("bounded-list"), source)
+    view.set_show_count(True)
+
+    rows, _canvas = paint(view, 48, 3)
+    assert "1 dropped" in rows[-1]
+    assert "1 malformed" in rows[-1]
+    counters = view.inspect()["list_view"]["model_counters"]
+    assert counters == {
+        "capacity": 2,
+        "eviction": "drop-oldest",
+        "dropped": 1,
+        "ingested": 3,
+        "summarized": 0,
+        "malformed": 1,
+        "key_collisions": 0,
+    }
+
+
 def test_large_model_paint_invokes_renderer_for_viewport_only() -> None:
-    source = KeyedListModel("large", "id")
+    source = KeyedListModel(
+        "large", "id", list_view_module.MAX_LIST_INDEX_ROWS + 1
+    )
     source.replace_all(
         [{"id": index, "label": f"row-{index}"} for index in range(100_000)]
     )

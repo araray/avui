@@ -295,18 +295,26 @@ make_object(const json& declaration, std::string_view model_id,
 std::unique_ptr<data::Model>
 make_keyed_list(const json& declaration, std::string_view model_id,
                 std::string_view object_path) {
-    reject_inapplicable(declaration, {"key", "type", "values"}, model_id,
-                        object_path);
+    reject_inapplicable(declaration, {"buffer", "key", "type", "values"},
+                        model_id, object_path);
     const std::string key =
         required_string(declaration, "key", model_id, object_path);
+    const BufferConfig buffer =
+        buffer_config(declaration, model_id, object_path);
     json values = initial_values(declaration, json::array(), model_id,
                                  object_path);
     if (!values.is_array()) {
         fail(model_id, child_path(object_path, "values"),
              "keyed-list values must be an array");
     }
-    auto model =
-        std::make_unique<data::KeyedListModel>(std::string(model_id), key);
+    if ((buffer.eviction == data::EvictionPolicy::Block ||
+         buffer.eviction == data::EvictionPolicy::DropNewest) &&
+        values.size() > buffer.capacity) {
+        fail(model_id, child_path(object_path, "values"),
+             "initial values exceed a non-evicting buffer capacity");
+    }
+    auto model = std::make_unique<data::KeyedListModel>(
+        std::string(model_id), key, buffer.capacity, buffer.eviction);
     const data::MergeOutcome merged =
         model->apply_merge(values, data::MergePolicy::Replace);
     if (!merged.ok() || merged.malformed != 0) {

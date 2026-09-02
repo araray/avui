@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <optional>
 #include <string_view>
 
@@ -46,6 +47,9 @@ const char* to_string(EvictionPolicy p) noexcept;
 struct BufferedRecord {
     std::uint64_t seq = 0;
     nlohmann::json record;
+    // Internal provenance; user records that merely contain `_summary: true`
+    // must never be mistaken for framework-created eviction markers.
+    bool synthetic_summary = false;
 };
 
 enum class IngestResult : std::uint8_t {
@@ -58,6 +62,7 @@ enum class IngestResult : std::uint8_t {
 class RecordBuffer {
   public:
     static constexpr std::size_t kDefaultCapacity = 10000; // §7.5.1
+    static constexpr std::size_t kMaxCapacity = 1'000'000;
 
     explicit RecordBuffer(std::size_t capacity = kDefaultCapacity,
                           EvictionPolicy policy = EvictionPolicy::DropOldest);
@@ -73,7 +78,13 @@ class RecordBuffer {
     // Free capacity (the block-policy companion): a consumer has taken the
     // oldest `n` records off the buffer; returns how many were removed.
     std::size_t consume_oldest(std::size_t n);
+    bool erase_at(std::size_t index);
     void clear();
+
+    // Collection-model maintenance preserves each retained record's sequence
+    // while changing only presentation order.
+    void stable_sort(const std::function<bool(const nlohmann::json&,
+                                              const nlohmann::json&)>& less);
 
     // Upsert-in-place (Table 7.13, M3d): replaces the record at `index`
     // while preserving its seq and buffer position, so scroll/selection
@@ -109,6 +120,7 @@ class RecordBuffer {
     std::uint64_t dropped_ = 0;
     std::uint64_t ingested_ = 0;
     std::uint64_t summarized_ = 0;
+    bool sequence_ordered_ = true;
 };
 
 // The summarize-policy synthetic marker record (Table 7.15: "… N older

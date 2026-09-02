@@ -2126,6 +2126,12 @@
             "annotation": "_JsonValue",
             "kind": "positional-or-keyword",
             "name": "record"
+          },
+          {
+            "annotation": "bool",
+            "default": false,
+            "kind": "positional-or-keyword",
+            "name": "synthetic_summary"
           }
         ],
         "return": "None"
@@ -3998,6 +4004,20 @@
             "annotation": "str",
             "kind": "positional-or-keyword",
             "name": "key_field"
+          },
+          {
+            "annotation": "int",
+            "default": 10000,
+            "kind": "positional-or-keyword",
+            "name": "buffer_capacity"
+          },
+          {
+            "annotation": "EvictionPolicy",
+            "default": {
+              "enum": "avui.data.buffers.EvictionPolicy.DROP_OLDEST"
+            },
+            "kind": "positional-or-keyword",
+            "name": "eviction"
           }
         ],
         "return": "None"

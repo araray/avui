@@ -315,13 +315,23 @@ def _make_keyed_list(
     value: Mapping[str, Any], model_id: str, object_path: str
 ) -> Model:
     _reject_inapplicable(
-        value, frozenset({"key", "type", "values"}), model_id, object_path
+        value, frozenset({"buffer", "key", "type", "values"}), model_id, object_path
     )
     key = _required_string(value, "key", model_id, object_path)
+    capacity, eviction = _buffer_config(value, model_id, object_path)
     initial = _initial_values(value, [], model_id, object_path)
     if not isinstance(initial, list):
         _fail(model_id, f"{object_path}/values", "keyed-list values must be an array")
-    model = KeyedListModel(model_id, key)
+    if (
+        eviction in {EvictionPolicy.BLOCK, EvictionPolicy.DROP_NEWEST}
+        and len(initial) > capacity
+    ):
+        _fail(
+            model_id,
+            f"{object_path}/values",
+            "initial values exceed a non-evicting buffer capacity",
+        )
+    model = KeyedListModel(model_id, key, capacity, eviction)
     outcome = model.apply_merge(initial, MergePolicy.REPLACE)
     if not outcome.ok or outcome.malformed:
         _fail(

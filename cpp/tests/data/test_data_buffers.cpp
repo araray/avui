@@ -12,6 +12,11 @@ nlohmann::json rec(int n) { return nlohmann::json{{"n", n}}; }
 
 TEST(RecordBuffer, DefaultCapacityAndSpecSpellings) {
     EXPECT_EQ(RecordBuffer::kDefaultCapacity, 10000u); // §7.5.1
+    EXPECT_EQ(RecordBuffer::kMaxCapacity, 1'000'000u);
+    EXPECT_THROW(RecordBuffer(RecordBuffer::kMaxCapacity + 1),
+                 std::invalid_argument);
+    EXPECT_THROW(RecordBuffer(1, static_cast<EvictionPolicy>(255)),
+                 std::invalid_argument);
     EvictionPolicy p;
     EXPECT_TRUE(eviction_policy_from_string("drop-oldest", p));
     EXPECT_EQ(p, EvictionPolicy::DropOldest);
@@ -95,6 +100,15 @@ TEST(RecordBuffer, SummarizeCollapsesEvictedRunsIntoOneMarker) {
     EXPECT_EQ(buf.at(0).seq, marker_seq); // stable anchor (AVUI-DAT-026)
     EXPECT_EQ(buf.dropped(), 3u);
     EXPECT_EQ(buf.summarized(), 3u);
+
+    RecordBuffer hostile(3, EvictionPolicy::Summarize);
+    hostile.ingest({{"_summary", true}, {"text", "user record"}});
+    hostile.ingest(rec(1));
+    hostile.ingest(rec(2));
+    hostile.ingest(rec(3));
+    EXPECT_TRUE(hostile.front().synthetic_summary);
+    EXPECT_EQ(hostile.front().record.at("count"), 2);
+    EXPECT_EQ(hostile.dropped(), 2u);
 }
 
 } // namespace

@@ -423,8 +423,27 @@ TEST(ListViewGolden, RowsCountCursorAndSelectionAreExact) {
     EXPECT_TRUE(canvas.cell(Point{0, 0}).style.attrs.has(Attr::Underline));
 }
 
+TEST(ListView, CountFooterAndInspectionSurfaceModelLoss) {
+    data::KeyedListModel model("bounded", "id", 2,
+                               data::EvictionPolicy::DropOldest);
+    model.replace_all({{{"id", 1}}, {{"id", 2}}, {{"id", 3}}});
+    EXPECT_FALSE(model.upsert({{"missing", true}}));
+    ListView list(config("bounded-list"), model);
+    list.set_show_count(true);
+
+    const auto rows = paint_rows(list, 48, 3);
+    EXPECT_NE(rows.back().find("1 dropped"), std::string::npos);
+    EXPECT_NE(rows.back().find("1 malformed"), std::string::npos);
+    const auto counters = list.inspect()["list_view"]["model_counters"];
+    EXPECT_EQ(counters["capacity"], 2);
+    EXPECT_EQ(counters["eviction"], "drop-oldest");
+    EXPECT_EQ(counters["dropped"], 1);
+    EXPECT_EQ(counters["ingested"], 3);
+    EXPECT_EQ(counters["malformed"], 1);
+}
+
 TEST(ListView, LargeModelPaintMaterializesOnlyViewportRows) {
-    data::KeyedListModel model("large", "id");
+    data::KeyedListModel model("large", "id", kMaxListIndexRows + 1);
     std::vector<nlohmann::json> records;
     records.reserve(100000);
     for (int index = 0; index < 100000; ++index) {
