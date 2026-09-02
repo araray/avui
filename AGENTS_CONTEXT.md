@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R91; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R92; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16484,3 +16484,45 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   modules**; Python API/config-schema generated artifacts have no drift; touched
   files are formatter-clean; and diff hygiene is clean. No CI/workflow work is
   included.
+
+### R92 — complete provider-core argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **37** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/data/provider.py`; **36** belonged to manifest-exported source
+  blocks. Coverage includes refresh results, retry/scheduling declarations,
+  provider configuration, poll results, counters and state-change records,
+  runtime context/services, base-provider identity/lifecycle/delivery methods,
+  and invalid poll return containment.
+- Public argument failures now use `ArgumentError` with exact parameter/source
+  and bounds. Registered provider methods add both the stable provider ID and
+  canonical `avui://` address. `ProviderError` gained compatible optional
+  `address`/`source` keywords, retains stable context keys while safely
+  summarizing hostile identities, and every base lifecycle error now supplies
+  its exact method source and address when registered. The generated API
+  manifest records the appended optional signature.
+- Closed implicit gaps outside the explicit inventory: provider IDs reject NUL
+  and invalid Unicode before manager mutation; unhashable merge modes are
+  rejected before set membership; exact-JSON value/metadata failures identify
+  the rejected PollResult field; all exported counter/state-change records are
+  defensively validated; transition target/reason/error inputs are checked
+  before mutation; claimed IDs, assigned addresses, sequence gaps, counter
+  increments, start/stop/delivery inputs, and async-service callbacks have
+  structured boundaries; and broken/invalid jitter callbacks become addressed
+  provider failures. Arbitrary provider callback exception strings are reduced
+  to bounded, NUL-free, valid-UTF-8 digests so hostile `__str__` methods cannot
+  escape or poison sample metadata.
+- Extended the no-bare-builtins source gate to the complete provider module.
+  Behavior assertions cover retry/config declarations, implicit merge and
+  exact-JSON failures, refresh/counter/state/context records, registered method
+  arguments, addressed lifecycle errors, invalid Unicode IDs, hostile jitter,
+  and hostile poll diagnostics.
+- The manifest-scoped inventory dropped by all **36** exported provider-core
+  sites: **693 sites across 65 files remain**. Agent-composer and choice-surface
+  modules now tie for the largest remaining file at 36 sites each, followed by
+  layout containers and command streams at 34.
+- Verification is green: **62 focused provider/public-error/API-surface tests
+  passed**; the complete Python suite passed **1917 tests with 18 expected
+  platform skips**; repository Ruff and strict mypy are clean across all **230
+  source modules**; Python API/config-schema generated artifacts have no drift;
+  touched files are formatter-clean; and diff hygiene is clean. No CI/workflow
+  work is included.

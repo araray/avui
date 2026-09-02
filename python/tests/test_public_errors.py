@@ -52,10 +52,19 @@ from avui.data import (
     FileSpec,
     ModelRegistry,
     ObjectModel,
+    PollResult,
     ProcessCancellation,
     ProcessExecutor,
     ProcessTask,
+    Provider,
+    ProviderConfig,
+    ProviderContext,
+    ProviderCounters,
+    ProviderRefreshResult,
+    ProviderState,
+    ProviderStateChange,
     SandboxHookRegistry,
+    RetryConfig,
     json_type_matches,
     run_file_read,
     run_process,
@@ -93,6 +102,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "data" / "execution.py",
     PACKAGE_ROOT / "data" / "file.py",
     PACKAGE_ROOT / "data" / "models.py",
+    PACKAGE_ROOT / "data" / "provider.py",
     PACKAGE_ROOT / "dom" / "container.py",
     PACKAGE_ROOT / "dom" / "reactive.py",
     PACKAGE_ROOT / "dom" / "view.py",
@@ -441,6 +451,85 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "minimum": 1,
         "parameter": "max_workers",
         "source": "avui.data.ProcessExecutor",
+    }
+
+    with pytest.raises(ArgumentError) as retry_declaration:
+        RetryConfig(max_failures=0)
+    assert retry_declaration.value.context == {
+        "minimum": 1,
+        "parameter": "max_failures",
+        "source": "avui.data.RetryConfig",
+    }
+
+    with pytest.raises(ArgumentError) as provider_declaration:
+        ProviderConfig("metrics", default_merge=[])  # type: ignore[arg-type]
+    assert provider_declaration.value.context == {
+        "parameter": "default_merge",
+        "source": "avui.data.ProviderConfig",
+    }
+
+    with pytest.raises(ArgumentError) as poll_declaration:
+        PollResult(value=object())
+    assert poll_declaration.value.context == {
+        "parameter": "value",
+        "source": "avui.data.PollResult",
+    }
+
+    with pytest.raises(ArgumentError) as provider_counters:
+        ProviderCounters(samples=-1)
+    assert provider_counters.value.context == {
+        "minimum": 0,
+        "parameter": "samples",
+        "source": "avui.data.ProviderCounters",
+    }
+
+    with pytest.raises(ArgumentError) as provider_state_change:
+        ProviderStateChange(object(), ProviderState.READY, "ready")  # type: ignore[arg-type]
+    assert provider_state_change.value.context == {
+        "parameter": "from_state",
+        "source": "avui.data.ProviderStateChange",
+    }
+
+    with pytest.raises(ArgumentError) as provider_context:
+        ProviderContext(  # type: ignore[arg-type]
+            object(),
+            object(),
+            object(),
+            lambda: 0.5,
+            lambda _provider, _change: None,
+            lambda _provider, _result: None,
+        )
+    assert provider_context.value.context == {
+        "parameter": "scheduler",
+        "source": "avui.data.ProviderContext",
+    }
+
+    with pytest.raises(ArgumentError) as refresh_result:
+        ProviderRefreshResult(object(), "invalid")  # type: ignore[arg-type]
+    assert refresh_result.value.context == {
+        "parameter": "status",
+        "source": "avui.data.ProviderRefreshResult",
+    }
+
+    provider = Provider(ProviderConfig("runtime"))
+    provider._set_address("avui://app/errors/provider/runtime")
+    with pytest.raises(ArgumentError) as provider_method:
+        provider.start(object())  # type: ignore[arg-type]
+    assert provider_method.value.context == {
+        "address": "avui://app/errors/provider/runtime",
+        "parameter": "context",
+        "provider_id": "runtime",
+        "source": "avui.data.Provider.start",
+    }
+
+    with pytest.raises(ProviderError) as provider_lifecycle:
+        provider.mark_ready()
+    assert provider_lifecycle.value.context == {
+        "address": "avui://app/errors/provider/runtime",
+        "current_state": ProviderState.CREATED.value,
+        "operation": "transition to READY (reason: ready)",
+        "provider_id": "runtime",
+        "source": "avui.data.Provider._transition",
     }
 
 

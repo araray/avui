@@ -12,6 +12,7 @@ import weakref
 
 import pytest
 
+from avui import ArgumentError
 from avui.data import (
     BackoffKind,
     CallableCancellation,
@@ -79,6 +80,15 @@ class ScriptedPoll(Provider):
         return PollResult.good("steady")
 
 
+class HostilePoll(Provider):
+    def poll(self) -> PollResult:
+        class HostileMessageError(RuntimeError):
+            def __str__(self) -> str:
+                return "invalid\x00\ud800diagnostic"
+
+        raise HostileMessageError()
+
+
 class StopProbe(Provider):
     def __init__(
         self,
@@ -92,9 +102,7 @@ class StopProbe(Provider):
         self._fail_stop = fail_stop
 
     def on_start(self) -> None:
-        self.provider_scope.on_cleanup(
-            lambda: self._events.append(f"scope:{self.id}")
-        )
+        self.provider_scope.on_cleanup(lambda: self._events.append(f"scope:{self.id}"))
 
     def on_stop(self) -> None:
         self._events.append(f"stop:{self.id}")
@@ -405,6 +413,55 @@ def test_illegal_transition_reports_state_operation_and_identity() -> None:
     assert "READY" in caught.value.operation
 
 
+def test_jitter_callback_failure_is_structured_and_addressed() -> None:
+    application = Application("jitter", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ScriptedPoll(
+        ProviderConfig(
+            "metrics",
+            interval_ms=1_000,
+            run_on_start=False,
+        ),
+        [],
+    )
+    manager.add(provider)
+    manager.start("metrics")
+    context = provider._context
+    assert context is not None
+
+    def broken_uniform() -> float:
+        raise RuntimeError("must not escape")
+
+    provider._context = replace(context, uniform=broken_uniform)
+    with pytest.raises(ProviderError) as caught:
+        provider._jittered_interval_ms()
+    assert caught.value.context == {
+        "address": "avui://app/jitter/provider/metrics",
+        "current_state": "READY",
+        "operation": "sample jitter source that failed",
+        "provider_id": "metrics",
+        "source": "avui.data.Provider._jittered_interval_ms",
+    }
+    manager.close()
+
+
+def test_hostile_poll_diagnostic_is_contained_as_a_safe_failure() -> None:
+    application = Application("hostile-poll", VirtualClock())
+    manager = ProviderManager(application)
+    provider = HostilePoll(ProviderConfig("source", jitter=0.0))
+    received: list[Sample] = []
+    manager.add(provider)
+    manager.subscribe("source", received.append)
+    manager.start("source")
+    settle(application)
+
+    assert provider.state is ProviderState.DEGRADED
+    assert len(received) == 1
+    assert received[0].quality is SampleQuality.ERROR
+    assert received[0].metadata["error"] == "provider callback failed: internal"
+    manager.close()
+
+
 def test_state_events_are_synchronous_sequenced_and_lane_bindable() -> None:
     clock = VirtualClock()
     application = Application("fsm", clock)
@@ -489,7 +546,7 @@ def test_manager_fans_one_acquisition_to_isolated_identical_envelopes() -> None:
     assert received[1][0].quality is SampleQuality.GOOD
 
 
-def test_manager_contains_bad_optional_wall_clock_and_invalid_unicode_id() -> None:
+def test_manager_contains_wall_clock_and_config_rejects_invalid_unicode_id() -> None:
     application = Application("wall", VirtualClock())
 
     def broken_wall_clock() -> int:
@@ -504,9 +561,12 @@ def test_manager_contains_bad_optional_wall_clock_and_invalid_unicode_id() -> No
     settle(application)
     assert received[0].wall_timestamp_ms is None
 
-    invalid = StaticProvider(ProviderConfig("bad\ud800id"), 1)
-    with pytest.raises(ProviderError, match="valid Unicode"):
-        manager.add(invalid)
+    with pytest.raises(ArgumentError) as invalid:
+        ProviderConfig("bad\ud800id")
+    assert invalid.value.context == {
+        "parameter": "id",
+        "source": "avui.data.ProviderConfig",
+    }
 
 
 def test_latest_value_coalesces_and_append_stream_delivers_every_sample() -> None:
@@ -1021,10 +1081,7 @@ def test_manager_shutdown_rejects_new_or_restarted_providers() -> None:
     with pytest.raises(ProviderError, match="manager shutdown"):
         manager.add(StaticProvider(ProviderConfig("late"), 2))
     assert manager.size == 1
-    assert (
-        manager.request_refresh("existing").status
-        is ProviderRefreshStatus.FAILED
-    )
+    assert manager.request_refresh("existing").status is ProviderRefreshStatus.FAILED
     assert manager.request_refresh("missing").status is ProviderRefreshStatus.FAILED
 
 
@@ -1032,9 +1089,7 @@ def test_manager_close_releases_every_provider_after_hostile_stop() -> None:
     application = Application("hostile-close", VirtualClock())
     manager = ProviderManager(application)
     events: list[str] = []
-    hostile = StopProbe(
-        ProviderConfig("alpha"), events, fail_stop=True
-    )
+    hostile = StopProbe(ProviderConfig("alpha"), events, fail_stop=True)
     healthy = StopProbe(ProviderConfig("beta"), events)
     manager.add(hostile)
     manager.add(healthy)
@@ -1118,15 +1173,11 @@ def test_state_observer_may_close_manager_reentrantly() -> None:
     manager = ProviderManager(application)
     events: list[str] = []
     alpha = StopProbe(
-        ProviderConfig(
-            "alpha", run_on_start=False, initial_delay_ms=60_000
-        ),
+        ProviderConfig("alpha", run_on_start=False, initial_delay_ms=60_000),
         events,
     )
     beta = StopProbe(
-        ProviderConfig(
-            "beta", run_on_start=False, initial_delay_ms=60_000
-        ),
+        ProviderConfig("beta", run_on_start=False, initial_delay_ms=60_000),
         events,
     )
     manager.add(alpha)
@@ -1186,10 +1237,7 @@ def test_application_teardown_rejects_new_or_started_providers() -> None:
     with pytest.raises(ProviderError, match="scope teardown"):
         manager.add(StaticProvider(ProviderConfig("late"), 2))
     assert manager.size == 1
-    assert (
-        manager.request_refresh("existing").status
-        is ProviderRefreshStatus.FAILED
-    )
+    assert manager.request_refresh("existing").status is ProviderRefreshStatus.FAILED
     assert manager.request_refresh("missing").status is ProviderRefreshStatus.FAILED
 
 

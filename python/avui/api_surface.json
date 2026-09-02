@@ -5085,6 +5085,18 @@
             "annotation": "str",
             "kind": "positional-or-keyword",
             "name": "provider_id"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "address"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "source"
           }
         ],
         "return": "None"

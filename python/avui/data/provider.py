@@ -4,17 +4,86 @@ from __future__ import annotations
 
 import asyncio
 from abc import ABC
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
 import math
 from typing import Any
 
-from avui.errors import ProviderError as StructuredProviderError
+from avui.errors import ArgumentError, ProviderError as StructuredProviderError
 from avui.runtime import RuntimeQueue, Scheduler, Scope
 
-from .sample import SampleError, _copy_exact_json
+from .sample import SampleError, _copy_exact_json, valid_provider_address
+
+
+def _provider_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
+def _provider_text(
+    value: object,
+    parameter: str,
+    source: str,
+    *,
+    allow_empty: bool = False,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> str:
+    if not isinstance(value, str) or (not allow_empty and not value) or "\x00" in value:
+        qualifier = "NUL-free text" if allow_empty else "non-empty NUL-free text"
+        raise _provider_argument(
+            f"provider {parameter} must be {qualifier}",
+            parameter,
+            source,
+            address=address,
+            context=context,
+        )
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _provider_argument(
+            f"provider {parameter} must contain valid UTF-8 text",
+            parameter,
+            source,
+            address=address,
+            context=context,
+        ) from error
+    return value
+
+
+def _safe_context_text(value: str, name: str) -> dict[str, object]:
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError:
+        return {name: f"<invalid Unicode: {len(value)} characters>"}
+    if len(encoded) <= 1024 and "\x00" not in value:
+        return {name: value}
+    return {name: f"<{len(encoded)} UTF-8 bytes>"}
+
+
+def _safe_failure_digest(error: BaseException) -> str:
+    try:
+        selected = str(error) or type(error).__name__
+        encoded = selected.replace("\x00", "?").encode("utf-8")
+    except BaseException:
+        return "provider callback failed: internal"
+    if len(encoded) <= 4096:
+        return encoded.decode("utf-8")
+    return encoded[:4096].decode("utf-8", errors="ignore") + "…"
 
 
 class ProviderState(str, Enum):
@@ -85,25 +154,55 @@ class ProviderError(StructuredProviderError):
         current_state: ProviderState | str,
         operation: str,
         provider_id: str,
+        *,
+        address: str | None = None,
+        source: str | None = None,
     ) -> None:
+        if not isinstance(current_state, (ProviderState, str)):
+            raise _provider_argument(
+                "provider current state must be a ProviderState or string",
+                "current_state",
+                "avui.data.ProviderError",
+            )
         state = (
             current_state.value
             if isinstance(current_state, ProviderState)
             else current_state
         )
-        try:
-            provider_context = provider_id.encode("utf-8").decode("utf-8")
-        except UnicodeError:
-            provider_context = "<invalid-unicode>"
+        state = _provider_text(
+            state,
+            "current_state",
+            "avui.data.ProviderError",
+        )
+        operation = _provider_text(
+            operation,
+            "operation",
+            "avui.data.ProviderError",
+        )
+        if not isinstance(provider_id, str) or not provider_id:
+            raise _provider_argument(
+                "provider provider_id must be non-empty text",
+                "provider_id",
+                "avui.data.ProviderError",
+            )
+        state_context = _safe_context_text(state, "current_state")
+        operation_context = _safe_context_text(operation, "operation")
+        provider_context = _safe_context_text(provider_id, "provider_id")
+        display_state = str(next(iter(state_context.values())))
+        display_operation = str(next(iter(operation_context.values())))
+        display_provider = str(next(iter(provider_context.values())))
         super().__init__(
-            f"provider {provider_id!r}: cannot {operation} from state {state}",
+            f"provider {display_provider!r}: cannot {display_operation} "
+            f"from state {display_state}",
             code="io.provider_invalid_state",
             retry_safe=False,
             context={
-                "provider_id": provider_context,
-                "current_state": state,
-                "operation": operation,
+                **provider_context,
+                **state_context,
+                **operation_context,
             },
+            address=address,
+            source=source,
         )
         self.current_state = state
         self.operation = operation
@@ -128,9 +227,17 @@ class ProviderRefreshResult:
 
     def __post_init__(self) -> None:
         if not isinstance(self.status, ProviderRefreshStatus):
-            raise TypeError("provider refresh status must be typed")
-        if not isinstance(self.message, str):
-            raise TypeError("provider refresh message must be a string")
+            raise _provider_argument(
+                "provider refresh status must be typed",
+                "status",
+                "avui.data.ProviderRefreshResult",
+            )
+        _provider_text(
+            self.message,
+            "message",
+            "avui.data.ProviderRefreshResult",
+            allow_empty=True,
+        )
 
     @classmethod
     def accepted(cls, message: str) -> ProviderRefreshResult:
@@ -166,11 +273,23 @@ class CoalesceMode(str, Enum):
 _MAX_MS = 2**63 - 1
 
 
-def _bounded_ms(value: int, name: str, *, allow_zero: bool) -> None:
+def _bounded_ms(
+    value: int,
+    name: str,
+    *,
+    parameter: str,
+    source: str,
+    allow_zero: bool,
+) -> None:
     minimum = 0 if allow_zero else 1
     if type(value) is not int or not minimum <= value <= _MAX_MS:
         relation = "non-negative" if allow_zero else "positive"
-        raise ValueError(f"provider {name} must be {relation} milliseconds")
+        raise _provider_argument(
+            f"provider {name} must be {relation} milliseconds",
+            parameter,
+            source,
+            context={"minimum": minimum, "maximum": _MAX_MS},
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,14 +300,41 @@ class RetryConfig:
     cap_ms: int = 30000
 
     def __post_init__(self) -> None:
+        source = "avui.data.RetryConfig"
         if type(self.max_failures) is not int or self.max_failures <= 0:
-            raise ValueError("provider retry.max_failures must be positive")
+            raise _provider_argument(
+                "provider retry.max_failures must be positive",
+                "max_failures",
+                source,
+                context={"minimum": 1},
+            )
         if not isinstance(self.backoff, BackoffKind):
-            raise TypeError("provider retry.backoff must be a BackoffKind")
-        _bounded_ms(self.base_ms, "retry.base", allow_zero=False)
-        _bounded_ms(self.cap_ms, "retry.cap", allow_zero=False)
+            raise _provider_argument(
+                "provider retry.backoff must be a BackoffKind",
+                "backoff",
+                source,
+            )
+        _bounded_ms(
+            self.base_ms,
+            "retry.base",
+            parameter="base_ms",
+            source=source,
+            allow_zero=False,
+        )
+        _bounded_ms(
+            self.cap_ms,
+            "retry.cap",
+            parameter="cap_ms",
+            source=source,
+            allow_zero=False,
+        )
         if self.base_ms > self.cap_ms:
-            raise ValueError("provider retry.base must not exceed retry.cap")
+            raise _provider_argument(
+                "provider retry.base must not exceed retry.cap",
+                "base_ms/cap_ms",
+                source,
+                context={"base_ms": self.base_ms, "cap_ms": self.cap_ms},
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,35 +354,98 @@ class ProviderConfig:
     default_merge: str = "replace"
 
     def __post_init__(self) -> None:
-        if not isinstance(self.id, str) or not self.id:
-            raise ValueError("provider id must be a non-empty string")
+        source = "avui.data.ProviderConfig"
+        _provider_text(self.id, "id", source)
         if not isinstance(self.mode, ProviderMode):
-            raise TypeError("provider mode must be a ProviderMode")
+            raise _provider_argument(
+                "provider mode must be a ProviderMode",
+                "mode",
+                source,
+            )
         if self.interval_ms is not None:
-            _bounded_ms(self.interval_ms, "interval", allow_zero=False)
-        _bounded_ms(self.initial_delay_ms, "initial_delay", allow_zero=True)
-        _bounded_ms(self.timeout_ms, "timeout", allow_zero=False)
+            _bounded_ms(
+                self.interval_ms,
+                "interval",
+                parameter="interval_ms",
+                source=source,
+                allow_zero=False,
+            )
+        _bounded_ms(
+            self.initial_delay_ms,
+            "initial_delay",
+            parameter="initial_delay_ms",
+            source=source,
+            allow_zero=True,
+        )
+        _bounded_ms(
+            self.timeout_ms,
+            "timeout",
+            parameter="timeout_ms",
+            source=source,
+            allow_zero=False,
+        )
         if type(self.interval_from_start) is not bool:
-            raise TypeError("provider interval_from_start must be a boolean")
+            raise _provider_argument(
+                "provider interval_from_start must be a boolean",
+                "interval_from_start",
+                source,
+            )
         if type(self.run_on_start) is not bool:
-            raise TypeError("provider run_on_start must be a boolean")
+            raise _provider_argument(
+                "provider run_on_start must be a boolean",
+                "run_on_start",
+                source,
+            )
         if type(self.jitter) not in {int, float} or not math.isfinite(
             float(self.jitter)
         ):
-            raise ValueError("provider jitter must be finite")
+            raise _provider_argument(
+                "provider jitter must be finite",
+                "jitter",
+                source,
+            )
         if not 0.0 <= float(self.jitter) <= 1.0:
-            raise ValueError("provider jitter must be in [0, 1]")
+            raise _provider_argument(
+                "provider jitter must be in [0, 1]",
+                "jitter",
+                source,
+                context={"minimum": 0.0, "maximum": 1.0},
+            )
         if not isinstance(self.retry, RetryConfig):
-            raise TypeError("provider retry must be a RetryConfig")
+            raise _provider_argument(
+                "provider retry must be a RetryConfig",
+                "retry",
+                source,
+            )
         if self.stale_after_ms is not None:
-            _bounded_ms(self.stale_after_ms, "stale_after", allow_zero=False)
+            _bounded_ms(
+                self.stale_after_ms,
+                "stale_after",
+                parameter="stale_after_ms",
+                source=source,
+                allow_zero=False,
+            )
         if not isinstance(self.overlap, OverlapPolicy):
-            raise TypeError("provider overlap must be an OverlapPolicy")
+            raise _provider_argument(
+                "provider overlap must be an OverlapPolicy",
+                "overlap",
+                source,
+            )
         if not isinstance(self.coalesce, CoalesceMode):
-            raise TypeError("provider coalesce must be a CoalesceMode")
-        if self.default_merge not in {"replace", "append", "upsert"}:
-            raise ValueError(
-                "provider default_merge must be replace, append, or upsert"
+            raise _provider_argument(
+                "provider coalesce must be a CoalesceMode",
+                "coalesce",
+                source,
+            )
+        if not isinstance(self.default_merge, str) or self.default_merge not in {
+            "replace",
+            "append",
+            "upsert",
+        }:
+            raise _provider_argument(
+                "provider default_merge must be replace, append, or upsert",
+                "default_merge",
+                source,
             )
 
 
@@ -257,24 +466,66 @@ class PollResult:
         self._normalize()
 
     def _normalize(self) -> None:
+        source = "avui.data.PollResult"
         for name in ("ok", "replace", "degraded", "no_sample"):
             if type(getattr(self, name)) is not bool:
-                raise TypeError(f"poll result {name} must be a boolean")
-        if not isinstance(self.error, str):
-            raise TypeError("poll result error must be a string")
+                raise _provider_argument(
+                    f"poll result {name} must be a boolean",
+                    name,
+                    source,
+                )
+        _provider_text(
+            self.error,
+            "error",
+            source,
+            allow_empty=True,
+        )
         if self.exit_code is not None and type(self.exit_code) is not int:
-            raise TypeError("poll result exit_code must be an integer or None")
+            raise _provider_argument(
+                "poll result exit_code must be an integer or None",
+                "exit_code",
+                source,
+            )
         if self.duration_ms is not None:
-            _bounded_ms(self.duration_ms, "duration", allow_zero=True)
+            _bounded_ms(
+                self.duration_ms,
+                "duration",
+                parameter="duration_ms",
+                source=source,
+                allow_zero=True,
+            )
         if type(self.malformed) is not int or self.malformed < 0:
-            raise ValueError("poll result malformed count must be non-negative")
+            raise _provider_argument(
+                "poll result malformed count must be non-negative",
+                "malformed",
+                source,
+                context={"minimum": 0},
+            )
         if type(self.metadata) is not dict:
-            raise TypeError("poll result metadata must be an object")
+            raise _provider_argument(
+                "poll result metadata must be an object",
+                "metadata",
+                source,
+            )
         self._normalize_payload()
 
     def _normalize_payload(self) -> None:
-        self.value = _copy_exact_json(self.value, "$.value")
-        self.metadata = _copy_exact_json(self.metadata, "$.metadata")
+        try:
+            self.value = _copy_exact_json(self.value, "$.value")
+        except SampleError as error:
+            raise _provider_argument(
+                str(error),
+                "value",
+                "avui.data.PollResult",
+            ) from error
+        try:
+            self.metadata = _copy_exact_json(self.metadata, "$.metadata")
+        except SampleError as error:
+            raise _provider_argument(
+                str(error),
+                "metadata",
+                "avui.data.PollResult",
+            ) from error
 
     @classmethod
     def good(cls, value: Any, replace: bool = True) -> PollResult:
@@ -295,6 +546,26 @@ class ProviderCounters:
     probes: int = 0
     polls: int = 0
     consecutive_failures: int = 0
+
+    def __post_init__(self) -> None:
+        for name in (
+            "samples",
+            "dropped",
+            "malformed",
+            "failures",
+            "restarts",
+            "probes",
+            "polls",
+            "consecutive_failures",
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise _provider_argument(
+                    f"provider counter {name} must be non-negative",
+                    name,
+                    "avui.data.ProviderCounters",
+                    context={"minimum": 0},
+                )
 
     def to_json(self) -> dict[str, int]:
         return {
@@ -317,6 +588,35 @@ class ProviderStateChange:
     error_digest: str = ""
     restart_count: int = 0
 
+    def __post_init__(self) -> None:
+        source = "avui.data.ProviderStateChange"
+        if not isinstance(self.from_state, ProviderState):
+            raise _provider_argument(
+                "provider state change source must be typed",
+                "from_state",
+                source,
+            )
+        if not isinstance(self.to_state, ProviderState):
+            raise _provider_argument(
+                "provider state change target must be typed",
+                "to_state",
+                source,
+            )
+        _provider_text(self.reason, "reason", source)
+        _provider_text(
+            self.error_digest,
+            "error_digest",
+            source,
+            allow_empty=True,
+        )
+        if type(self.restart_count) is not int or self.restart_count < 0:
+            raise _provider_argument(
+                "provider state change restart_count must be non-negative",
+                "restart_count",
+                source,
+                context={"minimum": 0},
+            )
+
 
 StateChangeSink = Callable[["Provider", ProviderStateChange], None]
 DeliverySink = Callable[["Provider", PollResult], None]
@@ -331,31 +631,52 @@ class ProviderContext:
     on_state_change: StateChangeSink
     on_deliver: DeliverySink
     wall_now: Callable[[], int] | None = None
-    _spawn_task: (
-        Callable[[Coroutine[Any, Any, Any], str], asyncio.Task[Any]] | None
-    ) = field(default=None, init=False, repr=False, compare=False)
-    _call_later: (
-        Callable[[float, Callable[[], None]], asyncio.TimerHandle] | None
-    ) = field(default=None, init=False, repr=False, compare=False)
+    _spawn_task: Callable[[Coroutine[Any, Any, Any], str], asyncio.Task[Any]] | None = (
+        field(default=None, init=False, repr=False, compare=False)
+    )
+    _call_later: Callable[[float, Callable[[], None]], asyncio.TimerHandle] | None = (
+        field(default=None, init=False, repr=False, compare=False)
+    )
     _cancel_timer: Callable[[asyncio.TimerHandle], None] | None = field(
         default=None, init=False, repr=False, compare=False
     )
-    _run_blocking: (
-        Callable[[Callable[[], Any]], Coroutine[Any, Any, Any]] | None
-    ) = field(default=None, init=False, repr=False, compare=False)
+    _run_blocking: Callable[[Callable[[], Any]], Coroutine[Any, Any, Any]] | None = (
+        field(default=None, init=False, repr=False, compare=False)
+    )
 
     def __post_init__(self) -> None:
+        source = "avui.data.ProviderContext"
         if not isinstance(self.scheduler, Scheduler):
-            raise TypeError("provider context scheduler must be a Scheduler")
+            raise _provider_argument(
+                "provider context scheduler must be a Scheduler",
+                "scheduler",
+                source,
+            )
         if not isinstance(self.queue, RuntimeQueue):
-            raise TypeError("provider context queue must be a RuntimeQueue")
+            raise _provider_argument(
+                "provider context queue must be a RuntimeQueue",
+                "queue",
+                source,
+            )
         if not isinstance(self.scope, Scope):
-            raise TypeError("provider context scope must be a Scope")
+            raise _provider_argument(
+                "provider context scope must be a Scope",
+                "scope",
+                source,
+            )
         for name in ("uniform", "on_state_change", "on_deliver"):
             if not callable(getattr(self, name)):
-                raise TypeError(f"provider context {name} must be callable")
+                raise _provider_argument(
+                    f"provider context {name} must be callable",
+                    name,
+                    source,
+                )
         if self.wall_now is not None and not callable(self.wall_now):
-            raise TypeError("provider context wall_now must be callable or None")
+            raise _provider_argument(
+                "provider context wall_now must be callable or None",
+                "wall_now",
+                source,
+            )
 
     def _install_async_services(
         self,
@@ -367,13 +688,29 @@ class ProviderContext:
         ) = None,
     ) -> None:
         if not callable(spawner):
-            raise TypeError("provider context task spawner must be callable")
+            raise _provider_argument(
+                "provider context task spawner must be callable",
+                "spawner",
+                "avui.data.ProviderContext._install_async_services",
+            )
         if not callable(call_later):
-            raise TypeError("provider context timer service must be callable")
+            raise _provider_argument(
+                "provider context timer service must be callable",
+                "call_later",
+                "avui.data.ProviderContext._install_async_services",
+            )
         if not callable(cancel_timer):
-            raise TypeError("provider context timer canceller must be callable")
+            raise _provider_argument(
+                "provider context timer canceller must be callable",
+                "cancel_timer",
+                "avui.data.ProviderContext._install_async_services",
+            )
         if run_blocking is not None and not callable(run_blocking):
-            raise TypeError("provider context blocking runner must be callable or None")
+            raise _provider_argument(
+                "provider context blocking runner must be callable or None",
+                "run_blocking",
+                "avui.data.ProviderContext._install_async_services",
+            )
         object.__setattr__(self, "_spawn_task", spawner)
         object.__setattr__(self, "_call_later", call_later)
         object.__setattr__(self, "_cancel_timer", cancel_timer)
@@ -385,7 +722,11 @@ class Provider(ABC):
 
     def __init__(self, config: ProviderConfig) -> None:
         if not isinstance(config, ProviderConfig):
-            raise TypeError("provider requires a ProviderConfig")
+            raise _provider_argument(
+                "provider requires a ProviderConfig",
+                "config",
+                "avui.data.Provider",
+            )
         self._config = config
         self._id_generated = False
         self._address = ""
@@ -402,6 +743,33 @@ class Provider(ABC):
         self._flow_paused = False
         self._stop_in_progress = False
 
+    def _state_error(self, operation: str, source: str) -> ProviderError:
+        return ProviderError(
+            self._state,
+            operation,
+            self.id,
+            address=self._address or None,
+            source=source,
+        )
+
+    def _argument(
+        self,
+        message: str,
+        parameter: str,
+        source: str,
+        *,
+        context: Mapping[str, object] | None = None,
+    ) -> ArgumentError:
+        selected_context = dict(context or {})
+        selected_context.update(_safe_context_text(self.id, "provider_id"))
+        return _provider_argument(
+            message,
+            parameter,
+            source,
+            address=self._address or None,
+            context=selected_context,
+        )
+
     @property
     def id(self) -> str:
         return self._config.id
@@ -414,22 +782,32 @@ class Provider(ABC):
 
     def _mark_id_generated(self) -> None:
         if self._state is not ProviderState.CREATED or self._address:
-            raise ProviderError(self._state, "mark assigned id as generated", self.id)
+            raise self._state_error(
+                "mark assigned id as generated",
+                "avui.data.Provider._mark_id_generated",
+            )
         self._id_generated = True
 
     def _claim_id(self, identifier: str) -> None:
         """Claim an anonymous code provider before manager registration."""
 
-        if not isinstance(identifier, str) or not identifier:
-            raise ValueError("provider claimed id must be non-empty text")
+        _provider_text(
+            identifier,
+            "identifier",
+            "avui.data.Provider._claim_id",
+            address=self._address or None,
+            context=_safe_context_text(self.id, "provider_id"),
+        )
         if self._state is not ProviderState.CREATED or self._address:
-            raise ProviderError(self._state, "replace registered id", self.id)
+            raise self._state_error(
+                "replace registered id",
+                "avui.data.Provider._claim_id",
+            )
         if not self._id_generated:
             if identifier != self.id:
-                raise ProviderError(
-                    self._state,
-                    f"claim configured id as {identifier!r}",
-                    self.id,
+                raise self._state_error(
+                    "claim a configured provider under a different id",
+                    "avui.data.Provider._claim_id",
                 )
             return
         previous = self.id
@@ -447,8 +825,17 @@ class Provider(ABC):
         return self._address
 
     def _set_address(self, address: str) -> None:
+        if not valid_provider_address(address):
+            raise self._argument(
+                "provider address must be canonical",
+                "address",
+                "avui.data.Provider._set_address",
+            )
         if self._address:
-            raise ProviderError(self._state, "replace assigned address", self.id)
+            raise self._state_error(
+                "replace assigned address",
+                "avui.data.Provider._set_address",
+            )
         self._address = address
 
     @property
@@ -474,7 +861,10 @@ class Provider(ABC):
     @property
     def last_good_value(self) -> Any:
         if not self._has_good_sample:
-            raise ProviderError(self._state, "read absent last-good value", self.id)
+            raise self._state_error(
+                "read absent last-good value",
+                "avui.data.Provider.last_good_value",
+            )
         return deepcopy(self._last_good_value)
 
     @property
@@ -482,6 +872,19 @@ class Provider(ABC):
         return self._last_good_timestamp_ms if self._has_good_sample else 0
 
     def _increment_counter(self, name: str, amount: int = 1) -> None:
+        if name not in ProviderCounters.__dataclass_fields__:
+            raise self._argument(
+                "provider counter name is not registered",
+                "name",
+                "avui.data.Provider._increment_counter",
+            )
+        if type(amount) is not int or amount < 0:
+            raise self._argument(
+                "provider counter increment must be non-negative",
+                "amount",
+                "avui.data.Provider._increment_counter",
+                context={"minimum": 0},
+            )
         self._counters = replace(
             self._counters,
             **{name: getattr(self._counters, name) + amount},
@@ -493,7 +896,12 @@ class Provider(ABC):
 
     def _inject_sequence_gap(self, count: int) -> None:
         if type(count) is not int or count < 0:
-            raise ValueError("provider sequence gap must be non-negative")
+            raise self._argument(
+                "provider sequence gap must be non-negative",
+                "count",
+                "avui.data.Provider._inject_sequence_gap",
+                context={"minimum": 0},
+            )
         self._sequence += count
 
     def _note_sample_posted(self) -> None:
@@ -511,11 +919,32 @@ class Provider(ABC):
         reason: str,
         error_digest: str = "",
     ) -> None:
+        source = "avui.data.Provider._transition"
+        if not isinstance(target, ProviderState):
+            raise self._argument(
+                "provider transition target must be a ProviderState",
+                "target",
+                source,
+            )
+        _provider_text(
+            reason,
+            "reason",
+            source,
+            address=self._address or None,
+            context=_safe_context_text(self.id, "provider_id"),
+        )
+        _provider_text(
+            error_digest,
+            "error_digest",
+            source,
+            allow_empty=True,
+            address=self._address or None,
+            context=_safe_context_text(self.id, "provider_id"),
+        )
         if not self.can_transition(target):
-            raise ProviderError(
-                self._state,
+            raise self._state_error(
                 f"transition to {target.value} (reason: {reason})",
-                self.id,
+                source,
             )
         change = ProviderStateChange(
             self._state,
@@ -531,9 +960,13 @@ class Provider(ABC):
 
     def start(self, context: ProviderContext) -> None:
         if not isinstance(context, ProviderContext):
-            raise TypeError("provider start requires a ProviderContext")
+            raise self._argument(
+                "provider start requires a ProviderContext",
+                "context",
+                "avui.data.Provider.start",
+            )
         if self._state not in {ProviderState.CREATED, ProviderState.STOPPED}:
-            raise ProviderError(self._state, "start", self.id)
+            raise self._state_error("start", "avui.data.Provider.start")
         restarting = self._state is ProviderState.STOPPED
         self._context = context
         self._flow_paused = False
@@ -548,7 +981,7 @@ class Provider(ABC):
         try:
             self.on_start()
         except Exception as error:
-            self.start_failed(str(error))
+            self.start_failed(_safe_failure_digest(error))
             return
         if self._state is ProviderState.STARTING:
             self.mark_ready()
@@ -563,8 +996,13 @@ class Provider(ABC):
         self._stop_impl(ProviderReason.SCOPE_CANCELLED)
 
     def stop(self, reason: str = ProviderReason.STOP_REQUEST) -> None:
-        if not isinstance(reason, str):
-            raise TypeError("provider stop reason must be a string")
+        _provider_text(
+            reason,
+            "reason",
+            "avui.data.Provider.stop",
+            address=self._address or None,
+            context=_safe_context_text(self.id, "provider_id"),
+        )
         self._stop_impl(reason)
 
     def _stop_impl(self, reason: str) -> None:
@@ -671,22 +1109,42 @@ class Provider(ABC):
         return True
 
     def poll(self) -> PollResult:
-        raise ProviderError(self._state, "poll (not a pull provider)", self.id)
+        raise self._state_error(
+            "poll (not a pull provider)",
+            "avui.data.Provider.poll",
+        )
 
     def mark_ready(self) -> None:
         self._transition(ProviderState.READY, ProviderReason.READY)
 
     def start_failed(self, error_digest: str) -> None:
+        _provider_text(
+            error_digest,
+            "error_digest",
+            "avui.data.Provider.start_failed",
+            allow_empty=True,
+            address=self._address or None,
+            context=_safe_context_text(self.id, "provider_id"),
+        )
         self._transition(ProviderState.FAILED, ProviderReason.INIT_ERROR, error_digest)
 
     def note_stale(self) -> None:
         if not self._has_good_sample:
-            raise ProviderError(
-                self._state, "go stale without a last-good value", self.id
+            raise self._state_error(
+                "go stale without a last-good value",
+                "avui.data.Provider.note_stale",
             )
         self._transition(ProviderState.STALE, ProviderReason.STALE_AFTER)
 
     def note_failure(self, error_digest: str) -> None:
+        _provider_text(
+            error_digest,
+            "error_digest",
+            "avui.data.Provider.note_failure",
+            allow_empty=True,
+            address=self._address or None,
+            context=_safe_context_text(self.id, "provider_id"),
+        )
         self._increment_counter("failures")
         self._increment_counter("consecutive_failures")
         if self._state in {ProviderState.READY, ProviderState.STALE}:
@@ -731,18 +1189,28 @@ class Provider(ABC):
     @property
     def provider_scope(self) -> Scope:
         if self._context is None:
-            raise ProviderError(self._state, "access inactive scope", self.id)
+            raise self._state_error(
+                "access inactive scope",
+                "avui.data.Provider.provider_scope",
+            )
         return self._context.scope
 
     @property
     def provider_scheduler(self) -> Scheduler:
         if self._context is None:
-            raise ProviderError(self._state, "access inactive scheduler", self.id)
+            raise self._state_error(
+                "access inactive scheduler",
+                "avui.data.Provider.provider_scheduler",
+            )
         return self._context.scheduler
 
     def _deliver(self, result: PollResult) -> None:
         if not isinstance(result, PollResult):
-            raise TypeError("provider delivery requires a PollResult")
+            raise self._argument(
+                "provider delivery requires a PollResult",
+                "result",
+                "avui.data.Provider._deliver",
+            )
         if self._state in {ProviderState.STOPPING, ProviderState.STOPPED}:
             self._note_dropped_post()
             return
@@ -752,7 +1220,7 @@ class Provider(ABC):
             # last-good bookkeeping or manager fan-out.
             result._normalize()
         except (SampleError, TypeError, ValueError) as error:
-            result = PollResult.failure(str(error))
+            result = PollResult.failure(_safe_failure_digest(error))
         silent = result.no_sample
         self._handle_outcome(result)
         context = self._context
@@ -866,9 +1334,13 @@ class Provider(ABC):
         try:
             result = self.poll()
             if not isinstance(result, PollResult):
-                raise TypeError("poll returned a non-PollResult value")
+                raise self._argument(
+                    "poll returned a non-PollResult value",
+                    "result",
+                    "avui.data.Provider._execute_poll",
+                )
         except Exception as error:
-            result = PollResult.failure(str(error) or type(error).__name__)
+            result = PollResult.failure(_safe_failure_digest(error))
         result.duration_ms = self.now_ms - self._last_poll_start_ms
         ok = result.ok
         degraded = result.degraded
@@ -922,9 +1394,18 @@ class Provider(ABC):
         context = self._context
         if self._config.jitter <= 0.0 or context is None:
             return interval
-        uniform = context.uniform()
+        try:
+            uniform = context.uniform()
+        except Exception as error:
+            raise self._state_error(
+                "sample jitter source that failed",
+                "avui.data.Provider._jittered_interval_ms",
+            ) from error
         if type(uniform) not in {int, float} or not 0.0 <= uniform <= 1.0:
-            raise ProviderError(self._state, "sample invalid jitter source", self.id)
+            raise self._state_error(
+                "sample invalid jitter source",
+                "avui.data.Provider._jittered_interval_ms",
+            )
         factor = 1.0 + self._config.jitter * (2.0 * uniform - 1.0)
         return max(1, math.floor(interval * factor + 0.5))
 
