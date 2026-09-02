@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -21,6 +21,7 @@ from avui.runtime import (
     PostResult,
     RuntimeQueue,
     Scheduler,
+    SHUTDOWN_GRACE_MS,
     Scope,
     ScopeKind,
 )
@@ -317,9 +318,26 @@ class ProviderManager:
     def address_of(self, provider_id: str) -> str:
         return self._entry(provider_id).provider.address
 
-    def _context(self, entry: _Entry) -> ProviderContext:
+    def _context(self, entry: _Entry, *, async_owned: bool = False) -> ProviderContext:
         application = self.application
-        return ProviderContext(
+        task_spawner: (
+            Callable[[Coroutine[Any, Any, Any], str], asyncio.Task[Any]] | None
+        ) = None
+        if async_owned:
+
+            def spawn(
+                coroutine: Coroutine[Any, Any, Any],
+                name: str,
+            ) -> asyncio.Task[Any]:
+                return application.async_runtime.create_task_nowait(
+                    entry.scope,
+                    coroutine,
+                    name=name,
+                )
+
+            task_spawner = spawn
+
+        context = ProviderContext(
             scheduler=application.scheduler,
             queue=application.queue,
             scope=entry.scope,
@@ -328,6 +346,9 @@ class ProviderManager:
             on_state_change=self._publish_state_change,
             on_deliver=self._publish_sample,
         )
+        if task_spawner is not None:
+            context._install_task_spawner(task_spawner)
+        return context
 
     def start(self, provider_id: str) -> None:
         if self._shutdown:
@@ -369,7 +390,7 @@ class ProviderManager:
             )
         loop = asyncio.get_running_loop()
         started: asyncio.Future[None] = loop.create_future()
-        context = self._context(entry)
+        context = self._context(entry, async_owned=True)
 
         async def run_lifecycle() -> None:
             try:
@@ -472,6 +493,17 @@ class ProviderManager:
                     result, asyncio.CancelledError
                 ):
                     errors.append(result)
+        if entry.scope.cancel_requested and not await self.application.async_runtime.wait_scope(
+            entry.scope,
+            SHUTDOWN_GRACE_MS,
+        ):
+            errors.append(
+                ProviderError(
+                    entry.provider.state,
+                    "finish async scope within shutdown grace",
+                    entry.provider.id,
+                )
+            )
         if entry.provider.state is not ProviderState.STOPPED:
             try:
                 entry.provider.stop(reason)

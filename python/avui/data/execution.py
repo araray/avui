@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -396,6 +397,307 @@ def _spawn_failure(start_ns: int, message: str) -> ExecResult:
         ExecOutcome.SPAWN_FAILED,
         duration_ms=_duration_ms(start_ns),
         error=message,
+    )
+
+
+async def _terminate_async_process_group(
+    process: asyncio.subprocess.Process,
+    kill_signal: int,
+    grace_ms: int,
+) -> None:
+    try:
+        os.killpg(process.pid, kill_signal)
+    except ProcessLookupError:
+        pass
+    try:
+        await asyncio.wait_for(process.wait(), timeout=grace_ms / 1000)
+    except TimeoutError:
+        pass
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        await process.wait()
+    except ChildProcessError:
+        pass
+
+
+async def _wait_for_process_cancellation(token: ProcessCancellation) -> None:
+    while not token.requested:
+        await asyncio.sleep(_POLL_SECONDS)
+
+
+async def run_process_async(
+    spec: ExecSpec,
+    cancellation: ProcessCancellation | None = None,
+    on_stdout_chunk: OutputChunkSink | None = None,
+    stderr_log: StderrLogSink | None = None,
+    *,
+    retain_stdout: bool = True,
+) -> ExecResult:
+    """Supervise one POSIX process tree with asyncio subprocess transports."""
+
+    if not isinstance(spec, ExecSpec):
+        raise TypeError("run_process_async requires an ExecSpec")
+    if cancellation is not None and not isinstance(cancellation, ProcessCancellation):
+        raise TypeError("execution cancellation token has the wrong type")
+    if on_stdout_chunk is not None and not callable(on_stdout_chunk):
+        raise TypeError("stdout chunk sink must be callable")
+    if stderr_log is not None and not callable(stderr_log):
+        raise TypeError("stderr log sink must be callable")
+    if type(retain_stdout) is not bool:
+        raise TypeError("retain_stdout must be a boolean")
+    start_ns = time.monotonic_ns()
+    cancel = cancellation or ProcessCancellation()
+    if cancel.requested:
+        return ExecResult(
+            ExecOutcome.CANCELLED,
+            duration_ms=_duration_ms(start_ns),
+            error="cancelled before spawn",
+        )
+    if os.name != "posix":
+        return _spawn_failure(
+            start_ns,
+            "asyncio process supervision is unavailable on this platform",
+        )
+
+    argv = ("/bin/sh", "-c", spec.shell_command) if spec.shell else spec.argv
+    environment = {} if spec.env_clear else dict(os.environ)
+    environment.update(spec.env)
+    stderr_target: int = asyncio.subprocess.PIPE
+    if spec.stderr_mode is StderrDisposition.MERGE:
+        stderr_target = asyncio.subprocess.STDOUT
+    elif spec.stderr_mode is StderrDisposition.IGNORE:
+        stderr_target = asyncio.subprocess.DEVNULL
+    spawn_task = asyncio.create_task(
+        asyncio.create_subprocess_exec(
+            *argv,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=stderr_target,
+            cwd=spec.cwd or None,
+            env=environment,
+            start_new_session=True,
+            close_fds=True,
+            limit=_READ_BYTES,
+        ),
+        name="avui-process-spawn",
+    )
+    try:
+        process = await asyncio.shield(spawn_task)
+    except asyncio.CancelledError:
+        cancel.request()
+        try:
+            process = await spawn_task
+        except BaseException:
+            pass
+        else:
+            await _terminate_async_process_group(
+                process,
+                spec.kill_signal,
+                spec.kill_grace_ms,
+            )
+        raise
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return _spawn_failure(start_ns, "process spawn failed")
+
+    assert process.stdout is not None
+    stdout_stream = process.stdout
+    stdout = bytearray()
+    stderr_head = bytearray()
+    stop_reading = asyncio.Event()
+    output_truncated = False
+    stdout_sink_failed = False
+    stderr_log_failed = False
+
+    async def read_stdout() -> None:
+        nonlocal output_truncated, stdout_sink_failed
+        seen = 0
+        while True:
+            chunk = await stdout_stream.read(_READ_BYTES)
+            if not chunk:
+                return
+            room = spec.max_output - seen
+            delivered = chunk[:room]
+            if delivered:
+                seen += len(delivered)
+                if retain_stdout:
+                    stdout.extend(delivered)
+                if on_stdout_chunk is not None:
+                    try:
+                        on_stdout_chunk(delivered)
+                    except BaseException:
+                        stdout_sink_failed = True
+                        stop_reading.set()
+                        return
+            if len(chunk) > room:
+                output_truncated = True
+                stop_reading.set()
+                return
+
+    async def read_stderr() -> None:
+        nonlocal stderr_log_failed
+        stream = process.stderr
+        if stream is None:
+            return
+        while True:
+            chunk = await stream.read(_READ_BYTES)
+            if not chunk:
+                return
+            if (
+                spec.stderr_mode is StderrDisposition.LOG
+                and stderr_log is not None
+                and not stderr_log_failed
+            ):
+                try:
+                    stderr_log(chunk)
+                except BaseException:
+                    stderr_log_failed = True
+            room = STDERR_HEAD_BYTES - len(stderr_head)
+            if room > 0:
+                stderr_head.extend(chunk[:room])
+
+    stdout_task = asyncio.create_task(
+        read_stdout(), name="avui-process-stdout"
+    )
+    stderr_task = asyncio.create_task(
+        read_stderr(), name="avui-process-stderr"
+    )
+    wait_task = asyncio.create_task(process.wait(), name="avui-process-wait")
+    cancel_task = asyncio.create_task(
+        _wait_for_process_cancellation(cancel),
+        name="avui-process-cancel",
+    )
+    stop_task = asyncio.create_task(
+        stop_reading.wait(), name="avui-process-output-bound"
+    )
+    outcome = ExecOutcome.EXITED
+    error = ""
+    killed = False
+    try:
+        loop = asyncio.get_running_loop()
+        deadline = (
+            None
+            if spec.timeout_ms == 0
+            else loop.time() + spec.timeout_ms / 1000
+        )
+        timeout = None if deadline is None else max(0.0, deadline - loop.time())
+        await asyncio.wait(
+            {wait_task, cancel_task, stop_task},
+            timeout=timeout,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if output_truncated:
+            outcome = ExecOutcome.TRUNCATED
+            error = f"output exceeded max_output ({spec.max_output} bytes)"
+        elif stdout_sink_failed:
+            outcome = ExecOutcome.SPAWN_FAILED
+            error = "stdout chunk sink failed: internal"
+        elif cancel.requested:
+            outcome = ExecOutcome.CANCELLED
+            error = "execution cancelled"
+        elif wait_task.done():
+            outcome = ExecOutcome.EXITED
+        else:
+            outcome = ExecOutcome.TIMEOUT
+            error = f"timeout after {spec.timeout_ms} ms"
+        if outcome is not ExecOutcome.EXITED:
+            await _terminate_async_process_group(
+                process,
+                spec.kill_signal,
+                spec.kill_grace_ms,
+            )
+            killed = True
+            for reader_task in (stdout_task, stderr_task):
+                if not reader_task.done():
+                    reader_task.cancel()
+            await asyncio.gather(
+                stdout_task,
+                stderr_task,
+                return_exceptions=True,
+            )
+        else:
+            await wait_task
+            remaining = (
+                None if deadline is None else max(0.0, deadline - loop.time())
+            )
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(stdout_task, stderr_task),
+                    timeout=remaining,
+                )
+            except TimeoutError:
+                if output_truncated:
+                    outcome = ExecOutcome.TRUNCATED
+                    error = (
+                        f"output exceeded max_output ({spec.max_output} bytes)"
+                    )
+                elif stdout_sink_failed:
+                    outcome = ExecOutcome.SPAWN_FAILED
+                    error = "stdout chunk sink failed: internal"
+                else:
+                    outcome = ExecOutcome.TIMEOUT
+                    error = f"timeout after {spec.timeout_ms} ms"
+                await _terminate_async_process_group(
+                    process,
+                    spec.kill_signal,
+                    spec.kill_grace_ms,
+                )
+                killed = True
+            if outcome is ExecOutcome.EXITED and output_truncated:
+                outcome = ExecOutcome.TRUNCATED
+                error = f"output exceeded max_output ({spec.max_output} bytes)"
+            elif outcome is ExecOutcome.EXITED and stdout_sink_failed:
+                outcome = ExecOutcome.SPAWN_FAILED
+                error = "stdout chunk sink failed: internal"
+    except asyncio.CancelledError:
+        cancel.request()
+        await _terminate_async_process_group(
+            process,
+            spec.kill_signal,
+            spec.kill_grace_ms,
+        )
+        killed = True
+        raise
+    finally:
+        for monitor_task in (cancel_task, stop_task):
+            if not monitor_task.done():
+                monitor_task.cancel()
+        if not wait_task.done():
+            wait_task.cancel()
+        if killed:
+            for pending_reader in (stdout_task, stderr_task):
+                if not pending_reader.done():
+                    pending_reader.cancel()
+        await asyncio.gather(
+            stdout_task,
+            stderr_task,
+            wait_task,
+            cancel_task,
+            stop_task,
+            return_exceptions=True,
+        )
+
+    return_code = process.returncode
+    exit_code: int | None = None
+    term_signal: int | None = None
+    if outcome is ExecOutcome.EXITED and return_code is not None:
+        if return_code < 0:
+            term_signal = -return_code
+            exit_code = 128 + term_signal
+        else:
+            exit_code = return_code
+    if stderr_log_failed and not error:
+        error = "stderr log sink failed: internal"
+    return ExecResult(
+        outcome,
+        exit_code,
+        term_signal,
+        bytes(stdout),
+        bytes(stderr_head),
+        _duration_ms(start_ns),
+        error,
     )
 
 

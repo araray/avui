@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R71; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R72; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -110,9 +110,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   shutdown. Restart creates a fresh provider scope/task; hostile cleanup is
   reported only after scope teardown. The deterministic synchronous manager
   path remains for direct/virtual-time hosts. The row stays Partial until the
-  declarative host and acquisition adapters use the required loop-native
-  callable/timer/file/process mechanisms, especially
-  `asyncio.create_subprocess_exec` for argv-list processes.
+  default POSIX snapshot CommandProvider now adds each run to that provider
+  TaskGroup and uses `asyncio.create_subprocess_exec`, bounded incremental
+  output, process sessions/groups, and awaited descendant teardown. The row
+  stays Partial until callable/timer/file adapters, command-stream, Windows
+  asyncio ownership without Job Object regression, and the declarative host
+  use their required canonical mechanisms.
 - AVUI-AGT-022 is complete in both runtimes. Optional line-editing,
   completion, sanitized history-import, and event-stream adapters use bounded
   application registries and controlled trusted package discovery. Python
@@ -15699,3 +15702,51 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   provider scope, then move async callable/timer/file acquisition onto scoped
   tasks, loop handles, and `run_blocking`, and finally connect the declarative
   runtime host to the async ProviderManager lifecycle.
+
+### R72 — scoped asyncio snapshot command processes (AVUI-PY-021 PARTIAL)
+
+- Continued the restored AVUI-PY-021 reconciliation with the default high-level
+  POSIX CommandProvider path. Default command runs no longer enter the global
+  command ThreadPoolExecutor: each run is created synchronously through the
+  already-active provider TaskGroup, so overlap, rebind, timeout, provider
+  cancellation, and application shutdown all target one exact scoped Task.
+  Explicit custom executors, execution seams, or potentially blocking injected
+  secret/sandbox/log callbacks retain the established synchronous compatibility
+  path used by deterministic and injected tests.
+- Added `run_process_async()` around `asyncio.create_subprocess_exec`. Non-shell
+  declarations pass the validated argv tuple as distinct arguments; explicit
+  `shell: true` uses the already-validated `/bin/sh -c` escape hatch. The child
+  starts in a new POSIX session, inherits only the declared cwd/environment,
+  receives no terminal stdin/stderr, and is never spawned through implicit
+  shell interpretation.
+- Stdout and stderr are drained concurrently in finite chunks. Retained stdout
+  stops exactly at `max_output`; overflow terminates the process group and
+  returns `TRUNCATED`. Capture/log/merge/ignore stderr behavior and the 2 KiB
+  diagnostic head remain exact. Timeout, cancellation token, asyncio Task
+  cancellation, and a cancellation-during-spawn race all enter the configured
+  signal → grace → SIGKILL sequence and reap the group.
+- Refactored command result finalization into one shared redaction/parser path,
+  so the existing executor and new asyncio runner produce the same records,
+  malformed counts, metadata, exit classification, and display-safe errors.
+  Resolution, parameter-element semantics, sandbox hooks, and explicit-shell
+  diagnostics remain common as well.
+- Runtime provider contexts have a private, non-public task-spawn seam backed
+  by `AsyncRuntimeCoordinator.create_task_nowait()`; the scope group must
+  already exist, so no unowned fallback Task is possible. Provider shutdown
+  now awaits that scope's complete TaskGroup fan-in under the application grace
+  before scope teardown and terminal restoration. No curated public signature
+  changed; the generated 692-symbol API manifest remains drift-clean.
+- Regressions cover literal argv metacharacters, fast-exit and live output
+  overflow, timeout and token cancellation, descendant non-escape, real
+  provider → JSONL parser → binding → rendered Table delivery through
+  `create_subprocess_exec`, and application shutdown while a descendant tree is
+  live. Verification: complete Python suite **1860 passed, 18 skipped**; the
+  focused command/provider/runtime slice **142 passed**; repository Ruff and
+  strict mypy across all 227 production modules are clean; API generation/
+  drift and diff hygiene pass. No CI/workflow file was touched.
+- AVUI-PY-021 remains Partial intentionally. The next slices are loop-native
+  provider timers and async callable tasks, followed by file acquisition via
+  `Application.workers.run_blocking`; command-stream and Windows need separate
+  adapters that preserve bounded streaming and pre-execution Job Object
+  assignment instead of weakening those existing guarantees for cosmetic
+  uniformity.

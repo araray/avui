@@ -70,7 +70,12 @@ lifecycle now also uses that owner: every registered provider starts, remains
 alive, cancels, restarts, and stops in one task in its exact provider scope.
 AVUI-PY-021 remains Partial because acquisition-specific scheduling still has
 named gaps: callable async work, timer and file adapters, and process execution
-have not all moved to their prescribed asyncio mechanisms.
+have not all moved to their prescribed asyncio mechanisms. The first process
+slice is now loop-native on POSIX: the high-level snapshot CommandProvider uses
+provider-scope `asyncio.create_subprocess_exec` work with bounded incremental
+I/O and process-group fan-in. Windows and command-stream retain their stronger
+existing managed execution paths until equivalent asyncio ownership can be
+added without losing Job Object/tree or streaming guarantees.
 
 ## Legend
 
@@ -259,7 +264,7 @@ is being folded into the main subject tables.
 | AVUI-PY-018 | Sealed curses import boundary | N/A | Done | The implementation now uses the exact `avui.backend.curses_backend` boundary for backend and terminfo access; architecture tests prove it is the sole curses importer and core imports remain curses-optional. |
 | AVUI-PY-019 | Curses mechanics and typed failures | N/A | Done | Single-window composition, batched commit, bounded color pairs, nonblocking input, resize/restoration, and translated backend failures are covered by deterministic and real-PTY tests. |
 | AVUI-PY-020 | Complete headless inspection artifacts | N/A | Done | The headless backend exposes cells, configurable plain text, styled runs, and canonical serialized display-list snapshots with golden tests. |
-| AVUI-PY-021 | Native provider realization on asyncio runtime | N/A | Partial | The full provider/parser/buffer family and managed argv-list process execution are substantial and corpus-tested. The public high-level Application now starts and stops every provider inside one exact provider-scope TaskGroup task; root/provider cancellation, cleanup failure, and restart into a fresh scope are covered. Remaining gaps are acquisition-specific: async callable work still uses a worker-side `asyncio.run`, timer scheduling still uses the deterministic Scheduler rather than provider-owned loop handles, file acquisition is not routed through `Application.workers.run_blocking`, process acquisition does not yet use `asyncio.create_subprocess_exec`, and the declarative host still uses the synchronous ProviderManager lifecycle. |
+| AVUI-PY-021 | Native provider realization on asyncio runtime | N/A | Partial | The full provider/parser/buffer family and managed argv-list process execution are substantial and corpus-tested. The public high-level Application starts and stops every provider inside one exact provider-scope TaskGroup task; root/provider cancellation, cleanup failure, and restart into a fresh scope are covered. Its default POSIX snapshot CommandProvider now attaches each run to that same scope and uses `asyncio.create_subprocess_exec` with argv execution (or an explicit `/bin/sh -c` shell declaration), incremental bounded stdout/stderr, session/process-group ownership, timeout/cancellation grace, descendant reaping before scope fan-in, and the shared parser/redaction finalizer. Remaining acquisition gaps are async callable work, loop-native timers, file acquisition through `Application.workers.run_blocking`, asyncio ownership for command-stream and Windows without weakening Job Object guarantees, plus the synchronous declarative host lifecycle. |
 | AVUI-PY-022 | Shared-schema declarative loader parity | N/A | Done | Python consumes the published shared schema/corpora, runs the ten-stage inert pipeline, accepts YAML/JSON, and has cross-runtime verdict/normalization/source-location coverage. |
 | AVUI-PY-023 | Stable Python CLI command set | N/A | Partial | `run`, `validate`/`check`, `config normalize`, `inspect`, `explain-layout`, `doctor`, `version`, and `schema` are native. `config migrate`, `record`, and `replay`, plus their required machine-readable acceptance surface, remain. |
 | AVUI-PY-024 | Optional MCP/AHP extras and runtime gates | N/A | Not started | Minimal installs have no adapter dependency, but the extras/plugins and declaration/consent gates do not exist yet. |

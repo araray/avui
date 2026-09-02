@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 import json
@@ -28,6 +29,7 @@ from avui.data.execution import (
     StderrDisposition,
     TokenizeError,
     run_process,
+    run_process_async,
     shlex_quote,
     shlex_split,
 )
@@ -278,9 +280,8 @@ def test_timeout_kills_descendants_before_they_can_escape(tmp_path: Path) -> Non
         "pathlib.Path(sys.argv[1]).write_text('escaped')"
     )
     parent = (
-        "import subprocess,sys,time;"
-        "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
-        "time.sleep(30)"
+        "import subprocess,sys;"
+        "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]])"
     )
     result = run_process(
         _python(
@@ -294,6 +295,103 @@ def test_timeout_kills_descendants_before_they_can_escape(tmp_path: Path) -> Non
     assert result.outcome is ExecOutcome.TIMEOUT
     time.sleep(0.6)
     assert not sentinel.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX asyncio process contract")
+async def test_async_process_exec_preserves_argv_and_enforces_output_bound() -> None:
+    arguments = ("$HOME", "*", ";", "|", "", "a b")
+    code = "import json,sys; print(json.dumps(sys.argv[1:]))"
+    result = await run_process_async(_python(code, *arguments))
+    assert result.outcome is ExecOutcome.EXITED
+    assert result.exit_code == 0
+    assert json.loads(result.stdout_bytes) == list(arguments)
+
+    limited = await run_process_async(
+        _python("import os;os.write(1,b'x'*1000000)", max_output=65_536)
+    )
+    assert limited.outcome is ExecOutcome.TRUNCATED
+    assert len(limited.stdout_bytes) == 65_536
+    assert "max_output" in limited.error
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX asyncio process contract")
+async def test_async_process_timeout_and_token_cancel_kill_the_process_group(
+    tmp_path: Path,
+) -> None:
+    sentinel = tmp_path / "async-escaped"
+    child = (
+        "import pathlib,sys,time;time.sleep(.4);"
+        "pathlib.Path(sys.argv[1]).write_text('escaped')"
+    )
+    parent = (
+        "import subprocess,sys;"
+        "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]])"
+    )
+    timed_out = await run_process_async(
+        _python(
+            parent,
+            child,
+            str(sentinel),
+            timeout_ms=100,
+            kill_grace_ms=50,
+        )
+    )
+    assert timed_out.outcome is ExecOutcome.TIMEOUT
+    await asyncio.sleep(0.6)
+    assert not sentinel.exists()
+
+    token = ProcessCancellation()
+    running = asyncio.create_task(
+        run_process_async(
+            _python("import time;time.sleep(30)", timeout_ms=60_000),
+            token,
+        )
+    )
+    await asyncio.sleep(0.1)
+    token.request()
+    cancelled = await asyncio.wait_for(running, timeout=3)
+    assert cancelled.outcome is ExecOutcome.CANCELLED
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX asyncio process contract")
+async def test_async_process_cancellation_during_spawn_reaps_the_child(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    spawned: list[asyncio.subprocess.Process] = []
+    original_spawn = asyncio.create_subprocess_exec
+
+    async def delayed_spawn(
+        *argv: object,
+        **options: object,
+    ) -> asyncio.subprocess.Process:
+        entered.set()
+        await release.wait()
+        process = await original_spawn(*argv, **options)  # type: ignore[arg-type]
+        spawned.append(process)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", delayed_spawn)
+    running = asyncio.create_task(
+        run_process_async(
+            _python(
+                "import time;time.sleep(30)",
+                timeout_ms=60_000,
+                kill_grace_ms=0,
+            )
+        )
+    )
+    await asyncio.wait_for(entered.wait(), timeout=1)
+    running.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(running, timeout=2)
+    assert len(spawned) == 1
+    assert spawned[0].returncode is not None
 
 
 def test_error_records_are_display_safe_structured_and_redacted() -> None:

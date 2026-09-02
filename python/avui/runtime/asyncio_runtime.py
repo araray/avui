@@ -522,6 +522,42 @@ class AsyncRuntimeCoordinator:
         group = await self._ensure_group(scope)
         return group.create_task(coroutine, name=name)
 
+    def create_task_nowait(
+        self,
+        scope: Scope,
+        coroutine: Coroutine[Any, Any, _T],
+        *,
+        name: str,
+    ) -> asyncio.Task[_T]:
+        """Attach work to an already-active scope without another loop turn."""
+
+        if not isinstance(scope, Scope):
+            coroutine.close()
+            raise TypeError("async runtime task scope must be a Scope")
+        if not isinstance(name, str) or not name:
+            coroutine.close()
+            raise ValueError("async runtime task name must be non-empty")
+        self._writer.assert_current(f"create scoped task {name!r}")
+        if not self._started or self._closed:
+            coroutine.close()
+            raise LifecycleError(
+                "async runtime coordinator is not active",
+                code="runtime.async_coordinator_not_started",
+            )
+        group = self._groups.get(scope)
+        if group is None:
+            coroutine.close()
+            raise LifecycleError(
+                "runtime scope task group has not started",
+                code="runtime.scope_task_rejected",
+                context={
+                    "scope_kind": scope.kind.value,
+                    "scope_name": scope.name,
+                    "task_name": name,
+                },
+            )
+        return group.create_task(coroutine, name=name)
+
     async def call_later(
         self,
         scope: Scope,
@@ -543,6 +579,31 @@ class AsyncRuntimeCoordinator:
             raise TypeError("async runtime counters require a Scope")
         group = self._groups.get(scope)
         return ScopedTaskCounters() if group is None else group.counters
+
+    async def wait_scope(self, scope: Scope, grace_ms: int) -> bool:
+        """Wait for a cancelled scope's TaskGroup fan-in within one bound."""
+
+        if not isinstance(scope, Scope):
+            raise TypeError("async runtime scope wait requires a Scope")
+        if type(grace_ms) is not int or grace_ms < 0:
+            raise ValueError("async runtime scope wait grace must be non-negative")
+        self._writer.assert_current("wait for runtime scope shutdown")
+        group = self._groups.get(scope)
+        if group is None:
+            return True
+        manager = group.manager_task
+        if manager is None or manager.done():
+            return True
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(manager),
+                timeout=grace_ms / 1000,
+            )
+            return True
+        except TimeoutError:
+            self._forced_tasks += group.force_cancel()
+            await asyncio.sleep(0)
+            return False
 
     async def shutdown(self, grace_ms: int) -> None:
         if type(grace_ms) is not int or grace_ms < 0:

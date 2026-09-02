@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from abc import ABC
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -330,6 +331,9 @@ class ProviderContext:
     on_state_change: StateChangeSink
     on_deliver: DeliverySink
     wall_now: Callable[[], int] | None = None
+    _spawn_task: (
+        Callable[[Coroutine[Any, Any, Any], str], asyncio.Task[Any]] | None
+    ) = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.scheduler, Scheduler):
@@ -343,6 +347,14 @@ class ProviderContext:
                 raise TypeError(f"provider context {name} must be callable")
         if self.wall_now is not None and not callable(self.wall_now):
             raise TypeError("provider context wall_now must be callable or None")
+
+    def _install_task_spawner(
+        self,
+        spawner: Callable[[Coroutine[Any, Any, Any], str], asyncio.Task[Any]],
+    ) -> None:
+        if not callable(spawner):
+            raise TypeError("provider context task spawner must be callable")
+        object.__setattr__(self, "_spawn_task", spawner)
 
 
 class Provider(ABC):

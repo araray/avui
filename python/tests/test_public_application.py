@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+from pathlib import Path
 import subprocess
 import sys
 import threading
@@ -23,6 +25,9 @@ from avui._command import command_declarations
 from avui.backend import HeadlessBackend
 from avui.data import (
     BindingError,
+    CommandProvider,
+    CommandSpec,
+    ParserSpec,
     Provider,
     ProviderConfig,
     ProviderMode,
@@ -255,6 +260,114 @@ async def test_public_provider_lifecycle_is_owned_by_its_asyncio_scope_task() ->
     assert provider.stop_task is provider.start_task
     assert provider.stop_scope is provider.start_scope
     assert provider.start_scope is not None and provider.start_scope.torn_down
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX asyncio process contract")
+async def test_public_command_provider_uses_scoped_asyncio_subprocess_exec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spawned: list[tuple[tuple[object, ...], asyncio.Task[object] | None]] = []
+    original_spawn = asyncio.create_subprocess_exec
+
+    async def observe_spawn(
+        *argv: object,
+        **options: object,
+    ) -> asyncio.subprocess.Process:
+        spawned.append((argv, asyncio.current_task()))
+        return await original_spawn(*argv, **options)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observe_spawn)
+    backend = HeadlessBackend()
+    app = Application(id="async-command", backend=backend)
+    table = Table(id="command-output")
+    app.set_root(Vertical(Label("Async command"), table))
+    provider = CommandProvider(
+        ProviderConfig("command", jitter=0.0),
+        CommandSpec(
+            (
+                sys.executable,
+                "-c",
+                "print('{\"kind\":\"asyncio\",\"value\":7}')",
+            ),
+            parser=ParserSpec("jsonl"),
+        ),
+    )
+    app.providers.add(provider)
+    app.bind(
+        source="provider:command.records",
+        target="widget:command-output.rows",
+    )
+
+    running = asyncio.create_task(app.run_until_stopped())
+    try:
+        for _ in range(300):
+            if table.model.row_count == 1 and "asyncio" in backend.plain_text():
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("async command output did not reach the rendered Table")
+        assert len(spawned) == 1
+        assert spawned[0][0] == provider.command_spec.argv
+        assert spawned[0][1] is not None
+        provider_scope = provider.provider_scope
+        assert provider_scope.kind is ScopeKind.PROVIDER
+        assert app.providers.application.async_runtime.counters(provider_scope).active == 1
+    finally:
+        app.stop(reason="async command verified")
+
+    assert await asyncio.wait_for(running, timeout=2) == 0
+    assert provider.state.value == ProviderState.STOPPED.value
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX asyncio process contract")
+async def test_public_provider_shutdown_reaps_async_command_process_tree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spawned = asyncio.Event()
+    original_spawn = asyncio.create_subprocess_exec
+
+    async def observe_spawn(
+        *argv: object,
+        **options: object,
+    ) -> asyncio.subprocess.Process:
+        process = await original_spawn(*argv, **options)  # type: ignore[arg-type]
+        spawned.set()
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observe_spawn)
+    sentinel = tmp_path / "provider-child-escaped"
+    child = (
+        "import pathlib,sys,time;time.sleep(.5);"
+        "pathlib.Path(sys.argv[1]).write_text('escaped')"
+    )
+    parent = (
+        "import subprocess,sys,time;"
+        "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
+        "time.sleep(30)"
+    )
+    app = Application(id="async-command-cancel", backend=HeadlessBackend())
+    app.set_root(Label("Cancelling command"))
+    provider = CommandProvider(
+        ProviderConfig("command", timeout_ms=60_000, jitter=0.0),
+        CommandSpec(
+            (sys.executable, "-c", parent, child, str(sentinel)),
+            kill_grace_ms=50,
+        ),
+    )
+    app.providers.add(provider)
+
+    running = asyncio.create_task(app.run_until_stopped())
+    await asyncio.wait_for(spawned.wait(), timeout=2)
+    provider_scope = provider.provider_scope
+    assert app.providers.application.async_runtime.counters(provider_scope).active == 2
+    app.stop(reason="cancel command tree")
+    assert await asyncio.wait_for(running, timeout=2) == 0
+    await asyncio.sleep(0.7)
+    assert not sentinel.exists()
+    assert provider.state.value == ProviderState.STOPPED.value
 
 
 def test_bind_rejects_unresolved_source_before_backend_startup() -> None:

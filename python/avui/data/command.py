@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -32,6 +33,7 @@ from .execution import (
     StderrDisposition,
     StderrLogSink,
     run_process,
+    run_process_async,
     shlex_quote,
     shlex_split,
 )
@@ -492,6 +494,121 @@ def _resolution_failure(error: CommandResolutionError) -> CommandRunResult:
     return CommandRunResult(PollResult(ok=False, error=str(error), metadata=metadata))
 
 
+def _finalize_command_result(
+    spec: CommandSpec,
+    execution: ExecSpec,
+    redactor: Redactor,
+    stream_redactor: ExplicitValueStreamRedactor,
+    raw_result: object,
+    token: ProcessCancellation,
+) -> CommandRunResult:
+    if not isinstance(raw_result, ExecResult):
+        raw_result = ExecResult(
+            ExecOutcome.SPAWN_FAILED,
+            error="process execution callback returned an invalid result",
+        )
+    elif len(raw_result.stdout_bytes) > execution.max_output:
+        raw_result = ExecResult(
+            ExecOutcome.TRUNCATED,
+            stdout_bytes=raw_result.stdout_bytes[: execution.max_output],
+            stderr_head=raw_result.stderr_head,
+            duration_ms=raw_result.duration_ms,
+            error=f"output exceeded max_output ({execution.max_output} bytes)",
+        )
+    if token.requested and raw_result.outcome is not ExecOutcome.CANCELLED:
+        raw_result = ExecResult(
+            ExecOutcome.CANCELLED,
+            duration_ms=raw_result.duration_ms,
+            error="execution cancelled",
+        )
+
+    stdout = stream_redactor.push(raw_result.stdout_bytes)
+    stdout += stream_redactor.finish()
+    pipeline = ParserPipeline(
+        spec.parser,
+        encoding=spec.encoding,
+        errors=spec.errors,
+        tab_width=spec.tab_width,
+        max_bytes=spec.max_parse_bytes,
+    )
+    pipeline.feed_bytes(stdout)
+    parsed = pipeline.finish()
+
+    records: list[JsonObject] = []
+    for record in parsed.records:
+        selected = redactor.redact_explicit(record)
+        if not isinstance(selected, dict):
+            raise AssertionError("record redaction changed object shape")
+        records.append(selected)
+    metadata: dict[str, object] = {"records": len(records)}
+    if parsed.skipped:
+        metadata["skipped"] = parsed.skipped
+    if parsed.short_rows:
+        metadata["short_rows"] = parsed.short_rows
+    if execution.shell:
+        metadata["shell"] = True
+        if execution.shell_quoted:
+            metadata["shell_quoted"] = True
+    if spec.sandbox_hook:
+        metadata["sandbox_hook"] = spec.sandbox_hook
+    if raw_result.outcome is ExecOutcome.EXITED:
+        exit_code = raw_result.exit_code
+    else:
+        exit_code = None
+    exited_ok = raw_result.ok(execution)
+    if exited_ok and not parsed.run_error:
+        return CommandRunResult(
+            PollResult(
+                value=records,
+                exit_code=exit_code,
+                duration_ms=raw_result.duration_ms,
+                malformed=parsed.malformed,
+                metadata=metadata,
+            ),
+            outcome=raw_result.outcome,
+        )
+
+    metadata["outcome"] = raw_result.outcome.value
+    if raw_result.term_signal is not None:
+        metadata["signal"] = raw_result.term_signal
+    if raw_result.outcome is ExecOutcome.TRUNCATED:
+        metadata["truncated"] = True
+    if raw_result.stderr_head:
+        try:
+            stderr = sanitize_for_parsing(
+                raw_result.stderr_head,
+                encoding=spec.encoding,
+                errors=spec.errors,
+                tab_width=spec.tab_width,
+            )
+        except UnicodeDecodeError:
+            stderr = sanitize_for_parsing(
+                raw_result.stderr_head,
+                encoding=spec.encoding,
+                errors="replace",
+                tab_width=spec.tab_width,
+            )
+        metadata["stderr_head"] = redactor.redact_text(stderr)
+    error_message = (
+        parsed.error
+        if parsed.run_error
+        else raw_result.error or f"exit {raw_result.exit_code}"
+    )
+    error_message = sanitize_for_parsing(error_message, tab_width=spec.tab_width)
+    return CommandRunResult(
+        PollResult(
+            ok=False,
+            error=redactor.redact_text(error_message),
+            exit_code=exit_code,
+            duration_ms=raw_result.duration_ms,
+            malformed=parsed.malformed,
+            metadata=metadata,
+        ),
+        cancelled=raw_result.outcome is ExecOutcome.CANCELLED,
+        outcome=raw_result.outcome,
+    )
+
+
 def run_command(
     spec: CommandSpec,
     params: Mapping[str, str] | None = None,
@@ -597,120 +714,134 @@ def run_command(
                 duration_ms=raw_result.duration_ms,
                 error="stderr log sink failed: internal",
             )
-    if not isinstance(raw_result, ExecResult):
+    return _finalize_command_result(
+        spec,
+        execution,
+        redactor,
+        stream_redactor,
+        raw_result,
+        token,
+    )
+
+
+async def run_command_async(
+    spec: CommandSpec,
+    params: Mapping[str, str] | None = None,
+    *,
+    timeout_ms: int = 30_000,
+    cancellation: ProcessCancellation | None = None,
+    secret_provider: SecretProvider | None = None,
+    secret_limits: SecretResolutionLimits = SecretResolutionLimits(),
+    sandbox_hooks: SandboxHookRegistry | None = None,
+    stderr_log: StderrLogSink | None = None,
+) -> CommandRunResult:
+    """Resolve, supervise, redact, and parse one command in its asyncio scope."""
+
+    if not isinstance(spec, CommandSpec):
+        raise TypeError("run_command_async requires a CommandSpec")
+    token = cancellation or ProcessCancellation()
+    if not isinstance(token, ProcessCancellation):
+        raise TypeError("run_command_async cancellation token has the wrong type")
+    if token.requested:
+        return CommandRunResult(PollResult(no_sample=True), True, ExecOutcome.CANCELLED)
+    try:
+        resolved = resolve_command(
+            spec,
+            params,
+            timeout_ms=timeout_ms,
+            secret_provider=secret_provider,
+            secret_limits=secret_limits,
+        )
+    except CommandResolutionError as error:
+        return _resolution_failure(error)
+    redactor = Redactor(resolved.redaction)
+    execution = resolved.execution
+    if token.requested:
+        return CommandRunResult(PollResult(no_sample=True), True, ExecOutcome.CANCELLED)
+    if spec.sandbox_hook:
+        if sandbox_hooks is None:
+            return CommandRunResult(
+                PollResult(
+                    ok=False,
+                    error=f"spawn-failed (sandbox hook {spec.sandbox_hook!r}): "
+                    "hook registry unavailable",
+                    metadata={"sandbox_hook": spec.sandbox_hook},
+                ),
+                outcome=ExecOutcome.SPAWN_FAILED,
+            )
+        try:
+            execution = sandbox_hooks.apply(spec.sandbox_hook, execution)
+        except SandboxHookError:
+            return CommandRunResult(
+                PollResult(
+                    ok=False,
+                    error=f"spawn-failed (sandbox hook {spec.sandbox_hook!r}): internal",
+                    metadata={"sandbox_hook": spec.sandbox_hook},
+                ),
+                outcome=ExecOutcome.SPAWN_FAILED,
+            )
+    try:
+        stream_redactor = ExplicitValueStreamRedactor(
+            resolved.redaction, encoding=spec.encoding
+        )
+        stderr_stream_redactor = (
+            ExplicitValueStreamRedactor(
+                resolved.redaction, encoding=spec.encoding
+            )
+            if stderr_log is not None
+            else None
+        )
+    except ValueError:
+        return CommandRunResult(
+            PollResult.failure(
+                "resolved values are not encodable under parser policy"
+            )
+        )
+
+    def safe_stderr_log(chunk: bytes) -> None:
+        assert stderr_log is not None and stderr_stream_redactor is not None
+        selected = stderr_stream_redactor.push(chunk)
+        if selected:
+            stderr_log(selected)
+
+    try:
+        raw_result: object = await run_process_async(
+            execution,
+            token,
+            None,
+            safe_stderr_log if stderr_log is not None else None,
+        )
+    except asyncio.CancelledError:
+        token.request()
+        raise
+    except BaseException:
         raw_result = ExecResult(
             ExecOutcome.SPAWN_FAILED,
-            error="process execution callback returned an invalid result",
+            error="process execution callback failed: internal",
         )
-    elif len(raw_result.stdout_bytes) > execution.max_output:
-        raw_result = ExecResult(
-            ExecOutcome.TRUNCATED,
-            stdout_bytes=raw_result.stdout_bytes[: execution.max_output],
-            stderr_head=raw_result.stderr_head,
-            duration_ms=raw_result.duration_ms,
-            error=f"output exceeded max_output ({execution.max_output} bytes)",
-        )
-    if token.requested and raw_result.outcome is not ExecOutcome.CANCELLED:
-        raw_result = ExecResult(
-            ExecOutcome.CANCELLED,
-            duration_ms=raw_result.duration_ms,
-            error="execution cancelled",
-        )
-
-    stdout = stream_redactor.push(raw_result.stdout_bytes)
-    stdout += stream_redactor.finish()
-    parse_error = ""
-    pipeline = ParserPipeline(
-        spec.parser,
-        encoding=spec.encoding,
-        errors=spec.errors,
-        tab_width=spec.tab_width,
-        max_bytes=spec.max_parse_bytes,
-    )
-    pipeline.feed_bytes(stdout)
-    parsed = pipeline.finish()
-    if parse_error:
-        parsed = type(parsed)(
-            records=(),
-            malformed=1,
-            run_error=True,
-            error=parse_error,
-        )
-
-    records: list[JsonObject] = []
-    for record in parsed.records:
-        selected = redactor.redact_explicit(record)
-        if not isinstance(selected, dict):
-            raise AssertionError("record redaction changed object shape")
-        records.append(selected)
-    metadata: dict[str, object] = {"records": len(records)}
-    if parsed.skipped:
-        metadata["skipped"] = parsed.skipped
-    if parsed.short_rows:
-        metadata["short_rows"] = parsed.short_rows
-    if execution.shell:
-        metadata["shell"] = True
-        if execution.shell_quoted:
-            metadata["shell_quoted"] = True
-    if spec.sandbox_hook:
-        metadata["sandbox_hook"] = spec.sandbox_hook
-    if raw_result.outcome is ExecOutcome.EXITED:
-        exit_code = raw_result.exit_code
-    else:
-        exit_code = None
-    exited_ok = raw_result.ok(execution)
-    if exited_ok and not parsed.run_error:
-        return CommandRunResult(
-            PollResult(
-                value=records,
-                exit_code=exit_code,
-                duration_ms=raw_result.duration_ms,
-                malformed=parsed.malformed,
-                metadata=metadata,
-            ),
-            outcome=raw_result.outcome,
-        )
-
-    metadata["outcome"] = raw_result.outcome.value
-    if raw_result.term_signal is not None:
-        metadata["signal"] = raw_result.term_signal
-    if raw_result.outcome is ExecOutcome.TRUNCATED:
-        metadata["truncated"] = True
-    if raw_result.stderr_head:
+    if stderr_log is not None and stderr_stream_redactor is not None:
         try:
-            stderr = sanitize_for_parsing(
-                raw_result.stderr_head,
-                encoding=spec.encoding,
-                errors=spec.errors,
-                tab_width=spec.tab_width,
+            tail = stderr_stream_redactor.finish()
+            if tail:
+                stderr_log(tail)
+        except BaseException:
+            duration_ms = (
+                raw_result.duration_ms
+                if isinstance(raw_result, ExecResult)
+                else 0
             )
-        except UnicodeDecodeError:
-            # A strict stdout decoding policy must not make the structured
-            # diagnostic path partial or expose arbitrary bytes.
-            stderr = sanitize_for_parsing(
-                raw_result.stderr_head,
-                encoding=spec.encoding,
-                errors="replace",
-                tab_width=spec.tab_width,
+            raw_result = ExecResult(
+                ExecOutcome.SPAWN_FAILED,
+                duration_ms=duration_ms,
+                error="stderr log sink failed: internal",
             )
-        metadata["stderr_head"] = redactor.redact_text(stderr)
-    error_message = (
-        parsed.error
-        if parsed.run_error
-        else raw_result.error or f"exit {raw_result.exit_code}"
-    )
-    error_message = sanitize_for_parsing(error_message, tab_width=spec.tab_width)
-    return CommandRunResult(
-        PollResult(
-            ok=False,
-            error=redactor.redact_text(error_message),
-            exit_code=exit_code,
-            duration_ms=raw_result.duration_ms,
-            malformed=parsed.malformed,
-            metadata=metadata,
-        ),
-        cancelled=raw_result.outcome is ExecOutcome.CANCELLED,
-        outcome=raw_result.outcome,
+    return _finalize_command_result(
+        spec,
+        execution,
+        redactor,
+        stream_redactor,
+        raw_result,
+        token,
     )
 
 

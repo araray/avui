@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
 from concurrent.futures import CancelledError
 from dataclasses import dataclass, replace
+import os
 import threading
 from types import MappingProxyType
 
@@ -17,6 +19,7 @@ from .command import (
     CommandRunResult,
     CommandSpec,
     CommandTask,
+    run_command_async,
 )
 from .execution import (
     ExecOutcome,
@@ -87,9 +90,19 @@ class OverlapCounters:
 
 @dataclass(frozen=True, slots=True)
 class _RunState:
-    task: CommandTask
+    task: CommandTask | _AsyncCommandTask
     generation: int
     timeout_timer: int
+
+
+@dataclass(frozen=True, slots=True)
+class _AsyncCommandTask:
+    future: asyncio.Task[CommandRunResult]
+    cancellation: ProcessCancellation
+
+    def cancel(self) -> None:
+        self.cancellation.request()
+        self.future.cancel()
 
 
 _DEFAULT_EXECUTOR_LOCK = threading.Lock()
@@ -163,6 +176,14 @@ class CommandProvider(Provider):
             )
         )
         self._spec = spec
+        self._async_process = (
+            executor is None
+            and execute is None
+            and sandbox_hooks is None
+            and secret_provider is None
+            and stderr_log is None
+            and os.name == "posix"
+        )
         self._executor = executor or default_command_executor()
         self._execute = execute
         self._sandbox_hooks = sandbox_hooks
@@ -346,17 +367,40 @@ class CommandProvider(Provider):
 
     def _start_run(self) -> bool:
         token = ProcessCancellation()
-        task = self._executor.submit(
-            self._spec,
-            dict(self._params),
-            timeout_ms=self.config.timeout_ms,
-            cancellation=token,
-            secret_provider=self._secret_provider,
-            secret_limits=self._secret_limits,
-            sandbox_hooks=self._sandbox_hooks,
-            stderr_log=self._stderr_log,
-            execute=self._execute,
-        )
+        context = self._context
+        task: CommandTask | _AsyncCommandTask | None
+        if (
+            self._async_process
+            and context is not None
+            and context._spawn_task is not None
+        ):
+            coroutine = run_command_async(
+                self._spec,
+                dict(self._params),
+                timeout_ms=self.config.timeout_ms,
+                cancellation=token,
+                secret_provider=self._secret_provider,
+                secret_limits=self._secret_limits,
+                sandbox_hooks=self._sandbox_hooks,
+                stderr_log=self._stderr_log,
+            )
+            future = context._spawn_task(
+                coroutine,
+                f"avui-provider-command:{self.id}:{self._next_run_id}",
+            )
+            task = _AsyncCommandTask(future, token)
+        else:
+            task = self._executor.submit(
+                self._spec,
+                dict(self._params),
+                timeout_ms=self.config.timeout_ms,
+                cancellation=token,
+                secret_provider=self._secret_provider,
+                secret_limits=self._secret_limits,
+                sandbox_hooks=self._sandbox_hooks,
+                stderr_log=self._stderr_log,
+                execute=self._execute,
+            )
         if task is None:
             self._bump("executor_rejected")
             failure = PollResult.failure(
@@ -409,7 +453,7 @@ class CommandProvider(Provider):
                 self.provider_scheduler.cancel(state.timeout_timer)
             try:
                 result = state.task.future.result()
-            except CancelledError:
+            except (CancelledError, asyncio.CancelledError):
                 result = CommandRunResult(
                     PollResult(no_sample=True),
                     cancelled=True,
