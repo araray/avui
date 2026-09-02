@@ -18,6 +18,9 @@ namespace avui::data {
 
 namespace {
 
+constexpr std::size_t kMaxTestSteps = 65'536;
+constexpr std::uint64_t kMaxTestCount = 65'536;
+
 PollResult file_open_failure(const std::string& display_path, int err) {
     PollResult r = PollResult::failure("cannot open '" + display_path +
                                        "': " + std::strerror(err));
@@ -1282,6 +1285,29 @@ TestProvider::TestProvider(ProviderConfig config, std::vector<TestStep> steps,
         throw ProviderError("CREATED", "configure (empty test script)",
                             mutable_config().id);
     }
+    if (steps_.size() > kMaxTestSteps) {
+        throw ProviderError("CREATED",
+                            "configure (test script exceeds 65536 steps)",
+                            mutable_config().id);
+    }
+    for (const TestStep& step : steps_) {
+        if (step.delay_ms < 0) {
+            throw ProviderError("CREATED",
+                                "configure (negative test step delay)",
+                                mutable_config().id);
+        }
+        if (static_cast<std::uint8_t>(step.kind) >
+            static_cast<std::uint8_t>(TestStep::Kind::Wait)) {
+            throw ProviderError("CREATED",
+                                "configure (invalid test step kind)",
+                                mutable_config().id);
+        }
+        if (step.count > kMaxTestCount) {
+            throw ProviderError("CREATED",
+                                "configure (test step count exceeds 65536)",
+                                mutable_config().id);
+        }
+    }
     // Scripted append streams must declare it (Table 7.9 coalesce rule).
     if (mutable_config().default_merge == "append") {
         mutable_config().coalesce = CoalesceMode::None;
@@ -1340,6 +1366,13 @@ void TestProvider::execute_step(std::size_t index) {
         PollResult r = PollResult::failure(
             step.error.empty() ? "non-OK exit" : step.error);
         r.exit_code = step.exit_code;
+        deliver(std::move(r));
+        break;
+    }
+    case TestStep::Kind::SpawnFailure: {
+        PollResult r = PollResult::failure(
+            step.error.empty() ? "spawn failure" : step.error);
+        r.metadata["spawn_failed"] = true;
         deliver(std::move(r));
         break;
     }

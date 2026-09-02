@@ -163,12 +163,13 @@ def generated_schema() -> Json:
     )
     test_step = strict_object(
         {
-            "delay_ms": {"type": "integer", "minimum": 0},
+            "delay_ms": {"type": "integer", "minimum": 0, "maximum": 2**63 - 1},
             "kind": {
                 "enum": [
                     "value",
                     "degraded",
                     "error",
+                    "spawn-failure",
                     "timeout",
                     "mid-stream-kill",
                     "overflow",
@@ -179,8 +180,17 @@ def generated_schema() -> Json:
             },
             "value": True,
             "error": string(),
-            "count": {"type": "integer", "minimum": 0},
-            "exit_code": {"type": "integer"},
+            "count": {"type": "integer", "minimum": 0, "maximum": 65_536},
+            "exit_code": {
+                "type": "integer",
+                "minimum": -(2**31),
+                "maximum": 2**31 - 1,
+            },
+            "malformed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2**64 - 1,
+            },
         }
     )
     provider = strict_object(
@@ -219,7 +229,7 @@ def generated_schema() -> Json:
             "merge": {"enum": ["replace", "append", "upsert"]},
             "buffer": buffer,
             "sandbox_hook": string(minimum=1),
-            "steps": array(test_step),
+            "steps": array(test_step, maximum_items=65_536),
             "repeat": {"type": "boolean"},
             "channel": string(minimum=1),
             "sources": array(reference),

@@ -1366,6 +1366,7 @@ TEST_F(ProvidersFixture, TestProviderFaultInjectionKinds) {
         s.kind = kind;
         return s;
     };
+    steps.push_back(step(0, TestStep::Kind::SpawnFailure));
     steps.push_back(step(0, TestStep::Kind::Timeout));
     steps.push_back(step(0, TestStep::Kind::MidStreamKill));
     steps.push_back(step(0, TestStep::Kind::Overflow));
@@ -1380,21 +1381,23 @@ TEST_F(ProvidersFixture, TestProviderFaultInjectionKinds) {
     manager.start("faults");
     pump();
 
-    // timeout error, partial + kill error, overflow error, degraded, good
-    ASSERT_EQ(got->size(), 6u);
-    EXPECT_TRUE(got->at(0).metadata.at("timeout").get<bool>());
+    // spawn error, timeout error, partial + kill error, overflow, degraded, good
+    ASSERT_EQ(got->size(), 7u);
+    EXPECT_TRUE(got->at(0).metadata.at("spawn_failed").get<bool>());
     EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
-    EXPECT_TRUE(got->at(1).metadata.at("partial").get<bool>());
-    EXPECT_EQ(got->at(1).quality, SampleQuality::Good);
-    EXPECT_TRUE(got->at(2).metadata.at("killed").get<bool>());
-    EXPECT_EQ(got->at(2).quality, SampleQuality::Error);
-    EXPECT_TRUE(got->at(3).metadata.at("truncated").get<bool>());
-    EXPECT_EQ(got->at(4).quality, SampleQuality::Degraded);
-    EXPECT_EQ(got->at(4).metadata.at("malformed"), 1);
-    EXPECT_EQ(got->at(5).quality, SampleQuality::Good);
+    EXPECT_TRUE(got->at(1).metadata.at("timeout").get<bool>());
+    EXPECT_EQ(got->at(1).quality, SampleQuality::Error);
+    EXPECT_TRUE(got->at(2).metadata.at("partial").get<bool>());
+    EXPECT_EQ(got->at(2).quality, SampleQuality::Good);
+    EXPECT_TRUE(got->at(3).metadata.at("killed").get<bool>());
+    EXPECT_EQ(got->at(3).quality, SampleQuality::Error);
+    EXPECT_TRUE(got->at(4).metadata.at("truncated").get<bool>());
+    EXPECT_EQ(got->at(5).quality, SampleQuality::Degraded);
+    EXPECT_EQ(got->at(5).metadata.at("malformed"), 1);
+    EXPECT_EQ(got->at(6).quality, SampleQuality::Good);
     // The injected sequence gap shows up downstream (§7.5.3).
-    EXPECT_EQ(got->at(4).sequence, 5u);
-    EXPECT_EQ(got->at(5).sequence, 7u); // 5 + 1 gap + 1
+    EXPECT_EQ(got->at(5).sequence, 6u);
+    EXPECT_EQ(got->at(6).sequence, 8u); // 6 + 1 gap + 1
     // Malformed counts are first-class metrics (DS:DATA-021 analogue).
     EXPECT_EQ(manager.lookup("faults")->counters().malformed, 1u);
 }
@@ -1703,7 +1706,14 @@ TEST_F(ProvidersFixture, RegistryCreatesStaticAndTestProviders) {
     auto tp = reg.create("test", std::move(tconfig),
                          {{"steps",
                            nlohmann::json::array(
-                               {{{"delay_ms", 10}, {"kind", "value"}, {"value", 9}}})}});
+                               {{{"delay_ms", 10},
+                                 {"kind", "degraded"},
+                                 {"value", 9},
+                                 {"malformed", 3}}})}});
+    const auto* typed = dynamic_cast<const TestProvider*>(tp.get());
+    ASSERT_NE(typed, nullptr);
+    ASSERT_EQ(typed->steps().size(), 1u);
+    EXPECT_EQ(typed->steps().front().malformed, 3u);
     manager.add(std::move(tp));
     auto* tgot = watch("reg-test");
     manager.start("reg-test");
@@ -1712,6 +1722,40 @@ TEST_F(ProvidersFixture, RegistryCreatesStaticAndTestProviders) {
     advance_to(10);
     ASSERT_EQ(tgot->size(), 1u);
     EXPECT_EQ(tgot->at(0).value, 9);
+    EXPECT_EQ(tgot->at(0).quality, SampleQuality::Degraded);
+    EXPECT_EQ(tgot->at(0).metadata.at("malformed"), 3);
+
+    const auto invalid_config = [] {
+        ProviderConfig selected;
+        selected.id = "invalid-test";
+        return selected;
+    };
+    for (const nlohmann::json& declaration : {
+             nlohmann::json{{"steps", nlohmann::json::array({42})}},
+             nlohmann::json{{"steps", nlohmann::json::array(
+                                          {{{"delay_ms", -1}}})}},
+             nlohmann::json{{"steps", nlohmann::json::array(
+                                          {{{"count", 65'537}}})}},
+             nlohmann::json{{"steps", nlohmann::json::array(
+                                          {{{"malformed", "three"}}})}},
+             nlohmann::json{{"steps", nlohmann::json::array(
+                                          {{{"exit_code", 1LL << 40}}})}},
+             nlohmann::json{{"steps", nlohmann::json::array({{{"kind", 7}}})}},
+             nlohmann::json{{"steps", nlohmann::json::array({{{"error", 7}}})}},
+             nlohmann::json{{"steps", nlohmann::json::array(
+                                          {{{"kind", "value"}}})},
+                            {"repeat", "yes"}},
+         }) {
+        EXPECT_THROW(reg.create("test", invalid_config(), declaration),
+                     ProviderError);
+    }
+
+    TestStep negative_delay;
+    negative_delay.delay_ms = -1;
+    EXPECT_THROW(TestProvider(invalid_config(), {negative_delay}), ProviderError);
+    TestStep excessive_count;
+    excessive_count.count = 65'537;
+    EXPECT_THROW(TestProvider(invalid_config(), {excessive_count}), ProviderError);
 }
 
 } // namespace

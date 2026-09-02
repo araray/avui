@@ -102,6 +102,38 @@ def test_provider_scheduling_schema_matches_the_runtime_contract() -> None:
         assert tuple(validator.iter_errors({**valid, "retry": {**retry, path: 0}}))
 
 
+def test_test_provider_schema_exposes_and_bounds_every_fault_field() -> None:
+    provider = app_schema()["$defs"]["provider"]
+    validator = Draft202012Validator(provider)
+    valid = {
+        "type": "test",
+        "steps": [
+            {
+                "kind": "degraded",
+                "delay_ms": 25,
+                "value": {"partial": True},
+                "error": "two malformed records",
+                "malformed": 2,
+                "count": 3,
+                "exit_code": 7,
+            }
+        ],
+    }
+    assert not tuple(validator.iter_errors(valid))
+    assert (
+        "spawn-failure"
+        in provider["properties"]["steps"]["items"]["properties"]["kind"]["enum"]
+    )
+    for invalid in (
+        {**valid, "steps": [{"kind": "degraded", "malformed": -1}]},
+        {**valid, "steps": [{"kind": "flood", "count": 65_537}]},
+        {**valid, "steps": [{"kind": "wait", "delay_ms": 2**63}]},
+        {**valid, "steps": [{"kind": "error", "exit_code": 2**63}]},
+    ):
+        assert tuple(validator.iter_errors(invalid))
+    assert provider["properties"]["steps"]["maxItems"] == 65_536
+
+
 def test_persistence_declarations_require_explicit_defaults_and_sensitivity() -> None:
     persistence = app_schema()["$defs"]["persistence"]
     validator = Draft202012Validator(persistence)

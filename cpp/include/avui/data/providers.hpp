@@ -275,6 +275,7 @@ struct TestStep {
         EmitValue,     // one good sample carrying `value`
         EmitDegraded,  // partial-data sample (quality degraded; `malformed`)
         EmitError,     // non-OK exit simulation (`error`, exit_code)
+        SpawnFailure,  // process could not be created (`error`)
         Timeout,       // timeout expiry (§7.3.2 kill-sequence outcome)
         MidStreamKill, // partial sample then a mid-stream kill error
         Overflow,      // output-limit overflow (truncation error, DS:DATA-011)

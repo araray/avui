@@ -940,10 +940,12 @@
             },
             "properties": {
               "count": {
+                "maximum": 65536,
                 "minimum": 0,
                 "type": "integer"
               },
               "delay_ms": {
+                "maximum": 9223372036854775807,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -951,6 +953,8 @@
                 "type": "string"
               },
               "exit_code": {
+                "maximum": 2147483647,
+                "minimum": -2147483648,
                 "type": "integer"
               },
               "kind": {
@@ -958,6 +962,7 @@
                   "value",
                   "degraded",
                   "error",
+                  "spawn-failure",
                   "timeout",
                   "mid-stream-kill",
                   "overflow",
@@ -966,10 +971,16 @@
                   "wait"
                 ]
               },
+              "malformed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
               "value": true
             },
             "type": "object"
           },
+          "maxItems": 65536,
           "type": "array"
         },
         "sync": {

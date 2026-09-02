@@ -334,6 +334,28 @@ def test_callable_executor_saturation_is_typed_and_counted() -> None:
     executor.shutdown()
 
 
+def test_callable_executor_shutdown_without_cancel_drains_queued_work() -> None:
+    executor = CallableExecutor(max_workers=1, max_pending=2)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def occupy() -> PollResult:
+        entered.set()
+        release.wait(2.0)
+        return PollResult.good("first")
+
+    first = executor.submit(occupy)
+    second = executor.submit(lambda: PollResult.good("second"))
+    assert first is not None
+    assert second is not None
+    assert entered.wait(2.0)
+
+    executor.shutdown(wait=False, cancel=False)
+    release.set()
+    assert first.future.result(timeout=2.0).value == "first"
+    assert second.future.result(timeout=2.0).value == "second"
+
+
 def test_callable_timeout_cancels_run_and_enters_retry_lifecycle() -> None:
     clock = VirtualClock()
     application = Application("callable-timeout", clock)
@@ -1294,6 +1316,141 @@ def test_timer_and_scripted_test_provider_share_production_delivery_path() -> No
     assert ticks[0].metadata["tick"] == 0
 
 
+def test_scripted_test_provider_covers_the_declared_fault_set() -> None:
+    clock = VirtualClock()
+    application = Application("test-provider-faults", clock)
+    manager = ProviderManager(application)
+    script = TestProvider(
+        ProviderConfig("faults", default_merge="append"),
+        [
+            ProviderTestStep(delay_ms=25, kind=ProviderTestStepKind.WAIT),
+            ProviderTestStep(
+                kind=ProviderTestStepKind.SPAWN_FAILURE,
+                error="executable not found",
+            ),
+            ProviderTestStep(
+                kind=ProviderTestStepKind.EMIT_ERROR,
+                error="exit 7",
+                exit_code=7,
+            ),
+            ProviderTestStep(kind=ProviderTestStepKind.TIMEOUT),
+            ProviderTestStep(
+                kind=ProviderTestStepKind.MID_STREAM_KILL,
+                value={"partial": 1},
+            ),
+            ProviderTestStep(kind=ProviderTestStepKind.OVERFLOW),
+            ProviderTestStep(
+                kind=ProviderTestStepKind.EMIT_DEGRADED,
+                value={"malformed": True},
+                malformed=4,
+            ),
+            ProviderTestStep(kind=ProviderTestStepKind.SEQUENCE_GAP, count=2),
+            ProviderTestStep(kind=ProviderTestStepKind.FLOOD, count=50),
+        ],
+    )
+    received: list[Sample] = []
+    manager.add(script)
+    manager.subscribe("faults", received.append)
+    manager.start("faults")
+
+    clock.set(24)
+    settle(application)
+    assert received == []
+    clock.set(25)
+    settle(application)
+
+    assert len(received) == 57
+    assert received[0].metadata["spawn_failed"] is True
+    assert received[0].quality is SampleQuality.ERROR
+    assert received[1].metadata["exit_code"] == 7
+    assert received[1].quality is SampleQuality.ERROR
+    assert received[2].metadata["timeout"] is True
+    assert received[3].metadata["partial"] is True
+    assert received[3].value == {"partial": 1}
+    assert received[4].metadata["killed"] is True
+    assert received[5].metadata["truncated"] is True
+    assert received[6].quality is SampleQuality.DEGRADED
+    assert received[6].metadata["malformed"] == 4
+    assert received[7].sequence == received[6].sequence + 3
+    assert [sample.value for sample in received[7:]] == [
+        {"flood": index} for index in range(50)
+    ]
+    assert script.state is ProviderState.READY
+
+
+def test_test_provider_owns_its_script_and_contains_hostile_sequences() -> None:
+    original_value = {"rows": [1]}
+    original_step = ProviderTestStep(value=original_value)
+    provider = TestProvider(ProviderConfig("owned-script"), [original_step])
+
+    original_value["rows"].append(2)
+    original_step.value["rows"].append(3)
+    exposed = provider.steps
+    exposed[0].value["rows"].append(4)
+    assert provider.steps[0].value == {"rows": [1]}
+
+    class HostileSteps(Sequence[ProviderTestStep]):
+        def __len__(self) -> int:
+            return 1
+
+        def __getitem__(self, index: int) -> ProviderTestStep:
+            raise RuntimeError(f"hostile step {index}")
+
+    with pytest.raises(ArgumentError) as failure:
+        TestProvider(ProviderConfig("hostile-script"), HostileSteps())
+    assert failure.value.context == {
+        "parameter": "steps",
+        "source": "avui.data.TestProvider",
+    }
+
+
+def test_callable_and_test_provider_resource_declarations_are_bounded() -> None:
+    with pytest.raises(ArgumentError) as workers:
+        CallableExecutor(max_workers=257)
+    assert workers.value.context == {
+        "maximum": 256,
+        "minimum": 1,
+        "parameter": "max_workers",
+        "source": "avui.data.CallableExecutor",
+    }
+
+    with pytest.raises(ArgumentError) as pending:
+        CallableExecutor(max_workers=1, max_pending=65_537)
+    assert pending.value.context == {
+        "maximum": 65_536,
+        "minimum": 1,
+        "parameter": "max_pending",
+        "source": "avui.data.CallableExecutor",
+    }
+
+    with pytest.raises(ArgumentError) as parallel:
+        CallableProvider(lambda: 1, max_parallel=2**32)
+    assert parallel.value.context == {
+        "maximum": 2**32 - 1,
+        "minimum": 1,
+        "parameter": "max_parallel",
+        "source": "avui.data.CallableProvider",
+    }
+
+    with pytest.raises(ArgumentError) as duration:
+        CallableProvider(lambda: 1, interval=1e308)
+    assert duration.value.context == {
+        "maximum_ms": 2**63 - 1,
+        "minimum_seconds": 0.001,
+        "parameter": "interval",
+        "source": "avui.data.CallableProvider",
+    }
+
+    with pytest.raises(ArgumentError) as flood:
+        ProviderTestStep(kind=ProviderTestStepKind.FLOOD, count=65_537)
+    assert flood.value.context == {
+        "maximum": 65_536,
+        "minimum": 0,
+        "parameter": "count",
+        "source": "avui.data.TestStep",
+    }
+
+
 def test_registry_is_deterministic_atomic_and_constructs_only_real_types() -> None:
     registry = ProviderRegistry()
     result = register_native_providers(registry)
@@ -1316,11 +1473,12 @@ def test_registry_is_deterministic_atomic_and_constructs_only_real_types() -> No
     scripted = registry.create(
         "test",
         ProviderConfig("x"),
-        {"steps": [{"kind": "value", "value": 1}]},
+        {"steps": [{"kind": "degraded", "value": 1, "malformed": 2}]},
     )
     assert isinstance(static, StaticProvider)
     assert isinstance(timer, TimerProvider)
     assert isinstance(scripted, TestProvider)
+    assert scripted.steps[0].malformed == 2
     with pytest.raises(ProviderError, match="code-only"):
         registry.create("callable", ProviderConfig("c"))
     with pytest.raises(ProviderError, match="unregistered"):

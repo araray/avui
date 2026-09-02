@@ -42,6 +42,11 @@ from avui.commands import CommandError as RuntimeCommandError
 from avui.data import BindingError as RuntimeBindingError
 from avui.data import (
     BindingDeclaration,
+    CallableCancellation,
+    CallableExecutor,
+    CallableProvider,
+    CallableProviderCounters,
+    CallableTask,
     ColumnMeta,
     CommandExecutor,
     CommandRunResult,
@@ -76,10 +81,15 @@ from avui.data import (
     ProviderState,
     ProviderStateChange,
     SandboxHookRegistry,
+    StaticProvider,
     RetryConfig,
     SourceLocation,
     StreamBatch,
     StreamBatchCounters,
+    TestProvider,
+    TestStep as ProviderTestStep,
+    TestStepKind as ProviderTestStepKind,
+    TimerProvider,
     WidgetBindingRegistry,
     json_type_matches,
     parse_binding_ref,
@@ -146,6 +156,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "data" / "models.py",
     PACKAGE_ROOT / "data" / "provider.py",
     PACKAGE_ROOT / "data" / "provider_registry.py",
+    PACKAGE_ROOT / "data" / "providers.py",
     PACKAGE_ROOT / "dom" / "container.py",
     PACKAGE_ROOT / "dom" / "reactive.py",
     PACKAGE_ROOT / "dom" / "view.py",
@@ -902,6 +913,67 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "parameter": "context",
         "provider_id": "runtime",
         "source": "avui.data.Provider.start",
+    }
+
+    with pytest.raises(ArgumentError) as static_declaration:
+        StaticProvider(object(), 1)  # type: ignore[arg-type]
+    assert static_declaration.value.context == {
+        "parameter": "config",
+        "source": "avui.data.StaticProvider",
+    }
+
+    with pytest.raises(ArgumentError) as callable_task:
+        CallableTask(object(), CallableCancellation())  # type: ignore[arg-type]
+    assert callable_task.value.context == {
+        "parameter": "future",
+        "source": "avui.data.CallableTask",
+    }
+
+    with pytest.raises(ArgumentError) as callable_executor:
+        CallableExecutor(max_workers=257)
+    assert callable_executor.value.context == {
+        "maximum": 256,
+        "minimum": 1,
+        "parameter": "max_workers",
+        "source": "avui.data.CallableExecutor",
+    }
+
+    with pytest.raises(ArgumentError) as callable_counters:
+        CallableProviderCounters(completed=-1)
+    assert callable_counters.value.context == {
+        "minimum": 0,
+        "parameter": "completed",
+        "source": "avui.data.CallableProviderCounters",
+    }
+
+    with pytest.raises(ArgumentError) as callable_declaration:
+        CallableProvider(lambda _first, _second: None)
+    assert callable_declaration.value.context == {
+        "parameter": "callback",
+        "source": "avui.data.CallableProvider",
+    }
+
+    with pytest.raises(ArgumentError) as timer_declaration:
+        TimerProvider(object())  # type: ignore[arg-type]
+    assert timer_declaration.value.context == {
+        "parameter": "config",
+        "source": "avui.data.TimerProvider",
+    }
+
+    with pytest.raises(ArgumentError) as test_step:
+        ProviderTestStep(kind=ProviderTestStepKind.FLOOD, count=65_537)
+    assert test_step.value.context == {
+        "maximum": 65_536,
+        "minimum": 0,
+        "parameter": "count",
+        "source": "avui.data.TestStep",
+    }
+
+    with pytest.raises(ArgumentError) as test_declaration:
+        TestProvider(ProviderConfig("script"), object())  # type: ignore[arg-type]
+    assert test_declaration.value.context == {
+        "parameter": "steps",
+        "source": "avui.data.TestProvider",
     }
 
     with pytest.raises(ProviderError) as provider_lifecycle:

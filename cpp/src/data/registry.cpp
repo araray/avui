@@ -19,6 +19,8 @@ constexpr std::size_t kMaxProviderRegistrationTextBytes = 256;
 constexpr std::size_t kMaxProviderRegistrations = 256;
 constexpr std::size_t kMaxProviderDiagnosticBytes = 1'024;
 constexpr std::size_t kMaxProviderDiagnosticScanBytes = 4'096;
+constexpr std::size_t kMaxTestSteps = 65'536;
+constexpr std::uint64_t kMaxTestCount = 65'536;
 
 bool bounded_registration_text(std::string_view value,
                                bool empty = false) noexcept {
@@ -220,6 +222,7 @@ TestStep::Kind test_step_kind_from_string(const std::string& s,
         {"value", TestStep::Kind::EmitValue},
         {"degraded", TestStep::Kind::EmitDegraded},
         {"error", TestStep::Kind::EmitError},
+        {"spawn-failure", TestStep::Kind::SpawnFailure},
         {"timeout", TestStep::Kind::Timeout},
         {"mid-stream-kill", TestStep::Kind::MidStreamKill},
         {"overflow", TestStep::Kind::Overflow},
@@ -234,6 +237,67 @@ TestStep::Kind test_step_kind_from_string(const std::string& s,
     }
     throw ProviderError("-", "configure (unknown test step kind '" + s + "')",
                         type);
+}
+
+std::uint64_t require_test_uint(const nlohmann::json& value,
+                                const char* field,
+                                std::uint64_t maximum) {
+    std::uint64_t selected = 0;
+    if (value.is_number_unsigned()) {
+        selected = value.get<std::uint64_t>();
+    } else if (value.is_number_integer()) {
+        const std::int64_t signed_value = value.get<std::int64_t>();
+        if (signed_value < 0) {
+            throw ProviderError(
+                "-", "configure (test step " + std::string(field) +
+                         " must be a non-negative integer)",
+                "test");
+        }
+        selected = static_cast<std::uint64_t>(signed_value);
+    } else {
+        throw ProviderError(
+            "-", "configure (test step " + std::string(field) +
+                     " must be a non-negative integer)",
+            "test");
+    }
+    if (selected > maximum) {
+        throw ProviderError(
+            "-", "configure (test step " + std::string(field) +
+                     " exceeds its supported range)",
+            "test");
+    }
+    return selected;
+}
+
+std::int64_t require_test_int(const nlohmann::json& value,
+                              const char* field,
+                              std::int64_t minimum,
+                              std::int64_t maximum) {
+    std::int64_t selected = 0;
+    if (value.is_number_unsigned()) {
+        const std::uint64_t unsigned_value = value.get<std::uint64_t>();
+        if (unsigned_value > static_cast<std::uint64_t>(maximum)) {
+            throw ProviderError(
+                "-", "configure (test step " + std::string(field) +
+                         " exceeds its supported range)",
+                "test");
+        }
+        selected = static_cast<std::int64_t>(unsigned_value);
+    } else if (value.is_number_integer()) {
+        selected = value.get<std::int64_t>();
+    } else {
+        throw ProviderError(
+            "-", "configure (test step " + std::string(field) +
+                     " must be an integer)",
+            "test");
+    }
+    if (selected < minimum || selected > maximum) {
+        throw ProviderError(
+            "-", "configure (test step " + std::string(field) +
+                     " exceeds its supported range)",
+            "test");
+    }
+    return selected;
 }
 
 ParserSpec parser_spec_from_provider_config(const nlohmann::json& tc) {
@@ -717,39 +781,72 @@ ProviderRegistry make_core_provider_registry() {
                         "-", "configure (test 'steps' must be an array)",
                         "test");
                 }
-                for (const auto& js : *it) {
-                    TestStep step;
-                    if (const auto d = js.find("delay_ms");
-                        d != js.end() && d->is_number_integer()) {
-                        step.delay_ms = d->get<std::int64_t>();
-                    }
-                    step.kind = test_step_kind_from_string(
-                        js.contains("kind") && js.at("kind").is_string()
-                            ? js.at("kind").get<std::string>()
-                            : "value",
+                if (it->size() > kMaxTestSteps) {
+                    throw ProviderError(
+                        "-", "configure (test 'steps' exceeds 65536 entries)",
                         "test");
+                }
+                std::size_t index = 0;
+                for (const auto& js : *it) {
+                    if (!js.is_object()) {
+                        throw ProviderError(
+                            "-", "configure (test step " +
+                                     std::to_string(index) +
+                                     " must be an object)",
+                            "test");
+                    }
+                    TestStep step;
+                    if (const auto d = js.find("delay_ms"); d != js.end()) {
+                        step.delay_ms = require_test_int(
+                            *d, "delay_ms", 0,
+                            std::numeric_limits<std::int64_t>::max());
+                    }
+                    std::string kind = "value";
+                    if (const auto k = js.find("kind"); k != js.end()) {
+                        if (!k->is_string()) {
+                            throw ProviderError(
+                                "-", "configure (test step kind must be a string)",
+                                "test");
+                        }
+                        kind = k->get<std::string>();
+                    }
+                    step.kind = test_step_kind_from_string(kind, "test");
                     if (const auto v = js.find("value"); v != js.end()) {
                         step.value = *v;
                     }
-                    if (const auto e = js.find("error");
-                        e != js.end() && e->is_string()) {
+                    if (const auto e = js.find("error"); e != js.end()) {
+                        if (!e->is_string()) {
+                            throw ProviderError(
+                                "-", "configure (test step error must be a string)",
+                                "test");
+                        }
                         step.error = e->get<std::string>();
                     }
-                    if (const auto c = js.find("count");
-                        c != js.end() &&
-                        (c->is_number_unsigned() || c->is_number_integer())) {
-                        step.count = c->get<std::uint64_t>();
+                    if (const auto c = js.find("count"); c != js.end()) {
+                        step.count = require_test_uint(*c, "count", kMaxTestCount);
                     }
-                    if (const auto x = js.find("exit_code");
-                        x != js.end() && x->is_number_integer()) {
-                        step.exit_code = x->get<int>();
+                    if (const auto m = js.find("malformed"); m != js.end()) {
+                        step.malformed = require_test_uint(
+                            *m, "malformed",
+                            std::numeric_limits<std::uint64_t>::max());
+                    }
+                    if (const auto x = js.find("exit_code"); x != js.end()) {
+                        step.exit_code = static_cast<int>(require_test_int(
+                            *x, "exit_code", std::numeric_limits<int>::min(),
+                            std::numeric_limits<int>::max()));
                     }
                     steps.push_back(std::move(step));
+                    ++index;
                 }
             }
-            const bool repeat = tc.contains("repeat") && tc.at("repeat").is_boolean()
-                                    ? tc.at("repeat").get<bool>()
-                                    : false;
+            bool repeat = false;
+            if (const auto r = tc.find("repeat"); r != tc.end()) {
+                if (!r->is_boolean()) {
+                    throw ProviderError(
+                        "-", "configure (test repeat must be boolean)", "test");
+                }
+                repeat = r->get<bool>();
+            }
             return std::make_unique<TestProvider>(std::move(config),
                                                   std::move(steps), repeat);
         }});

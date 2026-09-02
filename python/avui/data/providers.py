@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -14,6 +14,7 @@ import threading
 from typing import Any, cast, overload
 from uuid import uuid4
 
+from avui.errors import ArgumentError
 from avui.runtime import Lane, Message, PostResult
 
 from .provider import (
@@ -27,13 +28,54 @@ from .provider import (
     ProviderRefreshResult,
     ProviderState,
 )
-from .sample import _copy_exact_json
+from .sample import SampleError, _copy_exact_json
+
+
+_MAX_CALLABLE_WORKERS = 256
+_MAX_CALLABLE_PENDING = 65_536
+_MAX_PARALLEL = 2**32 - 1
+_MIN_I32 = -(2**31)
+_MAX_I32 = 2**31 - 1
+_MAX_MS = 2**63 - 1
+_MAX_U64 = 2**64 - 1
+_MAX_TEST_STEPS = 65_536
+_MAX_TEST_COUNT = 65_536
+
+
+def _providers_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+    )
+
+
+def _copy_provider_json(value: object, parameter: str, source: str) -> Any:
+    try:
+        return _copy_exact_json(value, f"$.{parameter}")
+    except SampleError as error:
+        raise _providers_argument(str(error), parameter, source) from error
 
 
 class StaticProvider(Provider):
     """A fixed, one-shot pull value."""
 
     def __init__(self, config: ProviderConfig, value: Any) -> None:
+        source = "avui.data.StaticProvider"
+        if not isinstance(config, ProviderConfig):
+            raise _providers_argument(
+                "static provider requires a ProviderConfig",
+                "config",
+                source,
+            )
+        selected_value = _copy_provider_json(value, "value", source)
         super().__init__(
             replace(
                 config,
@@ -41,7 +83,7 @@ class StaticProvider(Provider):
                 default_merge="replace",
             )
         )
-        self._value = _copy_exact_json(value, "$.value")
+        self._value = selected_value
 
     def poll(self) -> PollResult:
         return PollResult.good(self._value)
@@ -66,6 +108,21 @@ class CallableTask:
     future: Future[PollResult]
     cancellation: CallableCancellation
 
+    def __post_init__(self) -> None:
+        source = "avui.data.CallableTask"
+        if not isinstance(self.future, Future):
+            raise _providers_argument(
+                "callable task future must be a concurrent Future",
+                "future",
+                source,
+            )
+        if not isinstance(self.cancellation, CallableCancellation):
+            raise _providers_argument(
+                "callable task cancellation must be CallableCancellation",
+                "cancellation",
+                source,
+            )
+
     def cancel(self) -> None:
         self.cancellation.request()
         self.future.cancel()
@@ -79,17 +136,26 @@ class CallableExecutor:
         max_workers: int | None = None,
         max_pending: int | None = None,
     ) -> None:
+        source = "avui.data.CallableExecutor"
         workers = (
             min(32, max(1, (os.cpu_count() or 1) * 2))
             if max_workers is None
             else max_workers
         )
+        if type(workers) is not int or not 1 <= workers <= _MAX_CALLABLE_WORKERS:
+            raise _providers_argument(
+                "callable executor max_workers is outside its supported range",
+                "max_workers",
+                source,
+                context={"minimum": 1, "maximum": _MAX_CALLABLE_WORKERS},
+            )
         pending = workers * 4 if max_pending is None else max_pending
-        if type(workers) is not int or workers <= 0:
-            raise ValueError("callable executor max_workers must be positive")
-        if type(pending) is not int or pending < workers:
-            raise ValueError(
-                "callable executor max_pending must cover all workers"
+        if type(pending) is not int or not workers <= pending <= _MAX_CALLABLE_PENDING:
+            raise _providers_argument(
+                "callable executor max_pending is outside its supported range",
+                "max_pending",
+                source,
+                context={"minimum": workers, "maximum": _MAX_CALLABLE_PENDING},
             )
         self.max_workers = workers
         self.max_pending = pending
@@ -106,11 +172,24 @@ class CallableExecutor:
         work: Callable[[], PollResult],
         cancellation: CallableCancellation | None = None,
     ) -> CallableTask | None:
+        source = "avui.data.CallableExecutor.submit"
         if not callable(work):
-            raise TypeError("callable executor work must be callable")
+            raise _providers_argument(
+                "callable executor work must be callable",
+                "work",
+                source,
+            )
+        if cancellation is not None and not isinstance(
+            cancellation, CallableCancellation
+        ):
+            raise _providers_argument(
+                "callable executor cancellation has the wrong type",
+                "cancellation",
+                source,
+            )
         if not self._capacity.acquire(blocking=False):
             return None
-        token = cancellation or CallableCancellation()
+        token = cancellation if cancellation is not None else CallableCancellation()
         with self._lock:
             if self._shutdown:
                 self._capacity.release()
@@ -137,7 +216,12 @@ class CallableExecutor:
 
     def shutdown(self, *, wait: bool = True, cancel: bool = True) -> None:
         if type(wait) is not bool or type(cancel) is not bool:
-            raise TypeError("callable executor shutdown flags must be boolean")
+            parameter = "wait" if type(wait) is not bool else "cancel"
+            raise _providers_argument(
+                "callable executor shutdown flags must be boolean",
+                parameter,
+                "avui.data.CallableExecutor.shutdown",
+            )
         with self._lock:
             if self._shutdown:
                 return
@@ -146,7 +230,7 @@ class CallableExecutor:
         if cancel:
             for token in tokens:
                 token.request()
-        self._pool.shutdown(wait=wait, cancel_futures=True)
+        self._pool.shutdown(wait=wait, cancel_futures=cancel)
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,11 +247,15 @@ class CallableProviderCounters:
     active: int = 0
 
     def __post_init__(self) -> None:
+        source = "avui.data.CallableProviderCounters"
         for name in self.__dataclass_fields__:
             value = getattr(self, name)
             if type(value) is not int or value < 0:
-                raise ValueError(
-                    f"callable provider counter {name} must be non-negative"
+                raise _providers_argument(
+                    f"callable provider counter {name} must be non-negative",
+                    name,
+                    source,
+                    context={"minimum": 0},
                 )
 
     def to_json(self) -> dict[str, int]:
@@ -224,9 +312,11 @@ def _callback_requires_cancellation(callback: Callable[..., object]) -> bool:
         return False
     if accepts_one:
         return True
-    raise TypeError(
+    raise _providers_argument(
         "callable provider callback must accept zero arguments or one "
-        "cancellation argument"
+        "cancellation argument",
+        "callback",
+        "avui.data.CallableProvider",
     )
 
 
@@ -273,10 +363,20 @@ def _seconds_to_ms(value: int | float | None, name: str) -> int | None:
     if value is None:
         return None
     if type(value) not in {int, float} or not math.isfinite(float(value)):
-        raise ValueError(f"callable provider {name} must be finite seconds or None")
-    milliseconds = int(float(value) * 1000)
-    if milliseconds <= 0:
-        raise ValueError(f"callable provider {name} must be at least 0.001 seconds")
+        raise _providers_argument(
+            f"callable provider {name} must be finite seconds or None",
+            name,
+            "avui.data.CallableProvider",
+        )
+    scaled = float(value) * 1000
+    if not math.isfinite(scaled) or not 1 <= scaled <= _MAX_MS:
+        raise _providers_argument(
+            f"callable provider {name} is outside its supported duration range",
+            name,
+            "avui.data.CallableProvider",
+            context={"minimum_seconds": 0.001, "maximum_ms": _MAX_MS},
+        )
+    milliseconds = int(scaled)
     return milliseconds
 
 
@@ -316,6 +416,7 @@ class CallableProvider(Provider):
         max_parallel: int | None = None,
         executor: CallableExecutor | None = None,
     ) -> None:
+        source = "avui.data.CallableProvider"
         generated = False
         if isinstance(config, ProviderConfig):
             if callback is None or not callable(callback):
@@ -325,18 +426,43 @@ class CallableProvider(Provider):
                     config.id,
                 )
             if id is not None or interval is not None or stale_after is not None:
-                raise TypeError(
-                    "config-based CallableProvider cannot combine convenience options"
+                parameter = (
+                    "id"
+                    if id is not None
+                    else "interval"
+                    if interval is not None
+                    else "stale_after"
+                )
+                raise _providers_argument(
+                    "config-based CallableProvider cannot combine convenience options",
+                    parameter,
+                    source,
                 )
             selected_config = config
             selected_callback = callback
         else:
             if not callable(config) or callback is not None:
-                raise TypeError(
-                    "CallableProvider requires either (config, callback) or callback"
+                parameter = "config" if not callable(config) else "callback"
+                raise _providers_argument(
+                    "CallableProvider requires either (config, callback) or callback",
+                    parameter,
+                    source,
                 )
-            if id is not None and (not isinstance(id, str) or not id):
-                raise ValueError("callable provider id must be non-empty text")
+            if id is not None:
+                if not isinstance(id, str) or not id or "\x00" in id:
+                    raise _providers_argument(
+                        "callable provider id must be non-empty NUL-free text",
+                        "id",
+                        source,
+                    )
+                try:
+                    id.encode("utf-8")
+                except UnicodeEncodeError as error:
+                    raise _providers_argument(
+                        "callable provider id must contain valid Unicode text",
+                        "id",
+                        source,
+                    ) from error
             generated = id is None
             selected_config = ProviderConfig(
                 id if id is not None else f"callable-{uuid4().hex}",
@@ -351,20 +477,28 @@ class CallableProvider(Provider):
                 selected_config.id,
             )
         if max_parallel is not None and (
-            type(max_parallel) is not int or max_parallel <= 0
+            type(max_parallel) is not int or not 1 <= max_parallel <= _MAX_PARALLEL
         ):
-            raise ValueError("callable provider max_parallel must be positive")
-        if (
-            selected_config.overlap is OverlapPolicy.PARALLEL
-            and max_parallel is None
-        ):
+            raise _providers_argument(
+                "callable provider max_parallel is outside its supported range",
+                "max_parallel",
+                source,
+                context={"minimum": 1, "maximum": _MAX_PARALLEL},
+            )
+        if selected_config.overlap is OverlapPolicy.PARALLEL and max_parallel is None:
             raise ProviderError(
                 ProviderState.CREATED,
                 "configure parallel callable overlap without max_parallel",
                 selected_config.id,
             )
         if executor is not None and not isinstance(executor, CallableExecutor):
-            raise TypeError("callable provider executor has the wrong type")
+            raise _providers_argument(
+                "callable provider executor has the wrong type",
+                "executor",
+                source,
+            )
+        pass_cancellation = _callback_requires_cancellation(selected_callback)
+        async_callback = executor is None and _is_async_callback(selected_callback)
         super().__init__(
             replace(
                 selected_config,
@@ -375,10 +509,8 @@ class CallableProvider(Provider):
         if generated:
             self._mark_id_generated()
         self._callback = selected_callback
-        self._pass_cancellation = _callback_requires_cancellation(selected_callback)
-        self._async_callback = executor is None and _is_async_callback(
-            selected_callback
-        )
+        self._pass_cancellation = pass_cancellation
+        self._async_callback = async_callback
         self._max_parallel = max_parallel
         self._executor = executor or default_callable_executor()
         self._runs: dict[int, _CallableRunState] = {}
@@ -430,9 +562,7 @@ class CallableProvider(Provider):
             self._callable_counters = replace(
                 self._callable_counters,
                 active=0,
-                late_discarded=(
-                    self._callable_counters.late_discarded + discarded
-                ),
+                late_discarded=(self._callable_counters.late_discarded + discarded),
             )
 
     def request_refresh(self) -> ProviderRefreshResult:
@@ -672,9 +802,7 @@ class CallableProvider(Provider):
         self._deliver(result)
         self._schedule_after_run(False)
 
-    def _on_run_complete(
-        self, run: _CallableRunState, result: PollResult
-    ) -> None:
+    def _on_run_complete(self, run: _CallableRunState, result: PollResult) -> None:
         if (
             run.generation != self._generation
             or run.task.cancellation.requested
@@ -695,10 +823,10 @@ class CallableProvider(Provider):
             self._queued_run = False
             self._schedule_due(0)
             return
-        if (
-            self.config.interval_ms is None
-            and self.state not in {ProviderState.FAILED, ProviderState.DEGRADED}
-        ):
+        if self.config.interval_ms is None and self.state not in {
+            ProviderState.FAILED,
+            ProviderState.DEGRADED,
+        }:
             return
         if self.state is ProviderState.FAILED:
             self._schedule_due(self.config.retry.cap_ms)
@@ -712,6 +840,12 @@ class TimerProvider(Provider):
     """Monotonic push ticks driven by the owning runtime timer service."""
 
     def __init__(self, config: ProviderConfig) -> None:
+        if not isinstance(config, ProviderConfig):
+            raise _providers_argument(
+                "timer provider requires a ProviderConfig",
+                "config",
+                "avui.data.TimerProvider",
+            )
         if config.interval_ms is None:
             raise ProviderError(
                 ProviderState.CREATED,
@@ -774,6 +908,7 @@ class TestStepKind(str, Enum):
     EMIT_VALUE = "value"
     EMIT_DEGRADED = "degraded"
     EMIT_ERROR = "error"
+    SPAWN_FAILURE = "spawn-failure"
     TIMEOUT = "timeout"
     MID_STREAM_KILL = "mid-stream-kill"
     OVERFLOW = "overflow"
@@ -793,19 +928,69 @@ class TestStep:
     count: int = 0
 
     def __post_init__(self) -> None:
-        if type(self.delay_ms) is not int or self.delay_ms < 0:
-            raise ValueError("test provider step delay must be non-negative")
+        source = "avui.data.TestStep"
+        if type(self.delay_ms) is not int or not 0 <= self.delay_ms <= _MAX_MS:
+            raise _providers_argument(
+                "test provider step delay is outside its supported range",
+                "delay_ms",
+                source,
+                context={"minimum": 0, "maximum": _MAX_MS},
+            )
         if not isinstance(self.kind, TestStepKind):
-            raise TypeError("test provider step kind must be a TestStepKind")
+            raise _providers_argument(
+                "test provider step kind must be a TestStepKind",
+                "kind",
+                source,
+            )
         if not isinstance(self.error, str):
-            raise TypeError("test provider step error must be a string")
-        if type(self.exit_code) is not int:
-            raise TypeError("test provider step exit_code must be an integer")
-        if type(self.malformed) is not int or self.malformed < 0:
-            raise ValueError("test provider step malformed count must be non-negative")
-        if type(self.count) is not int or self.count < 0:
-            raise ValueError("test provider step count must be non-negative")
-        object.__setattr__(self, "value", _copy_exact_json(self.value, "$.value"))
+            raise _providers_argument(
+                "test provider step error must be a string",
+                "error",
+                source,
+            )
+        if "\x00" in self.error:
+            raise _providers_argument(
+                "test provider step error must be NUL-free text",
+                "error",
+                source,
+            )
+        try:
+            self.error.encode("utf-8")
+        except UnicodeEncodeError as error:
+            raise _providers_argument(
+                "test provider step error must contain valid Unicode text",
+                "error",
+                source,
+            ) from error
+        if (
+            type(self.exit_code) is not int
+            or not _MIN_I32 <= self.exit_code <= _MAX_I32
+        ):
+            raise _providers_argument(
+                "test provider step exit_code must be a signed 32-bit integer",
+                "exit_code",
+                source,
+                context={"minimum": _MIN_I32, "maximum": _MAX_I32},
+            )
+        if type(self.malformed) is not int or not 0 <= self.malformed <= _MAX_U64:
+            raise _providers_argument(
+                "test provider step malformed count must be uint64",
+                "malformed",
+                source,
+                context={"minimum": 0, "maximum": _MAX_U64},
+            )
+        if type(self.count) is not int or not 0 <= self.count <= _MAX_TEST_COUNT:
+            raise _providers_argument(
+                "test provider step count exceeds its bounded injection limit",
+                "count",
+                source,
+                context={"minimum": 0, "maximum": _MAX_TEST_COUNT},
+            )
+        object.__setattr__(
+            self,
+            "value",
+            _copy_provider_json(self.value, "value", source),
+        )
 
 
 class TestProvider(Provider):
@@ -820,19 +1005,58 @@ class TestProvider(Provider):
         *,
         repeat: bool = False,
     ) -> None:
-        if isinstance(steps, (str, bytes)) or not all(
-            isinstance(step, TestStep) for step in steps
-        ):
-            raise TypeError("test provider steps must contain TestStep values")
-        selected = tuple(replace(step, value=step.value) for step in steps)
+        source = "avui.data.TestProvider"
+        if not isinstance(config, ProviderConfig):
+            raise _providers_argument(
+                "test provider requires a ProviderConfig",
+                "config",
+                source,
+            )
+        if type(repeat) is not bool:
+            raise _providers_argument(
+                "test provider repeat flag must be a boolean",
+                "repeat",
+                source,
+            )
+        if isinstance(steps, (str, bytes)) or not isinstance(steps, Sequence):
+            raise _providers_argument(
+                "test provider steps must be a sequence of TestStep values",
+                "steps",
+                source,
+            )
+        selected_steps: list[TestStep] = []
+        try:
+            for index, step in enumerate(steps):
+                if index >= _MAX_TEST_STEPS:
+                    raise _providers_argument(
+                        "test provider script exceeds its step limit",
+                        "steps",
+                        source,
+                        context={"maximum_items": _MAX_TEST_STEPS},
+                    )
+                if not isinstance(step, TestStep):
+                    raise _providers_argument(
+                        "test provider steps must contain TestStep values",
+                        "steps",
+                        source,
+                        context={"index": index},
+                    )
+                selected_steps.append(replace(step, value=step.value))
+        except ArgumentError:
+            raise
+        except Exception as error:
+            raise _providers_argument(
+                "test provider steps could not be read safely",
+                "steps",
+                source,
+            ) from error
+        selected = tuple(selected_steps)
         if not selected:
             raise ProviderError(
                 ProviderState.CREATED,
                 "configure empty test script",
                 config.id,
             )
-        if type(repeat) is not bool:
-            raise TypeError("test provider repeat flag must be a boolean")
         if config.default_merge == "append":
             config = replace(config, coalesce=CoalesceMode.NONE)
         super().__init__(config)
@@ -842,7 +1066,7 @@ class TestProvider(Provider):
 
     @property
     def steps(self) -> tuple[TestStep, ...]:
-        return self._steps
+        return tuple(replace(step, value=step.value) for step in self._steps)
 
     @property
     def repeat(self) -> bool:
@@ -886,6 +1110,10 @@ class TestProvider(Provider):
         elif step.kind is TestStepKind.EMIT_ERROR:
             result = PollResult.failure(step.error or "non-OK exit")
             result.exit_code = step.exit_code
+            self._deliver(result)
+        elif step.kind is TestStepKind.SPAWN_FAILURE:
+            result = PollResult.failure(step.error or "spawn failure")
+            result.metadata["spawn_failed"] = True
             self._deliver(result)
         elif step.kind is TestStepKind.TIMEOUT:
             result = PollResult.failure(step.error or "timeout expired")

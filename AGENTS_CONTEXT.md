@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R102; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R103; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -92,14 +92,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- The complete Python TextView boundary is reconciled with restored files 04,
-  05, 12, and 14: its exported value records and public construction,
-  highlight/decoration, search, scroll, and selection calls now fail through
-  bounded structured arguments; hostile sequences and search sanitation have
-  explicit work ceilings; and scroll coordinates validate before mutation.
-  The manifest-scoped AVUI-PY-007 inventory is now **405 sites across 55
-  files**. Next are `data/streaming.py` and `data/providers.py` at 18 each,
-  then `widgets/text_area.py` at 17. CI remains explicitly out of scope.
+- The complete Python concrete-provider boundary is reconciled with restored
+  file 06's deterministic test-provider contract and files 12–14's structured
+  failure/resource rules. Callable work is explicitly bounded; scripted test
+  inputs are bounded, copied, and hostile-iteration safe; the shared schema
+  now exposes the `malformed` fault already supported in Python; and the native
+  factory validates and consumes every scripted fault field instead of
+  silently defaulting invalid input. The manifest-scoped AVUI-PY-007 inventory
+  is now **387 sites across 54 files**. Next is `data/streaming.py` at 18,
+  followed by `widgets/text_area.py` at 17 and `widgets/text_buffer.py` at 16.
+  CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -10518,7 +10520,7 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: commit this slice and continue auditing cross-runtime provider
   construction and preprocessing behavior.
 
-### M5b-27 — closed native command execution declarations (COMPLETE AVUI-DAT-011…013 HARDENING)
+### M5b-27 — closed native command execution declarations (COMPLETE AVUI-DAT-012…016 HARDENING)
 
 - The native provider registry no longer silently ignores malformed command
   execution fields. Command and command-stream declarations require exactly
@@ -16910,11 +16912,11 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/data/command.py` public failure boundary, preserving the existing
   process-tree, timeout, redaction, and exact command-declaration semantics.
 
-### R101 — complete command argument boundary (AVUI-DAT-011…020 HARDENING; AVUI-PY-007 PARTIAL)
+### R101 — complete command argument boundary (AVUI-DAT-012…020 HARDENING; AVUI-PY-007 PARTIAL)
 
 - Reconciled the direct Python command surface with restored file 06's command,
   parameter, sandbox, and bounded-execution rules plus files 12–14's structured
-  public-failure/resource obligations. AVUI-DAT-011…020 remain Done; this slice
+  public-failure/resource obligations. AVUI-DAT-012…020 remain Done; this slice
   strengthens their code-first boundary without changing process-tree,
   timeout, parser, secret, redaction, sandbox, or resolution-as-data behavior.
 - Converted all **25** explicit bare `TypeError`/`ValueError` raises in
@@ -16996,3 +16998,51 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/data/providers.py` boundary, preserving deterministic scripted
   faults, timer scheduling, callable cancellation, bounded completion, and
   provider lifecycle semantics.
+
+### R103 — reconciled deterministic test providers (AVUI-DAT-011 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled the restored file 06 numbering and contract with the concrete
+  provider implementations. AVUI-DAT-011 is the deterministic test provider,
+  not command execution; the progress matrix and the two stale historical
+  command headings above now use the restored requirement ranges.
+- Converted all **18** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/data/providers.py`. Static, callable, timer, and test-provider
+  construction plus exported task/counter/script records now fail through
+  catch-compatible structured `ArgumentError` with exact parameter/source and
+  bounded context. The whole module is in the no-bare-builtins source gate.
+- Callable executors are capped at 256 workers and 65,536 pending jobs, validate
+  cancellation and callback shape before scheduling, preserve explicit zero
+  options, and honor `shutdown(cancel=False)` instead of always cancelling
+  queued work. Time conversion safely rejects values outside signed-64
+  milliseconds rather than leaking an overflow.
+- Test scripts stop at 65,536 steps, each flood count stops at 65,536, delay and
+  exit fields use their published integer domains, values must be exact bounded
+  JSON, hostile sequence failures are contained, and construction plus the
+  public `steps` view use defensive copies. Spawn failure, non-OK exit, timeout,
+  partial kill, overflow, malformed/degraded, sequence-gap, and flood faults all
+  run through the normal provider lifecycle/envelope/queue path under
+  deterministic virtual time.
+- Fixed cross-runtime configuration drift: the generated shared schema now
+  publishes the `malformed` counter, explicit `spawn-failure` injection, and
+  exact test-step bounds; the native factory validates every field and consumes
+  `malformed` rather than silently ignoring it. Native direct construction also
+  rejects negative delay and excessive flood counts. The focused native
+  provider/registry set passes all **55** registrations.
+- `docs/progress_matrix.md` now gives AVUI-DAT-011 its own evidence row and
+  correctly starts command execution at AVUI-DAT-012. AVUI-PY-007 advances to
+  **25 converted modules**; its manifest-scoped inventory dropped by all 18
+  concrete-provider sites to **387 sites across 54 files**. Next is
+  `data/streaming.py` at 18, followed by `widgets/text_area.py` at 17,
+  `widgets/text_buffer.py` at 16, and `widgets/canvas_widget.py` at 15.
+- Verification is green: **71 focused Python provider/schema/public-error
+  tests** pass; the complete Python suite passes **1,946 tests with 18 expected
+  platform skips**, and the complete native CTest suite passes all **1,596
+  registrations**. Ruff is clean for the owned `python/` and `scripts/` trees,
+  and strict mypy is clean across all **230 source modules**; generated Python
+  API/config-schema artifacts and diff hygiene are clean. A whole-tree Ruff run
+  still reports eight pre-existing unused imports/assignments under vendored
+  `vendor/confy` tests, which this slice does not alter. No CI/workflow file was
+  touched.
+- Next practical non-CI slice: convert and reconcile the complete
+  `python/avui/data/streaming.py` boundary while preserving bounded decoding,
+  cancellation, queue ownership, framing, and provider lifecycle semantics.
