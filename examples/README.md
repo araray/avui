@@ -78,6 +78,7 @@ Press `Ctrl-X` to quit any interactive example.
 |---|---|
 | [`python/headless_backend.py`](python/headless_backend.py) | Transactional headless rendering and frame inspection |
 | [`python/provider_fanout.py`](python/provider_fanout.py) | Providers, subscriptions, application queue, and virtual time |
+| [`python/provider_table_app.py`](python/provider_table_app.py) | High-level Application/DOM construction, concise async CallableProvider, native binding, inferred Table columns, and headless lifecycle |
 | [`python/system_dashboard.py`](python/system_dashboard.py) | Five native system providers composed through Dock, Split, Stack, Frame, ProgressBar, ListView, Label, StatusBar, layout, and transactional headless rendering |
 | [`python/command_registry.py`](python/command_registry.py) | Typed semantic commands, handlers, invocation, and correlation |
 | [`python/tag_queries.py`](python/tag_queries.py) | Live widget index, query planning, compiled selectors, and dependency-driven read-only derived tags |
@@ -92,6 +93,7 @@ Run any script against the source checkout:
 ```sh
 PYTHONPATH=python python examples/python/headless_backend.py
 PYTHONPATH=python python examples/python/provider_fanout.py
+PYTHONPATH=python python examples/python/provider_table_app.py
 PYTHONPATH=python python examples/python/system_dashboard.py
 PYTHONPATH=python python examples/python/command_registry.py
 PYTHONPATH=python python examples/python/tag_queries.py

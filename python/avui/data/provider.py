@@ -352,6 +352,7 @@ class Provider(ABC):
         if not isinstance(config, ProviderConfig):
             raise TypeError("provider requires a ProviderConfig")
         self._config = config
+        self._id_generated = False
         self._address = ""
         self._state = ProviderState.CREATED
         self._counters = ProviderCounters()
@@ -369,6 +370,42 @@ class Provider(ABC):
     @property
     def id(self) -> str:
         return self._config.id
+
+    @property
+    def id_is_generated(self) -> bool:
+        """Whether the provider is awaiting an application-scoped stable ID."""
+
+        return self._id_generated
+
+    def _mark_id_generated(self) -> None:
+        if self._state is not ProviderState.CREATED or self._address:
+            raise ProviderError(self._state, "mark assigned id as generated", self.id)
+        self._id_generated = True
+
+    def _claim_id(self, identifier: str) -> None:
+        """Claim an anonymous code provider before manager registration."""
+
+        if not isinstance(identifier, str) or not identifier:
+            raise ValueError("provider claimed id must be non-empty text")
+        if self._state is not ProviderState.CREATED or self._address:
+            raise ProviderError(self._state, "replace registered id", self.id)
+        if not self._id_generated:
+            if identifier != self.id:
+                raise ProviderError(
+                    self._state,
+                    f"claim configured id as {identifier!r}",
+                    self.id,
+                )
+            return
+        previous = self.id
+        self._config = replace(self._config, id=identifier)
+        self._id_generated = False
+        self._on_id_claimed(previous, identifier)
+
+    def _on_id_claimed(self, previous: str, identifier: str) -> None:
+        """Let a concrete provider update identity-derived private keys."""
+
+        del previous, identifier
 
     @property
     def address(self) -> str:

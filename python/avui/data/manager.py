@@ -8,7 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
 import random
-from typing import Any
+from typing import Any, overload
 from urllib.parse import quote
 
 from avui.runtime import (
@@ -236,47 +236,69 @@ class ProviderManager:
             else self._closed_provider_ids
         )
 
-    def add(self, provider: Provider) -> None:
-        if not isinstance(provider, Provider):
+    @overload
+    def add(self, provider: Provider, /) -> None: ...
+
+    @overload
+    def add(self, identifier: str, provider: Provider, /) -> None: ...
+
+    def add(
+        self,
+        provider_or_id: Provider | str,
+        provider: Provider | None = None,
+        /,
+    ) -> None:
+        if provider is None:
+            selected = provider_or_id
+            claimed_id: str | None = None
+        else:
+            if not isinstance(provider_or_id, str) or not provider_or_id:
+                raise ValueError("provider manager claimed id must be non-empty text")
+            selected = provider
+            claimed_id = provider_or_id
+        if not isinstance(selected, Provider):
             raise TypeError("provider manager add requires a Provider")
         if self._shutdown:
-            raise ProviderError("-", "register after manager shutdown", provider.id)
+            raise ProviderError("-", "register after manager shutdown", selected.id)
         application = self.application
         if application.root_scope.torn_down:
             raise ProviderError(
-                "-", "register after application scope teardown", provider.id
+                "-", "register after application scope teardown", selected.id
             )
-        if provider.state is not ProviderState.CREATED:
+        if selected.state is not ProviderState.CREATED:
             raise ProviderError(
-                provider.state, "register non-created provider", provider.id
+                selected.state, "register non-created provider", selected.id
             )
-        if provider.id in self._entries:
+        candidate_id = selected.id if claimed_id is None else claimed_id
+        if candidate_id in self._entries:
             raise ProviderError(
-                ProviderState.CREATED, "register duplicate id", provider.id
+                ProviderState.CREATED, "register duplicate id", candidate_id
             )
         try:
             application_segment = quote(
                 application.app_id, safe="-._~", errors="strict"
             )
-            provider_segment = quote(provider.id, safe="-._~", errors="strict")
+            provider_segment = quote(candidate_id, safe="-._~", errors="strict")
         except UnicodeEncodeError as error:
             raise ProviderError(
                 ProviderState.CREATED,
                 "register id that is not valid Unicode",
-                provider.id,
+                candidate_id,
             ) from error
         address = f"avui://app/{application_segment}/provider/{provider_segment}"
         if not valid_provider_address(address):
             raise ProviderError(
                 ProviderState.CREATED,
                 "register id that cannot form an address",
-                provider.id,
+                candidate_id,
             )
-        provider._set_address(address)
+        if claimed_id is not None:
+            selected._claim_id(claimed_id)
+        selected._set_address(address)
         scope = application.root_scope.create_child(
-            ScopeKind.PROVIDER, f"provider:{provider.id}"
+            ScopeKind.PROVIDER, f"provider:{selected.id}"
         )
-        self._entries[provider.id] = _Entry(provider, scope)
+        self._entries[selected.id] = _Entry(selected, scope)
 
     def lookup(self, provider_id: str) -> Provider | None:
         if not isinstance(provider_id, str):

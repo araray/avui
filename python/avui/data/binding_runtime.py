@@ -1066,7 +1066,11 @@ class Binding:
             self._resolved.source.kind is BindingRefKind.PROVIDER
             and self._resolved.source_path
         ):
-            if self._queue.config.mode is UpdateMode.WINDOW and isinstance(value, list):
+            if self._resolved.source.path == "records" and isinstance(value, list):
+                # Record providers project their raw batch through the canonical
+                # ``.records`` spelling used by both declarative and code APIs.
+                pass
+            elif self._queue.config.mode is UpdateMode.WINDOW and isinstance(value, list):
                 value = [
                     _path_value(item, self._resolved.source_path) for item in value
                 ]

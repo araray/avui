@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -20,6 +21,8 @@ from avui import (
 from avui._bootstrap import bootstrap_builtins
 from avui._command import command_declarations
 from avui.backend import HeadlessBackend
+from avui.data import BindingError
+from avui.data.providers import CallableProvider
 from avui.layout import Vertical
 from avui.runtime import AppState
 from avui.widgets import Label, Stack, Table
@@ -116,11 +119,42 @@ async def test_async_run_and_active_loop_failure_leave_application_reusable() ->
 
 
 def test_sync_and_async_runs_are_observationally_equivalent() -> None:
-    def build(identifier: str) -> tuple[Application, HeadlessBackend]:
-        backend = HeadlessBackend()
+    class StopAfterRowsBackend(HeadlessBackend):
+        def __init__(self) -> None:
+            super().__init__()
+            self.first_frame = threading.Event()
+
+        def commit(self) -> bool:
+            committed = super().commit()
+            if committed:
+                if "12.5" in self.plain_text():
+                    self.request_shutdown()
+                else:
+                    self.first_frame.set()
+            return committed
+
+    def build(identifier: str) -> tuple[Application, StopAfterRowsBackend]:
+        backend = StopAfterRowsBackend()
         app = Application(id=identifier, title="Golden", backend=backend)
-        app.set_root(Label("Same frame", id="golden-label"))
-        backend.request_shutdown()
+        table = Table(id="golden-table")
+        app.set_root(Vertical(Label("Same data"), table))
+
+        def rows() -> list[dict[str, object]]:
+            if not backend.first_frame.wait(2):
+                raise TimeoutError("first frame was not committed")
+            return [
+                {"core": 0, "percent": 12.5},
+                {"core": 1, "percent": 3.0},
+            ]
+
+        app.providers.add(
+            "golden",
+            CallableProvider(rows),
+        )
+        app.bind(
+            source="provider:golden.records",
+            target="widget:golden-table.rows",
+        )
         return app, backend
 
     sync_app, sync_backend = build("sync-golden")
@@ -130,3 +164,55 @@ def test_sync_and_async_runs_are_observationally_equivalent() -> None:
     assert asyncio.run(async_app.run_until_stopped()) == 0
     assert sync_app.state is async_app.state is AppState.TERMINATED
     assert sync_backend.snapshot().to_json() == async_backend.snapshot().to_json()
+
+
+@pytest.mark.asyncio
+async def test_recovered_provider_to_table_example_runs_through_native_binding() -> None:
+    backend = HeadlessBackend()
+    app = Application(id="metrics", title="Metrics", backend=backend)
+    table = Table(id="cpu-table")
+    app.set_root(Vertical(Label("CPU per core"), table))
+
+    async def sample_cores() -> list[dict[str, object]]:
+        await asyncio.sleep(0)
+        return [
+            {"core": 0, "percent": 12.5},
+            {"core": 1, "percent": 3.0},
+        ]
+
+    provider = CallableProvider(sample_cores, interval=1.0, stale_after=3.0)
+    app.providers.add("cpu", provider)
+    binding = app.bind(
+        source="provider:cpu.records",
+        target="widget:cpu-table.rows",
+    )
+    assert provider.id == "cpu"
+    assert not provider.id_is_generated
+    assert provider.address.endswith("/provider/cpu")
+    assert binding.id == "binding-1"
+
+    task = asyncio.create_task(app.run_until_stopped())
+    try:
+        for _ in range(500):
+            if table.model.row_count == 2 and "12.5" in backend.plain_text():
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("provider rows did not reach the rendered Table")
+    finally:
+        app.stop(reason="example complete")
+    assert await task == 0
+    assert [column.key for column in table.columns] == ["core", "percent"]
+    assert "CPU per core" in backend.plain_text()
+    assert "12.5" in backend.plain_text()
+
+
+def test_bind_rejects_unresolved_source_before_backend_startup() -> None:
+    app = Application(id="binding-validation", backend=HeadlessBackend())
+    app.set_root(Table(id="target"))
+    with pytest.raises(BindingError, match="unknown provider"):
+        app.bind(
+            source="provider:missing.records",
+            target="widget:target.rows",
+        )
+    assert app.state is AppState.CREATED

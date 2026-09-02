@@ -15301,3 +15301,52 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   engine; do not add a cosmetic adapter that bypasses provider scopes or
   bounded binding queues. Then continue the named PY-002/003/004/007/008 and
   PY-011…014 gaps in matrix order. CI remains explicitly deferred.
+
+### R64 — recovered code-first provider/binding/Table example reconciled
+
+- Closed the remaining executable mismatch in file 12's worked example without
+  bypassing existing runtime ownership. `CallableProvider(callback,
+  interval=..., stale_after=...)` is now a backwards-compatible concise form:
+  raw exact-JSON callback values become `PollResult` samples, execution remains
+  on the existing bounded off-writer executor, and config-first construction
+  remains unchanged.
+- ProviderManager now accepts either `add(provider)` or
+  `add(stable_id, anonymous_provider)`. Claiming is legal only before manager
+  registration, updates identity-derived callable completion keys, does not
+  share state, and leaves configured provider identities protected from an
+  accidental rename.
+- Added `Application.bind(...)` over the native BindingEngine. It registers the
+  real code-constructed widgets and reactive properties, validates provider
+  and target resolution while the Application is still `CREATED`, installs
+  bounded binding queues/scopes, participates in startup synchronization and
+  tree services, and closes through the existing application cleanup path.
+  A raw provider record batch now has the canonical `.records` binding
+  projection required by the recovered example.
+- Added the native `Table.rows` binding adapter and concise Table's one-time
+  ordered column inference. Rows still enter the existing bounded TableModel,
+  trigger ordinary model observation/invalidation, and render through the real
+  layout/frame pipeline. Explicit config/model Table construction retains its
+  prior declared columns. Dynamic column replacement now clears stale resolved
+  widths, fixing a real runtime KeyError exposed by the end-to-end test.
+- Added `examples/python/provider_table_app.py`, a directly runnable headless
+  version of the recovered async callable-provider → binding → Table program,
+  and linked it from the example gallery. It prints the inferred `core` and
+  `percent` columns plus both sampled records.
+- Tests now prove unresolved sources fail before backend startup, anonymous
+  provider ID claiming, async raw-value delivery, `.records` projection,
+  Table row/column update and repaint, and deterministic byte-identical final
+  display-list snapshots for sync versus async runs of the same provider-bound
+  application.
+- Reconciled `docs/progress_matrix.md` and removed the now-closed worked-example
+  caveat from current status. The remaining Python gaps are the explicitly
+  named topology/testing facade, public typing/manifest, stdio, asyncio task-
+  group/executor/foreign-thread services, CLI/extras/packaging, and parity/test
+  layers. No CI/workflow file was touched.
+- Verification: complete Python suite `1808 passed, 18 skipped`; the runnable
+  example succeeds; Ruff is clean; strict mypy is clean across 218 production
+  modules plus the new example; diff hygiene is clean.
+- Next: continue the dependency-ordered recovered Python gaps. The smallest
+  coherent public-surface slice is the real stable `avui.testing` facade and
+  `avui.typing` protocols plus the remaining Table 13.1 architecture checks;
+  afterward address the asyncio task/service gaps rather than adding more
+  low-level aliases. CI remains explicitly deferred by owner request.

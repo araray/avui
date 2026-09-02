@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from types import TracebackType
 from typing import TYPE_CHECKING, TypeVar, overload
@@ -22,7 +22,10 @@ from avui.widget.widget import Widget
 if TYPE_CHECKING:
     from avui.backend.base import Backend
     from avui.commands.registry import CommandContext, CommandRegistry, CommandResult
+    from avui.data.binding_engine import BindingEngine
+    from avui.data.binding_runtime import Binding
     from avui.data.manager import ProviderManager
+    from avui.data.models import JsonValue
     from avui.events.router import EventRouter
     from avui.focus.manager import FocusManager
     from avui.layout.engine import LayoutEngine
@@ -102,6 +105,9 @@ class Application:
             HandlerTier,
         )
         from avui.data.manager import ProviderManager
+        from avui.data.binding import WidgetBindingRegistry
+        from avui.data.binding_engine import BindingEngine
+        from avui.data.binding_resolution import BindingContext
         from avui.runtime.application import Application as RuntimeApplication
         from avui.runtime.event import EventEmitter, EventEmitterOrigin
 
@@ -135,6 +141,17 @@ class Application:
         )
         self.commands: CommandRegistry = CommandRegistry(emitter)
         self.providers: ProviderManager = ProviderManager(self._runtime)
+        self._binding_widgets = WidgetBindingRegistry()
+        self._binding_engine: BindingEngine = BindingEngine(
+            self._runtime,
+            BindingContext(
+                providers=self.providers,
+                widgets=self._binding_widgets,
+            ),
+            self._bootstrap.transforms,
+        )
+        self._binding_widgets_ready = False
+        self._next_binding_id = 1
         self._view: View | None = None
         self._owners: _RuntimeOwners | None = None
         self._hooks: list[int] = []
@@ -317,6 +334,111 @@ class Application:
             address=f"avui://app/{quote(self._id, safe='-._~')}",
         )
 
+    def _prepare_binding_widgets(self) -> None:
+        if self._binding_widgets_ready:
+            return
+        view = self._view
+        if view is None:
+            raise LifecycleError(
+                "application.bind: set_root() or set_view() is required",
+                code="runtime.application_root_missing",
+                remediation="Install the widget tree before declaring bindings.",
+            )
+        from avui.data.binding import PropertyAdapter, make_property_adapter
+        from avui.widget.property import PropertyAssignStatus
+        from avui.widgets.table import Table
+
+        for widget in _widget_preorder(view.root):
+            self._binding_widgets.register_widget(widget.id, widget)
+            for property_name in widget.properties.property_names:
+                property = widget.properties.find(property_name)
+                if property is not None:
+                    self._binding_widgets.expose(
+                        widget.id,
+                        property_name,
+                        make_property_adapter(property),
+                    )
+            if isinstance(widget, Table):
+                table = widget
+
+                def assign_rows(
+                    value: JsonValue, *, target: Table = table
+                ) -> PropertyAssignStatus:
+                    return (
+                        PropertyAssignStatus.CHANGED
+                        if target.assign_rows(value)
+                        else PropertyAssignStatus.UNCHANGED
+                    )
+
+                def current_rows(*, target: Table = table) -> JsonValue:
+                    return target.model.value_at("rows")
+
+                def observe_rows(
+                    callback: Callable[[], None], *, target: Table = table
+                ) -> int:
+                    return target.model.subscribe(lambda _model: callback())
+
+                self._binding_widgets.expose(
+                    widget.id,
+                    "rows",
+                    PropertyAdapter(
+                        "array",
+                        assign_rows,
+                        current_rows,
+                        observe_rows,
+                        table.model.unsubscribe,
+                    ),
+                )
+        self._binding_widgets_ready = True
+
+    def bind(
+        self,
+        *,
+        source: str,
+        target: str,
+        id: str | None = None,
+        transform: Sequence[str] = (),
+        stale_after: float | None = None,
+    ) -> Binding:
+        """Validate and install one bounded live binding before startup."""
+
+        self._require_configurable("bind")
+        if not isinstance(source, str) or not source:
+            raise ValueError("binding source must be non-empty text")
+        if not isinstance(target, str) or not target:
+            raise ValueError("binding target must be non-empty text")
+        if id is not None and (not isinstance(id, str) or not id):
+            raise ValueError("binding id must be non-empty text")
+        if isinstance(transform, (str, bytes)) or any(
+            not isinstance(item, str) for item in transform
+        ):
+            raise TypeError("binding transform must be a sequence of names")
+        from avui.data.binding import BindingDeclaration
+
+        self._prepare_binding_widgets()
+        generated = id is None
+        if generated:
+            while self._binding_engine.lookup(
+                f"binding-{self._next_binding_id}"
+            ) is not None:
+                self._next_binding_id += 1
+            identifier = f"binding-{self._next_binding_id}"
+        else:
+            assert id is not None
+            identifier = id
+        binding = self._binding_engine.add(
+            BindingDeclaration(
+                id=identifier,
+                source=source,
+                target=target,
+                transform=tuple(transform),
+                stale_after=stale_after,
+            )
+        )
+        if generated:
+            self._next_binding_id += 1
+        return binding
+
     def _resolve_backend(self) -> Backend:
         from avui.backend.base import Backend
 
@@ -364,6 +486,7 @@ class Application:
             self._runtime.drain(4096)
 
         def start_providers(_application: RuntimeApplication) -> None:
+            self._binding_engine.synchronize()
             self.providers.start_all()
             self._runtime.drain(4096)
 
@@ -458,6 +581,7 @@ class Application:
                     router=router,
                     widget_workers=self._runtime.widget_workers,
                     provider_manager=self.providers,
+                    binding_engine=self._binding_engine,
                 )
             )
             tree_reference = tree
@@ -580,6 +704,10 @@ class Application:
                 owners.tree.close()
             except BaseException as error:
                 errors.append(error)
+        try:
+            self._binding_engine.close()
+        except BaseException as error:
+            errors.append(error)
         for identifier in tuple(reversed(self._hooks)):
             try:
                 self._runtime.remove_step_hook(identifier)

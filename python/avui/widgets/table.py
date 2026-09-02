@@ -28,10 +28,12 @@ from avui.core import Point, Rect, Size
 from avui.data import (
     ColumnMeta,
     JsonValue,
+    MergePolicy,
     StableKey,
     TableModel,
     TransformExecutor,
     json_type_matches,
+    json_type_name,
 )
 from avui.events import EventContext, EventRouter
 from avui.layout import (
@@ -566,6 +568,7 @@ class Table(DataWidget):
                 "table.construction: config cannot be combined with id"
             )
         generated = config is None and id is None
+        infer_rows = config is None and model is None
         selected_config = config or WidgetConfig(
             id if id is not None else f"table-{uuid4().hex}",
             type_name="Table",
@@ -573,6 +576,7 @@ class Table(DataWidget):
         super().__init__(_table_config(selected_config))
         self._id_generated = generated
         self._owned_model = model is None
+        self._infer_rows = infer_rows
         self._model = (
             model
             if model is not None
@@ -878,6 +882,58 @@ class Table(DataWidget):
     def owns_model(self) -> bool:
         return self._owned_model
 
+    def assign_rows(self, value: object) -> bool:
+        """Replace rows and infer concise-code columns on first assignment."""
+
+        candidate = _json_copy(value)
+        if not isinstance(candidate, list):
+            raise WidgetError("table.rows: expected an exact-JSON array")
+        if self._infer_rows and candidate:
+            keys: list[str] = []
+            seen: set[str] = set()
+            rows: list[dict[str, JsonValue]] = []
+            for index, row in enumerate(candidate):
+                if not isinstance(row, dict):
+                    raise WidgetError(
+                        f"table.rows/{index}: concise Table rows must be objects"
+                    )
+                rows.append(row)
+                for key in row:
+                    if key in seen:
+                        continue
+                    if len(keys) >= MAX_TABLE_COLUMNS:
+                        raise WidgetError(
+                            f"table.rows: inferred columns exceed {MAX_TABLE_COLUMNS}"
+                        )
+                    seen.add(key)
+                    keys.append(key)
+            if keys:
+                inferred: list[TableColumnSpec] = []
+                for key in keys:
+                    types = {
+                        json_type_name(row[key])
+                        for row in rows
+                        if key in row and row[key] is not None
+                    }
+                    if not types:
+                        type_name = "any"
+                    elif len(types) == 1:
+                        type_name = next(iter(types))
+                    elif types <= {"int", "float"}:
+                        type_name = "number"
+                    else:
+                        type_name = "any"
+                    inferred.append(
+                        TableColumnSpec(key, header=key, type=type_name)
+                    )
+                self.set_columns(inferred)
+                self._infer_rows = False
+        before = self._model.version
+        outcome = self._model.apply_merge(candidate, MergePolicy.REPLACE)
+        if outcome.error:
+            raise WidgetError(f"table.rows: {outcome.error}")
+        return self._model.version != before
+
     @property
     def columns(self) -> tuple[TableColumnSpec, ...]:
         return tuple(self._columns)
@@ -909,6 +965,10 @@ class Table(DataWidget):
         else:
             visible = self._visible_column_indices()
             self._cursor_column = "" if not visible else self._columns[visible[0]].key
+        self._resolved_widths.clear()
+        self._manual_widths = {
+            key: width for key, width in self._manual_widths.items() if key in keys
+        }
         self._widths_dirty = True
         self._rebuild_index()
 

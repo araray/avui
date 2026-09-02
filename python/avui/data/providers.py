@@ -8,9 +8,11 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from enum import Enum
 import inspect
+import math
 import os
 import threading
-from typing import Any
+from typing import Any, overload
+from uuid import uuid4
 
 from avui.runtime import Lane, Message, PostResult
 
@@ -219,13 +221,13 @@ def _callback_requires_cancellation(callback: Callable[..., object]) -> bool:
 
 
 async def _await_callable_result(
-    result: Awaitable[PollResult],
-) -> PollResult:
+    result: Awaitable[Any],
+) -> Any:
     return await result
 
 
 def _invoke_callable(
-    callback: Callable[..., PollResult | Awaitable[PollResult]],
+    callback: Callable[..., Any],
     cancellation: CallableCancellation,
     pass_cancellation: bool,
 ) -> PollResult:
@@ -234,49 +236,116 @@ def _invoke_callable(
     result = callback(cancellation) if pass_cancellation else callback()
     if inspect.isawaitable(result):
         result = asyncio.run(_await_callable_result(result))
-    if not isinstance(result, PollResult):
-        raise TypeError("callable returned a non-PollResult value")
-    return result
+    return result if isinstance(result, PollResult) else PollResult.good(result)
+
+
+def _seconds_to_ms(value: int | float | None, name: str) -> int | None:
+    if value is None:
+        return None
+    if type(value) not in {int, float} or not math.isfinite(float(value)):
+        raise ValueError(f"callable provider {name} must be finite seconds or None")
+    milliseconds = int(float(value) * 1000)
+    if milliseconds <= 0:
+        raise ValueError(f"callable provider {name} must be at least 0.001 seconds")
+    return milliseconds
 
 
 class CallableProvider(Provider):
     """A trusted sync/async pull callback that never blocks the writer."""
 
+    @overload
     def __init__(
         self,
         config: ProviderConfig,
-        callback: Callable[..., PollResult | Awaitable[PollResult]],
+        callback: Callable[..., Any],
         *,
         max_parallel: int | None = None,
         executor: CallableExecutor | None = None,
+    ) -> None: ...
+
+    @overload
+    def __init__(
+        self,
+        config: Callable[..., Any],
+        *,
+        id: str | None = None,
+        interval: int | float | None = None,
+        stale_after: int | float | None = None,
+        max_parallel: int | None = None,
+        executor: CallableExecutor | None = None,
+    ) -> None: ...
+
+    def __init__(
+        self,
+        config: ProviderConfig | Callable[..., Any],
+        callback: Callable[..., Any] | None = None,
+        *,
+        id: str | None = None,
+        interval: int | float | None = None,
+        stale_after: int | float | None = None,
+        max_parallel: int | None = None,
+        executor: CallableExecutor | None = None,
     ) -> None:
-        if not callable(callback):
+        generated = False
+        if isinstance(config, ProviderConfig):
+            if callback is None or not callable(callback):
+                raise ProviderError(
+                    ProviderState.CREATED,
+                    "configure empty callable",
+                    config.id,
+                )
+            if id is not None or interval is not None or stale_after is not None:
+                raise TypeError(
+                    "config-based CallableProvider cannot combine convenience options"
+                )
+            selected_config = config
+            selected_callback = callback
+        else:
+            if not callable(config) or callback is not None:
+                raise TypeError(
+                    "CallableProvider requires either (config, callback) or callback"
+                )
+            if id is not None and (not isinstance(id, str) or not id):
+                raise ValueError("callable provider id must be non-empty text")
+            generated = id is None
+            selected_config = ProviderConfig(
+                id if id is not None else f"callable-{uuid4().hex}",
+                interval_ms=_seconds_to_ms(interval, "interval"),
+                stale_after_ms=_seconds_to_ms(stale_after, "stale_after"),
+            )
+            selected_callback = config
+        if not callable(selected_callback):
             raise ProviderError(
                 ProviderState.CREATED,
                 "configure empty callable",
-                config.id,
+                selected_config.id,
             )
         if max_parallel is not None and (
             type(max_parallel) is not int or max_parallel <= 0
         ):
             raise ValueError("callable provider max_parallel must be positive")
-        if config.overlap is OverlapPolicy.PARALLEL and max_parallel is None:
+        if (
+            selected_config.overlap is OverlapPolicy.PARALLEL
+            and max_parallel is None
+        ):
             raise ProviderError(
                 ProviderState.CREATED,
                 "configure parallel callable overlap without max_parallel",
-                config.id,
+                selected_config.id,
             )
         if executor is not None and not isinstance(executor, CallableExecutor):
             raise TypeError("callable provider executor has the wrong type")
         super().__init__(
             replace(
-                config,
+                selected_config,
                 mode=ProviderMode.PULL,
                 default_merge="replace",
             )
         )
-        self._callback = callback
-        self._pass_cancellation = _callback_requires_cancellation(callback)
+        if generated:
+            self._mark_id_generated()
+        self._callback = selected_callback
+        self._pass_cancellation = _callback_requires_cancellation(selected_callback)
         self._max_parallel = max_parallel
         self._executor = executor or default_callable_executor()
         self._runs: dict[int, _CallableRunState] = {}
@@ -285,7 +354,11 @@ class CallableProvider(Provider):
         self._queued_run = False
         self._callable_counters = CallableProviderCounters()
         self._counter_lock = threading.RLock()
-        self._completion_key = f"callable-complete:{config.id}"
+        self._completion_key = f"callable-complete:{selected_config.id}"
+
+    def _on_id_claimed(self, previous: str, identifier: str) -> None:
+        del previous
+        self._completion_key = f"callable-complete:{identifier}"
 
     def poll(self) -> PollResult:
         return _invoke_callable(
