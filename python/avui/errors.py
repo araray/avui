@@ -95,15 +95,11 @@ class AvuiError(RuntimeError):
             _DOTTED_CODE.fullmatch(selected_code) is None
             and _CATALOG_CODE.fullmatch(selected_code) is None
         ):
-            raise ValueError(
-                "error code must be a stable dotted or catalog identifier"
-            )
+            raise ValueError("error code must be a stable dotted or catalog identifier")
         selected_category = category or self.default_category
         if not isinstance(selected_category, ErrorCategory):
             raise TypeError("error category must be an ErrorCategory")
-        selected_retry = (
-            self.default_retry_safe if retry_safe is None else retry_safe
-        )
+        selected_retry = self.default_retry_safe if retry_safe is None else retry_safe
         if type(selected_retry) is not bool:
             raise TypeError("error retry_safe must be a boolean")
         selected_context = dict(context or {})
@@ -156,6 +152,38 @@ class ConfigurationError(AvuiError, ValueError):
 
 class ValidationError(ConfigurationError):
     default_code = "config.validation_failed"
+
+
+class ArgumentError(ValidationError, TypeError):
+    """A public Python argument failed validation before side effects began."""
+
+    default_code = "validation.failed"
+    default_retry_safe = True
+    default_remediation = "Correct the named argument and retry the operation."
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        parameter: str,
+        context: Mapping[str, object] | None = None,
+        address: str | None = None,
+        source: str | None = None,
+        remediation: str | None = None,
+    ) -> None:
+        selected_context = dict(context or {})
+        selected_context["parameter"] = _bounded_text(
+            parameter,
+            "argument parameter",
+            1024,
+        )
+        super().__init__(
+            message,
+            context=selected_context,
+            address=address,
+            source=source,
+            remediation=remediation,
+        )
 
 
 class ProtocolError(AvuiError, ValueError):
@@ -226,7 +254,9 @@ class RenderError(AvuiError):
 class BackendError(AvuiError):
     default_code = "io.backend_error"
     default_category = ErrorCategory.IO
-    default_remediation = "Inspect backend capabilities and retry with a supported mode."
+    default_remediation = (
+        "Inspect backend capabilities and retry with a supported mode."
+    )
 
 
 class ProviderError(AvuiError):
@@ -265,6 +295,7 @@ class CapabilityError(AvuiError, ValueError):
 
 
 __all__ = [
+    "ArgumentError",
     "AvuiError",
     "BackendError",
     "BindingError",

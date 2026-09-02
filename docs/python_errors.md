@@ -27,6 +27,7 @@ C-ABI boundaries. Context is copied through strict JSON validation, limited to
 failure.
 
 The curated hierarchy is `ConfigurationError`, `ValidationError`,
+`ArgumentError`,
 `LifecycleError`, `WidgetError`, `WidgetNotFoundError`, `DuplicateIdError`,
 `LayoutError`, `RenderError`, `BackendError`, `ProviderError`, `BindingError`,
 `CommandError`, `PersistenceError`, `PluginError`, and `CapabilityError`.
@@ -35,18 +36,27 @@ boundaries. For example, `avui.backend.BackendError` is a concrete subclass of
 the public `avui.BackendError`, and its retry flag is derived from the typed
 backend failure kind.
 
-Wrong Python call shapes may still use ordinary `TypeError` where the public
-API follows normal Python argument semantics. Operational/configuration
-failures that cross AVUI domain boundaries use `AvuiError` subclasses; private
-native API helpers are translated before they escape their backend module.
+Python itself still raises ordinary `TypeError` for an invalid call shape that
+never enters an AVUI function (for example, a missing required positional
+argument). Explicit validation inside the stable code-first surface raises
+`ArgumentError`, which is an `AvuiError`/`ValidationError` and remains
+catch-compatible with both `TypeError` and `ValueError`. It carries stable code
+`validation.failed`, the rejected parameter, source provenance, retry safety,
+and the canonical `avui://` address whenever an application or widget instance
+already exists. Operational/configuration failures use their closest domain
+subclass; private native API helpers are translated before they escape their
+backend module.
 
 The API-surface audit inspects the implementations behind every curated class
 and function, including private methods on exported classes, and rejects bare
 `RuntimeError` raises. Closed services, exhausted streams, invalid runtime
 state, and internal model/binding invariants therefore retain stable structured
 codes, bounded context, and remediation instead of leaking generic runtime
-failures. The broader public argument/value audit remains tracked separately in
-the implementation progress matrix.
+failures. A second source gate covers the stable code-first entry modules for
+`Application`, `command`, `reactive`, `View`, `Container`, and `Widget`, and
+rejects explicit bare `RuntimeError`, `TypeError`, or `ValueError` raises there.
+The remaining curated data/layout/style/widget argument boundaries are tracked
+with their exact current count in the implementation progress matrix.
 
 ## Terminal-active standard streams
 

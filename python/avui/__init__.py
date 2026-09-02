@@ -122,6 +122,7 @@ from ._command import command  # noqa: E402
 from .app import Application  # noqa: E402
 from .dom import Container, View, Widget, reactive  # noqa: E402
 from .errors import (  # noqa: E402  (version stays available during re-entry)
+    ArgumentError,
     AvuiError,
     BackendError,
     BindingError,
@@ -153,6 +154,7 @@ from .typing import (  # noqa: E402
 
 __all__ = [
     "Application",
+    "ArgumentError",
     "AsyncCloseable",
     "AvuiError",
     "BackendFactory",

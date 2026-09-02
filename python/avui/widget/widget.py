@@ -19,6 +19,7 @@ from avui.core import (
     Size,
     Visibility,
 )
+from avui.errors import ArgumentError
 from avui.errors import DuplicateIdError as StructuredDuplicateIdError
 from avui.errors import WidgetError as WidgetError
 from avui.events.node import PointerPolicy
@@ -98,32 +99,68 @@ class WidgetConfig:
                 "widget.identity: widget id must be non-empty (AVUI-DOM-006)"
             )
         if not isinstance(self.id_provenance, Provenance):
-            raise TypeError("widget ID provenance must be a Provenance")
+            raise ArgumentError(
+                "widget ID provenance must be a Provenance",
+                parameter="id_provenance",
+                source="avui.WidgetConfig",
+            )
         if not isinstance(self.type_name, str) or not self.type_name:
             raise WidgetError(
                 "widget.identity: widget type name must be non-empty (AVUI-WID-002)"
             )
         if not isinstance(self.style_role, str):
-            raise TypeError("widget style role must be a string")
+            raise ArgumentError(
+                "widget style role must be a string",
+                parameter="style_role",
+                source="avui.WidgetConfig",
+            )
         if not isinstance(self.tags, tuple) or any(
             not isinstance(item, TagAssignment) for item in self.tags
         ):
-            raise TypeError("widget tags must be a tuple of TagAssignment values")
+            raise ArgumentError(
+                "widget tags must be a tuple of TagAssignment values",
+                parameter="tags",
+                source="avui.WidgetConfig",
+            )
         if type(self.focusable) is not bool:
-            raise TypeError("widget focusable flag must be a boolean")
+            raise ArgumentError(
+                "widget focusable flag must be a boolean",
+                parameter="focusable",
+                source="avui.WidgetConfig",
+            )
         if type(self.tab_index) is not int or not -(2**31) <= self.tab_index < 2**31:
-            raise ValueError("widget tab index must be a signed 32-bit integer")
+            raise ArgumentError(
+                "widget tab index must be a signed 32-bit integer",
+                parameter="tab_index",
+                source="avui.WidgetConfig",
+            )
         if not isinstance(self.activation_command, str):
-            raise TypeError("widget activation command must be a string")
+            raise ArgumentError(
+                "widget activation command must be a string",
+                parameter="activation_command",
+                source="avui.WidgetConfig",
+            )
         if not isinstance(self.min_size, Size) or not isinstance(self.max_size, Size):
-            raise TypeError("widget layout constraints must be Size values")
+            raise ArgumentError(
+                "widget layout constraints must be Size values",
+                parameter="min_size/max_size",
+                source="avui.WidgetConfig",
+            )
         if (
             self.min_size.width > self.max_size.width
             or self.min_size.height > self.max_size.height
         ):
-            raise ValueError("widget minimum size must not exceed maximum size")
+            raise ArgumentError(
+                "widget minimum size must not exceed maximum size",
+                parameter="min_size/max_size",
+                source="avui.WidgetConfig",
+            )
         if not isinstance(self.source_location, str):
-            raise TypeError("widget source location must be a string")
+            raise ArgumentError(
+                "widget source location must be a string",
+                parameter="source_location",
+                source="avui.WidgetConfig",
+            )
 
 
 class _WidgetLayoutNode(LayoutNode):
@@ -190,9 +227,7 @@ class Widget(Paintable):
         tree = self.__dict__.get("_tree")
         if tree is not None:
             identifier = self.__dict__.get("_identifier", "<constructing>")
-            tree._assert_writer(
-                f"mutate mounted widget {identifier!r} field {name!r}"
-            )
+            tree._assert_writer(f"mutate mounted widget {identifier!r} field {name!r}")
         object.__setattr__(self, name, value)
 
     def __init__(
@@ -203,12 +238,14 @@ class Widget(Paintable):
         type_name: str | None = None,
     ) -> None:
         if config is not None and not isinstance(config, WidgetConfig):
-            raise TypeError("Widget config must be a WidgetConfig or None")
+            raise ArgumentError(
+                "Widget config must be a WidgetConfig or None",
+                parameter="config",
+                source="avui.Widget",
+            )
         if id is not None and (not isinstance(id, str) or not id):
             raise WidgetError("widget.identity: id must be non-empty text")
-        if type_name is not None and (
-            not isinstance(type_name, str) or not type_name
-        ):
+        if type_name is not None and (not isinstance(type_name, str) or not type_name):
             raise WidgetError("widget.identity: type_name must be non-empty text")
         if config is not None and (id is not None or type_name is not None):
             raise WidgetError(
@@ -272,6 +309,19 @@ class Widget(Paintable):
 
         for assignment in config.tags:
             self.assign_tag(assignment.tag, assignment.provenance)
+
+    def _public_argument_failure(
+        self,
+        operation: str,
+        parameter: str,
+        message: str,
+    ) -> ArgumentError:
+        return ArgumentError(
+            message,
+            parameter=parameter,
+            address=self.address,
+            source=f"avui.Widget.{operation}",
+        )
 
     @property
     def identifier(self) -> str:
@@ -443,7 +493,11 @@ class Widget(Paintable):
     def is_derived_tag(self, tag: Tag | str) -> bool:
         parsed = Tag.parse(tag) if isinstance(tag, str) else tag
         if not isinstance(parsed, Tag):
-            raise TypeError("derived tag lookup requires a Tag or string")
+            raise self._public_argument_failure(
+                "is_derived_tag",
+                "tag",
+                "derived tag lookup requires a Tag or string",
+            )
         return any(entry.tag == parsed for entry in self._derived_tags)
 
     def register_derived_tag(
@@ -458,12 +512,20 @@ class Widget(Paintable):
         self._assert_mounted_writer("register derived tag")
         parsed = Tag.parse(tag) if isinstance(tag, str) else tag
         if not isinstance(parsed, Tag):
-            raise TypeError("derived tag must be a Tag or string")
+            raise self._public_argument_failure(
+                "register_derived_tag",
+                "tag",
+                "derived tag must be a Tag or string",
+            )
         validate_assignment(parsed, provenance)
         if isinstance(dependencies, (str, bytes)) or not isinstance(
             dependencies, Sequence
         ):
-            raise TypeError("derived tag dependencies must be a sequence of strings")
+            raise self._public_argument_failure(
+                "register_derived_tag",
+                "dependencies",
+                "derived tag dependencies must be a sequence of strings",
+            )
         declared = tuple(dependencies)
         if not declared:
             raise WidgetError(
@@ -471,7 +533,11 @@ class Widget(Paintable):
                 "one property dependency"
             )
         if any(not isinstance(dependency, str) for dependency in declared):
-            raise TypeError("derived tag dependencies must be strings")
+            raise self._public_argument_failure(
+                "register_derived_tag",
+                "dependencies",
+                "derived tag dependencies must be strings",
+            )
         if any(not dependency for dependency in declared):
             raise WidgetError(
                 "widget.derived-tag: property dependency must be non-empty"
@@ -479,7 +545,11 @@ class Widget(Paintable):
         if len(set(declared)) != len(declared):
             raise WidgetError("widget.derived-tag: duplicate property dependency")
         if not callable(derivation):
-            raise TypeError("derived tag derivation must be callable")
+            raise self._public_argument_failure(
+                "register_derived_tag",
+                "derivation",
+                "derived tag derivation must be callable",
+            )
         if self.is_derived_tag(parsed):
             raise WidgetError(
                 f"widget.derived-tag: duplicate derivation for tag {parsed.text!r}"
@@ -539,7 +609,18 @@ class Widget(Paintable):
             values[dependency] = property.value_json()
         active = entry.derivation(values)
         if type(active) is not bool:
-            raise TypeError("derived tag derivation must return a boolean")
+            raise ArgumentError(
+                "derived tag derivation must return a boolean",
+                parameter="derivation result",
+                context={
+                    "widget_id": self._identifier,
+                    "tag": entry.tag.text,
+                    "actual_type": type(active).__name__,
+                },
+                address=self.address,
+                source="avui.Widget.register_derived_tag",
+                remediation="Return exactly True or False from the derivation callback.",
+            )
         return active
 
     def _recompute_derived_tag(self, normalized_tag: str) -> None:
@@ -588,7 +669,11 @@ class Widget(Paintable):
 
     def set_visibility(self, visibility: Visibility) -> bool:
         if not isinstance(visibility, Visibility):
-            raise TypeError("widget visibility must be a Visibility")
+            raise self._public_argument_failure(
+                "set_visibility",
+                "visibility",
+                "widget visibility must be a Visibility",
+            )
         if visibility is self._visibility:
             return False
         previous = self._visibility
@@ -605,7 +690,11 @@ class Widget(Paintable):
 
     def set_enablement(self, enablement: Enablement) -> bool:
         if not isinstance(enablement, Enablement):
-            raise TypeError("widget enablement must be an Enablement")
+            raise self._public_argument_failure(
+                "set_enablement",
+                "enablement",
+                "widget enablement must be an Enablement",
+            )
         if enablement is self._enablement:
             return False
         self._enablement = enablement
@@ -616,7 +705,11 @@ class Widget(Paintable):
 
     def set_availability(self, availability: Availability) -> bool:
         if not isinstance(availability, Availability):
-            raise TypeError("widget availability must be an Availability")
+            raise self._public_argument_failure(
+                "set_availability",
+                "availability",
+                "widget availability must be an Availability",
+            )
         if availability is self._availability:
             return False
         self._availability = availability
@@ -627,7 +720,11 @@ class Widget(Paintable):
 
     def set_focusable(self, focusable: bool) -> bool:
         if type(focusable) is not bool:
-            raise TypeError("widget focusable flag must be a boolean")
+            raise self._public_argument_failure(
+                "set_focusable",
+                "focusable",
+                "widget focusable flag must be a boolean",
+            )
         if focusable == self._focusable:
             return False
         self._focusable = focusable
@@ -637,7 +734,11 @@ class Widget(Paintable):
 
     def set_tab_index(self, tab_index: int) -> bool:
         if type(tab_index) is not int or not -(2**31) <= tab_index < 2**31:
-            raise ValueError("widget tab index must be a signed 32-bit integer")
+            raise self._public_argument_failure(
+                "set_tab_index",
+                "tab_index",
+                "widget tab index must be a signed 32-bit integer",
+            )
         if tab_index == self._tab_index:
             return False
         self._tab_index = tab_index
@@ -647,7 +748,11 @@ class Widget(Paintable):
 
     def set_pointer_hovered(self, hovered: bool) -> bool:
         if type(hovered) is not bool:
-            raise TypeError("widget hover projection must be a boolean")
+            raise self._public_argument_failure(
+                "set_pointer_hovered",
+                "hovered",
+                "widget hover projection must be a boolean",
+            )
         if hovered == self._pointer_hovered:
             return False
         self._pointer_hovered = hovered
@@ -664,7 +769,11 @@ class Widget(Paintable):
 
     def set_pointer_policy(self, policy: PointerPolicy) -> bool:
         if not isinstance(policy, PointerPolicy):
-            raise TypeError("widget pointer policy must be a PointerPolicy")
+            raise self._public_argument_failure(
+                "set_pointer_policy",
+                "policy",
+                "widget pointer policy must be a PointerPolicy",
+            )
         if policy is self._pointer_policy:
             return False
         self._pointer_policy = policy
@@ -676,7 +785,11 @@ class Widget(Paintable):
 
     def set_clips_children(self, clips: bool) -> bool:
         if type(clips) is not bool:
-            raise TypeError("widget child-clipping flag must be a boolean")
+            raise self._public_argument_failure(
+                "set_clips_children",
+                "clips",
+                "widget child-clipping flag must be a boolean",
+            )
         if clips == self._clips_children:
             return False
         self._clips_children = clips
@@ -689,7 +802,9 @@ class Widget(Paintable):
 
     def pseudo_state(self, name: str) -> bool:
         if not isinstance(name, str):
-            raise TypeError("pseudo-state name must be a string")
+            raise self._public_argument_failure(
+                "pseudo_state", "name", "pseudo-state name must be a string"
+            )
         if name == "disabled":
             return self._enablement is Enablement.DISABLED
         if name == "loading":
@@ -775,7 +890,9 @@ class Widget(Paintable):
 
     def add_child(self, child: Widget) -> Widget:
         if not isinstance(child, Widget):
-            raise TypeError("widget child must be a Widget")
+            raise self._public_argument_failure(
+                "add_child", "child", "widget child must be a Widget"
+            )
         if (
             self._lifecycle is not Lifecycle.UNMOUNTED
             or child._lifecycle is not Lifecycle.UNMOUNTED
@@ -832,10 +949,24 @@ class Widget(Paintable):
 
     def _measure_layout(self, context: LayoutContext, available: Size) -> Size:
         if not isinstance(context, LayoutContext) or not isinstance(available, Size):
-            raise TypeError("widget measure requires LayoutContext and Size")
+            raise self._public_argument_failure(
+                "measure",
+                "context/available",
+                "widget measure requires LayoutContext and Size",
+            )
         intrinsic = self.on_measure(context, available)
         if not isinstance(intrinsic, Size):
-            raise TypeError("Widget.on_measure must return a Size")
+            raise WidgetError(
+                "Widget.on_measure must return a Size",
+                code="runtime.widget_measure_result_invalid",
+                context={
+                    "widget_id": self._identifier,
+                    "actual_type": type(intrinsic).__name__,
+                },
+                address=self.address,
+                source="avui.Widget.on_measure",
+                remediation="Return an avui.core.Size from the widget measure hook.",
+            )
         self._measured = Size(
             min(
                 max(intrinsic.width, self._min_size.width),
@@ -852,7 +983,11 @@ class Widget(Paintable):
 
     def _arrange_layout(self, context: LayoutContext, frame: Rect) -> None:
         if not isinstance(context, LayoutContext) or not isinstance(frame, Rect):
-            raise TypeError("widget arrange requires LayoutContext and Rect")
+            raise self._public_argument_failure(
+                "arrange",
+                "context/frame",
+                "widget arrange requires LayoutContext and Rect",
+            )
         self._frame = frame
         resolved = resolve_box(frame, self._box)
         self._content = resolved.content
@@ -862,7 +997,9 @@ class Widget(Paintable):
 
     def set_box_model(self, box: BoxModel) -> bool:
         if not isinstance(box, BoxModel):
-            raise TypeError("widget box model must be a BoxModel")
+            raise self._public_argument_failure(
+                "set_box_model", "box", "widget box model must be a BoxModel"
+            )
         if box == self._box:
             return False
         self._box = box
@@ -877,7 +1014,9 @@ class Widget(Paintable):
 
     def paint(self, painter: Painter) -> None:
         if not isinstance(painter, Painter):
-            raise TypeError("widget paint requires a Painter")
+            raise self._public_argument_failure(
+                "paint", "painter", "widget paint requires a Painter"
+            )
         if self._visibility is not Visibility.VISIBLE:
             return
         box = resolve_box(self._frame, self._box)
@@ -930,7 +1069,11 @@ class Widget(Paintable):
 
     def set_instance_style(self, style: Style) -> bool:
         if not isinstance(style, Style):
-            raise TypeError("widget instance style must be a Style")
+            raise self._public_argument_failure(
+                "set_instance_style",
+                "style",
+                "widget instance style must be a Style",
+            )
         if style == self._instance_style:
             return False
         self._instance_style = style
@@ -946,7 +1089,11 @@ class Widget(Paintable):
 
     def _set_stale_projection(self, stale: bool) -> bool:
         if type(stale) is not bool:
-            raise TypeError("stale projection must be a boolean")
+            raise self._public_argument_failure(
+                "_set_stale_projection",
+                "stale",
+                "stale projection must be a boolean",
+            )
         if stale == self._stale:
             return False
         self._stale = stale
@@ -960,7 +1107,9 @@ class Widget(Paintable):
 
     def resolved_part_style(self, part: str) -> Style:
         if not isinstance(part, str):
-            raise TypeError("style part must be a string")
+            raise self._public_argument_failure(
+                "resolved_part_style", "part", "style part must be a string"
+            )
         if self._tree is None or self._tree.style_engine is None:
             return self.resolved_style()
         return self._tree.style_engine.resolve_part(self, part)
@@ -972,7 +1121,11 @@ class Widget(Paintable):
 
     def mark_invalidated(self, invalidation: InvalidationClass) -> None:
         if not isinstance(invalidation, InvalidationClass):
-            raise TypeError("widget invalidation must be an InvalidationClass")
+            raise self._public_argument_failure(
+                "mark_invalidated",
+                "invalidation",
+                "widget invalidation must be an InvalidationClass",
+            )
         self._assert_mounted_writer("invalidate mounted state")
         if self._tree is not None:
             self._tree.mark_invalidated(self, invalidation)
@@ -984,7 +1137,11 @@ class Widget(Paintable):
     def declare_persistence_field(self, field: PersistenceField) -> None:
         self._assert_mounted_writer("declare persistence field")
         if not isinstance(field, PersistenceField):
-            raise TypeError("persistence declaration must be a PersistenceField")
+            raise self._public_argument_failure(
+                "declare_persistence_field",
+                "field",
+                "persistence declaration must be a PersistenceField",
+            )
         if any(existing.key == field.key for existing in self._persistence_fields):
             raise WidgetError(
                 f"widget.persistence: duplicate field key {field.key!r} (AVUI-WID-006)"
@@ -993,7 +1150,11 @@ class Widget(Paintable):
 
     def capture_persistence_field(self, key: str) -> JsonValue:
         if not isinstance(key, str):
-            raise TypeError("persistence field key must be a string")
+            raise self._public_argument_failure(
+                "capture_persistence_field",
+                "key",
+                "persistence field key must be a string",
+            )
         if not any(field.key == key for field in self._persistence_fields):
             raise WidgetError(f"widget.persistence: undeclared field {key!r}")
         property = self._properties.find(key)
@@ -1005,7 +1166,11 @@ class Widget(Paintable):
 
     def restore_persistence_field(self, key: str, value: JsonValue) -> None:
         if not isinstance(key, str):
-            raise TypeError("persistence field key must be a string")
+            raise self._public_argument_failure(
+                "restore_persistence_field",
+                "key",
+                "persistence field key must be a string",
+            )
         if not any(field.key == key for field in self._persistence_fields):
             raise WidgetError(f"widget.persistence: undeclared field {key!r}")
         property = self._properties.find(key)
@@ -1085,7 +1250,9 @@ class Widget(Paintable):
 
     def emit_event(self, type: str, payload: JsonValue = None) -> bool:
         if not isinstance(type, str) or not type:
-            raise ValueError("widget event type must be non-empty")
+            raise self._public_argument_failure(
+                "emit_event", "type", "widget event type must be non-empty"
+            )
         if self._tree is None or not self.mounted:
             self._dropped_events += 1
             return False

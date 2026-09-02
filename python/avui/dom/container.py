@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from avui.errors import WidgetError
+from avui.errors import ArgumentError, WidgetError
 from avui.widget.widget import Widget, WidgetConfig
 
 if TYPE_CHECKING:
@@ -34,7 +34,11 @@ class Container(Widget):
                 "may be constructed at once"
             )
         if any(not isinstance(child, Widget) for child in children):
-            raise TypeError("container children must be Widget instances")
+            raise ArgumentError(
+                "container children must be Widget instances",
+                parameter="children",
+                source="avui.Container",
+            )
         if _config is not None:
             if id is not None or _type_name is not None:
                 raise WidgetError(

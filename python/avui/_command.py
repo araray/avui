@@ -6,6 +6,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ParamSpec, TypeVar
 
+from avui.errors import ArgumentError
+
 if TYPE_CHECKING:
     from avui.commands.registry import ArgField, CommandExposure
 
@@ -42,23 +44,47 @@ def command(
     )
 
     if not valid_command_id(command_id):
-        raise ValueError("command id must be a lowercase dotted identifier")
+        raise ArgumentError(
+            "command id must be a lowercase dotted identifier",
+            parameter="command_id",
+            source="avui.command",
+        )
     if not isinstance(title, str):
-        raise TypeError("command title must be text")
+        raise ArgumentError(
+            "command title must be text",
+            parameter="title",
+            source="avui.command",
+        )
     if isinstance(arg_schema, (str, bytes)) or any(
         not isinstance(field, ArgField) for field in arg_schema
     ):
-        raise TypeError("command arg_schema must contain ArgField values")
+        raise ArgumentError(
+            "command arg_schema must contain ArgField values",
+            parameter="arg_schema",
+            source="avui.command",
+        )
     selected_exposure = CommandExposure() if exposure is None else exposure
     if not isinstance(selected_exposure, CommandExposure):
-        raise TypeError("command exposure must be a CommandExposure or None")
+        raise ArgumentError(
+            "command exposure must be a CommandExposure or None",
+            parameter="exposure",
+            source="avui.command",
+        )
     if isinstance(capabilities, (str, bytes)):
-        raise TypeError("command capabilities must be a sequence")
+        raise ArgumentError(
+            "command capabilities must be a sequence",
+            parameter="capabilities",
+            source="avui.command",
+        )
     selected_capabilities = tuple(capabilities)
     if len(selected_capabilities) > 64 or any(
         not valid_capability_id(item) for item in selected_capabilities
     ):
-        raise ValueError("command capabilities contain an invalid capability id")
+        raise ArgumentError(
+            "command capabilities contain an invalid capability id",
+            parameter="capabilities",
+            source="avui.command",
+        )
     declaration = CommandDeclaration(
         command_id,
         title or command_id,
@@ -69,14 +95,31 @@ def command(
 
     def decorate(function: Callable[P, R]) -> Callable[P, R]:
         if not callable(function):
-            raise TypeError("command decorator target must be callable")
+            raise ArgumentError(
+                "command decorator target must be callable",
+                parameter="function",
+                source="avui.command.decorate",
+            )
         existing = getattr(function, COMMAND_DECLARATIONS_ATTRIBUTE, ())
         if not isinstance(existing, tuple) or any(
             not isinstance(item, CommandDeclaration) for item in existing
         ):
-            raise TypeError("command decorator metadata was corrupted")
+            raise ArgumentError(
+                "command decorator metadata was corrupted",
+                parameter=COMMAND_DECLARATIONS_ATTRIBUTE,
+                source="avui.command.decorate",
+                remediation=(
+                    "Remove application mutation of AVUI command metadata and "
+                    "redeclare the command."
+                ),
+            )
         if any(item.id == command_id for item in existing):
-            raise ValueError(f"command {command_id!r} is declared more than once")
+            raise ArgumentError(
+                f"command {command_id!r} is declared more than once",
+                parameter="command_id",
+                context={"command_id": command_id},
+                source="avui.command.decorate",
+            )
         setattr(
             function,
             COMMAND_DECLARATIONS_ATTRIBUTE,
@@ -94,7 +137,15 @@ def command_declarations(function: object) -> tuple[CommandDeclaration, ...]:
     if not isinstance(declarations, tuple) or any(
         not isinstance(item, CommandDeclaration) for item in declarations
     ):
-        raise TypeError("command decorator metadata was corrupted")
+        raise ArgumentError(
+            "command decorator metadata was corrupted",
+            parameter=COMMAND_DECLARATIONS_ATTRIBUTE,
+            source="avui.command_declarations",
+            remediation=(
+                "Remove application mutation of AVUI command metadata and "
+                "redeclare the command."
+            ),
+        )
     return declarations
 
 

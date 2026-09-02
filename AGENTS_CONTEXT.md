@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R83; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R84; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16236,3 +16236,41 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   it was not mass-reformatted. No CI/workflow file was touched. After this
   slice, a good non-CI target is the AVUI-PY-007 public value/argument failure
   audit or a deliberate reload-spec reconciliation.
+
+### R84 — stable code-first argument failures are structured (AVUI-PY-007 PARTIAL)
+
+- Added public `ArgumentError` under `ValidationError`. It uses stable code
+  `validation.failed`, is retry-safe before side effects, always records the
+  rejected parameter, and accepts normal source/address/context/remediation
+  fields. Its multiple-inheritance boundary deliberately preserves existing
+  `TypeError` and `ValueError` catches while making the failure an `AvuiError`.
+- Converted every explicit bare `RuntimeError`/`TypeError`/`ValueError` raise in
+  the stable code-first implementation modules behind `Application`,
+  `command`, `reactive`, `View`, `Container`, and `Widget`. Application and
+  Widget method validation now carries the canonical `avui://` address and
+  exact method source. Command/decorator and construction validation carries
+  source provenance and the named parameter. Invalid callback results from
+  reactive storage, derived tags, and widget measurement now use structured
+  widget/argument failures rather than leaking a built-in exception.
+- `Application.require()` now reports the full candidate `app/view/widget`
+  address when a View exists, rather than only the application scope. Worker
+  configuration and binding-declaration built-in failures reached through the
+  high-level Application are translated at that public boundary.
+- Added a source gate covering all six code-first modules and behavior tests for
+  constructor, method, command, reactive, View, Container, and Widget argument
+  failures, including exact parameter/source/address context. The generated API
+  manifest now includes stable `avui.ArgumentError`; `docs/python_errors.md`
+  documents when Python itself may still raise a call-shape `TypeError` before
+  AVUI code runs.
+- The broader audit remains explicit: after this slice, 1,027 bare
+  `TypeError`/`ValueError` sites remain across 73 curated data/layout/style/
+  widget implementation files. Largest next files are Table, agent transcript,
+  widget containers/adapters, models, file/process providers, and layout
+  containers. AVUI-PY-007 remains Partial until that inventory is zero and the
+  remaining address/config-source contexts are enriched.
+- Verification is green: **63 focused public-error/application/widget/API
+  surface tests passed**; the complete Python suite passed **1913 tests with 18
+  expected platform skips**; repository Ruff and strict mypy are clean over all
+  **230 source modules**; Python API/config-schema generated artifacts have no
+  drift; touched files are formatter-clean; and diff hygiene is clean. No
+  CI/workflow work is part of this slice.

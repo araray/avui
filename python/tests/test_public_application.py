@@ -120,7 +120,9 @@ def test_public_construction_lookup_reactive_and_command_metadata() -> None:
     assert Widget().id_is_generated
 
     changes: list[tuple[int, int]] = []
-    observer = Counter.value.observe(counter, lambda old, new: changes.append((old, new)))
+    observer = Counter.value.observe(
+        counter, lambda old, new: changes.append((old, new))
+    )
     counter.value = 2
     assert changes == [(0, 2)]
     assert Counter.value.unobserve(counter, observer)
@@ -141,6 +143,9 @@ def test_public_construction_lookup_reactive_and_command_metadata() -> None:
         app.require("records", Label)
     assert mismatch.value.context["expected_type"] == "Label"
     assert mismatch.value.context["actual_type"] == "Table"
+    assert mismatch.value.context["address"] == (
+        "avui://app/lookup/view/main/widget/records"
+    )
 
 
 @pytest.mark.asyncio
@@ -211,7 +216,9 @@ def test_sync_and_async_runs_are_observationally_equivalent() -> None:
 
 
 @pytest.mark.asyncio
-async def test_recovered_provider_to_table_example_runs_through_native_binding() -> None:
+async def test_recovered_provider_to_table_example_runs_through_native_binding() -> (
+    None
+):
     backend = HeadlessBackend()
     app = Application(id="metrics", title="Metrics", backend=backend)
     table = Table(id="cpu-table")
@@ -487,7 +494,9 @@ async def test_public_provider_lifecycle_is_owned_by_its_asyncio_scope_task() ->
         assert provider.start_task is not None
         assert provider.start_scope is provider_scope
         assert provider_scope.kind is ScopeKind.PROVIDER
-        assert app.providers.application.async_runtime.counters(provider_scope).active == 1
+        assert (
+            app.providers.application.async_runtime.counters(provider_scope).active == 1
+        )
     finally:
         app.stop(reason="provider scope verified")
 
@@ -524,7 +533,7 @@ async def test_public_command_provider_uses_scoped_asyncio_subprocess_exec(
             (
                 sys.executable,
                 "-c",
-                "print('{\"kind\":\"asyncio\",\"value\":7}')",
+                'print(\'{"kind":"asyncio","value":7}\')',
             ),
             parser=ParserSpec("jsonl"),
         ),
@@ -548,7 +557,9 @@ async def test_public_command_provider_uses_scoped_asyncio_subprocess_exec(
         assert spawned[0][1] is not None
         provider_scope = provider.provider_scope
         assert provider_scope.kind is ScopeKind.PROVIDER
-        assert app.providers.application.async_runtime.counters(provider_scope).active == 1
+        assert (
+            app.providers.application.async_runtime.counters(provider_scope).active == 1
+        )
     finally:
         app.stop(reason="async command verified")
 
@@ -629,9 +640,9 @@ async def test_public_command_stream_uses_scoped_asyncio_and_time_batches(
     app.set_root(Vertical(Label("Async command stream"), table))
     script = (
         "import time;"
-        "print('{\"step\":1,\"state\":\"starting\"}',flush=True);"
+        'print(\'{"step":1,"state":"starting"}\',flush=True);'
         "time.sleep(.2);"
-        "print('{\"step\":2,\"state\":\"ready\"}',flush=True);"
+        'print(\'{"step":2,"state":"ready"}\',flush=True);'
         "time.sleep(.2)"
     )
     provider = CommandStreamProvider(
@@ -752,7 +763,7 @@ async def test_public_provider_shutdown_reaps_async_command_stream_tree(
     )
     parent = (
         "import subprocess,sys,time;"
-        "print('{\"state\":\"started\"}',flush=True);"
+        'print(\'{"state":"started"}\',flush=True);'
         "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
         "time.sleep(30)"
     )

@@ -15,6 +15,8 @@ import weakref
 from avui._bootstrap import BootstrapState, bootstrap_builtins
 from avui.dom.view import View
 from avui.errors import (
+    ArgumentError,
+    AvuiError,
     DuplicateIdError,
     LifecycleError,
     WidgetNotFoundError,
@@ -69,9 +71,10 @@ def _validate_application_id(identifier: str | None) -> tuple[str, bool]:
         or "\x00" in identifier
         or len(identifier.encode("utf-8")) > 256
     ):
-        raise LifecycleError(
+        raise ArgumentError(
             "application.identity: id must contain 1..256 non-NUL UTF-8 bytes",
-            code="runtime.invalid_application_id",
+            parameter="id",
+            source="avui.Application",
         )
     return identifier, False
 
@@ -109,7 +112,11 @@ class Application:
         stdio_diagnostic_sink: Callable[[str], None] | None = None,
     ) -> None:
         if not isinstance(title, str):
-            raise TypeError("Application title must be text")
+            raise ArgumentError(
+                "Application title must be text",
+                parameter="title",
+                source="avui.Application",
+            )
         identifier, generated = _validate_application_id(id)
 
         # Construction is the explicit bootstrap boundary. All imports below
@@ -137,21 +144,39 @@ class Application:
             try:
                 now_ms = clock.now_ms
             except (AttributeError, TypeError) as error:
-                raise TypeError(
-                    "Application clock must implement Clock or be None"
+                raise ArgumentError(
+                    "Application clock must implement Clock or be None",
+                    parameter="clock",
+                    source="avui.Application",
                 ) from error
             if type(now_ms) is not int or now_ms < 0:
-                raise TypeError(
-                    "Application clock must expose non-negative integer now_ms"
+                raise ArgumentError(
+                    "Application clock must expose non-negative integer now_ms",
+                    parameter="clock",
+                    source="avui.Application",
                 )
-        if backend is not None and not isinstance(backend, Backend) and not callable(
-            backend
+        if (
+            backend is not None
+            and not isinstance(backend, Backend)
+            and not callable(backend)
         ):
-            raise TypeError("Application backend must be a Backend, factory, or None")
+            raise ArgumentError(
+                "Application backend must be a Backend, factory, or None",
+                parameter="backend",
+                source="avui.Application",
+            )
         if type(strict_stdio) is not bool:
-            raise TypeError("Application strict_stdio must be a boolean")
+            raise ArgumentError(
+                "Application strict_stdio must be a boolean",
+                parameter="strict_stdio",
+                source="avui.Application",
+            )
         if stdio_diagnostic_sink is not None and not callable(stdio_diagnostic_sink):
-            raise TypeError("Application stdio diagnostic sink must be callable or None")
+            raise ArgumentError(
+                "Application stdio diagnostic sink must be callable or None",
+                parameter="stdio_diagnostic_sink",
+                source="avui.Application",
+            )
 
         self._id = identifier
         self._id_generated = generated
@@ -165,30 +190,50 @@ class Application:
         try:
             overflow = BlockingOverflowPolicy(blocking_overflow)
         except (TypeError, ValueError) as error:
-            raise ValueError(
-                "Application blocking_overflow must be 'fail-fast' or 'wait'"
+            raise ArgumentError(
+                "Application blocking_overflow must be 'fail-fast' or 'wait'",
+                parameter="blocking_overflow",
+                source="avui.Application",
             ) from error
         try:
             selected_cpu_overflow = CpuOverflowPolicy(cpu_overflow)
         except (TypeError, ValueError) as error:
-            raise ValueError(
-                "Application cpu_overflow must be 'fail-fast' or 'wait'"
+            raise ArgumentError(
+                "Application cpu_overflow must be 'fail-fast' or 'wait'",
+                parameter="cpu_overflow",
+                source="avui.Application",
             ) from error
-        self.workers: ApplicationWorkers = ApplicationWorkers(
-            self._runtime,
-            BlockingWorkerConfig(
+        try:
+            blocking_config = BlockingWorkerConfig(
                 workers=blocking_workers,
                 queue_capacity=blocking_queue_capacity,
                 overflow=overflow,
                 cancel_grace_ms=blocking_cancel_grace_ms,
-            ),
-            CpuWorkerConfig(
+            )
+        except (TypeError, ValueError) as error:
+            raise ArgumentError(
+                str(error),
+                parameter="blocking_worker_configuration",
+                source="avui.Application",
+            ) from error
+        try:
+            cpu_config = CpuWorkerConfig(
                 workers=cpu_workers,
                 queue_capacity=cpu_queue_capacity,
                 overflow=selected_cpu_overflow,
                 cancel_grace_ms=cpu_cancel_grace_ms,
                 payload_limit=cpu_payload_limit,
-            ),
+            )
+        except (TypeError, ValueError) as error:
+            raise ArgumentError(
+                str(error),
+                parameter="cpu_worker_configuration",
+                source="avui.Application",
+            ) from error
+        self.workers: ApplicationWorkers = ApplicationWorkers(
+            self._runtime,
+            blocking_config,
+            cpu_config,
         )
         emitter = EventEmitter(
             self._runtime.next_sequence,
@@ -278,13 +323,34 @@ class Application:
             return owners.backend
         from avui.backend.base import Backend
 
-        return self._backend_source if isinstance(self._backend_source, Backend) else None
+        return (
+            self._backend_source if isinstance(self._backend_source, Backend) else None
+        )
 
     @property
     def stdio_diagnostics(self) -> tuple[str, ...]:
         """Return bounded terminal-active standard-stream diagnostics."""
 
         return tuple(self._stdio_diagnostics)
+
+    def _application_address(self) -> str:
+        return f"avui://app/{quote(self._id, safe='-._~')}"
+
+    def _argument_error(
+        self,
+        operation: str,
+        parameter: str,
+        message: str,
+        *,
+        context: dict[str, object] | None = None,
+    ) -> ArgumentError:
+        return ArgumentError(
+            message,
+            parameter=parameter,
+            context=context,
+            address=self._application_address(),
+            source=f"avui.Application.{operation}",
+        )
 
     def _record_stdio_diagnostic(self, message: str) -> None:
         if len(self._stdio_diagnostics) < 256:
@@ -300,7 +366,10 @@ class Application:
             raise LifecycleError(
                 f"application.{operation}: application is no longer configurable",
                 code="runtime.application_not_configurable",
-                context={"application_id": self._id, "state": self._runtime.state.value},
+                context={
+                    "application_id": self._id,
+                    "state": self._runtime.state.value,
+                },
             )
 
     def set_root(self, root: Widget) -> None:
@@ -311,7 +380,9 @@ class Application:
     def set_view(self, view: View) -> None:
         self._require_configurable("set_view")
         if not isinstance(view, View):
-            raise TypeError("Application view must be a View")
+            raise self._argument_error(
+                "set_view", "view", "Application view must be a View"
+            )
         if self._view is not None:
             raise LifecycleError(
                 "application.set_view: a root View is already installed",
@@ -344,7 +415,9 @@ class Application:
 
     def _find(self, identifier: str) -> Widget | None:
         if not isinstance(identifier, str):
-            raise TypeError("widget identifier must be text")
+            raise self._argument_error(
+                "get", "identifier", "widget identifier must be text"
+            )
         owners = self._owners
         if owners is not None:
             mounted = owners.tree.find(identifier)
@@ -374,7 +447,11 @@ class Application:
         if expected_type is not None and (
             not isinstance(expected_type, type) or not issubclass(expected_type, Widget)
         ):
-            raise TypeError("expected widget type must derive from Widget")
+            raise self._argument_error(
+                "get",
+                "expected_type",
+                "expected widget type must derive from Widget",
+            )
         widget = self._find(identifier)
         if widget is None or (
             expected_type is not None and not isinstance(widget, expected_type)
@@ -394,19 +471,28 @@ class Application:
         if expected_type is not None and (
             not isinstance(expected_type, type) or not issubclass(expected_type, Widget)
         ):
-            raise TypeError("expected widget type must derive from Widget")
+            raise self._argument_error(
+                "require",
+                "expected_type",
+                "expected widget type must derive from Widget",
+            )
         widget = self._find(identifier)
         if widget is not None and (
             expected_type is None or isinstance(widget, expected_type)
         ):
             return widget
+        view = self._view
+        candidate_address = self._application_address()
+        if view is not None:
+            candidate_address += (
+                f"/view/{quote(view.id, safe='-._~')}"
+                f"/widget/{quote(identifier, safe='-._~')}"
+            )
         raise WidgetNotFoundError(
             identifier,
-            expected_type=(
-                None if expected_type is None else expected_type.__name__
-            ),
+            expected_type=(None if expected_type is None else expected_type.__name__),
             actual_type=None if widget is None else type(widget).__name__,
-            address=f"avui://app/{quote(self._id, safe='-._~')}",
+            address=candidate_address,
         )
 
     def _prepare_binding_widgets(self) -> None:
@@ -479,37 +565,57 @@ class Application:
 
         self._require_configurable("bind")
         if not isinstance(source, str) or not source:
-            raise ValueError("binding source must be non-empty text")
+            raise self._argument_error(
+                "bind", "source", "binding source must be non-empty text"
+            )
         if not isinstance(target, str) or not target:
-            raise ValueError("binding target must be non-empty text")
+            raise self._argument_error(
+                "bind", "target", "binding target must be non-empty text"
+            )
         if id is not None and (not isinstance(id, str) or not id):
-            raise ValueError("binding id must be non-empty text")
+            raise self._argument_error(
+                "bind", "id", "binding id must be non-empty text"
+            )
         if isinstance(transform, (str, bytes)) or any(
             not isinstance(item, str) for item in transform
         ):
-            raise TypeError("binding transform must be a sequence of names")
+            raise self._argument_error(
+                "bind",
+                "transform",
+                "binding transform must be a sequence of names",
+            )
         from avui.data.binding import BindingDeclaration
 
         self._prepare_binding_widgets()
         generated = id is None
         if generated:
-            while self._binding_engine.lookup(
-                f"binding-{self._next_binding_id}"
-            ) is not None:
+            while (
+                self._binding_engine.lookup(f"binding-{self._next_binding_id}")
+                is not None
+            ):
                 self._next_binding_id += 1
             identifier = f"binding-{self._next_binding_id}"
         else:
             assert id is not None
             identifier = id
-        binding = self._binding_engine.add(
-            BindingDeclaration(
+        try:
+            declaration = BindingDeclaration(
                 id=identifier,
                 source=source,
                 target=target,
                 transform=tuple(transform),
                 stale_after=stale_after,
             )
-        )
+        except AvuiError:
+            raise
+        except (TypeError, ValueError) as error:
+            raise self._argument_error(
+                "bind",
+                "declaration",
+                str(error),
+                context={"binding_id": identifier},
+            ) from error
+        binding = self._binding_engine.add(declaration)
         if generated:
             self._next_binding_id += 1
         return binding
@@ -522,9 +628,17 @@ class Application:
             from avui.config.runtime_host import make_terminal_backend
 
             return make_terminal_backend(self._runtime)
-        candidate = selected() if callable(selected) and not isinstance(selected, Backend) else selected
+        candidate = (
+            selected()
+            if callable(selected) and not isinstance(selected, Backend)
+            else selected
+        )
         if not isinstance(candidate, Backend):
-            raise TypeError("Application backend factory must return a Backend")
+            raise self._argument_error(
+                "run",
+                "backend",
+                "Application backend factory must return a Backend",
+            )
         return candidate
 
     def _install_runtime_hooks(self, owners: _RuntimeOwners) -> None:
@@ -730,9 +844,15 @@ class Application:
 
     def stop(self, exit_code: int = 0, *, reason: str = "application stopped") -> None:
         if type(exit_code) is not int or not 0 <= exit_code <= 255:
-            raise ValueError("application exit code must be an integer in [0, 255]")
+            raise self._argument_error(
+                "stop",
+                "exit_code",
+                "application exit code must be an integer in [0, 255]",
+            )
         if not isinstance(reason, str) or not reason:
-            raise ValueError("application stop reason must be non-empty text")
+            raise self._argument_error(
+                "stop", "reason", "application stop reason must be non-empty text"
+            )
         self._exit_code = exit_code
         self._pending_stop_reason = reason
         owners = self._owners
@@ -773,9 +893,15 @@ class Application:
         """Post a synchronous callback from any thread onto the UI writer."""
 
         if not callable(callback):
-            raise TypeError("post_to_ui callback must be callable")
+            raise self._argument_error(
+                "post_to_ui", "callback", "post_to_ui callback must be callable"
+            )
         if target is not None and not isinstance(target, Widget):
-            raise TypeError("post_to_ui target must be a Widget or None")
+            raise self._argument_error(
+                "post_to_ui",
+                "target",
+                "post_to_ui target must be a Widget or None",
+            )
         bound_target = getattr(callback, "__self__", None)
         selected_target = (
             bound_target
@@ -812,9 +938,15 @@ class Application:
         """Return an application-loop Future for a callback posted by any thread."""
 
         if not callable(callback):
-            raise TypeError("call_in_loop callback must be callable")
+            raise self._argument_error(
+                "call_in_loop", "callback", "call_in_loop callback must be callable"
+            )
         if target is not None and not isinstance(target, Widget):
-            raise TypeError("call_in_loop target must be a Widget or None")
+            raise self._argument_error(
+                "call_in_loop",
+                "target",
+                "call_in_loop target must be a Widget or None",
+            )
         bound_target = getattr(callback, "__self__", None)
         selected_target = (
             bound_target

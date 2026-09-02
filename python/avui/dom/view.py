@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from avui.errors import LifecycleError, WidgetError
+from avui.errors import ArgumentError, LifecycleError, WidgetError
 from avui.widget.widget import Widget
 
 
@@ -19,13 +19,21 @@ class View:
         title: str = "",
     ) -> None:
         if not isinstance(root, Widget):
-            raise TypeError("View root must be a Widget")
+            raise ArgumentError(
+                "View root must be a Widget",
+                parameter="root",
+                source="avui.View",
+            )
         if root.parent is not None or root.tree is not None:
             raise WidgetError("view.root: root must be an unowned, unmounted Widget")
         if id is not None and (not isinstance(id, str) or not id):
             raise LifecycleError("view.identity: id must be non-empty text")
         if not isinstance(title, str):
-            raise TypeError("View title must be text")
+            raise ArgumentError(
+                "View title must be text",
+                parameter="title",
+                source="avui.View",
+            )
         self._id = id or f"view-{uuid4().hex}"
         self._id_generated = id is None
         self._title = title

@@ -13,6 +13,8 @@ from types import MappingProxyType
 import pytest
 
 from avui import (
+    Application,
+    ArgumentError,
     AvuiError,
     BackendError,
     BindingError,
@@ -30,6 +32,8 @@ from avui import (
     ValidationError,
     WidgetError,
     WidgetNotFoundError,
+    command,
+    reactive,
 )
 from avui.backend import BackendError as RuntimeBackendError
 from avui.backend import BackendErrorKind
@@ -45,9 +49,18 @@ from avui.widget import DuplicateIdError as RuntimeDuplicateIdError
 from avui.widget import WidgetError as RuntimeWidgetError
 from avui.tags import Provenance
 from avui.widgets import CallbackComposerExternalEditor
+from avui.dom import Container, View, Widget
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "avui"
+CODE_FIRST_BOUNDARY_PATHS = (
+    PACKAGE_ROOT / "_application.py",
+    PACKAGE_ROOT / "_command.py",
+    PACKAGE_ROOT / "dom" / "container.py",
+    PACKAGE_ROOT / "dom" / "reactive.py",
+    PACKAGE_ROOT / "dom" / "view.py",
+    PACKAGE_ROOT / "widget" / "widget.py",
+)
 
 
 def test_public_hierarchy_is_complete_and_machine_readable() -> None:
@@ -67,6 +80,7 @@ def test_public_hierarchy_is_complete_and_machine_readable() -> None:
         PersistenceError,
         PluginError,
         CapabilityError,
+        ArgumentError,
     ):
         assert issubclass(error_type, AvuiError)
 
@@ -92,6 +106,64 @@ def test_public_hierarchy_is_complete_and_machine_readable() -> None:
     }
     with pytest.raises(TypeError):
         error.context["extra"] = "ahp"  # type: ignore[index]
+
+
+def test_argument_error_is_structured_and_preserves_python_catch_boundaries() -> None:
+    error = ArgumentError(
+        "exit code is outside the supported range",
+        parameter="exit_code",
+        context={"minimum": 0, "maximum": 255},
+        address="avui://app/demo",
+        source="avui.Application.stop",
+    )
+    assert isinstance(error, ValidationError)
+    assert isinstance(error, TypeError)
+    assert isinstance(error, ValueError)
+    assert error.code == "validation.failed"
+    assert error.retry_safe
+    assert error.context == {
+        "address": "avui://app/demo",
+        "maximum": 255,
+        "minimum": 0,
+        "parameter": "exit_code",
+        "source": "avui.Application.stop",
+    }
+
+
+def test_code_first_public_arguments_raise_structured_failures_with_context() -> None:
+    with pytest.raises(ArgumentError) as constructor:
+        Application(id="errors", title=object())  # type: ignore[arg-type]
+    assert constructor.value.context == {
+        "parameter": "title",
+        "source": "avui.Application",
+    }
+
+    app = Application(id="errors")
+    with pytest.raises(ArgumentError) as method:
+        app.stop(256)
+    assert method.value.context == {
+        "address": "avui://app/errors",
+        "parameter": "exit_code",
+        "source": "avui.Application.stop",
+    }
+
+    with pytest.raises(ArgumentError, match="lowercase dotted"):
+        command("Not.Valid")
+    with pytest.raises(ArgumentError, match="concrete type"):
+        reactive(None)
+    with pytest.raises(ArgumentError, match="root must be a Widget"):
+        View(object())  # type: ignore[arg-type]
+    with pytest.raises(ArgumentError, match="children must be Widget"):
+        Container(object())  # type: ignore[arg-type]
+
+    widget = Widget(id="status")
+    with pytest.raises(ArgumentError) as widget_failure:
+        widget.set_tab_index(2**31)
+    assert widget_failure.value.context == {
+        "address": "avui://app/avui/view/main/widget/status",
+        "parameter": "tab_index",
+        "source": "avui.Widget.set_tab_index",
+    }
 
 
 def test_context_and_identity_are_bounded_exact_json() -> None:
@@ -166,16 +238,12 @@ def test_named_production_exceptions_do_not_bypass_the_structured_root() -> None
         for node in tree.body:
             if not isinstance(node, ast.ClassDef) or node.name.startswith("_"):
                 continue
-            bases = {
-                base.id for base in node.bases if isinstance(base, ast.Name)
-            }
+            bases = {base.id for base in node.bases if isinstance(base, ast.Name)}
             if bases and bases <= {"RuntimeError", "ValueError"}:
                 direct_builtins.add(
                     (path.relative_to(PACKAGE_ROOT).as_posix(), node.name)
                 )
-    assert direct_builtins == {
-        ("backend/windows_terminal.py", "WindowsApiError")
-    }
+    assert direct_builtins == {("backend/windows_terminal.py", "WindowsApiError")}
 
 
 def test_curated_public_implementations_never_raise_bare_runtime_error() -> None:
@@ -210,6 +278,29 @@ def test_curated_public_implementations_never_raise_bare_runtime_error() -> None
                         Path(source_path).relative_to(PACKAGE_ROOT).as_posix(),
                         start + node.lineno - 1,
                         exported.__name__,
+                    )
+                )
+    assert not leaks
+
+
+def test_code_first_public_boundary_has_no_explicit_bare_builtin_failures() -> None:
+    leaks: set[tuple[str, int, str]] = set()
+    for path in CODE_FIRST_BOUNDARY_PATHS:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Raise) or not isinstance(node.exc, ast.Call):
+                continue
+            constructor = node.exc.func
+            if isinstance(constructor, ast.Name) and constructor.id in {
+                "RuntimeError",
+                "TypeError",
+                "ValueError",
+            }:
+                leaks.add(
+                    (
+                        path.relative_to(PACKAGE_ROOT).as_posix(),
+                        node.lineno,
+                        constructor.id,
                     )
                 )
     assert not leaks

@@ -14,8 +14,8 @@
   "summary": {
     "internal": 0,
     "provisional": 218,
-    "stable": 474,
-    "symbols": 692
+    "stable": 475,
+    "symbols": 693
   },
   "symbols": [
     {
@@ -118,6 +118,51 @@
         "return": "None"
       },
       "source": "avui.app"
+    },
+    {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.ArgumentError",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "message"
+          },
+          {
+            "annotation": "str",
+            "kind": "keyword-only",
+            "name": "parameter"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "context"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "address"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "remediation"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.errors"
     },
     {
       "classification": "stable",
