@@ -42,6 +42,10 @@ from avui.commands import CommandError as RuntimeCommandError
 from avui.data import BindingError as RuntimeBindingError
 from avui.data import (
     ColumnMeta,
+    CommandSpec,
+    CommandStreamExecutor,
+    CommandStreamProvider,
+    CommandStreamRunResult,
     ExecOutcome,
     ExecResult,
     ExecSpec,
@@ -65,7 +69,10 @@ from avui.data import (
     ProviderStateChange,
     SandboxHookRegistry,
     RetryConfig,
+    StreamBatch,
+    StreamBatchCounters,
     json_type_matches,
+    run_command_stream,
     run_file_read,
     run_process,
     shlex_split,
@@ -105,6 +112,7 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "avui"
 STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "_application.py",
     PACKAGE_ROOT / "_command.py",
+    PACKAGE_ROOT / "data" / "command_stream.py",
     PACKAGE_ROOT / "data" / "execution.py",
     PACKAGE_ROOT / "data" / "file.py",
     PACKAGE_ROOT / "data" / "models.py",
@@ -518,6 +526,68 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "minimum": 1,
         "parameter": "max_workers",
         "source": "avui.data.ProcessExecutor",
+    }
+
+    with pytest.raises(ArgumentError) as stream_batch:
+        StreamBatch([])  # type: ignore[arg-type]
+    assert stream_batch.value.context == {
+        "parameter": "records",
+        "source": "avui.data.StreamBatch",
+    }
+
+    with pytest.raises(ArgumentError) as stream_counters:
+        StreamBatchCounters(records=-1)
+    assert stream_counters.value.context == {
+        "minimum": 0,
+        "parameter": "records",
+        "source": "avui.data.StreamBatchCounters",
+    }
+
+    with pytest.raises(ArgumentError) as stream_result:
+        CommandStreamRunResult(poll=object())  # type: ignore[arg-type]
+    assert stream_result.value.context == {
+        "parameter": "poll",
+        "source": "avui.data.CommandStreamRunResult",
+    }
+
+    with pytest.raises(ArgumentError) as stream_function:
+        run_command_stream(object(), lambda _batch: None)  # type: ignore[arg-type]
+    assert stream_function.value.context == {
+        "parameter": "spec",
+        "source": "avui.data.run_command_stream",
+    }
+
+    with pytest.raises(ArgumentError) as stream_executor:
+        CommandStreamExecutor(max_workers="two")  # type: ignore[arg-type]
+    assert stream_executor.value.context == {
+        "minimum": 1,
+        "parameter": "max_workers",
+        "source": "avui.data.CommandStreamExecutor",
+    }
+
+    with pytest.raises(ArgumentError) as stream_provider_declaration:
+        CommandStreamProvider(
+            ProviderConfig("stream-errors"),
+            CommandSpec(("echo",)),
+            buffer_capacity=0,
+        )
+    assert stream_provider_declaration.value.context == {
+        "maximum": 1_000_000,
+        "minimum": 1,
+        "parameter": "buffer_capacity",
+        "source": "avui.data.CommandStreamProvider",
+    }
+
+    stream_provider = CommandStreamProvider(
+        ProviderConfig("stream-errors"), CommandSpec(("echo",))
+    )
+    stream_provider._set_address("avui://app/errors/provider/stream-errors")
+    with pytest.raises(ArgumentError) as stream_provider_method:
+        stream_provider.set_param("", "value")
+    assert stream_provider_method.value.context == {
+        "address": "avui://app/errors/provider/stream-errors",
+        "parameter": "name",
+        "source": "avui.data.CommandStreamProvider.set_param",
     }
 
     with pytest.raises(ArgumentError) as retry_declaration:

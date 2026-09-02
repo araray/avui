@@ -12,12 +12,17 @@ import threading
 import time
 from typing import cast
 
-from avui.errors import LifecycleError
+from avui.errors import (
+    ArgumentError,
+    LifecycleError,
+    ProviderError as StructuredProviderError,
+)
 from avui.runtime import BlockingWorkRejectedError, Lane, Message, PostResult
 from avui.secrets import SecretError, SecretProvider, SecretResolutionLimits
 
 from .buffers import (
     DEFAULT_RECORD_CAPACITY,
+    MAX_RECORD_CAPACITY,
     BufferedRecord,
     EvictionPolicy,
     IngestResult,
@@ -31,6 +36,7 @@ from .command import (
     resolve_command,
 )
 from .execution import (
+    MAX_EXEC_MS,
     ExecOutcome,
     ExecResult,
     ExecSpec,
@@ -55,10 +61,91 @@ from .provider import (
     ProviderState,
 )
 from .redaction import ExplicitValueStreamRedactor, RedactionPolicy, Redactor
+from .sample import SampleError, _copy_exact_json
 
 
 STREAM_BATCH_RECORDS = 512
 STREAM_BATCH_DELAY_MS = 50
+
+
+def _stream_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
+def _utf8_text(
+    value: object,
+    parameter: str,
+    source: str,
+    *,
+    allow_empty: bool = True,
+    allow_nul: bool = False,
+    maximum_bytes: int | None = None,
+    address: str | None = None,
+) -> str:
+    if not isinstance(value, str) or (not allow_empty and not value):
+        qualifier = "text" if allow_empty else "non-empty text"
+        raise _stream_argument(
+            f"command stream {parameter} must be {qualifier}",
+            parameter,
+            source,
+            address=address,
+        )
+    if not allow_nul and "\x00" in value:
+        raise _stream_argument(
+            f"command stream {parameter} must not contain NUL",
+            parameter,
+            source,
+            address=address,
+        )
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _stream_argument(
+            f"command stream {parameter} must contain valid Unicode text",
+            parameter,
+            source,
+            address=address,
+        ) from error
+    if maximum_bytes is not None and len(encoded) > maximum_bytes:
+        raise _stream_argument(
+            f"command stream {parameter} exceeds its byte bound",
+            parameter,
+            source,
+            address=address,
+            context={"maximum_bytes": maximum_bytes},
+        )
+    return value
+
+
+def _copy_stream_record(
+    value: object,
+    parameter: str,
+    source: str,
+) -> JsonObject:
+    try:
+        selected = _copy_exact_json(value, f"$.{parameter}")
+    except SampleError as error:
+        raise _stream_argument(str(error), parameter, source) from error
+    if not isinstance(selected, dict):
+        raise _stream_argument(
+            "stream records must be exact JSON objects",
+            parameter,
+            source,
+        )
+    return cast(JsonObject, selected)
 
 
 def _steady_ms() -> int:
@@ -80,18 +167,45 @@ class StreamBatch:
     reason: StreamBatchReason = StreamBatchReason.FINAL
 
     def __post_init__(self) -> None:
+        source = "avui.data.StreamBatch"
         if not isinstance(self.records, tuple) or not all(
             type(record) is dict for record in self.records
         ):
-            raise TypeError("stream batch records must be a tuple of objects")
+            raise _stream_argument(
+                "stream batch records must be a tuple of objects",
+                "records",
+                source,
+            )
         if len(self.records) > STREAM_BATCH_RECORDS:
-            raise ValueError("stream batch exceeds the 512-record bound")
+            raise _stream_argument(
+                "stream batch exceeds the 512-record bound",
+                "records",
+                source,
+                context={"maximum_items": STREAM_BATCH_RECORDS},
+            )
+        object.__setattr__(
+            self,
+            "records",
+            tuple(
+                _copy_stream_record(record, f"records[{index}]", source)
+                for index, record in enumerate(self.records)
+            ),
+        )
         for name in ("malformed", "skipped", "short_rows"):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
-                raise ValueError(f"stream batch {name} must be non-negative")
+                raise _stream_argument(
+                    f"stream batch {name} must be non-negative",
+                    name,
+                    source,
+                    context={"minimum": 0},
+                )
         if not isinstance(self.reason, StreamBatchReason):
-            raise TypeError("stream batch reason must be typed")
+            raise _stream_argument(
+                "stream batch reason must be typed",
+                "reason",
+                source,
+            )
 
 
 StreamBatchSink = Callable[[StreamBatch], None]
@@ -117,6 +231,7 @@ class StreamBatchCounters:
     final_flushes: int = 0
 
     def __post_init__(self) -> None:
+        source = "avui.data.StreamBatchCounters"
         for name in (
             "records",
             "batches",
@@ -126,7 +241,12 @@ class StreamBatchCounters:
         ):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
-                raise ValueError(f"stream batch counter {name} must be non-negative")
+                raise _stream_argument(
+                    f"stream batch counter {name} must be non-negative",
+                    name,
+                    source,
+                    context={"minimum": 0},
+                )
 
 
 class StreamBatcher:
@@ -145,7 +265,11 @@ class StreamBatcher:
 
     def __init__(self, sink: StreamBatchSink) -> None:
         if not callable(sink):
-            raise TypeError("stream batcher sink must be callable")
+            raise _stream_argument(
+                "stream batcher sink must be callable",
+                "sink",
+                "avui.data.StreamBatcher",
+            )
         self._sink = sink
         self._records: list[JsonObject] = []
         self._malformed = 0
@@ -175,17 +299,31 @@ class StreamBatcher:
         self._require_active()
         selected_now = self._time(now_ms)
         if isinstance(records, (str, bytes)) or not isinstance(records, Sequence):
-            raise TypeError("stream batcher records must be a sequence")
-        selected_records = tuple(records)
-        if not all(type(record) is dict for record in selected_records):
-            raise TypeError("stream batcher records must contain objects")
+            raise _stream_argument(
+                "stream batcher records must be a sequence",
+                "records",
+                "avui.data.StreamBatcher.feed",
+            )
+        selected_records = tuple(
+            _copy_stream_record(
+                record,
+                f"records[{index}]",
+                "avui.data.StreamBatcher.feed",
+            )
+            for index, record in enumerate(records)
+        )
         for name, value in (
             ("malformed", malformed),
             ("skipped", skipped),
             ("short_rows", short_rows),
         ):
             if type(value) is not int or value < 0:
-                raise ValueError(f"stream batcher {name} must be non-negative")
+                raise _stream_argument(
+                    f"stream batcher {name} must be non-negative",
+                    name,
+                    "avui.data.StreamBatcher.feed",
+                    context={"minimum": 0},
+                )
         self.tick(selected_now)
         if selected_records or malformed or skipped or short_rows:
             self._ensure_started(selected_now)
@@ -222,10 +360,7 @@ class StreamBatcher:
 
     def _has_pending(self) -> bool:
         return bool(
-            self._records
-            or self._malformed
-            or self._skipped
-            or self._short_rows
+            self._records or self._malformed or self._skipped or self._short_rows
         )
 
     def _ensure_started(self, now_ms: int) -> None:
@@ -254,12 +389,26 @@ class StreamBatcher:
         else:
             updates["final_flushes"] = self._stats.final_flushes + 1
         self._stats = replace(self._stats, **updates)
-        self._sink(batch)
+        try:
+            self._sink(batch)
+        except Exception as error:
+            raise StructuredProviderError(
+                "command stream batch sink failed",
+                code="io.command_stream_sink_failed",
+                context={"records": len(batch.records), "reason": reason.value},
+                source="avui.data.StreamBatcher._flush",
+                remediation="Repair the batch sink before continuing the stream.",
+            ) from error
 
     @staticmethod
     def _time(value: int) -> int:
         if type(value) is not int or value < 0:
-            raise ValueError("stream batch time must be non-negative monotonic ms")
+            raise _stream_argument(
+                "stream batch time must be non-negative monotonic ms",
+                "now_ms",
+                "avui.data.StreamBatcher",
+                context={"minimum": 0},
+            )
         return value
 
     def _require_active(self) -> None:
@@ -280,14 +429,31 @@ class CommandStreamRunResult:
     batching: StreamBatchCounters = StreamBatchCounters()
 
     def __post_init__(self) -> None:
+        source = "avui.data.CommandStreamRunResult"
         if self.poll is not None and not isinstance(self.poll, PollResult):
-            raise TypeError("command stream result poll must be typed or None")
+            raise _stream_argument(
+                "command stream result poll must be typed or None",
+                "poll",
+                source,
+            )
         if type(self.cancelled) is not bool:
-            raise TypeError("command stream cancellation flag must be boolean")
+            raise _stream_argument(
+                "command stream cancellation flag must be boolean",
+                "cancelled",
+                source,
+            )
         if self.outcome is not None and not isinstance(self.outcome, ExecOutcome):
-            raise TypeError("command stream outcome must be typed or None")
+            raise _stream_argument(
+                "command stream outcome must be typed or None",
+                "outcome",
+                source,
+            )
         if not isinstance(self.batching, StreamBatchCounters):
-            raise TypeError("command stream batching counters must be typed")
+            raise _stream_argument(
+                "command stream batching counters must be typed",
+                "batching",
+                source,
+            )
 
     @property
     def clean(self) -> bool:
@@ -367,9 +533,7 @@ def _execution_failure(
     return PollResult(
         ok=False,
         error=redactor.redact_text(error),
-        exit_code=(
-            result.exit_code if result.outcome is ExecOutcome.EXITED else None
-        ),
+        exit_code=(result.exit_code if result.outcome is ExecOutcome.EXITED else None),
         duration_ms=result.duration_ms,
         malformed=malformed,
         metadata=metadata,
@@ -432,7 +596,12 @@ class _StreamConsumer:
     def _selected_now(self) -> int:
         value = self.now_ms()
         if type(value) is not int or value < 0:
-            raise ValueError("command stream clock returned invalid monotonic ms")
+            raise _stream_argument(
+                "command stream clock returned invalid monotonic ms",
+                "now_ms.return",
+                "avui.data.run_command_stream",
+                context={"minimum": 0},
+            )
         return value
 
     def _collect(self, records: Sequence[JsonObject] = ()) -> None:
@@ -503,8 +672,7 @@ class _StreamConsumer:
                 ExecOutcome.TRUNCATED,
                 duration_ms=raw_result.duration_ms,
                 error=(
-                    "output exceeded max_output "
-                    f"({self.execution.max_output} bytes)"
+                    f"output exceeded max_output ({self.execution.max_output} bytes)"
                 ),
             )
 
@@ -636,6 +804,110 @@ def _resolve_stream_command(
     return ResolvedCommand(execution, resolved.redaction)
 
 
+def _validate_run_arguments(
+    spec: CommandSpec,
+    batch_sink: StreamBatchSink,
+    params: Mapping[str, str] | None,
+    timeout_ms: int,
+    cancellation: ProcessCancellation | None,
+    secret_provider: SecretProvider | None,
+    secret_limits: SecretResolutionLimits,
+    sandbox_hooks: SandboxHookRegistry | None,
+    stderr_log: StderrLogSink | None,
+    execute: StreamExecFn | None,
+    now_ms: StreamNow,
+    source: str,
+) -> tuple[dict[str, str] | None, ProcessCancellation]:
+    if not isinstance(spec, CommandSpec):
+        raise _stream_argument(
+            "command stream requires a CommandSpec",
+            "spec",
+            source,
+        )
+    if not callable(batch_sink):
+        raise _stream_argument(
+            "command stream batch sink must be callable",
+            "batch_sink",
+            source,
+        )
+    selected_params: dict[str, str] | None = None
+    if params is not None:
+        if not isinstance(params, Mapping):
+            raise _stream_argument(
+                "command stream params must be a string mapping or None",
+                "params",
+                source,
+            )
+        selected_params = {}
+        for name, value in params.items():
+            selected_name = _utf8_text(
+                name,
+                "params.name",
+                source,
+                allow_empty=False,
+                maximum_bytes=1024,
+            )
+            selected_value = _utf8_text(
+                value,
+                f"params[{selected_name}]",
+                source,
+                maximum_bytes=1 << 20,
+            )
+            selected_params[selected_name] = selected_value
+    if type(timeout_ms) is not int or not 0 <= timeout_ms <= MAX_EXEC_MS:
+        raise _stream_argument(
+            "command stream timeout_ms is outside its bounded range",
+            "timeout_ms",
+            source,
+            context={"minimum": 0, "maximum": MAX_EXEC_MS},
+        )
+    if cancellation is not None and not isinstance(cancellation, ProcessCancellation):
+        raise _stream_argument(
+            "command stream cancellation token has the wrong type",
+            "cancellation",
+            source,
+        )
+    if secret_provider is not None and not isinstance(secret_provider, SecretProvider):
+        raise _stream_argument(
+            "command stream secret provider has the wrong type",
+            "secret_provider",
+            source,
+        )
+    if not isinstance(secret_limits, SecretResolutionLimits):
+        raise _stream_argument(
+            "command stream secret limits have the wrong type",
+            "secret_limits",
+            source,
+        )
+    if sandbox_hooks is not None and not isinstance(sandbox_hooks, SandboxHookRegistry):
+        raise _stream_argument(
+            "command stream sandbox registry has the wrong type",
+            "sandbox_hooks",
+            source,
+        )
+    if stderr_log is not None and not callable(stderr_log):
+        raise _stream_argument(
+            "command stream stderr log sink must be callable",
+            "stderr_log",
+            source,
+        )
+    if execute is not None and not callable(execute):
+        raise _stream_argument(
+            "command stream execution seam must be callable",
+            "execute",
+            source,
+        )
+    if not callable(now_ms):
+        raise _stream_argument(
+            "command stream clock must be callable",
+            "now_ms",
+            source,
+        )
+    return selected_params, (
+        ProcessCancellation() if cancellation is None else cancellation
+    )
+
+
 def run_command_stream(
     spec: CommandSpec,
     batch_sink: StreamBatchSink,
@@ -652,22 +924,25 @@ def run_command_stream(
 ) -> CommandStreamRunResult:
     """Resolve and incrementally parse one process stream on a worker."""
 
-    if not isinstance(spec, CommandSpec):
-        raise TypeError("run_command_stream requires a CommandSpec")
-    if not callable(batch_sink):
-        raise TypeError("command stream batch sink must be callable")
-    if execute is not None and not callable(execute):
-        raise TypeError("command stream execution seam must be callable")
-    if not callable(now_ms):
-        raise TypeError("command stream clock must be callable")
-    token = cancellation or ProcessCancellation()
-    if not isinstance(token, ProcessCancellation):
-        raise TypeError("command stream cancellation token has the wrong type")
+    selected_params, token = _validate_run_arguments(
+        spec,
+        batch_sink,
+        params,
+        timeout_ms,
+        cancellation,
+        secret_provider,
+        secret_limits,
+        sandbox_hooks,
+        stderr_log,
+        execute,
+        now_ms,
+        "avui.data.run_command_stream",
+    )
     if token.requested:
         return CommandStreamRunResult(cancelled=True, outcome=ExecOutcome.CANCELLED)
     resolved = _resolve_stream_command(
         spec,
-        params,
+        selected_params,
         timeout_ms,
         token,
         secret_provider,
@@ -731,15 +1006,20 @@ async def _run_command_stream_async(
 ) -> CommandStreamRunResult:
     """Resolve, incrementally parse, and supervise one POSIX asyncio stream."""
 
-    if not isinstance(spec, CommandSpec):
-        raise TypeError("async command stream requires a CommandSpec")
-    if not callable(batch_sink):
-        raise TypeError("async command stream batch sink must be callable")
-    if not callable(now_ms):
-        raise TypeError("async command stream clock must be callable")
-    token = cancellation or ProcessCancellation()
-    if not isinstance(token, ProcessCancellation):
-        raise TypeError("async command stream cancellation token has the wrong type")
+    selected_params, token = _validate_run_arguments(
+        spec,
+        batch_sink,
+        params,
+        timeout_ms,
+        cancellation,
+        secret_provider,
+        secret_limits,
+        sandbox_hooks,
+        stderr_log,
+        None,
+        now_ms,
+        "avui.data.command_stream._run_command_stream_async",
+    )
     if token.requested:
         return CommandStreamRunResult(
             cancelled=True,
@@ -747,7 +1027,7 @@ async def _run_command_stream_async(
         )
     resolved = _resolve_stream_command(
         spec,
-        params,
+        selected_params,
         timeout_ms,
         token,
         secret_provider,
@@ -797,6 +1077,21 @@ class CommandStreamTask:
     future: Future[CommandStreamRunResult]
     cancellation: ProcessCancellation
 
+    def __post_init__(self) -> None:
+        source = "avui.data.CommandStreamTask"
+        if not isinstance(self.future, Future):
+            raise _stream_argument(
+                "command stream task future must be typed",
+                "future",
+                source,
+            )
+        if not isinstance(self.cancellation, ProcessCancellation):
+            raise _stream_argument(
+                "command stream task cancellation must be typed",
+                "cancellation",
+                source,
+            )
+
     def cancel(self) -> None:
         self.cancellation.request()
 
@@ -829,18 +1124,31 @@ class CommandStreamExecutor:
         max_workers: int | None = None,
         max_pending: int | None = None,
     ) -> None:
+        source = "avui.data.CommandStreamExecutor"
+        if max_workers is not None and (
+            type(max_workers) is not int or max_workers <= 0
+        ):
+            raise _stream_argument(
+                "command stream executor max_workers must be positive",
+                "max_workers",
+                source,
+                context={"minimum": 1},
+            )
         workers = (
             min(32, max(1, (os.cpu_count() or 1) * 2))
             if max_workers is None
             else max_workers
         )
-        pending = workers * 4 if max_pending is None else max_pending
-        if type(workers) is not int or workers <= 0:
-            raise ValueError("command stream executor max_workers must be positive")
-        if type(pending) is not int or pending < workers:
-            raise ValueError(
-                "command stream executor max_pending must cover all workers"
+        if max_pending is not None and (
+            type(max_pending) is not int or max_pending < workers
+        ):
+            raise _stream_argument(
+                "command stream executor max_pending must cover all workers",
+                "max_pending",
+                source,
+                context={"minimum": workers},
             )
+        pending = workers * 4 if max_pending is None else max_pending
         self.max_workers = workers
         self.max_pending = pending
         self._pool = ThreadPoolExecutor(
@@ -848,9 +1156,7 @@ class CommandStreamExecutor:
         )
         self._capacity = threading.BoundedSemaphore(pending)
         self._lock = threading.RLock()
-        self._active: dict[
-            Future[CommandStreamRunResult], ProcessCancellation
-        ] = {}
+        self._active: dict[Future[CommandStreamRunResult], ProcessCancellation] = {}
         self._shutdown = False
 
     def submit(
@@ -868,9 +1174,22 @@ class CommandStreamExecutor:
         execute: StreamExecFn | None = None,
         now_ms: StreamNow = _steady_ms,
     ) -> CommandStreamTask | None:
+        selected_params, token = _validate_run_arguments(
+            spec,
+            batch_sink,
+            params,
+            timeout_ms,
+            cancellation,
+            secret_provider,
+            secret_limits,
+            sandbox_hooks,
+            stderr_log,
+            execute,
+            now_ms,
+            "avui.data.CommandStreamExecutor.submit",
+        )
         if not self._capacity.acquire(blocking=False):
             return None
-        token = cancellation or ProcessCancellation()
         with self._lock:
             if self._shutdown:
                 self._capacity.release()
@@ -880,7 +1199,7 @@ class CommandStreamExecutor:
                     run_command_stream,
                     spec,
                     batch_sink,
-                    params,
+                    selected_params,
                     timeout_ms=timeout_ms,
                     cancellation=token,
                     secret_provider=secret_provider,
@@ -910,7 +1229,12 @@ class CommandStreamExecutor:
 
     def shutdown(self, *, wait: bool = True, cancel: bool = True) -> None:
         if type(wait) is not bool or type(cancel) is not bool:
-            raise TypeError("command stream executor shutdown flags must be boolean")
+            parameter = "wait" if type(wait) is not bool else "cancel"
+            raise _stream_argument(
+                "command stream executor shutdown flags must be boolean",
+                parameter,
+                "avui.data.CommandStreamExecutor.shutdown",
+            )
         with self._lock:
             if self._shutdown:
                 return
@@ -937,6 +1261,7 @@ class CommandStreamCounters:
     active: int = 0
 
     def __post_init__(self) -> None:
+        source = "avui.data.CommandStreamCounters"
         for name in (
             "batches",
             "records",
@@ -952,7 +1277,12 @@ class CommandStreamCounters:
         ):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
-                raise ValueError(f"command stream counter {name} must be non-negative")
+                raise _stream_argument(
+                    f"command stream counter {name} must be non-negative",
+                    name,
+                    source,
+                    context={"minimum": 0},
+                )
 
     def to_json(self) -> dict[str, int]:
         return {
@@ -978,6 +1308,49 @@ class StreamBufferSnapshot:
     dropped: int
     ingested: int
     summarized: int
+
+    def __post_init__(self) -> None:
+        source = "avui.data.StreamBufferSnapshot"
+        if (
+            type(self.capacity) is not int
+            or not 1 <= self.capacity <= MAX_RECORD_CAPACITY
+        ):
+            raise _stream_argument(
+                "stream buffer capacity is outside its bounded range",
+                "capacity",
+                source,
+                context={"minimum": 1, "maximum": MAX_RECORD_CAPACITY},
+            )
+        if not isinstance(self.policy, EvictionPolicy):
+            raise _stream_argument(
+                "stream buffer policy must be typed",
+                "policy",
+                source,
+            )
+        if not isinstance(self.records, tuple) or any(
+            not isinstance(record, BufferedRecord) for record in self.records
+        ):
+            raise _stream_argument(
+                "stream buffer records must be a typed tuple",
+                "records",
+                source,
+            )
+        if len(self.records) > self.capacity:
+            raise _stream_argument(
+                "stream buffer records exceed capacity",
+                "records",
+                source,
+                context={"maximum_items": self.capacity},
+            )
+        for name in ("dropped", "ingested", "summarized"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise _stream_argument(
+                    f"stream buffer {name} must be non-negative",
+                    name,
+                    source,
+                    context={"minimum": 0},
+                )
 
     @property
     def size(self) -> int:
@@ -1022,28 +1395,87 @@ class CommandStreamProvider(Provider):
         stderr_log: StderrLogSink | None = None,
         now_ms: StreamNow = _steady_ms,
     ) -> None:
+        source = "avui.data.CommandStreamProvider"
+        if not isinstance(config, ProviderConfig):
+            raise _stream_argument(
+                "command stream provider requires a ProviderConfig",
+                "config",
+                source,
+            )
         if not isinstance(spec, CommandSpec):
-            raise TypeError("command stream provider requires a CommandSpec")
+            raise _stream_argument(
+                "command stream provider requires a CommandSpec",
+                "spec",
+                source,
+            )
         if executor is not None and not isinstance(executor, CommandStreamExecutor):
-            raise TypeError("command stream provider executor has the wrong type")
+            raise _stream_argument(
+                "command stream provider executor has the wrong type",
+                "executor",
+                source,
+            )
         if execute is not None and not callable(execute):
-            raise TypeError("command stream execution seam must be callable")
+            raise _stream_argument(
+                "command stream execution seam must be callable",
+                "execute",
+                source,
+            )
+        if (
+            type(buffer_capacity) is not int
+            or not 1 <= buffer_capacity <= MAX_RECORD_CAPACITY
+        ):
+            raise _stream_argument(
+                "command stream buffer capacity is outside its bounded range",
+                "buffer_capacity",
+                source,
+                context={"minimum": 1, "maximum": MAX_RECORD_CAPACITY},
+            )
+        if not isinstance(eviction, EvictionPolicy):
+            raise _stream_argument(
+                "command stream eviction policy must be typed",
+                "eviction",
+                source,
+            )
         if sandbox_hooks is not None and not isinstance(
             sandbox_hooks, SandboxHookRegistry
         ):
-            raise TypeError("command stream sandbox registry has the wrong type")
+            raise _stream_argument(
+                "command stream sandbox registry has the wrong type",
+                "sandbox_hooks",
+                source,
+            )
         if shell_warning is not None and not callable(shell_warning):
-            raise TypeError("command stream shell warning sink must be callable")
+            raise _stream_argument(
+                "command stream shell warning sink must be callable",
+                "shell_warning",
+                source,
+            )
         if secret_provider is not None and not isinstance(
             secret_provider, SecretProvider
         ):
-            raise TypeError("command stream secret service has the wrong type")
+            raise _stream_argument(
+                "command stream secret service has the wrong type",
+                "secret_provider",
+                source,
+            )
         if not isinstance(secret_limits, SecretResolutionLimits):
-            raise TypeError("command stream secret limits have the wrong type")
+            raise _stream_argument(
+                "command stream secret limits have the wrong type",
+                "secret_limits",
+                source,
+            )
         if stderr_log is not None and not callable(stderr_log):
-            raise TypeError("command stream stderr log sink must be callable")
+            raise _stream_argument(
+                "command stream stderr log sink must be callable",
+                "stderr_log",
+                source,
+            )
         if not callable(now_ms):
-            raise TypeError("command stream clock must be callable")
+            raise _stream_argument(
+                "command stream clock must be callable",
+                "now_ms",
+                source,
+            )
         if spec.sandbox_hook and (
             sandbox_hooks is None or not sandbox_hooks.has(spec.sandbox_hook)
         ):
@@ -1051,6 +1483,7 @@ class CommandStreamProvider(Provider):
                 ProviderState.CREATED,
                 f"configure unregistered sandbox hook {spec.sandbox_hook!r}",
                 config.id,
+                source=source,
             )
         buffer = RecordBuffer(buffer_capacity, eviction)
         coalesce = config.coalesce
@@ -1099,7 +1532,16 @@ class CommandStreamProvider(Provider):
         self._flush_key = f"command-stream-flush:{config.id}"
         self._completion_key = f"command-stream-complete:{config.id}"
         if spec.shell and shell_warning is not None:
-            shell_warning(config.id)
+            try:
+                shell_warning(config.id)
+            except Exception as error:
+                raise StructuredProviderError(
+                    "command stream shell warning callback failed",
+                    code="io.command_stream_warning_failed",
+                    context={"provider_id": config.id},
+                    source=source,
+                    remediation="Repair or remove the shell warning callback.",
+                ) from error
 
     @property
     def command_spec(self) -> CommandSpec:
@@ -1136,12 +1578,24 @@ class CommandStreamProvider(Provider):
         return True
 
     def set_param(self, name: str, value: str) -> None:
-        if not isinstance(name, str) or not name or "\x00" in name:
-            raise ValueError("command stream parameter name must be non-empty text")
-        if not isinstance(value, str) or "\x00" in value:
-            raise TypeError("command stream parameter value must be NUL-free text")
+        source = "avui.data.CommandStreamProvider.set_param"
+        selected_name = _utf8_text(
+            name,
+            "name",
+            source,
+            allow_empty=False,
+            maximum_bytes=1024,
+            address=self.address or None,
+        )
+        selected_value = _utf8_text(
+            value,
+            "value",
+            source,
+            maximum_bytes=1 << 20,
+            address=self.address or None,
+        )
         with self._condition:
-            self._params[name] = value
+            self._params[selected_name] = selected_value
         if self._context is None:
             return
         self._drain_records(self._generation)
@@ -1204,9 +1658,7 @@ class CommandStreamProvider(Provider):
             self._stream_counters = replace(
                 self._stream_counters,
                 active=0,
-                late_discarded=(
-                    self._stream_counters.late_discarded + discarded
-                ),
+                late_discarded=(self._stream_counters.late_discarded + discarded),
             )
             self._condition.notify_all()
 
@@ -1559,8 +2011,7 @@ class CommandStreamProvider(Provider):
                 self._bump("executor_rejected")
                 result = CommandStreamRunResult(
                     PollResult.failure(
-                        "executor submission queue full "
-                        "(AVUI-RUN-040 bounded skip)"
+                        "executor submission queue full (AVUI-RUN-040 bounded skip)"
                     ),
                     outcome=ExecOutcome.SPAWN_FAILED,
                 )
@@ -1589,8 +2040,7 @@ class CommandStreamProvider(Provider):
         if run is None:
             return
         superseded = (
-            run_id in self._superseded_runs
-            or run.generation != self._generation
+            run_id in self._superseded_runs or run.generation != self._generation
         )
         self._superseded_runs.discard(run_id)
         run.task.cancel()
@@ -1630,9 +2080,7 @@ class CommandStreamProvider(Provider):
         self._deliver(failure)
         self._schedule_restart()
 
-    def _on_stream_end(
-        self, generation: int, result: CommandStreamRunResult
-    ) -> None:
+    def _on_stream_end(self, generation: int, result: CommandStreamRunResult) -> None:
         if generation != self._generation or self.state in {
             ProviderState.STOPPING,
             ProviderState.STOPPED,

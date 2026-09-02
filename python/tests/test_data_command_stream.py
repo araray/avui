@@ -10,6 +10,7 @@ import time
 
 import pytest
 
+from avui import ArgumentError, ProviderError as StructuredProviderError
 from avui.data import (
     CoalesceMode,
     CommandSpec,
@@ -133,9 +134,7 @@ def _fixture(
 def test_stream_batcher_enforces_size_time_and_final_bounds() -> None:
     batches: list[StreamBatch] = []
     batcher = StreamBatcher(batches.append)
-    batcher.feed(
-        [{"n": value} for value in range(STREAM_BATCH_RECORDS + 2)], 100
-    )
+    batcher.feed([{"n": value} for value in range(STREAM_BATCH_RECORDS + 2)], 100)
     assert len(batches) == 1
     assert batches[0].reason is StreamBatchReason.SIZE
     assert len(batches[0].records) == STREAM_BATCH_RECORDS
@@ -161,6 +160,98 @@ def test_stream_executor_rejects_explicit_zero_limits() -> None:
         CommandStreamExecutor(max_workers=0)
     with pytest.raises(ValueError, match="max_pending"):
         CommandStreamExecutor(max_workers=1, max_pending=0)
+
+
+def test_stream_plain_data_is_exact_copied_and_batch_feed_is_atomic() -> None:
+    original = {"nested": [1]}
+    batch = StreamBatch((original,))
+    original["nested"].append(2)  # type: ignore[union-attr]
+    assert batch.records == ({"nested": [1]},)
+
+    batches: list[StreamBatch] = []
+    batcher = StreamBatcher(batches.append)
+    batcher.feed([{"kept": True}], 0)
+    with pytest.raises(ArgumentError) as invalid_record:
+        batcher.feed([{"invalid": object()}], 1)  # type: ignore[list-item]
+    assert invalid_record.value.context == {
+        "parameter": "records[0]",
+        "source": "avui.data.StreamBatcher.feed",
+    }
+    assert batcher.pending == 1
+    assert batcher.counters.records == 1
+    assert batches == []
+
+
+def test_stream_arguments_fail_before_executor_capacity_or_provider_mutation() -> None:
+    spec = CommandSpec(("echo",))
+    with pytest.raises(ArgumentError) as cancellation_failure:
+        run_command_stream(
+            spec,
+            lambda _batch: None,
+            cancellation=False,  # type: ignore[arg-type]
+        )
+    assert cancellation_failure.value.context == {
+        "parameter": "cancellation",
+        "source": "avui.data.run_command_stream",
+    }
+
+    executor = CommandStreamExecutor(1, 1)
+    try:
+        with pytest.raises(ArgumentError) as submission_failure:
+            executor.submit(object(), lambda _batch: None)  # type: ignore[arg-type]
+        assert submission_failure.value.context == {
+            "parameter": "spec",
+            "source": "avui.data.CommandStreamExecutor.submit",
+        }
+        task = executor.submit(
+            spec,
+            lambda _batch: None,
+            execute=lambda *_args: _exited(),
+        )
+        assert task is not None and task.future.result(timeout=2).clean
+    finally:
+        executor.shutdown()
+
+    provider = CommandStreamProvider(ProviderConfig("typed-params"), spec)
+    provider.set_param("kept", "value")
+    with pytest.raises(ArgumentError) as param_failure:
+        provider.set_param("bad", "\ud800")
+    assert param_failure.value.context == {
+        "parameter": "value",
+        "source": "avui.data.CommandStreamProvider.set_param",
+    }
+    assert provider.params == {"kept": "value"}
+
+
+def test_stream_callback_contract_failures_are_structured_or_contained() -> None:
+    def fail_sink(_batch: StreamBatch) -> None:
+        raise OSError("sink failed")
+
+    batcher = StreamBatcher(fail_sink)
+    batcher.feed([{"value": 1}], 0)
+    with pytest.raises(StructuredProviderError) as sink_failure:
+        batcher.finish(0)
+    assert sink_failure.value.code == "io.command_stream_sink_failed"
+    assert sink_failure.value.context == {
+        "reason": StreamBatchReason.FINAL.value,
+        "records": 1,
+        "source": "avui.data.StreamBatcher._flush",
+    }
+
+    def fail_warning(_provider_id: str) -> None:
+        raise OSError("warning sink failed")
+
+    with pytest.raises(StructuredProviderError) as warning_failure:
+        CommandStreamProvider(
+            ProviderConfig("shell-warning"),
+            CommandSpec(shell=True, shell_command="echo safe"),
+            shell_warning=fail_warning,
+        )
+    assert warning_failure.value.code == "io.command_stream_warning_failed"
+    assert warning_failure.value.context == {
+        "provider_id": "shell-warning",
+        "source": "avui.data.CommandStreamProvider",
+    }
 
 
 def test_low_level_stream_resolves_and_redacts_across_every_chunk_boundary() -> None:
@@ -423,7 +514,7 @@ def test_firehose_is_bounded_and_drop_accounting_is_exact(
         _idle: OutputIdleSink | None,
     ) -> ExecResult:
         assert stdout is not None
-        stdout(b"".join(f'{{\"n\":{value}}}\n'.encode() for value in range(count)))
+        stdout(b"".join(f'{{"n":{value}}}\n'.encode() for value in range(count)))
         return _exited()
 
     provider = CommandStreamProvider(
@@ -586,7 +677,9 @@ def test_failure_restarts_under_virtual_time_and_executor_rejection_is_typed(
             pass
         return ExecResult(ExecOutcome.CANCELLED)
 
-    task = occupied_executor.submit(CommandSpec(("/fake",)), lambda _batch: None, execute=occupied)
+    task = occupied_executor.submit(
+        CommandSpec(("/fake",)), lambda _batch: None, execute=occupied
+    )
     assert task is not None and started.wait(2)
     rejected = CommandStreamProvider(
         ProviderConfig("rejected", jitter=0.0),
@@ -766,8 +859,7 @@ def test_stream_evicted_completion_recovers_at_deadline(
     release.set()
     deadline = time.monotonic() + 2
     while (
-        executor.active
-        or application.queue.counters(Lane.PROVIDER).dropped < 2
+        executor.active or application.queue.counters(Lane.PROVIDER).dropped < 2
     ) and time.monotonic() < deadline:
         time.sleep(0.002)
     assert executor.active == 0

@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R94; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R95; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16615,3 +16615,45 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/layout/containers.py`, the two 34-site inventory leaders. Prefer
   command streams first because its callback/codec failures build directly on
   the already-structured execution/provider boundary.
+
+### R95 — complete command-stream argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **39** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/data/command_stream.py`; **34** belonged to manifest-exported
+  command-stream source blocks. Coverage includes batch/result/counter records,
+  batching, direct and asynchronous execution, executor/task declarations,
+  bounded snapshots, provider construction, parameters, and warning callbacks.
+- Public argument failures now use `ArgumentError` with exact rejected
+  parameter and public source. Registered provider methods also carry their
+  canonical `avui://` provider address, and numeric declarations publish exact
+  capacity, duration, or worker bounds in structured context.
+- Closed implicit and pre-validation gaps outside the explicit inventory:
+  stream records are defensively copied as bounded exact JSON; batch feed is
+  atomic when any record is invalid; run arguments are validated before worker
+  admission or pending-capacity consumption; only exact `None` selects a
+  default cancellation token; task/snapshot records enforce their typed
+  invariants; and provider/parameter declarations are rejected before mutation
+  or dependent construction.
+- Callback failures are contained as structured provider failures. Batch-sink
+  and shell-warning exceptions retain stable codes, bounded context, public
+  source, and remediation without exposing arbitrary callback exception text.
+  Invalid clock callback returns likewise become structured argument failures.
+- Extended the no-bare-builtins source gate to the complete command-stream
+  module. Behavior assertions cover exact copied/atomic batches, run and
+  executor pre-validation, widget-independent provider addressing, invalid
+  Unicode before parameter mutation, and both sink and warning callback
+  failures.
+- The manifest-scoped inventory dropped by all **34** exported command-stream
+  sites: **587 sites across 62 files remain**. `layout/containers.py` is now the
+  largest remaining file at 34 sites, followed by `style/theme.py` at 31 and
+  `data/binding.py` at 29.
+- Verification is green: **29 focused command-stream/public-error tests
+  passed**; the complete Python suite passed **1926 tests with 18 expected
+  platform skips**; repository Ruff and strict mypy are clean across all **230
+  source modules**; Python API/config-schema generated artifacts have no drift;
+  touched files are formatter-clean; and diff hygiene is clean. No CI/workflow
+  work is included.
+- Next practical non-CI slice: convert the complete
+  `python/avui/layout/containers.py` boundary, the sole 34-site inventory
+  leader, preserving layout geometry while adding exact source/address and
+  atomic-mutation regressions.
