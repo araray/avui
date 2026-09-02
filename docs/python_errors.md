@@ -58,7 +58,7 @@ complete stable data-model, provider-core, file-provider, process-execution,
 concrete-provider, provider-registry, command-stream, binding
 declaration/reference/endpoint, streaming-adapter, layout-container-policy,
 theme, `Table`,
-`TextView`, `AgentTranscript`, `AgentComposer`, choice-surface,
+`TextArea`, `TextView`, `AgentTranscript`, `AgentComposer`, choice-surface,
 agent-adapter, and widget-container
 implementations, and rejects explicit bare `RuntimeError`, `TypeError`, or
 `ValueError` raises there. The remaining curated implementation argument

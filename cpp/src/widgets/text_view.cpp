@@ -18,8 +18,10 @@ namespace avui::widgets {
 namespace {
 
 constexpr std::size_t kMaxSearchBytes = 1024;
+constexpr std::size_t kMaxSearchScanBytes = 4 * kMaxSearchBytes;
 constexpr std::size_t kMaxSearchMatches = 100000;
 constexpr std::size_t kMaxHighlightRules = 64;
+constexpr std::size_t kMaxStylePartBytes = 256;
 constexpr std::size_t kMaxLineDecorations = 100000;
 constexpr std::size_t kMaxDecorationSpansPerLine = 256;
 constexpr std::uint64_t kMaxScrollSteps = 1000000;
@@ -112,6 +114,18 @@ std::string ascii_fold(std::string_view value) {
         }
     }
     return out;
+}
+
+std::string_view bounded_utf8_prefix(std::string_view value,
+                                     std::size_t maximum) {
+    std::size_t end = std::min(value.size(), maximum);
+    if (end < value.size()) {
+        while (end > 0 &&
+               (static_cast<unsigned char>(value[end]) & 0xc0u) == 0x80u) {
+            --end;
+        }
+    }
+    return value.substr(0, end);
 }
 
 std::size_t byte_at_grapheme(std::string_view value,
@@ -309,17 +323,20 @@ void TextView::set_wrap(TextWrap value) { wrap_.set(to_string(value)); }
 void TextView::set_align(TextAlign value) { align_.set(to_string(value)); }
 
 bool TextView::valid_highlight_name(std::string_view name) {
-    if (name.empty()) {
+    if (name.empty() || name.size() > kMaxStylePartBytes) {
         return false;
     }
     return std::all_of(name.begin(), name.end(), [](char value) {
         const auto byte = static_cast<unsigned char>(value);
-        return std::isalnum(byte) != 0 || value == '-' || value == '_';
+        return (byte >= '0' && byte <= '9') ||
+               (byte >= 'A' && byte <= 'Z') ||
+               (byte >= 'a' && byte <= 'z') || value == '-' || value == '_';
     });
 }
 
 std::string TextView::one_line(std::string_view value) {
-    std::string out = text::sanitize(value);
+    std::string out =
+        text::sanitize(bounded_utf8_prefix(value, kMaxSearchScanBytes));
     std::replace(out.begin(), out.end(), '\n', ' ');
     if (out.size() > kMaxSearchBytes) {
         const auto clusters = text::grapheme_clusters(out);

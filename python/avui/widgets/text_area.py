@@ -17,6 +17,7 @@ from avui.commands import (
 )
 from avui.core import Availability, Enablement, Point, Rect, Size
 from avui.core.persistence import JsonValue
+from avui.errors import ArgumentError
 from avui.events import EventContext, EventRouter
 from avui.layout import LayoutContext
 from avui.render import Attr, Cursor, CursorShape, Painter, Style
@@ -70,11 +71,45 @@ _MIN_SIGNED_32 = -(2**31)
 _MAX_SIGNED_64 = 2**63 - 1
 _MIN_SIGNED_64 = -(2**63)
 _MAX_UNSIGNED_32 = 2**32 - 1
+_MAX_UNSIGNED_64 = 2**64 - 1
+_MAX_SCROLL_COLUMN = 1_000_000
+_MAX_TEXT_STYLE_PART_BYTES = 256
 
 
-def _signed(value: int, name: str, minimum: int, maximum: int) -> int:
+def _text_area_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
+def _signed(
+    value: int,
+    parameter: str,
+    minimum: int,
+    maximum: int,
+    *,
+    source: str,
+    address: str | None = None,
+) -> int:
     if type(value) is not int or not minimum <= value <= maximum:
-        raise ValueError(f"{name} must be an integer in range {minimum}..{maximum}")
+        raise _text_area_argument(
+            f"{parameter} must be an integer in range {minimum}..{maximum}",
+            parameter,
+            source,
+            address=address,
+            context={"minimum": minimum, "maximum": maximum},
+        )
     return value
 
 
@@ -113,7 +148,11 @@ def _normalize_align(value: str) -> str:
 
 def _area_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("TextArea requires a WidgetConfig")
+        raise _text_area_argument(
+            "TextArea requires a WidgetConfig",
+            "config",
+            "avui.widgets.TextArea",
+        )
     return replace(
         config,
         type_name="TextArea" if config.type_name == "Widget" else config.type_name,
@@ -140,9 +179,13 @@ class TextArea(Widget):
 
     def __init__(self, config: WidgetConfig, buffer: TextBuffer | None = None) -> None:
         if buffer is not None and not isinstance(buffer, TextBuffer):
-            raise TypeError("text-area.buffer must be a TextBuffer")
+            raise _text_area_argument(
+                "text-area.buffer must be a TextBuffer",
+                "buffer",
+                "avui.widgets.TextArea",
+            )
         super().__init__(_area_config(config))
-        self._buffer = buffer or TextBuffer()
+        self._buffer = TextBuffer() if buffer is None else buffer
         self._wrap_cache = TextWrapCache()
 
         host = self.properties
@@ -273,7 +316,9 @@ class TextArea(Widget):
 
     def set_wrap(self, value: TextWrap) -> bool:
         if not isinstance(value, TextWrap):
-            raise TypeError("text area wrap must be a TextWrap")
+            raise self._public_argument_failure(
+                "set_wrap", "value", "text area wrap must be a TextWrap"
+            )
         return self._wrap.set(value.value)
 
     @property
@@ -282,7 +327,9 @@ class TextArea(Widget):
 
     def set_align(self, value: TextAlign) -> bool:
         if not isinstance(value, TextAlign):
-            raise TypeError("text area alignment must be a TextAlign")
+            raise self._public_argument_failure(
+                "set_align", "value", "text area alignment must be a TextAlign"
+            )
         return self._align.set(value.value)
 
     @property
@@ -337,7 +384,7 @@ class TextArea(Widget):
 
     def restore_persistence_field(self, key: str, value: JsonValue) -> None:
         if key == "scroll_anchor":
-            if not isinstance(value, dict):
+            if type(value) is not dict or set(value) != {"line_id", "wrap_row"}:
                 raise WidgetError("text-area.persistence: invalid scroll anchor")
             line_id = value.get("line_id")
             wrap_row = value.get("wrap_row")
@@ -346,8 +393,8 @@ class TextArea(Widget):
                 or isinstance(line_id, bool)
                 or not isinstance(wrap_row, int)
                 or isinstance(wrap_row, bool)
-                or line_id < 0
-                or wrap_row < 0
+                or not 0 <= line_id <= _MAX_UNSIGNED_64
+                or not 0 <= wrap_row <= _MAX_SIGNED_64
             ):
                 raise WidgetError("text-area.persistence: invalid scroll anchor")
             anchor = self._normalized_anchor(_Anchor(line_id, wrap_row))
@@ -386,26 +433,54 @@ class TextArea(Widget):
 
     @staticmethod
     def _valid_highlight_name(name: str) -> bool:
-        return bool(name) and all(
-            character.isascii() and (character.isalnum() or character in "-_")
-            for character in name
+        return (
+            bool(name)
+            and len(name) <= _MAX_TEXT_STYLE_PART_BYTES
+            and all(
+                character.isascii() and (character.isalnum() or character in "-_")
+                for character in name
+            )
         )
 
     def set_highlights(self, rules: Sequence[TextHighlightRule]) -> bool:
-        if isinstance(rules, (str, bytes)) or any(
-            not isinstance(rule, TextHighlightRule) for rule in rules
-        ):
-            raise TypeError(
-                "text area highlights must contain TextHighlightRule values"
+        if isinstance(rules, (str, bytes)) or not isinstance(rules, Sequence):
+            raise self._public_argument_failure(
+                "set_highlights",
+                "rules",
+                "text area highlights must be a sequence of TextHighlightRule values",
             )
-        if len(rules) > MAX_TEXT_HIGHLIGHT_RULES:
-            raise WidgetError(
-                f"text-area.highlight: at most {MAX_TEXT_HIGHLIGHT_RULES} rules are allowed"
-            )
+        typed_rules: list[TextHighlightRule] = []
+        try:
+            for index, rule in enumerate(rules):
+                if index >= MAX_TEXT_HIGHLIGHT_RULES:
+                    raise WidgetError(
+                        "text-area.highlight: at most "
+                        f"{MAX_TEXT_HIGHLIGHT_RULES} rules are allowed"
+                    )
+                if not isinstance(rule, TextHighlightRule):
+                    raise self._public_argument_failure(
+                        "set_highlights",
+                        "rules",
+                        "text area highlights must contain TextHighlightRule values",
+                    )
+                typed_rules.append(rule)
+        except (ArgumentError, WidgetError):
+            raise
+        except Exception as error:
+            raise self._public_argument_failure(
+                "set_highlights",
+                "rules",
+                "text area highlights could not be read safely",
+            ) from error
         names: set[str] = set()
         normalized: list[TextHighlightRule] = []
-        for rule in rules:
-            needle = _one_line(rule.needle)
+        for rule in typed_rules:
+            needle = _one_line(
+                rule.needle,
+                parameter="rules",
+                source="avui.widgets.text_area.TextArea.set_highlights",
+                address=self.address,
+            )
             if (
                 not self._valid_highlight_name(rule.name)
                 or not needle
@@ -516,8 +591,14 @@ class TextArea(Widget):
         )
 
     def _location_on_row(self, requested: _Anchor, target_cell: int) -> TextLocation:
-        if type(target_cell) is not int or target_cell < 0:
-            raise ValueError("text area row target cell must be non-negative")
+        target_cell = _signed(
+            target_cell,
+            "target_cell",
+            0,
+            _MAX_SIGNED_64,
+            source="avui.widgets.text_area.TextArea._location_on_row",
+            address=self.address,
+        )
         anchor = self._normalized_anchor(requested)
         line = self._line_index(anchor.line_id)
         assert line is not None
@@ -644,9 +725,15 @@ class TextArea(Widget):
         self, location: TextLocation, extend_selection: bool = False
     ) -> None:
         if not isinstance(location, TextLocation):
-            raise TypeError("text area cursor must be a TextLocation")
+            raise self._public_argument_failure(
+                "set_cursor", "location", "text area cursor must be a TextLocation"
+            )
         if type(extend_selection) is not bool:
-            raise TypeError("text area selection extension must be a boolean")
+            raise self._public_argument_failure(
+                "set_cursor",
+                "extend_selection",
+                "text area selection extension must be a boolean",
+            )
         line = self._line_index(location.line_id)
         if line is None:
             return
@@ -728,6 +815,10 @@ class TextArea(Widget):
         return "\n".join(output)
 
     def set_text(self, value: str | bytes) -> None:
+        if not isinstance(value, (str, bytes)):
+            raise self._public_argument_failure(
+                "set_text", "value", "text area text must be a string or bytes"
+            )
         self._on_text_will_change()
         self._applying_edit = True
         try:
@@ -799,7 +890,9 @@ class TextArea(Widget):
 
     def insert(self, value: str | bytes) -> bool:
         if not isinstance(value, (str, bytes)):
-            raise TypeError("text area insertion must be text or bytes")
+            raise self._public_argument_failure(
+                "insert", "value", "text area insertion must be text or bytes"
+            )
         return self._replace_selection(value)
 
     def erase_backward(self) -> bool:
@@ -840,12 +933,18 @@ class TextArea(Widget):
     def move_horizontal(self, delta: int, extend_selection: bool = False) -> bool:
         delta = _signed(
             delta,
-            "text area horizontal cursor delta",
+            "delta",
             _MIN_SIGNED_32,
             _MAX_SIGNED_32,
+            source="avui.widgets.text_area.TextArea.move_horizontal",
+            address=self.address,
         )
         if type(extend_selection) is not bool:
-            raise TypeError("text area selection extension must be a boolean")
+            raise self._public_argument_failure(
+                "move_horizontal",
+                "extend_selection",
+                "text area selection extension must be a boolean",
+            )
         if delta == 0:
             return False
         requested = abs(delta)
@@ -882,12 +981,18 @@ class TextArea(Widget):
     def move_vertical(self, delta: int, extend_selection: bool = False) -> bool:
         delta = _signed(
             delta,
-            "text area vertical cursor delta",
+            "delta",
             _MIN_SIGNED_32,
             _MAX_SIGNED_32,
+            source="avui.widgets.text_area.TextArea.move_vertical",
+            address=self.address,
         )
         if type(extend_selection) is not bool:
-            raise TypeError("text area selection extension must be a boolean")
+            raise self._public_argument_failure(
+                "move_vertical",
+                "extend_selection",
+                "text area selection extension must be a boolean",
+            )
         if delta == 0:
             return False
         requested = abs(delta)
@@ -914,19 +1019,33 @@ class TextArea(Widget):
     def move_page(self, pages: int, extend_selection: bool = False) -> bool:
         pages = _signed(
             pages,
-            "text area cursor page delta",
+            "pages",
             _MIN_SIGNED_32,
             _MAX_SIGNED_32,
+            source="avui.widgets.text_area.TextArea.move_page",
+            address=self.address,
         )
         if type(extend_selection) is not bool:
-            raise TypeError("text area selection extension must be a boolean")
+            raise self._public_argument_failure(
+                "move_page",
+                "extend_selection",
+                "text area selection extension must be a boolean",
+            )
         rows = pages * max(1, self.content_rect.size.height - 1)
         rows = min(max(rows, _MIN_SIGNED_32), _MAX_SIGNED_32)
         return self.move_vertical(rows, extend_selection)
 
     def move_line_edge(self, end: bool, extend_selection: bool = False) -> bool:
-        if type(end) is not bool or type(extend_selection) is not bool:
-            raise TypeError("text area line-edge flags must be booleans")
+        if type(end) is not bool:
+            raise self._public_argument_failure(
+                "move_line_edge", "end", "text area line edge must be a boolean"
+            )
+        if type(extend_selection) is not bool:
+            raise self._public_argument_failure(
+                "move_line_edge",
+                "extend_selection",
+                "text area selection extension must be a boolean",
+            )
         line = self._line_index(self._cursor.line_id)
         assert line is not None
         self.set_cursor(
@@ -939,8 +1058,18 @@ class TextArea(Widget):
         return True
 
     def move_document_edge(self, end: bool, extend_selection: bool = False) -> bool:
-        if type(end) is not bool or type(extend_selection) is not bool:
-            raise TypeError("text area document-edge flags must be booleans")
+        if type(end) is not bool:
+            raise self._public_argument_failure(
+                "move_document_edge",
+                "end",
+                "text area document edge must be a boolean",
+            )
+        if type(extend_selection) is not bool:
+            raise self._public_argument_failure(
+                "move_document_edge",
+                "extend_selection",
+                "text area selection extension must be a boolean",
+            )
         line = self._buffer.size - 1 if end else 0
         self.set_cursor(
             TextLocation(
@@ -1021,7 +1150,12 @@ class TextArea(Widget):
 
     def scroll_rows(self, delta: int) -> bool:
         delta = _signed(
-            delta, "text area row scroll delta", _MIN_SIGNED_64, _MAX_SIGNED_64
+            delta,
+            "delta",
+            _MIN_SIGNED_64,
+            _MAX_SIGNED_64,
+            source="avui.widgets.text_area.TextArea.scroll_rows",
+            address=self.address,
         )
         if delta == 0:
             return False
@@ -1043,7 +1177,12 @@ class TextArea(Widget):
 
     def scroll_pages(self, pages: int) -> bool:
         pages = _signed(
-            pages, "text area page scroll delta", _MIN_SIGNED_64, _MAX_SIGNED_64
+            pages,
+            "pages",
+            _MIN_SIGNED_64,
+            _MAX_SIGNED_64,
+            source="avui.widgets.text_area.TextArea.scroll_pages",
+            address=self.address,
         )
         page = max(1, self.content_rect.size.height - 1)
         delta = pages * page
@@ -1053,7 +1192,11 @@ class TextArea(Widget):
 
     def scroll_document(self, end: bool) -> bool:
         if type(end) is not bool:
-            raise TypeError("text area document scroll edge must be a boolean")
+            raise self._public_argument_failure(
+                "scroll_document",
+                "end",
+                "text area document scroll edge must be a boolean",
+            )
         self._prepare_wrap_cache()
         anchor = _Anchor(self._buffer.line(0).id)
         if end:
@@ -1079,9 +1222,11 @@ class TextArea(Widget):
     def scroll_horizontal(self, cells: int) -> bool:
         cells = _signed(
             cells,
-            "text area horizontal scroll delta",
+            "cells",
             _MIN_SIGNED_64,
             _MAX_SIGNED_64,
+            source="avui.widgets.text_area.TextArea.scroll_horizontal",
+            address=self.address,
         )
         if self._wrap_value is not TextWrap.NONE or cells == 0:
             return False
@@ -1093,9 +1238,17 @@ class TextArea(Widget):
         return True
 
     def scroll_to_line(self, line: int, column: int = 0) -> None:
-        if type(line) is not int or line < 0 or type(column) is not int or column < 0:
-            raise TypeError(
-                "text-area scroll position must contain non-negative integers"
+        if type(line) is not int or not 0 <= line <= _MAX_SIGNED_64:
+            raise self._public_argument_failure(
+                "scroll_to_line",
+                "line",
+                "text-area scroll line is outside its supported range",
+            )
+        if type(column) is not int or not 0 <= column <= _MAX_SCROLL_COLUMN:
+            raise self._public_argument_failure(
+                "scroll_to_line",
+                "column",
+                "text-area scroll column is outside its supported range",
             )
         selected = min(line, self._buffer.size - 1)
         self._top_line_id = self._buffer.line(selected).id
@@ -1106,15 +1259,19 @@ class TextArea(Widget):
         self.mark_invalidated(InvalidationClass.PAINT)
 
     def scroll_to_anchor(self, anchor: object, column: int = 0) -> bool:
+        if type(column) is not int or not 0 <= column <= _MAX_SCROLL_COLUMN:
+            raise self._public_argument_failure(
+                "scroll_to_anchor",
+                "column",
+                "text-area scroll column is outside its supported range",
+            )
         if (
-            not isinstance(anchor, dict)
+            type(anchor) is not dict
             or set(anchor) != {"lineId", "wrapRow"}
             or type(anchor["lineId"]) is not int
-            or not 0 <= anchor["lineId"] < 2**64
+            or not 0 <= anchor["lineId"] <= _MAX_UNSIGNED_64
             or type(anchor["wrapRow"]) is not int
-            or anchor["wrapRow"] < 0
-            or type(column) is not int
-            or column < 0
+            or not 0 <= anchor["wrapRow"] <= _MAX_SIGNED_64
         ):
             return False
         if self._line_index(anchor["lineId"]) is None:
@@ -1145,9 +1302,7 @@ class TextArea(Widget):
         width = self._text_width()
         for index in range(self._buffer.size):
             plain = self._buffer.plain_line(index)
-            rows += len(
-                self._wrap_cache.rows(self._buffer.line(index), plain)
-            )
+            rows += len(self._wrap_cache.rows(self._buffer.line(index), plain))
             if rows > viewport or (
                 self._wrap_value is TextWrap.NONE and display_width(plain) > width
             ):
@@ -1276,10 +1431,21 @@ class TextArea(Widget):
 
     def search(self, query: str, case_sensitive: bool = False) -> bool:
         if not isinstance(query, str):
-            raise TypeError("text area search query must be a string")
+            raise self._public_argument_failure(
+                "search", "query", "text area search query must be a string"
+            )
         if type(case_sensitive) is not bool:
-            raise TypeError("text area search case flag must be a boolean")
-        self._search_query = _one_line(query)
+            raise self._public_argument_failure(
+                "search",
+                "case_sensitive",
+                "text area search case flag must be a boolean",
+            )
+        self._search_query = _one_line(
+            query,
+            parameter="query",
+            source="avui.widgets.text_area.TextArea.search",
+            address=self.address,
+        )
         self._search_case_sensitive = case_sensitive
         self._current_match = None
         self._rebuild_search()

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 import time
 
 import pytest
 
+from avui import ArgumentError
 from avui.backend import CapabilityProfile
 from avui.commands import (
     CommandContext,
@@ -41,6 +43,7 @@ from avui.widget import (
 )
 from avui.widgets import (
     MAX_TEXT_HIGHLIGHT_RULES,
+    MAX_TEXT_SEARCH_BYTES,
     TextAlign,
     TextArea,
     TextBuffer,
@@ -578,9 +581,7 @@ def test_scroll_to_command_enforces_position_contract() -> None:
         is CommandStatus.FAILED
     )
     assert (
-        runtime.commands.invoke(
-            "view.scroll_to", {"anchor": None}, context
-        ).status
+        runtime.commands.invoke("view.scroll_to", {"anchor": None}, context).status
         is CommandStatus.FAILED
     )
     area.set_text("")
@@ -609,7 +610,7 @@ def test_external_eviction_clamps_cursor_selection_and_cache_to_retained_ids() -
 
 def test_public_validation_registry_metadata_and_non_color_styles_are_closed() -> None:
     area = TextArea(WidgetConfig("validation"))
-    with pytest.raises(TypeError):
+    with pytest.raises(ArgumentError):
         area.set_wrap("word")  # type: ignore[arg-type]
     with pytest.raises(PropertyError, match="none, char, or word"):
         area.properties.assign_config("wrap", "soft")
@@ -635,3 +636,83 @@ def test_public_validation_registry_metadata_and_non_color_styles_are_closed() -
     _, canvas = paint(area, 5, 1)
     assert canvas.cell(Point(1, 0)).style.attrs & Attr.UNDERLINE
     assert canvas.cell(Point(1, 0)).style.attrs & Attr.REVERSE
+
+
+def test_argument_boundary_is_structured_bounded_and_atomic() -> None:
+    with pytest.raises(ArgumentError) as config:
+        TextArea(object())  # type: ignore[arg-type]
+    assert config.value.context == {
+        "parameter": "config",
+        "source": "avui.widgets.TextArea",
+    }
+    with pytest.raises(ArgumentError) as buffer:
+        TextArea(WidgetConfig("bad-buffer"), object())  # type: ignore[arg-type]
+    assert buffer.value.context == {
+        "parameter": "buffer",
+        "source": "avui.widgets.TextArea",
+    }
+
+    area = TextArea(WidgetConfig("argument-boundary"))
+    area.set_wrap(TextWrap.NONE)
+    area.set_text("first-long\nsecond-long")
+    area.scroll_to_line(1, 3)
+    original_anchor = area.scroll_anchor
+    original_column = area.horizontal_scroll
+    with pytest.raises(ArgumentError) as column:
+        area.scroll_to_line(0, 1_000_001)
+    assert column.value.context == {
+        "address": "avui://app/avui/view/main/widget/argument-boundary",
+        "parameter": "column",
+        "source": "avui.widgets.text_area.TextArea.scroll_to_line",
+    }
+    assert area.scroll_anchor == original_anchor
+    assert area.horizontal_scroll == original_column
+
+    with pytest.raises(ArgumentError) as search:
+        area.search("\ud800")
+    assert search.value.context == {
+        "address": "avui://app/avui/view/main/widget/argument-boundary",
+        "maximum_scan_bytes": 4_096,
+        "parameter": "query",
+        "source": "avui.widgets.text_area.TextArea.search",
+    }
+    area.search("x" * 10_000)
+    assert len(area.search_query.encode("utf-8")) == MAX_TEXT_SEARCH_BYTES
+
+    with pytest.raises(ArgumentError) as insertion:
+        area.insert(object())  # type: ignore[arg-type]
+    assert insertion.value.context["parameter"] == "value"
+    with pytest.raises(ArgumentError):
+        area.set_text(object())  # type: ignore[arg-type]
+    with pytest.raises(ArgumentError):
+        area.set_cursor(object())  # type: ignore[arg-type]
+    with pytest.raises(WidgetError, match="invalid scroll anchor"):
+        area.restore_persistence_field(
+            "scroll_anchor", {"line_id": 2**64, "wrap_row": 0}
+        )
+
+
+def test_highlight_input_is_owned_bounded_and_contains_hostile_iteration() -> None:
+    class HostileRules(Sequence[TextHighlightRule]):
+        def __getitem__(self, index: int) -> TextHighlightRule:
+            del index
+            raise RuntimeError("hostile sequence")
+
+        def __len__(self) -> int:
+            return 1
+
+    area = TextArea(WidgetConfig("highlight-boundary"))
+    with pytest.raises(ArgumentError, match="could not be read safely"):
+        area.set_highlights(HostileRules())
+    with pytest.raises(WidgetError, match="ASCII identifier"):
+        area.set_highlights((TextHighlightRule("x" * 257, "needle"),))
+    hostile_rule = TextHighlightRule("match", "needle")
+    object.__setattr__(hostile_rule, "needle", "\ud800")
+    with pytest.raises(ArgumentError) as needle:
+        area.set_highlights((hostile_rule,))
+    assert needle.value.context == {
+        "address": "avui://app/avui/view/main/widget/highlight-boundary",
+        "maximum_scan_bytes": 4_096,
+        "parameter": "rules",
+        "source": "avui.widgets.text_area.TextArea.set_highlights",
+    }

@@ -421,5 +421,21 @@ TEST(TextArea, HostileAndOverlongPasteUsesBoundedBufferPolicy) {
     EXPECT_EQ(area.buffer().truncated_lines(), 1u);
 }
 
+TEST(TextArea, SearchAndDynamicHighlightInputsAreStrictlyBounded) {
+    TextArea area(config("bounded-public-input"));
+    std::string error;
+    ASSERT_TRUE(area.set_highlights({{"valid", "needle", true}}, &error));
+    EXPECT_FALSE(area.set_highlights(
+        {{std::string(257, 'x'), "needle", true}}, &error));
+    const std::string non_ascii_name = std::string("non-ascii-") + "\xc3\xa9";
+    EXPECT_FALSE(
+        area.set_highlights({{non_ascii_name, "needle", true}}, &error));
+    ASSERT_EQ(area.highlights().size(), 1u);
+    EXPECT_EQ(area.highlights().front().name, "valid");
+
+    area.search(std::string(10'000, 'x'));
+    EXPECT_EQ(area.search_query().size(), 1024u);
+}
+
 } // namespace
 } // namespace avui::widgets::test

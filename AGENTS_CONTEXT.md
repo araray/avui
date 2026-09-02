@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R104; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R105; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -92,19 +92,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- The shared Python/native line, token, and event adapters are reconciled with
-  restored file 06's AVUI-DAT-029 contract and file 14's allocation-bound
-  rule. Adapter-owned partial input, emitted records, exact event JSON, and
-  reorder retention are independently bounded; decoding and control-string
-  sanitization span producer chunks; sequence exhaustion cannot wrap; every
-  malformed, truncated, gap, duplicate, late-drop, and destination-buffer
-  loss remains visible. Synchronous adapters reject `block` buffers because
-  their feed contract has no pause/resume path. The complete Python streaming
-  module now uses structured public failures. The manifest-scoped AVUI-PY-007
-  inventory is **369 sites across 53 files**. Next is
-  `widgets/text_area.py` at 17, followed by `widgets/text_buffer.py` at 16,
-  `widgets/canvas_widget.py` at 15, and `widgets/agent_graph.py` at 14. CI
-  remains explicitly out of scope.
+- TextArea is reconciled with restored files 04–05 and 12–14. The existing
+  grapheme editing, wrapping, stable scrolling, selection, search, incremental
+  decoding, sanitization, line limits, and wrap-cache behavior remain intact;
+  Python public validation is now structured, bounded, address-aware, and
+  atomic. Both native text surfaces scan at most 4 KiB into a 1 KiB query and
+  cap dynamic ASCII style-part names at 256 bytes. AVUI-PY-007 now covers **27
+  complete implementation modules**; its manifest-scoped inventory is **352
+  sites across 52 files**. Next are `widgets/text_buffer.py` at 16,
+  `widgets/canvas_widget.py` at 15, `widgets/agent_graph.py` at 14, and
+  `widgets/list_view.py` at 13. CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17098,3 +17095,51 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/widgets/text_area.py` boundary while preserving grapheme-domain
   editing, bounded paste/undo, selection, scrolling, wrapping, and lifecycle
   semantics.
+
+### R105 — reconciled TextArea boundary (AVUI-WID-015 HARDENING; AVUI-SEC-004 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled restored files 04–05's hostile-text and multiline-editor contract
+  plus files 12–14's structured-failure/resource rules against both runtimes.
+  TextArea's required editing, grapheme/cell navigation, wrapping, alignment,
+  line numbers, pointer selection, search, incremental decoding, sanitization,
+  64 KiB default line bound, visible truncation, and per-line/width wrap cache
+  were already implemented and remain unchanged.
+- Converted all **19** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/widgets/text_area.py`; **17** were reachable through curated
+  public symbols. Construction, text insertion/replacement, cursor/movement,
+  scrolling, search, highlights, and persistence validation now fail through
+  catch-compatible `ArgumentError` or the correct operational `WidgetError`
+  with exact parameter/source and widget address whenever available. The whole
+  module is in the no-bare-builtins source gate.
+- Highlight input is consumed incrementally only through the 64-rule ceiling,
+  hostile sequence failures are contained, and owned typed rules replace the
+  caller sequence. Dynamic highlight names stop at 256 ASCII bytes. Search and
+  highlight needles scan at most 4,096 UTF-8 bytes before producing the
+  existing grapheme-safe 1,024-byte query. Signed movement/scroll domains,
+  unsigned line identities, wrap rows, persistence anchors, and the
+  one-million-cell direct scroll column are validated before mutation, so a
+  rejected column cannot partially move the viewport.
+- Native TextArea and TextView now apply the same 4 KiB scan, 1 KiB retained
+  query, 256-byte dynamic style-part, and locale-independent ASCII identifier
+  rules. This closes the cross-runtime allocation gap without changing the
+  public API or generated artifacts.
+- `docs/progress_matrix.md` records the reconciled AVUI-WID-007…020 evidence
+  and advances AVUI-PY-007 to **27 converted modules**. Its manifest-scoped
+  inventory dropped by all 17 public TextArea sites to **352 sites across 52
+  files**. Next are `widgets/text_buffer.py` at 16,
+  `widgets/canvas_widget.py` at 15, `widgets/agent_graph.py` at 14, and
+  `widgets/list_view.py` at 13. `docs/python_errors.md` includes TextArea.
+- Verification is green: **27 focused Python TextArea/public-error tests** and
+  **23 focused native TextArea/TextView registrations** pass; the complete
+  Python suite passes **1,956 tests with 18 expected platform skips**, and the
+  complete native CTest suite passes all **1,605 registrations**. Ruff is clean
+  for owned Python/scripts, strict mypy is clean across all **230 source
+  modules**, generated Python API/config-schema artifacts have no drift, and
+  diff hygiene is clean. The repository-wide `scripts/format-check.sh` remains
+  unusable with the installed default clang-format because the repository has
+  no style file and the existing native tree does not match LLVM defaults; no
+  broad formatting rewrite was attempted. No CI/workflow file was touched.
+- Next practical non-CI slice: convert and reconcile the complete
+  `python/avui/widgets/text_buffer.py` boundary while preserving bounded
+  incremental UTF-8 decoding, escape-state sanitization, stable line identity,
+  edit replacement, observer delivery, and wrap-cache semantics.

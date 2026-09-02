@@ -417,5 +417,21 @@ TEST(TextView, WrapCacheInvalidatesOnlyMutatedLineOrLayout) {
               mutation["layout_invalidations"].get<std::uint64_t>());
 }
 
+TEST(TextView, SearchAndDynamicHighlightInputsAreStrictlyBounded) {
+    TextView view(config("bounded-public-input"));
+    std::string error;
+    ASSERT_TRUE(view.set_highlights({{"valid", "needle", true}}, &error));
+    EXPECT_FALSE(view.set_highlights(
+        {{std::string(257, 'x'), "needle", true}}, &error));
+    const std::string non_ascii_name = std::string("non-ascii-") + "\xc3\xa9";
+    EXPECT_FALSE(
+        view.set_highlights({{non_ascii_name, "needle", true}}, &error));
+    ASSERT_EQ(view.highlights().size(), 1u);
+    EXPECT_EQ(view.highlights().front().name, "valid");
+
+    view.search(std::string(10'000, 'x'));
+    EXPECT_EQ(view.search_query().size(), 1024u);
+}
+
 } // namespace
 } // namespace avui::widgets::test
