@@ -2,6 +2,7 @@
 #include <avui/widgets/text_buffer.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -15,6 +16,30 @@ namespace {
 constexpr char32_t kEscape = 0x1B;
 constexpr char32_t kBell = 0x07;
 constexpr std::size_t kMaxEscapeBytes = 128;
+constexpr std::size_t kInputChunkBytes = 64 * 1024;
+
+void checked_add(std::uint64_t& value, std::uint64_t amount,
+                 const char* resource) {
+    if (amount > std::numeric_limits<std::uint64_t>::max() - value) {
+        throw std::overflow_error(std::string(resource) +
+                                  " exhausted its unsigned 64-bit domain");
+    }
+    value += amount;
+}
+
+void checked_increment(std::uint64_t& value, const char* resource) {
+    checked_add(value, 1, resource);
+}
+
+std::uint64_t take_counter(std::uint64_t& next, const char* resource) {
+    if (next == std::numeric_limits<std::uint64_t>::max()) {
+        throw std::overflow_error(std::string(resource) +
+                                  " exhausted its unsigned 64-bit domain");
+    }
+    const std::uint64_t value = next;
+    ++next;
+    return value;
+}
 
 std::size_t utf8_prefix(std::string_view value, std::size_t byte_limit) {
     std::size_t end = 0;
@@ -145,16 +170,24 @@ TextBuffer::TextBuffer(Config config) : config_(config) {
     if (config_.max_lines == 0) {
         throw std::invalid_argument("TextBuffer max_lines must be positive");
     }
+    if (config_.max_lines > kMaxTextBufferLines) {
+        throw std::invalid_argument("TextBuffer max_lines exceeds its limit");
+    }
     if (config_.max_line_bytes < marker_bytes) {
         throw std::invalid_argument(
             "TextBuffer max_line_bytes must fit the truncation marker");
+    }
+    if (config_.max_line_bytes > kMaxTextLineBytes) {
+        throw std::invalid_argument(
+            "TextBuffer max_line_bytes exceeds its limit");
     }
     reset_storage();
 }
 
 void TextBuffer::reset_storage() {
+    const std::uint64_t line_id = take_counter(next_line_id_, "text line id");
     lines_.clear();
-    lines_.push_back(TextLine{next_line_id_++, 0, {}, false});
+    lines_.push_back(TextLine{line_id, 0, {}, false});
     decoder_ = text::Utf8Decoder{};
     escape_state_ = EscapeState::Normal;
     pending_escape_.clear();
@@ -188,7 +221,7 @@ std::string TextBuffer::text() const {
 
 void TextBuffer::set_text(std::string_view bytes) {
     reset_storage();
-    ++revision_;
+    checked_increment(revision_, "text buffer revision");
     notify(TextBufferChange{TextBufferChangeKind::Reset, lines_.front().id, 0,
                             1});
     append_bytes(bytes);
@@ -205,15 +238,21 @@ std::size_t TextBuffer::consume_front_lines(std::size_t count) {
     for (std::size_t index = 0; index < removed; ++index) {
         lines_.pop_front();
     }
-    dropped_lines_ += removed;
-    ++revision_;
+    checked_add(dropped_lines_, static_cast<std::uint64_t>(removed),
+                "text buffer dropped-lines counter");
+    checked_increment(revision_, "text buffer revision");
     notify(TextBufferChange{TextBufferChangeKind::LinesEvicted, first_id, 0,
                             removed});
     return removed;
 }
 
 void TextBuffer::append_bytes(std::string_view bytes) {
-    append_decoded(decoder_.feed(bytes));
+    for (std::size_t offset = 0; offset < bytes.size();) {
+        const std::size_t chunk_size =
+            std::min(kInputChunkBytes, bytes.size() - offset);
+        append_decoded(decoder_.feed(bytes.substr(offset, chunk_size)));
+        offset += chunk_size;
+    }
 }
 
 void TextBuffer::finish_stream() {
@@ -245,16 +284,26 @@ TextBufferPoint TextBuffer::replace(TextBufferPoint begin, TextBufferPoint end,
 
     TextBuffer inserted(config_);
     inserted.set_text(bytes);
-    dropped_lines_ += inserted.dropped_lines();
-    truncated_lines_ += inserted.truncated_lines();
-    replacement_codepoints_ += inserted.replacement_codepoints();
-    nul_codepoints_ += inserted.nul_codepoints();
+    checked_add(dropped_lines_, inserted.dropped_lines(),
+                "text buffer dropped-lines counter");
+    checked_add(truncated_lines_, inserted.truncated_lines(),
+                "text buffer truncated-lines counter");
+    checked_add(replacement_codepoints_, inserted.replacement_codepoints(),
+                "text buffer replacement-codepoints counter");
+    checked_add(nul_codepoints_, inserted.nul_codepoints(),
+                "text buffer NUL-codepoints counter");
     if (inserted.dropped_lines() != 0) {
         notify(TextBufferChange{TextBufferChangeKind::LinesEvicted, 0, 0,
                                 static_cast<std::size_t>(
                                     inserted.dropped_lines())});
     }
     std::vector<std::string> replacement = split_lines(inserted.text());
+    const std::size_t inserted_line_count = replacement.size() - 1;
+    if (inserted_line_count >
+        std::numeric_limits<std::uint64_t>::max() - next_line_id_) {
+        throw std::overflow_error(
+            "text line identity domain cannot fit the replacement");
+    }
     if (replacement.size() == 1 && replacement.front().empty() &&
         *begin_index == *end_index && begin.grapheme == end.grapheme) {
         return begin;
@@ -272,7 +321,7 @@ TextBufferPoint TextBuffer::replace(TextBufferPoint begin, TextBufferPoint end,
     for (std::size_t i = 0; i < erased_count; ++i) {
         const std::uint64_t erased_id = lines_[erased_begin].id;
         lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(erased_begin));
-        ++revision_;
+        checked_increment(revision_, "text buffer revision");
         notify(TextBufferChange{TextBufferChangeKind::LineErased, erased_id,
                                 erased_begin, 1});
     }
@@ -283,10 +332,11 @@ TextBufferPoint TextBuffer::replace(TextBufferPoint begin, TextBufferPoint end,
                                   config_.max_line_bytes, first_truncated);
     retained.truncated = first_truncated;
     if (first_truncated) {
-        ++truncated_lines_;
+        checked_increment(truncated_lines_,
+                          "text buffer truncated-lines counter");
     }
-    ++retained.revision;
-    ++revision_;
+    checked_increment(retained.revision, "text line revision");
+    checked_increment(revision_, "text buffer revision");
     notify(TextBufferChange{TextBufferChangeKind::LineMutated, retained.id,
                             *begin_index, 1});
 
@@ -297,12 +347,13 @@ TextBufferPoint TextBuffer::replace(TextBufferPoint begin, TextBufferPoint end,
         std::string value = bounded_line(std::move(replacement[i]),
                                          config_.max_line_bytes, truncated);
         if (truncated) {
-            ++truncated_lines_;
+            checked_increment(truncated_lines_,
+                              "text buffer truncated-lines counter");
         }
-        const std::uint64_t id = next_line_id_++;
+        const std::uint64_t id = take_counter(next_line_id_, "text line id");
         lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(insert_index),
                       TextLine{id, 1, std::move(value), truncated});
-        ++revision_;
+        checked_increment(revision_, "text buffer revision");
         notify(TextBufferChange{TextBufferChangeKind::LineInserted, id,
                                 insert_index, 1});
         result_line_id = id;
@@ -312,8 +363,9 @@ TextBufferPoint TextBuffer::replace(TextBufferPoint begin, TextBufferPoint end,
     while (lines_.size() > config_.max_lines) {
         const std::uint64_t evicted = lines_.front().id;
         lines_.pop_front();
-        ++dropped_lines_;
-        ++revision_;
+        checked_increment(dropped_lines_,
+                          "text buffer dropped-lines counter");
+        checked_increment(revision_, "text buffer revision");
         notify(TextBufferChange{TextBufferChangeKind::LinesEvicted, evicted, 0,
                                 1});
     }
@@ -336,7 +388,8 @@ void TextBuffer::append_decoded(std::string_view decoded) {
             std::string replacement;
             text::encode_one(text::kReplacementChar, replacement);
             append_code_point(replacement);
-            ++replacement_codepoints_;
+            checked_increment(replacement_codepoints_,
+                              "text buffer replacement-codepoints counter");
             index += result.length == 0 ? 1 : result.length;
             continue;
         }
@@ -348,10 +401,13 @@ void TextBuffer::append_decoded(std::string_view decoded) {
             text::encode_one(text::kReplacementChar, replacement);
             encoded = replacement;
             code_point = text::kReplacementChar;
-            ++nul_codepoints_;
-            ++replacement_codepoints_;
+            checked_increment(nul_codepoints_,
+                              "text buffer NUL-codepoints counter");
+            checked_increment(replacement_codepoints_,
+                              "text buffer replacement-codepoints counter");
         } else if (code_point == text::kReplacementChar) {
-            ++replacement_codepoints_;
+            checked_increment(replacement_codepoints_,
+                              "text buffer replacement-codepoints counter");
         }
         append_filtered(code_point, encoded);
     }
@@ -486,33 +542,45 @@ void TextBuffer::truncate_current() {
     current.bytes.resize(utf8_prefix(current.bytes, prefix_limit));
     current.bytes += marker;
     current.truncated = true;
-    ++truncated_lines_;
+    checked_increment(truncated_lines_,
+                      "text buffer truncated-lines counter");
     mutate_line();
 }
 
 void TextBuffer::mutate_line() {
     TextLine& current = lines_.back();
-    ++current.revision;
-    ++revision_;
+    checked_increment(current.revision, "text line revision");
+    checked_increment(revision_, "text buffer revision");
     notify(TextBufferChange{TextBufferChangeKind::LineMutated, current.id,
                             lines_.size() - 1, 1});
 }
 
 void TextBuffer::start_line() {
+    const std::uint64_t line_id = take_counter(next_line_id_, "text line id");
     if (lines_.size() == config_.max_lines) {
+        const std::uint64_t evicted_id = lines_.front().id;
         lines_.pop_front();
-        ++dropped_lines_;
-        ++revision_;
-        notify(TextBufferChange{TextBufferChangeKind::LinesEvicted, 0, 0, 1});
+        checked_increment(dropped_lines_,
+                          "text buffer dropped-lines counter");
+        checked_increment(revision_, "text buffer revision");
+        notify(TextBufferChange{TextBufferChangeKind::LinesEvicted, evicted_id,
+                                0, 1});
     }
-    lines_.push_back(TextLine{next_line_id_++, 0, {}, false});
-    ++revision_;
+    lines_.push_back(TextLine{line_id, 0, {}, false});
+    checked_increment(revision_, "text buffer revision");
     notify(TextBufferChange{TextBufferChangeKind::LineAppended,
                             lines_.back().id, lines_.size() - 1, 1});
 }
 
 std::uint64_t TextBuffer::add_observer(Observer observer) {
-    const std::uint64_t id = next_observer_id_++;
+    if (!observer) {
+        throw std::invalid_argument("TextBuffer observer must be callable");
+    }
+    if (observers_.size() >= kMaxTextBufferObservers) {
+        throw std::length_error("TextBuffer observer capacity is exhausted");
+    }
+    const std::uint64_t id =
+        take_counter(next_observer_id_, "text buffer observer id");
     observers_.emplace_back(id, std::move(observer));
     return id;
 }
@@ -546,34 +614,48 @@ void TextWrapCache::set_layout(TextWrap wrap, std::int32_t content_width) {
     wrap_ = wrap;
     content_width_ = content_width;
     entries_.clear();
-    ++stats_.layout_invalidations;
+    checked_increment(stats_.layout_invalidations,
+                      "text wrap cache layout-invalidations counter");
 }
 
 const std::vector<WrappedTextRow>&
 TextWrapCache::rows(const TextLine& line, std::string_view plain_text) {
+    if (plain_text.size() > kMaxTextLineBytes) {
+        throw std::length_error("TextWrapCache plain text exceeds its limit");
+    }
     auto found = entries_.find(line.id);
     if (found != entries_.end() && found->second.revision == line.revision) {
-        ++stats_.hits;
+        checked_increment(stats_.hits, "text wrap cache hits counter");
         return found->second.rows;
     }
-    ++stats_.misses;
     Entry entry;
     entry.revision = line.revision;
     entry.rows = compute(plain_text);
+    checked_increment(stats_.misses, "text wrap cache misses counter");
+    if (found == entries_.end() &&
+        entries_.size() >= kMaxTextWrapCacheEntries) {
+        checked_increment(stats_.line_invalidations,
+                          "text wrap cache line-invalidations counter");
+        entries_.erase(entries_.begin());
+    }
     found = entries_.insert_or_assign(line.id, std::move(entry)).first;
     return found->second.rows;
 }
 
 void TextWrapCache::invalidate_line(std::uint64_t line_id) {
-    if (entries_.erase(line_id) != 0) {
-        ++stats_.line_invalidations;
+    const auto found = entries_.find(line_id);
+    if (found != entries_.end()) {
+        checked_increment(stats_.line_invalidations,
+                          "text wrap cache line-invalidations counter");
+        entries_.erase(found);
     }
 }
 
 void TextWrapCache::clear() {
     if (!entries_.empty()) {
+        checked_increment(stats_.layout_invalidations,
+                          "text wrap cache layout-invalidations counter");
         entries_.clear();
-        ++stats_.layout_invalidations;
     }
 }
 

@@ -1,6 +1,7 @@
 // Bounded multiline decoding/wrapping substrate (AVUI-WID-015).
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,18 @@ TEST(TextBuffer, IncrementalUtf8NeverSpraysReplacementCharacters) {
     buffer.append_bytes(std::string("\0", 1));
     EXPECT_EQ(buffer.plain_line(0), emoji + std::string(u8"�"));
     EXPECT_EQ(buffer.nul_codepoints(), 1u);
+}
+
+TEST(TextBuffer, OneLargeInputCallPreservesUtf8AcrossInternalChunks) {
+    TextBuffer::Config config;
+    config.max_line_bytes = 128 * 1024;
+    TextBuffer buffer(config);
+    std::string source(64 * 1024 - 1, 'a');
+    source += u8"🙂";
+    source += "tail";
+    buffer.append_bytes(source);
+    EXPECT_EQ(buffer.plain_line(0), source);
+    EXPECT_EQ(buffer.replacement_codepoints(), 0u);
 }
 
 TEST(TextBuffer, FinishMakesOneIncompleteSequenceVisible) {
@@ -115,6 +128,23 @@ TEST(TextBuffer, ObserversDetachAndDescribeMutationKinds) {
     EXPECT_FALSE(buffer.remove_observer(observer));
     buffer.append_bytes("c");
     EXPECT_EQ(changes.size(), 3u);
+}
+
+TEST(TextBuffer, ConfigurationAndObserverResourcesHaveHardBounds) {
+    TextBuffer::Config config;
+    config.max_lines = kMaxTextBufferLines + 1;
+    EXPECT_THROW(static_cast<void>(TextBuffer{config}), std::invalid_argument);
+    config = TextBuffer::Config{};
+    config.max_line_bytes = kMaxTextLineBytes + 1;
+    EXPECT_THROW(static_cast<void>(TextBuffer{config}), std::invalid_argument);
+
+    TextBuffer buffer;
+    EXPECT_THROW(buffer.add_observer({}), std::invalid_argument);
+    for (std::size_t index = 0; index < kMaxTextBufferObservers; ++index) {
+        EXPECT_NO_THROW(buffer.add_observer([](const TextBufferChange&) {}));
+    }
+    EXPECT_THROW(buffer.add_observer([](const TextBufferChange&) {}),
+                 std::length_error);
 }
 
 TEST(TextWrapCache, NoneCharAndWordWrappingAreGraphemeSafe) {

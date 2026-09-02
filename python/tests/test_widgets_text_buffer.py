@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Collection, Iterator
 from dataclasses import FrozenInstanceError
 
 import pytest
 
+from avui.errors import ArgumentError, LifecycleError
+from avui.text import Utf8Decoder, grapheme_count
+import avui.widgets.text_buffer as text_buffer_module
 from avui.widgets import (
     TEXT_LINE_TRUNCATED,
     TextAlign,
@@ -16,7 +20,6 @@ from avui.widgets import (
     TextWrap,
     TextWrapCache,
 )
-from avui.text import grapheme_count
 
 
 def test_incremental_utf8_nul_and_finish_have_exact_visible_accounting() -> None:
@@ -42,6 +45,31 @@ def test_incremental_utf8_nul_and_finish_have_exact_visible_accounting() -> None
     buffer.append_bytes(b"\xc0\xaf")
     assert buffer.plain_line(0).endswith("����")
     assert buffer.replacement_codepoints == 4
+
+
+def test_one_large_input_call_is_incrementally_decoded_in_bounded_chunks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    feed_sizes: list[int] = []
+    original_feed = Utf8Decoder.feed
+
+    def tracked_feed(decoder: Utf8Decoder, data: bytes) -> str:
+        feed_sizes.append(len(data))
+        return original_feed(decoder, data)
+
+    monkeypatch.setattr(Utf8Decoder, "feed", tracked_feed)
+    source = b"a" * (64 * 1024 - 1) + "🙂".encode() + b"tail"
+    buffer = TextBuffer(TextBufferConfig(max_line_bytes=128 * 1024))
+    buffer.append_bytes(source)
+    assert buffer.plain_line(0) == source.decode()
+    assert len(feed_sizes) > 1
+    assert max(feed_sizes) <= 64 * 1024
+
+    feed_sizes.clear()
+    buffer.set_text("🙂" * 10_000)
+    assert buffer.plain_line(0) == "🙂" * 10_000
+    assert len(feed_sizes) > 1
+    assert max(feed_sizes) <= 4 * 4096
 
 
 def test_cr_lf_and_chunk_split_crlf_create_exact_line_boundaries() -> None:
@@ -199,6 +227,43 @@ def test_wrap_cache_hits_until_layout_or_line_revision_changes() -> None:
     assert cache.stats.layout_invalidations == 3
 
 
+def test_wrap_cache_capacity_evicts_visibly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(text_buffer_module, "_MAX_TEXT_WRAP_CACHE_ENTRIES", 2)
+    cache = TextWrapCache()
+    for line_id in (1, 2, 3):
+        line = TextLine(line_id, 1, str(line_id))
+        cache.rows(line, line.bytes)
+    assert cache.entry_count == 2
+    assert cache.stats.line_invalidations == 1
+
+
+class _BrokenLineIds(Collection[int]):
+    def __contains__(self, value: object) -> bool:
+        return value == 1
+
+    def __iter__(self) -> Iterator[int]:
+        yield 1
+        raise RuntimeError("hostile iteration")
+
+    def __len__(self) -> int:
+        return 2
+
+
+def test_wrap_cache_contains_hostile_retention_iteration() -> None:
+    cache = TextWrapCache()
+    line = TextLine(1, 1, "one")
+    cache.rows(line, line.bytes)
+    with pytest.raises(ArgumentError) as failure:
+        cache.retain_lines(_BrokenLineIds())
+    assert failure.value.context["parameter"] == "line_ids"
+    assert failure.value.context["source"] == (
+        "avui.widgets.TextWrapCache.retain_lines"
+    )
+    assert cache.entry_count == 1
+
+
 def test_wrap_zero_width_empty_and_wide_cluster_fallback_are_total() -> None:
     cache = TextWrapCache()
     empty = TextLine(1, 0, "")
@@ -317,8 +382,13 @@ def test_replacement_orders_clamps_noops_and_rejects_evicted_points() -> None:
     )
     assert buffer.text == "oXwo"
     assert cursor == TextBufferPoint(first, 2)
-    with pytest.raises(IndexError, match="evicted line"):
+    with pytest.raises(ArgumentError, match="evicted line") as failure:
         buffer.replace(TextBufferPoint(second), TextBufferPoint(second), "x")
+    assert failure.value.context == {
+        "line_id": second,
+        "parameter": "begin",
+        "source": "avui.widgets.TextBuffer.replace",
+    }
 
 
 def test_public_records_enums_and_bounds_are_closed_and_immutable() -> None:
@@ -342,3 +412,33 @@ def test_public_records_enums_and_bounds_are_closed_and_immutable() -> None:
         line.bytes = "changed"  # type: ignore[misc]
     with pytest.raises(TypeError, match="callable"):
         TextBuffer().add_observer(None)  # type: ignore[arg-type]
+
+
+def test_structured_boundaries_reject_before_mutation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ArgumentError) as config_failure:
+        TextBufferConfig(max_lines=text_buffer_module._MAX_TEXT_BUFFER_LINES + 1)
+    assert config_failure.value.context["parameter"] == "max_lines"
+    assert config_failure.value.context["source"] == (
+        "avui.widgets.TextBufferConfig"
+    )
+
+    buffer = TextBuffer()
+    buffer.set_text("retained")
+    revision = buffer.revision
+    with pytest.raises(ArgumentError) as input_failure:
+        buffer.set_text(None)  # type: ignore[arg-type]
+    assert input_failure.value.context["parameter"] == "value"
+    assert buffer.text == "retained"
+    assert buffer.revision == revision
+
+    with pytest.raises(ArgumentError) as line_failure:
+        buffer.line(-1)
+    assert line_failure.value.context["parameter"] == "index"
+
+    monkeypatch.setattr(text_buffer_module, "_MAX_TEXT_BUFFER_OBSERVERS", 1)
+    buffer.add_observer(lambda _change: None)
+    with pytest.raises(LifecycleError) as observer_failure:
+        buffer.add_observer(lambda _change: None)
+    assert observer_failure.value.code == "runtime.text_buffer_observer_capacity"

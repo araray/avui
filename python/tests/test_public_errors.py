@@ -180,6 +180,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "widgets" / "operations_palette.py",
     PACKAGE_ROOT / "widgets" / "table.py",
     PACKAGE_ROOT / "widgets" / "text_area.py",
+    PACKAGE_ROOT / "widgets" / "text_buffer.py",
     PACKAGE_ROOT / "widgets" / "text_view.py",
 )
 

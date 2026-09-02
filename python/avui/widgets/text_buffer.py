@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from enum import Enum
 
+from avui.errors import ArgumentError, LifecycleError
 from avui.text import (
     REPLACEMENT_CHAR,
     Utf8Decoder,
@@ -24,19 +25,103 @@ _MAX_ESCAPE_BYTES = 128
 _MAX_SIGNED_64 = 2**63 - 1
 _MAX_UNSIGNED_64 = 2**64 - 1
 _APPEND_BATCH_BYTES = 4096
+_INPUT_CHUNK_BYTES = 64 * 1024
+_INPUT_CHUNK_CHARACTERS = 4096
+_MAX_TEXT_BUFFER_LINES = 1_100_001
+_MAX_TEXT_LINE_BYTES = 256 * 1024 * 1024 + 4096
+_MAX_TEXT_BUFFER_OBSERVERS = 4096
+_MAX_TEXT_WRAP_CACHE_ENTRIES = _MAX_TEXT_BUFFER_LINES
 
 
-def _bounded_nonnegative(value: int, name: str, maximum: int) -> None:
+def _text_buffer_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+    )
+
+
+def _bounded_nonnegative(
+    value: int,
+    label: str,
+    maximum: int,
+    *,
+    parameter: str,
+    source: str,
+) -> None:
     if type(value) is not int or not 0 <= value <= maximum:
-        raise ValueError(f"{name} must be an integer in range 0..{maximum}")
+        raise _text_buffer_argument(
+            f"{label} must be an integer in range 0..{maximum}",
+            parameter,
+            source,
+            context={"minimum": 0, "maximum": maximum},
+        )
 
 
-def _source_bytes(value: str | bytes, name: str) -> bytes:
-    if isinstance(value, bytes):
-        return value
-    if isinstance(value, str):
-        return scalar_text(value).encode("utf-8")
-    raise TypeError(f"{name} must be a string or bytes")
+def _bounded_text(
+    value: str,
+    label: str,
+    maximum: int,
+    *,
+    parameter: str,
+    source: str,
+) -> str:
+    if type(value) is not str:
+        raise _text_buffer_argument(
+            f"{label} must be a string",
+            parameter,
+            source,
+        )
+    normalized = scalar_text(value)
+    encoded_length = len(normalized.encode("utf-8"))
+    if encoded_length > maximum:
+        raise _text_buffer_argument(
+            f"{label} exceeds {maximum} UTF-8 bytes",
+            parameter,
+            source,
+            context={"maximum_bytes": maximum, "actual_bytes": encoded_length},
+        )
+    return normalized
+
+
+def _validate_source(value: str | bytes, parameter: str, source: str) -> None:
+    if type(value) not in (str, bytes):
+        raise _text_buffer_argument(
+            f"{parameter} must be a string or bytes",
+            parameter,
+            source,
+        )
+
+
+def _next_counter(value: int, resource: str, source: str) -> int:
+    if value >= _MAX_UNSIGNED_64:
+        raise LifecycleError(
+            f"{resource} exhausted its unsigned 64-bit domain",
+            code="runtime.text_buffer_counter_exhausted",
+            source=source,
+            context={"resource": resource, "maximum": _MAX_UNSIGNED_64},
+            remediation="Create a fresh text buffer or wrap cache.",
+        )
+    return value + 1
+
+
+def _add_counter(value: int, amount: int, resource: str, source: str) -> int:
+    if amount > _MAX_UNSIGNED_64 - value:
+        raise LifecycleError(
+            f"{resource} exhausted its unsigned 64-bit domain",
+            code="runtime.text_buffer_counter_exhausted",
+            source=source,
+            context={"resource": resource, "maximum": _MAX_UNSIGNED_64},
+            remediation="Create a fresh text buffer or wrap cache.",
+        )
+    return value + amount
 
 
 class TextWrap(str, Enum):
@@ -57,17 +142,37 @@ class TextBufferConfig:
     max_line_bytes: int = DEFAULT_TEXT_LINE_BYTES
 
     def __post_init__(self) -> None:
-        _bounded_nonnegative(self.max_lines, "text buffer max_lines", _MAX_SIGNED_64)
+        source = "avui.widgets.TextBufferConfig"
+        _bounded_nonnegative(
+            self.max_lines,
+            "text buffer max_lines",
+            _MAX_TEXT_BUFFER_LINES,
+            parameter="max_lines",
+            source=source,
+        )
         _bounded_nonnegative(
             self.max_line_bytes,
             "text buffer max_line_bytes",
-            _MAX_SIGNED_64,
+            _MAX_TEXT_LINE_BYTES,
+            parameter="max_line_bytes",
+            source=source,
         )
         if self.max_lines == 0:
-            raise ValueError("text buffer max_lines must be positive")
+            raise _text_buffer_argument(
+                "text buffer max_lines must be positive",
+                "max_lines",
+                source,
+                context={"minimum": 1, "maximum": _MAX_TEXT_BUFFER_LINES},
+            )
         if self.max_line_bytes < _TEXT_LINE_TRUNCATED_BYTES:
-            raise ValueError(
-                "text buffer max_line_bytes must fit the truncation marker"
+            raise _text_buffer_argument(
+                "text buffer max_line_bytes must fit the truncation marker",
+                "max_line_bytes",
+                source,
+                context={
+                    "minimum": _TEXT_LINE_TRUNCATED_BYTES,
+                    "maximum": _MAX_TEXT_LINE_BYTES,
+                },
             )
 
 
@@ -79,15 +184,34 @@ class TextLine:
     truncated: bool = False
 
     def __post_init__(self) -> None:
-        _bounded_nonnegative(self.id, "text line id", _MAX_UNSIGNED_64)
+        source = "avui.widgets.TextLine"
         _bounded_nonnegative(
-            self.revision, "text line revision", _MAX_UNSIGNED_64
+            self.id,
+            "text line id",
+            _MAX_UNSIGNED_64,
+            parameter="id",
+            source=source,
         )
-        if not isinstance(self.bytes, str):
-            raise TypeError("text line bytes must be stored as a string")
+        _bounded_nonnegative(
+            self.revision,
+            "text line revision",
+            _MAX_UNSIGNED_64,
+            parameter="revision",
+            source=source,
+        )
         if type(self.truncated) is not bool:
-            raise TypeError("text line truncated flag must be a boolean")
-        normalized = scalar_text(self.bytes)
+            raise _text_buffer_argument(
+                "text line truncated flag must be a boolean",
+                "truncated",
+                source,
+            )
+        normalized = _bounded_text(
+            self.bytes,
+            "text line bytes",
+            _MAX_TEXT_LINE_BYTES,
+            parameter="bytes",
+            source=source,
+        )
         if normalized != self.bytes:
             object.__setattr__(self, "bytes", normalized)
 
@@ -109,11 +233,34 @@ class TextBufferChange:
     count: int = 0
 
     def __post_init__(self) -> None:
+        source = "avui.widgets.TextBufferChange"
         if not isinstance(self.kind, TextBufferChangeKind):
-            raise TypeError("text buffer change kind must be a TextBufferChangeKind")
-        _bounded_nonnegative(self.line_id, "text buffer change line_id", _MAX_UNSIGNED_64)
-        _bounded_nonnegative(self.index, "text buffer change index", _MAX_SIGNED_64)
-        _bounded_nonnegative(self.count, "text buffer change count", _MAX_SIGNED_64)
+            raise _text_buffer_argument(
+                "text buffer change kind must be a TextBufferChangeKind",
+                "kind",
+                source,
+            )
+        _bounded_nonnegative(
+            self.line_id,
+            "text buffer change line_id",
+            _MAX_UNSIGNED_64,
+            parameter="line_id",
+            source=source,
+        )
+        _bounded_nonnegative(
+            self.index,
+            "text buffer change index",
+            _MAX_SIGNED_64,
+            parameter="index",
+            source=source,
+        )
+        _bounded_nonnegative(
+            self.count,
+            "text buffer change count",
+            _MAX_SIGNED_64,
+            parameter="count",
+            source=source,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,9 +269,20 @@ class TextBufferPoint:
     grapheme: int = 0
 
     def __post_init__(self) -> None:
-        _bounded_nonnegative(self.line_id, "text buffer point line_id", _MAX_UNSIGNED_64)
+        source = "avui.widgets.TextBufferPoint"
         _bounded_nonnegative(
-            self.grapheme, "text buffer point grapheme", _MAX_SIGNED_64
+            self.line_id,
+            "text buffer point line_id",
+            _MAX_UNSIGNED_64,
+            parameter="line_id",
+            source=source,
+        )
+        _bounded_nonnegative(
+            self.grapheme,
+            "text buffer point grapheme",
+            _MAX_SIGNED_64,
+            parameter="grapheme",
+            source=source,
         )
 
 
@@ -189,8 +347,12 @@ class TextBuffer:
 
     def __init__(self, config: TextBufferConfig | None = None) -> None:
         if config is not None and not isinstance(config, TextBufferConfig):
-            raise TypeError("TextBuffer config must be a TextBufferConfig")
-        self._config = config or TextBufferConfig()
+            raise _text_buffer_argument(
+                "TextBuffer config must be a TextBufferConfig",
+                "config",
+                "avui.widgets.TextBuffer",
+            )
+        self._config = TextBufferConfig() if config is None else config
         self._lines: deque[TextLine] = deque()
         self._line_byte_lengths: dict[int, int] = {}
         self._decoder = Utf8Decoder()
@@ -224,9 +386,18 @@ class TextBuffer:
 
     def line(self, index: int) -> TextLine:
         if type(index) is not int:
-            raise TypeError("text buffer line index must be an integer")
+            raise _text_buffer_argument(
+                "text buffer line index must be an integer",
+                "index",
+                "avui.widgets.TextBuffer.line",
+            )
         if not 0 <= index < len(self._lines):
-            raise IndexError("text buffer line index is out of range")
+            raise _text_buffer_argument(
+                "text buffer line index is out of range",
+                "index",
+                "avui.widgets.TextBuffer.line",
+                context={"minimum": 0, "maximum": len(self._lines) - 1},
+            )
         return self._lines[index]
 
     @property
@@ -234,7 +405,13 @@ class TextBuffer:
         return self._lines[-1]
 
     def find_line(self, line_id: int) -> int | None:
-        _bounded_nonnegative(line_id, "text buffer line id", _MAX_UNSIGNED_64)
+        _bounded_nonnegative(
+            line_id,
+            "text buffer line id",
+            _MAX_UNSIGNED_64,
+            parameter="line_id",
+            source="avui.widgets.TextBuffer.find_line",
+        )
         for index, line in enumerate(self._lines):
             if line.id == line_id:
                 return index
@@ -272,18 +449,18 @@ class TextBuffer:
         return len(self._observers)
 
     def set_text(self, value: str | bytes) -> None:
-        source = _source_bytes(value, "text buffer replacement")
+        _validate_source(value, "value", "avui.widgets.TextBuffer.set_text")
         self._reset_storage()
         self._bump_revision()
         self._notify(
             TextBufferChange(TextBufferChangeKind.RESET, self._lines[0].id, 0, 1)
         )
-        self.append_bytes(source)
+        self._append_source(value)
         self.finish_stream()
 
     def append_bytes(self, value: str | bytes) -> None:
-        source = _source_bytes(value, "text buffer input")
-        self._append_decoded(self._decoder.feed(source))
+        _validate_source(value, "value", "avui.widgets.TextBuffer.append_bytes")
+        self._append_source(value)
 
     def finish_stream(self) -> None:
         self._append_decoded(self._decoder.finish())
@@ -291,7 +468,13 @@ class TextBuffer:
         self._pending_escape = ""
 
     def consume_front_lines(self, count: int) -> int:
-        _bounded_nonnegative(count, "text buffer consume count", _MAX_SIGNED_64)
+        _bounded_nonnegative(
+            count,
+            "text buffer consume count",
+            _MAX_SIGNED_64,
+            parameter="count",
+            source="avui.widgets.TextBuffer.consume_front_lines",
+        )
         removed = min(count, len(self._lines) - 1)
         if removed == 0:
             return 0
@@ -299,7 +482,12 @@ class TextBuffer:
         for _ in range(removed):
             removed_line = self._lines.popleft()
             del self._line_byte_lengths[removed_line.id]
-        self._dropped_lines += removed
+        self._dropped_lines = _add_counter(
+            self._dropped_lines,
+            removed,
+            "text buffer dropped-lines counter",
+            "avui.widgets.TextBuffer.consume_front_lines",
+        )
         self._bump_revision()
         self._notify(
             TextBufferChange(
@@ -317,14 +505,36 @@ class TextBuffer:
         end: TextBufferPoint,
         value: str | bytes,
     ) -> TextBufferPoint:
-        if not isinstance(begin, TextBufferPoint) or not isinstance(
-            end, TextBufferPoint
-        ):
-            raise TypeError("text buffer replace points must be TextBufferPoint values")
+        source = "avui.widgets.TextBuffer.replace"
+        if not isinstance(begin, TextBufferPoint):
+            raise _text_buffer_argument(
+                "text buffer replace begin must be a TextBufferPoint",
+                "begin",
+                source,
+            )
+        if not isinstance(end, TextBufferPoint):
+            raise _text_buffer_argument(
+                "text buffer replace end must be a TextBufferPoint",
+                "end",
+                source,
+            )
+        _validate_source(value, "value", source)
         begin_index = self.find_line(begin.line_id)
         end_index = self.find_line(end.line_id)
-        if begin_index is None or end_index is None:
-            raise IndexError("text buffer replace point refers to an evicted line")
+        if begin_index is None:
+            raise _text_buffer_argument(
+                "text buffer replace begin refers to an evicted line",
+                "begin",
+                source,
+                context={"line_id": begin.line_id},
+            )
+        if end_index is None:
+            raise _text_buffer_argument(
+                "text buffer replace end refers to an evicted line",
+                "end",
+                source,
+                context={"line_id": end.line_id},
+            )
         if end_index < begin_index or (
             end_index == begin_index and end.grapheme < begin.grapheme
         ):
@@ -338,10 +548,30 @@ class TextBuffer:
 
         inserted = TextBuffer(self._config)
         inserted.set_text(value)
-        self._dropped_lines += inserted.dropped_lines
-        self._truncated_lines += inserted.truncated_lines
-        self._replacement_codepoints += inserted.replacement_codepoints
-        self._nul_codepoints += inserted.nul_codepoints
+        self._dropped_lines = _add_counter(
+            self._dropped_lines,
+            inserted.dropped_lines,
+            "text buffer dropped-lines counter",
+            source,
+        )
+        self._truncated_lines = _add_counter(
+            self._truncated_lines,
+            inserted.truncated_lines,
+            "text buffer truncated-lines counter",
+            source,
+        )
+        self._replacement_codepoints = _add_counter(
+            self._replacement_codepoints,
+            inserted.replacement_codepoints,
+            "text buffer replacement-codepoints counter",
+            source,
+        )
+        self._nul_codepoints = _add_counter(
+            self._nul_codepoints,
+            inserted.nul_codepoints,
+            "text buffer NUL-codepoints counter",
+            source,
+        )
         if inserted.dropped_lines:
             self._notify(
                 TextBufferChange(
@@ -357,6 +587,19 @@ class TextBuffer:
         replacement_truncated = [
             inserted.line(index).truncated for index in range(inserted.size)
         ]
+        inserted_line_count = len(replacement) - 1
+        if inserted_line_count > _MAX_UNSIGNED_64 - self._next_line_id:
+            raise LifecycleError(
+                "text line identity domain cannot fit the replacement",
+                code="runtime.text_buffer_counter_exhausted",
+                source=source,
+                context={
+                    "resource": "text line id",
+                    "required": inserted_line_count,
+                    "remaining": _MAX_UNSIGNED_64 - self._next_line_id,
+                },
+                remediation="Create a fresh text buffer before replacing text.",
+            )
         if (
             len(replacement) == 1
             and not replacement[0]
@@ -397,10 +640,15 @@ class TextBuffer:
         )
         first_truncated = replacement_truncated[0] or newly_truncated
         if newly_truncated and not replacement_truncated[0]:
-            self._truncated_lines += 1
+            self._truncated_lines = _add_counter(
+                self._truncated_lines,
+                1,
+                "text buffer truncated-lines counter",
+                source,
+            )
         retained = TextLine(
             retained.id,
-            self._next_counter(retained.revision, "text line revision"),
+            _next_counter(retained.revision, "text line revision", source),
             bounded,
             first_truncated,
         )
@@ -426,7 +674,12 @@ class TextBuffer:
                 replacement_truncated[replacement_index] or newly_truncated
             )
             if newly_truncated and not replacement_truncated[replacement_index]:
-                self._truncated_lines += 1
+                self._truncated_lines = _add_counter(
+                    self._truncated_lines,
+                    1,
+                    "text buffer truncated-lines counter",
+                    source,
+                )
             line_id = self._take_line_id()
             self._lines.insert(
                 insert_index, TextLine(line_id, 1, bounded, truncated)
@@ -447,7 +700,12 @@ class TextBuffer:
         while len(self._lines) > self._config.max_lines:
             evicted = self._lines.popleft()
             del self._line_byte_lengths[evicted.id]
-            self._dropped_lines += 1
+            self._dropped_lines = _add_counter(
+                self._dropped_lines,
+                1,
+                "text buffer dropped-lines counter",
+                source,
+            )
             self._bump_revision()
             self._notify(
                 TextBufferChange(
@@ -468,17 +726,35 @@ class TextBuffer:
 
     def add_observer(self, observer: Observer) -> int:
         if not callable(observer):
-            raise TypeError("text buffer observer must be callable")
+            raise _text_buffer_argument(
+                "text buffer observer must be callable",
+                "observer",
+                "avui.widgets.TextBuffer.add_observer",
+            )
+        if len(self._observers) >= _MAX_TEXT_BUFFER_OBSERVERS:
+            raise LifecycleError(
+                "text buffer observer capacity is exhausted",
+                code="runtime.text_buffer_observer_capacity",
+                source="avui.widgets.TextBuffer.add_observer",
+                context={"maximum": _MAX_TEXT_BUFFER_OBSERVERS},
+                remediation="Remove an existing observer before adding another.",
+            )
         observer_id = self._next_observer_id
-        self._next_observer_id = self._next_counter(
-            self._next_observer_id, "text buffer observer id"
+        self._next_observer_id = _next_counter(
+            self._next_observer_id,
+            "text buffer observer id",
+            "avui.widgets.TextBuffer.add_observer",
         )
         self._observers.append((observer_id, observer))
         return observer_id
 
     def remove_observer(self, observer_id: int) -> bool:
         _bounded_nonnegative(
-            observer_id, "text buffer observer id", _MAX_UNSIGNED_64
+            observer_id,
+            "text buffer observer id",
+            _MAX_UNSIGNED_64,
+            parameter="observer_id",
+            source="avui.widgets.TextBuffer.remove_observer",
         )
         for index, (candidate, _observer) in enumerate(self._observers):
             if candidate == observer_id:
@@ -487,9 +763,9 @@ class TextBuffer:
         return False
 
     def _reset_storage(self) -> None:
+        line = TextLine(self._take_line_id())
         self._lines.clear()
         self._line_byte_lengths.clear()
-        line = TextLine(self._take_line_id())
         self._lines.append(line)
         self._line_byte_lengths[line.id] = 0
         self._decoder = Utf8Decoder()
@@ -497,15 +773,40 @@ class TextBuffer:
         self._pending_escape = ""
         self._ignore_lf = False
 
+    def _append_source(self, value: str | bytes) -> None:
+        if type(value) is bytes:
+            for offset in range(0, len(value), _INPUT_CHUNK_BYTES):
+                decoded = self._decoder.feed(value[offset : offset + _INPUT_CHUNK_BYTES])
+                self._append_decoded(decoded)
+            return
+        assert isinstance(value, str)
+        for offset in range(0, len(value), _INPUT_CHUNK_CHARACTERS):
+            fragment = scalar_text(value[offset : offset + _INPUT_CHUNK_CHARACTERS])
+            self._append_decoded(self._decoder.feed(fragment.encode("utf-8")))
+
     def _append_decoded(self, decoded: str) -> None:
         batch = _AppendBatch([])
         for character in decoded:
             if character == "\0":
                 character = REPLACEMENT_CHAR
-                self._nul_codepoints += 1
-                self._replacement_codepoints += 1
+                next_nul = _next_counter(
+                    self._nul_codepoints,
+                    "text buffer NUL-codepoints counter",
+                    "avui.widgets.TextBuffer.append_bytes",
+                )
+                next_replacement = _next_counter(
+                    self._replacement_codepoints,
+                    "text buffer replacement-codepoints counter",
+                    "avui.widgets.TextBuffer.append_bytes",
+                )
+                self._nul_codepoints = next_nul
+                self._replacement_codepoints = next_replacement
             elif character == REPLACEMENT_CHAR:
-                self._replacement_codepoints += 1
+                self._replacement_codepoints = _next_counter(
+                    self._replacement_codepoints,
+                    "text buffer replacement-codepoints counter",
+                    "avui.widgets.TextBuffer.append_bytes",
+                )
             self._append_filtered(ord(character), character, batch)
             if batch.byte_length >= _APPEND_BATCH_BYTES:
                 self._flush_append(batch)
@@ -615,7 +916,11 @@ class TextBuffer:
             return
         self._lines[-1] = TextLine(
             current.id,
-            self._next_counter(current.revision, "text line revision"),
+            _next_counter(
+                current.revision,
+                "text line revision",
+                "avui.widgets.TextBuffer.append_bytes",
+            ),
             candidate,
             False,
         )
@@ -632,14 +937,22 @@ class TextBuffer:
         )
         self._lines[-1] = TextLine(
             current.id,
-            self._next_counter(current.revision, "text line revision"),
+            _next_counter(
+                current.revision,
+                "text line revision",
+                "avui.widgets.TextBuffer.append_bytes",
+            ),
             prefix + TEXT_LINE_TRUNCATED,
             True,
         )
         self._line_byte_lengths[current.id] = len(
             self._lines[-1].bytes.encode("utf-8")
         )
-        self._truncated_lines += 1
+        self._truncated_lines = _next_counter(
+            self._truncated_lines,
+            "text buffer truncated-lines counter",
+            "avui.widgets.TextBuffer.append_bytes",
+        )
         self._mutate_line()
 
     def _mutate_line(self) -> None:
@@ -655,10 +968,15 @@ class TextBuffer:
         )
 
     def _start_line(self) -> None:
+        line = TextLine(self._take_line_id())
         if len(self._lines) == self._config.max_lines:
             evicted = self._lines.popleft()
             del self._line_byte_lengths[evicted.id]
-            self._dropped_lines += 1
+            self._dropped_lines = _next_counter(
+                self._dropped_lines,
+                "text buffer dropped-lines counter",
+                "avui.widgets.TextBuffer.append_bytes",
+            )
             self._bump_revision()
             self._notify(
                 TextBufferChange(
@@ -668,7 +986,6 @@ class TextBuffer:
                     1,
                 )
             )
-        line = TextLine(self._take_line_id())
         self._lines.append(line)
         self._line_byte_lengths[line.id] = 0
         self._bump_revision()
@@ -688,19 +1005,19 @@ class TextBuffer:
 
     def _take_line_id(self) -> int:
         line_id = self._next_line_id
-        self._next_line_id = self._next_counter(line_id, "text line id")
+        self._next_line_id = _next_counter(
+            line_id,
+            "text line id",
+            "avui.widgets.TextBuffer",
+        )
         return line_id
 
     def _bump_revision(self) -> None:
-        self._revision = self._next_counter(
-            self._revision, "text buffer revision"
+        self._revision = _next_counter(
+            self._revision,
+            "text buffer revision",
+            "avui.widgets.TextBuffer",
         )
-
-    @staticmethod
-    def _next_counter(value: int, name: str) -> int:
-        if value >= _MAX_UNSIGNED_64:
-            raise OverflowError(f"{name} exhausted its unsigned 64-bit domain")
-        return value + 1
 
 
 def _utf8_prefix(value: str, byte_limit: int) -> str:
@@ -730,19 +1047,37 @@ class WrappedTextRow:
     grapheme_end: int = 0
 
     def __post_init__(self) -> None:
-        if not isinstance(self.text, str):
-            raise TypeError("wrapped text row text must be a string")
-        normalized = scalar_text(self.text)
+        source = "avui.widgets.WrappedTextRow"
+        normalized = _bounded_text(
+            self.text,
+            "wrapped text row text",
+            _MAX_TEXT_LINE_BYTES,
+            parameter="text",
+            source=source,
+        )
         if normalized != self.text:
             object.__setattr__(self, "text", normalized)
         _bounded_nonnegative(
-            self.grapheme_start, "wrapped row grapheme_start", _MAX_SIGNED_64
+            self.grapheme_start,
+            "wrapped row grapheme_start",
+            _MAX_SIGNED_64,
+            parameter="grapheme_start",
+            source=source,
         )
         _bounded_nonnegative(
-            self.grapheme_end, "wrapped row grapheme_end", _MAX_SIGNED_64
+            self.grapheme_end,
+            "wrapped row grapheme_end",
+            _MAX_SIGNED_64,
+            parameter="grapheme_end",
+            source=source,
         )
         if self.grapheme_end < self.grapheme_start:
-            raise ValueError("wrapped row grapheme range must be ordered")
+            raise _text_buffer_argument(
+                "wrapped row grapheme range must be ordered",
+                "grapheme_end",
+                source,
+                context={"grapheme_start": self.grapheme_start},
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -753,19 +1088,34 @@ class TextWrapCacheStats:
     layout_invalidations: int = 0
 
     def __post_init__(self) -> None:
-        _bounded_nonnegative(self.hits, "text wrap cache hits", _MAX_UNSIGNED_64)
+        source = "avui.widgets.TextWrapCacheStats"
         _bounded_nonnegative(
-            self.misses, "text wrap cache misses", _MAX_UNSIGNED_64
+            self.hits,
+            "text wrap cache hits",
+            _MAX_UNSIGNED_64,
+            parameter="hits",
+            source=source,
+        )
+        _bounded_nonnegative(
+            self.misses,
+            "text wrap cache misses",
+            _MAX_UNSIGNED_64,
+            parameter="misses",
+            source=source,
         )
         _bounded_nonnegative(
             self.line_invalidations,
             "text wrap cache line_invalidations",
             _MAX_UNSIGNED_64,
+            parameter="line_invalidations",
+            source=source,
         )
         _bounded_nonnegative(
             self.layout_invalidations,
             "text wrap cache layout_invalidations",
             _MAX_UNSIGNED_64,
+            parameter="layout_invalidations",
+            source=source,
         )
 
 
@@ -820,57 +1170,161 @@ class TextWrapCache:
 
     def set_layout(self, wrap: TextWrap, content_width: int) -> None:
         if not isinstance(wrap, TextWrap):
-            raise TypeError("text wrap layout must use a TextWrap value")
+            raise _text_buffer_argument(
+                "text wrap layout must use a TextWrap value",
+                "wrap",
+                "avui.widgets.TextWrapCache.set_layout",
+            )
         if type(content_width) is not int or not -(2**31) <= content_width < 2**31:
-            raise ValueError("text wrap content width must be a signed 32-bit integer")
+            raise _text_buffer_argument(
+                "text wrap content width must be a signed 32-bit integer",
+                "content_width",
+                "avui.widgets.TextWrapCache.set_layout",
+                context={"minimum": -(2**31), "maximum": 2**31 - 1},
+            )
         width = max(content_width, 0)
         if self._wrap is wrap and self._content_width == width:
             return
+        next_invalidations = _next_counter(
+            self._layout_invalidations,
+            "text wrap cache layout-invalidations counter",
+            "avui.widgets.TextWrapCache.set_layout",
+        )
         self._wrap = wrap
         self._content_width = width
         self._entries.clear()
-        self._layout_invalidations += 1
+        self._layout_invalidations = next_invalidations
 
     def rows(self, line: TextLine, plain_text: str) -> tuple[WrappedTextRow, ...]:
         if not isinstance(line, TextLine):
-            raise TypeError("text wrap cache requires a TextLine")
-        if not isinstance(plain_text, str):
-            raise TypeError("text wrap cache plain text must be a string")
+            raise _text_buffer_argument(
+                "text wrap cache requires a TextLine",
+                "line",
+                "avui.widgets.TextWrapCache.rows",
+            )
+        if type(plain_text) is not str:
+            raise _text_buffer_argument(
+                "text wrap cache plain text must be a string",
+                "plain_text",
+                "avui.widgets.TextWrapCache.rows",
+            )
         found = self._entries.get(line.id)
         if found is not None and found.revision == line.revision:
-            self._hits += 1
+            self._hits = _next_counter(
+                self._hits,
+                "text wrap cache hits counter",
+                "avui.widgets.TextWrapCache.rows",
+            )
             return found.rows
-        self._misses += 1
-        entry = _WrapEntry(line.revision, self._compute(scalar_text(plain_text)))
+        owned_text = _bounded_text(
+            plain_text,
+            "text wrap cache plain text",
+            _MAX_TEXT_LINE_BYTES,
+            parameter="plain_text",
+            source="avui.widgets.TextWrapCache.rows",
+        )
+        entry = _WrapEntry(line.revision, self._compute(owned_text))
+        next_misses = _next_counter(
+            self._misses,
+            "text wrap cache misses counter",
+            "avui.widgets.TextWrapCache.rows",
+        )
+        if found is None and len(self._entries) >= _MAX_TEXT_WRAP_CACHE_ENTRIES:
+            del self._entries[next(iter(self._entries))]
+            self._line_invalidations = _next_counter(
+                self._line_invalidations,
+                "text wrap cache line-invalidations counter",
+                "avui.widgets.TextWrapCache.rows",
+            )
         self._entries[line.id] = entry
+        self._misses = next_misses
         return entry.rows
 
     def invalidate_line(self, line_id: int) -> None:
-        _bounded_nonnegative(line_id, "text wrap cache line id", _MAX_UNSIGNED_64)
-        if self._entries.pop(line_id, None) is not None:
-            self._line_invalidations += 1
+        _bounded_nonnegative(
+            line_id,
+            "text wrap cache line id",
+            _MAX_UNSIGNED_64,
+            parameter="line_id",
+            source="avui.widgets.TextWrapCache.invalidate_line",
+        )
+        if line_id in self._entries:
+            next_invalidations = _next_counter(
+                self._line_invalidations,
+                "text wrap cache line-invalidations counter",
+                "avui.widgets.TextWrapCache.invalidate_line",
+            )
+            del self._entries[line_id]
+            self._line_invalidations = next_invalidations
 
     def retain_lines(self, line_ids: Collection[int]) -> int:
         """Discard entries whose stable IDs are no longer retained."""
 
-        if isinstance(line_ids, (str, bytes)):
-            raise TypeError("text wrap retained line IDs must be a collection")
+        source = "avui.widgets.TextWrapCache.retain_lines"
+        if isinstance(line_ids, (str, bytes)) or not isinstance(
+            line_ids, Collection
+        ):
+            raise _text_buffer_argument(
+                "text wrap retained line IDs must be a collection",
+                "line_ids",
+                source,
+            )
         retained: set[int] = set()
-        for line_id in line_ids:
+        try:
+            iterator = iter(line_ids)
+        except Exception as error:
+            raise _text_buffer_argument(
+                "text wrap retained line IDs could not be read safely",
+                "line_ids",
+                source,
+            ) from error
+        for index in range(_MAX_TEXT_WRAP_CACHE_ENTRIES + 1):
+            try:
+                line_id = next(iterator)
+            except StopIteration:
+                break
+            except Exception as error:
+                raise _text_buffer_argument(
+                    "text wrap retained line IDs could not be read safely",
+                    "line_ids",
+                    source,
+                ) from error
+            if index == _MAX_TEXT_WRAP_CACHE_ENTRIES:
+                raise _text_buffer_argument(
+                    "text wrap retained line IDs exceed the cache capacity",
+                    "line_ids",
+                    source,
+                    context={"maximum": _MAX_TEXT_WRAP_CACHE_ENTRIES},
+                )
             _bounded_nonnegative(
-                line_id, "text wrap cache retained line id", _MAX_UNSIGNED_64
+                line_id,
+                "text wrap cache retained line id",
+                _MAX_UNSIGNED_64,
+                parameter="line_ids",
+                source=source,
             )
             retained.add(line_id)
         stale = tuple(line_id for line_id in self._entries if line_id not in retained)
+        next_invalidations = _add_counter(
+            self._line_invalidations,
+            len(stale),
+            "text wrap cache line-invalidations counter",
+            source,
+        )
         for line_id in stale:
             del self._entries[line_id]
-        self._line_invalidations += len(stale)
+        self._line_invalidations = next_invalidations
         return len(stale)
 
     def clear(self) -> None:
         if self._entries:
+            next_invalidations = _next_counter(
+                self._layout_invalidations,
+                "text wrap cache layout-invalidations counter",
+                "avui.widgets.TextWrapCache.clear",
+            )
             self._entries.clear()
-            self._layout_invalidations += 1
+            self._layout_invalidations = next_invalidations
 
     def _compute(self, value: str) -> tuple[WrappedTextRow, ...]:
         parts = tuple(

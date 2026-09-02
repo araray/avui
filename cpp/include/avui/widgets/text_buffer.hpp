@@ -20,6 +20,10 @@
 namespace avui::widgets {
 
 inline constexpr std::size_t kDefaultTextLineBytes = 64 * 1024;
+inline constexpr std::size_t kMaxTextBufferLines = 1'100'001;
+inline constexpr std::size_t kMaxTextLineBytes = 256 * 1024 * 1024 + 4096;
+inline constexpr std::size_t kMaxTextBufferObservers = 4096;
+inline constexpr std::size_t kMaxTextWrapCacheEntries = kMaxTextBufferLines;
 inline constexpr const char* kTextLineTruncated =
     "\xE2\x80\xA6 [line truncated]";
 

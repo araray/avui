@@ -92,16 +92,18 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- TextArea is reconciled with restored files 04–05 and 12–14. The existing
-  grapheme editing, wrapping, stable scrolling, selection, search, incremental
-  decoding, sanitization, line limits, and wrap-cache behavior remain intact;
-  Python public validation is now structured, bounded, address-aware, and
-  atomic. Both native text surfaces scan at most 4 KiB into a 1 KiB query and
-  cap dynamic ASCII style-part names at 256 bytes. AVUI-PY-007 now covers **27
-  complete implementation modules**; its manifest-scoped inventory is **352
-  sites across 52 files**. Next are `widgets/text_buffer.py` at 16,
-  `widgets/canvas_widget.py` at 15, `widgets/agent_graph.py` at 14, and
-  `widgets/list_view.py` at 13. CI remains explicitly out of scope.
+- TextArea and the shared TextBuffer substrate are reconciled with restored
+  files 04–06 and 12–14. TextBuffer decodes even a single huge caller input in
+  fixed chunks, applies hard cross-runtime config/observer/wrap-cache ceilings,
+  visibly counts cache eviction, contains hostile retention iteration, checks
+  monotonic counter exhaustion, and preserves exact evicted identities. Its
+  complete Python public boundary is structured and mutation-safe. AVUI-PY-007
+  now covers **28 complete implementation modules**; its manifest-scoped
+  inventory is **336 sites across 51 files**. Next are
+  `widgets/canvas_widget.py` at 15, `widgets/agent_graph.py` at 14,
+  `widgets/list_view.py` at 13, then `data/command_provider.py`,
+  `data/manager.py`, `data/system.py`, and `style/tokens.py` at 11 each. CI
+  remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17143,3 +17145,53 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/widgets/text_buffer.py` boundary while preserving bounded
   incremental UTF-8 decoding, escape-state sanitization, stable line identity,
   edit replacement, observer delivery, and wrap-cache semantics.
+
+### R106 — bounded shared TextBuffer substrate (AVUI-WID-015 HARDENING; AVUI-SEC-004 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled restored files 04–06's text-layout, stream-decoding, and visible
+  bounded-retention rules plus files 12–14's structured-failure and hostile
+  resource rules against `widgets/text_buffer` in both runtimes. Existing
+  grapheme-safe hard truncation, incremental UTF-8/escape filtering, stable
+  line identities, revision-keyed wrapping, edit replacement, and drop
+  accounting remain intact.
+- A single large `append_bytes`/`set_text` call is now decoded through fixed
+  64 KiB byte chunks in C++ and Python; Python string input is scalar-normalized
+  in 4,096-character pieces. Split multibyte sequences remain decoder-owned,
+  so internal chunking does not introduce replacement characters. This removes
+  the former whole-call transient decode allocation while preserving streaming
+  semantics.
+- Configuration is capped compatibly with the bounded AgentTranscript
+  projection: 1,100,001 retained lines and 256 MiB + 4 KiB per line. Observer
+  registration stops at 4,096, wrap caches stop at the same line ceiling, and
+  automatic cache eviction increments the public invalidation statistic.
+  Python wrap retention consumes hostile collections only through that
+  ceiling and leaves the cache unchanged on iteration failure. Monotonic line,
+  observer, revision, decode, drop, truncation, and cache counters now fail on
+  exhaustion rather than wrapping; reset/newline paths reserve the next stable
+  identity before destructive mutation. Native newline eviction now reports
+  the exact evicted identity instead of zero.
+- Converted all **18** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/widgets/text_buffer.py`; **16** were reachable through curated
+  public symbols. Config/value records, construction, line lookup, streaming,
+  replacement, observers, layout/cache access, invalidation, and retention now
+  fail through catch-compatible `ArgumentError`, while resource/counter
+  exhaustion uses stable `LifecycleError` codes. Rejected `set_text` values are
+  validated before reset, so retained text and revision remain unchanged. The
+  whole module is in the no-bare-builtins source gate.
+- `docs/progress_matrix.md` and `docs/python_errors.md` record the reconciled
+  evidence. AVUI-PY-007 advances to **28 converted modules**; its independently
+  rerun manifest audit is **336 sites across 51 files**. Next are
+  `widgets/canvas_widget.py` at 15, `widgets/agent_graph.py` at 14,
+  `widgets/list_view.py` at 13, then `data/command_provider.py`,
+  `data/manager.py`, `data/system.py`, and `style/tokens.py` at 11 each.
+- Verification is green: **30 focused Python TextBuffer/public-error tests**
+  and **18 focused native TextBuffer/wrap-cache registrations** pass; the
+  complete Python suite passes **1,960 tests with 18 expected platform skips**,
+  and the complete native CTest suite passes all **1,607 registrations**. Ruff
+  is clean for owned Python/scripts, strict mypy is clean across all **230
+  source modules**, generated Python API/config-schema artifacts have no drift,
+  and diff hygiene is clean. No CI/workflow file was touched.
+- Next practical non-CI slice: reconcile and convert
+  `python/avui/widgets/canvas_widget.py`, preserving bounded custom-renderer
+  metadata, paint/measure callback ownership, worker delegation, and lifecycle
+  cleanup.
