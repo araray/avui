@@ -9,8 +9,9 @@ from dataclasses import dataclass, replace
 import os
 import threading
 from types import MappingProxyType
+from typing import cast
 
-from avui.runtime import Lane, Message, PostResult
+from avui.runtime import BlockingWorkRejectedError, Lane, Message, PostResult
 from avui.secrets import SecretProvider, SecretResolutionLimits
 
 from .command import (
@@ -19,6 +20,7 @@ from .command import (
     CommandRunResult,
     CommandSpec,
     CommandTask,
+    run_command,
     run_command_async,
 )
 from .execution import (
@@ -92,7 +94,7 @@ class OverlapCounters:
 class _RunState:
     task: CommandTask | _AsyncCommandTask
     generation: int
-    timeout_timer: int
+    timeout_timer: int | asyncio.TimerHandle
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,7 +186,7 @@ class CommandProvider(Provider):
             and stderr_log is None
             and os.name == "posix"
         )
-        self._executor = executor or default_command_executor()
+        self._executor = executor
         self._execute = execute
         self._sandbox_hooks = sandbox_hooks
         self._secret_provider = secret_provider
@@ -198,6 +200,7 @@ class CommandProvider(Provider):
         self._next_run_id = 1
         self._queued_run = False
         self._generation = 0
+        self._loop_poll_timer: asyncio.TimerHandle | None = None
         self._completion_key = f"command-complete:{config.id}"
         if spec.shell and shell_warning is not None:
             shell_warning(config.id)
@@ -250,10 +253,12 @@ class CommandProvider(Provider):
         self._schedule_due(delay)
 
     def on_stop(self) -> None:
+        if self._loop_poll_timer is not None:
+            self._cancel_loop_timer(self._loop_poll_timer)
+            self._loop_poll_timer = None
         for run in tuple(self._runs.values()):
             run.task.cancel()
-            if run.timeout_timer:
-                self.provider_scheduler.cancel(run.timeout_timer)
+            self._cancel_run_timer(run.timeout_timer)
         discarded = len(self._runs)
         self._runs.clear()
         self._superseded_runs.clear()
@@ -285,6 +290,7 @@ class CommandProvider(Provider):
 
         def due() -> None:
             self._poll_timer = 0
+            self._loop_poll_timer = None
             if generation != self._generation:
                 return
             if rebind:
@@ -292,14 +298,48 @@ class CommandProvider(Provider):
             else:
                 self._run_due()
 
-        self._poll_timer = self.provider_scheduler.call_later(
-            delay_ms, due, self.provider_scope
-        )
+        context = self._context
+        if context is not None and context._call_later is not None:
+            self._loop_poll_timer = context._call_later(delay_ms / 1000, due)
+        else:
+            self._poll_timer = self.provider_scheduler.call_later(
+                delay_ms, due, self.provider_scope
+            )
 
     def _cancel_poll_timer(self) -> None:
+        if self._loop_poll_timer is not None:
+            self._cancel_loop_timer(self._loop_poll_timer)
+            self._loop_poll_timer = None
         if self._poll_timer and self._context is not None:
             self.provider_scheduler.cancel(self._poll_timer)
             self._poll_timer = 0
+
+    def _cancel_run_timer(self, timer: int | asyncio.TimerHandle) -> None:
+        if isinstance(timer, asyncio.TimerHandle):
+            self._cancel_loop_timer(timer)
+        elif timer and self._context is not None:
+            self.provider_scheduler.cancel(timer)
+
+    def _cancel_loop_timer(self, timer: asyncio.TimerHandle) -> None:
+        context = self._context
+        if context is not None and context._cancel_timer is not None:
+            context._cancel_timer(timer)
+        else:
+            timer.cancel()
+
+    def _schedule_run_timer(
+        self,
+        delay_ms: int,
+        callback: Callable[[], None],
+    ) -> int | asyncio.TimerHandle:
+        context = self._context
+        if context is not None and context._call_later is not None:
+            return context._call_later(delay_ms / 1000, callback)
+        return self.provider_scheduler.call_later(
+            delay_ms,
+            callback,
+            self.provider_scope,
+        )
 
     def _run_rebind(self) -> None:
         if self.state is ProviderState.FAILED:
@@ -389,8 +429,38 @@ class CommandProvider(Provider):
                 f"avui-provider-command:{self.id}:{self._next_run_id}",
             )
             task = _AsyncCommandTask(future, token)
+        elif (
+            self._executor is None
+            and context is not None
+            and context._spawn_task is not None
+            and context._run_blocking is not None
+        ):
+            params = dict(self._params)
+
+            def work() -> CommandRunResult:
+                return run_command(
+                    self._spec,
+                    params,
+                    timeout_ms=self.config.timeout_ms,
+                    cancellation=token,
+                    secret_provider=self._secret_provider,
+                    secret_limits=self._secret_limits,
+                    sandbox_hooks=self._sandbox_hooks,
+                    stderr_log=self._stderr_log,
+                    execute=self._execute,
+                )
+
+            future = cast(
+                asyncio.Task[CommandRunResult],
+                context._spawn_task(
+                    context._run_blocking(work),
+                    f"avui-provider-command-worker:{self.id}:{self._next_run_id}",
+                ),
+            )
+            task = _AsyncCommandTask(future, token)
         else:
-            task = self._executor.submit(
+            executor = self._executor or default_command_executor()
+            task = executor.submit(
                 self._spec,
                 dict(self._params),
                 timeout_ms=self.config.timeout_ms,
@@ -411,10 +481,9 @@ class CommandProvider(Provider):
             return False
         run_id = self._next_run_id
         self._next_run_id += 1
-        timeout_timer = self.provider_scheduler.call_later(
+        timeout_timer = self._schedule_run_timer(
             self.config.timeout_ms,
             lambda: self._on_run_timeout(run_id),
-            self.provider_scope,
         )
         self._runs[run_id] = _RunState(
             task, self._generation, timeout_timer
@@ -449,8 +518,7 @@ class CommandProvider(Provider):
         self._superseded_runs.difference_update(ready)
         self._update_active_gauge()
         for state in completed:
-            if state.timeout_timer:
-                self.provider_scheduler.cancel(state.timeout_timer)
+            self._cancel_run_timer(state.timeout_timer)
             try:
                 result = state.task.future.result()
             except (CancelledError, asyncio.CancelledError):
@@ -458,6 +526,15 @@ class CommandProvider(Provider):
                     PollResult(no_sample=True),
                     cancelled=True,
                     outcome=ExecOutcome.CANCELLED,
+                )
+            except BlockingWorkRejectedError:
+                self._bump("executor_rejected")
+                result = CommandRunResult(
+                    PollResult.failure(
+                        "executor submission queue full "
+                        "(AVUI-RUN-040 bounded skip)"
+                    ),
+                    outcome=ExecOutcome.SPAWN_FAILED,
                 )
             except BaseException:
                 result = CommandRunResult(

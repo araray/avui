@@ -2,16 +2,29 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 import ctypes
 import json
 import os
 from pathlib import Path
 import sys
+import threading
 import time
 
 import pytest
 
+from avui import Application
+from avui.backend import HeadlessBackend
+from avui.data import (
+    CommandProvider,
+    CommandSpec,
+    CommandStreamProvider,
+    ParserSpec,
+    ProviderConfig,
+    ProviderState,
+    Sample,
+)
 from avui.data._win32_execution import (
     _INFINITE,
     _IO_COUNTERS,
@@ -36,6 +49,8 @@ from avui.data.execution import (
     StderrDisposition,
     run_process,
 )
+from avui.runtime import ScopeKind
+from avui.widgets import Label
 
 
 class FakeWindowsProcess:
@@ -273,6 +288,145 @@ def test_windows_supervisor_cancellation_timeout_and_failures_are_safe() -> None
     assert "RuntimeError" in read.error
     assert "private pipe detail" not in read.error
     assert read_process.terminated
+
+
+@pytest.mark.asyncio
+async def test_scoped_command_provider_awaits_win32_supervisor_off_loop() -> None:
+    process = FakeWindowsProcess(done=False, stdout=(), stderr=())
+    api = FakeWindowsApi(process)
+    entered = threading.Event()
+    worker_thread = 0
+
+    def execute(spec, cancellation, stdout, stderr):  # type: ignore[no-untyped-def]
+        nonlocal worker_thread
+        worker_thread = threading.get_ident()
+        entered.set()
+        return run_windows_process(
+            spec,
+            cancellation,
+            stdout,
+            stderr,
+            on_output_idle=None,
+            retain_stdout=True,
+            api=api,
+        )
+
+    app = Application(
+        id="scoped-win32-command",
+        backend=HeadlessBackend(),
+        blocking_workers=1,
+        blocking_queue_capacity=1,
+    )
+    app.set_root(Label("Win32 command"))
+    provider = CommandProvider(
+        ProviderConfig("command", timeout_ms=60_000, jitter=0.0),
+        CommandSpec(("child",), parser=ParserSpec("jsonl")),
+        execute=execute,
+    )
+    app.providers.add(provider)
+    loop_thread = threading.get_ident()
+
+    running = asyncio.create_task(app.run_until_stopped())
+    try:
+        for _ in range(300):
+            if entered.is_set():
+                break
+            await asyncio.sleep(0.005)
+        else:
+            pytest.fail("portable Win32 command supervisor did not start")
+        scope = provider.provider_scope
+        counters = app.providers.application.async_runtime.counters(scope)
+        assert scope.kind is ScopeKind.PROVIDER
+        assert counters.active == 2
+        assert counters.active_timers == 1
+        assert worker_thread not in {0, loop_thread}
+        assert app.workers.counters.submitted == 1
+        assert app.workers.counters.active == 1
+    finally:
+        app.stop(reason="cancel scoped Win32 command")
+
+    assert await asyncio.wait_for(running, timeout=2) == 0
+    assert process.terminated and process.closed
+    assert provider.state is ProviderState.STOPPED
+    assert scope.torn_down
+    assert app.workers.counters.cancelled == 1
+
+
+@pytest.mark.asyncio
+async def test_scoped_command_stream_preserves_win32_incremental_delivery() -> None:
+    process = FakeWindowsProcess(
+        done=False,
+        stdout=(b'{"state":"streaming","value":7}\n',),
+        stderr=(),
+    )
+    api = FakeWindowsApi(process)
+    entered = threading.Event()
+    worker_thread = 0
+
+    def execute(  # type: ignore[no-untyped-def]
+        spec,
+        cancellation,
+        stdout,
+        stderr,
+        output_idle,
+    ):
+        nonlocal worker_thread
+        worker_thread = threading.get_ident()
+        entered.set()
+        return run_windows_process(
+            spec,
+            cancellation,
+            stdout,
+            stderr,
+            on_output_idle=output_idle,
+            retain_stdout=False,
+            api=api,
+        )
+
+    app = Application(
+        id="scoped-win32-stream",
+        backend=HeadlessBackend(),
+        blocking_workers=1,
+        blocking_queue_capacity=1,
+    )
+    app.set_root(Label("Win32 command stream"))
+    provider = CommandStreamProvider(
+        ProviderConfig("stream", timeout_ms=60_000, jitter=0.0),
+        CommandSpec(("child",), parser=ParserSpec("jsonl")),
+        execute=execute,
+    )
+    samples: list[Sample] = []
+    app.providers.add(provider)
+    app.providers.subscribe("stream", samples.append)
+    loop_thread = threading.get_ident()
+
+    running = asyncio.create_task(app.run_until_stopped())
+    try:
+        for _ in range(400):
+            if samples:
+                break
+            await asyncio.sleep(0.005)
+        else:
+            pytest.fail("portable Win32 stream did not emit incrementally")
+        scope = provider.provider_scope
+        counters = app.providers.application.async_runtime.counters(scope)
+        assert entered.is_set()
+        assert samples[0].value == [{"state": "streaming", "value": 7}]
+        assert provider.stream_counters.records == 1
+        assert provider.stream_counters.time_flushes == 1
+        assert counters.active == 2
+        assert counters.active_timers == 1
+        assert worker_thread not in {0, loop_thread}
+        assert app.workers.counters.submitted == 1
+        assert app.workers.counters.active == 1
+    finally:
+        app.stop(reason="cancel scoped Win32 stream")
+
+    assert await asyncio.wait_for(running, timeout=2) == 0
+    assert process.terminated and process.closed
+    assert provider.state is ProviderState.STOPPED
+    assert scope.torn_down
+    assert app.workers.counters.cancelled == 1
 
 
 def test_windows_native_structures_have_fixed_width_abi_layouts() -> None:

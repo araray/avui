@@ -12,7 +12,7 @@ import threading
 import time
 from typing import cast
 
-from avui.runtime import Lane, Message, PostResult
+from avui.runtime import BlockingWorkRejectedError, Lane, Message, PostResult
 from avui.secrets import SecretError, SecretProvider, SecretResolutionLimits
 
 from .buffers import (
@@ -1271,6 +1271,13 @@ class CommandStreamProvider(Provider):
             and context is not None
             and context._spawn_task is not None
         )
+        scope_worker = (
+            not loop_owned
+            and self._executor is None
+            and context is not None
+            and context._spawn_task is not None
+            and context._run_blocking is not None
+        )
 
         def accept(batch: StreamBatch) -> None:
             self._accept_batch(
@@ -1299,6 +1306,40 @@ class CommandStreamProvider(Provider):
                         now_ms=self._now_ms,
                     ),
                     f"avui-provider-command-stream:{self.id}:{self._next_run_id}",
+                ),
+            )
+            task = _AsyncCommandStreamTask(future, token)
+        elif scope_worker:
+            assert (
+                context is not None
+                and context._spawn_task is not None
+                and context._run_blocking is not None
+            )
+            params = dict(self._params)
+
+            def work() -> CommandStreamRunResult:
+                return run_command_stream(
+                    self._spec,
+                    accept,
+                    params,
+                    timeout_ms=self.config.timeout_ms,
+                    cancellation=token,
+                    secret_provider=self._secret_provider,
+                    secret_limits=self._secret_limits,
+                    sandbox_hooks=self._sandbox_hooks,
+                    stderr_log=self._stderr_log,
+                    execute=self._execute,
+                    now_ms=self._now_ms,
+                )
+
+            future = cast(
+                asyncio.Task[CommandStreamRunResult],
+                context._spawn_task(
+                    context._run_blocking(work),
+                    (
+                        "avui-provider-command-stream-worker:"
+                        f"{self.id}:{self._next_run_id}"
+                    ),
                 ),
             )
             task = _AsyncCommandStreamTask(future, token)
@@ -1507,6 +1548,15 @@ class CommandStreamProvider(Provider):
             except (CancelledError, asyncio.CancelledError):
                 result = CommandStreamRunResult(
                     cancelled=True, outcome=ExecOutcome.CANCELLED
+                )
+            except BlockingWorkRejectedError:
+                self._bump("executor_rejected")
+                result = CommandStreamRunResult(
+                    PollResult.failure(
+                        "executor submission queue full "
+                        "(AVUI-RUN-040 bounded skip)"
+                    ),
+                    outcome=ExecOutcome.SPAWN_FAILED,
                 )
             except BaseException:
                 result = CommandStreamRunResult(

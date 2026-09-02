@@ -15918,3 +15918,55 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - AVUI-PY-021 remains Partial only for Windows asyncio process ownership. The
   next adapter must preserve suspended creation, assign-before-resume Job Object
   ownership, bounded streaming, cancellation grace, and whole-tree reaping.
+
+### R77 — provider-scoped Windows process supervision (AVUI-PY-021 DONE)
+
+- Closed the last named recovered AVUI-PY-021 gap without replacing the safe
+  Windows transport. Default high-level process paths now have three explicit
+  realizations: native `asyncio.create_subprocess_exec` for ordinary POSIX
+  snapshot/stream commands; an exact provider-scope asyncio task awaiting
+  `ApplicationWorkers.run_blocking()` for Windows or other synchronous/custom
+  supervisors; and the established CommandExecutor/CommandStreamExecutor only
+  when an embedding injects one or uses a direct deterministic host without
+  async services.
+- The Windows path therefore preserves its existing native sequence—suspended
+  `CreateProcessW`, explicit inherited-handle allowlist, kill-on-close Job
+  Object assignment before `ResumeThread`, bounded pipe pumping, whole-tree
+  cancellation/timeout, and exhaustive handle cleanup—while its outer run,
+  bounded worker admission, cancellation, and fan-in belong to the exact
+  provider TaskGroup. It no longer requires the process-global default command
+  executors on code-first or declarative product paths.
+- CommandProvider initial/periodic/rebind/retry and per-run timeout handles now
+  select the provider's `loop.call_later` service whenever async lifecycle
+  services are installed. Cancellation unregisters each handle immediately
+  from exact scope accounting. Direct ProviderManager/VirtualClock tests keep
+  using Scheduler handles, preserving deterministic conformance behavior.
+- CommandProvider and CommandStreamProvider both map scoped-worker saturation
+  through the existing typed bounded-executor failure/counters and request the
+  cooperative process token before cancelling their asyncio child. A
+  non-cooperative synchronous seam still inherits ApplicationWorkers' bounded
+  cancellation/abandon policy; the Win32 supervisor is cooperative and kills
+  the Job tree before returning.
+- Added portable high-level Win32 composition proofs using the real injected
+  `run_windows_process` supervisor seam. The snapshot test observes a distinct
+  worker thread, one active provider child task, one provider-owned timeout
+  handle, ApplicationWorkers admission, cooperative cancellation, tree
+  termination, scope teardown, and terminal provider state. The streaming test
+  additionally proves JSONL arrives before process exit through the 50-ms batch
+  deadline and retains the same ownership/cleanup guarantees. Existing native-
+  Windows conditional tests continue to exercise the actual platform API.
+- Reconciled recovered file 12's over-specific process sentence: POSIX names
+  the native asyncio subprocess transport; Windows is asyncio-owned at the
+  provider layer while using scoped bounded blocking for mandatory pre-resume
+  Job assignment. The AVUI-PY-021 normative row itself did not change. The
+  progress matrix now marks AVUI-PY-021 **Done**, and AVUI-PY-010 no longer names
+  asyncio among its remaining dependencies.
+- Verification: complete Python suite **1875 passed, 18 skipped**; focused
+  command/process/public/declarative slice **122 passed, 2 skipped**; repository
+  Ruff and strict mypy across all 227 production modules pass. Diff hygiene is
+  clean. No CI/workflow file was touched.
+- Next dependency-ordered Python work should address AVUI-PY-023's missing
+  stable CLI commands (`config migrate`, `record`, `replay`) or AVUI-PY-007/008
+  public failure/stdio audits. The broader matrix still contains substantial
+  C ABI/control-adapter/packaging/conformance work, so the project goal remains
+  active.
