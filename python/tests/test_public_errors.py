@@ -65,7 +65,12 @@ from avui.data import (
     ProviderConfig,
     ProviderContext,
     ProviderCounters,
+    ProviderFactoryServices,
     ProviderRefreshResult,
+    ProviderRegistration,
+    ProviderRegistrationResult,
+    ProviderRegistry,
+    ProviderMode,
     ProviderState,
     ProviderStateChange,
     SandboxHookRegistry,
@@ -133,6 +138,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "data" / "file.py",
     PACKAGE_ROOT / "data" / "models.py",
     PACKAGE_ROOT / "data" / "provider.py",
+    PACKAGE_ROOT / "data" / "provider_registry.py",
     PACKAGE_ROOT / "dom" / "container.py",
     PACKAGE_ROOT / "dom" / "reactive.py",
     PACKAGE_ROOT / "dom" / "view.py",
@@ -359,6 +365,36 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "minimum": 0,
         "parameter": "recent_capacity",
         "source": "avui.widgets.OperationsPaletteOptions",
+    }
+
+    with pytest.raises(ArgumentError) as provider_service:
+        ProviderFactoryServices(channel_hub=object())  # type: ignore[arg-type]
+    assert provider_service.value.context == {
+        "parameter": "channel_hub",
+        "source": "avui.data.ProviderFactoryServices",
+    }
+
+    with pytest.raises(ArgumentError) as provider_registration:
+        ProviderRegistration("not--stable", ProviderMode.PULL, "replace")
+    assert provider_registration.value.context == {
+        "maximum_utf8_bytes": 256,
+        "parameter": "name",
+        "source": "avui.data.ProviderRegistration",
+    }
+
+    with pytest.raises(ArgumentError) as provider_result:
+        ProviderRegistrationResult(1)  # type: ignore[arg-type]
+    assert provider_result.value.context == {
+        "parameter": "ok",
+        "source": "avui.data.ProviderRegistrationResult",
+    }
+
+    provider_registry = ProviderRegistry()
+    with pytest.raises(ArgumentError) as provider_lookup:
+        provider_registry.lookup(7)  # type: ignore[arg-type]
+    assert provider_lookup.value.context == {
+        "parameter": "name",
+        "source": "avui.data.ProviderRegistry.lookup",
     }
 
     with pytest.raises(ArgumentError) as container_declaration:

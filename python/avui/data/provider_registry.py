@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any
+import math
+from typing import Any, cast
 
+from avui.errors import ArgumentError, AvuiError
 from avui.events import ChannelHub
 from avui.secrets import SecretProvider
 from avui.tags import TypeRegistry
+from avui.text import sanitize
 
 from .buffers import DEFAULT_RECORD_CAPACITY, EvictionPolicy
 from .channel import ChannelProvider
@@ -40,6 +43,236 @@ from .providers import (
 from .system import SystemMetric, SystemProvider, SystemSpec
 
 
+_MAX_PROVIDER_TYPE_NAME_BYTES = 256
+_MAX_PROVIDER_REGISTRATION_TEXT_BYTES = 256
+_MAX_PROVIDER_REGISTRATIONS = 256
+_MAX_PROVIDER_DIAGNOSTIC_BYTES = 1_024
+_MAX_PROVIDER_DIAGNOSTIC_SCAN_BYTES = 4_096
+_MAX_PROVIDER_TYPE_CONFIG_BYTES = 16 * 1024 * 1024
+_MAX_PROVIDER_TYPE_CONFIG_DEPTH = 64
+_MAX_PROVIDER_TYPE_CONFIG_NODES = 100_000
+_MIN_JSON_INTEGER = -(2**63)
+_MAX_JSON_INTEGER = 2**64 - 1
+
+
+def _registry_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+    )
+
+
+def _bounded_registration_text(
+    value: object,
+    *,
+    parameter: str,
+    source: str,
+    empty: bool = False,
+    maximum: int = _MAX_PROVIDER_REGISTRATION_TEXT_BYTES,
+) -> str:
+    if not isinstance(value, str) or (not empty and not value) or "\x00" in value:
+        raise _registry_argument(
+            f"provider registry {parameter} must be bounded NUL-free text",
+            parameter,
+            source,
+            context={"maximum_utf8_bytes": maximum},
+        )
+    try:
+        size = len(value.encode("utf-8"))
+    except UnicodeEncodeError as error:
+        raise _registry_argument(
+            f"provider registry {parameter} must contain valid Unicode text",
+            parameter,
+            source,
+            context={"maximum_utf8_bytes": maximum},
+        ) from error
+    if size > maximum:
+        raise _registry_argument(
+            f"provider registry {parameter} exceeds its UTF-8 byte bound",
+            parameter,
+            source,
+            context={"maximum_utf8_bytes": maximum},
+        )
+    return value
+
+
+def _safe_factory_diagnostic(value: object) -> str:
+    try:
+        selected = str(value)
+    except BaseException:
+        selected = "provider factory failed"
+    prefix: list[str] = []
+    used = 0
+    try:
+        for character in selected:
+            try:
+                piece = character.encode("utf-8")
+            except UnicodeEncodeError:
+                character = "�"
+                piece = character.encode("utf-8")
+            if used + len(piece) > _MAX_PROVIDER_DIAGNOSTIC_SCAN_BYTES:
+                break
+            prefix.append(character)
+            used += len(piece)
+        selected = sanitize("".join(prefix)).replace("\n", " ").strip()
+        encoded = selected.encode("utf-8")
+    except BaseException:
+        return "provider factory failed"
+    if not selected:
+        return "provider factory failed"
+    if len(encoded) <= _MAX_PROVIDER_DIAGNOSTIC_BYTES:
+        return selected
+    marker = "…"
+    maximum = _MAX_PROVIDER_DIAGNOSTIC_BYTES - len(marker.encode("utf-8"))
+    return encoded[:maximum].decode("utf-8", errors="ignore").rstrip() + marker
+
+
+def _type_config_error(message: str, path: str) -> ArgumentError:
+    return _registry_argument(
+        message,
+        "type_config",
+        "avui.data.ProviderRegistry.create",
+        context={
+            "path": path,
+            "maximum_bytes": _MAX_PROVIDER_TYPE_CONFIG_BYTES,
+            "maximum_depth": _MAX_PROVIDER_TYPE_CONFIG_DEPTH,
+            "maximum_nodes": _MAX_PROVIDER_TYPE_CONFIG_NODES,
+        },
+    )
+
+
+def _copy_type_config_json(
+    value: object,
+    *,
+    path: str = "$",
+    depth: int = 0,
+    nodes: list[int] | None = None,
+    bytes_used: list[int] | None = None,
+    active: set[int] | None = None,
+) -> Any:
+    if nodes is None:
+        nodes = [0]
+    if bytes_used is None:
+        bytes_used = [0]
+    if active is None:
+        active = set()
+    nodes[0] += 1
+    if depth > _MAX_PROVIDER_TYPE_CONFIG_DEPTH:
+        raise _type_config_error("provider type configuration is too deep", path)
+    if nodes[0] > _MAX_PROVIDER_TYPE_CONFIG_NODES:
+        raise _type_config_error(
+            "provider type configuration exceeds its node bound", path
+        )
+
+    if value is None:
+        bytes_used[0] += 4
+        copied: Any = None
+    elif type(value) is bool:
+        bytes_used[0] += 5
+        copied = value
+    elif type(value) is int:
+        if not _MIN_JSON_INTEGER <= value <= _MAX_JSON_INTEGER:
+            raise _type_config_error(
+                "provider type configuration integer is outside the JSON domain",
+                path,
+            )
+        bytes_used[0] += len(str(value))
+        copied = value
+    elif type(value) is float:
+        if not math.isfinite(value):
+            raise _type_config_error(
+                "provider type configuration must contain finite numbers", path
+            )
+        bytes_used[0] += 24
+        copied = value
+    elif type(value) is str:
+        try:
+            encoded = value.encode("utf-8")
+        except UnicodeEncodeError as error:
+            raise _type_config_error(
+                "provider type configuration must contain valid Unicode text", path
+            ) from error
+        bytes_used[0] += len(encoded)
+        copied = value
+    elif type(value) is list:
+        identity = id(value)
+        if identity in active:
+            raise _type_config_error(
+                "provider type configuration must not contain cycles", path
+            )
+        bytes_used[0] += 2
+        active.add(identity)
+        try:
+            copied = [
+                _copy_type_config_json(
+                    item,
+                    path=f"{path}[{index}]",
+                    depth=depth + 1,
+                    nodes=nodes,
+                    bytes_used=bytes_used,
+                    active=active,
+                )
+                for index, item in enumerate(cast(list[object], value))
+            ]
+        finally:
+            active.remove(identity)
+    elif type(value) is dict:
+        identity = id(value)
+        if identity in active:
+            raise _type_config_error(
+                "provider type configuration must not contain cycles", path
+            )
+        bytes_used[0] += 2
+        active.add(identity)
+        output: dict[str, Any] = {}
+        try:
+            for index, (key, item) in enumerate(
+                cast(dict[object, object], value).items()
+            ):
+                item_path = f"{path}.<key:{index}>"
+                if not isinstance(key, str):
+                    raise _type_config_error(
+                        "provider type configuration object keys must be strings",
+                        item_path,
+                    )
+                try:
+                    bytes_used[0] += len(key.encode("utf-8"))
+                except UnicodeEncodeError as error:
+                    raise _type_config_error(
+                        "provider type configuration keys must contain valid Unicode",
+                        item_path,
+                    ) from error
+                output[key] = _copy_type_config_json(
+                    item,
+                    path=item_path,
+                    depth=depth + 1,
+                    nodes=nodes,
+                    bytes_used=bytes_used,
+                    active=active,
+                )
+            copied = output
+        finally:
+            active.remove(identity)
+    else:
+        raise _type_config_error(
+            "provider type configuration must contain exact JSON values", path
+        )
+
+    if bytes_used[0] > _MAX_PROVIDER_TYPE_CONFIG_BYTES:
+        raise _type_config_error(
+            "provider type configuration exceeds its byte bound", path
+        )
+    return copied
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderFactoryServices:
     secret_provider: SecretProvider | None = None
@@ -54,44 +287,77 @@ class ProviderFactoryServices:
     provider_manager: ProviderManager | None = None
 
     def __post_init__(self) -> None:
+        source = "avui.data.ProviderFactoryServices"
         if self.secret_provider is not None and not isinstance(
             self.secret_provider, SecretProvider
         ):
-            raise TypeError("provider factory secret service has the wrong type")
+            raise _registry_argument(
+                "provider factory secret service has the wrong type",
+                "secret_provider",
+                source,
+            )
         if self.sandbox_hooks is not None and not isinstance(
             self.sandbox_hooks, SandboxHookRegistry
         ):
-            raise TypeError("provider factory sandbox registry has the wrong type")
+            raise _registry_argument(
+                "provider factory sandbox registry has the wrong type",
+                "sandbox_hooks",
+                source,
+            )
         for name in ("shell_warning", "stderr_log"):
             value = getattr(self, name)
             if value is not None and not callable(value):
-                raise TypeError(f"provider factory {name} service must be callable")
+                raise _registry_argument(
+                    f"provider factory {name} service must be callable",
+                    name,
+                    source,
+                )
         if self.command_executor is not None and not isinstance(
             self.command_executor, CommandExecutor
         ):
-            raise TypeError("provider factory command executor has the wrong type")
+            raise _registry_argument(
+                "provider factory command executor has the wrong type",
+                "command_executor",
+                source,
+            )
         if self.command_stream_executor is not None and not isinstance(
             self.command_stream_executor, CommandStreamExecutor
         ):
-            raise TypeError(
-                "provider factory command stream executor has the wrong type"
+            raise _registry_argument(
+                "provider factory command stream executor has the wrong type",
+                "command_stream_executor",
+                source,
             )
         if self.file_executor is not None and not isinstance(
             self.file_executor, FileExecutor
         ):
-            raise TypeError("provider factory file executor has the wrong type")
+            raise _registry_argument(
+                "provider factory file executor has the wrong type",
+                "file_executor",
+                source,
+            )
         if self.channel_hub is not None and not isinstance(
             self.channel_hub, ChannelHub
         ):
-            raise TypeError("provider factory channel hub has the wrong type")
-        if self.tag_types is not None and not isinstance(
-            self.tag_types, TypeRegistry
-        ):
-            raise TypeError("provider factory tag types have the wrong type")
+            raise _registry_argument(
+                "provider factory channel hub has the wrong type",
+                "channel_hub",
+                source,
+            )
+        if self.tag_types is not None and not isinstance(self.tag_types, TypeRegistry):
+            raise _registry_argument(
+                "provider factory tag types have the wrong type",
+                "tag_types",
+                source,
+            )
         if self.provider_manager is not None and not isinstance(
             self.provider_manager, ProviderManager
         ):
-            raise TypeError("provider factory manager has the wrong type")
+            raise _registry_argument(
+                "provider factory manager has the wrong type",
+                "provider_manager",
+                source,
+            )
 
 
 ProviderFactory = Callable[
@@ -100,7 +366,14 @@ ProviderFactory = Callable[
 
 
 def valid_provider_type_name(name: str) -> bool:
-    if not isinstance(name, str) or not name or name[0] == "-" or name[-1] == "-":
+    if (
+        not isinstance(name, str)
+        or not name
+        or len(name) > _MAX_PROVIDER_TYPE_NAME_BYTES
+        or name[0] == "-"
+        or name[-1] == "-"
+        or "--" in name
+    ):
         return False
     return all(
         "a" <= value <= "z" or "0" <= value <= "9" or value == "-" for value in name
@@ -119,32 +392,73 @@ class ProviderRegistration:
     override_existing: bool = False
 
     def __post_init__(self) -> None:
+        source = "avui.data.ProviderRegistration"
         if not valid_provider_type_name(self.name):
-            raise ValueError(f"invalid provider type name {self.name!r}")
+            raise _registry_argument(
+                "provider registration name must be a bounded lowercase "
+                "hyphen-separated type name",
+                "name",
+                source,
+                context={"maximum_utf8_bytes": _MAX_PROVIDER_TYPE_NAME_BYTES},
+            )
         if not isinstance(self.mode, ProviderMode):
-            raise TypeError("provider registration mode must be typed")
-        if self.default_merge not in {"replace", "append", "declared"}:
-            raise ValueError(
-                "provider registration merge must be replace, append, or declared"
+            raise _registry_argument(
+                "provider registration mode must be typed", "mode", source
+            )
+        if not isinstance(self.default_merge, str) or self.default_merge not in {
+            "replace",
+            "append",
+            "declared",
+        }:
+            raise _registry_argument(
+                "provider registration merge must be replace, append, or declared",
+                "default_merge",
+                source,
             )
         if self.configured_factory is not None and not callable(
             self.configured_factory
         ):
-            raise TypeError("provider configured factory must be callable or None")
+            raise _registry_argument(
+                "provider configured factory must be callable or None",
+                "configured_factory",
+                source,
+            )
         if type(self.mode_per_instance) is not bool:
-            raise TypeError("provider mode_per_instance must be a boolean")
-        if not isinstance(self.origin, str) or not self.origin:
-            raise ValueError("provider registration origin must be non-empty")
-        if not isinstance(self.status, str) or not self.status:
-            raise ValueError("provider registration status must be non-empty")
+            raise _registry_argument(
+                "provider mode_per_instance must be a boolean",
+                "mode_per_instance",
+                source,
+            )
+        _bounded_registration_text(self.origin, parameter="origin", source=source)
+        _bounded_registration_text(self.status, parameter="status", source=source)
         if type(self.override_existing) is not bool:
-            raise TypeError("provider override flag must be a boolean")
+            raise _registry_argument(
+                "provider override flag must be a boolean",
+                "override_existing",
+                source,
+            )
 
 
 @dataclass(frozen=True, slots=True)
 class ProviderRegistrationResult:
     ok: bool
     diagnostic: str = ""
+
+    def __post_init__(self) -> None:
+        source = "avui.data.ProviderRegistrationResult"
+        if type(self.ok) is not bool:
+            raise _registry_argument(
+                "provider registration result ok must be a boolean",
+                "ok",
+                source,
+            )
+        _bounded_registration_text(
+            self.diagnostic,
+            parameter="diagnostic",
+            source=source,
+            empty=True,
+            maximum=_MAX_PROVIDER_DIAGNOSTIC_BYTES,
+        )
 
 
 class ProviderRegistry:
@@ -155,13 +469,22 @@ class ProviderRegistry:
 
     def add(self, registration: ProviderRegistration) -> ProviderRegistrationResult:
         if not isinstance(registration, ProviderRegistration):
-            raise TypeError("provider registry add requires a registration")
+            raise _registry_argument(
+                "provider registry add requires a registration",
+                "registration",
+                "avui.data.ProviderRegistry.add",
+            )
         existing = self._registrations.get(registration.name)
         if existing is not None and not registration.override_existing:
             return ProviderRegistrationResult(
                 False,
                 f"provider type {registration.name!r} already registered by "
                 f"{existing.origin!r}; duplicate origin {registration.origin!r}",
+            )
+        if existing is None and len(self._registrations) >= _MAX_PROVIDER_REGISTRATIONS:
+            return ProviderRegistrationResult(
+                False,
+                "provider registry is at its 256-entry bound",
             )
         self._registrations[registration.name] = registration
         if existing is None:
@@ -174,7 +497,19 @@ class ProviderRegistry:
 
     def lookup(self, name: str) -> ProviderRegistration | None:
         if not isinstance(name, str):
-            raise TypeError("provider registry lookup name must be a string")
+            raise _registry_argument(
+                "provider registry lookup name must be a string",
+                "name",
+                "avui.data.ProviderRegistry.lookup",
+            )
+        if not valid_provider_type_name(name):
+            raise _registry_argument(
+                "provider registry lookup name must be a bounded lowercase "
+                "hyphen-separated type name",
+                "name",
+                "avui.data.ProviderRegistry.lookup",
+                context={"maximum_utf8_bytes": _MAX_PROVIDER_TYPE_NAME_BYTES},
+            )
         return self._registrations.get(name)
 
     def is_registered(self, name: str) -> bool:
@@ -187,27 +522,66 @@ class ProviderRegistry:
         type_config: dict[str, Any] | None = None,
         services: ProviderFactoryServices | None = None,
     ) -> Provider:
+        source = "avui.data.ProviderRegistry.create"
         registration = self.lookup(name)
         if registration is None:
-            raise ProviderError("-", "create unregistered provider type", name)
+            raise ProviderError(
+                "-",
+                "create unregistered provider type",
+                name,
+                source=source,
+            )
         if not isinstance(config, ProviderConfig):
-            raise TypeError("provider factory requires a ProviderConfig")
+            raise _registry_argument(
+                "provider factory requires a ProviderConfig",
+                "config",
+                source,
+            )
         selected = {} if type_config is None else type_config
         if type(selected) is not dict:
-            raise TypeError("provider type configuration must be an object")
-        selected_services = (
-            ProviderFactoryServices() if services is None else services
-        )
+            raise _registry_argument(
+                "provider type configuration must be an object",
+                "type_config",
+                source,
+                context={"maximum_bytes": _MAX_PROVIDER_TYPE_CONFIG_BYTES},
+            )
+        copied_config = cast(dict[str, Any], _copy_type_config_json(selected))
+        selected_services = ProviderFactoryServices() if services is None else services
         if not isinstance(selected_services, ProviderFactoryServices):
-            raise TypeError("provider factory services have the wrong type")
+            raise _registry_argument(
+                "provider factory services have the wrong type",
+                "services",
+                source,
+            )
         factory = registration.configured_factory
         if factory is None:
             raise ProviderError(
                 "-",
                 f"create code-only type; status: {registration.status}",
                 name,
+                source=source,
             )
-        return factory(config, selected, selected_services)
+        try:
+            created = factory(config, copied_config, selected_services)
+        except AvuiError:
+            raise
+        except Exception as error:
+            raise ProviderError(
+                "-",
+                "create provider type "
+                f"{name!r}: factory failed: {_safe_factory_diagnostic(error)}",
+                config.id,
+                source=source,
+            ) from error
+        if not isinstance(created, Provider):
+            raise ProviderError(
+                "-",
+                f"create provider type {name!r}: factory returned "
+                f"{type(created).__name__}, not Provider",
+                config.id,
+                source=source,
+            )
+        return created
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -326,9 +700,7 @@ def _parser_spec(type_config: dict[str, Any], provider_type: str) -> ParserSpec:
     if keep_raw is not None and type(keep_raw) is not bool:
         raise _error(provider_type, "with non-boolean parser keep_raw")
     options = {
-        key: value
-        for key, value in parser.items()
-        if key not in {"kind", "keep_raw"}
+        key: value for key, value in parser.items() if key not in {"kind", "keep_raw"}
     }
     try:
         return ParserSpec(kind, options, keep_raw)
@@ -392,9 +764,7 @@ def _command_declaration(
     common: dict[str, Any] = {
         "cwd": _optional_text(type_config, "cwd", "", provider_type),
         "env": environment,
-        "env_clear": _optional_bool(
-            type_config, "env_clear", False, provider_type
-        ),
+        "env_clear": _optional_bool(type_config, "env_clear", False, provider_type),
         "max_output": _optional_int(
             type_config, "max_output", 8 * 1024 * 1024, provider_type
         ),
@@ -404,15 +774,9 @@ def _command_declaration(
             type_config, "kill_grace_ms", 2_000, provider_type
         ),
         "parser": parser,
-        "encoding": _optional_text(
-            type_config, "encoding", "utf-8", provider_type
-        ),
-        "errors": _optional_text(
-            type_config, "errors", "replace", provider_type
-        ),
-        "sandbox_hook": _optional_text(
-            type_config, "sandbox_hook", "", provider_type
-        ),
+        "encoding": _optional_text(type_config, "encoding", "utf-8", provider_type),
+        "errors": _optional_text(type_config, "errors", "replace", provider_type),
+        "sandbox_hook": _optional_text(type_config, "sandbox_hook", "", provider_type),
         "max_parallel": type_config.get("max_parallel"),
     }
     try:
@@ -437,7 +801,9 @@ def _command_declaration(
     except ProviderError:
         raise
     except (TypeError, ValueError) as error:
-        raise _error(provider_type, f"with invalid command declaration: {error}") from error
+        raise _error(
+            provider_type, f"with invalid command declaration: {error}"
+        ) from error
     return selected_config, spec
 
 
@@ -507,9 +873,7 @@ def _file_factory(
     buffer_value = type_config.get("buffer", {})
     if type(buffer_value) is not dict:
         raise _error("file", "with non-object 'buffer'")
-    capacity = _optional_int(
-        buffer_value, "capacity", DEFAULT_RECORD_CAPACITY, "file"
-    )
+    capacity = _optional_int(buffer_value, "capacity", DEFAULT_RECORD_CAPACITY, "file")
     eviction_value = buffer_value.get("eviction", EvictionPolicy.DROP_OLDEST.value)
     try:
         eviction = EvictionPolicy(eviction_value)
@@ -522,9 +886,7 @@ def _file_factory(
         spec = FileSpec(
             path,
             mode,
-            max_bytes=_optional_int(
-                type_config, "max_bytes", 8 * 1024 * 1024, "file"
-            ),
+            max_bytes=_optional_int(type_config, "max_bytes", 8 * 1024 * 1024, "file"),
             parser=_parser_spec(type_config, "file"),
             encoding=_optional_text(type_config, "encoding", "utf-8", "file"),
             errors=_optional_text(type_config, "errors", "replace", "file"),
@@ -633,9 +995,7 @@ def native_provider_registrations() -> tuple[ProviderRegistration, ...]:
             "replace",
             status="code-only; serialized callables are forbidden",
         ),
-        ProviderRegistration(
-            "channel", ProviderMode.PUSH, "append", _channel_factory
-        ),
+        ProviderRegistration("channel", ProviderMode.PUSH, "append", _channel_factory),
         ProviderRegistration(
             "combined",
             ProviderMode.PUSH,
@@ -643,9 +1003,7 @@ def native_provider_registrations() -> tuple[ProviderRegistration, ...]:
             _combined_factory,
             mode_per_instance=True,
         ),
-        ProviderRegistration(
-            "command", ProviderMode.PULL, "replace", _command_factory
-        ),
+        ProviderRegistration("command", ProviderMode.PULL, "replace", _command_factory),
         ProviderRegistration(
             "command-stream",
             ProviderMode.PUSH,
@@ -681,7 +1039,18 @@ def register_native_providers(
     registry: ProviderRegistry,
 ) -> ProviderRegistrationResult:
     if not isinstance(registry, ProviderRegistry):
-        raise TypeError("native provider registration requires a ProviderRegistry")
+        raise _registry_argument(
+            "native provider registration requires a ProviderRegistry",
+            "registry",
+            "avui.data.register_native_providers",
+        )
+    registrations = native_provider_registrations()
+    if len(registry) + len(registrations) > _MAX_PROVIDER_REGISTRATIONS:
+        return ProviderRegistrationResult(
+            False,
+            "native provider registration would exceed the 256-entry registry bound; "
+            "no native providers registered",
+        )
     for name in NATIVE_PROVIDER_NAMES:
         existing = registry.lookup(name)
         if existing is not None:
@@ -690,10 +1059,9 @@ def register_native_providers(
                 f"provider registration preflight found {name!r} from "
                 f"{existing.origin!r}; no native providers registered",
             )
-    for registration in native_provider_registrations():
-        result = registry.add(registration)
-        if not result.ok:
-            return result
+    registry._registrations.update(
+        {registration.name: registration for registration in registrations}
+    )
     return ProviderRegistrationResult(
         True, f"registered {len(NATIVE_PROVIDER_NAMES)} native provider types"
     )

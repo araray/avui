@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R99; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R100; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -92,16 +92,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- The complete cross-runtime operations-palette boundary is reconciled with
-  restored AVUI-AGT-023 and the structured-error/resource/approval obligations.
-  Python public arguments now fail through bounded `ArgumentError`; both
-  runtimes cap configured grants at 64 validated capability IDs, require
-  canonical same-app approval routing, make command failures display-safe and
-  byte-bounded, withdraw and terminally audit policy-owned approvals on close,
-  refuse callback-slot conflicts, and preserve callbacks they do not own. The
-  manifest-scoped AVUI-PY-007 inventory is now **467 sites across 58 files**.
-  Next is the complete `data/provider_registry.py` boundary at 23 sites, then
-  `data/command.py` at 20. CI remains explicitly out of scope.
+- The complete cross-runtime provider-type registry boundary is reconciled with
+  restored files 06, 13, and 14 without confusing it with the still-partial
+  nine-kind plugin registry contract. Both runtimes enforce bounded stable
+  names/metadata, a 256-entry ceiling, explicit duplicate/override behavior,
+  retained factories, and safe bounded failure diagnostics. Python's native-
+  provider bootstrap is atomic and Python also owns an exact bounded JSON copy
+  of type configuration during factory invocation. The manifest-scoped
+  AVUI-PY-007 inventory is now
+  **444 sites across 57 files**. Next is `data/command.py` at 20 sites, then
+  `widgets/text_view.py` at 19. CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -16861,3 +16861,53 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/data/provider_registry.py` boundary, preserving lifecycle,
   discovery, registration, and cleanup semantics while closing hostile-input
   and ownership gaps exposed by the restored files 06, 13, and 14.
+
+### R100 — reconciled bounded provider-type registry (AVUI-DAT-010 COMPLETE; AVUI-PY-007 PARTIAL)
+
+- Reconciled the specialized provider-type registries with restored file 06's
+  stable type matrix and files 13–14's registry, structured-failure, and
+  bounded-resource requirements. AVUI-DAT-010 remains honestly Done. This
+  slice does **not** claim AVUI-PLG-001…028 completion: the generic nine-kind
+  registry still lacks a uniform Table 14.9 entry carrying schema, entry
+  SemVer, capabilities, structured supply-chain origin, framework range, and
+  kind, plus runtime override audit and the remaining plugin lifecycle.
+- Converted all **23** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/data/provider_registry.py`. Factory-service bundles,
+  registrations/results, registry mutation/lookup, construction, and native
+  bootstrap now raise catch-compatible structured `ArgumentError` with exact
+  parameter/source and stable bounded context. The whole module is covered by
+  the no-bare-builtins source gate.
+- Both runtimes now enforce a 256-entry provider registry, 256-byte stable
+  type/origin/status fields, exact lowercase hyphen-separated type names, valid
+  acquisition mode/default merge, explicit duplicates, and capacity-preserving
+  override. The selected factory is retained across invocation, so a factory
+  can replace its own registration without invalidating the active create.
+- Python validates and defensively copies exact JSON type configuration before
+  the factory sees it: finite numbers, signed-64/unsigned-64 integers, valid
+  Unicode string keys/values, 16 MiB, depth 64, and 100,000 nodes, with cycles
+  and non-JSON values rejected structurally. A factory cannot mutate the
+  caller's configuration. Native factories already receive a const JSON
+  document.
+- Ordinary factory exceptions are sanitized, single-line, and bounded to
+  1,024 UTF-8 bytes after a 4,096-byte scan; unknown exceptions are contained.
+  Existing structured Python `AvuiError` and native `ProviderError` failures
+  retain their type, while wrong/null factory results become typed provider
+  failures. Python's bulk native-provider registration preflights duplicates
+  and capacity, then commits atomically without leaving a partial registry.
+- `docs/progress_matrix.md` records the hardened AVUI-DAT-010 evidence and the
+  exact Table 14.9 gap under AVUI-PLG-001…028. AVUI-PY-007 advances to **22
+  converted modules**; its manifest-scoped inventory dropped by all 23 sites to
+  **444 sites across 57 files**. Next are `data/command.py` at 20,
+  `widgets/text_view.py` at 19, then `data/streaming.py` and
+  `data/providers.py` at 18 each.
+- Verification is green: **54 focused provider/public-error tests** and **8
+  focused native provider-registry tests** passed; a broader Python data/config
+  boundary run passed **172 tests**; the complete Python suite passed **1939
+  tests with 18 expected platform skips**, and all **1596 native CTest
+  registrations passed**. Repository Ruff and strict mypy are clean across all
+  **230 source modules**; Python API/config-schema generated artifacts have no
+  drift; touched files are formatter-clean; and diff hygiene is clean. No
+  CI/workflow file was touched.
+- Next practical non-CI slice: convert the complete
+  `python/avui/data/command.py` public failure boundary, preserving the existing
+  process-tree, timeout, redaction, and exact command-declaration semantics.

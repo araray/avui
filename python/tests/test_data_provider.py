@@ -45,6 +45,7 @@ from avui.data import (
     legal_provider_transition,
     presentation_for_evaluation,
     register_native_providers,
+    valid_provider_type_name,
 )
 from avui.runtime import (
     Application,
@@ -1390,6 +1391,104 @@ def test_provider_factory_replacement_affects_only_the_next_create() -> None:
     assert registry.create("extension", ProviderConfig("next"), {}).poll().value == {
         "factory": "replacement"
     }
+
+
+def test_provider_registry_boundary_is_bounded_atomic_and_owns_factory_input() -> None:
+    assert valid_provider_type_name("extension-2")
+    for invalid in ("", "-extension", "extension-", "extension--two", "X"):
+        assert not valid_provider_type_name(invalid)
+    assert not valid_provider_type_name("x" * 257)
+
+    registry = ProviderRegistry()
+
+    def mutating_factory(
+        config: ProviderConfig,
+        type_config: dict[str, object],
+        _services: ProviderFactoryServices,
+    ) -> Provider:
+        nested = type_config["nested"]
+        assert isinstance(nested, dict)
+        nested["value"] = "factory-owned"
+        type_config["added"] = True
+        return StaticProvider(config, type_config)
+
+    assert registry.add(
+        ProviderRegistration(
+            "extension", ProviderMode.PULL, "replace", mutating_factory
+        )
+    ).ok
+    caller_config: dict[str, object] = {"nested": {"value": "caller-owned"}}
+    created = registry.create("extension", ProviderConfig("owned-input"), caller_config)
+    assert caller_config == {"nested": {"value": "caller-owned"}}
+    assert created.poll().value == {
+        "nested": {"value": "factory-owned"},
+        "added": True,
+    }
+
+    cyclic: dict[str, object] = {}
+    cyclic["self"] = cyclic
+    with pytest.raises(ArgumentError) as cycle_failure:
+        registry.create("extension", ProviderConfig("cycle"), cyclic)
+    assert cycle_failure.value.context["parameter"] == "type_config"
+    assert cycle_failure.value.context["maximum_depth"] == 64
+    assert cycle_failure.value.context["maximum_nodes"] == 100_000
+
+    class HostileFactoryError(RuntimeError):
+        def __str__(self) -> str:
+            return "\x1b]52;clipboard\x07" + "x" * 5_000
+
+    def failing_factory(
+        _config: ProviderConfig,
+        _type_config: dict[str, object],
+        _services: ProviderFactoryServices,
+    ) -> Provider:
+        raise HostileFactoryError()
+
+    assert registry.add(
+        ProviderRegistration("failing", ProviderMode.PULL, "replace", failing_factory)
+    ).ok
+    with pytest.raises(ProviderError) as factory_failure:
+        registry.create("failing", ProviderConfig("failed"), {})
+    assert "\x1b" not in str(factory_failure.value)
+    assert len(str(factory_failure.value).encode("utf-8")) < 1_300
+
+    def wrong_factory(
+        _config: ProviderConfig,
+        _type_config: dict[str, object],
+        _services: ProviderFactoryServices,
+    ) -> Provider:
+        return object()  # type: ignore[return-value]
+
+    assert registry.add(
+        ProviderRegistration("wrong", ProviderMode.PULL, "replace", wrong_factory)
+    ).ok
+    with pytest.raises(ProviderError, match="not Provider"):
+        registry.create("wrong", ProviderConfig("wrong"), {})
+
+    bounded = ProviderRegistry()
+    for index in range(256):
+        assert bounded.add(
+            ProviderRegistration(f"extension-{index}", ProviderMode.PULL, "replace")
+        ).ok
+    before = bounded.names
+    overflow = bounded.add(
+        ProviderRegistration("overflow", ProviderMode.PULL, "replace")
+    )
+    assert not overflow.ok
+    assert bounded.names == before
+    native = register_native_providers(bounded)
+    assert not native.ok
+    assert bounded.names == before
+    assert bounded.add(
+        ProviderRegistration(
+            "extension-0",
+            ProviderMode.PULL,
+            "replace",
+            origin="replacement",
+            override_existing=True,
+        )
+    ).ok
+    assert len(bounded) == 256
 
 
 def test_freshness_table_and_binding_override_projection() -> None:

@@ -1,25 +1,79 @@
 // Provider type registry implementation — Table 7.7 (AVUI-DAT-010).
 #include <avui/data/registry.hpp>
 
+#include <algorithm>
 #include <limits>
 #include <set>
 #include <utility>
 
 #include <avui/data/command.hpp>
 #include <avui/data/providers.hpp>
+#include <avui/text/sanitize.hpp>
+#include <avui/text/utf8.hpp>
 
 namespace avui::data {
+namespace {
+
+constexpr std::size_t kMaxProviderTypeNameBytes = 256;
+constexpr std::size_t kMaxProviderRegistrationTextBytes = 256;
+constexpr std::size_t kMaxProviderRegistrations = 256;
+constexpr std::size_t kMaxProviderDiagnosticBytes = 1'024;
+constexpr std::size_t kMaxProviderDiagnosticScanBytes = 4'096;
+
+bool bounded_registration_text(std::string_view value,
+                               bool empty = false) noexcept {
+    return (empty || !value.empty()) &&
+           value.size() <= kMaxProviderRegistrationTextBytes &&
+           value.find('\0') == std::string_view::npos &&
+           text::is_valid_utf8(value);
+}
+
+std::string bounded_safe_diagnostic(std::string_view value) {
+    const std::string_view prefix = value.substr(
+        0, std::min(value.size(), kMaxProviderDiagnosticScanBytes));
+    std::string output = text::sanitize(prefix);
+    std::replace(output.begin(), output.end(), '\n', ' ');
+    if (output.empty()) {
+        return "provider factory failed";
+    }
+    if (output.size() <= kMaxProviderDiagnosticBytes) {
+        return output;
+    }
+    constexpr std::string_view marker = "\xe2\x80\xa6";
+    output.resize(kMaxProviderDiagnosticBytes - marker.size());
+    while (!output.empty() && !text::is_valid_utf8(output)) {
+        output.pop_back();
+    }
+    output.append(marker);
+    return output;
+}
+
+bool valid_provider_mode(ProviderMode mode) noexcept {
+    return mode == ProviderMode::Pull || mode == ProviderMode::Push;
+}
+
+} // namespace
 
 bool valid_provider_type_name(std::string_view name) noexcept {
     // Lowercase ASCII, hyphen-separated segments (the AVUI-WID-002 rule).
-    if (name.empty() || name.front() == '-' || name.back() == '-') {
+    if (name.empty() || name.size() > kMaxProviderTypeNameBytes ||
+        name.front() == '-' || name.back() == '-') {
         return false;
     }
+    bool last_was_hyphen = false;
     for (const char c : name) {
         const bool lower = c >= 'a' && c <= 'z';
         const bool digit = c >= '0' && c <= '9';
         if (!lower && !digit && c != '-') {
             return false;
+        }
+        if (c == '-') {
+            if (last_was_hyphen) {
+                return false;
+            }
+            last_was_hyphen = true;
+        } else {
+            last_was_hyphen = false;
         }
     }
     return true;
@@ -29,8 +83,30 @@ ProviderRegistrationResult
 ProviderRegistry::add(ProviderRegistration registration) {
     ProviderRegistrationResult result;
     if (!valid_provider_type_name(registration.name)) {
+        result.diagnostic = "provider.registry.name: invalid bounded lowercase "
+                            "hyphen-separated provider type name";
+        return result;
+    }
+    if (!valid_provider_mode(registration.mode)) {
         result.diagnostic =
-            "invalid provider type name '" + registration.name + "'";
+            "provider.registry.mode: provider mode must be pull or push";
+        return result;
+    }
+    if (registration.default_merge != "replace" &&
+        registration.default_merge != "append" &&
+        registration.default_merge != "declared") {
+        result.diagnostic = "provider.registry.merge: default merge must be "
+                            "replace, append, or declared";
+        return result;
+    }
+    if (!bounded_registration_text(registration.origin)) {
+        result.diagnostic =
+            "provider.registry.origin: origin must be bounded valid text";
+        return result;
+    }
+    if (!bounded_registration_text(registration.status)) {
+        result.diagnostic =
+            "provider.registry.status: status must be bounded valid text";
         return result;
     }
     const auto it = by_name_.find(registration.name);
@@ -40,6 +116,11 @@ ProviderRegistry::add(ProviderRegistration registration) {
                             "' already registered by '" + it->second.origin +
                             "' (duplicate origin '" + registration.origin +
                             "'); pass override_existing to replace";
+        return result;
+    }
+    if (it == by_name_.end() && by_name_.size() >= kMaxProviderRegistrations) {
+        result.diagnostic =
+            "provider.registry.limit: registry is at its 256-entry bound";
         return result;
     }
     if (it != by_name_.end()) {
@@ -54,6 +135,9 @@ ProviderRegistry::add(ProviderRegistration registration) {
 
 const ProviderRegistration*
 ProviderRegistry::lookup(std::string_view name) const {
+    if (!valid_provider_type_name(name)) {
+        return nullptr;
+    }
     const auto it = by_name_.find(std::string(name));
     return it == by_name_.end() ? nullptr : &it->second;
 }
@@ -62,6 +146,11 @@ std::unique_ptr<Provider>
 ProviderRegistry::create(std::string_view name, ProviderConfig config,
                          const nlohmann::json& type_config,
                          ProviderFactoryServices services) const {
+    const std::string requested_id = config.id;
+    if (!valid_provider_type_name(name)) {
+        throw ProviderError("-", "create (invalid provider type name)",
+                            requested_id);
+    }
     const ProviderRegistration* reg = lookup(name);
     if (reg == nullptr) {
         // Unregistered name = validation error (AVUI-WID-002 analogue);
@@ -78,7 +167,25 @@ ProviderRegistry::create(std::string_view name, ProviderConfig config,
                 ")",
             std::string(name));
     }
-    return factory(std::move(config), type_config, std::move(services));
+    try {
+        std::unique_ptr<Provider> created =
+            factory(std::move(config), type_config, std::move(services));
+        if (!created) {
+            throw ProviderError(
+                "-", "create (provider factory returned null)", requested_id);
+        }
+        return created;
+    } catch (const ProviderError&) {
+        throw;
+    } catch (const std::exception& error) {
+        throw ProviderError(
+            "-", "create (provider factory failed: " +
+                     bounded_safe_diagnostic(error.what()) + ")",
+            requested_id);
+    } catch (...) {
+        throw ProviderError("-", "create (provider factory failed)",
+                            requested_id);
+    }
 }
 
 std::vector<std::string> ProviderRegistry::names() const {
@@ -92,9 +199,9 @@ std::vector<std::string> ProviderRegistry::names() const {
 
 namespace {
 
-// Provisional type-config parsing (the M4 loader owns the real
-// `avui.provider/<type>.config/v1` schemas, file 07). Required keys are
-// validated here; unknown keys are ignored until the schema lands.
+// Low-level type-config construction. The declarative pipeline performs the
+// complete shared schema pass first; these guards retain safe direct-API
+// behavior and enforce the semantic fields needed by each factory.
 
 std::string require_config_string(const nlohmann::json& tc,
                                   const char* key, const char* type) {

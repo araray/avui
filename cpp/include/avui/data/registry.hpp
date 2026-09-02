@@ -10,9 +10,9 @@
 //
 // The registry mirrors the M3a WidgetRegistry shape (the canonical
 // Registry term, AVUI-DOM-001). Factories take the generic ProviderConfig
-// plus a type-specific JSON document whose schema is PROVISIONAL pending
-// the M4 declarative loader (file 07 owns `avui.provider/<type>.config/v1`
-// documents). Factories also receive the narrow runtime service bundle so
+// plus a type-specific JSON document validated by the declarative schema
+// pipeline (file 07 owns the provider configuration documents). Factories
+// also receive the narrow runtime service bundle so
 // extension providers can resolve opaque secret references at their own use
 // sites without expanding the declarative document.
 //

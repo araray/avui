@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <unistd.h>
 #include <string>
@@ -1610,8 +1611,84 @@ TEST(ProviderRegistry, FactoryRetainsItsActiveCallbackAcrossOverride) {
     EXPECT_EQ(provider->poll().value, (nlohmann::json{{"value", "first"}}));
 }
 
+TEST(ProviderRegistry, BoundaryIsBoundedAndFactoryFailuresStayTypedAndSafe) {
+    EXPECT_TRUE(valid_provider_type_name("extension-2"));
+    for (const std::string& invalid : std::vector<std::string>{
+             "", "-extension", "extension-", "extension--two", "X",
+             std::string(257, 'x')}) {
+        EXPECT_FALSE(valid_provider_type_name(invalid));
+        EXPECT_EQ(ProviderRegistry{}.lookup(invalid), nullptr);
+    }
+
+    ProviderRegistry bounded;
+    for (std::size_t index = 0; index < 256; ++index) {
+        ProviderRegistration registration;
+        registration.name = "extension-" + std::to_string(index);
+        ASSERT_TRUE(bounded.add(std::move(registration)).ok) << index;
+    }
+    const std::vector<std::string> before = bounded.names();
+    ProviderRegistration overflow;
+    overflow.name = "overflow";
+    const ProviderRegistrationResult overflow_result =
+        bounded.add(std::move(overflow));
+    EXPECT_FALSE(overflow_result.ok);
+    EXPECT_EQ(bounded.names(), before);
+
+    ProviderRegistration replacement;
+    replacement.name = "extension-0";
+    replacement.origin = "replacement";
+    replacement.override_existing = true;
+    EXPECT_TRUE(bounded.add(std::move(replacement)).ok);
+    EXPECT_EQ(bounded.size(), 256u);
+
+    ProviderRegistration invalid_merge;
+    invalid_merge.name = "invalid-merge";
+    invalid_merge.default_merge = "upsert";
+    EXPECT_FALSE(ProviderRegistry{}.add(std::move(invalid_merge)).ok);
+    ProviderRegistration invalid_status;
+    invalid_status.name = "invalid-status";
+    invalid_status.status = std::string(257, 'x');
+    EXPECT_FALSE(ProviderRegistry{}.add(std::move(invalid_status)).ok);
+
+    ProviderRegistry factories;
+    ProviderRegistration failing;
+    failing.name = "failing";
+    failing.factory = [](ProviderConfig, const nlohmann::json&,
+                         ProviderFactoryServices)
+        -> std::unique_ptr<Provider> {
+        throw std::runtime_error("\x1b]52;clipboard\x07" +
+                                 std::string(2'000, 'x'));
+    };
+    ASSERT_TRUE(factories.add(std::move(failing)).ok);
+    ProviderConfig failed_config;
+    failed_config.id = "failed";
+    try {
+        (void)factories.create("failing", std::move(failed_config),
+                               nlohmann::json::object());
+        FAIL() << "throwing factory unexpectedly succeeded";
+    } catch (const ProviderError& error) {
+        const std::string diagnostic = error.what();
+        EXPECT_EQ(diagnostic.find('\x1b'), std::string::npos);
+        EXPECT_LT(diagnostic.size(), 1'300u);
+    }
+
+    ProviderRegistration null_factory;
+    null_factory.name = "null-factory";
+    null_factory.factory = [](ProviderConfig, const nlohmann::json&,
+                              ProviderFactoryServices) {
+        return std::unique_ptr<Provider>{};
+    };
+    ASSERT_TRUE(factories.add(std::move(null_factory)).ok);
+    ProviderConfig null_config;
+    null_config.id = "null";
+    EXPECT_THROW(factories.create("null-factory", std::move(null_config),
+                                  nlohmann::json::object()),
+                 ProviderError);
+}
+
 TEST_F(ProvidersFixture, RegistryCreatesStaticAndTestProviders) {
-    // Provisional type-config parsing (M4 owns the real schemas).
+    // Low-level factories consume the same documents accepted by the schema
+    // pipeline and retain direct-API semantic validation.
     ProviderRegistry reg = make_core_provider_registry();
     ProviderConfig config = base_config("reg-static");
     auto p = reg.create("static", std::move(config), {{"value", 7}});
