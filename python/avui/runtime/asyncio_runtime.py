@@ -574,6 +574,38 @@ class AsyncRuntimeCoordinator:
         group = await self._ensure_group(scope)
         return group.call_later(float(delay_seconds), callback)
 
+    def call_later_nowait(
+        self,
+        scope: Scope,
+        delay_seconds: float,
+        callback: Callable[[], None],
+    ) -> asyncio.TimerHandle:
+        """Attach a timer to an already-active scope without awaiting setup."""
+
+        if not isinstance(scope, Scope):
+            raise TypeError("async runtime timer scope must be a Scope")
+        if type(delay_seconds) not in {int, float} or delay_seconds < 0:
+            raise ValueError("async runtime timer delay must be non-negative")
+        if not callable(callback):
+            raise TypeError("async runtime timer callback must be callable")
+        self._writer.assert_current("create scoped loop timer")
+        if not self._started or self._closed:
+            raise LifecycleError(
+                "async runtime coordinator is not active",
+                code="runtime.async_coordinator_not_started",
+            )
+        group = self._groups.get(scope)
+        if group is None:
+            raise LifecycleError(
+                "runtime scope task group has not started",
+                code="runtime.scope_timer_rejected",
+                context={
+                    "scope_kind": scope.kind.value,
+                    "scope_name": scope.name,
+                },
+            )
+        return group.call_later(float(delay_seconds), callback)
+
     def counters(self, scope: Scope) -> ScopedTaskCounters:
         if not isinstance(scope, Scope):
             raise TypeError("async runtime counters require a Scope")

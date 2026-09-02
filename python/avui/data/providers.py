@@ -11,7 +11,7 @@ import inspect
 import math
 import os
 import threading
-from typing import Any, overload
+from typing import Any, cast, overload
 from uuid import uuid4
 
 from avui.runtime import Lane, Message, PostResult
@@ -176,10 +176,20 @@ class CallableProviderCounters:
 
 @dataclass(frozen=True, slots=True)
 class _CallableRunState:
-    task: CallableTask
+    task: CallableTask | _AsyncCallableTask
     generation: int
     started_ms: int
-    timeout_timer: int
+    timeout_timer: int | asyncio.TimerHandle
+
+
+@dataclass(frozen=True, slots=True)
+class _AsyncCallableTask:
+    future: asyncio.Task[PollResult]
+    cancellation: CallableCancellation
+
+    def cancel(self) -> None:
+        self.cancellation.request()
+        self.future.cancel()
 
 
 _DEFAULT_CALLABLE_EXECUTOR_LOCK = threading.Lock()
@@ -224,6 +234,26 @@ async def _await_callable_result(
     result: Awaitable[Any],
 ) -> Any:
     return await result
+
+
+def _is_async_callback(callback: Callable[..., Any]) -> bool:
+    if inspect.iscoroutinefunction(callback):
+        return True
+    call = getattr(callback, "__call__", None)
+    return call is not None and inspect.iscoroutinefunction(call)
+
+
+async def _invoke_callable_async(
+    callback: Callable[..., Any],
+    cancellation: CallableCancellation,
+    pass_cancellation: bool,
+) -> PollResult:
+    if cancellation.requested:
+        return PollResult(no_sample=True)
+    result = callback(cancellation) if pass_cancellation else callback()
+    if inspect.isawaitable(result):
+        result = await result
+    return result if isinstance(result, PollResult) else PollResult.good(result)
 
 
 def _invoke_callable(
@@ -346,6 +376,9 @@ class CallableProvider(Provider):
             self._mark_id_generated()
         self._callback = selected_callback
         self._pass_cancellation = _callback_requires_cancellation(selected_callback)
+        self._async_callback = executor is None and _is_async_callback(
+            selected_callback
+        )
         self._max_parallel = max_parallel
         self._executor = executor or default_callable_executor()
         self._runs: dict[int, _CallableRunState] = {}
@@ -355,6 +388,7 @@ class CallableProvider(Provider):
         self._callable_counters = CallableProviderCounters()
         self._counter_lock = threading.RLock()
         self._completion_key = f"callable-complete:{selected_config.id}"
+        self._loop_poll_timer: asyncio.TimerHandle | None = None
 
     def _on_id_claimed(self, previous: str, identifier: str) -> None:
         del previous
@@ -387,8 +421,7 @@ class CallableProvider(Provider):
     def on_stop(self) -> None:
         for run in tuple(self._runs.values()):
             run.task.cancel()
-            if run.timeout_timer:
-                self.provider_scheduler.cancel(run.timeout_timer)
+            self._cancel_run_timer(run.timeout_timer)
         discarded = len(self._runs)
         self._runs.clear()
         self._queued_run = False
@@ -429,9 +462,32 @@ class CallableProvider(Provider):
             )
 
     def _cancel_poll_timer(self) -> None:
+        if self._loop_poll_timer is not None:
+            self._loop_poll_timer.cancel()
+            self._loop_poll_timer = None
         if self._poll_timer and self._context is not None:
             self.provider_scheduler.cancel(self._poll_timer)
             self._poll_timer = 0
+
+    def _cancel_run_timer(self, timer: int | asyncio.TimerHandle) -> None:
+        if isinstance(timer, asyncio.TimerHandle):
+            timer.cancel()
+        elif timer and self._context is not None:
+            self.provider_scheduler.cancel(timer)
+
+    def _schedule_run_timer(
+        self,
+        delay_ms: int,
+        callback: Callable[[], None],
+    ) -> int | asyncio.TimerHandle:
+        context = self._context
+        if context is not None and context._call_later is not None:
+            return context._call_later(delay_ms / 1000, callback)
+        return self.provider_scheduler.call_later(
+            delay_ms,
+            callback,
+            self.provider_scope,
+        )
 
     def _schedule_due(self, delay_ms: int) -> None:
         self._cancel_poll_timer()
@@ -439,12 +495,17 @@ class CallableProvider(Provider):
 
         def due() -> None:
             self._poll_timer = 0
+            self._loop_poll_timer = None
             if generation == self._generation:
                 self._run_due()
 
-        self._poll_timer = self.provider_scheduler.call_later(
-            delay_ms, due, self.provider_scope
-        )
+        context = self._context
+        if context is not None and context._call_later is not None:
+            self._loop_poll_timer = context._call_later(delay_ms / 1000, due)
+        else:
+            self._poll_timer = self.provider_scheduler.call_later(
+                delay_ms, due, self.provider_scope
+            )
 
     def _run_due(self) -> ProviderRefreshResult:
         self._poll_timer = 0
@@ -489,8 +550,7 @@ class CallableProvider(Provider):
                     if not run.task.cancellation.requested:
                         run.task.cancel()
                         self._bump("killed_overlap")
-                    if run.timeout_timer:
-                        self.provider_scheduler.cancel(run.timeout_timer)
+                    self._cancel_run_timer(run.timeout_timer)
                 self._runs.clear()
                 self._bump("late_discarded", len(killed))
                 self._update_active()
@@ -512,7 +572,27 @@ class CallableProvider(Provider):
         def work() -> PollResult:
             return _invoke_callable(callback, cancellation, pass_cancellation)
 
-        task = self._executor.submit(work, cancellation)
+        context = self._context
+        task: CallableTask | _AsyncCallableTask | None
+        if (
+            self._async_callback
+            and context is not None
+            and context._spawn_task is not None
+        ):
+            future = cast(
+                asyncio.Task[PollResult],
+                context._spawn_task(
+                    _invoke_callable_async(
+                        callback,
+                        cancellation,
+                        pass_cancellation,
+                    ),
+                    f"avui-provider-callable:{self.id}:{self._next_run_id}",
+                ),
+            )
+            task = _AsyncCallableTask(future, cancellation)
+        else:
+            task = self._executor.submit(work, cancellation)
         if task is None:
             self._increment_counter("polls")
             self._bump("executor_rejected")
@@ -525,17 +605,15 @@ class CallableProvider(Provider):
             return False
         run_id = self._next_run_id
         self._next_run_id += 1
-        timeout_timer = self.provider_scheduler.call_later(
+        timeout_timer = self._schedule_run_timer(
             self.config.timeout_ms,
             lambda: self._on_run_timeout(run_id),
-            self.provider_scope,
         )
         self._runs[run_id] = _CallableRunState(
             task, generation, started_ms, timeout_timer
         )
         self._increment_counter("polls")
         self._update_active()
-        context = self._context
         assert context is not None
 
         def completed(_future: object) -> None:
@@ -562,8 +640,7 @@ class CallableProvider(Provider):
         completed = tuple(self._runs.pop(run_id) for run_id in ready)
         self._update_active()
         for run in completed:
-            if run.timeout_timer:
-                self.provider_scheduler.cancel(run.timeout_timer)
+            self._cancel_run_timer(run.timeout_timer)
             try:
                 result = run.task.future.result()
             except BaseException as error:
@@ -625,7 +702,7 @@ class CallableProvider(Provider):
 
 
 class TimerProvider(Provider):
-    """Monotonic push ticks driven only by the application scheduler."""
+    """Monotonic push ticks driven by the owning runtime timer service."""
 
     def __init__(self, config: ProviderConfig) -> None:
         if config.interval_ms is None:
@@ -642,6 +719,7 @@ class TimerProvider(Provider):
             )
         )
         self._tick_timer = 0
+        self._loop_tick_timer: asyncio.TimerHandle | None = None
         self._tick_count = 0
 
     def on_start(self) -> None:
@@ -649,6 +727,7 @@ class TimerProvider(Provider):
         assert interval is not None
 
         def tick() -> None:
+            self._loop_tick_timer = None
             if self.state is not ProviderState.READY:
                 return
             count = self._tick_count
@@ -656,12 +735,25 @@ class TimerProvider(Provider):
             result = PollResult.good({"tick": count, "timestamp_ms": self.now_ms})
             result.metadata["tick"] = count
             self._deliver(result)
+            context = self._context
+            if context is not None and context._call_later is not None:
+                self._loop_tick_timer = context._call_later(
+                    interval / 1000,
+                    tick,
+                )
 
-        self._tick_timer = self.provider_scheduler.call_every(
-            interval, tick, self.provider_scope
-        )
+        context = self._context
+        if context is not None and context._call_later is not None:
+            self._loop_tick_timer = context._call_later(interval / 1000, tick)
+        else:
+            self._tick_timer = self.provider_scheduler.call_every(
+                interval, tick, self.provider_scope
+            )
 
     def on_stop(self) -> None:
+        if self._loop_tick_timer is not None:
+            self._loop_tick_timer.cancel()
+            self._loop_tick_timer = None
         if self._tick_timer:
             self.provider_scheduler.cancel(self._tick_timer)
             self._tick_timer = 0

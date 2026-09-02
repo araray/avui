@@ -323,6 +323,9 @@ class ProviderManager:
         task_spawner: (
             Callable[[Coroutine[Any, Any, Any], str], asyncio.Task[Any]] | None
         ) = None
+        timer_service: (
+            Callable[[float, Callable[[], None]], asyncio.TimerHandle] | None
+        ) = None
         if async_owned:
 
             def spawn(
@@ -337,6 +340,18 @@ class ProviderManager:
 
             task_spawner = spawn
 
+            def call_later(
+                delay_seconds: float,
+                callback: Callable[[], None],
+            ) -> asyncio.TimerHandle:
+                return application.async_runtime.call_later_nowait(
+                    entry.scope,
+                    delay_seconds,
+                    callback,
+                )
+
+            timer_service = call_later
+
         context = ProviderContext(
             scheduler=application.scheduler,
             queue=application.queue,
@@ -346,8 +361,8 @@ class ProviderManager:
             on_state_change=self._publish_state_change,
             on_deliver=self._publish_sample,
         )
-        if task_spawner is not None:
-            context._install_task_spawner(task_spawner)
+        if task_spawner is not None and timer_service is not None:
+            context._install_async_services(task_spawner, timer_service)
         return context
 
     def start(self, provider_id: str) -> None:

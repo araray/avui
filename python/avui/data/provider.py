@@ -334,6 +334,9 @@ class ProviderContext:
     _spawn_task: (
         Callable[[Coroutine[Any, Any, Any], str], asyncio.Task[Any]] | None
     ) = field(default=None, init=False, repr=False, compare=False)
+    _call_later: (
+        Callable[[float, Callable[[], None]], asyncio.TimerHandle] | None
+    ) = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.scheduler, Scheduler):
@@ -348,13 +351,17 @@ class ProviderContext:
         if self.wall_now is not None and not callable(self.wall_now):
             raise TypeError("provider context wall_now must be callable or None")
 
-    def _install_task_spawner(
+    def _install_async_services(
         self,
         spawner: Callable[[Coroutine[Any, Any, Any], str], asyncio.Task[Any]],
+        call_later: Callable[[float, Callable[[], None]], asyncio.TimerHandle],
     ) -> None:
         if not callable(spawner):
             raise TypeError("provider context task spawner must be callable")
+        if not callable(call_later):
+            raise TypeError("provider context timer service must be callable")
         object.__setattr__(self, "_spawn_task", spawner)
+        object.__setattr__(self, "_call_later", call_later)
 
 
 class Provider(ABC):

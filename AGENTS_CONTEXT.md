@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R72; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R73; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -112,10 +112,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   path remains for direct/virtual-time hosts. The row stays Partial until the
   default POSIX snapshot CommandProvider now adds each run to that provider
   TaskGroup and uses `asyncio.create_subprocess_exec`, bounded incremental
-  output, process sessions/groups, and awaited descendant teardown. The row
-  stays Partial until callable/timer/file adapters, command-stream, Windows
-  asyncio ownership without Job Object regression, and the declarative host
-  use their required canonical mechanisms.
+  output, process sessions/groups, and awaited descendant teardown. TimerProvider
+  now owns a recursively rearmed provider loop handle, and default coroutine
+  CallableProvider acquisition plus timeout/interval scheduling runs as scoped
+  tasks/handles; sync/custom callables retain the bounded executor and direct
+  VirtualClock hosts retain deterministic scheduling. The row stays Partial
+  until file, command-stream, Windows asyncio ownership without Job Object
+  regression, and the declarative host use their required mechanisms.
 - AVUI-AGT-022 is complete in both runtimes. Optional line-editing,
   completion, sanitized history-import, and event-stream adapters use bounded
   application registries and controlled trusted package discovery. Python
@@ -15750,3 +15753,47 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   adapters that preserve bounded streaming and pre-execution Job Object
   assignment instead of weakening those existing guarantees for cosmetic
   uniformity.
+
+### R73 — loop-native timers and coroutine providers (AVUI-PY-021 PARTIAL)
+
+- Added a private provider timer seam backed by
+  `AsyncRuntimeCoordinator.call_later_nowait()`. Like scoped task spawning, it
+  succeeds only after the exact provider TaskGroup exists; handles are tracked
+  in that group's active-timer counters, cancelled by provider/root scope
+  teardown, and included in its shutdown fan-in. The seam is an init-disabled
+  private ProviderContext field, so no curated public signature or API-manifest
+  record changed.
+- The high-level TimerProvider now owns one recursively rearmed loop handle.
+  Each fire removes the elapsed handle from scope accounting before installing
+  its successor, so the active count remains exactly one rather than growing.
+  Stop cancels it idempotently. Direct synchronous/VirtualClock managers still
+  use Scheduler.call_every(), preserving deterministic timer scripts and the
+  existing conformance corpus.
+- CallableProvider now distinguishes native coroutine functions/callable
+  objects from synchronous callbacks. A default coroutine callback runs as a
+  child task in the provider TaskGroup and is awaited directly on the
+  application loop; it no longer consumes a ThreadPoolExecutor worker or calls
+  `asyncio.run()` in that worker. Its initial/periodic/retry and timeout handles
+  use the provider loop-timer seam. Provider cancellation requests its token,
+  cancels the Task, awaits coroutine `finally`, and completes group fan-in
+  before teardown.
+- Synchronous callbacks continue on the existing bounded CallableExecutor, as
+  required by the no-blocking-writer rule. Supplying a custom executor keeps
+  the prior executor behavior even for an async callable, which preserves
+  deterministic injection and explicit capacity ownership. Overlap skip/queue/
+  parallel/kill, generation/rebind, timeout, completion-lane coalescing,
+  counters, and retry scheduling remain shared across both run types.
+- Public regressions prove the recovered coroutine → binding → inferred Table
+  example executes on the loop in the exact provider scope, a suspended
+  coroutine is cancelled and runs `finally` during provider shutdown, and a
+  TimerProvider emits ordered ticks while reporting exactly one scope-owned
+  loop timer. The established direct provider suite continues to prove worker-
+  thread execution and VirtualClock behavior.
+- Verification: complete Python suite **1862 passed, 18 skipped**; focused
+  provider/public/runtime slice **101 passed**; repository Ruff and strict mypy
+  across all 227 production modules pass. API drift and diff hygiene remain
+  clean. No CI/workflow file was touched.
+- AVUI-PY-021 remains Partial. Next is FileProvider through the application-
+  owned bounded `run_blocking` facility. After that, connect the declarative
+  host to async provider lifecycle and design command-stream/Windows adapters
+  that keep their bounded streaming and pre-execution Job Object guarantees.

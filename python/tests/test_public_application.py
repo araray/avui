@@ -32,6 +32,8 @@ from avui.data import (
     ProviderConfig,
     ProviderMode,
     ProviderState,
+    Sample,
+    TimerProvider,
 )
 from avui.data.providers import CallableProvider
 from avui.layout import Vertical
@@ -184,7 +186,16 @@ async def test_recovered_provider_to_table_example_runs_through_native_binding()
     table = Table(id="cpu-table")
     app.set_root(Vertical(Label("CPU per core"), table))
 
+    callback_task: asyncio.Task[object] | None = None
+    callback_scope: Scope | None = None
+    callback_thread = 0
+    loop_thread = threading.get_ident()
+
     async def sample_cores() -> list[dict[str, object]]:
+        nonlocal callback_task, callback_scope, callback_thread
+        callback_task = asyncio.current_task()
+        callback_scope = app.providers.application.async_runtime.current_scope
+        callback_thread = threading.get_ident()
         await asyncio.sleep(0)
         return [
             {"core": 0, "percent": 12.5},
@@ -216,6 +227,69 @@ async def test_recovered_provider_to_table_example_runs_through_native_binding()
     assert [column.key for column in table.columns] == ["core", "percent"]
     assert "CPU per core" in backend.plain_text()
     assert "12.5" in backend.plain_text()
+    assert callback_task is not None
+    assert callback_scope is not None
+    assert callback_scope.kind is ScopeKind.PROVIDER
+    assert callback_thread == loop_thread
+
+
+@pytest.mark.asyncio
+async def test_public_timer_provider_uses_one_provider_owned_loop_timer() -> None:
+    app = Application(id="loop-timer", backend=HeadlessBackend())
+    app.set_root(Label("Loop timer"))
+    provider = TimerProvider(ProviderConfig("ticks", interval_ms=10))
+    samples: list[Sample] = []
+    app.providers.add(provider)
+    app.providers.subscribe("ticks", samples.append)
+
+    running = asyncio.create_task(app.run_until_stopped())
+    provider_scope: Scope | None = None
+    try:
+        for _ in range(300):
+            if len(samples) >= 2:
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("loop timer provider did not emit two ticks")
+        provider_scope = provider.provider_scope
+        counters = app.providers.application.async_runtime.counters(provider_scope)
+        assert counters.active_timers == 1
+        assert [sample.value["tick"] for sample in samples[:2]] == [0, 1]
+    finally:
+        app.stop(reason="loop timer verified")
+
+    assert await asyncio.wait_for(running, timeout=2) == 0
+    assert provider.state.value == ProviderState.STOPPED.value
+    assert provider_scope is not None and provider_scope.torn_down
+
+
+@pytest.mark.asyncio
+async def test_public_async_callable_is_cancelled_with_its_provider_scope() -> None:
+    app = Application(id="async-callable-cancel", backend=HeadlessBackend())
+    app.set_root(Label("Async callable"))
+    entered = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def wait_forever() -> list[dict[str, object]]:
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+        return []
+
+    provider = CallableProvider(wait_forever)
+    app.providers.add("waiting", provider)
+    running = asyncio.create_task(app.run_until_stopped())
+    await asyncio.wait_for(entered.wait(), timeout=1)
+    provider_scope = provider.provider_scope
+    assert app.providers.application.async_runtime.counters(provider_scope).active == 2
+
+    app.stop(reason="cancel async callable")
+    assert await asyncio.wait_for(running, timeout=2) == 0
+    assert cancelled.is_set()
+    assert provider.state.value == ProviderState.STOPPED.value
+    assert provider_scope.torn_down
 
 
 @pytest.mark.asyncio
