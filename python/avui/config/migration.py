@@ -225,6 +225,14 @@ def _number(value: object, fallback: float) -> int | float:
     return fallback
 
 
+def _legacy_item_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if value is None or type(value) in {bool, int, float}:
+        return str(value)
+    return repr(value)
+
+
 def _tags(value: object) -> list[str]:
     result: list[str] = []
     for item in _sequence(value):
@@ -432,10 +440,11 @@ def _migrate_command(
         "id": names.allocate(f"{widget_id}-feed", "legacy-feed"),
         "source": f"provider:{provider_name}",
         "target": f"widget:{widget_id}.text",
+        "transform": ["value[0].line"],
     }
     if widget_type == "progress-bar" and command_type == "current_value":
         binding["target"] = f"widget:{widget_id}.value"
-        binding["transform"] = ["to_number"]
+        binding["transform"].append("to_number")
         binding["type"] = "number"
     elif widget_type == "table" and command_type == "rows":
         model_reference = widget.get("model")
@@ -449,8 +458,9 @@ def _migrate_command(
             "kind": "columns",
             "names": [column["key"] for column in columns],
         }
-        binding["target"] = f"model:{widget_id}-model"
+        binding["target"] = f"model:{model_name}"
         binding["merge"] = "replace"
+        binding.pop("transform")
     elif widget_type != "label":
         del providers[provider_name]
         actions.append(
@@ -489,10 +499,22 @@ def _migrate_component(
     type_map = {
         "ButtonComponent": "button",
         "LabelComponent": "label",
+        "ListComponent": "list-view",
         "ProgressBarComponent": "progress-bar",
         "TableComponent": "table",
+        "TextBoxComponent": "text-view",
     }
-    widget_type = type_map.get(legacy_type, "label")
+    widget_type = type_map.get(legacy_type)
+    if widget_type is None:
+        raise ConfigMigrationError(
+            f"unsupported legacy widget class {legacy_type!r}",
+            code="config.migration_widget_unsupported",
+            context={"object_path": path, "legacy_type": legacy_type},
+            remediation=(
+                "Register and migrate the custom widget explicitly, or remove it from "
+                "a copy of the legacy source before retrying."
+            ),
+        )
     widget: dict[str, Any] = {"type": widget_type, "id": widget_id}
     tags = _tags(source.get("tags"))
     if tags:
@@ -500,9 +522,7 @@ def _migrate_component(
     widget.update(_legacy_extensions(source))
 
     if widget_type == "label":
-        widget["text"] = _text(
-            source.get("text"), f"Unsupported legacy widget: {legacy_type}"
-        )
+        widget["text"] = _text(source.get("text"))
         alignment = _text(source.get("alignment")).lower()
         if alignment in {"left", "center", "right"}:
             widget["align"] = alignment
@@ -515,6 +535,57 @@ def _migrate_component(
             widget["max_length"] = max_length
         if isinstance(source.get("marquee"), bool):
             widget["marquee"] = source["marquee"]
+    elif widget_type == "button":
+        widget["text"] = _text(source.get("label"), _text(source.get("text")))
+        widget["disabled"] = True
+        if isinstance(source.get("enabled"), bool):
+            widget["x-avui2-enabled"] = source["enabled"]
+        if "action" not in source:
+            widget["x-avui2-action-unresolved"] = True
+            actions.append(
+                MigrationAction(
+                    "legacy.behavior.manual",
+                    MigrationConfidence.HIGH,
+                    f"{path}/action",
+                    "AVUI2 omitted the Button action while saving; the migrated button was disabled until a registered command is assigned",
+                    True,
+                )
+            )
+    elif widget_type == "list-view":
+        list_values: list[dict[str, Any]] = []
+        for index, legacy_item in enumerate(_sequence(source.get("items"))):
+            list_values.append(
+                {
+                    "legacy_item_id": f"{widget_id}-item-{index + 1}",
+                    "label": _legacy_item_text(legacy_item),
+                }
+            )
+        model_name = names.allocate(f"{widget_id}-model", "legacy-list-model")
+        models[model_name] = {
+            "type": "keyed-list",
+            "key": "legacy_item_id",
+            "values": list_values,
+        }
+        widget.update(
+            {
+                "model": f"model:{model_name}",
+                "row_key": "legacy_item_id",
+                "selection": "multi",
+            }
+        )
+        for member in ("current_index", "selection"):
+            if member in source:
+                widget[f"x-avui2-{member.replace('_', '-')}"] = source[member]
+        if "current_index" in source or "selection" in source:
+            actions.append(
+                MigrationAction(
+                    "legacy.list-state.manual",
+                    MigrationConfidence.MEDIUM,
+                    path,
+                    "legacy index-based cursor and selection were retained as extension data; restore them by stable item key after review",
+                    True,
+                )
+            )
     elif widget_type == "progress-bar":
         widget["min"] = _number(source.get("min_value"), 0)
         widget["max"] = _number(source.get("max_value"), 100)
@@ -527,20 +598,20 @@ def _migrate_component(
             if column is None:
                 continue
             title = _text(column.get("name"), f"Column {index + 1}")
-            item: dict[str, Any] = {
+            column_item: dict[str, Any] = {
                 "key": column_names.allocate(title.lower(), f"column-{index + 1}"),
                 "name": title,
             }
             width = column.get("width")
             if isinstance(width, (int, float, str)) and not isinstance(width, bool):
-                item["width"] = width
+                column_item["width"] = width
             column_unmapped = {
                 str(key): value
                 for key, value in column.items()
                 if key not in {"name", "width"}
             }
             if column_unmapped:
-                item["x-avui2-unmapped"] = column_unmapped
+                column_item["x-avui2-unmapped"] = column_unmapped
                 actions.append(
                     MigrationAction(
                         "legacy.table-column.manual",
@@ -550,33 +621,135 @@ def _migrate_component(
                         True,
                     )
                 )
-            columns.append(item)
+            columns.append(column_item)
         if not columns:
             columns = [{"key": "value", "name": "Value"}]
+        command = _mapping(source.get("command"))
+        command_text = command.get("cmd") if command is not None else None
+        safe_row_command = (
+            command is not None
+            and _text(command.get("type")) == "rows"
+            and isinstance(command_text, str)
+            and _command_argv(command_text)[0] is not None
+        )
+        if safe_row_command:
+            row_key = columns[0]["key"]
+        else:
+            row_key = "legacy_row_id"
+            if any(column["key"] == row_key for column in columns):
+                row_key = "avui2_legacy_row_id"
+            columns.insert(
+                0,
+                {
+                    "key": row_key,
+                    "name": "Legacy row",
+                    "hidden": True,
+                    "sortable": False,
+                    "filterable": False,
+                },
+            )
+        table_values: list[dict[str, Any]] = []
+        data_columns = (
+            columns
+            if safe_row_command
+            else [column for column in columns if column["key"] != row_key]
+        )
+        for row_index, raw_row in enumerate(_sequence(source.get("rows"))):
+            row_values = _sequence(raw_row)
+            record = {
+                column["key"]: row_values[column_index]
+                for column_index, column in enumerate(data_columns)
+                if column_index < len(row_values)
+            }
+            if not safe_row_command:
+                record[row_key] = f"{widget_id}-row-{row_index + 1}"
+            if len(row_values) > len(data_columns):
+                record["x-avui2-extra-cells"] = row_values[len(data_columns) :]
+                actions.append(
+                    MigrationAction(
+                        "legacy.table-row.manual",
+                        MigrationConfidence.LOW,
+                        f"{path}/rows/{row_index}",
+                        "cells without a declared legacy column were retained in the row as extension data",
+                        True,
+                    )
+                )
+            table_values.append(record)
         model_name = names.allocate(f"{widget_id}-model", "legacy-table-model")
         models[model_name] = {
             "type": "table",
-            "key": columns[0]["key"],
+            "key": row_key,
             "columns": columns,
-            "values": [],
+            "values": table_values,
         }
         widget["model"] = f"model:{model_name}"
-        if isinstance(source.get("show_headers"), bool):
-            widget["header"] = source["show_headers"]
-        if "selected_row" in source:
-            widget["x-avui2-selected-row"] = source["selected_row"]
-
-    if legacy_type not in type_map:
-        actions.append(
-            MigrationAction(
-                "legacy.widget.unsupported",
-                MigrationConfidence.LOW,
-                path,
-                f"unsupported widget {legacy_type!r} was replaced by a visible label placeholder",
-                True,
+        show_headers = source.get("show_headers", source.get("show_header"))
+        if isinstance(show_headers, bool):
+            widget["header"] = show_headers
+        if isinstance(source.get("grid_visible"), bool):
+            widget["grid"] = source["grid_visible"]
+        selection = _sequence(source.get("selection"))
+        if selection:
+            widget["selection"] = "multi_row" if len(selection) > 1 else "row"
+        if "selection" in source:
+            widget["x-avui2-selection"] = selection
+        for member in ("current_row", "selected_row"):
+            if member in source:
+                widget[f"x-avui2-{member.replace('_', '-')}"] = source[member]
+        if any(
+            member in source for member in ("current_row", "selected_row", "selection")
+        ):
+            actions.append(
+                MigrationAction(
+                    "legacy.table-state.manual",
+                    MigrationConfidence.MEDIUM,
+                    path,
+                    "legacy index-based table cursor and selection were retained as extension data; restore them by stable row key after review",
+                    True,
+                )
             )
+    elif widget_type == "text-view":
+        content = _text(source.get("content"))
+        model_name = names.allocate(f"{widget_id}-model", "legacy-text-model")
+        models[model_name] = {
+            "type": "stream",
+            "buffer": {
+                "capacity": max(1, len(content.splitlines()) or 1),
+                "eviction": "drop-oldest",
+            },
+            "values": [content] if content else [],
+        }
+        widget["model"] = f"model:{model_name}"
+        widget["wrap"] = (
+            "word" if source.get("wrap_text", True) is not False else "none"
         )
-    else:
+        if source.get("read_only", True) is False:
+            widget["x-avui2-editable"] = True
+            actions.append(
+                MigrationAction(
+                    "legacy.text-editing.manual",
+                    MigrationConfidence.MEDIUM,
+                    path,
+                    "legacy editable TextBox content was preserved in a read-only TextView; choose an application-owned TextArea buffer before re-enabling edits",
+                    True,
+                )
+            )
+
+    for member in ("filters", "sort_key"):
+        retained = source.get(member)
+        if retained not in (None, "", [], {}):
+            widget[f"x-avui2-{member.replace('_', '-')}"] = retained
+            actions.append(
+                MigrationAction(
+                    "legacy.behavior.manual",
+                    MigrationConfidence.LOW,
+                    f"{path}/{member}",
+                    f"legacy {member!r} behavior was retained as inert extension data and requires a registered v1 equivalent",
+                    True,
+                )
+            )
+
+    if legacy_type in type_map:
         actions.append(
             MigrationAction(
                 "legacy.widget.mapped",
@@ -592,23 +765,37 @@ def _migrate_component(
         "class",
         "columns",
         "command",
+        "content",
+        "current_index",
+        "current_row",
         "current_value",
+        "enabled",
+        "filters",
         "foreground_color",
         "frame",
+        "grid_visible",
         "id",
+        "items",
+        "label",
         "marquee",
         "max_length",
         "max_value",
         "min_value",
         "position",
+        "read_only",
+        "rows",
+        "selection",
         "selected_row",
+        "show_header",
         "show_headers",
         "size",
+        "sort_key",
         "state",
         "tags",
         "text",
         "type",
         "visible",
+        "wrap_text",
     }
     _preserve_unmapped(source, known_fields, widget, path, actions)
 
@@ -655,7 +842,9 @@ def _migrate_component(
         bindings=bindings,
         actions=actions,
     )
-    return widget, widget_type in {"button", "table"}
+    return widget, widget_type in {"list-view", "table", "text-view"} or (
+        widget_type == "button" and widget.get("disabled") is not True
+    )
 
 
 def migrate_legacy_document(
@@ -707,6 +896,7 @@ def migrate_legacy_document(
         )
         view_name = names.allocate(window.get("id"), f"window-{window_index + 1}")
         children: list[dict[str, Any]] = []
+        child_tracks: list[str] = []
         focus: str | None = None
         components = _sequence(window.get("components"))
         indexed = list(enumerate(components))
@@ -743,6 +933,13 @@ def migrate_legacy_document(
                 actions=actions,
             )
             children.append(widget)
+            legacy_size = _sequence(component.get("size"))
+            legacy_height = legacy_size[1] if len(legacy_size) > 1 else None
+            child_tracks.append(
+                f"cells({min(legacy_height, 4096)})"
+                if type(legacy_height) is int and legacy_height > 0
+                else "auto"
+            )
             if focus is None and focusable:
                 focus = widget["id"]
         stack_id = names.allocate(f"{view_name}-content", "legacy-content")
@@ -757,6 +954,7 @@ def migrate_legacy_document(
                     "id": stack_id,
                     "axis": "vertical",
                     "gap": 1,
+                    "tracks": child_tracks,
                     "children": children,
                 }
             ],

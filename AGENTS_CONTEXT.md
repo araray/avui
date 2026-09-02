@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R82; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R83; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -116,11 +116,18 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   YAML dialects, transforms them purely to `avui.app/v1`, emits a versioned
   confidence/manual-action report, converts safe commands to argv providers,
   quarantines shell-dependent behavior as disabled extension data, preserves
-  unmapped fields visibly, validates before atomic no-clobber publication, and
-  never changes the input. AVUI-CLI-005 and AVUI-MAINT-022…024/026 are Done for
-  Python; CFG-012, MAINT-021, and MAINT-027 remain Partial for the exact reasons
-  recorded in `docs/progress_matrix.md`. Python's stable CLI now lacks only
-  control-backed `reload`; native migration is still absent.
+  unmapped fields visibly, maps all six archived component classes and their
+  static list/table/text content, validates before atomic no-clobber
+  publication, and never changes the input. AVUI-CLI-005 and
+  AVUI-MAINT-022…024/026 are Done for Python; CFG-012, MAINT-021, and
+  MAINT-027 remain Partial because the restored AC-21 scenario also requires
+  original-AVUI fixtures, legacy tag-operation migration, and a
+  machine-readable unattended scenario result. Python's stable CLI now lacks
+  only control-backed `reload`, but
+  restored file 07 currently names a method/endpoint that the owning closed
+  file-10 operation catalog and file-13 state schema do not define. Do not
+  invent a private reload wire operation; reconcile those normative owners
+  first. Native migration remains absent.
 - AVUI-AGT-022 is complete in both runtimes. Optional line-editing,
   completion, sanitized history-import, and event-stream adapters use bounded
   application registries and controlled trusted package discovery. Python
@@ -16169,3 +16176,63 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   failure audit. AC-21's normalized-tree/visual/interaction/provider/size/manual
   qualification remains explicit and must not be declared complete from the
   migration conversion tests alone.
+
+### R83 — restored migration details and AVUI2 qualification reconciled
+
+- Audited the restored migration chapter against every component class in the
+  archived AVUI2 source, not just the two example documents. R82 covered four
+  of the six shipped classes and still used a visible Label placeholder for an
+  unknown class. The migrator now maps Label, Button, List, ProgressBar, Table,
+  and TextBox; unknown custom classes fail with structured code
+  `config.migration_widget_unsupported` and source-path/type context instead of
+  publishing a fake UI.
+- Button migration reads the real archived `label`/`enabled` fields. Because
+  AVUI2 deliberately omitted its callable action from saved state, the current
+  Button keeps its label, is disabled, and has a high-confidence manual action;
+  no callback or guessed command is emitted. List items become a keyed-list
+  model with generated stable keys. Static table rows become records with a
+  hidden synthetic stable key when no live row command needs the first legacy
+  column. TextBox content becomes a bounded stream model projected into a
+  TextView; a legacy editable box is explicitly marked for manual selection of
+  an application-owned TextArea buffer rather than receiving an invented
+  ownership policy. Index-based list/table cursor and selection state remains
+  visible inert extension data for stable-key review.
+- Fixed the safe scalar command path exposed by the provider-output fixture.
+  Command parsers produce record batches, so label/progress bindings now first
+  select `value[0].line`; progress then applies `to_number`. Table batches still
+  bind directly to the exact allocated model ID. The end-to-end test launches a
+  fixed argv Python process and proves its `73` sample reaches the live
+  ProgressBar with no shell field.
+- Provider-inert Python `render-once` now constructs the provider graph without
+  starting it and constructs/synchronizes the binding graph before painting.
+  Model shorthand and static model bindings therefore participate in canonical
+  snapshots. Cleanup mirrors the live host: bindings/providers close, mounted
+  widgets synchronously unmount/dispose, then forest/models/backend close.
+- Python's AVUI2 AC-21 subset is complete: the all-components fixture has an
+  exact normalized widget-tree golden; the 80×24 headless frame is checked byte-for-byte; a
+  40×12, 80×24, 96×32, and 120×40 terminal matrix checks exact bounds and
+  retained content; stable-key list navigation plus focus traversal are live;
+  unresolved Button behavior and unsafe command quarantine are asserted; and
+  the manual shell/process decisions are recorded concretely in
+  `docs/migration_security_review.md`. `docs/config_migration.md` and the
+  progress matrix record the completed AVUI2 subset. The restored Table 16.7
+  makes AC-21 broader: original AVUI 1.x fixtures, legacy tag-operation
+  migration, and the unattended machine-readable scenario result required by
+  AVUI-TEST-029/032 remain gaps. AVUI-MAINT-027 therefore stays Partial;
+  native migration is also absent.
+- The restored documents exposed a separate contradiction around reload. File
+  07 requires `avui reload` to address an explicit/recorded control endpoint,
+  but file 10's closed 17-operation catalog has no `config.reload`, and file 13
+  defines no endpoint record. The matrix now records that conflict instead of
+  saying the operation is specified. Do not implement ambient discovery or a
+  private operation; reconcile file 07 with files 10/13 before the CLI/runtime
+  transport slice.
+- Verification is green: **62 focused migration/CLI tests passed**; the full
+  Python suite passed **1910 tests with 18 expected platform skips**; Ruff is
+  clean; strict mypy reports no issues in all **230 source files**; the three
+  touched Python files match the formatter; config-schema and Python API
+  generated-artifact checks show no drift; and diff hygiene is clean. The
+  repository-wide formatter baseline still reports unrelated older files, so
+  it was not mass-reformatted. No CI/workflow file was touched. After this
+  slice, a good non-CI target is the AVUI-PY-007 public value/argument failure
+  audit or a deliberate reload-spec reconciliation.

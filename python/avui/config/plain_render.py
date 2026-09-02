@@ -22,8 +22,10 @@ from avui.style import (
 from avui.tags import TagIndex
 from avui.widget import WidgetTree, WidgetTreeConfig
 
+from .binding_runtime import instantiate_binding_graph
 from .construction import ConstructionPlan
 from .model_runtime import instantiate_model_graph
+from .provider_runtime import instantiate_provider_graph
 from .source import SourceDocument
 from .theme_runtime import (
     ThemeLoadOptions,
@@ -195,6 +197,14 @@ def render_plain_frame(
     application = Application(application_value["id"])
     graph = instantiate_model_graph(plan, application)
     forest = instantiate_widget_forest(plan, models=graph.registry)
+    providers = instantiate_provider_graph(plan, application)
+    bindings = instantiate_binding_graph(
+        plan,
+        application,
+        graph.registry,
+        forest,
+        providers.manager,
+    )
     if not forest.views or not forest.views[0].roots:
         raise PlainRenderError("selected view has no renderable root")
 
@@ -239,8 +249,13 @@ def render_plain_frame(
     except (TypeError, ValueError, RuntimeError) as error:
         raise PlainRenderError(str(error)) from error
     finally:
+        bindings.close()
+        providers.close()
         if tree is not None:
+            tree.shutdown_unmount_all()
             tree.close()
+        forest.close()
+        graph.close()
         backend.shutdown()
 
 
