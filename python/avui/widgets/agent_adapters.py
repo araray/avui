@@ -18,7 +18,7 @@ from typing import Any, cast
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from jsonschema.exceptions import SchemaError, ValidationError  # type: ignore[import-untyped]
 
-from avui.errors import PluginError
+from avui.errors import ArgumentError, PluginError
 
 from .agent_composer import (
     AgentCompletionRegistration,
@@ -47,6 +47,22 @@ _SEMVER = re.compile(
 )
 _COMPARATOR = re.compile(r"^(<=|>=|<|>|=|==)?(.+)$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_DISCOVERY_SOURCE = "avui.widgets.ReplAdapterPluginLoader.discover"
+
+
+def _adapter_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+    )
 
 
 class ReplAdapterKind(Enum):
@@ -70,9 +86,20 @@ class ReplAdapterOrigin:
             ("path-or-uri", self.path_or_uri),
         ):
             if not isinstance(value, str) or not 0 < len(value) <= MAX_PLUGIN_TEXT:
-                raise ValueError(f"adapter origin {name} must be bounded text")
-        if self.content_hash and not _SHA256.fullmatch(self.content_hash):
-            raise ValueError("adapter origin hash must be lowercase SHA-256")
+                raise _adapter_argument(
+                    f"adapter origin {name} must be bounded text",
+                    name.replace("-", "_"),
+                    "avui.widgets.ReplAdapterOrigin",
+                    context={"maximum_characters": MAX_PLUGIN_TEXT},
+                )
+        if not isinstance(self.content_hash, str) or (
+            self.content_hash and not _SHA256.fullmatch(self.content_hash)
+        ):
+            raise _adapter_argument(
+                "adapter origin hash must be lowercase SHA-256",
+                "content_hash",
+                "avui.widgets.ReplAdapterOrigin",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,34 +114,85 @@ class ReplAdapterDescriptor:
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not _NAME.fullmatch(self.name):
-            raise ValueError("adapter descriptor requires a stable name")
+            raise _adapter_argument(
+                "adapter descriptor requires a stable name",
+                "name",
+                "avui.widgets.ReplAdapterDescriptor",
+            )
         if not isinstance(self.kind, ReplAdapterKind):
-            raise TypeError("adapter descriptor requires a typed kind")
+            raise _adapter_argument(
+                "adapter descriptor requires a typed kind",
+                "kind",
+                "avui.widgets.ReplAdapterDescriptor",
+            )
         if not isinstance(self.schema, Mapping):
-            raise TypeError("adapter descriptor schema must be a mapping")
+            raise _adapter_argument(
+                "adapter descriptor schema must be a mapping",
+                "schema",
+                "avui.widgets.ReplAdapterDescriptor",
+            )
         try:
             Draft202012Validator.check_schema(dict(self.schema))
         except SchemaError as error:
-            raise ValueError(f"adapter descriptor schema is invalid: {error.message}") from error
-        _parse_semver(self.version)
+            raise _adapter_argument(
+                f"adapter descriptor schema is invalid: {error.message}",
+                "schema",
+                "avui.widgets.ReplAdapterDescriptor",
+            ) from error
+        _parse_semver(
+            self.version,
+            source="avui.widgets.ReplAdapterDescriptor",
+            parameter="version",
+        )
         if not isinstance(self.capabilities, tuple):
-            raise TypeError("adapter capabilities must be a tuple")
-        if len(self.capabilities) > 64 or len(set(self.capabilities)) != len(
-            self.capabilities
-        ):
-            raise ValueError("adapter capabilities must be bounded and unique")
+            raise _adapter_argument(
+                "adapter capabilities must be a tuple",
+                "capabilities",
+                "avui.widgets.ReplAdapterDescriptor",
+            )
+        if len(self.capabilities) > 64:
+            raise _adapter_argument(
+                "adapter capabilities must be bounded and unique",
+                "capabilities",
+                "avui.widgets.ReplAdapterDescriptor",
+                context={"maximum_items": 64},
+            )
         if any(
             not isinstance(value, str)
             or len(value) > 64
             or not _CAPABILITY.fullmatch(value)
             for value in self.capabilities
         ):
-            raise ValueError("adapter capability ID is invalid")
+            raise _adapter_argument(
+                "adapter capability ID is invalid",
+                "capabilities",
+                "avui.widgets.ReplAdapterDescriptor",
+            )
+        if len(set(self.capabilities)) != len(self.capabilities):
+            raise _adapter_argument(
+                "adapter capabilities must be bounded and unique",
+                "capabilities",
+                "avui.widgets.ReplAdapterDescriptor",
+                context={"maximum_items": 64},
+            )
         if not isinstance(self.origin, ReplAdapterOrigin):
-            raise TypeError("adapter descriptor requires typed origin metadata")
+            raise _adapter_argument(
+                "adapter descriptor requires typed origin metadata",
+                "origin",
+                "avui.widgets.ReplAdapterDescriptor",
+            )
         if not isinstance(self.framework, str) or not 0 < len(self.framework) <= 128:
-            raise ValueError("adapter framework range must be bounded text")
-        _validate_version_range(self.framework)
+            raise _adapter_argument(
+                "adapter framework range must be bounded text",
+                "framework",
+                "avui.widgets.ReplAdapterDescriptor",
+                context={"maximum_characters": 128},
+            )
+        _validate_version_range(
+            self.framework,
+            source="avui.widgets.ReplAdapterDescriptor",
+            parameter="framework",
+        )
 
 
 ReplAdapterFactory = Callable[[Mapping[str, Any]], object]
@@ -127,9 +205,17 @@ class ReplAdapterRegistration:
 
     def __post_init__(self) -> None:
         if not isinstance(self.descriptor, ReplAdapterDescriptor):
-            raise TypeError("adapter registration requires a descriptor")
+            raise _adapter_argument(
+                "adapter registration requires a descriptor",
+                "descriptor",
+                "avui.widgets.ReplAdapterRegistration",
+            )
         if not callable(self.factory):
-            raise TypeError("adapter registration requires a factory")
+            raise _adapter_argument(
+                "adapter registration requires a factory",
+                "factory",
+                "avui.widgets.ReplAdapterRegistration",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,7 +234,11 @@ class ReplAdapterRegistry:
         self, registration: ReplAdapterRegistration, *, override: bool = False
     ) -> ReplAdapterRegistrationResult:
         if not isinstance(registration, ReplAdapterRegistration):
-            raise TypeError("adapter registry requires a typed registration")
+            raise _adapter_argument(
+                "adapter registry requires a typed registration",
+                "registration",
+                "avui.widgets.ReplAdapterRegistry.add",
+            )
         name = registration.descriptor.name
         existing = self._entries.get(name)
         if existing is not None:
@@ -177,12 +267,20 @@ class ReplAdapterRegistry:
 
     def remove(self, name: str) -> bool:
         if not isinstance(name, str):
-            raise TypeError("adapter registry name must be text")
+            raise _adapter_argument(
+                "adapter registry name must be text",
+                "name",
+                "avui.widgets.ReplAdapterRegistry.remove",
+            )
         return self._entries.pop(name, None) is not None
 
     def lookup(self, name: str) -> ReplAdapterRegistration | None:
         if not isinstance(name, str):
-            raise TypeError("adapter registry name must be text")
+            raise _adapter_argument(
+                "adapter registry name must be text",
+                "name",
+                "avui.widgets.ReplAdapterRegistry.lookup",
+            )
         return self._entries.get(name)
 
     @property
@@ -192,9 +290,18 @@ class ReplAdapterRegistry:
     def create(self, name: str, config: Mapping[str, Any]) -> object:
         registration = self.lookup(name)
         if registration is None:
-            raise LookupError(f"agent-adapter.unknown: {name!r}")
+            raise _adapter_argument(
+                f"agent-adapter.unknown: {name!r}",
+                "name",
+                "avui.widgets.ReplAdapterRegistry.create",
+                context={"adapter": name},
+            )
         if not isinstance(config, Mapping):
-            raise TypeError("adapter configuration must be a mapping")
+            raise _adapter_argument(
+                "adapter configuration must be a mapping",
+                "config",
+                "avui.widgets.ReplAdapterRegistry.create",
+            )
         selected = dict(config)
         try:
             Draft202012Validator(dict(registration.descriptor.schema)).validate(
@@ -203,13 +310,19 @@ class ReplAdapterRegistry:
         except ValidationError as error:
             path = "/".join(str(value) for value in error.absolute_path)
             suffix = f" at {path}" if path else ""
-            raise ValueError(
-                f"agent-adapter.config: {name!r}{suffix}: {error.message}"
+            raise _adapter_argument(
+                f"agent-adapter.config: {name!r}{suffix}: {error.message}",
+                "config",
+                "avui.widgets.ReplAdapterRegistry.create",
+                context={"adapter": name, "path": path},
             ) from error
         adapter = registration.factory(MappingProxyType(selected))
         if not callable(adapter):
-            raise TypeError(
-                f"agent-adapter.factory: {name!r} returned a non-callable adapter"
+            raise _adapter_argument(
+                f"agent-adapter.factory: {name!r} returned a non-callable adapter",
+                "name",
+                "avui.widgets.ReplAdapterRegistry.create",
+                context={"adapter": name},
             )
         return adapter
 
@@ -221,11 +334,25 @@ class ReplAdapterRegistry:
     ) -> None:
         registration = self.lookup(name)
         if registration is None:
-            raise LookupError(f"agent-adapter.unknown: {name!r}")
+            raise _adapter_argument(
+                f"agent-adapter.unknown: {name!r}",
+                "name",
+                "avui.widgets.ReplAdapterRegistry.install_completion",
+                context={"adapter": name},
+            )
         if registration.descriptor.kind is not ReplAdapterKind.COMPLETION:
-            raise ValueError(f"agent-adapter.kind: {name!r} is not completion")
+            raise _adapter_argument(
+                f"agent-adapter.kind: {name!r} is not completion",
+                "name",
+                "avui.widgets.ReplAdapterRegistry.install_completion",
+                context={"adapter": name},
+            )
         if not isinstance(completions, AgentCompletionRegistry):
-            raise TypeError("completion installation requires a completion registry")
+            raise _adapter_argument(
+                "completion installation requires a completion registry",
+                "completions",
+                "avui.widgets.ReplAdapterRegistry.install_completion",
+            )
         adapter = cast(CompletionAdapter, self.create(name, config))
         completions.add(
             AgentCompletionRegistration(
@@ -245,19 +372,42 @@ class ReplAdapterRegistry:
         """Run one optional import; every adapter failure is diagnostic-only."""
 
         if not isinstance(composer, AgentComposer):
-            raise TypeError("history import requires an AgentComposer")
+            raise _adapter_argument(
+                "history import requires an AgentComposer",
+                "composer",
+                "avui.widgets.ReplAdapterRegistry.import_history",
+            )
         if not callable(diagnose):
-            raise TypeError("history import requires a diagnostic sink")
+            raise _adapter_argument(
+                "history import requires a diagnostic sink",
+                "diagnose",
+                "avui.widgets.ReplAdapterRegistry.import_history",
+            )
         try:
             registration = self.lookup(name)
             if registration is None:
-                raise LookupError(f"unknown registered adapter {name!r}")
+                raise _adapter_argument(
+                    f"unknown registered adapter {name!r}",
+                    "name",
+                    "avui.widgets.ReplAdapterRegistry.import_history",
+                    context={"adapter": name},
+                )
             if registration.descriptor.kind is not ReplAdapterKind.HISTORY_IMPORT:
-                raise ValueError(f"adapter {name!r} is not a history import")
+                raise _adapter_argument(
+                    f"adapter {name!r} is not a history import",
+                    "name",
+                    "avui.widgets.ReplAdapterRegistry.import_history",
+                    context={"adapter": name},
+                )
             source = cast(Callable[[], object], self.create(name, config))
             entries = source()
             if isinstance(entries, (str, bytes)) or not isinstance(entries, Sequence):
-                raise TypeError("history adapter must return a sequence of strings")
+                raise _adapter_argument(
+                    "history adapter must return a sequence of strings",
+                    "name",
+                    "avui.widgets.ReplAdapterRegistry.import_history",
+                    context={"adapter": name},
+                )
             return composer.import_history(cast(Sequence[str], entries))
         except Exception as error:
             diagnose(f"agent-adapter.history: {error}")
@@ -271,7 +421,9 @@ class ReplAdapterRegistry:
         if conflict is not None:
             existing = self._entries[conflict]
             incoming = next(
-                registration for registration in registrations if registration.descriptor.name == conflict
+                registration
+                for registration in registrations
+                if registration.descriptor.name == conflict
             )
             return (
                 f"adapter {conflict!r} conflicts with existing origin "
@@ -300,9 +452,18 @@ class ReplAdapterDiscoveryOptions:
         if not isinstance(self.roots, tuple) or any(
             not isinstance(path, Path) for path in self.roots
         ):
-            raise TypeError("adapter discovery roots must be a tuple of paths")
+            raise _adapter_argument(
+                "adapter discovery roots must be a tuple of paths",
+                "roots",
+                "avui.widgets.ReplAdapterDiscoveryOptions",
+            )
         if len(self.roots) > MAX_PLUGIN_ROOTS:
-            raise ValueError(f"adapter discovery permits at most {MAX_PLUGIN_ROOTS} roots")
+            raise _adapter_argument(
+                f"adapter discovery permits at most {MAX_PLUGIN_ROOTS} roots",
+                "roots",
+                "avui.widgets.ReplAdapterDiscoveryOptions",
+                context={"maximum_items": MAX_PLUGIN_ROOTS},
+            )
         if not all(
             isinstance(values, frozenset)
             and all(isinstance(value, str) for value in values)
@@ -312,32 +473,101 @@ class ReplAdapterDiscoveryOptions:
                 self.granted_capabilities,
             )
         ):
-            raise TypeError("adapter discovery allowlists and grants must be frozensets")
+            raise _adapter_argument(
+                "adapter discovery allowlists and grants must be frozensets",
+                "allowlist/trusted_plugins/granted_capabilities",
+                "avui.widgets.ReplAdapterDiscoveryOptions",
+            )
         if not isinstance(self.hardened, bool):
-            raise TypeError("adapter hardened mode must be boolean")
+            raise _adapter_argument(
+                "adapter hardened mode must be boolean",
+                "hardened",
+                "avui.widgets.ReplAdapterDiscoveryOptions",
+            )
         if not isinstance(self.explicit_manifests, tuple) or any(
             not isinstance(path, Path) for path in self.explicit_manifests
         ):
-            raise TypeError("explicit adapter manifests must be a tuple of paths")
-        _parse_semver(self.framework_version)
-        if not 1 <= self.max_manifests <= MAX_PLUGIN_MANIFESTS:
-            raise ValueError(
-                f"adapter manifest limit must be within 1..{MAX_PLUGIN_MANIFESTS}"
+            raise _adapter_argument(
+                "explicit adapter manifests must be a tuple of paths",
+                "explicit_manifests",
+                "avui.widgets.ReplAdapterDiscoveryOptions",
+            )
+        _parse_semver(
+            self.framework_version,
+            source="avui.widgets.ReplAdapterDiscoveryOptions",
+            parameter="framework_version",
+        )
+        if (
+            type(self.max_manifests) is not int
+            or not 1 <= self.max_manifests <= MAX_PLUGIN_MANIFESTS
+        ):
+            raise _adapter_argument(
+                f"adapter manifest limit must be within 1..{MAX_PLUGIN_MANIFESTS}",
+                "max_manifests",
+                "avui.widgets.ReplAdapterDiscoveryOptions",
+                context={"minimum": 1, "maximum": MAX_PLUGIN_MANIFESTS},
+            )
+        if not isinstance(self.selected_versions, tuple) or any(
+            not isinstance(item, tuple) or len(item) != 2
+            for item in self.selected_versions
+        ):
+            raise _adapter_argument(
+                "selected adapter versions must be name/range pairs",
+                "selected_versions",
+                "avui.widgets.ReplAdapterDiscoveryOptions",
             )
         selected_names: set[str] = set()
         for name, selected_range in self.selected_versions:
             if not isinstance(name, str) or not _NAME.fullmatch(name):
-                raise ValueError("selected adapter package name is invalid")
+                raise _adapter_argument(
+                    "selected adapter package name is invalid",
+                    "selected_versions",
+                    "avui.widgets.ReplAdapterDiscoveryOptions",
+                )
             if name in selected_names:
-                raise ValueError("selected adapter package version is duplicated")
+                raise _adapter_argument(
+                    "selected adapter package version is duplicated",
+                    "selected_versions",
+                    "avui.widgets.ReplAdapterDiscoveryOptions",
+                    context={"package": name},
+                )
             selected_names.add(name)
-            _validate_version_range(selected_range)
+            if not isinstance(selected_range, str):
+                raise _adapter_argument(
+                    "selected adapter package version range must be text",
+                    "selected_versions",
+                    "avui.widgets.ReplAdapterDiscoveryOptions",
+                    context={"package": name},
+                )
+            _validate_version_range(
+                selected_range,
+                source="avui.widgets.ReplAdapterDiscoveryOptions",
+                parameter="selected_versions",
+            )
+        if not isinstance(self.declared_capabilities, tuple) or any(
+            not isinstance(item, tuple) or len(item) != 2
+            for item in self.declared_capabilities
+        ):
+            raise _adapter_argument(
+                "declared adapter capabilities must be package/set pairs",
+                "declared_capabilities",
+                "avui.widgets.ReplAdapterDiscoveryOptions",
+            )
         capability_names: set[str] = set()
         for name, capabilities in self.declared_capabilities:
             if not isinstance(name, str) or not _NAME.fullmatch(name):
-                raise ValueError("declared adapter package name is invalid")
+                raise _adapter_argument(
+                    "declared adapter package name is invalid",
+                    "declared_capabilities",
+                    "avui.widgets.ReplAdapterDiscoveryOptions",
+                )
             if name in capability_names or not isinstance(capabilities, frozenset):
-                raise ValueError("declared adapter package capabilities are malformed")
+                raise _adapter_argument(
+                    "declared adapter package capabilities are malformed",
+                    "declared_capabilities",
+                    "avui.widgets.ReplAdapterDiscoveryOptions",
+                    context={"package": name},
+                )
             capability_names.add(name)
             if any(
                 not isinstance(value, str)
@@ -345,7 +575,12 @@ class ReplAdapterDiscoveryOptions:
                 or not _CAPABILITY.fullmatch(value)
                 for value in capabilities
             ):
-                raise ValueError("declared adapter package capability is invalid")
+                raise _adapter_argument(
+                    "declared adapter package capability is invalid",
+                    "declared_capabilities",
+                    "avui.widgets.ReplAdapterDiscoveryOptions",
+                    context={"package": name},
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,11 +625,25 @@ class _PluginRegistrar:
 
     def register(self, name: str, factory: ReplAdapterFactory) -> None:
         if not isinstance(name, str) or name not in self._expected:
-            raise ValueError(f"plugin attempted undeclared adapter registration {name!r}")
+            raise _adapter_argument(
+                f"plugin attempted undeclared adapter registration {name!r}",
+                "name",
+                "avui.widgets.agent_adapters._PluginRegistrar.register",
+            )
         if not callable(factory):
-            raise TypeError(f"plugin adapter factory for {name!r} is not callable")
+            raise _adapter_argument(
+                f"plugin adapter factory for {name!r} is not callable",
+                "factory",
+                "avui.widgets.agent_adapters._PluginRegistrar.register",
+                context={"adapter": name},
+            )
         if name in self._factories:
-            raise ValueError(f"plugin registered adapter {name!r} twice")
+            raise _adapter_argument(
+                f"plugin registered adapter {name!r} twice",
+                "name",
+                "avui.widgets.agent_adapters._PluginRegistrar.register",
+                context={"adapter": name},
+            )
         self._factories[name] = factory
 
     @property
@@ -407,14 +656,22 @@ class ReplAdapterPluginLoader:
 
     def __init__(self, registry: ReplAdapterRegistry) -> None:
         if not isinstance(registry, ReplAdapterRegistry):
-            raise TypeError("adapter plugin loader requires a registry")
+            raise _adapter_argument(
+                "adapter plugin loader requires a registry",
+                "registry",
+                "avui.widgets.ReplAdapterPluginLoader",
+            )
         self._registry = registry
 
     def discover(
         self, options: ReplAdapterDiscoveryOptions
     ) -> ReplAdapterDiscoveryReport:
         if not isinstance(options, ReplAdapterDiscoveryOptions):
-            raise TypeError("adapter discovery requires typed options")
+            raise _adapter_argument(
+                "adapter discovery requires typed options",
+                "options",
+                "avui.widgets.ReplAdapterPluginLoader.discover",
+            )
         diagnostics: list[ReplAdapterDiagnostic] = []
         roots = self._resolve_roots(options.roots, diagnostics)
         candidates = self._manifest_candidates(options, roots, diagnostics)
@@ -431,7 +688,12 @@ class ReplAdapterPluginLoader:
                 )
                 conflict = self._registry._can_add_all(registrations)
                 if conflict:
-                    raise ValueError(conflict)
+                    raise _adapter_argument(
+                        conflict,
+                        "options",
+                        "avui.widgets.ReplAdapterPluginLoader.discover",
+                        context={"manifest": str(manifest_path)},
+                    )
                 for registration in registrations:
                     result = self._registry.add(registration)
                     if not result.ok:
@@ -473,7 +735,12 @@ class ReplAdapterPluginLoader:
             try:
                 root = spelling.resolve(strict=True)
                 if not root.is_dir():
-                    raise ValueError("configured plugin root is not a directory")
+                    raise _adapter_argument(
+                        "configured plugin root is not a directory",
+                        "roots",
+                        "avui.widgets.ReplAdapterPluginLoader.discover",
+                        context={"path": str(spelling)},
+                    )
                 _require_safe_directory(root)
                 if root not in roots:
                     roots.append(root)
@@ -540,22 +807,38 @@ class ReplAdapterPluginLoader:
         return tuple(sorted(candidates.items(), key=lambda item: str(item[0])))
 
 
-def _parse_semver(value: str) -> tuple[int, int, int, tuple[str, ...]]:
+def _parse_semver(
+    value: str,
+    *,
+    source: str = "avui.widgets.agent_adapters._parse_semver",
+    parameter: str = "value",
+) -> tuple[int, int, int, tuple[str, ...]]:
     if not isinstance(value, str):
-        raise TypeError("semantic version must be text")
+        raise _adapter_argument("semantic version must be text", parameter, source)
     match = _SEMVER.fullmatch(value)
     if match is None:
-        raise ValueError(f"invalid semantic version {value!r}")
+        raise _adapter_argument(
+            f"invalid semantic version {value!r}", parameter, source
+        )
     prerelease = tuple(match.group(4).split(".")) if match.group(4) else ()
     for identifier in prerelease:
         if identifier.isdigit() and len(identifier) > 1 and identifier.startswith("0"):
-            raise ValueError(f"invalid semantic version {value!r}")
+            raise _adapter_argument(
+                f"invalid semantic version {value!r}", parameter, source
+            )
     return int(match.group(1)), int(match.group(2)), int(match.group(3)), prerelease
 
 
-def _compare_semver(left: str, right: str) -> int:
-    lhs = _parse_semver(left)
-    rhs = _parse_semver(right)
+def _compare_semver(
+    left: str,
+    right: str,
+    *,
+    source: str = "avui.widgets.agent_adapters._compare_semver",
+    left_parameter: str = "left",
+    right_parameter: str = "right",
+) -> int:
+    lhs = _parse_semver(left, source=source, parameter=left_parameter)
+    rhs = _parse_semver(right, source=source, parameter=right_parameter)
     if lhs[:3] != rhs[:3]:
         return -1 if lhs[:3] < rhs[:3] else 1
     left_pre, right_pre = lhs[3], rhs[3]
@@ -578,16 +861,29 @@ def _compare_semver(left: str, right: str) -> int:
     return -1 if len(left_pre) < len(right_pre) else 1
 
 
-def _range_parts(value: str) -> tuple[tuple[str, str], ...]:
+def _range_parts(
+    value: str,
+    *,
+    source: str = "avui.widgets.agent_adapters._range_parts",
+    parameter: str = "value",
+) -> tuple[tuple[str, str], ...]:
+    if not isinstance(value, str):
+        raise _adapter_argument(
+            "semantic version range must be text", parameter, source
+        )
     selected = value.strip()
     if not selected:
-        raise ValueError("semantic version range must not be empty")
+        raise _adapter_argument(
+            "semantic version range must not be empty", parameter, source
+        )
     if selected in {"*", "x", "X"}:
         return ()
     if selected.startswith("^") or selected.startswith("~"):
         operator = selected[0]
         version = selected[1:]
-        major, minor, patch, _ = _parse_semver(version)
+        major, minor, patch, _ = _parse_semver(
+            version, source=source, parameter=parameter
+        )
         if operator == "~":
             upper = f"{major}.{minor + 1}.0"
         elif major > 0:
@@ -604,9 +900,7 @@ def _range_parts(value: str) -> tuple[tuple[str, str], ...]:
             major = int(wildcard.group(1))
             values.extend(((">=", f"{major}.0.0"), ("<", f"{major + 1}.0.0")))
             continue
-        wildcard = re.fullmatch(
-            r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(x|X|\*)", token
-        )
+        wildcard = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(x|X|\*)", token)
         if wildcard is not None:
             major, minor = int(wildcard.group(1)), int(wildcard.group(2))
             values.extend(
@@ -615,36 +909,67 @@ def _range_parts(value: str) -> tuple[tuple[str, str], ...]:
             continue
         match = _COMPARATOR.fullmatch(token)
         if match is None:
-            raise ValueError(f"invalid semantic version range {value!r}")
+            raise _adapter_argument(
+                f"invalid semantic version range {value!r}", parameter, source
+            )
         version = match.group(2)
-        _parse_semver(version)
+        _parse_semver(version, source=source, parameter=parameter)
         values.append((match.group(1) or "=", version))
     return tuple(values)
 
 
-def _validate_version_range(value: str) -> None:
+def _validate_version_range(
+    value: str,
+    *,
+    source: str = "avui.widgets.agent_adapters._validate_version_range",
+    parameter: str = "value",
+) -> None:
+    if not isinstance(value, str):
+        raise _adapter_argument(
+            "semantic version range must be text", parameter, source
+        )
     alternatives = value.split("||")
     if any(not alternative.strip() for alternative in alternatives):
-        raise ValueError(f"invalid semantic version range {value!r}")
+        raise _adapter_argument(
+            f"invalid semantic version range {value!r}", parameter, source
+        )
     for alternative in alternatives:
-        _range_parts(alternative)
+        _range_parts(alternative, source=source, parameter=parameter)
 
 
-def _version_satisfies(version: str, selected_range: str) -> bool:
-    _parse_semver(version)
-    _validate_version_range(selected_range)
+def _version_satisfies(
+    version: str,
+    selected_range: str,
+    *,
+    source: str = "avui.widgets.agent_adapters._version_satisfies",
+    version_parameter: str = "version",
+    range_parameter: str = "selected_range",
+) -> bool:
+    _parse_semver(version, source=source, parameter=version_parameter)
+    _validate_version_range(selected_range, source=source, parameter=range_parameter)
     for alternative in selected_range.split("||"):
         accepted = True
-        for operator, target in _range_parts(alternative):
-            compared = _compare_semver(version, target)
-            accepted = accepted and {
-                "=": compared == 0,
-                "==": compared == 0,
-                ">": compared > 0,
-                ">=": compared >= 0,
-                "<": compared < 0,
-                "<=": compared <= 0,
-            }[operator]
+        for operator, target in _range_parts(
+            alternative, source=source, parameter=range_parameter
+        ):
+            compared = _compare_semver(
+                version,
+                target,
+                source=source,
+                left_parameter=version_parameter,
+                right_parameter=range_parameter,
+            )
+            accepted = (
+                accepted
+                and {
+                    "=": compared == 0,
+                    "==": compared == 0,
+                    ">": compared > 0,
+                    ">=": compared >= 0,
+                    "<": compared < 0,
+                    "<=": compared <= 0,
+                }[operator]
+            )
         if accepted:
             return True
     return False
@@ -666,7 +991,12 @@ def _within(path: Path, root: Path) -> bool:
 def _require_safe_directory(path: Path) -> None:
     status = path.stat()
     if not stat.S_ISDIR(status.st_mode):
-        raise ValueError("plugin path is not a directory")
+        raise _adapter_argument(
+            "plugin path is not a directory",
+            "options.roots",
+            _DISCOVERY_SOURCE,
+            context={"path": str(path)},
+        )
     if os.name != "nt":
         if status.st_uid != os.geteuid():
             raise PermissionError("plugin directory is not owned by the invoking user")
@@ -677,7 +1007,12 @@ def _require_safe_directory(path: Path) -> None:
 def _require_safe_file(path: Path) -> None:
     status = path.stat()
     if not stat.S_ISREG(status.st_mode):
-        raise ValueError("plugin artifact is not a regular file")
+        raise _adapter_argument(
+            "plugin artifact is not a regular file",
+            "manifest",
+            _DISCOVERY_SOURCE,
+            context={"path": str(path)},
+        )
     if os.name != "nt":
         if status.st_uid != os.geteuid():
             raise PermissionError("plugin artifact is not owned by the invoking user")
@@ -699,13 +1034,30 @@ def _strict_json(document: str) -> Mapping[str, Any]:
         result: dict[str, Any] = {}
         for key, value in values:
             if key in result:
-                raise ValueError(f"duplicate manifest key {key!r}")
+                raise _adapter_argument(
+                    f"duplicate manifest key {key!r}",
+                    "manifest",
+                    _DISCOVERY_SOURCE,
+                    context={"key": key},
+                )
             result[key] = value
         return result
 
-    value = json.loads(document, object_pairs_hook=pairs)
+    try:
+        value = json.loads(document, object_pairs_hook=pairs)
+    except json.JSONDecodeError as error:
+        raise _adapter_argument(
+            "plugin manifest is not valid JSON",
+            "manifest",
+            _DISCOVERY_SOURCE,
+            context={"line": error.lineno, "column": error.colno},
+        ) from error
     if not isinstance(value, dict):
-        raise ValueError("plugin manifest root must be an object")
+        raise _adapter_argument(
+            "plugin manifest root must be an object",
+            "manifest",
+            _DISCOVERY_SOURCE,
+        )
     return value
 
 
@@ -715,15 +1067,30 @@ def _exact_keys(
     missing = required - value.keys()
     unknown = value.keys() - required - optional
     if missing:
-        raise ValueError(f"plugin manifest missing keys {sorted(missing)!r}")
+        raise _adapter_argument(
+            f"plugin manifest missing keys {sorted(missing)!r}",
+            "manifest",
+            _DISCOVERY_SOURCE,
+            context={"missing": sorted(missing)},
+        )
     if unknown:
-        raise ValueError(f"plugin manifest contains unknown keys {sorted(unknown)!r}")
+        raise _adapter_argument(
+            f"plugin manifest contains unknown keys {sorted(unknown)!r}",
+            "manifest",
+            _DISCOVERY_SOURCE,
+            context={"unknown": sorted(unknown)},
+        )
 
 
 def _string(value: Mapping[str, Any], key: str) -> str:
     selected = value.get(key)
     if not isinstance(selected, str) or not 0 < len(selected) <= MAX_PLUGIN_TEXT:
-        raise ValueError(f"plugin manifest {key!r} must be bounded text")
+        raise _adapter_argument(
+            f"plugin manifest {key!r} must be bounded text",
+            f"manifest.{key}",
+            _DISCOVERY_SOURCE,
+            context={"maximum_characters": MAX_PLUGIN_TEXT},
+        )
     return selected
 
 
@@ -731,15 +1098,28 @@ def _capabilities(value: object) -> tuple[str, ...]:
     if value is None:
         return ()
     if not isinstance(value, list) or len(value) > 64:
-        raise ValueError("plugin capabilities must be a bounded array")
+        raise _adapter_argument(
+            "plugin capabilities must be a bounded array",
+            "manifest.capabilities",
+            _DISCOVERY_SOURCE,
+            context={"maximum_items": 64},
+        )
     selected = tuple(value)
-    if len(set(cast(tuple[object, ...], selected))) != len(selected) or any(
-        not isinstance(item, str)
-        or len(item) > 64
-        or not _CAPABILITY.fullmatch(item)
+    if any(
+        not isinstance(item, str) or len(item) > 64 or not _CAPABILITY.fullmatch(item)
         for item in selected
     ):
-        raise ValueError("plugin capabilities must contain unique capability IDs")
+        raise _adapter_argument(
+            "plugin capabilities must contain unique capability IDs",
+            "manifest.capabilities",
+            _DISCOVERY_SOURCE,
+        )
+    if len(set(cast(tuple[str, ...], selected))) != len(selected):
+        raise _adapter_argument(
+            "plugin capabilities must contain unique capability IDs",
+            "manifest.capabilities",
+            _DISCOVERY_SOURCE,
+        )
     return cast(tuple[str, ...], selected)
 
 
@@ -751,11 +1131,18 @@ def _read_manifest(path: Path, root: Path) -> _PluginManifest:
     _require_safe_file(resolved)
     payload = resolved.read_bytes()
     if len(payload) > MAX_PLUGIN_MANIFEST_BYTES:
-        raise ValueError("plugin manifest exceeds the configured byte bound")
+        raise _adapter_argument(
+            "plugin manifest exceeds the configured byte bound",
+            "manifest",
+            _DISCOVERY_SOURCE,
+            context={"maximum_bytes": MAX_PLUGIN_MANIFEST_BYTES},
+        )
     try:
         document = _strict_json(payload.decode("utf-8"))
     except UnicodeDecodeError as error:
-        raise ValueError("plugin manifest is not UTF-8") from error
+        raise _adapter_argument(
+            "plugin manifest is not UTF-8", "manifest", _DISCOVERY_SOURCE
+        ) from error
     _exact_keys(
         document,
         frozenset(
@@ -772,18 +1159,35 @@ def _read_manifest(path: Path, root: Path) -> _PluginManifest:
         frozenset({"capabilities", "sha256"}),
     )
     if _string(document, "schema") != REPL_ADAPTER_PLUGIN_SCHEMA:
-        raise ValueError("plugin manifest schema is unsupported")
+        raise _adapter_argument(
+            "plugin manifest schema is unsupported",
+            "manifest.schema",
+            _DISCOVERY_SOURCE,
+        )
     name = _string(document, "name")
     publisher = _string(document, "publisher")
     if not _NAME.fullmatch(name) or not _NAME.fullmatch(publisher):
-        raise ValueError("plugin name and publisher must be stable names")
+        parameter = (
+            "manifest.name" if not _NAME.fullmatch(name) else "manifest.publisher"
+        )
+        raise _adapter_argument(
+            "plugin name and publisher must be stable names",
+            parameter,
+            _DISCOVERY_SOURCE,
+        )
     version = _string(document, "version")
-    _parse_semver(version)
+    _parse_semver(version, source=_DISCOVERY_SOURCE, parameter="manifest.version")
     framework = _string(document, "framework")
-    _validate_version_range(framework)
+    _validate_version_range(
+        framework, source=_DISCOVERY_SOURCE, parameter="manifest.framework"
+    )
     module_spelling = Path(_string(document, "module"))
     if module_spelling.is_absolute():
-        raise ValueError("plugin module path must be relative to its manifest")
+        raise _adapter_argument(
+            "plugin module path must be relative to its manifest",
+            "manifest.module",
+            _DISCOVERY_SOURCE,
+        )
     module = (resolved.parent / module_spelling).resolve(strict=True)
     if not _within(module, root) or not module.is_file() or module.suffix != ".py":
         raise PermissionError("plugin module must be a Python file inside its root")
@@ -791,19 +1195,33 @@ def _read_manifest(path: Path, root: Path) -> _PluginManifest:
     _require_safe_file(module)
     sha256 = document.get("sha256", "")
     if not isinstance(sha256, str) or (sha256 and not _SHA256.fullmatch(sha256)):
-        raise ValueError("plugin sha256 must be lowercase hexadecimal")
+        raise _adapter_argument(
+            "plugin sha256 must be lowercase hexadecimal",
+            "manifest.sha256",
+            _DISCOVERY_SOURCE,
+        )
     raw_adapters = document.get("adapters")
     if (
         not isinstance(raw_adapters, list)
         or not raw_adapters
         or len(raw_adapters) > MAX_PLUGIN_ADAPTERS
     ):
-        raise ValueError("plugin adapters must be a non-empty bounded array")
+        raise _adapter_argument(
+            "plugin adapters must be a non-empty bounded array",
+            "manifest.adapters",
+            _DISCOVERY_SOURCE,
+            context={"maximum_items": MAX_PLUGIN_ADAPTERS},
+        )
     adapters: list[_ManifestAdapter] = []
     names: set[str] = set()
     for index, raw_adapter in enumerate(raw_adapters):
         if not isinstance(raw_adapter, dict):
-            raise ValueError(f"plugin adapter {index} must be an object")
+            raise _adapter_argument(
+                f"plugin adapter {index} must be an object",
+                "manifest.adapters",
+                _DISCOVERY_SOURCE,
+                context={"index": index},
+            )
         _exact_keys(
             raw_adapter,
             frozenset({"name", "kind", "schema"}),
@@ -811,20 +1229,38 @@ def _read_manifest(path: Path, root: Path) -> _PluginManifest:
         )
         adapter_name = _string(raw_adapter, "name")
         if not _NAME.fullmatch(adapter_name) or adapter_name in names:
-            raise ValueError(f"plugin adapter {index} has an invalid or duplicate name")
+            raise _adapter_argument(
+                f"plugin adapter {index} has an invalid or duplicate name",
+                "manifest.adapters.name",
+                _DISCOVERY_SOURCE,
+                context={"index": index},
+            )
         names.add(adapter_name)
         try:
             kind = ReplAdapterKind(_string(raw_adapter, "kind"))
         except ValueError as error:
-            raise ValueError(f"plugin adapter {index} has an unknown kind") from error
+            raise _adapter_argument(
+                f"plugin adapter {index} has an unknown kind",
+                "manifest.adapters.kind",
+                _DISCOVERY_SOURCE,
+                context={"index": index},
+            ) from error
         schema = raw_adapter.get("schema")
         if not isinstance(schema, dict):
-            raise ValueError(f"plugin adapter {index} schema must be an object")
+            raise _adapter_argument(
+                f"plugin adapter {index} schema must be an object",
+                "manifest.adapters.schema",
+                _DISCOVERY_SOURCE,
+                context={"index": index},
+            )
         try:
             Draft202012Validator.check_schema(schema)
         except SchemaError as error:
-            raise ValueError(
-                f"plugin adapter {index} schema is invalid: {error.message}"
+            raise _adapter_argument(
+                f"plugin adapter {index} schema is invalid: {error.message}",
+                "manifest.adapters.schema",
+                _DISCOVERY_SOURCE,
+                context={"index": index},
             ) from error
         adapters.append(
             _ManifestAdapter(
@@ -849,7 +1285,11 @@ def _read_manifest(path: Path, root: Path) -> _PluginManifest:
 def _authorize_manifest(
     manifest: _PluginManifest, options: ReplAdapterDiscoveryOptions
 ) -> None:
-    identities = {manifest.name, manifest.publisher, f"{manifest.publisher}/{manifest.name}"}
+    identities = {
+        manifest.name,
+        manifest.publisher,
+        f"{manifest.publisher}/{manifest.name}",
+    }
     if identities.isdisjoint(options.allowlist):
         raise PermissionError(
             f"plugin {manifest.name!r} is not selected by the discovery allowlist"
@@ -869,11 +1309,18 @@ def _authorize_manifest(
     selected_versions = dict(options.selected_versions)
     selected_range = selected_versions.get(manifest.name)
     if selected_range is not None and not _version_satisfies(
-        manifest.version, selected_range
+        manifest.version,
+        selected_range,
+        source=_DISCOVERY_SOURCE,
+        version_parameter="manifest.version",
+        range_parameter="options.selected_versions",
     ):
-        raise ValueError(
+        raise _adapter_argument(
             f"plugin {manifest.name!r} version {manifest.version!r} is outside "
-            f"the selected range {selected_range!r}"
+            f"the selected range {selected_range!r}",
+            "options.selected_versions",
+            _DISCOVERY_SOURCE,
+            context={"plugin": manifest.name, "version": manifest.version},
         )
     declared_capabilities = dict(options.declared_capabilities)
     declared = declared_capabilities.get(manifest.name, frozenset())
@@ -883,18 +1330,38 @@ def _authorize_manifest(
         raise PermissionError(
             f"plugin {manifest.name!r} has undeclared capabilities {undeclared!r}"
         )
-    if not _version_satisfies(options.framework_version, manifest.framework):
-        raise ValueError(
+    if not _version_satisfies(
+        options.framework_version,
+        manifest.framework,
+        source=_DISCOVERY_SOURCE,
+        version_parameter="options.framework_version",
+        range_parameter="manifest.framework",
+    ):
+        raise _adapter_argument(
             f"plugin {manifest.name!r} framework range {manifest.framework!r} "
-            f"excludes running version {options.framework_version!r}"
+            f"excludes running version {options.framework_version!r}",
+            "manifest.framework",
+            _DISCOVERY_SOURCE,
+            context={"plugin": manifest.name},
         )
     if manifest.module.stat().st_size > MAX_PLUGIN_MODULE_BYTES:
-        raise ValueError(f"plugin {manifest.name!r} module exceeds the byte bound")
+        raise _adapter_argument(
+            f"plugin {manifest.name!r} module exceeds the byte bound",
+            "manifest.module",
+            _DISCOVERY_SOURCE,
+            context={
+                "plugin": manifest.name,
+                "maximum_bytes": MAX_PLUGIN_MODULE_BYTES,
+            },
+        )
     if manifest.sha256:
         digest = hashlib.sha256(manifest.module.read_bytes()).hexdigest()
         if digest != manifest.sha256:
-            raise ValueError(
-                f"plugin {manifest.name!r} module does not match its declared SHA-256"
+            raise _adapter_argument(
+                f"plugin {manifest.name!r} module does not match its declared SHA-256",
+                "manifest.sha256",
+                _DISCOVERY_SOURCE,
+                context={"plugin": manifest.name},
             )
 
 
@@ -917,13 +1384,23 @@ def _load_python_plugin(
     module = _load_module(manifest.module, manifest.name)
     entrypoint = getattr(module, "avui_repl_adapter_plugin", None)
     if not callable(entrypoint):
-        raise ValueError("plugin module does not export avui_repl_adapter_plugin(api)")
+        raise _adapter_argument(
+            "plugin module does not export avui_repl_adapter_plugin(api)",
+            "manifest.module",
+            _DISCOVERY_SOURCE,
+            context={"plugin": manifest.name},
+        )
     expected = {adapter.name: adapter for adapter in manifest.adapters}
     registrar = _PluginRegistrar(expected)
     entrypoint(registrar)
     missing = sorted(expected.keys() - registrar.factories.keys())
     if missing:
-        raise ValueError(f"plugin omitted declared adapters {missing!r}")
+        raise _adapter_argument(
+            f"plugin omitted declared adapters {missing!r}",
+            "manifest.adapters",
+            _DISCOVERY_SOURCE,
+            context={"plugin": manifest.name, "missing": missing},
+        )
     origin = ReplAdapterOrigin(
         manifest.name,
         manifest.publisher,
@@ -932,7 +1409,9 @@ def _load_python_plugin(
     )
     registrations: list[ReplAdapterRegistration] = []
     for adapter in manifest.adapters:
-        capabilities = tuple(dict.fromkeys((*manifest.capabilities, *adapter.capabilities)))
+        capabilities = tuple(
+            dict.fromkeys((*manifest.capabilities, *adapter.capabilities))
+        )
         registrations.append(
             ReplAdapterRegistration(
                 ReplAdapterDescriptor(
@@ -947,8 +1426,19 @@ def _load_python_plugin(
                 registrar.factories[adapter.name],
             )
         )
-    if not _version_satisfies(framework_version, manifest.framework):
-        raise ValueError("plugin became incompatible during registration")
+    if not _version_satisfies(
+        framework_version,
+        manifest.framework,
+        source=_DISCOVERY_SOURCE,
+        version_parameter="options.framework_version",
+        range_parameter="manifest.framework",
+    ):
+        raise _adapter_argument(
+            "plugin became incompatible during registration",
+            "manifest.framework",
+            _DISCOVERY_SOURCE,
+            context={"plugin": manifest.name},
+        )
     return tuple(registrations)
 
 

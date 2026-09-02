@@ -54,10 +54,11 @@ state, and internal model/binding invariants therefore retain stable structured
 codes, bounded context, and remediation instead of leaking generic runtime
 failures. A second source gate covers the stable code-first entry modules for
 `Application`, `command`, `reactive`, `View`, `Container`, `Widget`, and the
-complete stable `Table`, `AgentTranscript`, and widget-container implementations,
-and rejects explicit bare `RuntimeError`, `TypeError`, or `ValueError` raises
-there. The remaining curated data/layout/style/widget argument boundaries are
-tracked with their exact current count in the implementation progress matrix.
+complete stable `Table`, `AgentTranscript`, agent-adapter, and widget-container
+implementations, and rejects explicit bare `RuntimeError`, `TypeError`, or
+`ValueError` raises there. The remaining curated data/layout/style/widget
+argument boundaries are tracked with their exact current count in the
+implementation progress matrix.
 
 ## Terminal-active standard streams
 

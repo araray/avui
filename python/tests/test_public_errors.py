@@ -55,6 +55,9 @@ from avui.widgets import (
     AgentTranscriptModel,
     CallbackComposerExternalEditor,
     Grid,
+    ReplAdapterDiscoveryOptions,
+    ReplAdapterOrigin,
+    ReplAdapterRegistry,
     Stack,
     Table,
     TableColumnSpec,
@@ -70,6 +73,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "dom" / "reactive.py",
     PACKAGE_ROOT / "dom" / "view.py",
     PACKAGE_ROOT / "widget" / "widget.py",
+    PACKAGE_ROOT / "widgets" / "agent_adapters.py",
     PACKAGE_ROOT / "widgets" / "agent_transcript.py",
     PACKAGE_ROOT / "widgets" / "containers.py",
     PACKAGE_ROOT / "widgets" / "table.py",
@@ -243,6 +247,43 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "address": "avui://app/avui/view/main/widget/grid-errors",
         "parameter": "rows",
         "source": "avui.widgets.containers.Grid.set_rows",
+    }
+
+    with pytest.raises(ArgumentError) as adapter_declaration:
+        ReplAdapterOrigin("", "publisher", "memory://adapter")
+    assert adapter_declaration.value.context == {
+        "maximum_characters": 512,
+        "parameter": "package",
+        "source": "avui.widgets.ReplAdapterOrigin",
+    }
+
+    with pytest.raises(ArgumentError) as adapter_nested_validation:
+        ReplAdapterDiscoveryOptions(
+            (),
+            frozenset(),
+            frozenset(),
+            frozenset(),
+            framework_version="not-semver",
+        )
+    assert adapter_nested_validation.value.context == {
+        "parameter": "framework_version",
+        "source": "avui.widgets.ReplAdapterDiscoveryOptions",
+    }
+
+    adapter_registry = ReplAdapterRegistry()
+    with pytest.raises(ArgumentError) as adapter_method:
+        adapter_registry.lookup(7)  # type: ignore[arg-type]
+    assert adapter_method.value.context == {
+        "parameter": "name",
+        "source": "avui.widgets.ReplAdapterRegistry.lookup",
+    }
+
+    with pytest.raises(ArgumentError) as missing_adapter:
+        adapter_registry.create("missing", {})
+    assert missing_adapter.value.context == {
+        "adapter": "missing",
+        "parameter": "name",
+        "source": "avui.widgets.ReplAdapterRegistry.create",
     }
 
 

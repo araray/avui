@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R87; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R88; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16357,3 +16357,33 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   modules**; Python API/config-schema generated artifacts have no drift; touched
   files are formatter-clean; and diff hygiene is clean. No CI/workflow work is
   included.
+
+### R88 — complete agent-adapter argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **77** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/widgets/agent_adapters.py`. This includes public origin,
+  descriptor, registration, registry, discovery-option, and loader validation;
+  private SemVer/range handling; manifest structure/schema and path checks;
+  authorization/version/hash enforcement; and plugin entrypoint registration.
+- Public failures use `ArgumentError` with the rejected parameter and exact
+  public source. Nested SemVer validators preserve the originating descriptor or
+  discovery-option source, and manifest/plugin failures use the public discover
+  boundary with safe field/path/package context. Existing `TypeError` and
+  `ValueError` catch compatibility is retained, while discovery still converts
+  plugin failures into its bounded diagnostic report as specified.
+- Extended the no-bare-builtins source gate to the complete adapter module.
+  Behavior assertions cover bounded origin data, a nested framework-version
+  failure, and a registry method with exact source/parameter context. Additional
+  regression cases close implicit Python failures that an explicit-raise AST
+  count cannot detect: non-text hashes/ranges, unhashable capabilities,
+  non-integer limits, and malformed version/capability pair shapes.
+- The manifest-scoped inventory dropped by all **40** exported adapter sites:
+  **839 sites across 69 files remain**. Thirty-seven additional private helper
+  sites were converted too. Data models and file providers are now the largest
+  modules at 37 sites each, followed by execution/provider/agent-composer/
+  choice-surface modules at 36.
+- Verification is green: **21 focused adapter/public-error tests passed**; the
+  complete Python suite passed **1914 tests with 18 expected platform skips**;
+  repository Ruff and strict mypy are clean across all **230 source modules**;
+  Python API/config-schema generated artifacts have no drift; touched files are
+  formatter-clean; and diff hygiene is clean. No CI/workflow work is included.

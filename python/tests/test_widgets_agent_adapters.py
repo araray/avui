@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from avui import ArgumentError
 from avui.widget import WidgetConfig
 from avui.widgets import (
     AgentCompletionRegistry,
@@ -136,7 +137,9 @@ def test_controlled_plugin_discovery_registers_all_four_optional_kinds(
     )
     assert report.diagnostics == ()
     assert registry.names == tuple(sorted(report.loaded_adapters))
-    assert registry.lookup("example.line").descriptor.kind is ReplAdapterKind.LINE_EDITING  # type: ignore[union-attr]
+    assert (
+        registry.lookup("example.line").descriptor.kind is ReplAdapterKind.LINE_EDITING
+    )  # type: ignore[union-attr]
 
     completions = AgentCompletionRegistry()
     registry.install_completion("example.complete", {}, completions)
@@ -144,9 +147,12 @@ def test_controlled_plugin_discovery_registers_all_four_optional_kinds(
 
     composer = AgentComposer(WidgetConfig("composer"))
     diagnostics: list[str] = []
-    assert registry.import_history(
-        "example.history", {"entry": "safe history"}, composer, diagnostics.append
-    ) == 1
+    assert (
+        registry.import_history(
+            "example.history", {"entry": "safe history"}, composer, diagnostics.append
+        )
+        == 1
+    )
     assert composer.history == ("safe history",)
     assert diagnostics == []
 
@@ -165,9 +171,7 @@ def test_hardened_mode_loads_only_explicit_manifests(tmp_path: Path) -> None:
     assert report.discovered_manifests == 0
     assert registry.names == ()
 
-    report = loader.discover(
-        _options(tmp_path, hardened=True, explicit=(manifest,))
-    )
+    report = loader.discover(_options(tmp_path, hardened=True, explicit=(manifest,)))
     assert report.loaded_plugins == ("com.example.repl",)
     assert len(registry.names) == 4
 
@@ -175,8 +179,18 @@ def test_hardened_mode_loads_only_explicit_manifests(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("allowlist", "trusted", "grants", "expected"),
     [
-        (frozenset(), frozenset({"com.example"}), frozenset({"plugins.load"}), "allowlist"),
-        (frozenset({"com.example.repl"}), frozenset(), frozenset({"plugins.load"}), "trust decision"),
+        (
+            frozenset(),
+            frozenset({"com.example"}),
+            frozenset({"plugins.load"}),
+            "allowlist",
+        ),
+        (
+            frozenset({"com.example.repl"}),
+            frozenset(),
+            frozenset({"plugins.load"}),
+            "trust decision",
+        ),
         (
             frozenset({"com.example.repl"}),
             frozenset({"com.example"}),
@@ -193,9 +207,7 @@ def test_discovery_requires_selection_trust_and_plugin_capability(
     expected: str,
 ) -> None:
     _write_plugin(tmp_path)
-    options = ReplAdapterDiscoveryOptions(
-        (tmp_path,), allowlist, trusted, grants
-    )
+    options = ReplAdapterDiscoveryOptions((tmp_path,), allowlist, trusted, grants)
     registry = ReplAdapterRegistry()
     report = ReplAdapterPluginLoader(registry).discover(options)
     assert registry.names == ()
@@ -288,9 +300,12 @@ def test_history_adapter_failure_degrades_to_unassisted_editing() -> None:
     assert registry.add(ReplAdapterRegistration(descriptor, factory)).ok
     composer = AgentComposer(WidgetConfig("composer"))
     diagnostics: list[str] = []
-    assert registry.import_history(
-        "local.broken-history", {}, composer, diagnostics.append
-    ) == 0
+    assert (
+        registry.import_history(
+            "local.broken-history", {}, composer, diagnostics.append
+        )
+        == 0
+    )
     assert diagnostics == ["agent-adapter.history: history unavailable"]
     assert composer.insert("editing still works")
     assert composer.value == "editing still works"
@@ -313,7 +328,7 @@ def test_registry_schema_duplicate_override_and_factory_contracts() -> None:
         "^0.0.0",
     )
     registration = ReplAdapterRegistration(
-        descriptor, lambda config: (lambda event: (config["limit"], event))
+        descriptor, lambda config: lambda event: (config["limit"], event)
     )
     registry = ReplAdapterRegistry()
     assert registry.add(registration).ok
@@ -326,3 +341,42 @@ def test_registry_schema_duplicate_override_and_factory_contracts() -> None:
     adapter = registry.create("local.adapter", {"limit": 2})
     assert callable(adapter)
     assert adapter("event") == (2, "event")
+
+
+def test_public_adapter_validation_structures_implicit_python_failures() -> None:
+    with pytest.raises(ArgumentError) as invalid_hash:
+        ReplAdapterOrigin(
+            "local.tests",
+            "local",
+            "memory://tests",
+            object(),  # type: ignore[arg-type]
+        )
+    assert invalid_hash.value.context["parameter"] == "content_hash"
+
+    origin = ReplAdapterOrigin("local.tests", "local", "memory://tests")
+    with pytest.raises(ArgumentError) as unhashable_capability:
+        ReplAdapterDescriptor(
+            "local.adapter",
+            ReplAdapterKind.EVENT_STREAM,
+            {},
+            "1.0.0",
+            ([],),  # type: ignore[arg-type,list-item]
+            origin,
+            "*",
+        )
+    assert unhashable_capability.value.context["parameter"] == "capabilities"
+
+    common = ((), frozenset(), frozenset(), frozenset())
+    with pytest.raises(ArgumentError) as invalid_limit:
+        ReplAdapterDiscoveryOptions(
+            *common,
+            max_manifests="many",  # type: ignore[arg-type]
+        )
+    assert invalid_limit.value.context["parameter"] == "max_manifests"
+
+    with pytest.raises(ArgumentError) as malformed_selection:
+        ReplAdapterDiscoveryOptions(
+            *common,
+            selected_versions=(("local.tests",),),  # type: ignore[arg-type]
+        )
+    assert malformed_selection.value.context["parameter"] == "selected_versions"
