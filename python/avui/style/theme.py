@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 import json
-from typing import Any, Mapping
+from typing import Any, TypeVar, cast
 
 from avui.backend.capabilities import CapabilityProfile
+from avui.errors import ArgumentError
 from avui.render import Attr, Style
 from avui.render.display_list import color_from_json, color_to_json
 from avui.tags import DiagnosticSeverity as PredicateDiagnosticSeverity
@@ -23,6 +25,104 @@ from .tokens import (
     normalize_token_name,
     resolve_patch,
 )
+
+
+MAX_THEME_PAYLOAD_BYTES = 16 * 1024 * 1024
+MAX_THEME_ITEMS = 4096
+MAX_THEME_TEXT_BYTES = 4096
+MAX_THEME_GLYPH_BYTES = 64
+
+_T = TypeVar("_T")
+_E = TypeVar("_E", bound=Enum)
+
+
+def _theme_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+    )
+
+
+def _theme_text(
+    value: object,
+    parameter: str,
+    source: str,
+    *,
+    allow_empty: bool = True,
+    maximum_bytes: int = MAX_THEME_TEXT_BYTES,
+) -> str:
+    if not isinstance(value, str) or (not allow_empty and not value):
+        qualifier = "text" if allow_empty else "non-empty text"
+        raise _theme_argument(
+            f"theme {parameter} must be {qualifier}",
+            parameter,
+            source,
+        )
+    if "\x00" in value:
+        raise _theme_argument(
+            f"theme {parameter} must not contain NUL",
+            parameter,
+            source,
+        )
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _theme_argument(
+            f"theme {parameter} must contain valid Unicode text",
+            parameter,
+            source,
+        ) from error
+    if len(encoded) > maximum_bytes:
+        raise _theme_argument(
+            f"theme {parameter} exceeds its byte bound",
+            parameter,
+            source,
+            context={"maximum_bytes": maximum_bytes},
+        )
+    return value
+
+
+def _theme_sequence(
+    value: object,
+    expected: type[_T],
+    parameter: str,
+    source: str,
+    description: str,
+    *,
+    allow_tuple: bool = False,
+    maximum_items: int = MAX_THEME_ITEMS,
+) -> list[_T] | tuple[_T, ...]:
+    allowed = (list, tuple) if allow_tuple else (list,)
+    if not isinstance(value, allowed):
+        kind = "list or tuple" if allow_tuple else "list"
+        raise _theme_argument(
+            f"{description} must be a {kind}",
+            parameter,
+            source,
+        )
+    if len(value) > maximum_items:
+        raise _theme_argument(
+            f"{description} exceeds its item bound",
+            parameter,
+            source,
+            context={"maximum_items": maximum_items},
+        )
+    for index, item in enumerate(value):
+        if not isinstance(item, expected):
+            raise _theme_argument(
+                f"{description} contains an invalid value",
+                f"{parameter}[{index}]",
+                source,
+            )
+    return cast(list[_T] | tuple[_T, ...], value)
 
 
 class StateOverlay(str, Enum):
@@ -71,14 +171,23 @@ class GlyphSet:
     password_mask: str
 
     def __post_init__(self) -> None:
+        source = "avui.style.GlyphSet"
         if not isinstance(self.kind, GlyphSetKind):
-            raise TypeError("glyph-set kind must be a GlyphSetKind")
+            raise _theme_argument(
+                "glyph-set kind must be a GlyphSetKind",
+                "kind",
+                source,
+            )
         for name in self.__dataclass_fields__:
             if name == "kind":
                 continue
-            value = getattr(self, name)
-            if not isinstance(value, str) or not value:
-                raise ValueError(f"glyph-set field {name} must be non-empty")
+            _theme_text(
+                getattr(self, name),
+                name,
+                source,
+                allow_empty=False,
+                maximum_bytes=MAX_THEME_GLYPH_BYTES,
+            )
 
     @property
     def requires_utf8(self) -> bool:
@@ -133,7 +242,11 @@ class GlyphSet:
     @classmethod
     def of_kind(cls, kind: GlyphSetKind) -> GlyphSet:
         if not isinstance(kind, GlyphSetKind):
-            raise TypeError("glyph kind must be a GlyphSetKind")
+            raise _theme_argument(
+                "glyph kind must be a GlyphSetKind",
+                "kind",
+                "avui.style.GlyphSet.of_kind",
+            )
         if kind is GlyphSetKind.ASCII:
             return cls.ascii()
         light = cls.light()
@@ -180,14 +293,27 @@ class StateIndicator:
     border: BorderWeight | None = None
 
     def __post_init__(self) -> None:
+        source = "avui.style.StateIndicator"
         if not isinstance(self.attrs, Attr):
-            raise TypeError("indicator attrs must be an Attr set")
-        if self.glyph is not None and (
-            not isinstance(self.glyph, str) or not self.glyph
-        ):
-            raise ValueError("indicator glyph must be a non-empty string or None")
+            raise _theme_argument(
+                "indicator attrs must be an Attr set",
+                "attrs",
+                source,
+            )
+        if self.glyph is not None:
+            _theme_text(
+                self.glyph,
+                "glyph",
+                source,
+                allow_empty=False,
+                maximum_bytes=MAX_THEME_GLYPH_BYTES,
+            )
         if self.border is not None and not isinstance(self.border, BorderWeight):
-            raise TypeError("indicator border must be a BorderWeight or None")
+            raise _theme_argument(
+                "indicator border must be a BorderWeight or None",
+                "border",
+                source,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,18 +323,45 @@ class ClassRule:
     parts: tuple[tuple[str, StylePatch], ...] = ()
 
     def __post_init__(self) -> None:
-        if not isinstance(self.class_name, str):
-            raise TypeError("class rule name must be a string")
+        source = "avui.style.ClassRule"
+        _theme_text(self.class_name, "class_name", source)
         if not isinstance(self.style, StylePatch):
-            raise TypeError("class rule style must be a StylePatch")
-        if not isinstance(self.parts, tuple) or any(
-            not isinstance(part, tuple)
-            or len(part) != 2
-            or not isinstance(part[0], str)
-            or not isinstance(part[1], StylePatch)
-            for part in self.parts
-        ):
-            raise TypeError("class rule parts must be (name, StylePatch) pairs")
+            raise _theme_argument(
+                "class rule style must be a StylePatch",
+                "style",
+                source,
+            )
+        if not isinstance(self.parts, tuple):
+            raise _theme_argument(
+                "class rule parts must be a tuple",
+                "parts",
+                source,
+            )
+        if len(self.parts) > MAX_THEME_ITEMS:
+            raise _theme_argument(
+                "class rule parts exceed the item bound",
+                "parts",
+                source,
+                context={"maximum_items": MAX_THEME_ITEMS},
+            )
+        selected_parts: list[tuple[str, StylePatch]] = []
+        for index, part in enumerate(self.parts):
+            if not isinstance(part, tuple) or len(part) != 2:
+                raise _theme_argument(
+                    "class rule part must be a (name, StylePatch) pair",
+                    f"parts[{index}]",
+                    source,
+                )
+            name, patch = part
+            _theme_text(name, f"parts[{index}].name", source)
+            if not isinstance(patch, StylePatch):
+                raise _theme_argument(
+                    "class rule part style must be a StylePatch",
+                    f"parts[{index}].style",
+                    source,
+                )
+            selected_parts.append((name, patch))
+        object.__setattr__(self, "parts", tuple(selected_parts))
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,10 +370,14 @@ class TagRule:
     style: StylePatch = StylePatch()
 
     def __post_init__(self) -> None:
-        if not isinstance(self.selector, str):
-            raise TypeError("tag rule selector must be a string")
+        source = "avui.style.TagRule"
+        _theme_text(self.selector, "selector", source)
         if not isinstance(self.style, StylePatch):
-            raise TypeError("tag rule style must be a StylePatch")
+            raise _theme_argument(
+                "tag rule style must be a StylePatch",
+                "style",
+                source,
+            )
 
 
 def _default_overlays() -> dict[StateOverlay, StylePatch]:
@@ -235,6 +392,80 @@ def _default_indicators() -> dict[StateOverlay, StateIndicator]:
         StateOverlay.SELECTED: StateIndicator(attrs=Attr.REVERSE),
         StateOverlay.FOCUS: StateIndicator(border=BorderWeight.HEAVY),
     }
+
+
+def _validated_token_table(
+    value: object,
+    parameter: str,
+    source: str,
+) -> TokenTable:
+    if not isinstance(value, TokenTable):
+        raise _theme_argument(
+            "theme tokens must be a TokenTable",
+            parameter,
+            source,
+        )
+    if len(value) > MAX_THEME_ITEMS:
+        raise _theme_argument(
+            "theme tokens exceed the item bound",
+            parameter,
+            source,
+            context={"maximum_items": MAX_THEME_ITEMS},
+        )
+    for name in value.names:
+        if value.find(name) is None:
+            raise _theme_argument(
+                "theme token table contains a missing style",
+                f"{parameter}.{name}",
+                source,
+            )
+    return value
+
+
+def _copy_token_table(value: TokenTable) -> TokenTable:
+    copied = TokenTable()
+    for name in value.names:
+        style = value.find(name)
+        if style is not None:
+            copied.define(name, style)
+    return copied
+
+
+def _state_map(
+    value: object,
+    expected: type[_T],
+    parameter: str,
+    source: str,
+) -> dict[StateOverlay, _T]:
+    if not isinstance(value, dict):
+        raise _theme_argument(
+            f"theme {parameter} must be a dictionary",
+            parameter,
+            source,
+        )
+    keys = set(value)
+    expected_keys = set(StateOverlay)
+    if keys != expected_keys:
+        raise _theme_argument(
+            f"theme {parameter} must map every StateOverlay exactly once",
+            parameter,
+            source,
+            context={
+                "expected_items": len(expected_keys),
+                "actual_items": len(keys),
+            },
+        )
+    selected: dict[StateOverlay, _T] = {}
+    for state in StateOverlay:
+        item = value[state]
+        if not isinstance(item, expected):
+            raise _theme_argument(
+                f"theme {parameter} contains an invalid value",
+                f"{parameter}.{state.value}",
+                source,
+            )
+        selected[state] = item
+    return selected
 
 
 @dataclass(slots=True)
@@ -255,38 +486,108 @@ class Theme:
     requested_glyph_set: GlyphSetKind = GlyphSetKind.LIGHT
 
     def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or not isinstance(self.version, str):
-            raise TypeError("theme name and version must be strings")
-        if not isinstance(self.tokens, TokenTable):
-            raise TypeError("theme tokens must be a TokenTable")
+        (
+            tokens,
+            class_rules,
+            tag_rules,
+            overlays,
+            indicators,
+            glyph_sets,
+        ) = self._validate("avui.style.Theme")
+        self.tokens = _copy_token_table(tokens)
+        self.class_rules = list(class_rules)
+        self.tag_rules = list(tag_rules)
+        self.overlays = dict(overlays)
+        self.indicators = dict(indicators)
+        self.glyph_sets = list(glyph_sets)
+
+    def _validate(
+        self, source: str
+    ) -> tuple[
+        TokenTable,
+        list[ClassRule] | tuple[ClassRule, ...],
+        list[TagRule] | tuple[TagRule, ...],
+        dict[StateOverlay, StylePatch],
+        dict[StateOverlay, StateIndicator],
+        list[GlyphSet] | tuple[GlyphSet, ...],
+    ]:
+        _theme_text(self.name, "name", source)
+        _theme_text(self.version, "version", source)
+        tokens = _validated_token_table(self.tokens, "tokens", source)
         if not isinstance(self.defaults, StylePatch):
-            raise TypeError("theme defaults must be a StylePatch")
-        if not isinstance(self.class_rules, list) or any(
-            not isinstance(rule, ClassRule) for rule in self.class_rules
-        ):
-            raise TypeError("theme class_rules must contain ClassRule values")
-        if not isinstance(self.tag_rules, list) or any(
-            not isinstance(rule, TagRule) for rule in self.tag_rules
-        ):
-            raise TypeError("theme tag_rules must contain TagRule values")
-        if set(self.overlays) != set(StateOverlay) or any(
-            not isinstance(value, StylePatch) for value in self.overlays.values()
-        ):
-            raise TypeError("theme overlays must map every StateOverlay to StylePatch")
-        if set(self.indicators) != set(StateOverlay) or any(
-            not isinstance(value, StateIndicator) for value in self.indicators.values()
-        ):
-            raise TypeError(
-                "theme indicators must map every StateOverlay to StateIndicator"
+            raise _theme_argument(
+                "theme defaults must be a StylePatch",
+                "defaults",
+                source,
             )
-        if not isinstance(self.glyph_sets, list) or any(
-            not isinstance(glyph, GlyphSet) for glyph in self.glyph_sets
-        ):
-            raise TypeError("theme glyph_sets must contain GlyphSet values")
+        class_rules = _theme_sequence(
+            self.class_rules,
+            ClassRule,
+            "class_rules",
+            source,
+            "theme class rules",
+            allow_tuple=True,
+        )
+        tag_rules = _theme_sequence(
+            self.tag_rules,
+            TagRule,
+            "tag_rules",
+            source,
+            "theme tag rules",
+            allow_tuple=True,
+        )
+        if len(class_rules) + len(tag_rules) > MAX_THEME_ITEMS:
+            raise _theme_argument(
+                "theme rules exceed the combined item bound",
+                "class_rules/tag_rules",
+                source,
+                context={"maximum_items": MAX_THEME_ITEMS},
+            )
+        total_parts = sum(len(rule.parts) for rule in class_rules)
+        if total_parts > MAX_THEME_ITEMS:
+            raise _theme_argument(
+                "theme class parts exceed the combined item bound",
+                "class_rules.parts",
+                source,
+                context={"maximum_items": MAX_THEME_ITEMS},
+            )
+        overlays = _state_map(
+            self.overlays,
+            StylePatch,
+            "overlays",
+            source,
+        )
+        indicators = _state_map(
+            self.indicators,
+            StateIndicator,
+            "indicators",
+            source,
+        )
+        glyph_sets = _theme_sequence(
+            self.glyph_sets,
+            GlyphSet,
+            "glyph_sets",
+            source,
+            "theme glyph sets",
+            allow_tuple=True,
+        )
         if not isinstance(self.requested_glyph_set, GlyphSetKind):
-            raise TypeError("theme requested glyph set must be a GlyphSetKind")
+            raise _theme_argument(
+                "theme requested glyph set must be a GlyphSetKind",
+                "requested_glyph_set",
+                source,
+            )
+        return (
+            tokens,
+            class_rules,
+            tag_rules,
+            overlays,
+            indicators,
+            glyph_sets,
+        )
 
     def to_json(self) -> dict[str, Any]:
+        self._validate("avui.style.Theme.to_json")
         return {
             "schema": self.SCHEMA,
             "name": self.name,
@@ -326,91 +627,204 @@ class Theme:
         }
 
     def serialize(self) -> str:
-        return json.dumps(self.to_json(), sort_keys=True, separators=(",", ":"))
+        self._validate("avui.style.Theme.serialize")
+        payload = json.dumps(
+            self.to_json(),
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        if len(payload.encode("utf-8")) > MAX_THEME_PAYLOAD_BYTES:
+            raise _theme_argument(
+                "serialized theme exceeds the payload byte bound",
+                "theme",
+                "avui.style.Theme.serialize",
+                context={"maximum_bytes": MAX_THEME_PAYLOAD_BYTES},
+            )
+        return payload
 
     @classmethod
     def from_json(cls, value: Any) -> Theme:
-        root = _mapping(value, "theme")
+        source = "avui.style.Theme.from_json"
+        root = _mapping(value, "theme", source)
         if root.get("schema") != cls.SCHEMA:
-            raise ValueError(f"theme schema must be {cls.SCHEMA!r}")
+            raise _theme_argument(
+                f"theme schema must be {cls.SCHEMA!r}",
+                "schema",
+                source,
+                context={"expected": cls.SCHEMA},
+            )
         theme = cls(
-            name=_optional_string(root.get("name", ""), "name"),
-            version=_optional_string(root.get("version", ""), "version"),
+            name=_optional_string(root.get("name", ""), "name", source),
+            version=_optional_string(root.get("version", ""), "version", source),
         )
         if "tokens" in root:
-            for name, encoded in _mapping(root["tokens"], "tokens").items():
-                if not isinstance(name, str) or not theme.tokens.define(
-                    name, _style_from_json(encoded)
-                ):
-                    raise ValueError(f"invalid theme token name {name!r}")
+            tokens = TokenTable()
+            for name, encoded in _mapping(root["tokens"], "tokens", source).items():
+                path = f"tokens.{name}"
+                if not tokens.define(name, _style_from_json(encoded, path, source)):
+                    raise _theme_argument(
+                        f"invalid theme token name {name!r}",
+                        path,
+                        source,
+                    )
+            theme.tokens = tokens
         if "defaults" in root:
-            theme.defaults = _patch_from_json(root["defaults"])
+            theme.defaults = _patch_from_json(root["defaults"], "defaults", source)
         if "classes" in root:
-            theme.class_rules = []
-            for encoded in _array(root["classes"], "classes"):
-                item = _mapping(encoded, "class rule")
+            class_rules: list[ClassRule] = []
+            for index, encoded in enumerate(_array(root["classes"], "classes", source)):
+                path = f"classes[{index}]"
+                item = _mapping(encoded, path, source)
                 parts_list: list[tuple[str, StylePatch]] = []
-                for part_value in _array(item.get("parts", []), "parts"):
-                    part = _mapping(part_value, "part")
+                for part_index, part_value in enumerate(
+                    _array(item.get("parts", []), f"{path}.parts", source)
+                ):
+                    part_path = f"{path}.parts[{part_index}]"
+                    part = _mapping(part_value, part_path, source)
                     parts_list.append(
                         (
-                            _required_string(part, "part"),
-                            _patch_from_json(_required(part, "style")),
+                            _required_string(part, "part", part_path, source),
+                            _patch_from_json(
+                                _required(part, "style", part_path, source),
+                                f"{part_path}.style",
+                                source,
+                            ),
                         )
                     )
-                parts = tuple(parts_list)
-                theme.class_rules.append(
+                class_rules.append(
                     ClassRule(
-                        _required_string(item, "class"),
-                        _patch_from_json(item.get("style", {})),
-                        parts,
+                        _required_string(item, "class", path, source),
+                        _patch_from_json(
+                            item.get("style", {}), f"{path}.style", source
+                        ),
+                        tuple(parts_list),
                     )
                 )
+            theme.class_rules = class_rules
         if "rules" in root:
-            theme.tag_rules = []
-            for encoded in _array(root["rules"], "rules"):
-                item = _mapping(encoded, "tag rule")
-                theme.tag_rules.append(
+            tag_rules: list[TagRule] = []
+            for index, encoded in enumerate(_array(root["rules"], "rules", source)):
+                path = f"rules[{index}]"
+                item = _mapping(encoded, path, source)
+                tag_rules.append(
                     TagRule(
-                        _required_string(item, "selector"),
-                        _patch_from_json(item.get("style", {})),
+                        _required_string(item, "selector", path, source),
+                        _patch_from_json(
+                            item.get("style", {}), f"{path}.style", source
+                        ),
                     )
                 )
+            theme.tag_rules = tag_rules
         if "overlays" in root:
-            for name, encoded in _mapping(root["overlays"], "overlays").items():
-                try:
-                    state = StateOverlay(name)
-                except ValueError as error:
-                    raise ValueError(f"unknown overlay state {name!r}") from error
-                theme.overlays[state] = _patch_from_json(encoded)
+            overlays = dict(theme.overlays)
+            for name, encoded in _mapping(root["overlays"], "overlays", source).items():
+                path = f"overlays.{name}"
+                state = _enum(StateOverlay, name, path, source, "overlay state")
+                overlays[state] = _patch_from_json(encoded, path, source)
+            theme.overlays = overlays
         if "indicators" in root:
-            for name, encoded in _mapping(root["indicators"], "indicators").items():
-                try:
-                    state = StateOverlay(name)
-                except ValueError as error:
-                    raise ValueError(f"unknown indicator state {name!r}") from error
-                theme.indicators[state] = _indicator_from_json(encoded)
+            indicators = dict(theme.indicators)
+            for name, encoded in _mapping(
+                root["indicators"], "indicators", source
+            ).items():
+                path = f"indicators.{name}"
+                state = _enum(StateOverlay, name, path, source, "indicator state")
+                indicators[state] = _indicator_from_json(encoded, path, source)
+            theme.indicators = indicators
         if "glyphs" in root:
-            glyphs = _mapping(root["glyphs"], "glyphs")
+            glyphs = _mapping(root["glyphs"], "glyphs", source)
             if "requested" in glyphs:
                 theme.requested_glyph_set = _enum(
-                    GlyphSetKind, glyphs["requested"], "glyphs.requested"
+                    GlyphSetKind,
+                    glyphs["requested"],
+                    "glyphs.requested",
+                    source,
+                    "glyph set",
                 )
             if "sets" in glyphs:
                 theme.glyph_sets = [
-                    GlyphSet.of_kind(_enum(GlyphSetKind, item, "glyph set"))
-                    for item in _array(glyphs["sets"], "glyphs.sets")
+                    GlyphSet.of_kind(
+                        _enum(
+                            GlyphSetKind,
+                            item,
+                            f"glyphs.sets[{index}]",
+                            source,
+                            "glyph set",
+                        )
+                    )
+                    for index, item in enumerate(
+                        _array(glyphs["sets"], "glyphs.sets", source)
+                    )
                 ]
+        theme._validate(source)
         return theme
 
     @classmethod
     def deserialize(cls, payload: str) -> Theme:
-        if not isinstance(payload, str):
-            raise TypeError("theme payload must be a string")
+        source = "avui.style.Theme.deserialize"
+        selected = _theme_text(
+            payload,
+            "payload",
+            source,
+            maximum_bytes=MAX_THEME_PAYLOAD_BYTES,
+        )
         try:
-            return cls.from_json(json.loads(payload))
-        except json.JSONDecodeError as error:
-            raise ValueError("invalid theme JSON") from error
+            decoded = json.loads(
+                selected,
+                object_pairs_hook=_theme_json_object,
+                parse_constant=_reject_json_constant,
+            )
+        except (json.JSONDecodeError, RecursionError) as error:
+            raise _theme_argument(
+                "invalid theme JSON",
+                "payload",
+                source,
+            ) from error
+        return cls.from_json(decoded)
+
+
+def _compiled_rule_pairs(
+    value: object,
+    parameter: str,
+    source: str,
+) -> tuple[tuple[StyleSelector, Style], ...]:
+    if not isinstance(value, (list, tuple)):
+        raise _theme_argument(
+            "compiled theme rules must be a list or tuple",
+            parameter,
+            source,
+        )
+    if len(value) > MAX_THEME_ITEMS:
+        raise _theme_argument(
+            "compiled theme rules exceed the item bound",
+            parameter,
+            source,
+            context={"maximum_items": MAX_THEME_ITEMS},
+        )
+    selected: list[tuple[StyleSelector, Style]] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, tuple) or len(item) != 2:
+            raise _theme_argument(
+                "compiled theme rule must be a (StyleSelector, Style) pair",
+                f"{parameter}[{index}]",
+                source,
+            )
+        selector, style = item
+        if not isinstance(selector, StyleSelector):
+            raise _theme_argument(
+                "compiled theme rule selector must be a StyleSelector",
+                f"{parameter}[{index}].selector",
+                source,
+            )
+        if not isinstance(style, Style):
+            raise _theme_argument(
+                "compiled theme rule style must be a Style",
+                f"{parameter}[{index}].style",
+                source,
+            )
+        selected.append((selector, style))
+    return tuple(selected)
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,6 +832,22 @@ class CompiledClassPartRule:
     selector: StyleSelector
     part: str
     style: Style
+
+    def __post_init__(self) -> None:
+        source = "avui.style.CompiledClassPartRule"
+        if not isinstance(self.selector, StyleSelector):
+            raise _theme_argument(
+                "compiled class-part selector must be a StyleSelector",
+                "selector",
+                source,
+            )
+        _theme_text(self.part, "part", source, allow_empty=False)
+        if not isinstance(self.style, Style):
+            raise _theme_argument(
+                "compiled class-part style must be a Style",
+                "style",
+                source,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -433,11 +863,125 @@ class CompiledTheme:
     glyph_sets: tuple[GlyphSet, ...]
     requested_glyph_set: GlyphSetKind
 
+    def __post_init__(self) -> None:
+        source = "avui.style.CompiledTheme"
+        _theme_text(self.name, "name", source, allow_empty=False)
+        _theme_text(self.version, "version", source, allow_empty=False)
+        if not isinstance(self.defaults, Style):
+            raise _theme_argument(
+                "compiled theme defaults must be a Style",
+                "defaults",
+                source,
+            )
+        class_rules = _compiled_rule_pairs(
+            self.class_rules,
+            "class_rules",
+            source,
+        )
+        class_part_rules = _theme_sequence(
+            self.class_part_rules,
+            CompiledClassPartRule,
+            "class_part_rules",
+            source,
+            "compiled class-part rules",
+            allow_tuple=True,
+        )
+        tag_rules = _compiled_rule_pairs(
+            self.tag_rules,
+            "tag_rules",
+            source,
+        )
+        if len(class_rules) + len(class_part_rules) + len(tag_rules) > MAX_THEME_ITEMS:
+            raise _theme_argument(
+                "compiled theme rules exceed the combined item bound",
+                "class_rules/class_part_rules/tag_rules",
+                source,
+                context={"maximum_items": MAX_THEME_ITEMS},
+            )
+        overlays = _theme_sequence(
+            self.overlays,
+            Style,
+            "overlays",
+            source,
+            "compiled theme overlays",
+            allow_tuple=True,
+            maximum_items=len(StateOverlay),
+        )
+        if len(overlays) != len(StateOverlay):
+            raise _theme_argument(
+                "compiled theme overlays must cover every StateOverlay",
+                "overlays",
+                source,
+                context={"expected_items": len(StateOverlay)},
+            )
+        indicators = _theme_sequence(
+            self.indicators,
+            StateIndicator,
+            "indicators",
+            source,
+            "compiled theme indicators",
+            allow_tuple=True,
+            maximum_items=len(StateOverlay),
+        )
+        if len(indicators) != len(StateOverlay):
+            raise _theme_argument(
+                "compiled theme indicators must cover every StateOverlay",
+                "indicators",
+                source,
+                context={"expected_items": len(StateOverlay)},
+            )
+        glyph_sets = _theme_sequence(
+            self.glyph_sets,
+            GlyphSet,
+            "glyph_sets",
+            source,
+            "compiled theme glyph sets",
+            allow_tuple=True,
+        )
+        if not glyph_sets or not any(
+            glyph.kind is GlyphSetKind.ASCII for glyph in glyph_sets
+        ):
+            raise _theme_argument(
+                "compiled theme glyph sets must include ASCII",
+                "glyph_sets",
+                source,
+            )
+        if not isinstance(self.requested_glyph_set, GlyphSetKind):
+            raise _theme_argument(
+                "compiled theme requested glyph set must be a GlyphSetKind",
+                "requested_glyph_set",
+                source,
+            )
+        object.__setattr__(self, "class_rules", tuple(class_rules))
+        object.__setattr__(self, "class_part_rules", tuple(class_part_rules))
+        object.__setattr__(self, "tag_rules", tuple(tag_rules))
+        object.__setattr__(self, "overlays", tuple(overlays))
+        object.__setattr__(self, "indicators", tuple(indicators))
+        object.__setattr__(self, "glyph_sets", tuple(glyph_sets))
+
 
 @dataclass(frozen=True, slots=True)
 class ThemeCompileResult:
     theme: CompiledTheme | None
     diagnostics: tuple[Diagnostic, ...]
+
+    def __post_init__(self) -> None:
+        source = "avui.style.ThemeCompileResult"
+        if self.theme is not None and not isinstance(self.theme, CompiledTheme):
+            raise _theme_argument(
+                "theme compile result theme must be a CompiledTheme or None",
+                "theme",
+                source,
+            )
+        diagnostics = _theme_sequence(
+            self.diagnostics,
+            Diagnostic,
+            "diagnostics",
+            source,
+            "theme compile diagnostics",
+            allow_tuple=True,
+        )
+        object.__setattr__(self, "diagnostics", tuple(diagnostics))
 
     @property
     def ok(self) -> bool:
@@ -458,9 +1002,39 @@ def compile_theme(
     theme: Theme,
     types: TypeRegistry | None = None,
 ) -> ThemeCompileResult:
+    source = "avui.style.compile_theme"
     if not isinstance(theme, Theme):
-        raise TypeError("compile_theme requires a Theme")
-    theme.__post_init__()
+        raise _theme_argument(
+            "compile_theme requires a Theme",
+            "theme",
+            source,
+        )
+    if types is not None and not isinstance(types, TypeRegistry):
+        raise _theme_argument(
+            "compile_theme types must be a TypeRegistry or None",
+            "types",
+            source,
+        )
+    (
+        tokens,
+        source_class_rules,
+        source_tag_rules,
+        overlays_by_state,
+        indicators_by_state,
+        source_glyph_sets,
+    ) = theme._validate(source)
+    theme = Theme(
+        name=theme.name,
+        version=theme.version,
+        tokens=tokens,
+        defaults=theme.defaults,
+        class_rules=list(source_class_rules),
+        tag_rules=list(source_tag_rules),
+        overlays=overlays_by_state,
+        indicators=indicators_by_state,
+        glyph_sets=list(source_glyph_sets),
+        requested_glyph_set=theme.requested_glyph_set,
+    )
     diagnostics: list[Diagnostic] = []
 
     def error(code: str, context: str, message: str, hint: str) -> None:
@@ -619,20 +1193,47 @@ def select_glyph_set(
     capabilities: CapabilityProfile,
     force_ascii: bool = False,
 ) -> GlyphSet:
-    if not sets:
-        raise ValueError("glyph set collection must not be empty")
+    source = "avui.style.select_glyph_set"
+    selected_sets = _theme_sequence(
+        sets,
+        GlyphSet,
+        "sets",
+        source,
+        "glyph set collection",
+        allow_tuple=True,
+    )
+    if not selected_sets:
+        raise _theme_argument(
+            "glyph set collection must not be empty",
+            "sets",
+            source,
+            context={"minimum_items": 1},
+        )
     if not isinstance(requested, GlyphSetKind):
-        raise TypeError("requested glyph set must be a GlyphSetKind")
+        raise _theme_argument(
+            "requested glyph set must be a GlyphSetKind",
+            "requested",
+            source,
+        )
     if not isinstance(capabilities, CapabilityProfile):
-        raise TypeError("capabilities must be a CapabilityProfile")
+        raise _theme_argument(
+            "capabilities must be a CapabilityProfile",
+            "capabilities",
+            source,
+        )
     if type(force_ascii) is not bool:
-        raise TypeError("force_ascii must be a boolean")
+        raise _theme_argument(
+            "force_ascii must be a boolean",
+            "force_ascii",
+            source,
+        )
     fallback = next(
-        (glyph for glyph in sets if glyph.kind is GlyphSetKind.ASCII), sets[0]
+        (glyph for glyph in selected_sets if glyph.kind is GlyphSetKind.ASCII),
+        selected_sets[0],
     )
     if force_ascii or not capabilities.unicode.utf8 or requested is GlyphSetKind.ASCII:
         return fallback
-    return next((glyph for glyph in sets if glyph.kind is requested), fallback)
+    return next((glyph for glyph in selected_sets if glyph.kind is requested), fallback)
 
 
 _ATTR_NAMES = (
@@ -646,66 +1247,161 @@ _ATTR_NAMES = (
 )
 
 
-def _mapping(value: Any, name: str) -> Mapping[str, Any]:
-    if not isinstance(value, Mapping):
-        raise ValueError(f"{name} must be an object")
+_THEME_JSON_SOURCE = "avui.style.Theme.from_json"
+
+
+def _mapping(
+    value: Any,
+    name: str,
+    source: str = _THEME_JSON_SOURCE,
+) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise _theme_argument(
+            f"{name} must be an object",
+            name,
+            source,
+        )
+    if len(value) > MAX_THEME_ITEMS:
+        raise _theme_argument(
+            f"{name} exceeds the object-member bound",
+            name,
+            source,
+            context={"maximum_items": MAX_THEME_ITEMS},
+        )
+    for key in value:
+        _theme_text(key, f"{name}.key", source)
     return value
 
 
-def _array(value: Any, name: str) -> list[Any]:
+def _array(
+    value: Any,
+    name: str,
+    source: str = _THEME_JSON_SOURCE,
+    *,
+    maximum_items: int = MAX_THEME_ITEMS,
+) -> list[Any]:
     if not isinstance(value, list):
-        raise ValueError(f"{name} must be an array")
+        raise _theme_argument(
+            f"{name} must be an array",
+            name,
+            source,
+        )
+    if len(value) > maximum_items:
+        raise _theme_argument(
+            f"{name} exceeds the array bound",
+            name,
+            source,
+            context={"maximum_items": maximum_items},
+        )
     return value
 
 
-def _optional_string(value: Any, name: str) -> str:
-    if not isinstance(value, str):
-        raise ValueError(f"{name} must be a string")
-    return value
+def _optional_string(
+    value: Any,
+    name: str,
+    source: str = _THEME_JSON_SOURCE,
+) -> str:
+    return _theme_text(value, name, source)
 
 
-def _required_string(value: Mapping[str, Any], name: str) -> str:
+def _required_string(
+    value: Mapping[str, Any],
+    name: str,
+    path: str,
+    source: str = _THEME_JSON_SOURCE,
+) -> str:
+    parameter = f"{path}.{name}"
     if name not in value:
-        raise ValueError(f"missing required theme field {name!r}")
-    return _optional_string(value[name], name)
+        raise _theme_argument(
+            f"missing required theme field {name!r}",
+            parameter,
+            source,
+        )
+    return _optional_string(value[name], parameter, source)
 
 
-def _required(value: Mapping[str, Any], name: str) -> Any:
+def _required(
+    value: Mapping[str, Any],
+    name: str,
+    path: str,
+    source: str = _THEME_JSON_SOURCE,
+) -> Any:
+    parameter = f"{path}.{name}"
     if name not in value:
-        raise ValueError(f"missing required theme field {name!r}")
+        raise _theme_argument(
+            f"missing required theme field {name!r}",
+            parameter,
+            source,
+        )
     return value[name]
 
 
-def _enum(kind: type[Enum], value: Any, name: str) -> Any:
-    if not isinstance(value, str):
-        raise ValueError(f"{name} must be a string")
+def _enum(
+    kind: type[_E],
+    value: Any,
+    name: str,
+    source: str = _THEME_JSON_SOURCE,
+    description: str | None = None,
+) -> _E:
+    selected = _theme_text(value, name, source)
     try:
-        return kind(value)
+        return kind(selected)
     except ValueError as error:
-        raise ValueError(f"unknown {name} {value!r}") from error
+        label = description or name
+        raise _theme_argument(
+            f"unknown {label} {selected!r}",
+            name,
+            source,
+        ) from error
 
 
 def _attrs_to_json(attrs: Attr) -> list[str]:
     return [name for name, attribute in _ATTR_NAMES if attrs & attribute]
 
 
-def _attrs_from_json(value: Any) -> Attr:
+def _attrs_from_json(
+    value: Any,
+    path: str = "attrs",
+    source: str = _THEME_JSON_SOURCE,
+) -> Attr:
     attrs = Attr.NONE
-    for name in _array(value, "attrs"):
-        if not isinstance(name, str):
-            raise ValueError("theme attribute names must be strings")
+    seen: set[str] = set()
+    for index, value_name in enumerate(
+        _array(value, path, source, maximum_items=len(_ATTR_NAMES))
+    ):
+        parameter = f"{path}[{index}]"
+        name = _theme_text(value_name, parameter, source)
+        if name in seen:
+            raise _theme_argument(
+                f"duplicate theme attribute {name!r}",
+                parameter,
+                source,
+            )
+        seen.add(name)
         try:
             attrs |= next(
                 attribute for candidate, attribute in _ATTR_NAMES if candidate == name
             )
         except StopIteration as error:
-            raise ValueError(f"unknown theme attribute {name!r}") from error
+            raise _theme_argument(
+                f"unknown theme attribute {name!r}",
+                parameter,
+                source,
+            ) from error
     return attrs
 
 
-def _style_to_json(style: Style | None) -> dict[str, Any]:
+def _style_to_json(
+    style: Style | None,
+    path: str = "tokens",
+    source: str = "avui.style.Theme.to_json",
+) -> dict[str, Any]:
     if style is None:
-        raise ValueError("theme token style is missing")
+        raise _theme_argument(
+            "theme token style is missing",
+            path,
+            source,
+        )
     output: dict[str, Any] = {}
     if style.fg is not None:
         output["fg"] = color_to_json(style.fg)
@@ -716,12 +1412,36 @@ def _style_to_json(style: Style | None) -> dict[str, Any]:
     return output
 
 
-def _style_from_json(value: Any) -> Style:
-    encoded = _mapping(value, "style")
+def _style_from_json(
+    value: Any,
+    path: str = "style",
+    source: str = _THEME_JSON_SOURCE,
+) -> Style:
+    encoded = _mapping(value, path, source)
+    try:
+        foreground = color_from_json(encoded["fg"]) if "fg" in encoded else None
+    except (TypeError, ValueError) as error:
+        raise _theme_argument(
+            "invalid theme foreground color",
+            f"{path}.fg",
+            source,
+        ) from error
+    try:
+        background = color_from_json(encoded["bg"]) if "bg" in encoded else None
+    except (TypeError, ValueError) as error:
+        raise _theme_argument(
+            "invalid theme background color",
+            f"{path}.bg",
+            source,
+        ) from error
     return Style(
-        color_from_json(encoded["fg"]) if "fg" in encoded else None,
-        color_from_json(encoded["bg"]) if "bg" in encoded else None,
-        _attrs_from_json(encoded["attrs"]) if "attrs" in encoded else Attr.NONE,
+        foreground,
+        background,
+        (
+            _attrs_from_json(encoded["attrs"], f"{path}.attrs", source)
+            if "attrs" in encoded
+            else Attr.NONE
+        ),
     )
 
 
@@ -733,13 +1453,31 @@ def _color_ref_to_json(reference: ColorRef) -> Any:
     return None
 
 
-def _color_ref_from_json(value: Any) -> ColorRef:
-    if isinstance(value, Mapping) and "token" in value:
-        name = normalize_token_name(_optional_string(value["token"], "token"))
+def _color_ref_from_json(
+    value: Any,
+    path: str,
+    source: str = _THEME_JSON_SOURCE,
+) -> ColorRef:
+    if isinstance(value, dict) and "token" in value:
+        encoded = _mapping(value, path, source)
+        name = normalize_token_name(
+            _optional_string(encoded["token"], f"{path}.token", source)
+        )
         if name is None:
-            raise ValueError("invalid token name in color reference")
+            raise _theme_argument(
+                "invalid token name in color reference",
+                f"{path}.token",
+                source,
+            )
         return ColorRef(token=name)
-    return ColorRef(color=color_from_json(value))
+    try:
+        return ColorRef(color=color_from_json(value))
+    except (TypeError, ValueError) as error:
+        raise _theme_argument(
+            "invalid theme color reference",
+            path,
+            source,
+        ) from error
 
 
 def _patch_to_json(patch: StylePatch) -> dict[str, Any]:
@@ -755,18 +1493,40 @@ def _patch_to_json(patch: StylePatch) -> dict[str, Any]:
     return output
 
 
-def _patch_from_json(value: Any) -> StylePatch:
-    encoded = _mapping(value, "style patch")
+def _patch_from_json(
+    value: Any,
+    path: str = "style",
+    source: str = _THEME_JSON_SOURCE,
+) -> StylePatch:
+    encoded = _mapping(value, path, source)
     token: str | None = None
     if "token" in encoded:
-        token = normalize_token_name(_optional_string(encoded["token"], "token"))
+        token = normalize_token_name(
+            _optional_string(encoded["token"], f"{path}.token", source)
+        )
         if token is None:
-            raise ValueError("invalid style patch token name")
+            raise _theme_argument(
+                "invalid style patch token name",
+                f"{path}.token",
+                source,
+            )
     return StylePatch(
         token,
-        _color_ref_from_json(encoded["fg"]) if "fg" in encoded else None,
-        _color_ref_from_json(encoded["bg"]) if "bg" in encoded else None,
-        _attrs_from_json(encoded["attrs"]) if "attrs" in encoded else Attr.NONE,
+        (
+            _color_ref_from_json(encoded["fg"], f"{path}.fg", source)
+            if "fg" in encoded
+            else None
+        ),
+        (
+            _color_ref_from_json(encoded["bg"], f"{path}.bg", source)
+            if "bg" in encoded
+            else None
+        ),
+        (
+            _attrs_from_json(encoded["attrs"], f"{path}.attrs", source)
+            if "attrs" in encoded
+            else Attr.NONE
+        ),
     )
 
 
@@ -781,12 +1541,62 @@ def _indicator_to_json(indicator: StateIndicator) -> dict[str, Any]:
     return output
 
 
-def _indicator_from_json(value: Any) -> StateIndicator:
-    encoded = _mapping(value, "indicator")
+def _indicator_from_json(
+    value: Any,
+    path: str = "indicator",
+    source: str = _THEME_JSON_SOURCE,
+) -> StateIndicator:
+    encoded = _mapping(value, path, source)
     return StateIndicator(
-        _attrs_from_json(encoded["attrs"]) if "attrs" in encoded else Attr.NONE,
-        _optional_string(encoded["glyph"], "glyph") if "glyph" in encoded else None,
-        _enum(BorderWeight, encoded["border"], "border weight")
+        (
+            _attrs_from_json(encoded["attrs"], f"{path}.attrs", source)
+            if "attrs" in encoded
+            else Attr.NONE
+        ),
+        (
+            _optional_string(encoded["glyph"], f"{path}.glyph", source)
+            if "glyph" in encoded
+            else None
+        ),
+        _enum(
+            BorderWeight,
+            encoded["border"],
+            f"{path}.border",
+            source,
+            "border weight",
+        )
         if "border" in encoded
         else None,
+    )
+
+
+def _theme_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    source = "avui.style.Theme.deserialize"
+    if len(pairs) > MAX_THEME_ITEMS:
+        raise _theme_argument(
+            "theme JSON object exceeds the member bound",
+            "payload",
+            source,
+            context={"maximum_items": MAX_THEME_ITEMS},
+        )
+    output: dict[str, Any] = {}
+    for key, value in pairs:
+        _theme_text(key, "payload.object_key", source)
+        if key in output:
+            raise _theme_argument(
+                "theme JSON contains a duplicate object key",
+                "payload",
+                source,
+                context={"duplicate_key_bytes": len(key.encode("utf-8"))},
+            )
+        output[key] = value
+    return output
+
+
+def _reject_json_constant(value: str) -> None:
+    raise _theme_argument(
+        "theme JSON must not contain non-finite numbers",
+        "payload",
+        "avui.style.Theme.deserialize",
+        context={"constant": value},
     )

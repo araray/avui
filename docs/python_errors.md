@@ -55,7 +55,7 @@ codes, bounded context, and remediation instead of leaking generic runtime
 failures. A second source gate covers the stable code-first entry modules for
 `Application`, `command`, `reactive`, `View`, `Container`, `Widget`, and the
 complete stable data-model, provider-core, file-provider, process-execution,
-command-stream, layout-container-policy, `Table`, `AgentTranscript`,
+command-stream, layout-container-policy, theme, `Table`, `AgentTranscript`,
 `AgentComposer`, choice-surface, agent-adapter, and widget-container
 implementations, and rejects explicit bare `RuntimeError`, `TypeError`, or
 `ValueError` raises there. The remaining curated data/layout/style/widget

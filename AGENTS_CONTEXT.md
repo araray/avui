@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R96; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R97; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -84,8 +84,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   restored into `docs/specs/`, completing the 17-chapter master set. A
   structural inventory finds **669 unique canonical requirement IDs in 38
   areas**, zero duplicate definitions, and complete file-15 traceability for
-  every requirement defined in files 00–14. This supersedes every older note
-  below that says those chapters are missing or that work is spec-gated.
+  every requirement defined in files 00–14. Requirement-ID audits must accept
+  alphanumeric area codes: the former 658 result omitted the 7 `A11Y` and 4
+  `I18N` rows, not file-00 governance. This supersedes every older note below
+  that says those chapters are missing or that work is spec-gated.
 - The restored files were compared with the prior 00–09 set. Their integration
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
@@ -16068,11 +16070,12 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   references. It contains **669** unique normative requirements with no
   duplicate owner rows: 342 in files 00–09 and 327 in files 10–15. File 16
   republishes artifacts and allocates none.
-- The former 658 total accidentally omitted all 11 governance requirements
-  owned by file 00. The draft's intentional `AVUI-MAINT-004…015` allocation gap
-  is already excluded from 669 and therefore cannot justify subtracting those
-  governance rows. File 15's own version record independently confirms 631
-  requirements from files 00–14 plus 38 owned by file 15.
+- The former 658 total accidentally omitted the 7 `AVUI-A11Y-*` and 4
+  `AVUI-I18N-*` requirements because the inventory parser accepted only
+  letter-only area codes. The 11 governance requirements owned by file 00 were
+  already included. The draft's intentional `AVUI-MAINT-004…015` allocation
+  gap is already excluded from 669. File 15's own version record independently
+  confirms 631 requirements from files 00–14 plus 38 owned by file 15.
 - `docs/progress_matrix.md` already represented all 669 through its explicit
   rows and ranges; only the denominator and recovered-chapter count were stale.
   Corrected them to 669 and 327 respectively, and corrected the current/handoff
@@ -16702,3 +16705,43 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/style/theme.py` boundary, the sole 31-site inventory leader,
   preserving exact theme resolution/serialization while adding bounded-copy,
   callback-free atomicity, and source-context regressions.
+
+### R97 — restored-spec audit and complete theme argument boundary (AVUI-PY-007 PARTIAL)
+
+- Re-audited the recovered 17-file master specification before treating it as
+  implementation authority. Files 00–14 define **631** canonical requirements,
+  file 15 owns **38**, its generated traceability table covers all **669**
+  exactly once, and `docs/progress_matrix.md` represents the same 669 with no
+  missing or extra IDs. The former 658 audit excluded digit-bearing `A11Y` and
+  `I18N` area codes; corrected the stale claim that it had omitted governance.
+- Converted all **43** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/style/theme.py`; **31** belonged to manifest-exported theme
+  source blocks. Authoring and compiled theme values, rule/part declarations,
+  glyph selection, JSON conversion, serialization, and compilation now fail
+  with `ArgumentError` carrying exact parameter and public source context.
+- Reconciled restored resource/error contracts beyond the explicit inventory.
+  Theme inputs are defensively copied; text, glyphs, collections, combined
+  rules/parts, object members, and serialized payloads are bounded; JSON
+  rejects duplicate keys, non-finite constants, invalid Unicode, and malformed
+  nested paths; compiled records enforce complete state vectors and an ASCII
+  glyph fallback. Directly mutated themes are fully revalidated before compile
+  derives any state, and malformed input cannot partially consume or publish a
+  result.
+- Extended the no-bare-builtins source gate to the complete theme module.
+  Regressions cover exact public context, collection ownership, revalidation,
+  duplicate/non-finite JSON, collection ceilings, and invalid glyph-set input
+  while retaining the existing resolution, capability, live-reload, and
+  round-trip behavior.
+- The manifest-scoped inventory dropped by all **31** exported theme sites:
+  **522 sites across 60 files remain**. `data/binding.py` is now the largest
+  remaining module at 29 sites, followed by `widgets/operations_palette.py` at
+  26 and `data/provider_registry.py` at 23.
+- Verification is green: **37 focused theme/runtime/public-error tests passed**;
+  the complete Python suite passed **1929 tests with 18 expected platform
+  skips**; repository Ruff and strict mypy are clean across all **230 source
+  modules**; Python API/config-schema generated artifacts have no drift; diff
+  hygiene is clean. No CI/workflow work is included.
+- Next practical non-CI slice: convert the complete
+  `python/avui/data/binding.py` boundary, preserving binding scheduling,
+  resolution, and atomic update semantics while adding exact source/address
+  and bounded-input regressions.

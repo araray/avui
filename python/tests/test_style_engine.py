@@ -17,6 +17,7 @@ from avui.backend import (
     UnicodeCapabilities,
 )
 from avui.core import Point, Rect, Size
+from avui.errors import ArgumentError
 from avui.render import (
     Attr,
     Color,
@@ -428,6 +429,76 @@ def test_theme_canonical_json_round_trip_and_closed_names() -> None:
         )
     with pytest.raises(ValueError, match="schema"):
         Theme.deserialize('{"schema":"other/v9"}')
+
+
+def test_theme_inputs_are_copied_and_mutation_is_revalidated() -> None:
+    tokens = TokenTable()
+    assert tokens.define("text.primary", Style(fg=Color.named(7)))
+    class_rules = [ClassRule("primary", fg(Color.named(2)))]
+    glyph_sets = [GlyphSet.ascii()]
+    theme = Theme(
+        name="owned",
+        version="1",
+        tokens=tokens,
+        class_rules=class_rules,
+        glyph_sets=glyph_sets,
+    )
+
+    assert tokens.define("late.token", Style(fg=Color.named(3)))
+    class_rules.append(ClassRule("late"))
+    glyph_sets.append(GlyphSet.light())
+
+    assert theme.tokens.names == ("text.primary",)
+    assert [rule.class_name for rule in theme.class_rules] == ["primary"]
+    assert [glyph.kind for glyph in theme.glyph_sets] == [GlyphSetKind.ASCII]
+
+    theme.overlays.clear()
+    with pytest.raises(ArgumentError) as malformed:
+        compile_theme(theme)
+    assert malformed.value.context == {
+        "actual_items": 0,
+        "expected_items": len(StateOverlay),
+        "parameter": "overlays",
+        "source": "avui.style.compile_theme",
+    }
+
+
+def test_theme_json_rejects_ambiguous_or_excessive_input() -> None:
+    with pytest.raises(ArgumentError) as duplicate:
+        Theme.deserialize('{"schema":"avui.theme/v1","schema":"avui.theme/v1"}')
+    assert duplicate.value.context == {
+        "duplicate_key_bytes": len("schema"),
+        "parameter": "payload",
+        "source": "avui.style.Theme.deserialize",
+    }
+
+    with pytest.raises(ArgumentError) as non_finite:
+        Theme.deserialize('{"schema":"avui.theme/v1","value":NaN}')
+    assert non_finite.value.context == {
+        "constant": "NaN",
+        "parameter": "payload",
+        "source": "avui.style.Theme.deserialize",
+    }
+
+    with pytest.raises(ArgumentError) as excessive:
+        Theme.from_json(
+            {
+                "schema": Theme.SCHEMA,
+                "classes": [{}] * 4097,
+            }
+        )
+    assert excessive.value.context == {
+        "maximum_items": 4096,
+        "parameter": "classes",
+        "source": "avui.style.Theme.from_json",
+    }
+
+    with pytest.raises(ArgumentError) as malformed_sets:
+        select_glyph_set([object()], GlyphSetKind.ASCII, capabilities())  # type: ignore[list-item]
+    assert malformed_sets.value.context == {
+        "parameter": "sets[0]",
+        "source": "avui.style.select_glyph_set",
+    }
 
 
 def chain_theme() -> tuple[Theme, TypeRegistry]:

@@ -91,6 +91,7 @@ from avui.layout import (
 from avui.render import PaintError
 from avui.runtime import AppState
 from avui.runtime import LifecycleError as RuntimeLifecycleError
+from avui.style import GlyphSet, Theme, compile_theme
 from avui.widget import DuplicateIdError as RuntimeDuplicateIdError
 from avui.widget import WidgetConfig
 from avui.widget import WidgetError as RuntimeWidgetError
@@ -130,6 +131,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "dom" / "reactive.py",
     PACKAGE_ROOT / "dom" / "view.py",
     PACKAGE_ROOT / "layout" / "containers.py",
+    PACKAGE_ROOT / "style" / "theme.py",
     PACKAGE_ROOT / "widget" / "widget.py",
     PACKAGE_ROOT / "widgets" / "agent_adapters.py",
     PACKAGE_ROOT / "widgets" / "agent_composer.py",
@@ -423,6 +425,27 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "minimum": 1,
         "parameter": "weights[1]",
         "source": "avui.layout.SplitPaneLayout",
+    }
+
+    with pytest.raises(ArgumentError) as glyph_set_declaration:
+        GlyphSet.of_kind("light")  # type: ignore[arg-type]
+    assert glyph_set_declaration.value.context == {
+        "parameter": "kind",
+        "source": "avui.style.GlyphSet.of_kind",
+    }
+
+    with pytest.raises(ArgumentError) as theme_declaration:
+        Theme(name=object())  # type: ignore[arg-type]
+    assert theme_declaration.value.context == {
+        "parameter": "name",
+        "source": "avui.style.Theme",
+    }
+
+    with pytest.raises(ArgumentError) as theme_function:
+        compile_theme(object())  # type: ignore[arg-type]
+    assert theme_function.value.context == {
+        "parameter": "theme",
+        "source": "avui.style.compile_theme",
     }
 
     with pytest.raises(ArgumentError) as adapter_declaration:
