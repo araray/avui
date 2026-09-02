@@ -46,6 +46,8 @@ class Scope:
         self._children: list[Scope] = []
         self._cleanups: list[tuple[int, Callable[[], None]]] = []
         self._next_cleanup_id = 0
+        self._cancel_callbacks: list[tuple[int, Callable[[], None]]] = []
+        self._next_cancel_callback_id = 0
         self._cancel_requested = False
         self._tearing_down = False
         self._torn_down = False
@@ -76,13 +78,38 @@ class Scope:
         return child
 
     def cancel(self) -> None:
+        if self._cancel_requested:
+            return
         self._cancel_requested = True
         for child in self._children:
             child.cancel()
+        for _identifier, callback in tuple(self._cancel_callbacks):
+            callback()
 
     @property
     def cancel_requested(self) -> bool:
         return self._cancel_requested
+
+    def on_cancel(self, callback: Callable[[], None]) -> int:
+        if not callable(callback):
+            raise TypeError("scope cancellation callback must be callable")
+        if self._tearing_down or self._torn_down:
+            raise RuntimeError("cannot register cancellation on a closing scope")
+        self._next_cancel_callback_id += 1
+        identifier = self._next_cancel_callback_id
+        self._cancel_callbacks.append((identifier, callback))
+        if self._cancel_requested:
+            callback()
+        return identifier
+
+    def remove_cancel_callback(self, identifier: int) -> bool:
+        if type(identifier) is not int or identifier <= 0:
+            return False
+        for index, (candidate, _callback) in enumerate(self._cancel_callbacks):
+            if candidate == identifier:
+                del self._cancel_callbacks[index]
+                return True
+        return False
 
     def on_cleanup(self, callback: Callable[[], None]) -> int:
         if not callable(callback):
@@ -124,6 +151,7 @@ class Scope:
             except BaseException as error:
                 errors.append(error)
         self._cleanups.clear()
+        self._cancel_callbacks.clear()
         self._torn_down = True
         self._tearing_down = False
         if errors:

@@ -115,6 +115,7 @@ class RuntimeQueue:
         self._shutdown_admission = False
         self._runtime_suspended = False
         self._waker: Callable[[], None] | None = None
+        self._writer_guard: Callable[[str], None] | None = None
         self._pending_overflow_diagnostics: dict[str, int] = {}
         self._overflow_observers: dict[
             int, Callable[[QueueOverflowDiagnostic], None]
@@ -131,6 +132,12 @@ class RuntimeQueue:
             raise TypeError("queue waker must be callable or None")
         with self._lock:
             self._waker = waker
+
+    def set_writer_guard(self, guard: Callable[[str], None] | None) -> None:
+        if guard is not None and not callable(guard):
+            raise TypeError("queue writer guard must be callable or None")
+        with self._lock:
+            self._writer_guard = guard
 
     def _wake(self, waker: Callable[[], None] | None) -> None:
         if waker is None:
@@ -255,6 +262,10 @@ class RuntimeQueue:
     def drain(self, budget: int = DRAIN_CYCLE_BUDGET) -> int:
         if type(budget) is not int or budget < 0:
             raise ValueError("drain budget must be non-negative")
+        with self._lock:
+            writer_guard = self._writer_guard
+        if writer_guard is not None:
+            writer_guard("drain runtime queue")
         executed = 0
 
         if budget:

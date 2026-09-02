@@ -59,6 +59,13 @@ golden assertions; terminal-inert public protocols live in `avui.typing`.
 The six curated Python facades now expand deterministically into a packaged
 692-symbol classified API manifest with local drift, SemVer compatibility, and
 targeted-deprecation gates.
+The recovered asyncio contract is now implemented by the existing canonical
+runtime rather than a parallel loop: the application owns loop/thread writer
+identity and one real `asyncio.TaskGroup` per scope that owns async work; the runtime queue is
+woken from workers and drained only by the loop writer; scoped task failures,
+cancellation, bounded shutdown fan-in, and loop timers have explicit accounting;
+and the same writer assertion protects backend output, queue drain, mounted
+widget fields, and reactive properties.
 
 ## Legend
 
@@ -237,10 +244,10 @@ is being folded into the main subject tables.
 | AVUI-PY-008 | Logging and terminal stdio discipline | N/A | Partial | No library module calls `logging.basicConfig()` and this is architecture-tested. Terminal-active stdout/stderr capture and strict-stdio failure mode remain. |
 | AVUI-PY-009 | Python floor and published support window | N/A | Done | PEP 621 requires Python 3.11+, metadata publishes CPython 3.11–3.14 and typed-package classifiers, and `avui.capability/v1` reports the same supported window. Local metadata/profile tests cover the contract; CI remains deferred. |
 | AVUI-PY-010 | Complete pure-Python realization | N/A | Partial | Backends, providers, loader, CLI, interactive runner, and the high-level code-first Application/provider/binding/widget path execute without C++ artifacts. Completion still depends on the asyncio, CLI, extras, packaging, and parity gaps listed below. |
-| AVUI-PY-011 | Asyncio-native queue, task groups, and writer identity | N/A | Partial | The runtime has a bounded priority queue, scopes, cancellation, scheduler, and writer-owned hosts, but the canonical queue is not yet drained by a public asyncio coordinator and scopes are not `asyncio.TaskGroup` owners. |
+| AVUI-PY-011 | Asyncio-native queue, task groups, and writer identity | N/A | Done | The canonical RuntimeSession binds the application writer to its running event loop, installs an asyncio-aware queue waker, drains only on that loop, and owns backend/queue/mounted-widget/reactive-property writer assertions. `AsyncRuntimeCoordinator` realizes each application/view/widget/provider/command scope that owns async work as a real nested `asyncio.TaskGroup`, records completion/cancellation/failure separately, cancels children downward without crossing to parents, owns `loop.call_later` timers, and performs bounded shutdown fan-in after terminal restoration. Focused tests cover loop-thread delivery, child-first teardown, failure isolation, timer ownership, and foreign-thread violations. |
 | AVUI-PY-012 | Scoped bounded `run_blocking` | N/A | Partial | A bounded native `ThreadExecutor` with explicit capacity/overflow exists. The public scoped async facility, UI-loop blocking guard, documented knobs, and cancellation policy remain. |
 | AVUI-PY-013 | Scoped bounded `run_cpu` | N/A | Partial | Managed process execution and isolated worker transports exist, but no public callable-oriented, spawn-safe `run_cpu` service with picklability and 16 MiB payload enforcement exists. |
-| AVUI-PY-014 | Foreign-thread `post_to_ui` and `call_in_loop` adapters | N/A | Not started | Queue posting seams exist internally, but the specified weak-target public adapters and fail-fast foreign-thread mutation checks do not. |
+| AVUI-PY-014 | Foreign-thread `post_to_ui` and `call_in_loop` adapters | N/A | Partial | Fail-fast foreign-thread checks now share the application loop/thread identity across queue drain, backend output, mounted widget fields, and reactive properties. The named public `post_to_ui`/`call_in_loop` adapters, including weak widget-target retention, remain. |
 | AVUI-PY-015 | Safe synchronous `Application.run()` wrapper | N/A | Done | The high-level `Application` drives the existing native `RuntimeSession` through `run_until_stopped()` and `run()`. Active-loop use raises retryable `LifecycleError` code `AVUI-E-LOOP-ACTIVE`, names `await app.run_until_stopped()`, and leaves the application in `CREATED`; deterministic sync/async runs of the recovered callable-provider → binding → Table application produce identical canonical display-list snapshots and lifecycle outcomes. |
 | AVUI-PY-016 | Curses and headless first-tier backends | N/A | Done | Both production backends implement the normalized contract and have focused conformance plus real-PTY coverage. |
 | AVUI-PY-017 | Direct VT and Windows staged backends | N/A | Done | Direct ANSI/VT and tiered Windows Console/VT/ConPTY implementations and capability reporting are present with portable/native-seam tests. Platform execution evidence remains deferred with CI, not a known product gap. |

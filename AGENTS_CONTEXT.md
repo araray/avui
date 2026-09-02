@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R60; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R67; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -90,6 +90,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 658.
+- AVUI-PY-011 is complete. RuntimeSession is the canonical asyncio loop,
+  application-owned scopes have nested TaskGroups and loop timers, queue work
+  is woken cross-thread but drained only by the loop writer, and backend plus
+  mounted widget/property writes share one fail-fast writer identity. The next
+  Python concurrency slice is the scoped public `run_blocking` service
+  (AVUI-PY-012), followed by `run_cpu` and foreign-thread adapters.
 - AVUI-AGT-022 is complete in both runtimes. Optional line-editing,
   completion, sanitized history-import, and event-stream adapters use bounded
   application registries and controlled trusted package discovery. Python
@@ -15435,3 +15441,45 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   than creating a second runtime. Then expose the scoped bounded `run_blocking`
   and `run_cpu` services and foreign-thread adapters in AVUI-PY-012…014. CI
   remains explicitly deferred by owner request.
+
+### R67 — asyncio-native scoped runtime and writer identity (AVUI-PY-011 COMPLETE)
+
+- Reconciled the restored file-03 and file-12 wording against the established
+  runtime. The existing RuntimeSession remains the one canonical loop; no
+  second runtime, queue, scheduler, or backend path was introduced.
+- Added the application-owned `WriterContext` and `AsyncRuntimeCoordinator`.
+  RuntimeSession binds writer identity to its actual running event loop,
+  installs the existing queue's thread-safe loop waker, and creates its backend
+  and queue waiters through the coordinator instead of unmanaged tasks.
+- Every application/view/widget/provider/command scope that owns async work now
+  gets a real nested `asyncio.TaskGroup`. Scope cancellation propagates child-first,
+  cancels owned tasks and `loop.call_later` timers, never crosses upward, and
+  performs bounded shutdown fan-in. Completion, cancellation, failure, forced
+  cancellation, and live timers have per-scope counters; failures retain
+  scope/task/type/message context without being misclassified as cancellation.
+- Extended Scope with exact-once cancellation observers while preserving its
+  synchronous child-first cleanup contract. Existing Scheduler timers and
+  cleanups continue to use the same scopes; the coordinator supplies the
+  file-12 loop-timer realization for asyncio-owned work.
+- Writer assertions are shared across application queue drain, every concrete
+  backend acquisition/output/restoration operation, WidgetTree structural and
+  focus mutations, mounted widget field writes, and reactive property writes.
+  Worker posting remains legal; worker draining or direct mounted/backend
+  mutation raises structured `runtime.writer_context_violation` before the
+  tested state change. Both high-level library and declarative hosts install
+  the same application-owned guard.
+- A TaskGroup failure/cancellation race exposed that sibling cancellation could
+  mask the originating backend wait failure. RuntimeSession now examines the
+  backend waiter first, preserving the actual I/O failure deterministically.
+- `docs/progress_matrix.md` now marks AVUI-PY-011 Done and AVUI-PY-014 Partial:
+  fail-fast foreign-thread checks are complete, while its named weak-target
+  `post_to_ui` and `call_in_loop` adapters remain.
+- Verification: complete Python suite `1827 passed, 18 skipped`; focused
+  concurrency/runtime/public-application/widget slice `75 passed`; Ruff is
+  clean; strict mypy is clean across all 223 production modules plus the API
+  generator (224 checked files); diff hygiene is clean. No CI/workflow file was
+  touched.
+- Next: implement AVUI-PY-012 as the public scoped async `run_blocking` service
+  over the existing bounded ThreadExecutor, including explicit overflow and
+  cancellation/abandon accounting. Then add the spawn-safe bounded `run_cpu`
+  path (PY-013) and the weak-target foreign-thread adapters (PY-014).

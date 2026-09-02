@@ -579,6 +579,7 @@ class Application:
                     command_registry=self.commands,
                     focus_manager=focus,
                     router=router,
+                    writer_guard=self._runtime.writer_context.assert_current,
                     widget_workers=self._runtime.widget_workers,
                     provider_manager=self.providers,
                     binding_engine=self._binding_engine,

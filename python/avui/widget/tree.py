@@ -65,6 +65,7 @@ FocusReevaluator = Callable[[str], None]
 RouterRootsSink = Callable[[tuple[Widget, ...]], None]
 DiagnosticSink = Callable[[str], None]
 StateChangeSink = Callable[[], None]
+WriterGuard = Callable[[str], None]
 WIDGET_HOOK_RECOVERY_MS = 50
 _WIDGET_HOOK_RECOVERY_BACKLOG = 512
 HookDelivery = tuple[weakref.ReferenceType[Widget], str]
@@ -97,6 +98,7 @@ class WidgetTreeConfig:
     focus_reevaluate: FocusReevaluator | None = None
     router_roots_sink: RouterRootsSink | None = None
     diagnostic_sink: DiagnosticSink | None = None
+    writer_guard: WriterGuard | None = None
     scheduler: Scheduler | None = None
     transform_registry: TransformRegistry | None = None
     command_registry: CommandRegistry | None = None
@@ -301,6 +303,7 @@ class WidgetTreeConfig:
             "focus_reevaluate",
             "router_roots_sink",
             "diagnostic_sink",
+            "writer_guard",
         ):
             callback = getattr(self, name)
             if callback is not None and not callable(callback):
@@ -439,6 +442,11 @@ class WidgetTree:
                     [construction_error, *cleanup_errors],
                 ) from None
             raise
+
+    def _assert_writer(self, operation: str) -> None:
+        guard = self._config.writer_guard
+        if guard is not None:
+            guard(operation)
 
     def _release_construction_ownership(self) -> list[BaseException]:
         errors: list[BaseException] = []
@@ -618,6 +626,7 @@ class WidgetTree:
         registry: ApprovalRegistry | None,
         previews: ApprovalPreviewService | None = None,
     ) -> None:
+        self._assert_writer("attach widget-tree approval services")
         from avui.control import ApprovalRegistry
         from avui.widgets.agent_approval import ApprovalPreviewService
 
@@ -919,6 +928,7 @@ class WidgetTree:
         root_address_prefix: str | None = None,
         presentation_root: str | None = None,
     ) -> Widget:
+        self._assert_writer("mount widget subtree")
         if self._closed:
             raise WidgetError("widget.tree.mount: tree is closed")
         if not isinstance(widget, Widget):
@@ -1091,6 +1101,7 @@ class WidgetTree:
         errors: list[BaseException] | None,
         dispose_owned: bool,
     ) -> Widget | None:
+        self._assert_writer("unmount widget subtree")
         if not isinstance(identifier, str):
             raise TypeError("widget tree unmount identifier must be a string")
         claim = self._id_index.get(identifier)
@@ -1188,6 +1199,7 @@ class WidgetTree:
     def shutdown_unmount_all(self) -> None:
         """Synchronously close every mounted lifecycle before scope teardown."""
 
+        self._assert_writer("shutdown-unmount widget tree")
         errors: list[BaseException] = []
         if self._config.scheduler is not None and self._hook_recovery_timer:
             self._config.scheduler.cancel(self._hook_recovery_timer)
@@ -1234,6 +1246,7 @@ class WidgetTree:
             raise BaseExceptionGroup("widget shutdown cleanup failed", errors)
 
     def reparent(self, widget: Widget, new_parent: Widget | None) -> bool:
+        self._assert_writer("reparent mounted widget")
         if widget.tree is not self or not widget.mounted:
             raise WidgetError(
                 f"widget.tree.reparent: widget {widget.identifier!r} is not "
@@ -1364,6 +1377,7 @@ class WidgetTree:
         return tuple(output)
 
     def note_frame_committed(self) -> None:
+        self._assert_writer("commit mounted widget frame state")
         hooks: list[tuple[Widget, str]] = []
         widgets = self._presented_preorder() if self._presentation_mode else self.preorder()
         for widget in widgets:
@@ -1373,9 +1387,11 @@ class WidgetTree:
         self._post_hooks(hooks)
 
     def suspend_all(self) -> None:
+        self._assert_writer("suspend mounted widget tree")
         self._post_hooks([(widget, "suspend") for widget in self.preorder()])
 
     def resume_all(self) -> None:
+        self._assert_writer("resume mounted widget tree")
         self._post_hooks([(widget, "resume") for widget in self.preorder()])
 
     def _run_hooks_now(self, kind: str) -> None:
@@ -1392,9 +1408,11 @@ class WidgetTree:
             )
 
     def suspend_all_now(self) -> None:
+        self._assert_writer("suspend mounted widget tree immediately")
         self._run_hooks_now("suspend")
 
     def resume_all_now(self) -> None:
+        self._assert_writer("resume mounted widget tree immediately")
         self._run_hooks_now("resume")
 
     def _prepare_hook_batch(self, hooks: Sequence[tuple[Widget, str]]) -> HookBatch:
@@ -1585,12 +1603,14 @@ class WidgetTree:
         return state
 
     def reevaluate_focus(self, reason: str) -> None:
+        self._assert_writer("reevaluate mounted widget focus")
         if self.focus_manager is not None:
             self.focus_manager.reevaluate(reason)
         elif self._config.focus_reevaluate is not None:
             self._config.focus_reevaluate(reason)
 
     def mark_invalidated(self, widget: Widget, invalidation: InvalidationClass) -> None:
+        self._assert_writer("invalidate mounted widget state")
         if widget.tree is not self:
             return
         if self._config.state_change_sink is not None:
@@ -1611,6 +1631,7 @@ class WidgetTree:
             self.pipeline.invalidate_all()
 
     def mark_paint_invalidated(self, widget: Widget, rect: Rect) -> None:
+        self._assert_writer("invalidate mounted widget paint")
         if widget.tree is self and widget.mounted and self.pipeline is not None:
             self.pipeline.invalidate(rect)
 
@@ -1778,6 +1799,7 @@ class WidgetTree:
     def activate_view_root(
         self, identifier: str, view_scope: Scope, address_prefix: str
     ) -> bool:
+        self._assert_writer("activate mounted view root")
         if not self._presentation_mode:
             raise WidgetError(
                 "widget.tree.activate-view: tree has no presentation roots"
@@ -1950,6 +1972,7 @@ class WidgetTree:
     def close(self) -> tuple[Widget, ...]:
         """Detach all roots and external observers without draining the queue."""
 
+        self._assert_writer("close mounted widget tree")
         if self._closed:
             return ()
         self._closed = True

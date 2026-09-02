@@ -8,7 +8,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from enum import Enum
 import inspect
-import threading
 from types import TracebackType
 from typing import TypeVar, cast
 
@@ -19,7 +18,8 @@ from avui.errors import LifecycleError as StructuredLifecycleError
 from avui.render.pipeline import FramePipeline
 from avui.render.style import Style
 
-from .application import AppState, Application, LifecycleError
+from .application import SHUTDOWN_GRACE_MS, AppState, Application, LifecycleError
+from .asyncio_runtime import WriterContextError
 from .event import Event
 from .queue import Lane, Message, PostResult, lane_batch_cap, lane_capacity
 
@@ -123,6 +123,8 @@ class RuntimeSession:
         self._capabilities: CapabilityProfile | None = None
         self._effective_input_modes = InputModes()
         self._writer_thread: int | None = None
+        self._writer_guard = self._app.writer_context.assert_current
+        self._backend_previous_writer_guard = self._backend.writer_guard
         self._backend_touched = False
         self._backend_started = False
         self._suspension_in_progress = False
@@ -141,6 +143,7 @@ class RuntimeSession:
         self._application_claimed = True
 
         try:
+            self._backend.set_writer_guard(self._writer_guard)
             self._pipeline_previous_sequence_source = (
                 self._pipeline.sequence_source
             )
@@ -277,23 +280,40 @@ class RuntimeSession:
                 )
             except BaseException as error:
                 errors.append(error)
+        try:
+            self._backend.replace_writer_guard_if(
+                self._writer_guard,
+                self._backend_previous_writer_guard,
+            )
+        except BaseException as error:
+            errors.append(error)
         if len(errors) == 1:
             raise errors[0]
         if errors:
             raise BaseExceptionGroup("runtime session cleanup failed", errors)
 
     def _assert_writer(self, operation: str) -> None:
-        if self._writer_thread is None or threading.get_ident() != self._writer_thread:
+        if self._writer_thread is None:
             raise RuntimeSessionError(
                 f"{operation} called outside the UI-writer context"
             )
+        try:
+            self._app.writer_context.assert_current(operation)
+        except WriterContextError as error:
+            raise RuntimeSessionError(
+                str(error),
+                code=error.code,
+                context=error.context,
+                remediation=error.remediation,
+            ) from error
 
     def start(self) -> None:
         if self._closed:
             raise RuntimeSessionError("cannot start a closed runtime session")
         if self._writer_thread is not None:
             raise RuntimeSessionError("start called more than once")
-        self._writer_thread = threading.get_ident()
+        self._app.writer_context.bind_current_thread()
+        self._writer_thread = self._app.writer_context.thread_id
         try:
             self._app.run_startup()
         except BaseException:
@@ -547,17 +567,27 @@ class RuntimeSession:
         wake.clear()
         if self._app.queue.total_depth:
             return
-        backend_waiter = asyncio.create_task(
-            self._backend.wait_for_event_async(self._next_wait_ms())
+        backend_waiter = await self._app.async_runtime.create_task(
+            self._app.root_scope,
+            self._backend.wait_for_event_async(self._next_wait_ms()),
+            name="avui-backend-wait",
         )
-        queue_waiter = asyncio.create_task(wake.wait())
-        done, pending = await asyncio.wait(
+        queue_waiter = await self._app.async_runtime.create_task(
+            self._app.root_scope,
+            wake.wait(),
+            name="avui-queue-wait",
+        )
+        _done, pending = await asyncio.wait(
             {backend_waiter, queue_waiter},
             return_when=asyncio.FIRST_COMPLETED,
         )
         try:
-            for task in done:
-                task.result()
+            # A TaskGroup failure cancels its sibling. Inspect the backend
+            # waiter first so that the originating I/O failure is never
+            # masked by the queue waiter's derived CancelledError.
+            for task in (backend_waiter, queue_waiter):
+                if task.done():
+                    task.result()
         finally:
             for task in pending:
                 task.cancel()
@@ -565,6 +595,8 @@ class RuntimeSession:
 
     async def run_async(self) -> None:
         loop = asyncio.get_running_loop()
+        self._app.writer_context.bind(loop)
+        await self._app.async_runtime.start(loop)
         self._async_wake = asyncio.Event()
         wake = self._async_wake
 
@@ -590,6 +622,7 @@ class RuntimeSession:
         finally:
             self._app.queue.set_waker(None)
             self._async_wake = None
+            await self._app.async_runtime.shutdown(SHUTDOWN_GRACE_MS)
 
     def run(self) -> None:
         try:
@@ -650,6 +683,11 @@ class RuntimeSession:
                 errors.append(error)
         try:
             self._release_hooks_and_owner()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            if self._app.writer_context.bound:
+                self._app.writer_context.unbind()
         except BaseException as error:
             errors.append(error)
         self._event_handler = None

@@ -27,6 +27,13 @@ from .application import (
     LifecycleError,
     LifecycleNotification,
 )
+from .asyncio_runtime import (
+    AsyncRuntimeCoordinator,
+    ScopedTaskCounters,
+    ScopedTaskFailure,
+    WriterContext,
+    WriterContextError,
+)
 from .clock import Clock, SystemClock, VirtualClock
 from .event import (
     Event,
@@ -214,6 +221,7 @@ __all__ = [
     "STARTUP_STEPS",
     "AppState",
     "Application",
+    "AsyncRuntimeCoordinator",
     "Clock",
     "Debouncer",
     "EdgePolicy",
@@ -273,6 +281,8 @@ __all__ = [
     "Scope",
     "ScopeCleanupError",
     "ScopeKind",
+    "ScopedTaskCounters",
+    "ScopedTaskFailure",
     "SystemClock",
     "SuspendFramePolicy",
     "Throttler",
@@ -303,6 +313,8 @@ __all__ = [
     "WindowsViewWorkerTransport",
     "WindowsWorkerRead",
     "WindowsWorkerReadStatus",
+    "WriterContext",
+    "WriterContextError",
     "WIDGET_WORKER_MAX_DEPTH",
     "WIDGET_WORKER_DEFAULT_COMPLETION_TIMEOUT_MS",
     "WIDGET_WORKER_MAX_NAME_BYTES",

@@ -9,6 +9,7 @@ from threading import Lock
 
 from avui.errors import LifecycleError as StructuredLifecycleError
 
+from .asyncio_runtime import AsyncRuntimeCoordinator, WriterContext
 from .clock import Clock, SystemClock
 from .queue import DRAIN_CYCLE_BUDGET, RuntimeQueue
 from .scheduler import Scheduler
@@ -133,8 +134,14 @@ class Application:
         self._clock = clock if clock is not None else SystemClock()
         self._sequence = 0
         self._sequence_lock = Lock()
+        self._writer_context = WriterContext(app_id)
         self._queue = RuntimeQueue(self.next_sequence)
+        self._queue.set_writer_guard(self._writer_context.assert_current)
         self._root_scope = Scope(ScopeKind.APPLICATION, app_id)
+        self._async_runtime = AsyncRuntimeCoordinator(
+            self._root_scope,
+            self._writer_context,
+        )
         self._scheduler = Scheduler(self._clock, self._queue, self._root_scope)
         self._widget_workers = WidgetWorkerFacility(
             self._queue,
@@ -176,6 +183,14 @@ class Application:
     @property
     def queue(self) -> RuntimeQueue:
         return self._queue
+
+    @property
+    def writer_context(self) -> WriterContext:
+        return self._writer_context
+
+    @property
+    def async_runtime(self) -> AsyncRuntimeCoordinator:
+        return self._async_runtime
 
     @property
     def widget_workers(self) -> WidgetWorkerFacility:
@@ -448,6 +463,7 @@ class Application:
                 self._teardown_views_and_root("shutdown")
 
     def drain_once(self) -> int:
+        self._writer_context.assert_current("drain application runtime queue")
         if self._state is not AppState.SUSPENDED:
             self._scheduler.run_due()
         return self._queue.drain(DRAIN_CYCLE_BUDGET)
@@ -455,6 +471,7 @@ class Application:
     def drain(self, max_messages: int) -> int:
         if type(max_messages) is not int or max_messages < 0:
             raise ValueError("maximum message count must be non-negative")
+        self._writer_context.assert_current("drain application runtime queue")
         total = 0
         while total < max_messages:
             if self._state is not AppState.SUSPENDED:

@@ -186,6 +186,15 @@ class _DerivedTagEntry:
 class Widget(Paintable):
     """Stable widget identity, state, layout, paint, and lifecycle surface."""
 
+    def __setattr__(self, name: str, value: object) -> None:
+        tree = self.__dict__.get("_tree")
+        if tree is not None:
+            identifier = self.__dict__.get("_identifier", "<constructing>")
+            tree._assert_writer(
+                f"mutate mounted widget {identifier!r} field {name!r}"
+            )
+        object.__setattr__(self, name, value)
+
     def __init__(
         self,
         config: WidgetConfig | None = None,
@@ -255,6 +264,7 @@ class Widget(Paintable):
         self._stale = False
 
         self._properties = PropertyCoordinator()
+        self._properties.set_mutation_guard(self._assert_mounted_writer)
         self._properties.set_invalidation_sink(self._handle_property_invalidation)
         self._persistence_fields: list[PersistenceField] = []
         self._dropped_hooks = 0
@@ -383,6 +393,11 @@ class Widget(Paintable):
     def properties(self) -> PropertyCoordinator:
         return self._properties
 
+    def _assert_mounted_writer(self, operation: str) -> None:
+        tree = self._tree
+        if tree is not None:
+            tree._assert_writer(f"widget {self.identifier!r}: {operation}")
+
     @property
     def persistence_fields(self) -> Sequence[PersistenceField]:
         return tuple(self._persistence_fields)
@@ -396,6 +411,7 @@ class Widget(Paintable):
         return self._dropped_events
 
     def assign_tag(self, tag: Tag | str, provenance: Provenance) -> bool:
+        self._assert_mounted_writer("assign tag")
         parsed = Tag.parse(tag) if isinstance(tag, str) else tag
         self._ensure_tag_mutable(parsed)
         validate_assignment(parsed, provenance)
@@ -410,6 +426,7 @@ class Widget(Paintable):
         return True
 
     def unassign_tag(self, tag: Tag | str, provenance: Provenance) -> bool:
+        self._assert_mounted_writer("unassign tag")
         parsed = Tag.parse(tag) if isinstance(tag, str) else tag
         self._ensure_tag_mutable(parsed)
         assignment = TagAssignment(parsed, provenance)
@@ -438,6 +455,7 @@ class Widget(Paintable):
     ) -> None:
         """Register a read-only tag derived from exact reactive dependencies."""
 
+        self._assert_mounted_writer("register derived tag")
         parsed = Tag.parse(tag) if isinstance(tag, str) else tag
         if not isinstance(parsed, Tag):
             raise TypeError("derived tag must be a Tag or string")
@@ -696,6 +714,7 @@ class Widget(Paintable):
     def declare_interaction_dimension(
         self, name: str, values: Sequence[str], initial: str
     ) -> None:
+        self._assert_mounted_writer("declare interaction dimension")
         if not isinstance(name, str) or not name:
             raise WidgetError("widget.interaction: dimension name must be non-empty")
         if isinstance(values, (str, bytes)) or any(
@@ -954,6 +973,7 @@ class Widget(Paintable):
     def mark_invalidated(self, invalidation: InvalidationClass) -> None:
         if not isinstance(invalidation, InvalidationClass):
             raise TypeError("widget invalidation must be an InvalidationClass")
+        self._assert_mounted_writer("invalidate mounted state")
         if self._tree is not None:
             self._tree.mark_invalidated(self, invalidation)
 
@@ -962,6 +982,7 @@ class Widget(Paintable):
             self._tree.mark_paint_invalidated(self, self._content)
 
     def declare_persistence_field(self, field: PersistenceField) -> None:
+        self._assert_mounted_writer("declare persistence field")
         if not isinstance(field, PersistenceField):
             raise TypeError("persistence declaration must be a PersistenceField")
         if any(existing.key == field.key for existing in self._persistence_fields):

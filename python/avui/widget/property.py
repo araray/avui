@@ -139,6 +139,7 @@ class PropertyDeclaration(Generic[T]):
 
 InvalidationSink = Callable[[InvalidationClass, "PropertyBase"], None]
 DiagnosticSink = Callable[[str], None]
+MutationGuard = Callable[[str], None]
 
 
 class PropertyCoordinator:
@@ -147,6 +148,7 @@ class PropertyCoordinator:
     def __init__(self) -> None:
         self._invalidation_sink: InvalidationSink | None = None
         self._diagnostic_sink: DiagnosticSink | None = None
+        self._mutation_guard: MutationGuard | None = None
         self._transaction_depth = 0
         self._deferred: list[PropertyBase] = []
         self._invalidations = 0
@@ -164,6 +166,16 @@ class PropertyCoordinator:
         if sink is not None and not callable(sink):
             raise TypeError("property diagnostic sink must be callable or None")
         self._diagnostic_sink = sink
+
+    def set_mutation_guard(self, guard: MutationGuard | None) -> None:
+        if guard is not None and not callable(guard):
+            raise TypeError("property mutation guard must be callable or None")
+        self._mutation_guard = guard
+
+    def assert_mutation(self, operation: str) -> None:
+        guard = self._mutation_guard
+        if guard is not None:
+            guard(operation)
 
     @property
     def transaction_active(self) -> bool:
@@ -198,9 +210,11 @@ class PropertyCoordinator:
             sink(invalidation, property)
 
     def begin_transaction(self) -> None:
+        self.assert_mutation("begin property transaction")
         self._transaction_depth += 1
 
     def commit_transaction(self) -> None:
+        self.assert_mutation("commit property transaction")
         if self._transaction_depth == 0:
             return
         self._transaction_depth -= 1
@@ -356,6 +370,8 @@ class PropertyBase(ABC):
     def close(self) -> None:
         if self._closed:
             return
+        if self._host is not None:
+            self._host.assert_mutation(f"close property {self._name!r}")
         self._closed = True
         if self._host is not None:
             self._host._unregister(self)
@@ -518,6 +534,8 @@ class Property(PropertyBase, Generic[T]):
 
     def _assign(self, value: T) -> PropertyAssignStatus:
         self._require_open()
+        if self.host is not None:
+            self.host.assert_mutation(f"assign property {self.name!r}")
         candidate = self._ensure_type(_clone(value))
         if self._declaration.normalize is not None:
             candidate = self._ensure_type(self._declaration.normalize(candidate))

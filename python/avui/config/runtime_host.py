@@ -1170,6 +1170,7 @@ class DeclarativeRuntimeHost:
                 command_registry=self.commands,
                 focus_manager=self.focus,
                 router=self.router,
+                writer_guard=self.application.writer_context.assert_current,
                 confirmation_service=self.confirmations,
                 text_validator_registry=self.config.text_validator_registry,
                 clipboard_service=self.config.clipboard_service,
