@@ -23,6 +23,7 @@ from avui.commands import (
 )
 from avui.core import Point, Rect, Size, Visibility
 from avui.data import KeyedListModel, StableKey
+from avui.errors import ArgumentError
 from avui.events import EventContext, EventRouter
 from avui.focus import (
     FocusManager,
@@ -60,10 +61,84 @@ MAX_DISABLED_REASON_BYTES = 1024
 MAX_PALETTE_ARGUMENT_FIELDS = 64
 MAX_PALETTE_ARGUMENT_VALUE_BYTES = 16 * 1024
 MAX_PALETTE_ARGUMENT_TOTAL_BYTES = 64 * 1024
+_MAX_SUBMENU_JSON_BYTES = 64 * 1024 * 1024
 
-CommandPaletteInvoker = Callable[
-    [str, dict[str, Any], CommandContext], CommandResult
-]
+CommandPaletteInvoker = Callable[[str, dict[str, Any], CommandContext], CommandResult]
+
+
+class _NonFiniteJsonNumber(Exception):
+    pass
+
+
+def _choice_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
+def _utf8_size(
+    value: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+) -> int:
+    try:
+        return len(value.encode("utf-8"))
+    except UnicodeEncodeError as error:
+        raise _choice_argument(
+            f"{parameter} must contain valid Unicode text",
+            parameter,
+            source,
+            address=address,
+        ) from error
+
+
+def _safe_failure_digest(error: BaseException) -> str:
+    try:
+        selected = (str(error) or type(error).__name__).replace("\x00", "?")
+        encoded = selected.encode("utf-8")
+    except BaseException:
+        return "choice-surface callback failed: internal"
+    if len(encoded) <= MAX_DISABLED_REASON_BYTES:
+        return selected
+    marker = "…"
+    prefix_limit = MAX_DISABLED_REASON_BYTES - len(marker.encode("utf-8"))
+    return encoded[:prefix_limit].decode("utf-8", errors="ignore").rstrip() + marker
+
+
+def _exact_json_shape(value: object, active: set[int] | None = None) -> bool:
+    if value is None or type(value) in {bool, int, str}:
+        return True
+    if type(value) is float:
+        return math.isfinite(value)
+    if not isinstance(value, (list, dict)):
+        return False
+    selected_active = set() if active is None else active
+    identity = id(value)
+    if identity in selected_active:
+        return False
+    selected_active.add(identity)
+    try:
+        if isinstance(value, list):
+            return all(_exact_json_shape(item, selected_active) for item in value)
+        return all(
+            isinstance(key, str) and _exact_json_shape(item, selected_active)
+            for key, item in value.items()
+        )
+    finally:
+        selected_active.remove(identity)
 
 
 class ChoiceSurfaceKind(str, Enum):
@@ -108,7 +183,12 @@ def _bounded_text_bytes(value: str, maximum: int) -> str:
 
 def _safe_line(value: str, maximum: int) -> str:
     if not isinstance(value, str):
-        raise TypeError("choice-surface text must be a string")
+        raise _choice_argument(
+            "choice-surface text must be a string",
+            "value",
+            "avui.widgets.choice_surfaces._safe_line",
+        )
+    _utf8_size(value, "value", "avui.widgets.choice_surfaces._safe_line")
     return _bounded_text_bytes(sanitize(value).replace("\n", " "), maximum)
 
 
@@ -191,18 +271,16 @@ def _argument_text(value: Any, kind: ArgKind) -> str:
     )
 
 
-def _parse_argument_value(
-    field: ArgField, text: str
-) -> tuple[bool, Any, str]:
+def _parse_argument_value(field: ArgField, text: str) -> tuple[bool, Any, str]:
     if field.kind is ArgKind.STRING:
         return True, text, ""
 
     def reject_constant(_value: str) -> None:
-        raise ValueError("non-finite JSON number")
+        raise _NonFiniteJsonNumber("non-finite JSON number")
 
     try:
         value = json.loads(text, parse_constant=reject_constant)
-    except (TypeError, ValueError, json.JSONDecodeError):
+    except (TypeError, ValueError, json.JSONDecodeError, _NonFiniteJsonNumber):
         return (
             False,
             None,
@@ -300,9 +378,7 @@ class _ChoicePopupPanel(Widget):
                     surface._argument_error = ""
                     surface.mark_invalidated(InvalidationClass.PAINT)
                 elif key == "End":
-                    surface._argument_index = max(
-                        0, len(surface._argument_inputs) - 1
-                    )
+                    surface._argument_index = max(0, len(surface._argument_inputs) - 1)
                     surface._argument_error = ""
                     surface.mark_invalidated(InvalidationClass.PAINT)
                 elif key == "Space":
@@ -466,10 +542,25 @@ class ChoiceSurface(DataWidget):
         model: KeyedListModel | None,
         kind: ChoiceSurfaceKind,
     ) -> None:
+        public_source = f"avui.widgets.{type(self).__name__}"
+        if not isinstance(config, WidgetConfig):
+            raise _choice_argument(
+                "choice-surface config must be a WidgetConfig",
+                "config",
+                public_source,
+            )
         if model is not None and not isinstance(model, KeyedListModel):
-            raise TypeError("choice-surface.model must be a KeyedListModel")
+            raise _choice_argument(
+                "choice-surface model must be a KeyedListModel",
+                "model",
+                public_source,
+            )
         if not isinstance(kind, ChoiceSurfaceKind):
-            raise TypeError("choice-surface kind must be a ChoiceSurfaceKind")
+            raise _choice_argument(
+                "choice-surface kind must be a ChoiceSurfaceKind",
+                "kind",
+                public_source,
+            )
         super().__init__(_choice_config(config, kind))
         self._kind = kind
         self._owned_model = model is None
@@ -572,6 +663,18 @@ class ChoiceSurface(DataWidget):
         return self._placeholder.get()
 
     def set_placeholder(self, value: str) -> bool:
+        if not isinstance(value, str):
+            raise self._public_argument_failure(
+                "set_placeholder",
+                "value",
+                "choice-surface placeholder must be a string",
+            )
+        _utf8_size(
+            value,
+            "value",
+            f"{type(self).__module__}.{type(self).__qualname__}.set_placeholder",
+            address=self.address,
+        )
         return self._placeholder.set(value)
 
     @property
@@ -579,6 +682,18 @@ class ChoiceSurface(DataWidget):
         return self._filter.get()
 
     def set_filter(self, value: str) -> bool:
+        if not isinstance(value, str):
+            raise self._public_argument_failure(
+                "set_filter",
+                "value",
+                "choice-surface filter must be a string",
+            )
+        _utf8_size(
+            value,
+            "value",
+            f"{type(self).__module__}.{type(self).__qualname__}.set_filter",
+            address=self.address,
+        )
         return self._filter.set(value)
 
     def clear_filter(self) -> bool:
@@ -622,41 +737,91 @@ class ChoiceSurface(DataWidget):
         where: str,
         separator_tokens: set[tuple[str, StableKey]],
     ) -> _ChoiceItem:
+        source = "avui.widgets.choice_surfaces.ChoiceSurface._parse_item"
+
+        def invalid(
+            message: str,
+            parameter: str = "model",
+            *,
+            context: Mapping[str, object] | None = None,
+        ) -> ArgumentError:
+            return _choice_argument(
+                message,
+                parameter,
+                source,
+                address=self.address,
+                context=context,
+            )
+
         if not isinstance(record, Mapping):
-            raise ValueError(f"{where} must be an object")
+            raise invalid(f"{where} must be an object")
         field = self._model.declared_key
         key = record.get(field)
         if type(key) not in {bool, int, float, str}:
-            raise ValueError(f"{where} lacks usable key field {field!r}")
+            raise invalid(f"{where} lacks usable key field {field!r}")
         if isinstance(key, float) and not (-float("inf") < key < float("inf")):
-            raise ValueError(f"{where} lacks usable key field {field!r}")
+            raise invalid(f"{where} lacks usable key field {field!r}")
         stable_key = cast(StableKey, deepcopy(key))
         label_value = record.get("label", _key_text(stable_key))
         if not isinstance(label_value, str):
-            raise ValueError(f"{where} label must be a string")
+            raise invalid(f"{where} label must be a string", "model.label")
         command = record.get("command", "")
         if not isinstance(command, str):
-            raise ValueError(f"{where} command must be a string")
+            raise invalid(f"{where} command must be a string", "model.command")
         if command and not valid_command_alias_id(command):
-            raise ValueError(f"{where} command has an invalid ID")
+            raise invalid(f"{where} command has an invalid ID", "model.command")
         command_args = record.get("command_args", {})
         if not isinstance(command_args, Mapping):
-            raise ValueError(f"{where} command_args must be an object")
+            raise invalid(
+                f"{where} command_args must be an object", "model.command_args"
+            )
+        command_args_object = dict(command_args)
+        if not _exact_json_shape(command_args_object):
+            raise invalid(
+                f"{where} command_args must contain exact JSON values",
+                "model.command_args",
+            )
+        try:
+            encoded_command_args = json.dumps(
+                command_args_object,
+                ensure_ascii=False,
+                allow_nan=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            ).encode("utf-8")
+            decoded_command_args = json.loads(encoded_command_args)
+        except (TypeError, ValueError, UnicodeError) as error:
+            raise invalid(
+                f"{where} command_args must contain exact JSON values",
+                "model.command_args",
+            ) from error
+        if (
+            not isinstance(decoded_command_args, dict)
+            or len(encoded_command_args) > MAX_PALETTE_ARGUMENT_TOTAL_BYTES
+        ):
+            raise invalid(
+                f"{where} command_args exceeds its bounded object contract",
+                "model.command_args",
+                context={"maximum_bytes": MAX_PALETTE_ARGUMENT_TOTAL_BYTES},
+            )
         schema_value = record.get("argument_schema", ())
         if (
             isinstance(schema_value, (str, bytes, bytearray))
             or not isinstance(schema_value, Sequence)
             or len(schema_value) > MAX_PALETTE_ARGUMENT_FIELDS
         ):
-            raise ValueError(
-                f"{where} argument_schema must contain at most 64 fields"
+            raise invalid(
+                f"{where} argument_schema must contain at most 64 fields",
+                "model.argument_schema",
+                context={"maximum_items": MAX_PALETTE_ARGUMENT_FIELDS},
             )
         argument_schema: list[ArgField] = []
         names: set[str] = set()
         for index, schema_field in enumerate(schema_value):
             if not isinstance(schema_field, Mapping):
-                raise ValueError(
-                    f"{where} argument_schema field {index} is malformed"
+                raise invalid(
+                    f"{where} argument_schema field {index} is malformed",
+                    "model.argument_schema",
                 )
             name = schema_field.get("name")
             kind_value = schema_field.get("kind")
@@ -669,46 +834,69 @@ class ChoiceSurface(DataWidget):
                 or type(required) is not bool
                 or type(sensitive) is not bool
             ):
-                raise ValueError(
-                    f"{where} argument_schema field {index} is malformed"
+                raise invalid(
+                    f"{where} argument_schema field {index} is malformed",
+                    "model.argument_schema",
                 )
             try:
                 kind = ArgKind(kind_value)
             except ValueError as error:
-                raise ValueError(
-                    f"{where} argument_schema field {name!r} has unknown kind"
+                raise invalid(
+                    f"{where} argument_schema field {name!r} has unknown kind",
+                    "model.argument_schema",
                 ) from error
             if name in names:
-                raise ValueError(
-                    f"{where} argument_schema has duplicate field {name!r}"
+                raise invalid(
+                    f"{where} argument_schema has duplicate field {name!r}",
+                    "model.argument_schema",
                 )
             names.add(name)
             argument_schema.append(ArgField(name, kind, required, sensitive))
         if argument_schema and not command:
-            raise ValueError(f"{where} argument_schema requires a command")
+            raise invalid(
+                f"{where} argument_schema requires a command",
+                "model.argument_schema",
+            )
         disabled = record.get("disabled", False)
         if type(disabled) is not bool:
-            raise ValueError(f"{where} disabled must be a boolean")
+            raise invalid(f"{where} disabled must be a boolean", "model.disabled")
         disabled_reason = record.get("disabled_reason", "")
         if not isinstance(disabled_reason, str):
-            raise ValueError(f"{where} disabled_reason must be a string")
+            raise invalid(
+                f"{where} disabled_reason must be a string",
+                "model.disabled_reason",
+            )
         return _ChoiceItem(
             key=stable_key,
             label=_safe_line(label_value, MAX_CHOICE_LABEL_BYTES),
             command=command,
-            command_args=deepcopy(dict(command_args)),
+            command_args=cast(dict[str, Any], decoded_command_args),
             argument_schema=tuple(argument_schema),
             separator=(
                 self._kind is ChoiceSurfaceKind.MENU
                 and _key_token(stable_key) in separator_tokens
             ),
             explicit_disabled=disabled,
-            disabled_reason=_safe_line(
-                disabled_reason, MAX_DISABLED_REASON_BYTES
-            ),
+            disabled_reason=_safe_line(disabled_reason, MAX_DISABLED_REASON_BYTES),
         )
 
     def _build_items(self) -> list[_ChoiceItem]:
+        source = "avui.widgets.choice_surfaces.ChoiceSurface._build_items"
+
+        def invalid(
+            message: str,
+            parameter: str,
+            *,
+            context: Mapping[str, object] | None = None,
+        ) -> ArgumentError:
+            return _choice_argument(
+                message,
+                parameter,
+                source,
+                address=self.address,
+                context=context,
+            )
+
         all_items: dict[tuple[str, StableKey], _ChoiceItem] = {}
         roots: list[tuple[str, StableKey]] = []
         separators = {_key_token(key) for key in self._separator_keys}
@@ -716,12 +904,16 @@ class ChoiceSurface(DataWidget):
             item = self._parse_item(self._model.at(index), f"item {index}", separators)
             token = _key_token(item.key)
             if token in all_items:
-                raise ValueError(f"duplicate menu/list key {_key_text(item.key)}")
+                raise invalid(
+                    f"duplicate menu/list key {_key_text(item.key)}",
+                    "model",
+                    context={"index": index},
+                )
             all_items[token] = item
             roots.append(token)
 
         if self._kind is not ChoiceSurfaceKind.MENU and self._submenu_defs:
-            raise ValueError("submenus are supported only by menu")
+            raise invalid("submenus are supported only by menu", "submenus")
 
         definitions: dict[tuple[str, StableKey], list[tuple[str, StableKey]]] = {}
         submenu_count = 0
@@ -730,34 +922,46 @@ class ChoiceSurface(DataWidget):
                 "parent",
                 "items",
             }:
-                raise ValueError(
-                    f"submenu {index} must contain only scalar parent and array items"
+                raise invalid(
+                    f"submenu {index} must contain only scalar parent and array items",
+                    "submenus",
+                    context={"index": index},
                 )
             parent = definition.get("parent")
             children = definition.get("items")
             if type(parent) not in {bool, int, float, str} or not isinstance(
                 children, list
             ):
-                raise ValueError(
-                    f"submenu {index} must contain only scalar parent and array items"
+                raise invalid(
+                    f"submenu {index} must contain only scalar parent and array items",
+                    "submenus",
+                    context={"index": index},
                 )
             if isinstance(parent, float) and not (
                 -float("inf") < parent < float("inf")
             ):
-                raise ValueError(
-                    f"submenu {index} must contain only scalar parent and array items"
+                raise invalid(
+                    f"submenu {index} must contain only scalar parent and array items",
+                    "submenus",
+                    context={"index": index},
                 )
             parent_key = cast(StableKey, parent)
             parent_token = _key_token(parent_key)
             if parent_token in definitions:
-                raise ValueError(
-                    f"duplicate submenu definition for parent {_key_text(parent_key)}"
+                raise invalid(
+                    f"duplicate submenu definition for parent {_key_text(parent_key)}",
+                    "submenus",
+                    context={"index": index},
                 )
             child_tokens: list[tuple[str, StableKey]] = []
             for child_index, record in enumerate(children):
                 submenu_count += 1
                 if submenu_count > MAX_SUBMENU_ITEMS:
-                    raise ValueError("submenu item count exceeds 4096")
+                    raise invalid(
+                        "submenu item count exceeds 4096",
+                        "submenus",
+                        context={"maximum_items": MAX_SUBMENU_ITEMS},
+                    )
                 item = self._parse_item(
                     record,
                     f"submenu {index} item {child_index}",
@@ -765,8 +969,9 @@ class ChoiceSurface(DataWidget):
                 )
                 token = _key_token(item.key)
                 if token in all_items:
-                    raise ValueError(
-                        f"duplicate key across menu structure: {_key_text(item.key)}"
+                    raise invalid(
+                        f"duplicate key across menu structure: {_key_text(item.key)}",
+                        "submenus",
                     )
                 all_items[token] = item
                 child_tokens.append(token)
@@ -782,16 +987,21 @@ class ChoiceSurface(DataWidget):
             if children is None:
                 return item
             if depth + 1 >= MAX_MENU_DEPTH:
-                raise ValueError(f"submenu depth exceeds 8 at {_key_text(item.key)}")
+                raise invalid(
+                    f"submenu depth exceeds 8 at {_key_text(item.key)}",
+                    "submenus",
+                    context={"maximum_depth": MAX_MENU_DEPTH},
+                )
             if token in visiting:
-                raise ValueError(f"submenu cycle at {_key_text(item.key)}")
+                raise invalid(f"submenu cycle at {_key_text(item.key)}", "submenus")
             visiting.add(token)
             expanded: list[_ChoiceItem] = []
             for child_token in children:
                 child = all_items.get(child_token)
                 if child is None:
-                    raise ValueError(
-                        f"submenu references missing item {_key_text(child_token[1])}"
+                    raise invalid(
+                        f"submenu references missing item {_key_text(child_token[1])}",
+                        "submenus",
                     )
                 expanded.append(expand(deepcopy(child), depth + 1))
             visiting.remove(token)
@@ -801,9 +1011,10 @@ class ChoiceSurface(DataWidget):
         output = [expand(deepcopy(all_items[token]), 0) for token in roots]
         for parent in definitions:
             if parent not in reached:
-                raise ValueError(
+                raise invalid(
                     "submenu parent is not reachable from the keyed root: "
-                    f"{_key_text(parent[1])}"
+                    f"{_key_text(parent[1])}",
+                    "submenus",
                 )
         return output
 
@@ -987,7 +1198,13 @@ class ChoiceSurface(DataWidget):
             self._scroll_rows[depth] = row - MAX_POPUP_ROWS + 1
 
     def move_cursor(self, delta: int) -> bool:
-        if type(delta) is not int or delta == 0:
+        if type(delta) is not int:
+            raise self._public_argument_failure(
+                "move_cursor",
+                "delta",
+                "choice cursor delta must be an integer",
+            )
+        if delta == 0:
             return False
         depth = len(self._open_path)
         indices = self._indices_at_depth(depth)
@@ -1022,7 +1239,11 @@ class ChoiceSurface(DataWidget):
 
     def move_cursor_edge(self, end: bool) -> bool:
         if type(end) is not bool:
-            raise TypeError("choice cursor edge flag must be a boolean")
+            raise self._public_argument_failure(
+                "move_cursor_edge",
+                "end",
+                "choice cursor edge flag must be a boolean",
+            )
         depth = len(self._open_path)
         indices = self._indices_at_depth(depth)
         level = self._items_at_depth(depth)
@@ -1120,13 +1341,28 @@ class ChoiceSurface(DataWidget):
                 self.mark_invalidated(InvalidationClass.PAINT)
                 return False
             context = self._command_context()
-            result = (
-                self._commands.invoke(item.command, arguments, context)
-                if self._command_invoker is None
-                else self._command_invoker(item.command, arguments, context)
-            )
+            if self._command_invoker is None:
+                result = self._commands.invoke(item.command, arguments, context)
+            else:
+                try:
+                    result = self._command_invoker(
+                        item.command,
+                        arguments,
+                        context,
+                    )
+                except Exception as error:
+                    self._diagnose(
+                        f"{self._kind.value} {self.identifier!r} kept its popup "
+                        "open: command invoker failed: "
+                        f"{_safe_failure_digest(error)}"
+                    )
+                    return False
             if not isinstance(result, CommandResult):
-                raise TypeError("palette command invoker returned a non-result")
+                self._diagnose(
+                    f"{self._kind.value} {self.identifier!r} kept its popup "
+                    "open: command invoker returned a non-result"
+                )
+                return False
             if not _accepted(result):
                 self._diagnose(
                     f"{self._kind.value} {self.identifier!r} kept its popup "
@@ -1150,10 +1386,7 @@ class ChoiceSurface(DataWidget):
         return True
 
     def _choose(self, item: _ChoiceItem) -> bool:
-        if (
-            self._kind is ChoiceSurfaceKind.COMMAND_PALETTE
-            and item.argument_schema
-        ):
+        if self._kind is ChoiceSurfaceKind.COMMAND_PALETTE and item.argument_schema:
             return self._begin_argument_entry(item)
         return self._invoke_item(item, deepcopy(item.command_args))
 
@@ -1205,9 +1438,7 @@ class ChoiceSurface(DataWidget):
         if selected.field.kind is ArgKind.BOOLEAN and value == " ":
             return True
         value = _safe_line(value, MAX_PALETTE_ARGUMENT_VALUE_BYTES)
-        field_bytes = len(selected.text.encode("utf-8")) + len(
-            value.encode("utf-8")
-        )
+        field_bytes = len(selected.text.encode("utf-8")) + len(value.encode("utf-8"))
         total = sum(
             len(item.text.encode("utf-8")) for item in self._argument_inputs
         ) + len(value.encode("utf-8"))
@@ -1225,9 +1456,8 @@ class ChoiceSurface(DataWidget):
         return True
 
     def _erase_argument_cluster(self) -> bool:
-        if (
-            self._argument_item is None
-            or self._argument_index >= len(self._argument_inputs)
+        if self._argument_item is None or self._argument_index >= len(
+            self._argument_inputs
         ):
             return False
         selected = self._argument_inputs[self._argument_index]
@@ -1245,17 +1475,16 @@ class ChoiceSurface(DataWidget):
         if self._argument_item is None or not self._argument_inputs or not delta:
             return False
         step = -1 if delta < 0 else 1
-        self._argument_index = (
-            self._argument_index + step
-        ) % len(self._argument_inputs)
+        self._argument_index = (self._argument_index + step) % len(
+            self._argument_inputs
+        )
         self._argument_error = ""
         self.mark_invalidated(InvalidationClass.PAINT)
         return True
 
     def _toggle_argument_boolean(self) -> bool:
-        if (
-            self._argument_item is None
-            or self._argument_index >= len(self._argument_inputs)
+        if self._argument_item is None or self._argument_index >= len(
+            self._argument_inputs
         ):
             return False
         selected = self._argument_inputs[self._argument_index]
@@ -1287,9 +1516,7 @@ class ChoiceSurface(DataWidget):
                 if selected.field.required and selected.field.name not in output:
                     return None, f"argument {selected.field.name!r} is required"
                 continue
-            valid, value, error = _parse_argument_value(
-                selected.field, selected.text
-            )
+            valid, value, error = _parse_argument_value(selected.field, selected.text)
             if not valid:
                 return None, error
             output[selected.field.name] = value
@@ -1333,7 +1560,7 @@ class ChoiceSurface(DataWidget):
             except Exception as error:
                 self._diagnose(
                     f"{self._kind.value} {self.identifier!r} could not "
-                    f"refresh its model: {error}"
+                    f"refresh its model: {_safe_failure_digest(error)}"
                 )
                 return False
         active = self._focus.active_scope
@@ -1377,7 +1604,7 @@ class ChoiceSurface(DataWidget):
         except Exception as error:
             self._diagnose(
                 f"{self._kind.value} {self.identifier!r} could not mount its "
-                f"popup: {error}"
+                f"popup: {_safe_failure_digest(error)}"
             )
             return False
 
@@ -1676,9 +1903,7 @@ class ChoiceSurface(DataWidget):
         painter.write_text(
             Point(panel.origin.x, panel.bottom - 1),
             ellipsize(footer, panel.size.width, EllipsisPlacement.END),
-            self.resolved_part_style(
-                "disabled" if self._argument_error else "match"
-            ),
+            self.resolved_part_style("disabled" if self._argument_error else "match"),
         )
 
     def _paint_popup(self, painter: Painter, panel: Rect) -> None:
@@ -2173,16 +2398,30 @@ class Menu(ChoiceSurface):
 
     def set_separators(self, keys: Sequence[StableKey]) -> bool:
         if isinstance(keys, (str, bytes, bytearray)) or not isinstance(keys, Sequence):
-            raise TypeError("menu separators must be a stable-key sequence")
+            raise self._public_argument_failure(
+                "set_separators",
+                "keys",
+                "menu separators must be a stable-key sequence",
+            )
+        if len(keys) > MAX_SUBMENU_ITEMS:
+            self._structure_error = "separator key count exceeds 4096"
+            return False
         normalized: list[StableKey] = []
         unique: set[tuple[str, StableKey]] = set()
-        for key in keys:
+        for index, key in enumerate(keys):
             if type(key) not in {bool, int, float, str}:
                 self._structure_error = "separator keys must be unique scalar values"
                 return False
             if isinstance(key, float) and not (-float("inf") < key < float("inf")):
                 self._structure_error = "separator keys must be unique scalar values"
                 return False
+            if isinstance(key, str):
+                _utf8_size(
+                    key,
+                    f"keys[{index}]",
+                    "avui.widgets.choice_surfaces.Menu.set_separators",
+                    address=self.address,
+                )
             stable_key = deepcopy(key)
             token = _key_token(stable_key)
             if token in unique:
@@ -2206,7 +2445,26 @@ class Menu(ChoiceSurface):
         if not isinstance(definitions, list):
             self._structure_error = "submenus must be an array"
             return False
-        normalized = deepcopy(definitions)
+        if len(definitions) > MAX_SUBMENU_ITEMS:
+            self._structure_error = "submenu definition count exceeds 4096"
+            return False
+        if not _exact_json_shape(definitions):
+            self._structure_error = "submenu definitions must contain exact JSON"
+            return False
+        try:
+            encoded = json.dumps(
+                definitions,
+                ensure_ascii=False,
+                allow_nan=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            normalized = json.loads(encoded)
+        except (TypeError, ValueError, UnicodeError):
+            self._structure_error = "submenu definitions must contain exact JSON"
+            return False
+        if len(encoded) > _MAX_SUBMENU_JSON_BYTES:
+            self._structure_error = "submenu definitions exceed the bounded byte size"
+            return False
         if not all(isinstance(item, dict) for item in normalized):
             self._structure_error = "submenu definitions must be objects"
             return False
@@ -2244,7 +2502,11 @@ class CommandPalette(ChoiceSurface):
 
     def set_model_pre_filtered(self, value: bool) -> bool:
         if type(value) is not bool:
-            raise TypeError("palette pre-filtered mode must be a boolean")
+            raise self._public_argument_failure(
+                "set_model_pre_filtered",
+                "value",
+                "palette pre-filtered mode must be a boolean",
+            )
         if self._model_pre_filtered == value:
             return False
         self._model_pre_filtered = value
@@ -2256,17 +2518,33 @@ class CommandPalette(ChoiceSurface):
 
     def set_model_refresh(self, refresh: Callable[[], None] | None) -> None:
         if refresh is not None and not callable(refresh):
-            raise TypeError("palette model refresh must be callable or None")
+            raise self._public_argument_failure(
+                "set_model_refresh",
+                "refresh",
+                "palette model refresh must be callable or None",
+            )
         self._model_refresh = refresh
 
     def set_command_invoker(self, invoker: CommandPaletteInvoker | None) -> None:
         if invoker is not None and not callable(invoker):
-            raise TypeError("palette command invoker must be callable or None")
+            raise self._public_argument_failure(
+                "set_command_invoker",
+                "invoker",
+                "palette command invoker must be callable or None",
+            )
         self._command_invoker = invoker
 
     def set_argument_value(self, name: str, value: str) -> bool:
         if not isinstance(name, str) or not isinstance(value, str):
-            raise TypeError("palette argument name and value must be strings")
+            parameter = "name" if not isinstance(name, str) else "value"
+            raise self._public_argument_failure(
+                "set_argument_value",
+                parameter,
+                "palette argument name and value must be strings",
+            )
+        source = "avui.widgets.choice_surfaces.CommandPalette.set_argument_value"
+        _utf8_size(name, "name", source, address=self.address)
+        _utf8_size(value, "value", source, address=self.address)
         if self._argument_item is None:
             return False
         selected = next(

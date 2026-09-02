@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R93; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R94; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16572,3 +16572,46 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/widgets/choice_surfaces.py` boundary, currently the sole
   36-site inventory leader, while preserving its selection and command
   semantics and adding exact widget-address/source regressions.
+
+### R94 — complete choice-surface argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **38** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/widgets/choice_surfaces.py`; **36** belonged to
+  manifest-exported `ChoiceSurface`/`Select`/`Menu`/`CommandPalette` source
+  blocks. Coverage includes construction, model-item/command-schema parsing,
+  submenu graph validation, cursor motion, separator declarations, palette
+  mode/callback/argument methods, and the internal non-finite JSON parser seam.
+- Public argument failures now use `ArgumentError` with the exact rejected
+  parameter and public source. Live Select/Menu/CommandPalette methods also
+  include the canonical `avui://` widget address, and declaration construction
+  validates `WidgetConfig`, model, and surface kind before dereferencing them.
+- Closed implicit gaps outside the explicit inventory: public placeholder,
+  filter, cursor, separator, and palette values reject invalid types/Unicode
+  before mutation; submenu documents and command arguments require bounded,
+  exact JSON with string object keys and no NaN/infinity/cycles or silent key
+  coercion; separator/submenu declarations have explicit count/byte bounds;
+  and failed submenu replacement remains atomic.
+- Injected palette invokers now retain the popup and emit a bounded diagnostic
+  when they raise or return a non-`CommandResult`; model-refresh and popup-mount
+  diagnostics use the same NUL-free, valid-UTF-8 digest, so hostile `__str__`
+  implementations cannot cascade into terminal failure. Existing callback
+  snapshot/self-removal behavior remains intact.
+- Extended the no-bare-builtins source gate to the complete choice-surface
+  module. Behavior assertions cover declaration and widget-addressed method
+  failures, invalid Unicode before mutation, atomic exact-JSON submenu
+  rejection, and both malformed and hostile callback degradation.
+- The manifest-scoped inventory dropped by all **36** exported choice-surface
+  sites: **621 sites across 63 files remain**. `data/command_stream.py` and
+  `layout/containers.py` now tie for the largest remaining file at 34 sites,
+  followed by `style/theme.py` at 31.
+- Verification is green: **32 focused choice-surface/public-error tests
+  passed** and the expanded dependency-focused set passed **80 tests**; the
+  complete Python suite passed **1923 tests with 18 expected platform skips**;
+  repository Ruff and strict mypy are clean across all **230 source modules**;
+  Python API/config-schema generated artifacts have no drift; touched files are
+  formatter-clean; and diff hygiene is clean. No CI/workflow work is included.
+- Next practical non-CI slice: convert either
+  `python/avui/data/command_stream.py` or
+  `python/avui/layout/containers.py`, the two 34-site inventory leaders. Prefer
+  command streams first because its callback/codec failures build directly on
+  the already-structured execution/provider boundary.

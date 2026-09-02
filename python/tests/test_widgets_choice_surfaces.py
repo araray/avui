@@ -9,6 +9,7 @@ import weakref
 
 import pytest
 
+from avui import ArgumentError
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.commands import (
     ArgField,
@@ -529,9 +530,7 @@ def test_palette_validates_typed_arguments_and_redacts_sensitive_input() -> None
             received = dict(context.args)
             return CommandResult.completed()
 
-        commands.add_handler(
-            "app.run", HandlerTier.APPLICATION, "", None, run
-        )
+        commands.add_handler("app.run", HandlerTier.APPLICATION, "", None, run)
 
     model = keyed_model(
         "typed-commands",
@@ -750,6 +749,89 @@ def test_submenu_validation_is_atomic_bounded_and_type_exact() -> None:
     assert menu.separators == (True, 1)
     assert not menu.set_separators([1, 1.0])
     assert menu.separators == (True, 1)
+
+    previous = menu.submenus
+    assert not menu.set_submenus(
+        [{"parent": "root", "items": [item("bad", "Bad")], "extra": object()}]
+    )
+    assert "exact JSON" in menu.structure_error
+    assert menu.submenus == previous
+
+
+def test_choice_surface_arguments_are_structured_before_state_changes() -> None:
+    select = Select(WidgetConfig("choice-arguments"))
+    with pytest.raises(ArgumentError) as cursor_failure:
+        select.move_cursor("next")  # type: ignore[arg-type]
+    assert cursor_failure.value.context == {
+        "address": "avui://app/avui/view/main/widget/choice-arguments",
+        "parameter": "delta",
+        "source": "avui.widgets.choice_surfaces.Select.move_cursor",
+    }
+    with pytest.raises(ArgumentError) as filter_failure:
+        select.set_filter("\ud800")
+    assert filter_failure.value.context == {
+        "address": "avui://app/avui/view/main/widget/choice-arguments",
+        "parameter": "value",
+        "source": "avui.widgets.choice_surfaces.Select.set_filter",
+    }
+    assert select.filter == "" and select.cursor_key is None
+
+    palette = CommandPalette(WidgetConfig("palette-arguments"))
+    with pytest.raises(ArgumentError) as callback_failure:
+        palette.set_command_invoker(object())  # type: ignore[arg-type]
+    assert callback_failure.value.context == {
+        "address": "avui://app/avui/view/main/widget/palette-arguments",
+        "parameter": "invoker",
+        "source": "avui.widgets.choice_surfaces.CommandPalette.set_command_invoker",
+    }
+
+
+def test_palette_invoker_and_refresh_contract_failures_degrade_in_place() -> None:
+    class HostileFailure(Exception):
+        def __str__(self) -> str:
+            raise AssertionError("diagnostic conversion failed")
+
+    def configure(commands: CommandRegistry) -> None:
+        assert commands.register_command("app.run", "Run")
+        commands.add_handler(
+            "app.run",
+            HandlerTier.APPLICATION,
+            "",
+            None,
+            lambda _context: CommandResult.completed(),
+        )
+
+    palette = CommandPalette(
+        WidgetConfig("callback-contracts"),
+        keyed_model("callback-items", [item("run", "Run", "app.run")]),
+    )
+    harness = mounted(palette, configure_commands=configure)
+    palette.set_command_invoker(lambda _command, _args, _context: object())  # type: ignore[arg-type,return-value]
+    harness.open_with_keyboard()
+    harness.router.dispatch_input(harness.key("Enter"))
+    assert palette.popup_open
+    assert "returned a non-result" in harness.diagnostics[-1]
+    assert not harness.widget_events
+
+    def hostile_invoker(
+        _command: str, _args: dict[str, Any], _context: CommandContext
+    ) -> CommandResult:
+        raise HostileFailure()
+
+    palette.set_command_invoker(hostile_invoker)
+    harness.router.dispatch_input(harness.key("Enter"))
+    assert palette.popup_open
+    assert "choice-surface callback failed: internal" in harness.diagnostics[-1]
+
+    palette.dismiss_popup()
+
+    def hostile_refresh() -> None:
+        raise HostileFailure()
+
+    palette.set_model_refresh(hostile_refresh)
+    assert not palette.open_popup()
+    assert not palette.popup_open
+    assert "choice-surface callback failed: internal" in harness.diagnostics[-1]
 
 
 def test_model_changes_preserve_stable_cursor_and_filter_is_bounded() -> None:

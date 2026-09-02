@@ -87,10 +87,13 @@ from avui.widgets import (
     AgentTranscriptConfig,
     AgentTranscriptModel,
     CallbackComposerExternalEditor,
+    CommandPalette,
     Grid,
+    Menu,
     ReplAdapterDiscoveryOptions,
     ReplAdapterOrigin,
     ReplAdapterRegistry,
+    Select,
     Stack,
     Table,
     TableColumnSpec,
@@ -113,6 +116,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "widgets" / "agent_adapters.py",
     PACKAGE_ROOT / "widgets" / "agent_composer.py",
     PACKAGE_ROOT / "widgets" / "agent_transcript.py",
+    PACKAGE_ROOT / "widgets" / "choice_surfaces.py",
     PACKAGE_ROOT / "widgets" / "containers.py",
     PACKAGE_ROOT / "widgets" / "table.py",
 )
@@ -285,6 +289,40 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "address": "avui://app/avui/view/main/widget/composer-errors",
         "parameter": "bracketed",
         "source": "avui.widgets.agent_composer.AgentComposer.paste",
+    }
+
+    with pytest.raises(ArgumentError) as choice_declaration:
+        Select(object())  # type: ignore[arg-type]
+    assert choice_declaration.value.context == {
+        "parameter": "config",
+        "source": "avui.widgets.Select",
+    }
+
+    select = Select(WidgetConfig("choice-errors"))
+    with pytest.raises(ArgumentError) as choice_method:
+        select.set_filter(object())  # type: ignore[arg-type]
+    assert choice_method.value.context == {
+        "address": "avui://app/avui/view/main/widget/choice-errors",
+        "parameter": "value",
+        "source": "avui.widgets.choice_surfaces.Select.set_filter",
+    }
+
+    menu = Menu(WidgetConfig("menu-errors"))
+    with pytest.raises(ArgumentError) as menu_method:
+        menu.set_separators("divider")  # type: ignore[arg-type]
+    assert menu_method.value.context == {
+        "address": "avui://app/avui/view/main/widget/menu-errors",
+        "parameter": "keys",
+        "source": "avui.widgets.choice_surfaces.Menu.set_separators",
+    }
+
+    palette = CommandPalette(WidgetConfig("palette-errors"))
+    with pytest.raises(ArgumentError) as palette_method:
+        palette.set_model_pre_filtered(1)  # type: ignore[arg-type]
+    assert palette_method.value.context == {
+        "address": "avui://app/avui/view/main/widget/palette-errors",
+        "parameter": "value",
+        "source": "avui.widgets.choice_surfaces.CommandPalette.set_model_pre_filtered",
     }
 
     with pytest.raises(ArgumentError) as container_declaration:
