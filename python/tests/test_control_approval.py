@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from avui.control import (
@@ -127,6 +129,25 @@ def test_operator_decision_follows_exact_presented_path_and_is_immutable() -> No
         harness.registry.present("apr-1")
     with pytest.raises(ApprovalError, match="only a PRESENTED"):
         harness.registry.decide_operator("apr-1", ApprovalVerdict.DENY)
+
+
+@pytest.mark.parametrize(
+    "capability",
+    ("process.execute", "network.http"),
+)
+def test_profile_capability_spellings_support_remembered_decisions(
+    capability: str,
+) -> None:
+    harness = Harness(trusted=True, remembered_allowed=True)
+    request = replace(harness.request("profile-capability"), capability=capability)
+    harness.registry.create(request)
+    harness.registry.present(request.identifier)
+    decided = harness.registry.decide_operator(
+        request.identifier,
+        ApprovalVerdict.ALLOW,
+        ApprovalScope.REMEMBERED,
+    )
+    assert decided.remembered_policy_id is not None
 
 
 def test_policy_decision_and_timeout_default_are_distinct_terminal_states() -> None:

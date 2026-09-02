@@ -83,7 +83,7 @@ providers:  { <name>: { type: <provider-kind>, ... } }     # kinds per [file 06,
 models:     { <name>: { type: <model-kind>, ... } }        # kinds per [file 06, Table 7.18]; optional key, columns, buffer: {capacity, eviction}
 transforms: { <name>: { ... restricted grammar ... } }     # file 06, §7.6.3
 bindings:   [ { id: string, source: ref, target: ref, ... } ]   # optional direction, transform, on_null, on_error, merge, stale_after, update, queue: {depth, overflow}, validate per [file 06, Schema 7.2 / Table 7.19]
-commands:   { <name>: { command: command:<name>, args: {...}, agent?: { exposure: local|safe|provider, provider?: provider:<name> } } }   # resolution order: §8.2.2; external exposure is explicit and defaults local
+commands:   { <name>: { command: command:<name>, args: {...}, capabilities?: [capability-id], agent?: { exposure: local|safe|provider, provider?: provider:<name> } } }   # requirements are additive across aliases; resolution order: §8.2.2; external exposure is explicit and defaults local
 keymaps:    [ { key: chord, command: command:<name>, when: selector } ]
 themes:     [ { name|path, styles: {...} } ]               # semantics: file 04
 views:      { <view-name>: { children|slots: [ { type: <widget-kind>, id: string, ... } ] } }   # widget kinds per [file 05, Table 6.2]; named views mapping as in [file 06, §7.6.6]

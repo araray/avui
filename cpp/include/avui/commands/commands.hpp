@@ -56,6 +56,10 @@ bool valid_command_id(std::string_view id);
 // are aliases to registered semantic command IDs, never handler identities.
 bool valid_command_alias_id(std::string_view id);
 
+// Capability requirements use bounded dotted lowercase authority names such
+// as `process.execute` and `filesystem.write`.
+bool valid_capability_id(std::string_view id);
+
 // --- typed argument schema (AVUI-CMD-001) ---
 
 enum class ArgKind : std::uint8_t {
@@ -151,6 +155,12 @@ struct AgentInvocationPlan {
   nlohmann::json redacted_args = nlohmann::json::object();
 };
 
+struct CommandInvocationPlan {
+  nlohmann::json effective_args = nlohmann::json::object();
+  nlohmann::json redacted_args = nlohmann::json::object();
+  std::vector<std::string> capabilities;
+};
+
 // --- handler registration ---
 
 // Precedence tiers (§5.6.7): the first enabled handler in this order wins.
@@ -193,13 +203,15 @@ public:
   // Registers command metadata; false when the ID is taken or malformed.
   bool register_command(std::string id, std::string title,
                         std::vector<ArgField> arg_schema = {},
-                        CommandExposure exposure = {});
+                        CommandExposure exposure = {},
+                        std::vector<std::string> capabilities = {});
   bool is_registered(std::string_view id) const;
   struct Metadata {
     std::string id;
     std::string title;
     std::vector<ArgField> arg_schema;
     CommandExposure exposure;
+    std::vector<std::string> capabilities;
   };
   const Metadata *lookup(std::string_view id) const;
   const std::vector<Metadata> &metadata() const noexcept { return commands_; }
@@ -218,12 +230,14 @@ public:
     std::string description;
     nlohmann::json fixed_args = nlohmann::json::object();
     CommandExposure exposure;
+    std::vector<std::string> capabilities;
   };
   bool register_alias(std::string id, std::string target,
                       nlohmann::json fixed_args = nlohmann::json::object(),
                       AliasTargetResolver target_resolver = {},
                       std::string title = {}, std::string description = {},
-                      CommandExposure exposure = {});
+                      CommandExposure exposure = {},
+                      std::vector<std::string> capabilities = {});
   bool remove_alias(std::string_view id);
   bool is_alias(std::string_view id) const;
   const AliasMetadata *alias_metadata(std::string_view id) const;
@@ -236,6 +250,13 @@ public:
   // this for request-wide preflight before the first command executes.
   bool validate_invocation(std::string_view id, const nlohmann::json &args,
                            std::string &error) const;
+  // Alias requirements are additive: this returns the stable union of every
+  // alias in the chain followed by the final semantic command requirements.
+  std::vector<std::string> effective_capabilities(std::string_view id) const;
+  // Resolve fixed aliases, validate the final schema, and prepare the
+  // redacted operator projection without querying enablement or executing.
+  CommandInvocationPlan prepare_invocation(std::string_view id,
+                                           const nlohmann::json &args) const;
   // Changes only the explicit control-plane exposure of a registered
   // command or alias. Admission readers use a separately synchronized
   // snapshot, so external requests may be validated before queueing without

@@ -78,6 +78,7 @@ def test_widget_target_alias_resolves_the_live_widget() -> None:
         "command": "command:app.quit",
         "args": {"widget": "widget:quit"},
         "agent": {"exposure": "provider", "provider": "provider:jobs"},
+        "capabilities": ["process.execute"],
     }
     application = Application("com.example.commands", VirtualClock())
     commands, _keymap, services = command_services(application, plan)
@@ -86,6 +87,7 @@ def test_widget_target_alias_resolves_the_live_widget() -> None:
     assert metadata is not None
     assert metadata.exposure.kind is CommandExposureKind.PROVIDER
     assert metadata.exposure.provider_id == "jobs"
+    assert metadata.capabilities == ("process.execute",)
 
     observed: list[object] = []
     commands.add_handler(

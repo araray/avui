@@ -59,6 +59,37 @@ def valid_command_alias_id(alias_id: str) -> bool:
     )
 
 
+def valid_capability_id(capability: str) -> bool:
+    """Return whether *capability* is a bounded dotted authority name."""
+
+    if (
+        not isinstance(capability, str)
+        or not 1 <= len(capability) <= 32
+        or capability.startswith(".")
+        or capability.endswith(".")
+        or ".." in capability
+    ):
+        return False
+    return all(
+        character.isascii()
+        and (character.islower() or character.isdigit() or character in "._-")
+        for character in capability
+    )
+
+
+def _validated_capabilities(capabilities: Sequence[str]) -> tuple[str, ...] | None:
+    if isinstance(capabilities, (str, bytes)):
+        return None
+    selected = tuple(capabilities)
+    if (
+        len(selected) > 64
+        or len(set(selected)) != len(selected)
+        or any(not valid_capability_id(item) for item in selected)
+    ):
+        return None
+    return selected
+
+
 class ArgKind(str, Enum):
     STRING = "string"
     INTEGER = "integer"
@@ -215,6 +246,13 @@ class AgentInvocationPlan:
     redacted_args: dict[str, Any]
 
 
+@dataclass(frozen=True, slots=True)
+class CommandInvocationPlan:
+    effective_args: dict[str, Any]
+    redacted_args: dict[str, Any]
+    capabilities: tuple[str, ...]
+
+
 class HandlerTier(IntEnum):
     APPLICATION = 0
     VIEW_SCOPE = 1
@@ -238,6 +276,7 @@ class CommandMetadata:
     title: str
     arg_schema: tuple[ArgField, ...]
     exposure: CommandExposure = CommandExposure()
+    capabilities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +287,7 @@ class AliasMetadata:
     description: str = ""
     fixed_args: dict[str, Any] = field(default_factory=dict)
     exposure: CommandExposure = CommandExposure()
+    capabilities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -337,18 +377,27 @@ class CommandRegistry:
         title: str,
         arg_schema: Sequence[ArgField] = (),
         exposure: CommandExposure = CommandExposure(),
+        capabilities: Sequence[str] = (),
     ) -> bool:
+        selected_capabilities = _validated_capabilities(capabilities)
         if (
             not valid_command_id(command_id)
             or self.is_registered(command_id)
             or not isinstance(title, str)
             or any(not isinstance(field, ArgField) for field in arg_schema)
             or not isinstance(exposure, CommandExposure)
+            or selected_capabilities is None
         ):
             return False
         with self._admission_lock:
             self._commands.append(
-                CommandMetadata(command_id, title, tuple(arg_schema), exposure)
+                CommandMetadata(
+                    command_id,
+                    title,
+                    tuple(arg_schema),
+                    exposure,
+                    selected_capabilities,
+                )
             )
         return True
 
@@ -380,7 +429,9 @@ class CommandRegistry:
         title: str = "",
         description: str = "",
         exposure: CommandExposure = CommandExposure(),
+        capabilities: Sequence[str] = (),
     ) -> bool:
+        selected_capabilities = _validated_capabilities(capabilities)
         if (
             not valid_command_alias_id(alias_id)
             or not isinstance(target, str)
@@ -391,6 +442,7 @@ class CommandRegistry:
             or not isinstance(title, str)
             or not isinstance(description, str)
             or not isinstance(exposure, CommandExposure)
+            or selected_capabilities is None
         ):
             return False
         try:
@@ -407,6 +459,7 @@ class CommandRegistry:
                         description,
                         copied,
                         exposure,
+                        selected_capabilities,
                     ),
                     target_resolver,
                 )
@@ -504,6 +557,56 @@ class CommandRegistry:
         except CommandError as exception:
             return False, str(exception)
         return True, ""
+
+    def effective_capabilities(self, command_id: str) -> tuple[str, ...]:
+        """Return the stable union of alias-chain and target requirements."""
+
+        if not isinstance(command_id, str):
+            raise TypeError("command ID must be text")
+        selected: list[str] = []
+        visited: set[str] = set()
+        target = command_id
+        while (alias := self._lookup_alias(target)) is not None:
+            if target in visited:
+                raise CommandError(f"declarative command alias cycle at {target!r}")
+            visited.add(target)
+            for capability in alias.metadata.capabilities:
+                if capability not in selected:
+                    selected.append(capability)
+            target = alias.metadata.target
+            if len(visited) > len(self._aliases):
+                raise CommandError("declarative command alias chain exceeds its bound")
+        metadata = self.lookup(target)
+        if metadata is None:
+            raise CommandError(f"unregistered command {target!r}")
+        for capability in metadata.capabilities:
+            if capability not in selected:
+                selected.append(capability)
+        return tuple(selected)
+
+    def prepare_invocation(self, command_id: str, args: Any) -> CommandInvocationPlan:
+        """Resolve a local invocation without running enablement or a handler."""
+
+        if not isinstance(command_id, str):
+            raise TypeError("command ID must be text")
+        resolved, error = self._resolve_invocation(command_id, args, CommandContext())
+        if resolved is None:
+            raise CommandError(error)
+        metadata = self.lookup(resolved.command_id)
+        assert metadata is not None
+        validate_args(metadata.arg_schema, resolved.args)
+        normalized = {} if resolved.args is None else resolved.args
+        if not isinstance(normalized, dict):
+            raise CommandError("command arguments must be a JSON object")
+        redacted = deepcopy(normalized)
+        for argument_field in metadata.arg_schema:
+            if argument_field.sensitive and argument_field.name in redacted:
+                redacted[argument_field.name] = "[REDACTED]"
+        return CommandInvocationPlan(
+            deepcopy(normalized),
+            redacted,
+            self.effective_capabilities(command_id),
+        )
 
     def set_agent_exposure(self, command_id: str, exposure: CommandExposure) -> bool:
         if not isinstance(command_id, str) or not isinstance(exposure, CommandExposure):

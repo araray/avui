@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
@@ -13,8 +13,30 @@ from avui.commands import (
     ArgField,
     CommandContext,
     CommandRegistry,
+    CommandResult,
+    CommandStatus,
 )
-from avui.core import Availability, Enablement, Visibility
+from avui.control import (
+    ApprovalOrigin,
+    ApprovalOriginKind,
+    ApprovalRecord,
+    ApprovalRegistry,
+    ApprovalRequest,
+    ApprovalRisk,
+    ApprovalScope,
+    ApprovalVerdict,
+    AuditCapabilityCheck,
+    AuditEntry,
+    AuditLog,
+    INTERNAL_AUDIT_IDENTITY,
+)
+from avui.core import (
+    Availability,
+    Enablement,
+    Visibility,
+    canonicalize_address,
+    encode_segment,
+)
 from avui.data import KeyedListModel, ProviderManager, ProviderState
 from avui.runtime import Event
 from avui.tags import (
@@ -35,6 +57,366 @@ DEFAULT_OPERATIONS_RECENT_CAPACITY = 20
 MAX_OPERATIONS_RECENT_CAPACITY = 256
 DEFAULT_OPERATIONS_CATALOG_ITEMS = 16_384
 MAX_OPERATIONS_CATALOG_ITEMS = 65_536
+
+
+@dataclass(frozen=True, slots=True)
+class OperationsCapabilityStatus:
+    granted: bool
+    reason: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.granted) is not bool or not isinstance(self.reason, str):
+            raise TypeError("operations capability status is malformed")
+        if self.granted and self.reason:
+            raise ValueError("granted operations capability has no warning")
+
+
+class OperationsPaletteCommandPolicy:
+    """Guard local palette commands through approvals and operator audit."""
+
+    def __init__(
+        self,
+        commands: CommandRegistry,
+        app_address: str,
+        approvals: ApprovalRegistry,
+        audit: AuditLog,
+        *,
+        granted_capabilities: Iterable[str] = (),
+        session_id: Callable[[], str] | str = "local-agent-session",
+    ) -> None:
+        if not isinstance(commands, CommandRegistry):
+            raise TypeError("operations policy requires a CommandRegistry")
+        if not isinstance(app_address, str):
+            raise TypeError("operations policy application address must be text")
+        if canonicalize_address(app_address) != app_address:
+            raise ValueError("operations policy application address must be canonical")
+        if not isinstance(approvals, ApprovalRegistry):
+            raise TypeError("operations policy requires an ApprovalRegistry")
+        if not isinstance(audit, AuditLog):
+            raise TypeError("operations policy requires an AuditLog")
+        if isinstance(granted_capabilities, (str, bytes)):
+            raise TypeError("operations policy grants must be an iterable of strings")
+        selected = frozenset(granted_capabilities)
+        if any(not isinstance(item, str) for item in selected):
+            raise TypeError("operations policy grants must be strings")
+        if not (isinstance(session_id, str) or callable(session_id)):
+            raise TypeError("operations policy session ID must be text or callable")
+        self._commands: CommandRegistry | None = commands
+        self._app_address = app_address
+        self._approvals: ApprovalRegistry | None = approvals
+        self._audit: AuditLog | None = audit
+        self._configured_grants = selected
+        self._session_id = session_id
+        self._session_grants: set[str] = set()
+        self._scoped_grants: set[tuple[str, str]] = set()
+        self._counter = 0
+        self._closed = False
+
+    @property
+    def commands(self) -> CommandRegistry | None:
+        return self._commands
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._commands = None
+        self._approvals = None
+        self._audit = None
+        self._session_id = ""
+        self._session_grants.clear()
+        self._scoped_grants.clear()
+
+    def _selected_session_id(self) -> str:
+        selected = self._session_id
+        value = selected() if callable(selected) else selected
+        if not isinstance(value, str) or not value or len(value) > 256:
+            raise ValueError("operations policy session ID must be bounded text")
+        return value
+
+    def capability_status(
+        self,
+        command_id: str,
+        capability: str,
+        _context: CommandContext | None = None,
+    ) -> OperationsCapabilityStatus:
+        if self._closed:
+            return OperationsCapabilityStatus(False, "command policy is closed")
+        if (
+            capability in self._configured_grants
+            or capability in self._session_grants
+            or (capability, command_id) in self._scoped_grants
+        ):
+            return OperationsCapabilityStatus(True)
+        return OperationsCapabilityStatus(
+            False, f"requires approval for capability {capability}"
+        )
+
+    def _target(self, command_id: str) -> str:
+        return f"{self._app_address}/command/{encode_segment(command_id)}"
+
+    def _next_identity(self, context: CommandContext) -> tuple[str, str]:
+        self._counter += 1
+        trace_id = context.trace_id or f"palette-{self._counter}"
+        return trace_id, f"palette_{self._counter}"
+
+    @staticmethod
+    def _risk(capability: str) -> ApprovalRisk:
+        if capability in {
+            "process.execute",
+            "process.shell",
+            "filesystem.write",
+            "fs.write",
+            "secrets.read",
+            "secret.reveal",
+        }:
+            return ApprovalRisk.HIGH
+        if capability.startswith("network.") or capability == "net.access":
+            return ApprovalRisk.MODERATE
+        return ApprovalRisk.LOW
+
+    def _append_audit(
+        self,
+        *,
+        trace_id: str,
+        event: str,
+        status: str,
+        target: str,
+        payload: dict[str, Any],
+        redacted_payload: dict[str, Any],
+        capability: str | None = None,
+        capability_result: str = "granted",
+        approval_ref: str | None = None,
+        error_code: str | None = None,
+    ) -> None:
+        audit = self._audit
+        if audit is None:
+            raise RuntimeError("operations command policy is closed")
+        audit.append(
+            AuditEntry(
+                self._selected_session_id(),
+                "host",
+                INTERNAL_AUDIT_IDENTITY,
+                trace_id,
+                event,
+                status,
+                payload,
+                operation="command.invoke",
+                target=target,
+                capability_check=(
+                    None
+                    if capability is None
+                    else AuditCapabilityCheck(capability, capability_result)
+                ),
+                approval_ref=approval_ref,
+                error_code=error_code,
+                redacted_payload=redacted_payload,
+            )
+        )
+
+    def _audit_result(
+        self,
+        command_id: str,
+        trace_id: str,
+        result: CommandResult,
+        payload: dict[str, Any],
+        redacted_payload: dict[str, Any],
+    ) -> None:
+        self._append_audit(
+            trace_id=trace_id,
+            event="operation.result",
+            status=result.status.value,
+            target=self._target(command_id),
+            payload={**payload, "error": result.error or None},
+            redacted_payload={**redacted_payload, "error": result.error or None},
+            error_code=(result.error or None)
+            if result.status not in {CommandStatus.COMPLETED, CommandStatus.PENDING}
+            else None,
+        )
+
+    def _execute(
+        self,
+        command_id: str,
+        arguments: dict[str, Any],
+        context: CommandContext,
+        trace_id: str,
+        payload: dict[str, Any],
+        redacted_payload: dict[str, Any],
+    ) -> CommandResult:
+        commands = self._commands
+        if self._closed or commands is None:
+            return CommandResult(
+                CommandStatus.FAILED,
+                error="operations command policy is closed",
+                correlation_id=trace_id,
+            )
+        context.trace_id = trace_id
+        result = commands.invoke(command_id, arguments, context)
+        if result.status is CommandStatus.PENDING:
+            commands.observe_pending(
+                trace_id,
+                lambda completed: (
+                    self._audit_result(
+                        command_id,
+                        trace_id,
+                        completed,
+                        payload,
+                        redacted_payload,
+                    )
+                    if not self._closed
+                    else None
+                ),
+            )
+        else:
+            self._audit_result(command_id, trace_id, result, payload, redacted_payload)
+        return result
+
+    def invoke(
+        self,
+        command_id: str,
+        arguments: dict[str, Any],
+        context: CommandContext,
+    ) -> CommandResult:
+        commands = self._commands
+        approvals = self._approvals
+        if self._closed or commands is None or approvals is None:
+            return CommandResult.failed("operations command policy is closed")
+        try:
+            plan = commands.prepare_invocation(command_id, arguments)
+            trace_id, approval_prefix = self._next_identity(context)
+            target = self._target(command_id)
+            payload = {
+                "command": command_id,
+                "arguments": plan.effective_args,
+                "capabilities": list(plan.capabilities),
+            }
+            redacted_payload = {
+                "command": command_id,
+                "arguments": plan.redacted_args,
+                "capabilities": list(plan.capabilities),
+            }
+            unmet = [
+                item
+                for item in plan.capabilities
+                if not self.capability_status(command_id, item, context).granted
+            ]
+            if not unmet:
+                self._append_audit(
+                    trace_id=trace_id,
+                    event="operation.invoke",
+                    status="started",
+                    target=target,
+                    payload=payload,
+                    redacted_payload=redacted_payload,
+                )
+                return self._execute(
+                    command_id,
+                    arguments,
+                    context,
+                    trace_id,
+                    payload,
+                    redacted_payload,
+                )
+
+            first = unmet[0]
+            self._append_audit(
+                trace_id=trace_id,
+                event="operation.invoke",
+                status="consent-required",
+                target=target,
+                payload=payload,
+                redacted_payload=redacted_payload,
+                capability=first,
+                capability_result="consent-required",
+            )
+            approved_once: set[str] = set()
+            sequence = 0
+
+            def request_next() -> None:
+                nonlocal sequence
+                if self._closed:
+                    return
+                next_capability = next(
+                    (
+                        item
+                        for item in plan.capabilities
+                        if item not in approved_once
+                        and not self.capability_status(
+                            command_id, item, context
+                        ).granted
+                    ),
+                    None,
+                )
+                if next_capability is None:
+                    self._execute(
+                        command_id,
+                        arguments,
+                        context,
+                        trace_id,
+                        payload,
+                        redacted_payload,
+                    )
+                    return
+                sequence += 1
+                request = ApprovalRequest(
+                    f"{approval_prefix}_{sequence}",
+                    next_capability,
+                    "command.invoke",
+                    target,
+                    deepcopy(plan.redacted_args),
+                    ApprovalOrigin(
+                        ApprovalOriginKind.LOCAL,
+                        "operations-palette",
+                    ),
+                    self._risk(next_capability),
+                    trace_id,
+                    f"Command {command_id} requires {next_capability}.",
+                    session_id=self._selected_session_id(),
+                    capability_resource=target,
+                )
+                record = approvals.create(request)
+
+                def terminal(selected: ApprovalRecord) -> None:
+                    if self._closed:
+                        return
+                    if selected.verdict is not ApprovalVerdict.ALLOW:
+                        denied = CommandResult(
+                            CommandStatus.FAILED,
+                            error="operator denied command capability",
+                            correlation_id=trace_id,
+                        )
+                        self._audit_result(
+                            command_id,
+                            trace_id,
+                            denied,
+                            payload,
+                            redacted_payload,
+                        )
+                        return
+                    if selected.scope is ApprovalScope.SESSION:
+                        self._session_grants.add(next_capability)
+                    elif selected.scope in {
+                        ApprovalScope.SCOPED,
+                        ApprovalScope.REMEMBERED,
+                    }:
+                        self._scoped_grants.add((next_capability, command_id))
+                    else:
+                        approved_once.add(next_capability)
+                    request_next()
+
+                approvals.set_terminal_sink(record.request.identifier, terminal)
+
+            request_next()
+            return CommandResult(
+                CommandStatus.PENDING,
+                correlation_id=trace_id,
+            )
+        except Exception as error:
+            return CommandResult(
+                CommandStatus.FAILED,
+                error=str(error),
+                correlation_id=context.trace_id,
+            )
 
 
 class OperationObjectKind(str, Enum):
@@ -128,9 +510,7 @@ def _add_words(
             word.clear()
 
     for character in value:
-        allowed = character.isascii() and (
-            character.isalnum() or character in "-_."
-        )
+        allowed = character.isascii() and (character.isalnum() or character in "-_.")
         if not allowed:
             flush()
         elif len(word) < 32:
@@ -179,6 +559,7 @@ class OperationsPaletteCatalog:
         providers: ProviderManager | None = None,
         widgets: WidgetTree | None = None,
         options: OperationsPaletteOptions = OperationsPaletteOptions(),
+        command_policy: OperationsPaletteCommandPolicy | None = None,
     ) -> None:
         if not isinstance(commands, CommandRegistry):
             raise TypeError("operations palette requires a CommandRegistry")
@@ -188,10 +569,17 @@ class OperationsPaletteCatalog:
             raise TypeError("operations palette widget tree must be typed or None")
         if not isinstance(options, OperationsPaletteOptions):
             raise TypeError("operations palette options must be typed")
+        if command_policy is not None and not isinstance(
+            command_policy, OperationsPaletteCommandPolicy
+        ):
+            raise TypeError("operations palette command policy must be typed or None")
+        if command_policy is not None and command_policy.commands is not commands:
+            raise ValueError("operations palette policy uses a different registry")
         self._commands: CommandRegistry | None = commands
         self._providers: ProviderManager | None = providers
         self._widgets: WidgetTree | None = widgets
         self._options = options
+        self._command_policy: OperationsPaletteCommandPolicy | None = command_policy
         self._recent: list[str] = []
         self._closed = False
         owner = weakref.ref(self)
@@ -214,6 +602,7 @@ class OperationsPaletteCatalog:
         self._commands = None
         self._providers = None
         self._widgets = None
+        self._command_policy = None
         if self._observer_finalizer.alive:
             self._observer_finalizer()
 
@@ -298,17 +687,29 @@ class OperationsPaletteCatalog:
             fields: Sequence[ArgField],
             initial_args: dict[str, Any],
             provenance: Provenance,
+            capabilities: Sequence[str],
         ) -> None:
             assignments: list[TagAssignment] = []
             _add_tag(assignments, "operation:command", provenance)
             _add_words(assignments, command_id, provenance)
             _add_words(assignments, title, provenance)
             _add_words(assignments, description, provenance)
-            enablement = command_registry.query_enablement(
-                command_id, selected_context
-            )
+            for capability in capabilities:
+                _add_tag(assignments, f"capability:{capability}", provenance)
+            enablement = command_registry.query_enablement(command_id, selected_context)
+            policy = self._command_policy
+            unmet = [
+                capability
+                for capability in capabilities
+                if policy is None
+                or not policy.capability_status(
+                    command_id, capability, selected_context
+                ).granted
+            ]
+            policy_unavailable = bool(capabilities) and policy is None
+            disabled = not enablement.enabled or policy_unavailable
             states: frozenset[str] = (
-                frozenset() if enablement.enabled else frozenset({"disabled"})
+                frozenset() if not disabled else frozenset({"disabled"})
             )
             name = title or command_id
             commands.append(
@@ -324,9 +725,18 @@ class OperationsPaletteCatalog:
                         "command": command_id,
                         "command_args": deepcopy(initial_args),
                         "argument_schema": _argument_schema(fields),
-                        "disabled": not enablement.enabled,
+                        "capabilities": list(capabilities),
+                        "unmet_capabilities": unmet,
+                        "capability_warning": (
+                            ""
+                            if not unmet
+                            else "approval required: " + ", ".join(unmet)
+                        ),
+                        "disabled": disabled,
                         "disabled_reason": (
-                            "" if enablement.enabled else enablement.reason
+                            "approval policy unavailable"
+                            if policy_unavailable
+                            else ("" if enablement.enabled else enablement.reason)
                         ),
                         "tags": [item.tag.text for item in assignments],
                         "provenance": provenance.value,
@@ -343,6 +753,7 @@ class OperationsPaletteCatalog:
                 metadata.arg_schema,
                 {},
                 Provenance.CODE,
+                metadata.capabilities,
             )
         aliases = command_registry.aliases
         by_alias = {item.id: item for item in aliases}
@@ -370,6 +781,9 @@ class OperationsPaletteCatalog:
                 () if target is None else target.arg_schema,
                 initial_args,
                 Provenance.CONFIG,
+                command_registry.effective_capabilities(alias.id)
+                if target is not None
+                else alias.capabilities,
             )
         projection.command_count = len(commands)
 
@@ -386,15 +800,11 @@ class OperationsPaletteCatalog:
                     deepcopy(candidate.record),
                 )
                 recent.record["recent"] = True
-                if self._append(
-                    projection, recent, matcher, self._options.max_items
-                ):
+                if self._append(projection, recent, matcher, self._options.max_items):
                     emitted.add(command_id)
         for candidate in commands:
             if candidate.public_id not in emitted:
-                self._append(
-                    projection, candidate, matcher, self._options.max_items
-                )
+                self._append(projection, candidate, matcher, self._options.max_items)
 
         if providers is not None:
             projection.provider_count = len(providers.provider_ids)
@@ -429,8 +839,7 @@ class OperationsPaletteCatalog:
                         "object_id": provider_id,
                         "name": provider_id,
                         "label": (
-                            f"Provider · {provider_id} "
-                            f"[{provider.state.json_spelling}]"
+                            f"Provider · {provider_id} [{provider.state.json_spelling}]"
                         ),
                         "disabled": bool(reason),
                         "disabled_reason": reason,
@@ -439,9 +848,7 @@ class OperationsPaletteCatalog:
                         "recent": False,
                     },
                 )
-                self._append(
-                    projection, candidate, matcher, self._options.max_items
-                )
+                self._append(projection, candidate, matcher, self._options.max_items)
 
         if widgets is not None:
             mounted_widgets = widgets.preorder()
@@ -465,9 +872,7 @@ class OperationsPaletteCatalog:
                         "kind": OperationObjectKind.WIDGET.value,
                         "object_id": widget.identifier,
                         "name": widget.type_name,
-                        "label": (
-                            f"Widget · {widget.identifier} [{widget.type_name}]"
-                        ),
+                        "label": (f"Widget · {widget.identifier} [{widget.type_name}]"),
                         "disabled": bool(reason),
                         "disabled_reason": reason,
                         "tags": [item.tag.text for item in assignments],
@@ -475,9 +880,7 @@ class OperationsPaletteCatalog:
                         "recent": False,
                     },
                 )
-                self._append(
-                    projection, candidate, matcher, self._options.max_items
-                )
+                self._append(projection, candidate, matcher, self._options.max_items)
         return projection
 
     def populate(
@@ -513,6 +916,9 @@ class OperationsPaletteBinding:
         self._catalog: OperationsPaletteCatalog | None = catalog
         self._palette: CommandPalette | None = palette
         self._context: Callable[[], CommandContext] | None = context
+        self._command_policy: OperationsPaletteCommandPolicy | None = (
+            catalog._command_policy
+        )
         self._closed = False
         self._last_projection = OperationsPaletteProjection()
         self._filter_observer = 0
@@ -532,9 +938,9 @@ class OperationsPaletteBinding:
         try:
             palette.set_model_pre_filtered(True)
             palette.set_model_refresh(refresh_before_open)
-            self._filter_observer = palette.filter_property.add_observer(
-                filter_changed
-            )
+            if self._command_policy is not None:
+                palette.set_command_invoker(self._command_policy.invoke)
+            self._filter_observer = palette.filter_property.add_observer(filter_changed)
             self.refresh()
         except BaseException as construction_error:
             cleanup_errors: list[BaseException] = []
@@ -579,6 +985,7 @@ class OperationsPaletteBinding:
         observer, self._filter_observer = self._filter_observer, 0
         self._catalog = None
         self._context = None
+        self._command_policy = None
         errors: list[BaseException] = []
         if palette is not None and observer:
             try:
@@ -594,6 +1001,10 @@ class OperationsPaletteBinding:
                 palette.set_model_refresh(None)
             except BaseException as error:
                 errors.append(error)
+            try:
+                palette.set_command_invoker(None)
+            except BaseException as error:
+                errors.append(error)
         if len(errors) == 1:
             raise errors[0]
         if errors:
@@ -606,8 +1017,10 @@ __all__ = [
     "MAX_OPERATIONS_CATALOG_ITEMS",
     "MAX_OPERATIONS_RECENT_CAPACITY",
     "OperationObjectKind",
+    "OperationsCapabilityStatus",
     "OperationsPaletteCatalog",
     "OperationsPaletteBinding",
+    "OperationsPaletteCommandPolicy",
     "OperationsPaletteOptions",
     "OperationsPaletteProjection",
 ]

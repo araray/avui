@@ -358,6 +358,16 @@ def generated_schema() -> Json:
             "title": string(minimum=1),
             "description": string(),
             "agent": command_agent,
+            "capabilities": {
+                **array(
+                    string(
+                        pattern=r"^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$",
+                        maximum=32,
+                    ),
+                    unique=True,
+                ),
+                "maxItems": 64,
+            },
         },
         required=("command",),
     )

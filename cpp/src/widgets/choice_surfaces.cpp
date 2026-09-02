@@ -1182,8 +1182,11 @@ bool ChoiceSurface::invoke_item(const Item& item, nlohmann::json arguments) {
         context.view_id = invoker_view_id_;
         context.scope_id = invoker_scope_id_;
         context.trace_id = invoker_trace_id_;
-        result = commands_->invoke(item.command, std::move(arguments),
-                                   std::move(context));
+        result = command_invoker_
+                     ? command_invoker_(item.command, std::move(arguments),
+                                        std::move(context))
+                     : commands_->invoke(item.command, std::move(arguments),
+                                         std::move(context));
         if (!accepted(result)) {
             diagnose(std::string(kind_name(kind_)) + " '" +
                      std::string(id()) + "' kept its popup open: " +

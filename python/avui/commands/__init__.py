@@ -18,6 +18,7 @@ from .registry import (
     CommandExposure,
     CommandExposureKind,
     CommandHandler,
+    CommandInvocationPlan,
     CommandMetadata,
     CommandRegistry,
     CommandResult,
@@ -29,6 +30,7 @@ from .registry import (
     HandlerTier,
     AliasMetadata,
     valid_command_alias_id,
+    valid_capability_id,
     valid_command_id,
     validate_args,
 )
@@ -43,6 +45,7 @@ __all__ = [
     "CommandExposure",
     "CommandExposureKind",
     "CommandHandler",
+    "CommandInvocationPlan",
     "CommandMetadata",
     "CommandRegistry",
     "CommandResult",
@@ -60,6 +63,7 @@ __all__ = [
     "KeymapConflict",
     "KeymapLayer",
     "valid_command_alias_id",
+    "valid_capability_id",
     "valid_command_id",
     "validate_args",
 ]

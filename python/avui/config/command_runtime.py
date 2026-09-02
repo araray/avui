@@ -297,6 +297,7 @@ def instantiate_command_graph(
                 if member not in {
                     "agent",
                     "args",
+                    "capabilities",
                     "command",
                     "description",
                     "title",
@@ -346,6 +347,15 @@ def instantiate_command_graph(
             if not isinstance(title, str) or not isinstance(description, str):
                 _fail(identifier, object_path, "command metadata must be strings")
             exposure = _command_exposure(declaration, identifier, object_path)
+            capabilities = declaration.get("capabilities", [])
+            if not isinstance(capabilities, list) or any(
+                not isinstance(item, str) for item in capabilities
+            ):
+                _fail(
+                    identifier,
+                    f"{object_path}/capabilities",
+                    "command capabilities must be a string array",
+                )
             if not services.commands.register_alias(
                 identifier,
                 target,
@@ -354,6 +364,7 @@ def instantiate_command_graph(
                 title,
                 description,
                 exposure,
+                capabilities,
             ):
                 _fail(
                     identifier,

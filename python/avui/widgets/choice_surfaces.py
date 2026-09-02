@@ -61,6 +61,10 @@ MAX_PALETTE_ARGUMENT_FIELDS = 64
 MAX_PALETTE_ARGUMENT_VALUE_BYTES = 16 * 1024
 MAX_PALETTE_ARGUMENT_TOTAL_BYTES = 64 * 1024
 
+CommandPaletteInvoker = Callable[
+    [str, dict[str, Any], CommandContext], CommandResult
+]
+
 
 class ChoiceSurfaceKind(str, Enum):
     SELECT = "select"
@@ -496,6 +500,7 @@ class ChoiceSurface(DataWidget):
         self._typeahead_timer: int | None = None
         self._scheduler: Scheduler | None = None
         self._commands: CommandRegistry | None = None
+        self._command_invoker: CommandPaletteInvoker | None = None
         self._router: EventRouter | None = None
         self._focus: FocusManager | None = None
         self._mounted_tree: WidgetTree | None = None
@@ -1114,9 +1119,14 @@ class ChoiceSurface(DataWidget):
                 )
                 self.mark_invalidated(InvalidationClass.PAINT)
                 return False
-            result = self._commands.invoke(
-                item.command, arguments, self._command_context()
+            context = self._command_context()
+            result = (
+                self._commands.invoke(item.command, arguments, context)
+                if self._command_invoker is None
+                else self._command_invoker(item.command, arguments, context)
             )
+            if not isinstance(result, CommandResult):
+                raise TypeError("palette command invoker returned a non-result")
             if not _accepted(result):
                 self._diagnose(
                     f"{self._kind.value} {self.identifier!r} kept its popup "
@@ -2249,6 +2259,11 @@ class CommandPalette(ChoiceSurface):
             raise TypeError("palette model refresh must be callable or None")
         self._model_refresh = refresh
 
+    def set_command_invoker(self, invoker: CommandPaletteInvoker | None) -> None:
+        if invoker is not None and not callable(invoker):
+            raise TypeError("palette command invoker must be callable or None")
+        self._command_invoker = invoker
+
     def set_argument_value(self, name: str, value: str) -> bool:
         if not isinstance(name, str) or not isinstance(value, str):
             raise TypeError("palette argument name and value must be strings")
@@ -2297,6 +2312,7 @@ __all__ = [
     "ChoiceSurface",
     "ChoiceSurfaceKind",
     "CommandPalette",
+    "CommandPaletteInvoker",
     "MAX_CHOICE_FILTER_BYTES",
     "MAX_CHOICE_LABEL_BYTES",
     "MAX_DISABLED_REASON_BYTES",

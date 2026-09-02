@@ -8,6 +8,12 @@ import weakref
 
 import pytest
 
+from avui.control import (
+    ApprovalRegistry,
+    ApprovalScope,
+    ApprovalVerdict,
+    AuditLog,
+)
 from avui.commands import (
     ArgField,
     ArgKind,
@@ -25,6 +31,7 @@ from avui.widgets import CommandPalette, Label
 from avui.widgets.operations_palette import (
     OperationsPaletteBinding,
     OperationsPaletteCatalog,
+    OperationsPaletteCommandPolicy,
     OperationsPaletteOptions,
 )
 
@@ -185,6 +192,124 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
     binding.close()
     bounded.close()
     catalog.close()
+
+
+def test_capability_search_routes_consent_before_audited_invocation() -> None:
+    clock = VirtualClock()
+    application = Application("guarded-operations", clock)
+    emitter = EventEmitter(
+        application.next_sequence, clock, "guarded-operations"
+    )
+    commands = CommandRegistry(emitter)
+    received: list[dict[str, Any]] = []
+    assert commands.register_command(
+        "deploy.apply",
+        "Deploy release",
+        (
+            ArgField("environment", ArgKind.STRING, required=True),
+            ArgField("token", ArgKind.STRING, sensitive=True),
+        ),
+        capabilities=("process.execute",),
+    )
+    commands.add_handler(
+        "deploy.apply",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda context: (
+            received.append(dict(context.args)) or CommandResult.completed()
+        ),
+    )
+    assert commands.register_alias(
+        "deploy-production",
+        "deploy.apply",
+        {"environment": "production"},
+        capabilities=("network.http",),
+    )
+    assert commands.effective_capabilities("deploy-production") == (
+        "network.http",
+        "process.execute",
+    )
+
+    audit = AuditLog()
+    approvals = ApprovalRegistry(
+        "avui://app/guarded-operations",
+        application.scheduler,
+        emitter,
+        audit=audit,
+        trusted=True,
+    )
+    with pytest.raises(TypeError, match="iterable of strings"):
+        OperationsPaletteCommandPolicy(
+            commands,
+            "avui://app/guarded-operations",
+            approvals,
+            audit,
+            granted_capabilities="process.execute",
+        )
+    policy = OperationsPaletteCommandPolicy(
+        commands,
+        "avui://app/guarded-operations",
+        approvals,
+        audit,
+        session_id="session-1",
+    )
+    catalog = OperationsPaletteCatalog(commands, command_policy=policy)
+    projection = catalog.project("capability:process.execute")
+    assert [item["id"] for item in projection.records] == [
+        "command:deploy.apply",
+        "command:deploy-production",
+    ]
+    direct = _record(projection.records, "command:deploy.apply")
+    assert direct is not None
+    assert direct["disabled"] is False
+    assert direct["capabilities"] == ["process.execute"]
+    assert direct["unmet_capabilities"] == ["process.execute"]
+    assert direct["capability_warning"] == (
+        "approval required: process.execute"
+    )
+
+    secret = "must-not-be-retained"
+    result = policy.invoke(
+        "deploy.apply",
+        {"environment": "staging", "token": secret},
+        CommandContext(),
+    )
+    assert result.status is CommandStatus.PENDING
+    assert not received
+    pending = approvals.pending_identifiers
+    assert len(pending) == 1
+    approvals.present(pending[0])
+    approvals.decide_operator(
+        pending[0], ApprovalVerdict.ALLOW, ApprovalScope.SESSION
+    )
+    assert received == [{"environment": "staging", "token": secret}]
+    operation_records = [
+        record
+        for record in audit.records
+        if record.event in {"operation.invoke", "operation.result"}
+    ]
+    assert [record.event for record in operation_records] == [
+        "operation.invoke",
+        "operation.result",
+    ]
+    assert {record.trace_id for record in operation_records} == {
+        result.correlation_id
+    }
+    assert "arguments.token" in operation_records[0].redaction_fields
+
+    again = policy.invoke(
+        "deploy.apply",
+        {"environment": "staging", "token": secret},
+        CommandContext(),
+    )
+    assert again.status is CommandStatus.COMPLETED
+    assert len(received) == 2
+    assert approvals.pending_identifiers == ()
+
+    catalog.close()
+    policy.close()
+    approvals.close()
 
 
 def test_catalog_close_is_terminal_after_hostile_observer_removal(

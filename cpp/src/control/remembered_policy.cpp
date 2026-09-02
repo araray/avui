@@ -143,13 +143,14 @@ remembered_policy_grant_from_string(std::string_view value) noexcept {
     return GrantId::PropertyWrite;
   if (value == "input.inject")
     return GrantId::InputInject;
-  if (value == "provider.exec")
+  if (value == "provider.exec" || value == "process.execute")
     return GrantId::ProviderExec;
   if (value == "fs.read" || value == "filesystem.read")
     return GrantId::FsRead;
   if (value == "fs.write" || value == "filesystem.write")
     return GrantId::FsWrite;
-  if (value == "net.access" || value == "network.access")
+  if (value == "net.access" || value == "network.access" ||
+      value == "network.http")
     return GrantId::NetAccess;
   if (value == "secret.reveal" || value == "secrets.reveal")
     return GrantId::SecretReveal;

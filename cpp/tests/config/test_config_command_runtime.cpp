@@ -48,10 +48,12 @@ commands:
     title: Capture status
     args: {widget: status, message: configured}
     agent: {exposure: safe}
+    capabilities: [process.execute]
   capture-twice:
     command: command:capture
     args: {count: 2}
     agent: {exposure: provider, provider: provider:jobs}
+    capabilities: [network.http]
 keymaps:
   - {key: Ctrl+R, command: command:capture-twice, when: state:enabled}
   - {key: Ctrl+R, command: command:capture, when: state:disabled}
@@ -104,6 +106,8 @@ views:
             commands::CommandExposureKind::Provider);
   EXPECT_EQ(registry.alias_metadata("capture-twice")->exposure.provider_id,
             "jobs");
+  EXPECT_EQ(registry.effective_capabilities("capture-twice"),
+            (std::vector<std::string>{"network.http", "process.execute"}));
   ASSERT_EQ(graph->keymap_bindings().size(), 2u);
   commands::KeyContext context;
   context.focused = forest.find("status");

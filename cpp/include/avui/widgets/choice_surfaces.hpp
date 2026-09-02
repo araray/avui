@@ -174,6 +174,9 @@ class ChoiceSurface : public DataWidget {
     std::vector<std::size_t> root_projection_;
     bool model_pre_filtered_ = false;
     std::function<void()> model_refresh_;
+    std::function<commands::CommandResult(
+        std::string_view, nlohmann::json, commands::CommandContext)>
+        command_invoker_;
     std::vector<nlohmann::json> separator_keys_;
     nlohmann::json submenu_defs_ = nlohmann::json::array();
     std::string structure_error_;
@@ -252,6 +255,11 @@ class CommandPalette final : public ChoiceSurface {
     bool set_argument_value(std::string_view name, std::string value);
     bool submit_arguments();
     bool cancel_argument_entry();
+    using CommandInvoker = std::function<commands::CommandResult(
+        std::string_view, nlohmann::json, commands::CommandContext)>;
+    void set_command_invoker(CommandInvoker invoker) {
+        command_invoker_ = std::move(invoker);
+    }
     bool model_pre_filtered() const noexcept { return model_pre_filtered_; }
     void set_model_pre_filtered(bool value);
     void set_model_refresh(std::function<void()> refresh) {

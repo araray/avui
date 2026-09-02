@@ -201,6 +201,29 @@ def _capability_uses(document: SourceDocument) -> list[_CapabilityUse]:
                     )
                 )
 
+    commands = _mapping(root.get("commands")) if root is not None else None
+    if commands is not None:
+        for command_name in sorted(commands):
+            command = _mapping(commands[command_name])
+            capabilities = command.get("capabilities") if command is not None else None
+            if not isinstance(capabilities, list):
+                continue
+            for capability_index, capability in enumerate(capabilities):
+                if isinstance(capability, str):
+                    uses.append(
+                        _CapabilityUse(
+                            capability,
+                            index_path(
+                                child_path(
+                                    child_path("/commands", command_name),
+                                    "capabilities",
+                                ),
+                                capability_index,
+                            ),
+                            f"command '{command_name}'",
+                        )
+                    )
+
     plugins = root.get("plugins") if root is not None else None
     if isinstance(plugins, list) and plugins:
         for index, plugin_value in enumerate(plugins):

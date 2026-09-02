@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R55; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R56; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14973,3 +14973,40 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   diff hygiene is clean. No CI/workflow file was touched.
 - Next: close the remaining agent-profile cross-capability gaps in
   AVUI-AGT-022…024, starting with palette capability/approval/audit routing.
+
+### R56 — guarded cross-object operations palette (AVUI-AGT-023 COMPLETE)
+
+- Added bounded declared capability requirements to semantic commands and
+  declarative aliases in both runtimes and to the generated `avui.app/v1`
+  schema. Alias requirements are additive across the complete chain; local
+  invocation preparation resolves fixed defaults, validates the final typed
+  schema, and produces a sensitive-argument-redacted operator projection
+  without executing enablement predicates or handlers.
+- Operations catalog records now expose `capabilities`,
+  `unmet_capabilities`, and `capability_warning`, and add
+  `capability:<id>` tags through the ordinary file-08 matcher. Commands with
+  unmet authority remain selectable when a policy is attached; a missing
+  policy fails closed instead of invoking directly.
+- Added matching operations command policies backed by the existing approval
+  registry and operator audit. Invocations are audited with a trace ID before
+  execution, parked while each unmet capability is presented through the real
+  `agent-approval` lifecycle, resumed only on allow, and terminally audited.
+  Once, session, scoped, and remembered-compatible grants are honored;
+  sensitive arguments reach handlers but not approval or retained audit
+  payloads. Async command completion keeps the same trace and terminal record.
+- The ordinary CommandPalette now accepts a reversible typed invoker seam;
+  OperationsPaletteBinding installs the guarded route and removes it during
+  cleanup. The executable Python library example demonstrates capability
+  discovery, typed entry, redacted approval, audited allow, execution, and
+  recent-action projection.
+- Reconciled files 07 and 16 with the concrete `capabilities` declaration and
+  marked AVUI-AGT-023 complete in the progress matrix. Profile capability
+  spellings `process.execute` and `network.http` now map into remembered-policy
+  authority where persistence is allowed.
+- Verification: 75 focused Python command/config/security/palette/choice
+  tests and 48 focused native command/config/security/palette/remembered-policy
+  tests pass, alongside Ruff, strict mypy, generated-schema freshness, the
+  executable operations example, and a warning-clean native build. No
+  CI/workflow file was touched.
+- Next: implement AVUI-AGT-022 optional adapter discovery/trust and graceful
+  failure, then AVUI-AGT-024 restore-first crash reporting.

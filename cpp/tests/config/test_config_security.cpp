@@ -192,6 +192,25 @@ providers: {job: {type: command, argv: [/bin/true]}}
     EXPECT_TRUE(security_validate(source, options).ok());
 }
 
+TEST(ConfigSecurity, CommandCapabilitiesAreAttributedAndNeedDeploymentGrants) {
+    constexpr std::string_view source = R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+commands:
+  deploy: {command: command:app.quit, capabilities: [process.execute]}
+)";
+    SecurityValidationOptions options;
+    options.trust = TrustStance::Trusted;
+    const SourceResult denied = security_validate(source, options);
+    EXPECT_EQ(diagnostic_count(denied, "AVC-SECURITY-CAPABILITY"), 1u);
+    ASSERT_TRUE(denied.document.has_value());
+    EXPECT_EQ(classify_app_security(*denied.document).required_capabilities,
+              (std::set<std::string>{"process.execute"}));
+
+    options.granted_capabilities.insert("process.execute");
+    EXPECT_TRUE(security_validate(source, options).ok());
+}
+
 TEST(ConfigSecurity, UnknownAndProfileDeniedRequestsAreRejected) {
     const SourceResult result = security_validate(R"(
 schema: avui.app/v1

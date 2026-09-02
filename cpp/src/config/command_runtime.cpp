@@ -2,6 +2,7 @@
 // AVUI-CMD-001…004).
 #include <avui/config/command_runtime.hpp>
 
+#include <algorithm>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -166,8 +167,8 @@ commands::ContextPredicate compile_when(std::string_view expression,
 
 void reject_unknown_members(const json &declaration, std::string_view id,
                             std::string_view path) {
-  static const std::set<std::string> members = {"agent", "args", "command",
-                                                "description", "title"};
+  static const std::set<std::string> members = {
+      "agent", "args", "capabilities", "command", "description", "title"};
   for (auto member = declaration.begin(); member != declaration.end();
        ++member) {
     if (member.key().rfind("x-", 0) == 0) {
@@ -335,9 +336,20 @@ instantiate_command_graph(const ConstructionPlan &plan,
     const std::string description = declaration->value("description", "");
     commands::CommandExposure exposure =
         command_exposure(*declaration, id, object_path);
+    std::vector<std::string> capabilities;
+    if (const auto selected = declaration->find("capabilities");
+        selected != declaration->end()) {
+      if (!selected->is_array() ||
+          std::any_of(selected->begin(), selected->end(),
+                      [](const json &item) { return !item.is_string(); })) {
+        fail(id, child_path(object_path, "capabilities"),
+             "command capabilities must be a string array");
+      }
+      capabilities = selected->get<std::vector<std::string>>();
+    }
     if (!graph->services_.commands->register_alias(
             id, target, std::move(args), std::move(target_resolver), title,
-            description, std::move(exposure))) {
+            description, std::move(exposure), std::move(capabilities))) {
       fail(id, object_path, "command alias ID is invalid or already declared");
     }
     graph->registered_aliases_.push_back(id);

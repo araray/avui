@@ -42,6 +42,22 @@ bool valid_command_alias_id(std::string_view id) {
   return true;
 }
 
+bool valid_capability_id(std::string_view id) {
+  if (id.empty() || id.size() > 32 || id.front() == '.' || id.back() == '.' ||
+      id.find("..") != std::string_view::npos) {
+    return false;
+  }
+  for (const char byte : id) {
+    const bool valid = (byte >= 'a' && byte <= 'z') ||
+                       (byte >= '0' && byte <= '9') || byte == '.' ||
+                       byte == '_' || byte == '-';
+    if (!valid) {
+      return false;
+    }
+  }
+  return true;
+}
+
 namespace {
 
 [[noreturn]] void fail_arg(const std::string &field, const std::string &what) {
@@ -188,8 +204,15 @@ CommandExposure CommandExposure::provider(std::string provider_id) {
 
 bool CommandRegistry::register_command(std::string id, std::string title,
                                        std::vector<ArgField> arg_schema,
-                                       CommandExposure exposure) {
-  if (!valid_command_id(id) || is_registered(id)) {
+                                       CommandExposure exposure,
+                                       std::vector<std::string> capabilities) {
+  const std::set<std::string> unique_capabilities(capabilities.begin(),
+                                                  capabilities.end());
+  if (!valid_command_id(id) || is_registered(id) || capabilities.size() > 64 ||
+      unique_capabilities.size() != capabilities.size() ||
+      std::any_of(
+          capabilities.begin(), capabilities.end(),
+          [](const std::string &item) { return !valid_capability_id(item); })) {
     return false;
   }
   try {
@@ -201,7 +224,8 @@ bool CommandRegistry::register_command(std::string id, std::string title,
   const std::vector<ArgField> admission_schema = arg_schema;
   const CommandExposure admission_exposure = exposure;
   commands_.push_back(Metadata{std::move(id), std::move(title),
-                               std::move(arg_schema), std::move(exposure)});
+                               std::move(arg_schema), std::move(exposure),
+                               std::move(capabilities)});
   {
     std::lock_guard<std::mutex> lock(admission_mutex_);
     admission_commands_.insert_or_assign(
@@ -236,9 +260,17 @@ bool CommandRegistry::register_alias(std::string id, std::string target,
                                      nlohmann::json fixed_args,
                                      AliasTargetResolver target_resolver,
                                      std::string title, std::string description,
-                                     CommandExposure exposure) {
+                                     CommandExposure exposure,
+                                     std::vector<std::string> capabilities) {
+  const std::set<std::string> unique_capabilities(capabilities.begin(),
+                                                  capabilities.end());
   if (!valid_command_alias_id(id) || target.empty() || is_alias(id) ||
-      (!fixed_args.is_null() && !fixed_args.is_object())) {
+      (!fixed_args.is_null() && !fixed_args.is_object()) ||
+      capabilities.size() > 64 ||
+      unique_capabilities.size() != capabilities.size() ||
+      std::any_of(
+          capabilities.begin(), capabilities.end(),
+          [](const std::string &item) { return !valid_capability_id(item); })) {
     return false;
   }
   try {
@@ -253,11 +285,11 @@ bool CommandRegistry::register_alias(std::string id, std::string target,
   const std::string admission_target = target;
   const nlohmann::json admission_args = fixed_args;
   const CommandExposure admission_exposure = exposure;
-  aliases_.push_back(
-      AliasEntry{AliasMetadata{std::move(id), std::move(target),
-                               std::move(title), std::move(description),
-                               std::move(fixed_args), std::move(exposure)},
-                 std::move(target_resolver)});
+  aliases_.push_back(AliasEntry{
+      AliasMetadata{std::move(id), std::move(target), std::move(title),
+                    std::move(description), std::move(fixed_args),
+                    std::move(exposure), std::move(capabilities)},
+      std::move(target_resolver)});
   {
     std::lock_guard<std::mutex> lock(admission_mutex_);
     admission_aliases_.insert_or_assign(
@@ -391,6 +423,62 @@ bool CommandRegistry::validate_invocation(std::string_view id,
   }
   error.clear();
   return true;
+}
+
+std::vector<std::string>
+CommandRegistry::effective_capabilities(std::string_view id) const {
+  std::vector<std::string> output;
+  std::set<std::string> visited;
+  std::string target(id);
+  while (const AliasEntry *alias = lookup_alias_entry(target)) {
+    if (!visited.insert(target).second) {
+      throw CommandError("declarative command alias cycle at '" + target + "'");
+    }
+    for (const std::string &capability : alias->metadata.capabilities) {
+      if (std::find(output.begin(), output.end(), capability) == output.end()) {
+        output.push_back(capability);
+      }
+    }
+    target = alias->metadata.target;
+    if (visited.size() > aliases_.size()) {
+      throw CommandError("declarative command alias chain exceeds its bound");
+    }
+  }
+  const Metadata *metadata = lookup(target);
+  if (metadata == nullptr) {
+    throw CommandError("unregistered command '" + target + "'");
+  }
+  for (const std::string &capability : metadata->capabilities) {
+    if (std::find(output.begin(), output.end(), capability) == output.end()) {
+      output.push_back(capability);
+    }
+  }
+  return output;
+}
+
+CommandInvocationPlan
+CommandRegistry::prepare_invocation(std::string_view id,
+                                    const nlohmann::json &args) const {
+  std::string error;
+  auto resolved = resolve_invocation(id, args, CommandContext{}, error);
+  if (!resolved.has_value()) {
+    throw CommandError(error);
+  }
+  const Metadata *metadata = lookup(resolved->command_id);
+  validate_args(metadata->arg_schema, resolved->args);
+  nlohmann::json effective =
+      resolved->args.is_null() ? nlohmann::json::object() : resolved->args;
+  if (!effective.is_object()) {
+    throw CommandError("command arguments must be a JSON object");
+  }
+  nlohmann::json redacted = effective;
+  for (const ArgField &field : metadata->arg_schema) {
+    if (field.sensitive && redacted.contains(field.name)) {
+      redacted[field.name] = "[REDACTED]";
+    }
+  }
+  return CommandInvocationPlan{std::move(effective), std::move(redacted),
+                               effective_capabilities(id)};
 }
 
 bool CommandRegistry::set_agent_exposure(std::string_view id,

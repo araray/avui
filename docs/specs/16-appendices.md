@@ -553,7 +553,7 @@ providers:  { <name>: { type: static|callable|timer|file|command|command-stream|
 models:     { <name>: { type: <model-kind>, key?: string, buffer?: {capacity, eviction} } }
 transforms: { <name>: { ...restricted grammar per file 06, §7.6.3... } }
 bindings:   [ { id: string, source: ref, target: ref, direction?, transform?, on_null?, on_error?, merge?, stale_after?, queue?: {depth, overflow} } ]
-commands:   { <name>: { command: command:<registered-name>, args: {...} } }   # no serialized callables (AVUI-SEC-001)
+commands:   { <name>: { command: command:<registered-name>, args: {...}, capabilities?: [capability-id] } }   # requirements add across aliases; no serialized callables (AVUI-SEC-001)
 keymaps:    [ { key: chord, command: command:<name>, when: selector } ]
 themes:     [ { name|path, styles: {...} } ]
 views:      { <view-name>: { children|slots: [ { type: <widget-kind>, id: string, ... } ] } }

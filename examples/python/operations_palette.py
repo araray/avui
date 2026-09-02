@@ -13,6 +13,12 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.core import Point, Rect, Size
+from avui.control import (
+    ApprovalRegistry,
+    ApprovalScope,
+    ApprovalVerdict,
+    AuditLog,
+)
 from avui.data import ProviderConfig, ProviderManager, StaticProvider
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
@@ -25,6 +31,7 @@ from avui.widgets import (
     Label,
     OperationsPaletteBinding,
     OperationsPaletteCatalog,
+    OperationsPaletteCommandPolicy,
 )
 
 
@@ -43,6 +50,8 @@ def print_projection(
         state = "ready"
         if row["disabled"]:
             state = f"disabled: {row['disabled_reason']}"
+        elif row.get("capability_warning"):
+            state = row["capability_warning"]
         print(f"  {row['kind']:8} {row['object_id']:20} {state}")
 
 
@@ -72,8 +81,7 @@ def painted_rows(tree: WidgetTree, viewport: Size) -> list[str]:
         root.paint(painter)
     rows = [
         "".join(
-            canvas.cell(Point(column, row)).grapheme
-            for column in range(viewport.width)
+            canvas.cell(Point(column, row)).grapheme for column in range(viewport.width)
         ).rstrip()
         for row in range(viewport.height)
     ]
@@ -109,6 +117,7 @@ def main() -> None:
             ArgField("dry_run", ArgKind.BOOLEAN),
             ArgField("token", ArgKind.STRING, sensitive=True),
         ),
+        capabilities=("process.execute",),
     )
     commands.add_handler(
         "deploy.apply",
@@ -166,9 +175,7 @@ def main() -> None:
             focus_manager=focus,
             router=router,
             provider_manager=providers,
-            address_prefix=(
-                "avui://app/operations-example/view/main/widget/"
-            ),
+            address_prefix=("avui://app/operations-example/view/main/widget/"),
         )
     )
     palette = CommandPalette(WidgetConfig("operations"))
@@ -181,7 +188,24 @@ def main() -> None:
     focus.push_scope(ScopeConfig("main", palette))
     focus.request_focus(palette, "example startup")
 
-    catalog = OperationsPaletteCatalog(commands, providers, tree)
+    audit = AuditLog()
+    approvals = ApprovalRegistry(
+        "avui://app/operations-example",
+        application.scheduler,
+        emitter,
+        audit=audit,
+        trusted=True,
+    )
+    command_policy = OperationsPaletteCommandPolicy(
+        commands,
+        "avui://app/operations-example",
+        approvals,
+        audit,
+        session_id="operations-example-session",
+    )
+    catalog = OperationsPaletteCatalog(
+        commands, providers, tree, command_policy=command_policy
+    )
     binding = OperationsPaletteBinding(
         catalog,
         palette,
@@ -225,8 +249,15 @@ def main() -> None:
     for row in frame:
         print(row)
 
-    if not palette.submit_arguments() or received is None:
+    if not palette.submit_arguments():
         raise RuntimeError(f"deployment failed: {palette.argument_error}")
+    pending = approvals.pending_identifiers
+    if len(pending) != 1 or received is not None:
+        raise RuntimeError("capability-gated deployment bypassed approval")
+    approvals.present(pending[0])
+    approvals.decide_operator(pending[0], ApprovalVerdict.ALLOW, ApprovalScope.ONCE)
+    if received is None:
+        raise RuntimeError("approved deployment did not execute")
     print(
         "\nInvocation"
         f"  environment={received['environment']}"
@@ -234,17 +265,19 @@ def main() -> None:
         f" dry_run={received['dry_run']}"
         " token=[REDACTED]"
     )
+    print(f"Approval and audit  approval={pending[0]} records={audit.count}")
 
     palette.set_filter("")
     binding.refresh()
     recent = binding.last_projection.records[0]
     print(
-        "Recent action"
-        f"  {recent['object_id']} recent={str(recent['recent']).lower()}"
+        f"Recent action  {recent['object_id']} recent={str(recent['recent']).lower()}"
     )
 
     binding.close()
     catalog.close()
+    command_policy.close()
+    approvals.close()
     providers.stop_all()
     application.drain(4096)
 

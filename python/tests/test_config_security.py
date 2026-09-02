@@ -163,6 +163,27 @@ providers: {job: {type: command, argv: [/bin/true]}}
     assert security_validate(source, granted).ok
 
 
+def test_command_capabilities_are_attributed_and_need_deployment_grants() -> None:
+    source = """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+commands:
+  deploy: {command: command:app.quit, capabilities: [process.execute]}
+"""
+    options = SecurityValidationOptions(trust=TrustStance.TRUSTED)
+    result = security_validate(source, options)
+    assert diagnostic_count(result, "AVC-SECURITY-CAPABILITY") == 1
+    assert result.document is not None
+    assert classify_app_security(result.document).required_capabilities == frozenset(
+        {"process.execute"}
+    )
+    granted = SecurityValidationOptions(
+        trust=TrustStance.TRUSTED,
+        granted_capabilities=frozenset({"process.execute"}),
+    )
+    assert security_validate(source, granted).ok
+
+
 def test_unknown_and_profile_denied_requests_are_rejected() -> None:
     result = security_validate(
         """

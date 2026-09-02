@@ -670,7 +670,9 @@ class ApprovalRegistry:
             aliases = {
                 "filesystem.read": GrantId.FS_READ,
                 "filesystem.write": GrantId.FS_WRITE,
+                "network.http": GrantId.NET_ACCESS,
                 "network.access": GrantId.NET_ACCESS,
+                "process.execute": GrantId.PROVIDER_EXEC,
                 "secrets.reveal": GrantId.SECRET_REVEAL,
             }
             try:

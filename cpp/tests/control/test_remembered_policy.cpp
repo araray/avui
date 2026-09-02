@@ -8,6 +8,13 @@
 namespace avui::control {
 namespace {
 
+TEST(RememberedPolicy, AcceptsProfileCapabilitySpellings) {
+  EXPECT_EQ(remembered_policy_grant_from_string("process.execute"),
+            GrantId::ProviderExec);
+  EXPECT_EQ(remembered_policy_grant_from_string("network.http"),
+            GrantId::NetAccess);
+}
+
 TEST(RememberedPolicy, MatchesExactAndPrefixPatternsWithinTrustAndExpiry) {
   std::int64_t now = 1000;
   RememberedPolicyRegistry registry(

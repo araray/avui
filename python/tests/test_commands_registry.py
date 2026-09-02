@@ -418,6 +418,32 @@ def test_agent_exposure_is_explicit_typed_and_admission_safe() -> None:
     assert not registry.set_agent_exposure("missing.command", CommandExposure.safe())
 
 
+def test_local_invocation_plan_adds_alias_capabilities_and_redacts() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command(
+        "process.run",
+        "Run process",
+        (ArgField("token", ArgKind.STRING, sensitive=True),),
+        capabilities=("process.execute",),
+    )
+    assert registry.register_alias(
+        "run-networked",
+        "process.run",
+        capabilities=("network.http",),
+    )
+    plan = registry.prepare_invocation("run-networked", {"token": "private"})
+    assert plan.effective_args == {"token": "private"}
+    assert plan.redacted_args == {"token": "[REDACTED]"}
+    assert plan.capabilities == ("network.http", "process.execute")
+    assert not registry.register_command(
+        "process.bad", "Bad", capabilities=("Process.Execute",)
+    )
+    assert not registry.register_alias(
+        "bad-capability", "process.run", capabilities=("network.http",) * 2
+    )
+
+
 def test_pending_observer_receives_exactly_one_terminal_result() -> None:
     harness = Harness()
     registry = harness.registry

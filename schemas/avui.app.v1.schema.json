@@ -215,6 +215,16 @@
         "args": {
           "type": "object"
         },
+        "capabilities": {
+          "items": {
+            "maxLength": 32,
+            "pattern": "^[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "type": "array",
+          "uniqueItems": true
+        },
         "command": {
           "pattern": "^(provider|model|widget|command|theme|transform):[A-Za-z][A-Za-z0-9._/-]{0,255}$",
           "type": "string"

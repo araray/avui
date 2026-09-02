@@ -76,6 +76,28 @@ TEST_F(CommandsFixture, ArgSchemaValidation) {
   EXPECT_EQ(r.status, CommandStatus::Completed);
 }
 
+TEST_F(CommandsFixture, LocalPlanAddsAliasCapabilitiesAndRedacts) {
+  ASSERT_TRUE(
+      reg.register_command("process.run", "Run process",
+                           {ArgField{"token", ArgKind::String, false, true}},
+                           CommandExposure::local_only(), {"process.execute"}));
+  ASSERT_TRUE(reg.register_alias(
+      "run-networked", "process.run", nlohmann::json::object(), {}, {}, {},
+      CommandExposure::local_only(), {"network.http"}));
+  const CommandInvocationPlan plan =
+      reg.prepare_invocation("run-networked", {{"token", "private"}});
+  EXPECT_EQ(plan.effective_args.at("token"), "private");
+  EXPECT_EQ(plan.redacted_args.at("token"), "[REDACTED]");
+  EXPECT_EQ(plan.capabilities,
+            (std::vector<std::string>{"network.http", "process.execute"}));
+  EXPECT_FALSE(reg.register_command("process.bad", "Bad", {},
+                                    CommandExposure::local_only(),
+                                    {"Process.Execute"}));
+  EXPECT_FALSE(reg.register_alias(
+      "bad-capability", "process.run", nlohmann::json::object(), {}, {}, {},
+      CommandExposure::local_only(), {"network.http", "network.http"}));
+}
+
 TEST_F(CommandsFixture, EnablementQueryableWithoutExecution) {
   reg.register_command("view.next", "Next view");
   int predicate_calls = 0;

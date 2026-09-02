@@ -9,6 +9,9 @@
 
 #include <avui/data/manager.hpp>
 #include <avui/data/provider.hpp>
+#include <avui/control/approval.hpp>
+#include <avui/control/audit.hpp>
+#include <avui/core/address.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/choice_surfaces.hpp>
@@ -163,6 +166,349 @@ bool append_if_matching(OperationsPaletteProjection& projection,
 
 } // namespace
 
+struct OperationsPaletteCommandPolicyState {
+    commands::CommandRegistry* commands = nullptr;
+    control::ApprovalRegistry* approvals = nullptr;
+    control::AuditLog* audit = nullptr;
+    std::string app_address;
+    std::set<std::string> configured_grants;
+    std::set<std::string> session_grants;
+    std::set<std::pair<std::string, std::string>> scoped_grants;
+    OperationsPaletteCommandPolicy::SessionIdProvider session_id;
+    std::uint64_t counter = 0;
+    bool closed = false;
+};
+
+namespace {
+
+struct PendingPaletteInvocation {
+    std::string command_id;
+    nlohmann::json arguments;
+    commands::CommandContext context;
+    commands::CommandInvocationPlan plan;
+    std::string trace_id;
+    std::string approval_prefix;
+    std::string target;
+    std::set<std::string> approved_once;
+    std::size_t approval_sequence = 0;
+};
+
+std::string selected_session_id(
+    const OperationsPaletteCommandPolicyState& state) {
+    const std::string selected =
+        state.session_id ? state.session_id() : "local-agent-session";
+    if (selected.empty() || selected.size() > 256 ||
+        selected.find('\0') != std::string::npos) {
+        throw std::invalid_argument(
+            "operations policy session ID must be bounded text");
+    }
+    return selected;
+}
+
+std::string command_status(commands::CommandStatus status) {
+    switch (status) {
+    case commands::CommandStatus::Completed: return "completed";
+    case commands::CommandStatus::Failed: return "failed";
+    case commands::CommandStatus::Cancelled: return "cancelled";
+    case commands::CommandStatus::Pending: return "pending";
+    case commands::CommandStatus::Disabled: return "disabled";
+    case commands::CommandStatus::Unknown: return "unknown";
+    }
+    return "failed";
+}
+
+control::ApprovalRisk capability_risk(std::string_view capability) {
+    static const std::set<std::string> high = {
+        "filesystem.write", "fs.write",       "process.execute",
+        "process.shell",    "secret.reveal", "secrets.read"};
+    if (high.count(std::string(capability)) != 0) {
+        return control::ApprovalRisk::High;
+    }
+    if (capability.rfind("network.", 0) == 0 || capability == "net.access") {
+        return control::ApprovalRisk::Moderate;
+    }
+    return control::ApprovalRisk::Low;
+}
+
+OperationsCapabilityStatus capability_status(
+    const OperationsPaletteCommandPolicyState& state,
+    std::string_view command_id, std::string_view capability) {
+    const std::string selected(capability);
+    if (state.closed) {
+        return {false, "command policy is closed"};
+    }
+    if (state.configured_grants.count(selected) != 0 ||
+        state.session_grants.count(selected) != 0 ||
+        state.scoped_grants.count(
+            {selected, std::string(command_id)}) != 0) {
+        return {true, {}};
+    }
+    return {false, "requires approval for capability " + selected};
+}
+
+void append_audit(OperationsPaletteCommandPolicyState& state,
+                  std::string_view trace_id, std::string event,
+                  std::string status, std::string_view target,
+                  const nlohmann::json& payload,
+                  const nlohmann::json& redacted_payload,
+                  std::optional<std::string> capability = std::nullopt,
+                  std::string capability_result = "granted",
+                  std::optional<std::string> approval_ref = std::nullopt,
+                  std::optional<std::string> error_code = std::nullopt) {
+    if (state.closed || state.audit == nullptr) {
+        throw std::logic_error("operations command policy is closed");
+    }
+    control::AuditEntry entry;
+    entry.session_id = selected_session_id(state);
+    entry.adapter = "host";
+    entry.client_identity = control::internal_audit_identity();
+    entry.trace_id = std::string(trace_id);
+    entry.event = std::move(event);
+    entry.status = std::move(status);
+    entry.payload = payload;
+    entry.operation = "command.invoke";
+    entry.target = std::string(target);
+    if (capability.has_value()) {
+        entry.capability_check = control::AuditCapabilityCheck{
+            std::move(*capability), std::move(capability_result)};
+    }
+    entry.approval_ref = std::move(approval_ref);
+    entry.error_code = std::move(error_code);
+    entry.redacted_payload = redacted_payload;
+    (void)state.audit->append(std::move(entry));
+}
+
+void audit_result(OperationsPaletteCommandPolicyState& state,
+                  const PendingPaletteInvocation& pending,
+                  const commands::CommandResult& result) {
+    nlohmann::json payload = {
+        {"command", pending.command_id},
+        {"arguments", pending.plan.effective_args},
+        {"capabilities", pending.plan.capabilities},
+        {"error", result.error.empty() ? nlohmann::json(nullptr)
+                                        : nlohmann::json(result.error)}};
+    nlohmann::json redacted = payload;
+    redacted["arguments"] = pending.plan.redacted_args;
+    std::optional<std::string> error;
+    if (result.status != commands::CommandStatus::Completed &&
+        result.status != commands::CommandStatus::Pending &&
+        !result.error.empty()) {
+        error = result.error;
+    }
+    append_audit(state, pending.trace_id, "operation.result",
+                 command_status(result.status), pending.target, payload,
+                 redacted, std::nullopt, "granted", std::nullopt,
+                 std::move(error));
+}
+
+commands::CommandResult execute_pending(
+    const std::shared_ptr<OperationsPaletteCommandPolicyState>& state,
+    const std::shared_ptr<PendingPaletteInvocation>& pending) {
+    if (state->closed || state->commands == nullptr) {
+        commands::CommandResult failed =
+            commands::CommandResult::failed("operations command policy is closed");
+        failed.correlation_id = pending->trace_id;
+        return failed;
+    }
+    pending->context.trace_id = pending->trace_id;
+    commands::CommandResult result = state->commands->invoke(
+        pending->command_id, pending->arguments, pending->context);
+    if (result.status == commands::CommandStatus::Pending) {
+        const std::weak_ptr<OperationsPaletteCommandPolicyState> weak_state =
+            state;
+        state->commands->observe_pending(
+            pending->trace_id,
+            [weak_state, pending](const commands::CommandResult& terminal) {
+                const auto selected = weak_state.lock();
+                if (selected && !selected->closed) {
+                    audit_result(*selected, *pending, terminal);
+                }
+            });
+    } else {
+        audit_result(*state, *pending, result);
+    }
+    return result;
+}
+
+void request_next(
+    const std::shared_ptr<OperationsPaletteCommandPolicyState>& state,
+    const std::shared_ptr<PendingPaletteInvocation>& pending) {
+    if (state->closed || state->approvals == nullptr) {
+        return;
+    }
+    std::optional<std::string> next;
+    for (const std::string& capability : pending->plan.capabilities) {
+        if (pending->approved_once.count(capability) == 0 &&
+            !capability_status(*state, pending->command_id, capability).granted) {
+            next = capability;
+            break;
+        }
+    }
+    if (!next.has_value()) {
+        (void)execute_pending(state, pending);
+        return;
+    }
+
+    ++pending->approval_sequence;
+    control::ApprovalRequest request;
+    request.identifier = pending->approval_prefix + "_" +
+                         std::to_string(pending->approval_sequence);
+    request.capability = *next;
+    request.operation = "command.invoke";
+    request.target = pending->target;
+    request.arguments = pending->plan.redacted_args;
+    request.origin.kind = control::ApprovalOriginKind::Local;
+    request.origin.name = "operations-palette";
+    request.risk = capability_risk(*next);
+    request.trace_id = pending->trace_id;
+    request.consequences = "Command " + pending->command_id + " requires " +
+                           *next + ".";
+    request.session_id = selected_session_id(*state);
+    request.capability_resource = pending->target;
+    const control::ApprovalRecord record =
+        state->approvals->create(std::move(request));
+    const std::weak_ptr<OperationsPaletteCommandPolicyState> weak_state = state;
+    state->approvals->set_terminal_sink(
+        record.request.identifier,
+        [weak_state, pending, capability = *next](
+            const control::ApprovalRecord& selected) {
+            const auto state = weak_state.lock();
+            if (!state || state->closed) {
+                return;
+            }
+            if (selected.verdict != control::ApprovalVerdict::Allow) {
+                commands::CommandResult denied = commands::CommandResult::failed(
+                    "operator denied command capability");
+                denied.correlation_id = pending->trace_id;
+                audit_result(*state, *pending, denied);
+                return;
+            }
+            if (selected.scope == control::ApprovalScope::Session) {
+                state->session_grants.insert(capability);
+            } else if (selected.scope == control::ApprovalScope::Scoped ||
+                       selected.scope == control::ApprovalScope::Remembered) {
+                state->scoped_grants.insert(
+                    {capability, pending->command_id});
+            } else {
+                pending->approved_once.insert(capability);
+            }
+            request_next(state, pending);
+        });
+}
+
+} // namespace
+
+OperationsPaletteCommandPolicy::OperationsPaletteCommandPolicy(
+    commands::CommandRegistry& commands, std::string app_address,
+    control::ApprovalRegistry& approvals, control::AuditLog& audit,
+    std::set<std::string> granted_capabilities, SessionIdProvider session_id) {
+    if (!avui::validate(app_address) ||
+        avui::canonicalize(app_address) != app_address ||
+        avui::parse(app_address).object_class() != "app") {
+        throw std::invalid_argument(
+            "operations policy application address must be canonical");
+    }
+    for (const std::string& capability : granted_capabilities) {
+        if (!commands::valid_capability_id(capability)) {
+            throw std::invalid_argument(
+                "operations policy grant is not a capability ID");
+        }
+    }
+    state_ = std::make_shared<OperationsPaletteCommandPolicyState>();
+    state_->commands = &commands;
+    state_->approvals = &approvals;
+    state_->audit = &audit;
+    state_->app_address = std::move(app_address);
+    state_->configured_grants = std::move(granted_capabilities);
+    state_->session_id = std::move(session_id);
+}
+
+OperationsPaletteCommandPolicy::~OperationsPaletteCommandPolicy() { close(); }
+
+OperationsCapabilityStatus OperationsPaletteCommandPolicy::capability_status(
+    std::string_view command_id, std::string_view capability,
+    const commands::CommandContext&) const {
+    if (!state_) {
+        return {false, "command policy is closed"};
+    }
+    return widgets::capability_status(*state_, command_id, capability);
+}
+
+commands::CommandResult OperationsPaletteCommandPolicy::invoke(
+    std::string_view command_id, nlohmann::json arguments,
+    commands::CommandContext context) {
+    if (!state_ || state_->closed || state_->commands == nullptr) {
+        return commands::CommandResult::failed(
+            "operations command policy is closed");
+    }
+    try {
+        auto pending = std::make_shared<PendingPaletteInvocation>();
+        pending->command_id = std::string(command_id);
+        pending->arguments = std::move(arguments);
+        pending->context = std::move(context);
+        pending->plan = state_->commands->prepare_invocation(
+            pending->command_id, pending->arguments);
+        ++state_->counter;
+        pending->trace_id = pending->context.trace_id.empty()
+                                ? "palette-" + std::to_string(state_->counter)
+                                : pending->context.trace_id;
+        pending->approval_prefix =
+            "palette_" + std::to_string(state_->counter);
+        pending->target = state_->app_address + "/command/" +
+                          avui::encode_segment(pending->command_id);
+
+        std::vector<std::string> unmet;
+        for (const std::string& capability : pending->plan.capabilities) {
+            if (!widgets::capability_status(*state_, pending->command_id,
+                                            capability)
+                     .granted) {
+                unmet.push_back(capability);
+            }
+        }
+        const nlohmann::json payload = {
+            {"command", pending->command_id},
+            {"arguments", pending->plan.effective_args},
+            {"capabilities", pending->plan.capabilities}};
+        nlohmann::json redacted = payload;
+        redacted["arguments"] = pending->plan.redacted_args;
+        append_audit(*state_, pending->trace_id, "operation.invoke",
+                     unmet.empty() ? "started" : "consent-required",
+                     pending->target, payload, redacted,
+                     unmet.empty() ? std::nullopt
+                                   : std::optional<std::string>(unmet.front()),
+                     unmet.empty() ? "granted" : "consent-required");
+        if (unmet.empty()) {
+            return execute_pending(state_, pending);
+        }
+        request_next(state_, pending);
+        commands::CommandResult result = commands::CommandResult::pending();
+        result.correlation_id = pending->trace_id;
+        return result;
+    } catch (const std::exception& error) {
+        commands::CommandResult result =
+            commands::CommandResult::failed(error.what());
+        result.correlation_id = context.trace_id;
+        return result;
+    }
+}
+
+commands::CommandRegistry*
+OperationsPaletteCommandPolicy::commands() const noexcept {
+    return state_ ? state_->commands : nullptr;
+}
+
+void OperationsPaletteCommandPolicy::close() noexcept {
+    if (!state_ || state_->closed) {
+        return;
+    }
+    state_->closed = true;
+    state_->commands = nullptr;
+    state_->approvals = nullptr;
+    state_->audit = nullptr;
+    state_->session_grants.clear();
+    state_->scoped_grants.clear();
+}
+
 const char* to_string(OperationObjectKind kind) noexcept {
     switch (kind) {
     case OperationObjectKind::Command: return "command";
@@ -174,11 +520,13 @@ const char* to_string(OperationObjectKind kind) noexcept {
 
 OperationsPaletteCatalog::OperationsPaletteCatalog(
     commands::CommandRegistry& commands, const data::ProviderManager* providers,
-    const WidgetTree* widgets, OperationsPaletteOptions options)
+    const WidgetTree* widgets, OperationsPaletteOptions options,
+    OperationsPaletteCommandPolicy* command_policy)
     : commands_(commands),
       providers_(providers),
       widgets_(widgets),
-      options_(options) {
+      options_(options),
+      command_policy_(command_policy) {
     if (options_.recent_capacity > kMaxOperationsRecentCapacity) {
         throw std::invalid_argument(
             "operations palette recent capacity exceeds 256");
@@ -187,6 +535,10 @@ OperationsPaletteCatalog::OperationsPaletteCatalog(
         options_.max_items > kMaxOperationsCatalogItems) {
         throw std::invalid_argument(
             "operations palette item bound must be in [1,65536]");
+    }
+    if (command_policy_ != nullptr && command_policy_->commands() != &commands_) {
+        throw std::invalid_argument(
+            "operations palette policy uses a different command registry");
     }
     observer_id_ =
         commands_.add_observer([this](const Event& event) { observe(event); });
@@ -246,16 +598,32 @@ OperationsPaletteProjection OperationsPaletteCatalog::project(
     const auto make_command =
         [&](std::string id, std::string title, std::string description,
             const std::vector<commands::ArgField>& fields,
-            nlohmann::json initial_args, tags::Provenance provenance) {
+            nlohmann::json initial_args, tags::Provenance provenance,
+            const std::vector<std::string>& capabilities) {
             std::vector<tags::TagAssignment> assignments;
             add_tag(assignments, "operation:command", provenance);
             add_search_words(assignments, id, provenance);
             add_search_words(assignments, title, provenance);
             add_search_words(assignments, description, provenance);
+            for (const std::string& capability : capabilities) {
+                add_tag(assignments, "capability:" + capability, provenance);
+            }
             const commands::EnablementResult enabled =
                 commands_.query_enablement(id, context);
+            nlohmann::json unmet = nlohmann::json::array();
+            for (const std::string& capability : capabilities) {
+                if (command_policy_ == nullptr ||
+                    !command_policy_
+                         ->capability_status(id, capability, context)
+                         .granted) {
+                    unmet.push_back(capability);
+                }
+            }
+            const bool policy_unavailable =
+                !capabilities.empty() && command_policy_ == nullptr;
+            const bool disabled = !enabled.enabled || policy_unavailable;
             CatalogNode node(id, "Command", assignments);
-            if (!enabled.enabled) {
+            if (disabled) {
                 node.add_state("disabled");
             }
             nlohmann::json tags_json = nlohmann::json::array();
@@ -272,9 +640,27 @@ OperationsPaletteProjection OperationsPaletteCatalog::project(
                 {"command", id},
                 {"command_args", std::move(initial_args)},
                 {"argument_schema", argument_schema(fields)},
-                {"disabled", !enabled.enabled},
+                {"capabilities", capabilities},
+                {"unmet_capabilities", unmet},
+                {"capability_warning",
+                 unmet.empty()
+                     ? std::string{}
+                     : "approval required: " +
+                           [&] {
+                               std::string output;
+                               for (const auto& item : unmet) {
+                                   if (!output.empty()) {
+                                       output += ", ";
+                                   }
+                                   output += item.get<std::string>();
+                               }
+                               return output;
+                           }()},
+                {"disabled", disabled},
                 {"disabled_reason",
-                 enabled.enabled ? std::string{} : enabled.reason},
+                 policy_unavailable
+                     ? "approval policy unavailable"
+                     : (enabled.enabled ? std::string{} : enabled.reason)},
                 {"tags", std::move(tags_json)},
                 {"provenance", tags::to_string(provenance)},
                 {"recent", false},
@@ -286,7 +672,8 @@ OperationsPaletteProjection OperationsPaletteCatalog::project(
     for (const commands::CommandRegistry::Metadata& metadata :
          commands_.metadata()) {
         make_command(metadata.id, metadata.title, {}, metadata.arg_schema,
-                     nlohmann::json::object(), tags::Provenance::Code);
+                     nlohmann::json::object(), tags::Provenance::Code,
+                     metadata.capabilities);
     }
     const std::vector<commands::CommandRegistry::AliasMetadata> aliases =
         commands_.alias_metadata();
@@ -317,9 +704,13 @@ OperationsPaletteProjection OperationsPaletteCatalog::project(
             initial_args.update((*item)->fixed_args);
         }
         static const std::vector<commands::ArgField> empty_fields;
+        const std::vector<std::string> capabilities =
+            target == nullptr ? alias.capabilities
+                              : commands_.effective_capabilities(alias.id);
         make_command(alias.id, alias.title, alias.description,
                      target == nullptr ? empty_fields : target->arg_schema,
-                     std::move(initial_args), tags::Provenance::Config);
+                     std::move(initial_args), tags::Provenance::Config,
+                     capabilities);
     }
     projection.command_count = command_candidates.size();
 
@@ -451,13 +842,24 @@ OperationsPaletteProjection OperationsPaletteCatalog::populate(
 OperationsPaletteBinding::OperationsPaletteBinding(
     OperationsPaletteCatalog& catalog, CommandPalette& palette,
     ContextProvider context)
-    : catalog_(catalog), palette_(palette), context_(std::move(context)) {
+    : catalog_(catalog),
+      palette_(palette),
+      context_(std::move(context)),
+      command_policy_(catalog.command_policy()) {
     if (palette_.model_pre_filtered()) {
         throw std::invalid_argument("command palette already has a projector");
     }
     palette_.set_model_pre_filtered(true);
     try {
         palette_.set_model_refresh([this] { refresh(); });
+        if (command_policy_ != nullptr) {
+            palette_.set_command_invoker(
+                [this](std::string_view id, nlohmann::json arguments,
+                       commands::CommandContext context) {
+                    return command_policy_->invoke(
+                        id, std::move(arguments), std::move(context));
+                });
+        }
         filter_observer_ = palette_.filter_property().add_observer(
             [this](const std::string&, const std::string&) { refresh(); });
         refresh();
@@ -467,6 +869,7 @@ OperationsPaletteBinding::OperationsPaletteBinding(
             filter_observer_ = 0;
         }
         palette_.set_model_refresh({});
+        palette_.set_command_invoker({});
         palette_.set_model_pre_filtered(false);
         throw;
     }
@@ -478,6 +881,7 @@ OperationsPaletteBinding::~OperationsPaletteBinding() {
     }
     palette_.set_model_pre_filtered(false);
     palette_.set_model_refresh({});
+    palette_.set_command_invoker({});
 }
 
 const OperationsPaletteProjection& OperationsPaletteBinding::refresh() {

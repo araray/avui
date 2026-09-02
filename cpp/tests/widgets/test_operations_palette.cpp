@@ -8,6 +8,8 @@
 
 #include <avui/data/manager.hpp>
 #include <avui/data/providers.hpp>
+#include <avui/control/approval.hpp>
+#include <avui/control/audit.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/choice_surfaces.hpp>
 #include <avui/widgets/label.hpp>
@@ -167,6 +169,92 @@ TEST(OperationsPalette,
     const OperationsPaletteProjection limited = bounded.project("", context);
     EXPECT_EQ(limited.records.size(), 2u);
     EXPECT_TRUE(limited.truncated);
+}
+
+TEST(OperationsPalette,
+     CapabilitySearchRoutesConsentBeforeAuditedInvocation) {
+    VirtualClock clock;
+    Application application("guarded-operations", clock);
+    EventEmitter emitter{[&] { return application.next_sequence(); }, clock,
+                         "guarded-operations"};
+    commands::CommandRegistry commands{emitter};
+    ASSERT_TRUE(commands.register_command(
+        "deploy.apply", "Deploy release",
+        {commands::ArgField{"environment", commands::ArgKind::String, true},
+         commands::ArgField{"token", commands::ArgKind::String, false, true}},
+        commands::CommandExposure::local_only(), {"process.execute"}));
+    std::vector<nlohmann::json> received;
+    commands.add_handler(
+        "deploy.apply", commands::HandlerTier::Application, "", nullptr,
+        [&](const commands::CommandContext& context) {
+            received.push_back(context.args);
+            return commands::CommandResult::completed();
+        });
+    ASSERT_TRUE(commands.register_alias(
+        "deploy-production", "deploy.apply", {{"environment", "production"}},
+        {}, {}, {}, commands::CommandExposure::local_only(), {"network.http"}));
+    EXPECT_EQ(commands.effective_capabilities("deploy-production"),
+              (std::vector<std::string>{"network.http", "process.execute"}));
+
+    control::AuditLog audit;
+    control::ApprovalRegistryOptions approval_options;
+    approval_options.trusted = true;
+    control::ApprovalRegistry approvals(
+        "avui://app/guarded-operations", application.scheduler(), emitter, {},
+        approval_options, &audit);
+    OperationsPaletteCommandPolicy policy(
+        commands, "avui://app/guarded-operations", approvals, audit, {},
+        [] { return "session-1"; });
+    OperationsPaletteCatalog catalog(commands, nullptr, nullptr, {}, &policy);
+    const OperationsPaletteProjection projection =
+        catalog.project("capability:process.execute");
+    ASSERT_EQ(projection.records.size(), 2u);
+    const nlohmann::json* direct =
+        record(projection, "command:deploy.apply");
+    ASSERT_NE(direct, nullptr);
+    EXPECT_EQ(direct->at("disabled"), false);
+    EXPECT_EQ(direct->at("capabilities"),
+              nlohmann::json::array({"process.execute"}));
+    EXPECT_EQ(direct->at("unmet_capabilities"),
+              nlohmann::json::array({"process.execute"}));
+    EXPECT_EQ(direct->at("capability_warning"),
+              "approval required: process.execute");
+
+    const std::string secret = "must-not-be-retained";
+    const commands::CommandResult pending = policy.invoke(
+        "deploy.apply", {{"environment", "staging"}, {"token", secret}}, {});
+    EXPECT_EQ(pending.status, commands::CommandStatus::Pending);
+    EXPECT_TRUE(received.empty());
+    const std::vector<std::string> pending_ids = approvals.pending_identifiers();
+    ASSERT_EQ(pending_ids.size(), 1u);
+    approvals.present(pending_ids.front());
+    approvals.decide_operator(pending_ids.front(),
+                              control::ApprovalVerdict::Allow,
+                              control::ApprovalScope::Session);
+    ASSERT_EQ(received.size(), 1u);
+    EXPECT_EQ(received.front().at("token"), secret);
+
+    std::vector<control::AuditRecord> operation_records;
+    for (const control::AuditRecord& audit_record : audit.records()) {
+        if (audit_record.event == "operation.invoke" ||
+            audit_record.event == "operation.result") {
+            operation_records.push_back(audit_record);
+        }
+    }
+    ASSERT_EQ(operation_records.size(), 2u);
+    EXPECT_EQ(operation_records[0].event, "operation.invoke");
+    EXPECT_EQ(operation_records[1].event, "operation.result");
+    EXPECT_EQ(operation_records[0].trace_id, pending.correlation_id);
+    EXPECT_NE(std::find(operation_records[0].redaction_fields.begin(),
+                        operation_records[0].redaction_fields.end(),
+                        "arguments.token"),
+              operation_records[0].redaction_fields.end());
+
+    const commands::CommandResult again = policy.invoke(
+        "deploy.apply", {{"environment", "staging"}, {"token", secret}}, {});
+    EXPECT_EQ(again.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(received.size(), 2u);
+    EXPECT_TRUE(approvals.pending_identifiers().empty());
 }
 
 } // namespace

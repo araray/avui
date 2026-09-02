@@ -181,6 +181,30 @@ std::vector<CapabilityUse> capability_uses(const SourceDocument& document) {
         }
     }
 
+    const auto commands = document.value.find("commands");
+    if (commands != document.value.end() && commands->is_object()) {
+        for (auto command = commands->begin(); command != commands->end();
+             ++command) {
+            if (!command->is_object()) {
+                continue;
+            }
+            const auto capabilities = command->find("capabilities");
+            if (capabilities == command->end() || !capabilities->is_array()) {
+                continue;
+            }
+            for (std::size_t index = 0; index < capabilities->size(); ++index) {
+                if ((*capabilities)[index].is_string()) {
+                    uses.push_back(
+                        {(*capabilities)[index].get<std::string>(),
+                         index_path(child_path(child_path("/commands", command.key()),
+                                               "capabilities"),
+                                    index),
+                         "command '" + command.key() + "'"});
+                }
+            }
+        }
+    }
+
     const auto plugins = document.value.find("plugins");
     if (plugins != document.value.end() && plugins->is_array() &&
         !plugins->empty()) {
