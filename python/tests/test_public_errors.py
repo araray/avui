@@ -80,6 +80,9 @@ from avui.widget import WidgetConfig
 from avui.widget import WidgetError as RuntimeWidgetError
 from avui.tags import Provenance
 from avui.widgets import (
+    AgentCompletionRequest,
+    AgentComposer,
+    AgentComposerConfig,
     AgentTranscript,
     AgentTranscriptConfig,
     AgentTranscriptModel,
@@ -108,6 +111,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "dom" / "view.py",
     PACKAGE_ROOT / "widget" / "widget.py",
     PACKAGE_ROOT / "widgets" / "agent_adapters.py",
+    PACKAGE_ROOT / "widgets" / "agent_composer.py",
     PACKAGE_ROOT / "widgets" / "agent_transcript.py",
     PACKAGE_ROOT / "widgets" / "containers.py",
     PACKAGE_ROOT / "widgets" / "table.py",
@@ -256,6 +260,31 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "address": "avui://app/avui/view/main/widget/transcript-errors",
         "parameter": "mode",
         "source": "avui.widgets.agent_transcript.AgentTranscript.set_timestamp_mode",
+    }
+
+    with pytest.raises(ArgumentError) as composer_declaration:
+        AgentComposerConfig(history_capacity=0)
+    assert composer_declaration.value.context == {
+        "maximum": 10_000,
+        "minimum": 1,
+        "parameter": "history_capacity",
+        "source": "avui.widgets.AgentComposerConfig",
+    }
+
+    with pytest.raises(ArgumentError) as completion_request:
+        AgentCompletionRequest(1, "draft", object())  # type: ignore[arg-type]
+    assert completion_request.value.context == {
+        "parameter": "cursor",
+        "source": "avui.widgets.AgentCompletionRequest",
+    }
+
+    composer = AgentComposer(WidgetConfig("composer-errors"))
+    with pytest.raises(ArgumentError) as composer_method:
+        composer.paste("draft", bracketed=1)  # type: ignore[arg-type]
+    assert composer_method.value.context == {
+        "address": "avui://app/avui/view/main/widget/composer-errors",
+        "parameter": "bracketed",
+        "source": "avui.widgets.agent_composer.AgentComposer.paste",
     }
 
     with pytest.raises(ArgumentError) as container_declaration:

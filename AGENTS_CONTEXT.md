@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R92; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R93; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16526,3 +16526,49 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   source modules**; Python API/config-schema generated artifacts have no drift;
   touched files are formatter-clean; and diff hygiene is clean. No CI/workflow
   work is included.
+
+### R93 — complete AgentComposer argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **36** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/widgets/agent_composer.py`. Coverage includes composer
+  configuration, prompt-template assets/registries/expansion, completion
+  candidates/requests/results/registrations/registries, direct and managed
+  external-editor adapters, paste-region declarations, and the live composer
+  widget's construction, submission, history, paste, completion, and callback
+  paths.
+- Public argument failures now use `ArgumentError` with exact rejected
+  parameter and public source. Live widget methods also carry the canonical
+  `avui://` widget address; declaration bounds expose machine-readable minima,
+  maxima, byte limits, or item limits. Existing `TypeError`/`ValueError`
+  catches remain compatible.
+- Closed implicit and pre-validation gaps outside the AST inventory: falsey
+  invalid composer configs no longer select defaults; exported completion and
+  paste-region records now enforce typed, bounded invariants; registry removal
+  validates names before dictionary access; template Unicode/parameter
+  expansion is bounded; history import validates every entry before mutating
+  and caps the import declaration; paste flags/source length are validated
+  before editing; and completion requests are fully constructed before pending
+  state/timer publication.
+- Callback contracts are contained: malformed editor returns, completion and
+  submission cancellation returns, and submission completion arguments become
+  structured failures; arbitrary adapter/handler/cancellation exception text
+  is reduced to a bounded, NUL-free, valid-UTF-8 digest, so hostile `__str__`
+  implementations cannot escape or leave requests pending.
+- Extended the no-bare-builtins source gate to the complete agent-composer
+  module. Behavior assertions cover config/request/result declarations,
+  registry removal, editor callbacks, widget-addressed paste failures, atomic
+  history import, typed paste metadata, and hostile adapter diagnostics.
+- The manifest-scoped inventory dropped by all **36** exported composer sites:
+  **657 sites across 64 files remain**. `widgets/choice_surfaces.py` is now the
+  largest remaining file at 36 sites, followed by `data/command_stream.py` and
+  `layout/containers.py` at 34.
+- Verification is green: **26 focused composer/public-error tests passed** and
+  the expanded dependency-focused set passed **77 tests**; the complete Python
+  suite passed **1921 tests with 18 expected platform skips**; repository Ruff
+  and strict mypy are clean across all **230 source modules**; Python API/config
+  schema generated artifacts have no drift; touched files are formatter-clean;
+  and diff hygiene is clean. No CI/workflow work is included.
+- Next practical non-CI slice: convert the complete
+  `python/avui/widgets/choice_surfaces.py` boundary, currently the sole
+  36-site inventory leader, while preserving its selection and command
+  semantics and adding exact widget-address/source regressions.

@@ -21,6 +21,7 @@ from avui.commands import (
 from avui.core import Point
 from avui.core.persistence import JsonValue
 from avui.data import TransformPlacement
+from avui.errors import ArgumentError
 from avui.events import EventContext
 from avui.render import Attr, Painter, Style
 from avui.runtime import Lane, Message, PostResult, RuntimeSession, Scheduler
@@ -58,9 +59,59 @@ _MAX_TEMPLATE_BYTES = 1 << 20
 _MAX_TEMPLATE_PARAMETERS = 128
 _MAX_COMPLETION_TEXT_BYTES = 16 << 10
 _MAX_COMPLETION_DETAIL_BYTES = 4 << 10
+_MAX_HISTORY_IMPORT_ENTRIES = 10_000
+_MAX_UINT64 = 2**64 - 1
 
 
-def _valid_name(value: str) -> bool:
+def _composer_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
+def _utf8_size(
+    value: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+) -> int:
+    try:
+        return len(value.encode("utf-8"))
+    except UnicodeEncodeError as error:
+        raise _composer_argument(
+            f"{parameter} must contain valid Unicode text",
+            parameter,
+            source,
+            address=address,
+        ) from error
+
+
+def _safe_failure_digest(error: BaseException) -> str:
+    try:
+        selected = (str(error) or type(error).__name__).replace("\x00", "?")
+        encoded = selected.encode("utf-8")
+    except BaseException:
+        return "external callback failed: internal"
+    if len(encoded) <= _MAX_COMPLETION_DETAIL_BYTES:
+        return selected
+    marker = "…"
+    prefix_limit = _MAX_COMPLETION_DETAIL_BYTES - len(marker.encode("utf-8"))
+    return encoded[:prefix_limit].decode("utf-8", errors="ignore").rstrip() + marker
+
+
+def _valid_name(value: object) -> bool:
     return (
         isinstance(value, str)
         and 0 < len(value) <= 128
@@ -72,15 +123,43 @@ def _valid_name(value: str) -> bool:
     )
 
 
-def _stable_name(value: str, label: str) -> str:
-    if value and not _valid_name(value):
-        raise PropertyError(f"{label} must be empty or a stable name")
+def _stable_name(
+    value: str,
+    label: str,
+    *,
+    source: str | None = None,
+) -> str:
+    if not isinstance(value, str) or (value and not _valid_name(value)):
+        message = f"{label} must be empty or a stable name"
+        if source is not None:
+            raise _composer_argument(
+                message,
+                label,
+                source,
+                context={"maximum_characters": 128},
+            )
+        raise PropertyError(message)
     return value
 
 
-def _bounded(value: int, minimum: int, maximum: int, label: str) -> int:
+def _bounded(
+    value: int,
+    minimum: int,
+    maximum: int,
+    label: str,
+    *,
+    source: str | None = None,
+) -> int:
     if type(value) is not int or not minimum <= value <= maximum:
-        raise PropertyError(f"{label} must be in [{minimum}, {maximum}]")
+        message = f"{label} must be in [{minimum}, {maximum}]"
+        if source is not None:
+            raise _composer_argument(
+                message,
+                label,
+                source,
+                context={"minimum": minimum, "maximum": maximum},
+            )
+        raise PropertyError(message)
     return value
 
 
@@ -99,19 +178,58 @@ class AgentComposerConfig:
     persist_draft: bool = False
 
     def __post_init__(self) -> None:
-        _bounded(self.history_capacity, 1, 10_000, "history_capacity")
-        _bounded(self.undo_capacity, 1, 10_000, "undo_capacity")
-        _bounded(self.undo_bytes, 1, 64 << 20, "undo_bytes")
-        _bounded(self.max_paste_bytes, 1, MAX_COMPOSER_PASTE_BYTES, "max_paste_bytes")
-        _bounded(self.completion_budget_ms, 1, 5_000, "completion_budget_ms")
-        _bounded(self.completion_candidates, 1, 1_000, "completion_candidates")
-        _bounded(self.submission_timeout_ms, 1, 300_000, "submission_timeout_ms")
-        _stable_name(self.completion_adapter, "completion_adapter")
-        _stable_name(self.highlight_transform, "highlight_transform")
+        source = "avui.widgets.AgentComposerConfig"
+        _bounded(
+            self.history_capacity,
+            1,
+            10_000,
+            "history_capacity",
+            source=source,
+        )
+        _bounded(self.undo_capacity, 1, 10_000, "undo_capacity", source=source)
+        _bounded(self.undo_bytes, 1, 64 << 20, "undo_bytes", source=source)
+        _bounded(
+            self.max_paste_bytes,
+            1,
+            MAX_COMPOSER_PASTE_BYTES,
+            "max_paste_bytes",
+            source=source,
+        )
+        _bounded(
+            self.completion_budget_ms,
+            1,
+            5_000,
+            "completion_budget_ms",
+            source=source,
+        )
+        _bounded(
+            self.completion_candidates,
+            1,
+            1_000,
+            "completion_candidates",
+            source=source,
+        )
+        _bounded(
+            self.submission_timeout_ms,
+            1,
+            300_000,
+            "submission_timeout_ms",
+            source=source,
+        )
+        _stable_name(self.completion_adapter, "completion_adapter", source=source)
+        _stable_name(self.highlight_transform, "highlight_transform", source=source)
         if type(self.persist_history) is not bool:
-            raise TypeError("persist_history must be a boolean")
+            raise _composer_argument(
+                "persist_history must be a boolean",
+                "persist_history",
+                source,
+            )
         if type(self.persist_draft) is not bool:
-            raise TypeError("persist_draft must be a boolean")
+            raise _composer_argument(
+                "persist_draft must be a boolean",
+                "persist_draft",
+                source,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,22 +239,49 @@ class PromptTemplateAsset:
     parameters: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        source = "avui.widgets.PromptTemplateAsset"
         if not _valid_name(self.name):
-            raise ValueError("prompt template requires a stable name")
-        if (
-            not isinstance(self.text, str)
-            or len(self.text.encode("utf-8")) > _MAX_TEMPLATE_BYTES
-        ):
-            raise ValueError("prompt template text must be bounded to 1 MiB")
+            raise _composer_argument(
+                "prompt template requires a stable name",
+                "name",
+                source,
+                context={"maximum_characters": 128},
+            )
+        if not isinstance(self.text, str):
+            raise _composer_argument(
+                "prompt template text must be a string",
+                "text",
+                source,
+            )
+        if _utf8_size(self.text, "text", source) > _MAX_TEMPLATE_BYTES:
+            raise _composer_argument(
+                "prompt template text must be bounded to 1 MiB",
+                "text",
+                source,
+                context={"maximum_bytes": _MAX_TEMPLATE_BYTES},
+            )
         if (
             not isinstance(self.parameters, tuple)
             or len(self.parameters) > _MAX_TEMPLATE_PARAMETERS
         ):
-            raise ValueError("prompt template parameters must be a bounded tuple")
-        if len(set(self.parameters)) != len(self.parameters) or any(
-            not _valid_name(parameter) for parameter in self.parameters
-        ):
-            raise ValueError("prompt template parameters must be unique stable names")
+            raise _composer_argument(
+                "prompt template parameters must be a bounded tuple",
+                "parameters",
+                source,
+                context={"maximum_items": _MAX_TEMPLATE_PARAMETERS},
+            )
+        if any(not _valid_name(parameter) for parameter in self.parameters):
+            raise _composer_argument(
+                "prompt template parameters must be stable names",
+                "parameters",
+                source,
+            )
+        if len(set(self.parameters)) != len(self.parameters):
+            raise _composer_argument(
+                "prompt template parameters must be unique",
+                "parameters",
+                source,
+            )
 
 
 class PromptTemplateRegistry:
@@ -145,17 +290,36 @@ class PromptTemplateRegistry:
 
     def add(self, asset: PromptTemplateAsset) -> None:
         if not isinstance(asset, PromptTemplateAsset):
-            raise TypeError("prompt template registry requires a PromptTemplateAsset")
+            raise _composer_argument(
+                "prompt template registry requires a PromptTemplateAsset",
+                "asset",
+                "avui.widgets.PromptTemplateRegistry.add",
+            )
         if asset.name in self._assets:
-            raise ValueError(f"prompt-template.duplicate: {asset.name!r}")
+            raise _composer_argument(
+                f"prompt-template.duplicate: {asset.name!r}",
+                "asset",
+                "avui.widgets.PromptTemplateRegistry.add",
+                context={"name": asset.name},
+            )
         self._assets[asset.name] = asset
 
     def remove(self, name: str) -> bool:
+        if not isinstance(name, str):
+            raise _composer_argument(
+                "prompt template removal name must be a string",
+                "name",
+                "avui.widgets.PromptTemplateRegistry.remove",
+            )
         return self._assets.pop(name, None) is not None
 
     def lookup(self, name: str) -> PromptTemplateAsset | None:
         if not isinstance(name, str):
-            raise TypeError("prompt template lookup name must be a string")
+            raise _composer_argument(
+                "prompt template lookup name must be a string",
+                "name",
+                "avui.widgets.PromptTemplateRegistry.lookup",
+            )
         return self._assets.get(name)
 
     @property
@@ -163,34 +327,65 @@ class PromptTemplateRegistry:
         return tuple(sorted(self._assets))
 
     def expand(self, name: str, parameters: Mapping[str, Any] | None = None) -> str:
+        source = "avui.widgets.PromptTemplateRegistry.expand"
         asset = self.lookup(name)
         if asset is None:
-            raise ValueError(f"prompt-template.unknown: no asset named {name!r}")
+            raise _composer_argument(
+                f"prompt-template.unknown: no asset named {name!r}",
+                "name",
+                source,
+                context={"name": name},
+            )
         selected = {} if parameters is None else parameters
         if not isinstance(selected, Mapping) or any(
             not isinstance(key, str) for key in selected
         ):
-            raise TypeError("prompt template parameters must be a string-keyed mapping")
+            raise _composer_argument(
+                "prompt template parameters must be a string-keyed mapping",
+                "parameters",
+                source,
+            )
         declared = set(asset.parameters)
         unknown = set(selected) - declared
         missing = declared - set(selected)
         if unknown:
-            raise ValueError(f"prompt-template.parameters: unknown {min(unknown)!r}")
+            unknown_name = min(unknown)
+            raise _composer_argument(
+                f"prompt-template.parameters: unknown {unknown_name!r}",
+                "parameters",
+                source,
+                context={"unknown": unknown_name},
+            )
         if missing:
-            raise ValueError(f"prompt-template.parameters: missing {min(missing)!r}")
+            missing_name = min(missing)
+            raise _composer_argument(
+                f"prompt-template.parameters: missing {missing_name!r}",
+                "parameters",
+                source,
+                context={"missing": missing_name},
+            )
         output = asset.text
         for parameter in asset.parameters:
             value = selected[parameter]
             if value is None or type(value) not in {str, bool, int, float}:
-                raise ValueError(
-                    f"prompt-template.parameters: {parameter!r} must be scalar"
+                raise _composer_argument(
+                    f"prompt-template.parameters: {parameter!r} must be scalar",
+                    "parameters",
+                    source,
+                    context={"parameter_name": parameter},
                 )
             replacement = (
                 "true" if value is True else "false" if value is False else str(value)
             )
+            _utf8_size(replacement, "parameters", source)
             output = output.replace("{{" + parameter + "}}", replacement)
-            if len(output.encode("utf-8")) > _MAX_TEMPLATE_BYTES:
-                raise ValueError("prompt-template.expansion: result exceeds 1 MiB")
+            if _utf8_size(output, "parameters", source) > _MAX_TEMPLATE_BYTES:
+                raise _composer_argument(
+                    "prompt-template.expansion: result exceeds 1 MiB",
+                    "parameters",
+                    source,
+                    context={"maximum_bytes": _MAX_TEMPLATE_BYTES},
+                )
         return output
 
 
@@ -201,11 +396,25 @@ class AgentCompletionCandidate:
     detail: str = ""
 
     def __post_init__(self) -> None:
-        if not all(
-            isinstance(value, str)
-            for value in (self.insert_text, self.display, self.detail)
+        source = "avui.widgets.AgentCompletionCandidate"
+        for name, value, maximum in (
+            ("insert_text", self.insert_text, _MAX_COMPLETION_TEXT_BYTES),
+            ("display", self.display, _MAX_COMPLETION_TEXT_BYTES),
+            ("detail", self.detail, _MAX_COMPLETION_DETAIL_BYTES),
         ):
-            raise TypeError("completion candidate fields must be strings")
+            if not isinstance(value, str):
+                raise _composer_argument(
+                    "completion candidate fields must be strings",
+                    name,
+                    source,
+                )
+            if _utf8_size(value, name, source) > maximum:
+                raise _composer_argument(
+                    f"completion candidate {name} exceeds its byte bound",
+                    name,
+                    source,
+                    context={"maximum_bytes": maximum},
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +425,37 @@ class AgentCompletionRequest:
     budget_ms: int = DEFAULT_COMPOSER_COMPLETION_BUDGET_MS
     candidate_limit: int = DEFAULT_COMPOSER_COMPLETION_CANDIDATES
 
+    def __post_init__(self) -> None:
+        source = "avui.widgets.AgentCompletionRequest"
+        if type(self.id) is not int or not 1 <= self.id <= _MAX_UINT64:
+            raise _composer_argument(
+                "completion request id must be a positive unsigned integer",
+                "id",
+                source,
+                context={"minimum": 1, "maximum": _MAX_UINT64},
+            )
+        if not isinstance(self.text, str):
+            raise _composer_argument(
+                "completion request text must be a string",
+                "text",
+                source,
+            )
+        _utf8_size(self.text, "text", source)
+        if not isinstance(self.cursor, TextLocation):
+            raise _composer_argument(
+                "completion request cursor must be a TextLocation",
+                "cursor",
+                source,
+            )
+        _bounded(self.budget_ms, 1, 5_000, "budget_ms", source=source)
+        _bounded(
+            self.candidate_limit,
+            1,
+            1_000,
+            "candidate_limit",
+            source=source,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class AgentCompletionResult:
@@ -223,16 +463,77 @@ class AgentCompletionResult:
     candidates: tuple[AgentCompletionCandidate, ...] = ()
     error: str = ""
 
+    def __post_init__(self) -> None:
+        source = "avui.widgets.AgentCompletionResult"
+        if type(self.ok) is not bool:
+            raise _composer_argument(
+                "completion result status must be a boolean",
+                "ok",
+                source,
+            )
+        if not isinstance(self.candidates, tuple) or len(self.candidates) > 1_000:
+            raise _composer_argument(
+                "completion result candidates must be a bounded tuple",
+                "candidates",
+                source,
+                context={"maximum_items": 1_000},
+            )
+        if any(
+            not isinstance(candidate, AgentCompletionCandidate)
+            for candidate in self.candidates
+        ):
+            raise _composer_argument(
+                "completion result candidates must be typed",
+                "candidates",
+                source,
+            )
+        if not isinstance(self.error, str):
+            raise _composer_argument(
+                "completion result error must be a string",
+                "error",
+                source,
+            )
+        if _utf8_size(self.error, "error", source) > _MAX_COMPLETION_DETAIL_BYTES:
+            raise _composer_argument(
+                "completion result error exceeds its byte bound",
+                "error",
+                source,
+                context={"maximum_bytes": _MAX_COMPLETION_DETAIL_BYTES},
+            )
+        if self.ok and self.error:
+            raise _composer_argument(
+                "successful completion results cannot carry an error",
+                "error",
+                source,
+            )
+        if not self.ok and (self.candidates or not self.error):
+            parameter = "candidates" if self.candidates else "error"
+            raise _composer_argument(
+                "failed completion results require one diagnostic and no candidates",
+                parameter,
+                source,
+            )
+
     @classmethod
     def success(
         cls, candidates: Sequence[AgentCompletionCandidate]
     ) -> AgentCompletionResult:
+        if isinstance(candidates, (str, bytes)) or not isinstance(candidates, Sequence):
+            raise _composer_argument(
+                "completion success candidates must be a sequence",
+                "candidates",
+                "avui.widgets.AgentCompletionResult.success",
+            )
         return cls(True, tuple(candidates), "")
 
     @classmethod
     def failure(cls, error: str) -> AgentCompletionResult:
         if not isinstance(error, str) or not error:
-            raise ValueError("completion failure requires a diagnostic")
+            raise _composer_argument(
+                "completion failure requires a diagnostic",
+                "error",
+                "avui.widgets.AgentCompletionResult.failure",
+            )
         return cls(False, (), error)
 
 
@@ -250,15 +551,35 @@ class AgentCompletionRegistration:
     adapter: CompletionAdapter
 
     def __post_init__(self) -> None:
+        source = "avui.widgets.AgentCompletionRegistration"
         if not _valid_name(self.name):
-            raise ValueError("completion registration requires a stable name")
-        if (
-            not isinstance(self.provider_id, str)
-            or not 0 < len(self.provider_id) <= 256
-        ):
-            raise ValueError("completion registration requires a bounded provider ID")
+            raise _composer_argument(
+                "completion registration requires a stable name",
+                "name",
+                source,
+                context={"maximum_characters": 128},
+            )
+        if not isinstance(self.provider_id, str):
+            raise _composer_argument(
+                "completion registration requires a bounded provider ID",
+                "provider_id",
+                source,
+                context={"maximum_bytes": 256},
+            )
+        provider_size = _utf8_size(self.provider_id, "provider_id", source)
+        if not self.provider_id or provider_size > 256:
+            raise _composer_argument(
+                "completion registration requires a bounded provider ID",
+                "provider_id",
+                source,
+                context={"maximum_bytes": 256},
+            )
         if not callable(self.adapter):
-            raise TypeError("completion adapter must be callable")
+            raise _composer_argument(
+                "completion adapter must be callable",
+                "adapter",
+                source,
+            )
 
 
 class AgentCompletionRegistry:
@@ -267,17 +588,36 @@ class AgentCompletionRegistry:
 
     def add(self, registration: AgentCompletionRegistration) -> None:
         if not isinstance(registration, AgentCompletionRegistration):
-            raise TypeError("completion registry requires a typed registration")
+            raise _composer_argument(
+                "completion registry requires a typed registration",
+                "registration",
+                "avui.widgets.AgentCompletionRegistry.add",
+            )
         if registration.name in self._adapters:
-            raise ValueError(f"agent-completion.duplicate: {registration.name!r}")
+            raise _composer_argument(
+                f"agent-completion.duplicate: {registration.name!r}",
+                "registration",
+                "avui.widgets.AgentCompletionRegistry.add",
+                context={"name": registration.name},
+            )
         self._adapters[registration.name] = registration
 
     def remove(self, name: str) -> bool:
+        if not isinstance(name, str):
+            raise _composer_argument(
+                "completion removal name must be a string",
+                "name",
+                "avui.widgets.AgentCompletionRegistry.remove",
+            )
         return self._adapters.pop(name, None) is not None
 
     def lookup(self, name: str) -> AgentCompletionRegistration | None:
         if not isinstance(name, str):
-            raise TypeError("completion lookup name must be a string")
+            raise _composer_argument(
+                "completion lookup name must be a string",
+                "name",
+                "avui.widgets.AgentCompletionRegistry.lookup",
+            )
         return self._adapters.get(name)
 
     @property
@@ -297,7 +637,11 @@ class ComposerExternalEditorService(ABC):
 class CallbackComposerExternalEditor(ComposerExternalEditorService):
     def __init__(self, callback: Callable[[str], str | None]) -> None:
         if not callable(callback):
-            raise TypeError("external editor callback must be callable")
+            raise _composer_argument(
+                "external editor callback must be callable",
+                "callback",
+                "avui.widgets.CallbackComposerExternalEditor",
+            )
         self._callback: Callable[[str], str | None] | None = callback
 
     @property
@@ -308,6 +652,14 @@ class CallbackComposerExternalEditor(ComposerExternalEditorService):
         self._callback = None
 
     def edit(self, draft: str) -> str | None:
+        source = "avui.widgets.CallbackComposerExternalEditor.edit"
+        if not isinstance(draft, str):
+            raise _composer_argument(
+                "external editor draft must be a string",
+                "draft",
+                source,
+            )
+        _utf8_size(draft, "draft", source)
         callback = self._callback
         if callback is None:
             raise WidgetError(
@@ -318,7 +670,13 @@ class CallbackComposerExternalEditor(ComposerExternalEditorService):
             )
         result = callback(draft)
         if result is not None and not isinstance(result, str):
-            raise TypeError("external editor must return text or None")
+            raise _composer_argument(
+                "external editor must return text or None",
+                "callback.return",
+                source,
+            )
+        if result is not None:
+            _utf8_size(result, "callback.return", source)
         return result
 
 
@@ -329,9 +687,17 @@ class ManagedComposerExternalEditor(ComposerExternalEditorService):
         self, session: RuntimeSession, callback: Callable[[str], str | None]
     ) -> None:
         if not isinstance(session, RuntimeSession):
-            raise TypeError("managed composer editor requires a RuntimeSession")
+            raise _composer_argument(
+                "managed composer editor requires a RuntimeSession",
+                "session",
+                "avui.widgets.ManagedComposerExternalEditor",
+            )
         if not callable(callback):
-            raise TypeError("external editor callback must be callable")
+            raise _composer_argument(
+                "external editor callback must be callable",
+                "callback",
+                "avui.widgets.ManagedComposerExternalEditor",
+            )
         self._session: RuntimeSession | None = session
         self._callback: Callable[[str], str | None] | None = callback
 
@@ -344,6 +710,14 @@ class ManagedComposerExternalEditor(ComposerExternalEditorService):
         self._callback = None
 
     def edit(self, draft: str) -> str | None:
+        source = "avui.widgets.ManagedComposerExternalEditor.edit"
+        if not isinstance(draft, str):
+            raise _composer_argument(
+                "external editor draft must be a string",
+                "draft",
+                source,
+            )
+        _utf8_size(draft, "draft", source)
         session = self._session
         callback = self._callback
         if session is None or callback is None:
@@ -355,7 +729,13 @@ class ManagedComposerExternalEditor(ComposerExternalEditorService):
             )
         result = session.suspend_for(lambda: callback(draft))
         if result is not None and not isinstance(result, str):
-            raise TypeError("external editor must return text or None")
+            raise _composer_argument(
+                "external editor must return text or None",
+                "callback.return",
+                source,
+            )
+        if result is not None:
+            _utf8_size(result, "callback.return", source)
         return result
 
 
@@ -366,6 +746,40 @@ class ComposerPasteRegion:
     bracketed: bool = False
     transport_truncated: bool = False
     source_bytes: int = 0
+
+    def __post_init__(self) -> None:
+        source = "avui.widgets.ComposerPasteRegion"
+        if not isinstance(self.begin, TextLocation):
+            raise _composer_argument(
+                "composer paste begin must be a TextLocation",
+                "begin",
+                source,
+            )
+        if not isinstance(self.end, TextLocation):
+            raise _composer_argument(
+                "composer paste end must be a TextLocation",
+                "end",
+                source,
+            )
+        if type(self.bracketed) is not bool:
+            raise _composer_argument(
+                "composer paste bracketed flag must be a boolean",
+                "bracketed",
+                source,
+            )
+        if type(self.transport_truncated) is not bool:
+            raise _composer_argument(
+                "composer paste transport flag must be a boolean",
+                "transport_truncated",
+                source,
+            )
+        if type(self.source_bytes) is not int or self.source_bytes < 0:
+            raise _composer_argument(
+                "composer paste source_bytes must be a non-negative integer",
+                "source_bytes",
+                source,
+                context={"minimum": 0},
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,9 +817,19 @@ class AgentComposer(TextArea):
         config: WidgetConfig,
         composer_config: AgentComposerConfig | None = None,
     ) -> None:
-        selected = composer_config or AgentComposerConfig()
+        if not isinstance(config, WidgetConfig):
+            raise _composer_argument(
+                "agent composer requires a WidgetConfig",
+                "config",
+                "avui.widgets.AgentComposer",
+            )
+        selected = AgentComposerConfig() if composer_config is None else composer_config
         if not isinstance(selected, AgentComposerConfig):
-            raise TypeError("agent composer config must be typed")
+            raise _composer_argument(
+                "agent composer config must be typed",
+                "composer_config",
+                "avui.widgets.AgentComposer",
+            )
         super().__init__(_composer_widget_config(config))
         self.set_wrap(TextWrap.WORD)
         host = self.properties
@@ -665,7 +1089,11 @@ class AgentComposer(TextArea):
 
     def set_submission_handler(self, handler: SubmissionHandler | None) -> None:
         if handler is not None and not callable(handler):
-            raise TypeError("submission handler must be callable or None")
+            raise self._public_argument_failure(
+                "set_submission_handler",
+                "handler",
+                "submission handler must be callable or None",
+            )
         self._submission_handler = handler
 
     def _snapshot(self) -> _Snapshot:
@@ -791,11 +1219,32 @@ class AgentComposer(TextArea):
 
     def import_history(self, entries: Sequence[str]) -> int:
         if isinstance(entries, (str, bytes)) or not isinstance(entries, Sequence):
-            raise TypeError("history import requires a sequence of strings")
-        imported = 0
-        for entry in entries:
+            raise self._public_argument_failure(
+                "import_history",
+                "entries",
+                "history import requires a sequence of strings",
+            )
+        if len(entries) > _MAX_HISTORY_IMPORT_ENTRIES:
+            raise self._public_argument_failure(
+                "import_history",
+                "entries",
+                "history import exceeds the bounded entry count",
+            )
+        selected: list[str] = []
+        source = "avui.widgets.agent_composer.AgentComposer.import_history"
+        for index, entry in enumerate(entries):
             if not isinstance(entry, str):
-                raise TypeError("history entries must be strings")
+                raise _composer_argument(
+                    "history entries must be strings",
+                    f"entries[{index}]",
+                    source,
+                    address=self.address,
+                    context={"index": index},
+                )
+            _utf8_size(entry, f"entries[{index}]", source, address=self.address)
+            selected.append(entry)
+        imported = 0
+        for entry in selected:
             clean = self._sanitize_paste(entry, False, len(entry.encode("utf-8")))
             if clean:
                 self._history.append(clean)
@@ -832,7 +1281,27 @@ class AgentComposer(TextArea):
         source_bytes: int = 0,
     ) -> bool:
         if not isinstance(value, str):
-            raise TypeError("composer paste must be a string")
+            raise self._public_argument_failure(
+                "paste", "value", "composer paste must be a string"
+            )
+        source = "avui.widgets.agent_composer.AgentComposer.paste"
+        _utf8_size(value, "value", source, address=self.address)
+        if type(bracketed) is not bool:
+            raise self._public_argument_failure(
+                "paste", "bracketed", "composer paste bracketed flag must be a boolean"
+            )
+        if type(transport_truncated) is not bool:
+            raise self._public_argument_failure(
+                "paste",
+                "transport_truncated",
+                "composer paste transport flag must be a boolean",
+            )
+        if type(source_bytes) is not int or source_bytes < 0:
+            raise self._public_argument_failure(
+                "paste",
+                "source_bytes",
+                "composer paste source_bytes must be a non-negative integer",
+            )
         return self._paste_text(
             value,
             bracketed=bracketed,
@@ -955,7 +1424,6 @@ class AgentComposer(TextArea):
         adapter = registration.adapter
         self._next_completion_id += 1
         request_id = self._next_completion_id
-        self._pending_completion_id = request_id
         budget = self._completion_budget_ms.get()
         owner = weakref.ref(self)
 
@@ -967,16 +1435,26 @@ class AgentComposer(TextArea):
                         selected._completion_cancel()
                     except Exception as error:
                         selected._diagnose(
-                            f"agent-composer.complete: cancellation failed: {error}"
+                            "agent-composer.complete: cancellation failed: "
+                            f"{_safe_failure_digest(error)}"
                         )
                     selected._completion_cancel = None
                 selected._finish_completion(
                     request_id, AgentCompletionResult.failure("request timed out")
                 )
 
-        self._completion_timer = self._scheduler.call_later(
+        request = AgentCompletionRequest(
+            request_id,
+            self.value,
+            self.cursor,
+            budget,
+            self._completion_limit.get(),
+        )
+        completion_timer = self._scheduler.call_later(
             budget, timeout, self.widget_scope
         )
+        self._completion_timer = completion_timer
+        self._pending_completion_id = request_id
         queue = self.tree.queue
         coalesce_key = f"agent-composer-completion:{self.identifier}"
 
@@ -1006,23 +1484,19 @@ class AgentComposer(TextArea):
                 with selected._async_counter_lock:
                     selected._dropped_completion_results += 1
 
-        request = AgentCompletionRequest(
-            request_id,
-            self.value,
-            self.cursor,
-            budget,
-            self._completion_limit.get(),
-        )
         try:
             cancel = adapter(request, sink)
             if cancel is not None and not callable(cancel):
-                raise TypeError(
-                    "completion adapter cancellation must be callable or None"
+                raise self._public_argument_failure(
+                    "request_completion",
+                    "adapter.return",
+                    "completion adapter cancellation must be callable or None",
                 )
             self._completion_cancel = cancel
         except Exception as error:
             self._finish_completion(
-                request_id, AgentCompletionResult.failure(str(error))
+                request_id,
+                AgentCompletionResult.failure(_safe_failure_digest(error)),
             )
             return False
         return True
@@ -1075,12 +1549,21 @@ class AgentComposer(TextArea):
             try:
                 self._completion_cancel()
             except Exception as error:
-                self._diagnose(f"agent-composer.complete: cancellation failed: {error}")
+                self._diagnose(
+                    "agent-composer.complete: cancellation failed: "
+                    f"{_safe_failure_digest(error)}"
+                )
         self._completion_cancel = None
         self._pending_completion_id = None
 
     def apply_completion(self, index: int) -> bool:
-        if type(index) is not int or not 0 <= index < len(self._completion_candidates):
+        if type(index) is not int:
+            raise self._public_argument_failure(
+                "apply_completion",
+                "index",
+                "completion candidate index must be an integer",
+            )
+        if not 0 <= index < len(self._completion_candidates):
             return False
         text = self._completion_candidates[index].insert_text
         self._completion_candidates = ()
@@ -1095,7 +1578,7 @@ class AgentComposer(TextArea):
         try:
             expanded = self._templates.expand(name, parameters)
         except (TypeError, ValueError) as error:
-            self._diagnose(f"agent-composer.template: {error}")
+            self._diagnose(f"agent-composer.template: {_safe_failure_digest(error)}")
             return False
         return self.insert(expanded)
 
@@ -1108,14 +1591,27 @@ class AgentComposer(TextArea):
         try:
             edited = self._editor.edit(self.value)
         except Exception as error:
-            self._diagnose(f"agent-composer.external_editor: {error}")
+            self._diagnose(
+                f"agent-composer.external_editor: {_safe_failure_digest(error)}"
+            )
             return False
         if edited is None:
             return False
         if not isinstance(edited, str):
             self._diagnose("agent-composer.external_editor: editor returned non-text")
             return False
-        source_bytes = len(edited.encode("utf-8"))
+        try:
+            source_bytes = _utf8_size(
+                edited,
+                "editor.return",
+                "avui.widgets.agent_composer.AgentComposer.open_external_editor",
+                address=self.address,
+            )
+        except ArgumentError as error:
+            self._diagnose(
+                f"agent-composer.external_editor: {_safe_failure_digest(error)}"
+            )
+            return False
         clean = self._sanitize_paste(edited, False, source_bytes)
         if clean is None:
             return False
@@ -1171,7 +1667,8 @@ class AgentComposer(TextArea):
                     selected._submission_cancel()
                 except Exception as error:
                     selected._diagnose(
-                        f"agent-composer.submit: cancellation failed: {error}"
+                        "agent-composer.submit: cancellation failed: "
+                        f"{_safe_failure_digest(error)}"
                     )
                 selected._submission_cancel = None
             selected._finish_submission(request_id, False, "submission timed out")
@@ -1182,9 +1679,19 @@ class AgentComposer(TextArea):
 
         def done(ok: bool, error: str = "") -> None:
             if type(ok) is not bool or not isinstance(error, str):
-                raise TypeError(
-                    "submission completion requires boolean status and text error"
+                parameter = "ok" if type(ok) is not bool else "error"
+                raise _composer_argument(
+                    "submission completion requires boolean status and text error",
+                    parameter,
+                    "avui.widgets.agent_composer.AgentComposer.submission_done",
+                    address=self.address,
                 )
+            _utf8_size(
+                error,
+                "error",
+                "avui.widgets.agent_composer.AgentComposer.submission_done",
+                address=self.address,
+            )
             selected = owner()
             if queue is None or selected is None:
                 return
@@ -1209,10 +1716,18 @@ class AgentComposer(TextArea):
         try:
             cancel = submission_handler(draft, done)
             if cancel is not None and not callable(cancel):
-                raise TypeError("submission cancellation must be callable or None")
+                raise self._public_argument_failure(
+                    "submit",
+                    "handler.return",
+                    "submission cancellation must be callable or None",
+                )
             self._submission_cancel = cancel
         except Exception as error:
-            self._finish_submission(request_id, False, str(error))
+            self._finish_submission(
+                request_id,
+                False,
+                _safe_failure_digest(error),
+            )
             return False
         return True
 
@@ -1247,7 +1762,10 @@ class AgentComposer(TextArea):
             try:
                 self._submission_cancel()
             except Exception as error:
-                self._diagnose(f"agent-composer.submit: cancellation failed: {error}")
+                self._diagnose(
+                    "agent-composer.submit: cancellation failed: "
+                    f"{_safe_failure_digest(error)}"
+                )
         self._submission_cancel = None
         self._submission_pending = False
         self._pending_submission_id = 0

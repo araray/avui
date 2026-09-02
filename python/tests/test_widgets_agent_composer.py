@@ -9,6 +9,7 @@ import weakref
 
 import pytest
 
+from avui import ArgumentError
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.commands import CommandContext, CommandRegistry, CommandStatus
 from avui.core import Lifecycle, Rect, Size
@@ -28,17 +29,12 @@ from avui.runtime import (
     VirtualClock,
     lane_capacity,
 )
-from avui.widget import (
-    PropertyError,
-    WidgetConfig,
-    WidgetRegistry,
-    WidgetTree,
-    WidgetTreeConfig,
-)
+from avui.widget import WidgetConfig, WidgetRegistry, WidgetTree, WidgetTreeConfig
 from avui.widgets import (
     AgentCompletionCandidate,
     AgentCompletionRegistration,
     AgentCompletionRegistry,
+    AgentCompletionRequest,
     AgentCompletionResult,
     AgentComposer,
     AgentComposerConfig,
@@ -123,8 +119,14 @@ def composer_harness(
 
 
 def test_config_template_and_completion_registries_are_bounded_plain_data() -> None:
-    with pytest.raises(PropertyError, match="paste"):
+    with pytest.raises(ArgumentError, match="paste") as config_failure:
         AgentComposerConfig(max_paste_bytes=1 << 20)
+    assert config_failure.value.context == {
+        "maximum": (1 << 20) - 1,
+        "minimum": 1,
+        "parameter": "max_paste_bytes",
+        "source": "avui.widgets.AgentComposerConfig",
+    }
     with pytest.raises(ValueError, match="stable name"):
         PromptTemplateAsset("bad name", "text")
 
@@ -152,6 +154,120 @@ def test_config_template_and_completion_registries_are_bounded_plain_data() -> N
     assert completions.lookup("local.words") is registration
     with pytest.raises(ValueError, match="duplicate"):
         completions.add(registration)
+
+
+def test_composer_plain_data_and_registry_arguments_fail_structurally() -> None:
+    with pytest.raises(ArgumentError) as candidate_failure:
+        AgentCompletionCandidate("ok", detail="x" * ((4 << 10) + 1))
+    assert candidate_failure.value.context == {
+        "maximum_bytes": 4 << 10,
+        "parameter": "detail",
+        "source": "avui.widgets.AgentCompletionCandidate",
+    }
+
+    with pytest.raises(ArgumentError) as request_failure:
+        AgentCompletionRequest(1, "draft", object())  # type: ignore[arg-type]
+    assert request_failure.value.context == {
+        "parameter": "cursor",
+        "source": "avui.widgets.AgentCompletionRequest",
+    }
+
+    with pytest.raises(ArgumentError) as result_failure:
+        AgentCompletionResult(True, [])  # type: ignore[arg-type]
+    assert result_failure.value.context == {
+        "maximum_items": 1_000,
+        "parameter": "candidates",
+        "source": "avui.widgets.AgentCompletionResult",
+    }
+
+    templates = PromptTemplateRegistry()
+    completions = AgentCompletionRegistry()
+    with pytest.raises(ArgumentError) as template_remove:
+        templates.remove([])  # type: ignore[arg-type]
+    assert template_remove.value.context == {
+        "parameter": "name",
+        "source": "avui.widgets.PromptTemplateRegistry.remove",
+    }
+    with pytest.raises(ArgumentError) as completion_remove:
+        completions.remove([])  # type: ignore[arg-type]
+    assert completion_remove.value.context == {
+        "parameter": "name",
+        "source": "avui.widgets.AgentCompletionRegistry.remove",
+    }
+
+
+def test_history_import_is_validated_atomically_and_paste_metadata_is_typed() -> None:
+    composer = AgentComposer(WidgetConfig("composer-errors"))
+    composer.import_history(["existing"])
+
+    with pytest.raises(ArgumentError) as history_failure:
+        composer.import_history(["would-have-been-added", object()])  # type: ignore[list-item]
+    assert history_failure.value.context == {
+        "address": "avui://app/avui/view/main/widget/composer-errors",
+        "index": 1,
+        "parameter": "entries[1]",
+        "source": "avui.widgets.agent_composer.AgentComposer.import_history",
+    }
+    assert composer.history == ("existing",)
+
+    with pytest.raises(ArgumentError) as paste_failure:
+        composer.paste("safe", source_bytes=-1)
+    assert paste_failure.value.context == {
+        "address": "avui://app/avui/view/main/widget/composer-errors",
+        "parameter": "source_bytes",
+        "source": "avui.widgets.agent_composer.AgentComposer.paste",
+    }
+    assert composer.value == "" and composer.paste_region is None
+
+
+def test_external_editor_contract_failures_are_structured() -> None:
+    with pytest.raises(ArgumentError) as callback_failure:
+        CallbackComposerExternalEditor(object())  # type: ignore[arg-type]
+    assert callback_failure.value.context == {
+        "parameter": "callback",
+        "source": "avui.widgets.CallbackComposerExternalEditor",
+    }
+
+    editor = CallbackComposerExternalEditor(lambda _draft: object())  # type: ignore[arg-type,return-value]
+    with pytest.raises(ArgumentError) as return_failure:
+        editor.edit("draft")
+    assert return_failure.value.context == {
+        "parameter": "callback.return",
+        "source": "avui.widgets.CallbackComposerExternalEditor.edit",
+    }
+
+
+def test_hostile_adapter_failures_are_bounded_without_str_cascades() -> None:
+    class HostileFailure(Exception):
+        def __str__(self) -> str:
+            raise AssertionError("diagnostic conversion failed")
+
+    completions = AgentCompletionRegistry()
+
+    def fail_completion(_request: Any, _sink: Any) -> None:
+        raise HostileFailure()
+
+    completions.add(
+        AgentCompletionRegistration("hostile.complete", "test", fail_completion)
+    )
+    harness = composer_harness(completions=completions)
+    composer = harness.mount(AgentComposerConfig(completion_adapter="hostile.complete"))
+    assert not composer.request_completion()
+    assert not composer.completion_pending
+    assert any(
+        "external callback failed: internal" in item for item in harness.diagnostics
+    )
+
+    def fail_submission(_draft: str, _done: Any) -> None:
+        raise HostileFailure()
+
+    composer.set_submission_handler(fail_submission)
+    composer.insert("draft")
+    assert not composer.submit()
+    assert not composer.submission_pending and composer.value == "draft"
+    assert any(
+        "external callback failed: internal" in item for item in harness.diagnostics
+    )
 
 
 def test_multiline_grapheme_undo_redo_and_bounded_history_recall() -> None:
