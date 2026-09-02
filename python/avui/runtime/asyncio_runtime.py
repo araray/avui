@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Callable, Coroutine
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-import threading
+from threading import Lock, get_ident
 from typing import Any, TypeVar
 
 from avui.errors import LifecycleError
@@ -72,60 +72,67 @@ class WriterContext:
         self._application_id = application_id
         self._thread_id: int | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._lock = Lock()
 
     @property
     def bound(self) -> bool:
-        return self._thread_id is not None
+        with self._lock:
+            return self._thread_id is not None
 
     @property
     def thread_id(self) -> int | None:
-        return self._thread_id
+        with self._lock:
+            return self._thread_id
 
     @property
     def loop(self) -> asyncio.AbstractEventLoop | None:
-        return self._loop
+        with self._lock:
+            return self._loop
 
     def bind(self, loop: asyncio.AbstractEventLoop) -> None:
         if not isinstance(loop, asyncio.AbstractEventLoop):
             raise TypeError("writer context loop must be an event loop")
-        thread_id = threading.get_ident()
-        if self._thread_id is not None and (
-            self._thread_id != thread_id or self._loop not in {None, loop}
-        ):
-            raise LifecycleError(
-                "application writer context is already bound",
-                code="runtime.writer_context_already_bound",
-                context={
-                    "application_id": self._application_id,
-                    "expected_thread": self._thread_id,
-                    "actual_thread": thread_id,
-                },
-            )
-        self._thread_id = thread_id
-        self._loop = loop
+        thread_id = get_ident()
+        with self._lock:
+            if self._thread_id is not None and (
+                self._thread_id != thread_id or self._loop not in {None, loop}
+            ):
+                raise LifecycleError(
+                    "application writer context is already bound",
+                    code="runtime.writer_context_already_bound",
+                    context={
+                        "application_id": self._application_id,
+                        "expected_thread": self._thread_id,
+                        "actual_thread": thread_id,
+                    },
+                )
+            self._thread_id = thread_id
+            self._loop = loop
 
     def bind_current_thread(self) -> None:
-        thread_id = threading.get_ident()
-        if self._thread_id is not None and self._thread_id != thread_id:
-            raise LifecycleError(
-                "application writer context is already bound",
-                code="runtime.writer_context_already_bound",
-                context={
-                    "application_id": self._application_id,
-                    "expected_thread": self._thread_id,
-                    "actual_thread": thread_id,
-                },
-            )
-        self._thread_id = thread_id
+        thread_id = get_ident()
+        with self._lock:
+            if self._thread_id is not None and self._thread_id != thread_id:
+                raise LifecycleError(
+                    "application writer context is already bound",
+                    code="runtime.writer_context_already_bound",
+                    context={
+                        "application_id": self._application_id,
+                        "expected_thread": self._thread_id,
+                        "actual_thread": thread_id,
+                    },
+                )
+            self._thread_id = thread_id
 
     def assert_current(self, operation: str) -> None:
         if not isinstance(operation, str) or not operation:
             raise ValueError("writer operation must be non-empty text")
-        expected_thread = self._thread_id
+        with self._lock:
+            expected_thread = self._thread_id
+            expected_loop = self._loop
         if expected_thread is None:
             return
-        actual_thread = threading.get_ident()
-        expected_loop = self._loop
+        actual_thread = get_ident()
         try:
             actual_loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -147,8 +154,9 @@ class WriterContext:
 
     def unbind(self) -> None:
         self.assert_current("unbind application writer context")
-        self._thread_id = None
-        self._loop = None
+        with self._lock:
+            self._thread_id = None
+            self._loop = None
 
 
 @dataclass(frozen=True, slots=True)

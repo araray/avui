@@ -14,6 +14,7 @@ from .clock import Clock, SystemClock
 from .queue import DRAIN_CYCLE_BUDGET, RuntimeQueue
 from .scheduler import Scheduler
 from .scope import Scope, ScopeCleanupError, ScopeKind
+from .thread_bridge import ForeignThreadBridge
 from .view import ViewRegistry
 from .widget_worker import WidgetWorkerFacility
 
@@ -142,6 +143,10 @@ class Application:
             self._root_scope,
             self._writer_context,
         )
+        self._foreign_threads = ForeignThreadBridge(
+            self._queue,
+            self._writer_context,
+        )
         self._scheduler = Scheduler(self._clock, self._queue, self._root_scope)
         self._widget_workers = WidgetWorkerFacility(
             self._queue,
@@ -191,6 +196,10 @@ class Application:
     @property
     def async_runtime(self) -> AsyncRuntimeCoordinator:
         return self._async_runtime
+
+    @property
+    def foreign_threads(self) -> ForeignThreadBridge:
+        return self._foreign_threads
 
     @property
     def widget_workers(self) -> WidgetWorkerFacility:
@@ -377,6 +386,7 @@ class Application:
     def _default_shutdown_action(self, name: str) -> None:
         if name == "reject_new_work":
             self._queue.set_shutdown_admission(True)
+            self._foreign_threads.close()
         elif name == "cancel_providers_workers":
             self._root_scope.cancel()
             self._widget_workers.close()

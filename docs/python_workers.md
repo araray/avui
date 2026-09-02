@@ -107,3 +107,43 @@ Fail-fast saturation raises retry-safe `CpuWorkRejectedError` with code
 [`examples/python/scoped_cpu_work.py`](../examples/python/scoped_cpu_work.py)
 for three concurrent isolated computations rendered through a live headless
 application.
+
+## Foreign-thread callbacks
+
+Native libraries and blocking SDKs sometimes invoke callbacks on threads they
+own. Mounted widget or model state must not be changed from those callbacks.
+Use the application adapters instead:
+
+```python
+post = app.post_to_ui(
+    lambda widget: widget.set_text("sample ready"),
+    target=status_label,
+)
+future = app.call_in_loop(
+    lambda widget: (widget.id, widget.text),
+    target=status_label,
+)
+```
+
+`post_to_ui()` returns the existing `PostResult` immediately. It uses the
+bounded internal runtime lane, so saturation is visible as `REJECTED`; it never
+grows a hidden callback queue. `call_in_loop()` uses the same admission path
+and returns an `asyncio.Future` bound to the application loop. Callback results
+and exceptions settle that Future on the UI writer. A rejected call completes
+with retry-safe `LifecycleError` code `runtime.ui_post_rejected`, while
+application shutdown cancels calls whose queued callbacks are discarded.
+
+Pass mounted widget targets through `target=` rather than capturing them in a
+closure. The adapter stores that target weakly, verifies at delivery that it is
+still mounted in this application, and drops the callback (or cancels the
+result Future) after collection, unmount, or disposal. A bound widget method is
+also converted to `WeakMethod` automatically. Calls without a widget target
+remain ordinary zero-argument synchronous callbacks. Awaitable-returning
+callbacks fail fast; async work belongs in an application-owned scoped task.
+
+Direct mutation from a foreign thread still raises
+`runtime.writer_context_violation` in development and tests. The queue wake-up
+uses `loop.call_soon_threadsafe`, but callback execution remains ordered with
+ordinary runtime work and occurs only when that bounded queue is drained. See
+[`examples/python/foreign_thread_updates.py`](../examples/python/foreign_thread_updates.py)
+for a complete headless example.

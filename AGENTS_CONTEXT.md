@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R69; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R70; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -90,7 +90,7 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 658.
-- AVUI-PY-011 through AVUI-PY-013 are complete. RuntimeSession is the canonical
+- AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
   and backend plus mounted widget/property writes share one fail-fast writer
@@ -100,8 +100,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   counters. `Application.workers.run_cpu()` adds bounded spawn-equivalent
   process concurrency, a closed safe-value JSON protocol under the 16 MiB
   cap, picklability preflight without pickle IPC, terminal-handle isolation,
-  and scoped process-tree termination. The next Python concurrency slice is
-  the weak-target foreign-thread adapter pair in AVUI-PY-014.
+  and scoped process-tree termination. Public `Application.post_to_ui()` and
+  `call_in_loop()` now complete the concurrency cluster through a bounded
+  loop-woken queue handoff, application-loop result Futures, and weak mounted-
+  widget targeting that cannot retain or mutate disposed targets.
 - AVUI-AGT-022 is complete in both runtimes. Optional line-editing,
   completion, sanitized history-import, and event-stream adapters use bounded
   application registries and controlled trusted package discovery. Python
@@ -15608,3 +15610,44 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   foreign-thread adapters. Preserve weak widget-target ownership, return a real
   loop Future for calls, reuse the existing writer identity/runtime queue, and
   prove disposed targets cannot be retained or mutated.
+
+### R70 — bounded foreign-thread UI adapters (AVUI-PY-014 COMPLETE)
+
+- Reconciled the final restored Python concurrency row against the canonical
+  runtime instead of adding a second dispatch path. Public
+  `Application.post_to_ui()` and `Application.call_in_loop()` both enter the
+  existing 512-entry bounded Internal runtime lane; its installed async waker
+  uses `loop.call_soon_threadsafe`, while callbacks remain ordered runtime work
+  drained only by the UI-writer loop.
+- `post_to_ui()` returns the existing `PostResult`, including explicit
+  saturation rejection. `call_in_loop()` returns a real `asyncio.Future` bound
+  to the application loop; synchronous results and failures settle it on the
+  writer. Queue rejection becomes retry-safe `LifecycleError` code
+  `runtime.ui_post_rejected`, and shutdown cancels pending Futures before
+  ordinary queue work is discarded, so no accepted waiter can hang.
+- Explicit widget targets are stored only through `weakref.ref`; bound widget
+  methods use `WeakMethod`. Delivery rechecks that the target remains mounted
+  under this exact application address. Collection, unmount, or disposal
+  therefore drops fire-and-forget work and cancels result calls without
+  retaining or mutating the retired widget. Documentation tells callers to
+  pass widget targets explicitly rather than capturing them in closures.
+- The established writer assertion remains the enforcement boundary: direct
+  mounted-widget mutation from a callback thread still raises
+  `runtime.writer_context_violation`. `WriterContext` loop/thread snapshots are
+  now lock-protected so the legal adapter remains well defined under concurrent
+  bind, delivery, and shutdown observation.
+- Added `examples/python/foreign_thread_updates.py`, which simulates a native
+  callback thread, updates two mounted Labels through both adapters, renders
+  the result headlessly, and prints the returned writer-side observation.
+  `docs/python_workers.md`, `examples/README.md`, and the progress matrix now
+  document and mark AVUI-PY-014 Done.
+- Verification passes: complete Python suite **1851 passed, 18 skipped**; 5
+  focused adapter injection/weakness/overflow/shutdown tests; the 30-test
+  async-runtime/public-application/API/all-examples slice; repository Ruff;
+  strict mypy across the 228 production-plus-focused-test files and the 231
+  production/generator/worker/example files; generated API drift; direct
+  example execution; and diff hygiene. No CI/workflow file was touched.
+- Next: reconcile AVUI-PY-021 by moving ProviderManager scheduling and
+  subprocess provider work onto the canonical asyncio provider scopes now
+  available from AVUI-PY-011, without replacing the established bounded
+  provider/backpressure implementation.

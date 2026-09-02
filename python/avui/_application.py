@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+import inspect
 from types import TracebackType
 from typing import TYPE_CHECKING, Literal, TypeVar, overload
 from urllib.parse import quote
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
     from avui.runtime.application import AppState, Application as RuntimeApplication
     from avui.runtime.clock import Clock
     from avui.runtime.event import Event
+    from avui.runtime.queue import PostResult
     from avui.runtime.session import RuntimeSession
     from avui.runtime.workers import ApplicationWorkers
     from avui.style.engine import StyleEngine
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
 
 
 W = TypeVar("W", bound=Widget)
+R = TypeVar("R")
 
 
 @dataclass(slots=True)
@@ -682,6 +685,96 @@ class Application:
         owners = self._owners
         if owners is not None and self._running:
             owners.session.request_shutdown(reason)
+
+    def _ui_target_guard(self) -> Callable[[object], bool]:
+        application_prefix = f"avui://app/{quote(self._id, safe='-._~')}/"
+
+        def target_is_live(candidate: object) -> bool:
+            return (
+                isinstance(candidate, Widget)
+                and candidate.mounted
+                and candidate.address.startswith(application_prefix)
+            )
+
+        return target_is_live
+
+    @overload
+    def post_to_ui(self, callback: Callable[[], object], /) -> PostResult: ...
+
+    @overload
+    def post_to_ui(
+        self,
+        callback: Callable[[W], object],
+        /,
+        *,
+        target: W,
+    ) -> PostResult: ...
+
+    def post_to_ui(
+        self,
+        callback: Callable[..., object],
+        /,
+        *,
+        target: Widget | None = None,
+    ) -> PostResult:
+        """Post a synchronous callback from any thread onto the UI writer."""
+
+        if not callable(callback):
+            raise TypeError("post_to_ui callback must be callable")
+        if target is not None and not isinstance(target, Widget):
+            raise TypeError("post_to_ui target must be a Widget or None")
+        bound_target = getattr(callback, "__self__", None)
+        selected_target = (
+            bound_target
+            if target is None
+            and inspect.ismethod(callback)
+            and isinstance(bound_target, Widget)
+            else target
+        )
+        return self._runtime.foreign_threads.post_to_ui(
+            callback,
+            target=selected_target,
+            target_ready=(None if selected_target is None else self._ui_target_guard()),
+        )
+
+    @overload
+    def call_in_loop(self, callback: Callable[[], R], /) -> asyncio.Future[R]: ...
+
+    @overload
+    def call_in_loop(
+        self,
+        callback: Callable[[W], R],
+        /,
+        *,
+        target: W,
+    ) -> asyncio.Future[R]: ...
+
+    def call_in_loop(
+        self,
+        callback: Callable[..., R],
+        /,
+        *,
+        target: Widget | None = None,
+    ) -> asyncio.Future[R]:
+        """Return an application-loop Future for a callback posted by any thread."""
+
+        if not callable(callback):
+            raise TypeError("call_in_loop callback must be callable")
+        if target is not None and not isinstance(target, Widget):
+            raise TypeError("call_in_loop target must be a Widget or None")
+        bound_target = getattr(callback, "__self__", None)
+        selected_target = (
+            bound_target
+            if target is None
+            and inspect.ismethod(callback)
+            and isinstance(bound_target, Widget)
+            else target
+        )
+        return self._runtime.foreign_threads.call_in_loop(
+            callback,
+            target=selected_target,
+            target_ready=(None if selected_target is None else self._ui_target_guard()),
+        )
 
     def run(self) -> int:
         """Drive a private event loop when the calling thread has none."""

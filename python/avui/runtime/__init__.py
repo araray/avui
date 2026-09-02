@@ -205,6 +205,7 @@ from .cpu_workers import (
     CpuWorkerFacility,
     default_cpu_worker_count,
 )
+from .thread_bridge import ForeignThreadBridge, TargetReady
 from .workers import (
     DEFAULT_BLOCKING_CANCEL_GRACE_MS,
     MAX_BLOCKING_CANCEL_GRACE_MS,
@@ -266,6 +267,7 @@ __all__ = [
     "CpuWorkerCounters",
     "CpuWorkerError",
     "CpuWorkerFacility",
+    "ForeignThreadBridge",
     "Debouncer",
     "EdgePolicy",
     "Event",
@@ -338,6 +340,7 @@ __all__ = [
     "SuspendFramePolicy",
     "Throttler",
     "ThreadExecutor",
+    "TargetReady",
     "ThreadExecutorCounters",
     "ThreadExecutorSubmission",
     "ThreadWorkState",
