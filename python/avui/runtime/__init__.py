@@ -48,8 +48,12 @@ from .event import (
 )
 from .executor import (
     DEFAULT_THREAD_EXECUTOR_QUEUE_CAPACITY,
+    MAX_THREAD_EXECUTOR_QUEUE_CAPACITY,
+    MAX_THREAD_EXECUTOR_WORKERS,
     ThreadExecutor,
     ThreadExecutorCounters,
+    ThreadExecutorSubmission,
+    ThreadWorkState,
     default_executor_pool_size,
 )
 from .interrupt import (
@@ -182,6 +186,15 @@ from .worker_process import (
     make_posix_view_worker_spawner,
     make_windows_view_worker_spawner,
 )
+from .workers import (
+    DEFAULT_BLOCKING_CANCEL_GRACE_MS,
+    MAX_BLOCKING_CANCEL_GRACE_MS,
+    ApplicationWorkers,
+    BlockingOverflowPolicy,
+    BlockingWorkRejectedError,
+    BlockingWorkerConfig,
+    BlockingWorkerCounters,
+)
 from ._win32_worker_process import WindowsViewWorkerChildConnection
 
 _SESSION_EXPORTS = frozenset(
@@ -212,6 +225,7 @@ __all__ = [
     "COMPRESSED_FLAG",
     "DEFAULT_MAX_FRAME",
     "DEFAULT_QUEUE_CAPACITY",
+    "DEFAULT_BLOCKING_CANCEL_GRACE_MS",
     "DEFAULT_THREAD_EXECUTOR_QUEUE_CAPACITY",
     "LANE_COUNT",
     "NO_TIMER",
@@ -221,6 +235,7 @@ __all__ = [
     "STARTUP_STEPS",
     "AppState",
     "Application",
+    "ApplicationWorkers",
     "AsyncRuntimeCoordinator",
     "Clock",
     "Debouncer",
@@ -266,7 +281,10 @@ __all__ = [
     "LifecycleError",
     "LifecycleNotification",
     "Message",
+    "MAX_BLOCKING_CANCEL_GRACE_MS",
     "MAX_QUEUE_CAPACITY",
+    "MAX_THREAD_EXECUTOR_QUEUE_CAPACITY",
+    "MAX_THREAD_EXECUTOR_WORKERS",
     "PostResult",
     "PosixViewWorkerTransport",
     "QueueCounters",
@@ -288,6 +306,12 @@ __all__ = [
     "Throttler",
     "ThreadExecutor",
     "ThreadExecutorCounters",
+    "ThreadExecutorSubmission",
+    "ThreadWorkState",
+    "BlockingOverflowPolicy",
+    "BlockingWorkRejectedError",
+    "BlockingWorkerConfig",
+    "BlockingWorkerCounters",
     "VirtualClock",
     "ViewLifecycleError",
     "ViewLifecycleMode",

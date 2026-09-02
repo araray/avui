@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Coroutine
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 import threading
 from typing import Any, TypeVar
@@ -13,6 +14,21 @@ from avui.errors import LifecycleError
 from .scope import Scope
 
 _T = TypeVar("_T")
+_CURRENT_SCOPE: ContextVar[Scope | None] = ContextVar(
+    "avui_current_runtime_scope",
+    default=None,
+)
+
+
+async def _run_in_scope(
+    scope: Scope,
+    coroutine: Coroutine[Any, Any, _T],
+) -> _T:
+    token = _CURRENT_SCOPE.set(scope)
+    try:
+        return await coroutine
+    finally:
+        _CURRENT_SCOPE.reset(token)
 
 
 class WriterContextError(LifecycleError):
@@ -211,7 +227,10 @@ class _ScopeTaskGroup:
                     "task_name": name,
                 },
             )
-        task = task_group.create_task(coroutine, name=name)
+        task = task_group.create_task(
+            _run_in_scope(self.scope, coroutine),
+            name=name,
+        )
         self.tasks.add(task)
         self.counters = replace(self.counters, active=self.counters.active + 1)
         task.add_done_callback(self._task_done)
@@ -377,6 +396,15 @@ class AsyncRuntimeCoordinator:
     @property
     def forced_tasks(self) -> int:
         return self._forced_tasks
+
+    @property
+    def current_scope(self) -> Scope | None:
+        scope = _CURRENT_SCOPE.get()
+        if scope is not None and self._contains_scope(scope):
+            return scope
+        if self._started and not self._root_scope.cancel_requested:
+            return self._root_scope
+        return None
 
     async def start(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
         selected_loop = loop or asyncio.get_running_loop()

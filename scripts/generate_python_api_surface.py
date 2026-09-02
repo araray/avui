@@ -684,12 +684,45 @@ def compatibility_issues(previous: object, current: object) -> list[str]:
         if new.get("classification") != "stable" and not major_increased:
             issues.append(f"stable symbol downgraded without a major release: {name}")
             continue
-        for field in ("kind", "signature"):
-            if old.get(field) != new.get(field) and not major_increased:
-                issues.append(
-                    f"stable symbol {field} changed without a major release: {name}"
-                )
+        if old.get("kind") != new.get("kind") and not major_increased:
+            issues.append(
+                f"stable symbol kind changed without a major release: {name}"
+            )
+        if (
+            not _signature_is_backward_compatible(
+                old.get("signature"),
+                new.get("signature"),
+            )
+            and not major_increased
+        ):
+            issues.append(
+                f"stable symbol signature changed without a major release: {name}"
+            )
     return issues
+
+
+def _signature_is_backward_compatible(previous: object, current: object) -> bool:
+    """Accept an unchanged signature or optional parameters appended to it."""
+
+    if previous == current:
+        return True
+    if not isinstance(previous, dict) or not isinstance(current, dict):
+        return False
+    if previous.get("return") != current.get("return"):
+        return False
+    previous_parameters = previous.get("parameters")
+    current_parameters = current.get("parameters")
+    if not isinstance(previous_parameters, list) or not isinstance(
+        current_parameters, list
+    ):
+        return False
+    if current_parameters[: len(previous_parameters)] != previous_parameters:
+        return False
+    additions = current_parameters[len(previous_parameters) :]
+    return bool(additions) and all(
+        isinstance(parameter, dict) and "default" in parameter
+        for parameter in additions
+    )
 
 
 def encoded(document: Json) -> str:

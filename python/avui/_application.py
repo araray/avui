@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from types import TracebackType
-from typing import TYPE_CHECKING, TypeVar, overload
+from typing import TYPE_CHECKING, Literal, TypeVar, overload
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from avui.runtime.clock import Clock
     from avui.runtime.event import Event
     from avui.runtime.session import RuntimeSession
+    from avui.runtime.workers import ApplicationWorkers
     from avui.style.engine import StyleEngine
     from avui.tags.index import TagIndex
     from avui.widget.tree import WidgetTree
@@ -91,6 +92,10 @@ class Application:
         title: str = "",
         backend: Backend | Callable[[], Backend] | None = None,
         clock: Clock | None = None,
+        blocking_workers: int = 0,
+        blocking_queue_capacity: int = 1024,
+        blocking_overflow: Literal["fail-fast", "wait"] = "fail-fast",
+        blocking_cancel_grace_ms: int = 2000,
     ) -> None:
         if not isinstance(title, str):
             raise TypeError("Application title must be text")
@@ -110,6 +115,11 @@ class Application:
         from avui.data.binding_resolution import BindingContext
         from avui.runtime.application import Application as RuntimeApplication
         from avui.runtime.event import EventEmitter, EventEmitterOrigin
+        from avui.runtime.workers import (
+            ApplicationWorkers,
+            BlockingOverflowPolicy,
+            BlockingWorkerConfig,
+        )
 
         if clock is not None:
             try:
@@ -133,6 +143,21 @@ class Application:
         self._backend_source = backend
         self._bootstrap = bootstrap_builtins()
         self._runtime: RuntimeApplication = RuntimeApplication(identifier, clock)
+        try:
+            overflow = BlockingOverflowPolicy(blocking_overflow)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                "Application blocking_overflow must be 'fail-fast' or 'wait'"
+            ) from error
+        self.workers: ApplicationWorkers = ApplicationWorkers(
+            self._runtime,
+            BlockingWorkerConfig(
+                workers=blocking_workers,
+                queue_capacity=blocking_queue_capacity,
+                overflow=overflow,
+                cancel_grace_ms=blocking_cancel_grace_ms,
+            ),
+        )
         emitter = EventEmitter(
             self._runtime.next_sequence,
             self._runtime.clock,
@@ -676,18 +701,24 @@ class Application:
             primary = error
         finally:
             self._running = False
+        worker_failure: BaseException | None = None
+        try:
+            await self.workers.shutdown()
+        except BaseException as error:
+            worker_failure = error
         cleanup = self._finish_close()
-        if primary is not None and cleanup:
+        secondary = ([worker_failure] if worker_failure is not None else []) + cleanup
+        if primary is not None and secondary:
             raise BaseExceptionGroup(
                 "application runtime and cleanup failed",
-                [primary, *cleanup],
+                [primary, *secondary],
             ) from primary
         if primary is not None:
             raise primary
-        if len(cleanup) == 1:
-            raise cleanup[0]
-        if cleanup:
-            raise BaseExceptionGroup("application cleanup failed", cleanup)
+        if len(secondary) == 1:
+            raise secondary[0]
+        if secondary:
+            raise BaseExceptionGroup("application cleanup failed", secondary)
         return self._exit_code
 
     def _finish_close(self) -> list[BaseException]:
@@ -721,6 +752,10 @@ class Application:
             errors.append(error)
         try:
             self.providers.close()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            self.workers.close()
         except BaseException as error:
             errors.append(error)
         return errors

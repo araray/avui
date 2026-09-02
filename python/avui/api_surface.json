@@ -47,6 +47,30 @@
             "default": null,
             "kind": "keyword-only",
             "name": "clock"
+          },
+          {
+            "annotation": "int",
+            "default": 0,
+            "kind": "keyword-only",
+            "name": "blocking_workers"
+          },
+          {
+            "annotation": "int",
+            "default": 1024,
+            "kind": "keyword-only",
+            "name": "blocking_queue_capacity"
+          },
+          {
+            "annotation": "Literal['fail-fast', 'wait']",
+            "default": "fail-fast",
+            "kind": "keyword-only",
+            "name": "blocking_overflow"
+          },
+          {
+            "annotation": "int",
+            "default": 2000,
+            "kind": "keyword-only",
+            "name": "blocking_cancel_grace_ms"
           }
         ],
         "return": "None"

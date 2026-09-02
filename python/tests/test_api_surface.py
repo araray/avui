@@ -162,6 +162,31 @@ def test_compatibility_gate_requires_major_release_for_stable_breaks() -> None:
     assert not GENERATOR.compatibility_issues(previous, removed)
 
 
+def test_compatibility_gate_allows_appended_optional_parameters_only() -> None:
+    previous = _manifest()
+    extended = deepcopy(previous)
+    application = next(
+        symbol
+        for symbol in extended["symbols"]
+        if symbol["name"] == "avui.Application"
+    )
+    application["signature"]["parameters"].append(
+        {
+            "annotation": "int",
+            "default": 1,
+            "kind": "keyword-only",
+            "name": "bounded_limit",
+        }
+    )
+    assert not GENERATOR.compatibility_issues(previous, extended)
+
+    del application["signature"]["parameters"][-1]["default"]
+    assert any(
+        "stable symbol signature changed without a major release" in issue
+        for issue in GENERATOR.compatibility_issues(previous, extended)
+    )
+
+
 def test_compatibility_gate_allows_provisional_change_in_minor_release() -> None:
     previous = _manifest()
     current = _without_symbol(previous, "avui.widgets.TreeView")

@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R67; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R68; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -90,12 +90,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 658.
-- AVUI-PY-011 is complete. RuntimeSession is the canonical asyncio loop,
-  application-owned scopes have nested TaskGroups and loop timers, queue work
-  is woken cross-thread but drained only by the loop writer, and backend plus
-  mounted widget/property writes share one fail-fast writer identity. The next
-  Python concurrency slice is the scoped public `run_blocking` service
-  (AVUI-PY-012), followed by `run_cpu` and foreign-thread adapters.
+- AVUI-PY-011 and AVUI-PY-012 are complete. RuntimeSession is the canonical
+  asyncio loop; application-owned scopes have nested TaskGroups and loop
+  timers; queue work is woken cross-thread but drained only by the loop writer;
+  and backend plus mounted widget/property writes share one fail-fast writer
+  identity. `Application.workers.run_blocking()` now adds the scoped, bounded,
+  lazily started thread facility with explicit fail-fast/async-wait overflow,
+  physical queued cancellation, bounded running-thread abandonment, and
+  counters. The next Python concurrency slices are spawn-safe `run_cpu`
+  (AVUI-PY-013) and weak-target foreign-thread adapters (AVUI-PY-014).
 - AVUI-AGT-022 is complete in both runtimes. Optional line-editing,
   completion, sanitized history-import, and event-stream adapters use bounded
   application registries and controlled trusted package discovery. Python
@@ -219,11 +222,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   the Internal lane, invalidates the full frame, preserves the last good theme
   across invalid input or capacity rejection, and stops before teardown. The
   provider-inert one-frame renderer uses the same bounded initial loader.
-- Python now has the same runtime-wide bounded `ThreadExecutor` primitive as
-  native AVUI: fixed workers, a bounded non-blocking submission queue, exact
-  skip/completion/exception counters, contained task failures, and draining
-  idempotent shutdown. This is the off-writer substrate for the active external-
-  theme watcher work.
+- Python owns a runtime-wide bounded `ThreadExecutor`: fixed workers, a bounded
+  non-blocking submission queue, cancellable queued handles, exact skip/
+  completion/exception/cancellation counters, contained task failures, and
+  bounded or non-waiting idempotent shutdown. Its Python-specific defaults are
+  `min(32, CPUs + 4)` workers and 1024 pending calls per recovered file 12; the
+  native executor retains file 03's legacy defaults.
 - The current implementation slice forwards every Python application lifecycle
   transition through the declarative host's ordinary direct-event route. The
   canonical event carries exact from/to/reason fields and the state machine's
@@ -12050,6 +12054,10 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   work, and post-shutdown rejection. Focused tests, Ruff, and strict mypy pass.
   The full gate remains the previous **1473 passed / 18 skipped** until the
   active theme-watcher slice completes. No CI or workflow file was touched.
+- R68 supersedes only this slice's Python defaults and handle/shutdown detail:
+  recovered file 12 requires `min(32, CPUs + 4)` workers and a 1024-call queue,
+  and the executor now exposes cancellable queued submissions plus bounded/
+  non-waiting shutdown. Native defaults remain unchanged.
 
 ### M5b-93 — pure Python theme loading and watcher runtime (AVUI-CFG-022, AVUI-STY-007)
 
@@ -15420,8 +15428,9 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Generator modes now support intentional refresh, stdout publication, exact
   checked-artifact drift detection, and comparison against a prior manifest.
   The compatibility gate uses full SemVer precedence: stable removal,
-  downgrade, runtime-kind change, or signature change requires a major release;
-  provisional names may change in a minor release. Version regression fails.
+  downgrade, runtime-kind change, or a breaking signature change requires a
+  major release; appending optional parameters is compatible. Provisional names
+  may change in a minor release. Version regression fails.
 - Deprecation entries are closed and targeted: each must retain a stable name,
   name a distinct stable replacement, specify a future SemVer removal release,
   use standard `DeprecationWarning`, and carry a structured AVUI diagnostic
@@ -15483,3 +15492,57 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   over the existing bounded ThreadExecutor, including explicit overflow and
   cancellation/abandon accounting. Then add the spawn-safe bounded `run_cpu`
   path (PY-013) and the weak-target foreign-thread adapters (PY-014).
+
+### R68 — scoped bounded Python blocking workers (AVUI-PY-012 COMPLETE)
+
+- Reconciled recovered file 12's complete executor contract with the existing
+  asyncio runtime. The high-level `Application` now owns an inert
+  `ApplicationWorkers` service and exposes the exact public spelling
+  `await app.workers.run_blocking(fn, *args, **kwargs)`. No thread is created
+  during import or construction; the fixed pool starts on the first accepted
+  call while RuntimeSession is active.
+- Application construction owns all thread-facility knobs: zero selects the
+  resolved `min(32, (os.cpu_count() or 1) + 4)` default worker count, the
+  pending queue defaults to 1024, overflow is explicitly `fail-fast` or async
+  `wait`, and cancellation grace defaults to 2000 ms. Worker, queue, and grace
+  inputs have hard finite ceilings. The Python defaults intentionally override
+  file 03's older cross-runtime executor defaults; native behavior is unchanged.
+- Scoped tasks now retain their exact current Scope through a ContextVar.
+  `run_blocking` inherits it, rejects use outside the writer runtime, executes
+  the synchronous callable off the writer thread, and resumes the caller on
+  the loop. Coroutine functions and awaitable results are rejected rather than
+  leaked into a worker.
+- Fail-fast saturation raises retry-safe structured `CommandError` code
+  `runtime.blocking_worker_capacity_exhausted`; wait mode suspends only the
+  caller and never grows or synchronously waits on the UI loop. Queued scope or
+  caller cancellation physically removes the submission. Running Python
+  threads receive one absolute bounded grace from the first cancellation, are
+  then counted as abandoned, and have late results discarded. Application
+  shutdown does not restart an already elapsed grace and never lets an
+  uncooperative daemon thread delay terminal restoration indefinitely.
+- `ThreadExecutor` now returns cancellable submission handles with explicit
+  queued/running/completed/failed/cancelled state, counts physical queued
+  cancellation, validates hard bounds, and supports non-waiting or deadline-
+  bounded idempotent shutdown. Existing `try_submit()` callers remain source-
+  compatible. Immutable service counters expose submitted, rejected, active,
+  completed, failed, cancelled, abandoned, and late-result totals.
+- Added `docs/python_workers.md` and the runnable
+  `examples/python/scoped_blocking_work.py`; the example reads `/proc/loadavg`
+  off-loop, updates a mounted Label after the await, renders headlessly, and is
+  covered by the repository's all-examples subprocess test. The progress matrix
+  marks AVUI-PY-012 Done.
+- The stable `Application` manifest gained only appended optional constructor
+  parameters. The compatibility checker now correctly accepts that backward-
+  compatible case while still rejecting required additions, return changes,
+  removals, downgrades, and kind changes without a major release. The generated
+  packaged manifest and its documentation are current.
+- Verification: complete Python suite `1838 passed, 18 skipped`; focused
+  worker/executor/application/API/example tests pass; repository Ruff is clean;
+  strict mypy is clean across 226 production/script/example files; API manifest
+  compare, regeneration, drift check, and diff hygiene pass. No CI/workflow file
+  was touched.
+- Next: implement AVUI-PY-013 as the public scoped `run_cpu` facility with a
+  spawn-equivalent bounded process pool, picklability checks, the exact 16 MiB
+  argument/result envelope, termination on cancel, and terminal-handle
+  isolation. Then close AVUI-PY-014 with weak-target `post_to_ui` and
+  `call_in_loop` adapters.

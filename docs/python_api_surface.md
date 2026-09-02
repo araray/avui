@@ -22,8 +22,9 @@ python scripts/generate_python_api_surface.py --compare previous.json
 ```
 
 The comparison command permits provisional changes in a minor release. A
-stable removal, downgrade, kind change, or signature change requires a major
-version increase. A deprecation policy entry must name a distinct stable
+stable removal, downgrade, kind change, or breaking signature change requires
+a major version increase; appending optional parameters is compatible. A
+deprecation policy entry must name a distinct stable
 replacement, a future semantic-version removal release, `DeprecationWarning`,
 and a structured AVUI diagnostic code. Runtime code introducing that entry
 must emit both the warning and diagnostic; there are currently no deprecated
