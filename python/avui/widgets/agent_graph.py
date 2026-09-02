@@ -19,15 +19,15 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.core import Point, Rect, Size, Visibility
-from avui.data import TreeModel
-from avui.errors import WidgetError
+from avui.data import IncrementalParserSanitizer, TreeModel
+from avui.errors import ArgumentError, LifecycleError, WidgetError
 from avui.events import EventContext, EventRouter
 from avui.focus import FocusManager
 from avui.layout import LayoutContext
 from avui.render import Painter
 from avui.runtime import Scheduler
 from avui.tags import Provenance, Tag, TagAssignment, validate_assignment
-from avui.text import graphemes, sanitize
+from avui.text._unicode import scalar_text
 from avui.widget import DataWidget, InvalidationClass, PresentationState, Widget, WidgetConfig
 
 from .text_buffer import TextBuffer, TextBufferConfig
@@ -44,6 +44,104 @@ _MAX_EDGES = 1_000_000
 _MAX_NODE_BYTES = 4 * 1024 * 1024
 _MAX_TOTAL_BYTES = 256 * 1024 * 1024
 _MAX_IDENTITY_BYTES = 4096
+_MAX_TAGS_PER_NODE = 4096
+_MAX_MODEL_OBSERVERS = 4096
+_MAX_UNSIGNED_64 = (1 << 64) - 1
+_TEXT_CHUNK_CHARACTERS = 1024
+_DETAIL_BUFFER_MAX_LINES = 10_000
+_DETAIL_BUFFER_MIN_LINE_BYTES = 64
+
+
+def _agent_graph_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: dict[str, object] | None = None,
+    address: str | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+        address=address,
+    )
+
+
+def _bounded_safe_text(
+    value: str,
+    maximum: int,
+    *,
+    label: str,
+    parameter: str,
+    source: str,
+    one_line: bool = False,
+) -> tuple[str, int, int]:
+    """Own and sanitize text without a whole-input transient allocation."""
+
+    if type(value) is not str:
+        raise _agent_graph_argument(
+            f"{label} must be a string",
+            parameter,
+            source,
+        )
+    sanitizer = IncrementalParserSanitizer()
+    fragments: list[str] = []
+    input_bytes = 0
+    output_bytes = 0
+    for offset in range(0, len(value), _TEXT_CHUNK_CHARACTERS):
+        fragment = scalar_text(value[offset : offset + _TEXT_CHUNK_CHARACTERS])
+        input_bytes += len(fragment.encode("utf-8"))
+        if input_bytes > maximum:
+            raise _agent_graph_argument(
+                f"{label} exceeds {maximum} input bytes",
+                parameter,
+                source,
+                context={"maximum_bytes": maximum},
+            )
+        safe = sanitizer.feed(fragment)
+        if one_line:
+            safe = safe.replace("\n", " ").replace("\r", " ")
+        output_bytes += len(safe.encode("utf-8"))
+        if output_bytes > maximum:
+            raise _agent_graph_argument(
+                f"{label} exceeds {maximum} bytes after sanitization",
+                parameter,
+                source,
+                context={"maximum_bytes": maximum},
+            )
+        fragments.append(safe)
+    tail = sanitizer.finish()
+    if tail:
+        if one_line:
+            tail = tail.replace("\n", " ").replace("\r", " ")
+        output_bytes += len(tail.encode("utf-8"))
+        if output_bytes > maximum:
+            raise _agent_graph_argument(
+                f"{label} exceeds {maximum} bytes after sanitization",
+                parameter,
+                source,
+                context={"maximum_bytes": maximum},
+            )
+        fragments.append(tail)
+    return "".join(fragments), input_bytes, output_bytes
+
+
+def _next_counter(value: int, resource: str, source: str) -> int:
+    if value >= _MAX_UNSIGNED_64:
+        raise LifecycleError(
+            f"{resource} exhausted its unsigned 64-bit domain",
+            code="runtime.agent_graph_counter_exhausted",
+            source=source,
+            context={"resource": resource, "maximum": _MAX_UNSIGNED_64},
+            remediation="Create a fresh agent graph model or widget.",
+        )
+    return value + 1
+
+
+def _saturating_counter(value: int) -> int:
+    return min(_MAX_UNSIGNED_64, value + 1)
 
 
 class AgentTaskState(str, Enum):
@@ -72,7 +170,11 @@ _STATE_MARKERS = {
 
 def agent_task_state_marker(state: AgentTaskState) -> str:
     if not isinstance(state, AgentTaskState):
-        raise TypeError("agent task state marker requires AgentTaskState")
+        raise _agent_graph_argument(
+            "agent task state marker requires AgentTaskState",
+            "state",
+            "avui.widgets.agent_task_state_marker",
+        )
     return _STATE_MARKERS[state]
 
 
@@ -84,6 +186,7 @@ class AgentGraphConfig:
     max_total_bytes: int = DEFAULT_AGENT_GRAPH_MAX_TOTAL_BYTES
 
     def __post_init__(self) -> None:
+        source = "avui.widgets.AgentGraphConfig"
         bounds = (
             ("max_nodes", self.max_nodes, 1, _MAX_NODES),
             ("max_edges", self.max_edges, 1, _MAX_EDGES),
@@ -97,8 +200,11 @@ class AgentGraphConfig:
         )
         for name, value, minimum, maximum in bounds:
             if type(value) is not int or not minimum <= value <= maximum:
-                raise ValueError(
-                    f"agent-graph {name} must be in [{minimum}, {maximum}]"
+                raise _agent_graph_argument(
+                    f"agent-graph {name} must be in [{minimum}, {maximum}]",
+                    name,
+                    source,
+                    context={"minimum": minimum, "maximum": maximum},
                 )
 
 
@@ -119,39 +225,242 @@ class AgentGraphNode:
     finished_ms: int | None = None
 
     def __post_init__(self) -> None:
+        source = "avui.widgets.AgentGraphNode"
         if not isinstance(self.kind, AgentGraphNodeKind):
-            raise TypeError("agent graph node kind must be AgentGraphNodeKind")
+            raise _agent_graph_argument(
+                "agent graph node kind must be AgentGraphNodeKind",
+                "kind",
+                source,
+            )
         if not isinstance(self.state, AgentTaskState):
-            raise TypeError("agent graph node state must be AgentTaskState")
-        if not isinstance(self.dependencies, tuple):
-            raise TypeError("agent graph dependencies must be a tuple")
-        if not isinstance(self.tags, tuple) or any(
-            not isinstance(item, TagAssignment) for item in self.tags
+            raise _agent_graph_argument(
+                "agent graph node state must be AgentTaskState",
+                "state",
+                source,
+            )
+        if type(self.dependencies) is not tuple:
+            raise _agent_graph_argument(
+                "agent graph dependencies must be a tuple",
+                "dependencies",
+                source,
+            )
+        if len(self.dependencies) > _MAX_EDGES:
+            raise _agent_graph_argument(
+                "agent graph dependencies exceed their declared ceiling",
+                "dependencies",
+                source,
+                context={"maximum": _MAX_EDGES},
+            )
+        if type(self.tags) is not tuple:
+            raise _agent_graph_argument(
+                "agent graph tags must be a tuple",
+                "tags",
+                source,
+            )
+        if len(self.tags) > _MAX_TAGS_PER_NODE:
+            raise _agent_graph_argument(
+                "agent graph tags exceed their declared ceiling",
+                "tags",
+                source,
+                context={"maximum": _MAX_TAGS_PER_NODE},
+            )
+
+        remaining_input = _MAX_NODE_BYTES
+        total_output = 0
+
+        def own_text(
+            value: str,
+            maximum: int,
+            *,
+            label: str,
+            parameter: str,
+            one_line: bool = False,
+        ) -> str:
+            nonlocal remaining_input, total_output
+            selected, input_bytes, output_bytes = _bounded_safe_text(
+                value,
+                min(maximum, remaining_input),
+                label=label,
+                parameter=parameter,
+                source=source,
+                one_line=one_line,
+            )
+            remaining_input -= input_bytes
+            total_output += output_bytes
+            if total_output > _MAX_NODE_BYTES:
+                raise _agent_graph_argument(
+                    "agent graph node text exceeds its aggregate byte ceiling",
+                    parameter,
+                    source,
+                    context={"maximum_bytes": _MAX_NODE_BYTES},
+                )
+            return selected
+
+        task_id = own_text(
+            self.task_id,
+            _MAX_IDENTITY_BYTES,
+            label="agent graph task ID",
+            parameter="task_id",
+            one_line=True,
+        )
+        if not task_id:
+            raise _agent_graph_argument(
+                "agent graph task ID must be non-empty",
+                "task_id",
+                source,
+            )
+        label = own_text(
+            self.label,
+            _MAX_NODE_BYTES,
+            label="agent graph label",
+            parameter="label",
+            one_line=True,
+        )
+        if not label:
+            raise _agent_graph_argument(
+                "agent graph label must be non-empty",
+                "label",
+                source,
+            )
+        delegated_by = (
+            None
+            if self.delegated_by is None
+            else own_text(
+                self.delegated_by,
+                _MAX_IDENTITY_BYTES,
+                label="agent graph delegation parent",
+                parameter="delegated_by",
+                one_line=True,
+            )
+            or None
+        )
+        dependencies = tuple(
+            own_text(
+                value,
+                _MAX_IDENTITY_BYTES,
+                label="agent graph dependency ID",
+                parameter="dependencies",
+                one_line=True,
+            )
+            for value in self.dependencies
+        )
+        if any(not value for value in dependencies):
+            raise _agent_graph_argument(
+                "agent graph dependency IDs must be non-empty",
+                "dependencies",
+                source,
+            )
+        if len(set(dependencies)) != len(dependencies):
+            raise _agent_graph_argument(
+                "agent graph dependency IDs must be unique",
+                "dependencies",
+                source,
+            )
+        log_link = own_text(
+            self.log_link,
+            _MAX_NODE_BYTES,
+            label="agent graph log link",
+            parameter="log_link",
+            one_line=True,
+        )
+        origin = own_text(
+            self.origin,
+            _MAX_NODE_BYTES,
+            label="agent graph origin",
+            parameter="origin",
+            one_line=True,
+        )
+        approval_id = own_text(
+            self.approval_id,
+            _MAX_IDENTITY_BYTES,
+            label="agent graph approval ID",
+            parameter="approval_id",
+            one_line=True,
+        )
+        detail = own_text(
+            self.detail,
+            _MAX_NODE_BYTES,
+            label="agent graph detail",
+            parameter="detail",
+        )
+
+        tags: list[TagAssignment] = []
+        for item in self.tags:
+            if not isinstance(item, TagAssignment):
+                raise _agent_graph_argument(
+                    "agent graph tags must be TagAssignment values",
+                    "tags",
+                    source,
+                )
+            try:
+                validate_assignment(item.tag, item.provenance)
+            except Exception as error:
+                raise _agent_graph_argument(
+                    "agent graph tag assignment is invalid",
+                    "tags",
+                    source,
+                ) from error
+            tag_bytes = len(item.tag.text.encode("utf-8")) + 1
+            if tag_bytes > remaining_input or total_output + tag_bytes > _MAX_NODE_BYTES:
+                raise _agent_graph_argument(
+                    "agent graph node tags exceed the aggregate byte ceiling",
+                    "tags",
+                    source,
+                    context={"maximum_bytes": _MAX_NODE_BYTES},
+                )
+            remaining_input -= tag_bytes
+            total_output += tag_bytes
+            tags.append(item)
+
+        for name, value in (
+            ("started_ms", self.started_ms),
+            ("finished_ms", self.finished_ms),
         ):
-            raise TypeError("agent graph tags must be TagAssignment values")
+            if value is not None and (
+                type(value) is not int or not 0 <= value <= (1 << 63) - 1
+            ):
+                raise _agent_graph_argument(
+                    f"agent graph {name} must be a non-negative signed-64 integer",
+                    name,
+                    source,
+                    context={"minimum": 0, "maximum": (1 << 63) - 1},
+                )
+        if self.finished_ms is not None and (
+            self.started_ms is None or self.finished_ms < self.started_ms
+        ):
+            raise _agent_graph_argument(
+                "agent graph finished_ms must follow started_ms",
+                "finished_ms",
+                source,
+            )
+
+        object.__setattr__(self, "task_id", task_id)
+        object.__setattr__(self, "label", label)
+        object.__setattr__(self, "delegated_by", delegated_by)
+        object.__setattr__(self, "dependencies", dependencies)
+        object.__setattr__(self, "log_link", log_link)
+        object.__setattr__(self, "origin", origin)
+        object.__setattr__(self, "approval_id", approval_id)
+        object.__setattr__(self, "detail", detail)
+        object.__setattr__(self, "tags", tuple(tags))
 
 
 class AgentGraphError(WidgetError, ValueError):
-    pass
+    default_code = "runtime.agent_graph_invalid"
+    default_remediation = "Correct the agent graph node or operation and retry."
 
 
-def _bounded_text(value: str, maximum: int, *, one_line: bool = False) -> str:
-    if not isinstance(value, str):
-        raise TypeError("agent graph text must be a string")
-    safe = sanitize(value)
-    if one_line:
-        safe = safe.replace("\n", " ").replace("\r", " ")
-    if len(safe.encode()) <= maximum:
-        return safe
-    output: list[str] = []
-    used = 0
-    for cluster in graphemes(safe):
-        size = len(cluster.encode())
-        if used + size > maximum:
-            break
-        output.append(cluster)
-        used += size
-    return "".join(output)
+def _agent_graph_error(
+    message: str,
+    operation: str,
+    *,
+    context: dict[str, object] | None = None,
+) -> AgentGraphError:
+    return AgentGraphError(
+        message,
+        source=f"avui.widgets.AgentGraphModel.{operation}",
+        context=context,
+    )
 
 
 def _terminal(state: AgentTaskState) -> bool:
@@ -166,9 +475,13 @@ class AgentGraphModel:
     """Bounded hierarchy plus validated cross-dependency DAG."""
 
     def __init__(self, config: AgentGraphConfig | None = None) -> None:
-        self._config = config or AgentGraphConfig()
-        if not isinstance(self._config, AgentGraphConfig):
-            raise TypeError("agent graph config must be AgentGraphConfig")
+        if config is not None and not isinstance(config, AgentGraphConfig):
+            raise _agent_graph_argument(
+                "agent graph config must be AgentGraphConfig",
+                "config",
+                "avui.widgets.AgentGraphModel",
+            )
+        self._config = AgentGraphConfig() if config is None else config
         self._nodes: list[AgentGraphNode] = []
         self._index: dict[str, int] = {}
         self._tree_model = TreeModel("agent-graph.tasks", "id")
@@ -221,8 +534,17 @@ class AgentGraphModel:
         return len(self._nodes)
 
     def node(self, task_id: str) -> AgentGraphNode | None:
-        if not isinstance(task_id, str):
-            raise TypeError("agent graph task ID must be a string")
+        owned_id, _input_bytes, _output_bytes = _bounded_safe_text(
+            task_id,
+            _MAX_IDENTITY_BYTES,
+            label="agent graph task ID",
+            parameter="task_id",
+            source="avui.widgets.AgentGraphModel.node",
+            one_line=True,
+        )
+        return self._node_for_owned_id(owned_id)
+
+    def _node_for_owned_id(self, task_id: str) -> AgentGraphNode | None:
         offset = self._index.get(task_id)
         return None if offset is None else self._nodes[offset]
 
@@ -253,31 +575,17 @@ class AgentGraphModel:
 
     def _normalize(self, node: AgentGraphNode) -> AgentGraphNode:
         if not isinstance(node, AgentGraphNode):
-            raise TypeError("agent graph model requires AgentGraphNode values")
-        task_id = _bounded_text(node.task_id, _MAX_IDENTITY_BYTES, one_line=True)
-        if not task_id:
-            raise AgentGraphError("agent-graph node task_id must be non-empty")
-        label = _bounded_text(
-            node.label, self._config.max_node_bytes, one_line=True
-        )
-        if not label:
-            raise AgentGraphError("agent-graph node label must be non-empty")
-        delegated_by = (
-            None
-            if node.delegated_by is None
-            else _bounded_text(
-                node.delegated_by, _MAX_IDENTITY_BYTES, one_line=True
+            raise _agent_graph_argument(
+                "agent graph model requires AgentGraphNode values",
+                "node",
+                "avui.widgets.AgentGraphModel",
             )
-            or None
-        )
-        dependencies = tuple(
-            _bounded_text(value, _MAX_IDENTITY_BYTES, one_line=True)
-            for value in node.dependencies
-        )
-        if any(not value for value in dependencies):
-            raise AgentGraphError("agent-graph dependency IDs must be non-empty")
-        if len(set(dependencies)) != len(dependencies):
-            raise AgentGraphError("agent-graph dependencies must be unique")
+        if len(node.dependencies) > self._config.max_edges:
+            raise _agent_graph_error(
+                "agent-graph node dependencies exceed max_edges",
+                "add_or_replace_node",
+                context={"maximum": self._config.max_edges},
+            )
         tags = tuple(
             sorted(
                 set(node.tags),
@@ -288,34 +596,15 @@ class AgentGraphModel:
             validate_assignment(assignment.tag, assignment.provenance)
         selected = replace(
             node,
-            task_id=task_id,
-            label=label,
-            delegated_by=delegated_by,
-            dependencies=dependencies,
-            log_link=_bounded_text(
-                node.log_link, self._config.max_node_bytes, one_line=True
-            ),
-            origin=_bounded_text(
-                node.origin, self._config.max_node_bytes, one_line=True
-            ),
-            approval_id=_bounded_text(
-                node.approval_id, _MAX_IDENTITY_BYTES, one_line=True
-            ),
-            detail=_bounded_text(node.detail, self._config.max_node_bytes),
+            delegated_by=node.delegated_by or None,
             tags=tags,
         )
-        if selected.started_ms is not None and (
-            type(selected.started_ms) is not int or selected.started_ms < 0
-        ):
-            raise AgentGraphError("agent-graph started_ms must be non-negative")
-        if selected.finished_ms is not None and (
-            type(selected.finished_ms) is not int
-            or selected.started_ms is None
-            or selected.finished_ms < selected.started_ms
-        ):
-            raise AgentGraphError("agent-graph finished_ms must follow started_ms")
         if self._node_bytes(selected) > self._config.max_node_bytes:
-            raise AgentGraphError("agent-graph node exceeds max_node_bytes")
+            raise _agent_graph_error(
+                "agent-graph node exceeds max_node_bytes",
+                "add_or_replace_node",
+                context={"maximum_bytes": self._config.max_node_bytes},
+            )
         return selected
 
     def _dependency_reaches(self, source: str, target: str) -> bool:
@@ -328,7 +617,7 @@ class AgentGraphModel:
             visited.add(current)
             if current == target:
                 return True
-            selected = self.node(current)
+            selected = self._node_for_owned_id(current)
             if selected is not None:
                 stack.extend(selected.dependencies)
         return False
@@ -336,19 +625,38 @@ class AgentGraphModel:
     def _validate_links(self, node: AgentGraphNode, *, replacing: bool) -> None:
         if node.delegated_by is not None:
             if node.delegated_by == node.task_id:
-                raise AgentGraphError("agent-graph node cannot delegate itself")
-            if self.node(node.delegated_by) is None:
-                raise AgentGraphError("agent-graph delegation parent not found")
+                raise _agent_graph_error(
+                    "agent-graph node cannot delegate itself",
+                    "validate_links",
+                    context={"task_id": node.task_id},
+                )
+            if self._node_for_owned_id(node.delegated_by) is None:
+                raise _agent_graph_error(
+                    "agent-graph delegation parent not found",
+                    "validate_links",
+                    context={
+                        "task_id": node.task_id,
+                        "delegated_by": node.delegated_by,
+                    },
+                )
         for dependency in node.dependencies:
             if dependency == node.task_id:
-                raise AgentGraphError("agent-graph node cannot depend on itself")
-            if self.node(dependency) is None:
-                raise AgentGraphError(
-                    f"agent-graph dependency not found: {dependency}"
+                raise _agent_graph_error(
+                    "agent-graph node cannot depend on itself",
+                    "validate_links",
+                    context={"task_id": node.task_id},
+                )
+            if self._node_for_owned_id(dependency) is None:
+                raise _agent_graph_error(
+                    f"agent-graph dependency not found: {dependency}",
+                    "validate_links",
+                    context={"task_id": node.task_id, "dependency": dependency},
                 )
             if replacing and self._dependency_reaches(dependency, node.task_id):
-                raise AgentGraphError(
-                    "agent-graph dependency update would create a cycle"
+                raise _agent_graph_error(
+                    "agent-graph dependency update would create a cycle",
+                    "validate_links",
+                    context={"task_id": node.task_id, "dependency": dependency},
                 )
 
     @staticmethod
@@ -370,6 +678,19 @@ class AgentGraphModel:
             "tags": [assignment.tag.text for assignment in node.tags],
         }
 
+    def _ensure_change_capacity(self, operation: str) -> None:
+        _next_counter(
+            self._revision,
+            "agent graph model revision",
+            f"avui.widgets.AgentGraphModel.{operation}",
+        )
+
+    def _reject_node(self) -> None:
+        self._rejected_nodes = _saturating_counter(self._rejected_nodes)
+
+    def _reject_edge(self) -> None:
+        self._rejected_edges = _saturating_counter(self._rejected_edges)
+
     def _changed(self) -> None:
         self._index = {node.task_id: offset for offset, node in enumerate(self._nodes)}
         self._dependency_edges = sum(len(node.dependencies) for node in self._nodes)
@@ -383,20 +704,28 @@ class AgentGraphModel:
 
     def add_node(self, node: AgentGraphNode) -> bool:
         if len(self._nodes) >= self._config.max_nodes:
-            self._rejected_nodes += 1
-            raise AgentGraphError("agent-graph node bound reached")
+            self._reject_node()
+            raise _agent_graph_error(
+                "agent-graph node bound reached",
+                "add_node",
+                context={"maximum": self._config.max_nodes},
+            )
         try:
             selected = self._normalize(node)
         except Exception:
-            self._rejected_nodes += 1
+            self._reject_node()
             raise
-        if self.node(selected.task_id) is not None:
-            self._rejected_nodes += 1
-            raise AgentGraphError("agent-graph duplicate task_id")
+        if selected.task_id in self._index:
+            self._reject_node()
+            raise _agent_graph_error(
+                "agent-graph duplicate task_id",
+                "add_node",
+                context={"task_id": selected.task_id},
+            )
         try:
             self._validate_links(selected, replacing=False)
         except AgentGraphError:
-            self._rejected_edges += 1
+            self._reject_edge()
             raise
         edges = (
             self._dependency_edges
@@ -405,14 +734,23 @@ class AgentGraphModel:
             + (selected.delegated_by is not None)
         )
         if edges > self._config.max_edges:
-            self._rejected_edges += 1
-            raise AgentGraphError("agent-graph edge bound reached")
+            self._reject_edge()
+            raise _agent_graph_error(
+                "agent-graph edge bound reached",
+                "add_node",
+                context={"maximum": self._config.max_edges},
+            )
         if (
             self._retained_bytes + self._node_bytes(selected)
             > self._config.max_total_bytes
         ):
-            self._rejected_nodes += 1
-            raise AgentGraphError("agent-graph total byte bound reached")
+            self._reject_node()
+            raise _agent_graph_error(
+                "agent-graph total byte bound reached",
+                "add_node",
+                context={"maximum_bytes": self._config.max_total_bytes},
+            )
+        self._ensure_change_capacity("add_node")
         self._tree_model.add_node(
             self._tree_value(selected), selected.delegated_by
         )
@@ -424,19 +762,33 @@ class AgentGraphModel:
         try:
             selected = self._normalize(node)
         except Exception:
-            self._rejected_nodes += 1
+            self._reject_node()
             raise
         offset = self._index.get(selected.task_id)
         if offset is None:
-            self._rejected_nodes += 1
-            raise AgentGraphError("agent-graph task_id not found")
+            self._reject_node()
+            raise _agent_graph_error(
+                "agent-graph task_id not found",
+                "replace_node",
+                context={"task_id": selected.task_id},
+            )
         old = self._nodes[offset]
         if not self._legal_transition(old.state, selected.state):
-            raise AgentGraphError("agent-graph illegal terminal state transition")
+            raise _agent_graph_error(
+                "agent-graph illegal terminal state transition",
+                "replace_node",
+                context={
+                    "task_id": selected.task_id,
+                    "from_state": old.state.value,
+                    "to_state": selected.state.value,
+                },
+            )
+        if old == selected:
+            return False
         try:
             self._validate_links(selected, replacing=True)
         except AgentGraphError:
-            self._rejected_edges += 1
+            self._reject_edge()
             raise
         old_edges = len(old.dependencies) + (old.delegated_by is not None)
         new_edges = len(selected.dependencies) + (selected.delegated_by is not None)
@@ -447,21 +799,28 @@ class AgentGraphModel:
             + new_edges
             > self._config.max_edges
         ):
-            self._rejected_edges += 1
-            raise AgentGraphError("agent-graph edge bound reached")
+            self._reject_edge()
+            raise _agent_graph_error(
+                "agent-graph edge bound reached",
+                "replace_node",
+                context={"maximum": self._config.max_edges},
+            )
         if (
             self._retained_bytes
             - self._node_bytes(old)
             + self._node_bytes(selected)
             > self._config.max_total_bytes
         ):
-            self._rejected_nodes += 1
-            raise AgentGraphError("agent-graph total byte bound reached")
+            self._reject_node()
+            raise _agent_graph_error(
+                "agent-graph total byte bound reached",
+                "replace_node",
+                context={"maximum_bytes": self._config.max_total_bytes},
+            )
+        self._ensure_change_capacity("replace_node")
         if old.delegated_by != selected.delegated_by:
             self._tree_model.move_node(selected.task_id, selected.delegated_by)
         self._tree_model.update_node(selected.task_id, self._tree_value(selected))
-        if old == selected:
-            return False
         self._nodes[offset] = selected
         self._changed()
         return True
@@ -469,15 +828,36 @@ class AgentGraphModel:
     def set_state(
         self, task_id: str, state: AgentTaskState, monotonic_ms: int
     ) -> bool:
+        if not isinstance(state, AgentTaskState):
+            raise _agent_graph_argument(
+                "agent graph state must be AgentTaskState",
+                "state",
+                "avui.widgets.AgentGraphModel.set_state",
+            )
+        if type(monotonic_ms) is not int or not 0 <= monotonic_ms <= (1 << 63) - 1:
+            raise _agent_graph_argument(
+                "agent graph monotonic time must be a non-negative signed-64 integer",
+                "monotonic_ms",
+                "avui.widgets.AgentGraphModel.set_state",
+                context={"minimum": 0, "maximum": (1 << 63) - 1},
+            )
         selected = self.node(task_id)
         if selected is None:
-            raise AgentGraphError("agent-graph task_id not found")
-        if not isinstance(state, AgentTaskState):
-            raise TypeError("agent graph state must be AgentTaskState")
-        if type(monotonic_ms) is not int or monotonic_ms < 0:
-            raise AgentGraphError("agent-graph monotonic time must be non-negative")
+            raise _agent_graph_error(
+                "agent-graph task_id not found",
+                "set_state",
+                context={"task_id": task_id},
+            )
         if not self._legal_transition(selected.state, state):
-            raise AgentGraphError("agent-graph illegal terminal state transition")
+            raise _agent_graph_error(
+                "agent-graph illegal terminal state transition",
+                "set_state",
+                context={
+                    "task_id": selected.task_id,
+                    "from_state": selected.state.value,
+                    "to_state": state.value,
+                },
+            )
         started = selected.started_ms
         finished = selected.finished_ms
         if state is AgentTaskState.PENDING:
@@ -496,21 +876,23 @@ class AgentGraphModel:
         )
 
     def remove_node(self, task_id: str) -> int:
-        if self.node(task_id) is None:
+        selected = self.node(task_id)
+        if selected is None:
             return 0
+        self._ensure_change_capacity("remove_node")
         doomed: set[str] = set()
-        stack = [task_id]
+        stack = [selected.task_id]
         while stack:
             current = stack.pop()
             if current in doomed:
                 continue
             doomed.add(current)
             stack.extend(
-                node.task_id
-                for node in self._nodes
-                if node.delegated_by == current
+                child
+                for child in self._tree_model.children_of(current)
+                if isinstance(child, str)
             )
-        self._tree_model.remove_node(task_id)
+        self._tree_model.remove_node(selected.task_id)
         self._nodes = [
             replace(
                 node,
@@ -531,6 +913,7 @@ class AgentGraphModel:
     def clear(self) -> None:
         if not self._nodes:
             return
+        self._ensure_change_capacity("clear")
         for root in self._tree_model.roots:
             self._tree_model.remove_node(root)
         self._nodes.clear()
@@ -538,8 +921,20 @@ class AgentGraphModel:
 
     @staticmethod
     def duration_ms(node: AgentGraphNode, now_ms: int) -> int:
-        if type(now_ms) is not int:
-            raise TypeError("agent graph duration time must be an integer")
+        source = "avui.widgets.AgentGraphModel.duration_ms"
+        if not isinstance(node, AgentGraphNode):
+            raise _agent_graph_argument(
+                "agent graph duration requires AgentGraphNode",
+                "node",
+                source,
+            )
+        if type(now_ms) is not int or not 0 <= now_ms <= (1 << 63) - 1:
+            raise _agent_graph_argument(
+                "agent graph duration time must be a non-negative signed-64 integer",
+                "now_ms",
+                source,
+                context={"minimum": 0, "maximum": (1 << 63) - 1},
+            )
         if node.started_ms is None:
             return 0
         end = node.finished_ms if node.finished_ms is not None else now_ms
@@ -547,13 +942,36 @@ class AgentGraphModel:
 
     def add_observer(self, observer: Callable[[], None]) -> int:
         if not callable(observer):
-            raise TypeError("agent graph observer must be callable")
+            raise _agent_graph_argument(
+                "agent graph observer must be callable",
+                "observer",
+                "avui.widgets.AgentGraphModel.add_observer",
+            )
+        if len(self._observers) >= _MAX_MODEL_OBSERVERS:
+            raise LifecycleError(
+                "agent graph observer capacity is exhausted",
+                code="runtime.agent_graph_observer_capacity",
+                source="avui.widgets.AgentGraphModel.add_observer",
+                context={"maximum": _MAX_MODEL_OBSERVERS},
+                remediation="Remove an existing observer before adding another.",
+            )
         identifier = self._next_observer
-        self._next_observer += 1
+        self._next_observer = _next_counter(
+            self._next_observer,
+            "agent graph observer ID",
+            "avui.widgets.AgentGraphModel.add_observer",
+        )
         self._observers[identifier] = observer
         return identifier
 
     def remove_observer(self, identifier: int) -> bool:
+        if type(identifier) is not int or not 0 <= identifier <= _MAX_UNSIGNED_64:
+            raise _agent_graph_argument(
+                "agent graph observer ID must be an unsigned 64-bit integer",
+                "identifier",
+                "avui.widgets.AgentGraphModel.remove_observer",
+                context={"minimum": 0, "maximum": _MAX_UNSIGNED_64},
+            )
         return self._observers.pop(identifier, None) is not None
 
     def inspect(self) -> dict[str, object]:
@@ -589,6 +1007,7 @@ class AgentGraphModel:
             "revision": self._revision,
             "rejected_nodes": self._rejected_nodes,
             "rejected_edges": self._rejected_edges,
+            "observer_count": len(self._observers),
             "states": states,
             "nodes": nodes,
             "bounds": {
@@ -596,6 +1015,11 @@ class AgentGraphModel:
                 "max_edges": self._config.max_edges,
                 "max_node_bytes": self._config.max_node_bytes,
                 "max_total_bytes": self._config.max_total_bytes,
+                "max_identity_bytes": _MAX_IDENTITY_BYTES,
+                "max_tags_per_node": _MAX_TAGS_PER_NODE,
+                "max_observers": _MAX_MODEL_OBSERVERS,
+                "detail_max_lines": _DETAIL_BUFFER_MAX_LINES,
+                "detail_min_line_bytes": _DETAIL_BUFFER_MIN_LINE_BYTES,
             },
         }
 
@@ -699,7 +1123,11 @@ class _AgentTaskTarget(Widget):
 
 def _graph_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("AgentGraph requires a WidgetConfig")
+        raise _agent_graph_argument(
+            "AgentGraph requires a WidgetConfig",
+            "config",
+            "avui.widgets.AgentGraph",
+        )
     return replace(
         config,
         type_name="AgentGraph" if config.type_name == "Widget" else config.type_name,
@@ -717,16 +1145,27 @@ class AgentGraph(DataWidget):
         model_config: AgentGraphConfig | None = None,
     ) -> None:
         if model is not None and model_config is not None:
-            raise TypeError("agent graph model and model_config are mutually exclusive")
+            raise _agent_graph_argument(
+                "agent graph model and model_config are mutually exclusive",
+                "model_config",
+                "avui.widgets.AgentGraph",
+            )
         if model is not None and not isinstance(model, AgentGraphModel):
-            raise TypeError("agent graph model must be AgentGraphModel")
+            raise _agent_graph_argument(
+                "agent graph model must be AgentGraphModel",
+                "model",
+                "avui.widgets.AgentGraph",
+            )
         super().__init__(_graph_config(config))
         self._owned_model = model is None
-        self.model = model or AgentGraphModel(model_config)
+        self.model = AgentGraphModel(model_config) if model is None else model
         self.detail_buffer = TextBuffer(
             TextBufferConfig(
-                max_lines=self.model.config.max_nodes,
-                max_line_bytes=self.model.config.max_node_bytes,
+                max_lines=_DETAIL_BUFFER_MAX_LINES,
+                max_line_bytes=max(
+                    _DETAIL_BUFFER_MIN_LINE_BYTES,
+                    self.model.config.max_node_bytes,
+                ),
             )
         )
         self.tree_view = cast(
@@ -808,7 +1247,15 @@ class AgentGraph(DataWidget):
         )
 
     def task_target(self, task_id: str) -> Widget | None:
-        return self._task_targets.get(task_id)
+        owned_id, _input_bytes, _output_bytes = _bounded_safe_text(
+            task_id,
+            _MAX_IDENTITY_BYTES,
+            label="agent graph task ID",
+            parameter="task_id",
+            source="avui.widgets.AgentGraph.task_target",
+            one_line=True,
+        )
+        return self._task_targets.get(owned_id)
 
     def _reconcile_targets(self) -> None:
         retained = {node.task_id for node in self.model.nodes}
@@ -817,6 +1264,11 @@ class AgentGraph(DataWidget):
             if target is not None:
                 target.sync(node)
                 continue
+            next_target_id = _next_counter(
+                self._next_target_id,
+                "agent graph logical target ID",
+                "avui.widgets.AgentGraph._reconcile_targets",
+            )
             target = _AgentTaskTarget(
                 WidgetConfig(
                     id=f"{self.identifier}.target.{self._next_target_id}",
@@ -826,11 +1278,11 @@ class AgentGraph(DataWidget):
                 ),
                 node,
             )
-            self._next_target_id += 1
             if self.tree is None:
                 self.add_child(target)
             else:
                 self.tree.mount(self, target)
+            self._next_target_id = next_target_id
             self._task_targets[node.task_id] = target
             self._target_tasks[id(target)] = (target, node.task_id)
         for task_id, target in tuple(self._task_targets.items()):
@@ -967,15 +1419,28 @@ class AgentGraph(DataWidget):
             return (direct,)
         if isinstance(context.args, dict) and "task_ids" in context.args:
             values = context.args["task_ids"]
-            if not isinstance(values, list):
+            if not isinstance(values, list) or len(values) > self.model.config.max_nodes:
                 return ()
             output: list[AgentGraphNode] = []
             seen: set[str] = set()
             for value in values:
-                if not isinstance(value, str) or value in seen:
+                if type(value) is not str:
                     continue
-                seen.add(value)
-                node = self.model.node(value)
+                try:
+                    owned_id, _input_bytes, _output_bytes = _bounded_safe_text(
+                        value,
+                        _MAX_IDENTITY_BYTES,
+                        label="agent graph command task ID",
+                        parameter="task_ids",
+                        source="avui.widgets.AgentGraph._command_targets",
+                        one_line=True,
+                    )
+                except ArgumentError:
+                    return ()
+                if owned_id in seen:
+                    continue
+                seen.add(owned_id)
+                node = self.model.node(owned_id)
                 if node is not None:
                     output.append(node)
             return tuple(output)

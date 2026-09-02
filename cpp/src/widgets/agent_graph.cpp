@@ -1,6 +1,7 @@
 #include <avui/widgets/agent_graph.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -8,38 +9,54 @@
 
 #include <avui/events/router.hpp>
 #include <avui/focus/focus_manager.hpp>
-#include <avui/text/grapheme.hpp>
 #include <avui/text/sanitize.hpp>
 #include <avui/widget/widget_tree.hpp>
 
 namespace avui::widgets {
 namespace {
 
-constexpr std::size_t kMaximumNodes = 100'000;
-constexpr std::size_t kMaximumEdges = 1'000'000;
-constexpr std::size_t kMaximumNodeBytes = 4 * 1024 * 1024;
-constexpr std::size_t kMaximumTotalBytes = 256 * 1024 * 1024;
-constexpr std::size_t kMaximumIdentityBytes = 4096;
-
-std::string bounded_text(std::string_view value, std::size_t maximum,
-                         bool one_line = false) {
+std::string safe_text(std::string_view value, bool one_line = false) {
     std::string safe = text::sanitize(value);
     if (one_line) {
         std::replace(safe.begin(), safe.end(), '\n', ' ');
         std::replace(safe.begin(), safe.end(), '\r', ' ');
     }
-    if (safe.size() <= maximum) {
-        return safe;
+    return safe;
+}
+
+bool valid_state(AgentTaskState state) noexcept {
+    switch (state) {
+    case AgentTaskState::Pending:
+    case AgentTaskState::Running:
+    case AgentTaskState::WaitingApproval:
+    case AgentTaskState::Succeeded:
+    case AgentTaskState::Failed:
+    case AgentTaskState::Cancelled:
+        return true;
     }
-    std::string output;
-    output.reserve(maximum);
-    for (const auto& cluster : text::grapheme_clusters(safe)) {
-        if (output.size() + cluster.byte_length > maximum) {
-            break;
-        }
-        output.append(safe.substr(cluster.byte_offset, cluster.byte_length));
+    return false;
+}
+
+bool valid_kind(AgentGraphNodeKind kind) noexcept {
+    return kind == AgentGraphNodeKind::Agent ||
+           kind == AgentGraphNodeKind::Task;
+}
+
+bool valid_provenance(tags::Provenance provenance) noexcept {
+    switch (provenance) {
+    case tags::Provenance::Config:
+    case tags::Provenance::Code:
+    case tags::Provenance::Theme:
+    case tags::Provenance::Plugin:
+        return true;
     }
-    return output;
+    return false;
+}
+
+void saturating_increment(std::uint64_t& value) noexcept {
+    if (value != std::numeric_limits<std::uint64_t>::max()) {
+        ++value;
+    }
 }
 
 bool unique_strings(const std::vector<std::string>& values) {
@@ -48,6 +65,18 @@ bool unique_strings(const std::vector<std::string>& values) {
                        [&seen](const std::string& value) {
                            return seen.insert(value).second;
                        });
+}
+
+bool same_node(const AgentGraphNode& left, const AgentGraphNode& right) {
+    return left.task_id == right.task_id && left.label == right.label &&
+           left.kind == right.kind && left.state == right.state &&
+           left.delegated_by == right.delegated_by &&
+           left.dependencies == right.dependencies &&
+           left.log_link == right.log_link && left.origin == right.origin &&
+           left.approval_id == right.approval_id &&
+           left.detail == right.detail && left.tags == right.tags &&
+           left.started_ms == right.started_ms &&
+           left.finished_ms == right.finished_ms;
 }
 
 std::string join(const std::vector<std::string>& values,
@@ -236,21 +265,21 @@ const char* to_string(AgentGraphNodeKind kind) noexcept {
 }
 
 AgentGraphModel::AgentGraphModel(AgentGraphConfig config) : config_(config) {
-    if (config_.max_nodes == 0 || config_.max_nodes > kMaximumNodes) {
+    if (config_.max_nodes == 0 || config_.max_nodes > kMaxAgentGraphNodes) {
         throw std::invalid_argument(
             "agent-graph max_nodes must be in [1, 100000]");
     }
-    if (config_.max_edges == 0 || config_.max_edges > kMaximumEdges) {
+    if (config_.max_edges == 0 || config_.max_edges > kMaxAgentGraphEdges) {
         throw std::invalid_argument(
             "agent-graph max_edges must be in [1, 1000000]");
     }
     if (config_.max_node_bytes == 0 ||
-        config_.max_node_bytes > kMaximumNodeBytes) {
+        config_.max_node_bytes > kMaxAgentGraphNodeBytes) {
         throw std::invalid_argument(
             "agent-graph max_node_bytes must be in [1, 4194304]");
     }
     if (config_.max_total_bytes < config_.max_node_bytes ||
-        config_.max_total_bytes > kMaximumTotalBytes) {
+        config_.max_total_bytes > kMaxAgentGraphTotalBytes) {
         throw std::invalid_argument(
             "agent-graph max_total_bytes must contain one maximum node and "
             "not exceed 268435456");
@@ -259,37 +288,112 @@ AgentGraphModel::AgentGraphModel(AgentGraphConfig config) : config_(config) {
 
 const AgentGraphNode*
 AgentGraphModel::node(std::string_view task_id) const noexcept {
+    if (task_id.size() > kMaxAgentGraphIdentityBytes) {
+        return nullptr;
+    }
     const auto found = index_.find(task_id);
     return found == index_.end() ? nullptr : &nodes_[found->second];
 }
 
 bool AgentGraphModel::normalize(AgentGraphNode& selected,
                                 std::string& error) const {
-    selected.task_id = bounded_text(selected.task_id, kMaximumIdentityBytes, true);
+    if (!valid_kind(selected.kind)) {
+        error = "agent-graph node kind is invalid";
+        return false;
+    }
+    if (!valid_state(selected.state)) {
+        error = "agent-graph node state is invalid";
+        return false;
+    }
+    if (selected.dependencies.size() > config_.max_edges) {
+        error = "agent-graph node dependencies exceed max_edges";
+        return false;
+    }
+    if (selected.tags.size() > kMaxAgentGraphTagsPerNode) {
+        error = "agent-graph node tags exceed their declared ceiling";
+        return false;
+    }
+
+    std::size_t input_bytes = 0;
+    const auto include_input = [&input_bytes](std::size_t bytes) {
+        if (bytes > kMaxAgentGraphNodeBytes - input_bytes) {
+            return false;
+        }
+        input_bytes += bytes;
+        return true;
+    };
+    const auto include_identity = [&include_input](std::string_view value) {
+        return value.size() <= kMaxAgentGraphIdentityBytes &&
+               include_input(value.size());
+    };
+    if (!include_identity(selected.task_id) ||
+        !include_input(selected.label.size()) ||
+        !include_input(selected.log_link.size()) ||
+        !include_input(selected.origin.size()) ||
+        !include_identity(selected.approval_id) ||
+        !include_input(selected.detail.size())) {
+        error = "agent-graph node input exceeds its declared byte bound";
+        return false;
+    }
+    if (selected.delegated_by.has_value() &&
+        !include_identity(*selected.delegated_by)) {
+        error = "agent-graph delegation parent exceeds its identity bound";
+        return false;
+    }
+    for (const std::string& dependency : selected.dependencies) {
+        if (!include_identity(dependency)) {
+            error = "agent-graph dependency ID exceeds its identity bound";
+            return false;
+        }
+    }
+    for (const auto& assignment : selected.tags) {
+        if (!valid_provenance(assignment.provenance) ||
+            !include_input(assignment.tag.text().size()) ||
+            !include_input(1)) {
+            error = "agent-graph node tag input exceeds its declared bound";
+            return false;
+        }
+    }
+
+    selected.task_id = safe_text(selected.task_id, true);
+    if (selected.task_id.size() > kMaxAgentGraphIdentityBytes) {
+        error = "agent-graph node task_id exceeds its identity bound";
+        return false;
+    }
     if (selected.task_id.empty()) {
         error = "agent-graph node task_id must be non-empty";
         return false;
     }
-    selected.label = bounded_text(selected.label, config_.max_node_bytes, true);
+    selected.label = safe_text(selected.label, true);
     if (selected.label.empty()) {
         error = "agent-graph node label must be non-empty";
         return false;
     }
-    selected.origin = bounded_text(selected.origin, config_.max_node_bytes, true);
-    selected.log_link =
-        bounded_text(selected.log_link, config_.max_node_bytes, true);
-    selected.approval_id =
-        bounded_text(selected.approval_id, kMaximumIdentityBytes, true);
-    selected.detail = bounded_text(selected.detail, config_.max_node_bytes);
+    selected.origin = safe_text(selected.origin, true);
+    selected.log_link = safe_text(selected.log_link, true);
+    selected.approval_id = safe_text(selected.approval_id, true);
+    if (selected.approval_id.size() > kMaxAgentGraphIdentityBytes) {
+        error = "agent-graph approval_id exceeds its identity bound";
+        return false;
+    }
+    selected.detail = safe_text(selected.detail);
     if (selected.delegated_by.has_value()) {
-        *selected.delegated_by = bounded_text(*selected.delegated_by,
-                                              kMaximumIdentityBytes, true);
+        *selected.delegated_by = safe_text(*selected.delegated_by, true);
+        if (selected.delegated_by->size() >
+            kMaxAgentGraphIdentityBytes) {
+            error = "agent-graph delegation parent exceeds its identity bound";
+            return false;
+        }
         if (selected.delegated_by->empty()) {
             selected.delegated_by.reset();
         }
     }
     for (std::string& dependency : selected.dependencies) {
-        dependency = bounded_text(dependency, kMaximumIdentityBytes, true);
+        dependency = safe_text(dependency, true);
+        if (dependency.size() > kMaxAgentGraphIdentityBytes) {
+            error = "agent-graph dependency ID exceeds its identity bound";
+            return false;
+        }
         if (dependency.empty()) {
             error = "agent-graph dependency IDs must be non-empty";
             return false;
@@ -312,6 +416,10 @@ bool AgentGraphModel::normalize(AgentGraphNode& selected,
         selected.tags.end());
     try {
         for (const auto& assignment : selected.tags) {
+            if (!valid_provenance(assignment.provenance)) {
+                error = "agent-graph tag provenance is invalid";
+                return false;
+            }
             tags::validate_assignment(assignment.tag, assignment.provenance);
         }
     } catch (const std::exception& exception) {
@@ -449,6 +557,9 @@ void AgentGraphModel::rebuild_index() {
 
 void AgentGraphModel::changed() {
     rebuild_index();
+    if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
+        throw std::overflow_error("agent graph revision exhausted");
+    }
     ++revision_;
     const auto snapshot = observers_;
     for (const auto& [id, observer] : snapshot) {
@@ -459,34 +570,38 @@ void AgentGraphModel::changed() {
 
 bool AgentGraphModel::add_node(AgentGraphNode selected, std::string& error) {
     if (nodes_.size() >= config_.max_nodes) {
-        ++rejected_nodes_;
+        saturating_increment(rejected_nodes_);
         error = "agent-graph node bound reached";
         return false;
     }
     if (!normalize(selected, error)) {
-        ++rejected_nodes_;
+        saturating_increment(rejected_nodes_);
         return false;
     }
     if (node(selected.task_id) != nullptr) {
-        ++rejected_nodes_;
+        saturating_increment(rejected_nodes_);
         error = "agent-graph duplicate task_id";
         return false;
     }
     if (!validate_links(selected, false, error)) {
-        ++rejected_edges_;
+        saturating_increment(rejected_edges_);
         return false;
     }
     const std::size_t edges = dependency_edges_ + delegation_edges_ +
                               selected.dependencies.size() +
                               (selected.delegated_by.has_value() ? 1 : 0);
     if (edges > config_.max_edges) {
-        ++rejected_edges_;
+        saturating_increment(rejected_edges_);
         error = "agent-graph edge bound reached";
         return false;
     }
     if (retained_bytes_ + node_bytes(selected) > config_.max_total_bytes) {
-        ++rejected_nodes_;
+        saturating_increment(rejected_nodes_);
         error = "agent-graph total byte bound reached";
+        return false;
+    }
+    if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
+        error = "agent-graph revision exhausted";
         return false;
     }
     std::string tree_error;
@@ -494,7 +609,7 @@ bool AgentGraphModel::add_node(AgentGraphNode selected, std::string& error) {
                                       ? nlohmann::json(*selected.delegated_by)
                                       : nlohmann::json(nullptr);
     if (!tree_model_.add_node(tree_value(selected), parent, tree_error)) {
-        ++rejected_nodes_;
+        saturating_increment(rejected_nodes_);
         error = tree_error;
         return false;
     }
@@ -506,12 +621,12 @@ bool AgentGraphModel::add_node(AgentGraphNode selected, std::string& error) {
 bool AgentGraphModel::replace_node(AgentGraphNode selected,
                                    std::string& error) {
     if (!normalize(selected, error)) {
-        ++rejected_nodes_;
+        saturating_increment(rejected_nodes_);
         return false;
     }
     const auto found = index_.find(selected.task_id);
     if (found == index_.end()) {
-        ++rejected_nodes_;
+        saturating_increment(rejected_nodes_);
         error = "agent-graph task_id not found";
         return false;
     }
@@ -520,8 +635,11 @@ bool AgentGraphModel::replace_node(AgentGraphNode selected,
         error = "agent-graph illegal terminal state transition";
         return false;
     }
+    if (same_node(old, selected)) {
+        return false;
+    }
     if (!validate_links(selected, true, error)) {
-        ++rejected_edges_;
+        saturating_increment(rejected_edges_);
         return false;
     }
     const std::size_t old_edges = old.dependencies.size() +
@@ -530,14 +648,18 @@ bool AgentGraphModel::replace_node(AgentGraphNode selected,
                                   (selected.delegated_by.has_value() ? 1 : 0);
     if (dependency_edges_ + delegation_edges_ - old_edges + new_edges >
         config_.max_edges) {
-        ++rejected_edges_;
+        saturating_increment(rejected_edges_);
         error = "agent-graph edge bound reached";
         return false;
     }
     if (retained_bytes_ - node_bytes(old) + node_bytes(selected) >
         config_.max_total_bytes) {
-        ++rejected_nodes_;
+        saturating_increment(rejected_nodes_);
         error = "agent-graph total byte bound reached";
+        return false;
+    }
+    if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
+        error = "agent-graph revision exhausted";
         return false;
     }
     std::string tree_error;
@@ -566,6 +688,10 @@ bool AgentGraphModel::set_state(std::string_view task_id,
                                 AgentTaskState state,
                                 std::int64_t monotonic_ms,
                                 std::string& error) {
+    if (!valid_state(state)) {
+        error = "agent-graph state is invalid";
+        return false;
+    }
     const AgentGraphNode* current = node(task_id);
     if (current == nullptr) {
         error = "agent-graph task_id not found";
@@ -600,6 +726,9 @@ std::size_t AgentGraphModel::remove_node(std::string_view task_id) {
     const AgentGraphNode* root = node(task_id);
     if (root == nullptr)
         return 0;
+    if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
+        throw std::overflow_error("agent graph revision exhausted");
+    }
     std::set<std::string, std::less<>> doomed;
     std::vector<std::string> stack{std::string(task_id)};
     while (!stack.empty()) {
@@ -607,10 +736,9 @@ std::size_t AgentGraphModel::remove_node(std::string_view task_id) {
         stack.pop_back();
         if (!doomed.insert(current).second)
             continue;
-        for (const auto& candidate : nodes_) {
-            if (candidate.delegated_by.has_value() &&
-                *candidate.delegated_by == current) {
-                stack.push_back(candidate.task_id);
+        for (const auto& child : tree_model_.children_of(current)) {
+            if (child.is_string()) {
+                stack.push_back(child.get<std::string>());
             }
         }
     }
@@ -641,6 +769,9 @@ std::size_t AgentGraphModel::remove_node(std::string_view task_id) {
 void AgentGraphModel::clear() {
     if (nodes_.empty())
         return;
+    if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
+        throw std::overflow_error("agent graph revision exhausted");
+    }
     const auto roots = tree_model_.roots();
     for (const auto& root : roots)
         tree_model_.remove_node(root);
@@ -653,10 +784,19 @@ std::int64_t AgentGraphModel::duration_ms(const AgentGraphNode& selected,
     if (!selected.started_ms.has_value())
         return 0;
     const std::int64_t end = selected.finished_ms.value_or(now_ms);
-    return std::max<std::int64_t>(0, end - *selected.started_ms);
+    return end <= *selected.started_ms ? 0 : end - *selected.started_ms;
 }
 
 std::uint64_t AgentGraphModel::add_observer(Observer observer) {
+    if (!observer) {
+        throw std::invalid_argument("agent graph observer must be callable");
+    }
+    if (observers_.size() >= kMaxAgentGraphObservers) {
+        throw std::overflow_error("agent graph observer capacity exhausted");
+    }
+    if (next_observer_id_ == std::numeric_limits<std::uint64_t>::max()) {
+        throw std::overflow_error("agent graph observer ID exhausted");
+    }
     const std::uint64_t id = next_observer_id_++;
     observers_.emplace_back(id, std::move(observer));
     return id;
@@ -713,13 +853,19 @@ nlohmann::json AgentGraphModel::inspect() const {
             {"revision", revision_},
             {"rejected_nodes", rejected_nodes_},
             {"rejected_edges", rejected_edges_},
+            {"observer_count", observers_.size()},
             {"states", std::move(states)},
             {"nodes", std::move(nodes)},
             {"bounds",
              {{"max_nodes", config_.max_nodes},
               {"max_edges", config_.max_edges},
               {"max_node_bytes", config_.max_node_bytes},
-              {"max_total_bytes", config_.max_total_bytes}}}};
+              {"max_total_bytes", config_.max_total_bytes},
+              {"max_identity_bytes", kMaxAgentGraphIdentityBytes},
+              {"max_tags_per_node", kMaxAgentGraphTagsPerNode},
+              {"max_observers", kMaxAgentGraphObservers},
+              {"detail_max_lines", kAgentGraphDetailMaxLines},
+              {"detail_min_line_bytes", kAgentGraphDetailMinLineBytes}}}};
 }
 
 WidgetConfig AgentGraph::graph_config(WidgetConfig config) {
@@ -748,7 +894,9 @@ AgentGraph::AgentGraph(WidgetConfig config,
     : DataWidget(graph_config(std::move(config))),
       owned_model_(std::move(owned_model)), model_(model),
       detail_buffer_(std::make_shared<TextBuffer>(TextBuffer::Config{
-          model.config().max_nodes, model.config().max_node_bytes})) {
+          kAgentGraphDetailMaxLines,
+          std::max(kAgentGraphDetailMinLineBytes,
+                   model.config().max_node_bytes)})) {
     auto tree = std::make_unique<GraphTreePane>(
         tree_config(std::string(id()) + ".tree"), model_.tree_model());
     tree_view_ = tree.get();
@@ -787,6 +935,9 @@ std::vector<std::string> AgentGraph::selected_task_ids() const {
 }
 
 Widget* AgentGraph::task_target(std::string_view task_id) const noexcept {
+    if (task_id.size() > kMaxAgentGraphIdentityBytes) {
+        return nullptr;
+    }
     const auto found = task_targets_.find(task_id);
     return found == task_targets_.end() ? nullptr : found->second;
 }
@@ -800,8 +951,11 @@ void AgentGraph::reconcile_targets() {
             static_cast<AgentTaskTarget*>(found->second)->sync(selected);
             continue;
         }
+        if (next_target_id_ == std::numeric_limits<std::uint64_t>::max()) {
+            throw std::overflow_error("agent graph logical target ID exhausted");
+        }
         const std::string proxy_id = std::string(id()) + ".target." +
-                                     std::to_string(next_target_id_++);
+                                     std::to_string(next_target_id_);
         auto proxy = std::make_unique<AgentTaskTarget>(target_config(proxy_id),
                                                        selected);
         Widget* raw = proxy.get();
@@ -810,6 +964,7 @@ void AgentGraph::reconcile_targets() {
         } else {
             tree()->mount(*this, std::move(proxy));
         }
+        ++next_target_id_;
         task_targets_.emplace(selected.task_id, raw);
         target_tasks_.emplace(raw, selected.task_id);
     }
@@ -986,12 +1141,15 @@ std::vector<const AgentGraphNode*> AgentGraph::command_targets(
     std::set<std::string, std::less<>> seen;
     if (context.args.is_object() && context.args.contains("task_ids")) {
         const auto& ids = context.args["task_ids"];
-        if (!ids.is_array())
+        if (!ids.is_array() || ids.size() > model_.config().max_nodes)
             return {};
         for (const auto& id : ids) {
             if (!id.is_string())
                 continue;
             const std::string selected = id.get<std::string>();
+            if (selected.size() > kMaxAgentGraphIdentityBytes) {
+                return {};
+            }
             if (seen.insert(selected).second) {
                 if (const AgentGraphNode* task = model_.node(selected))
                     output.push_back(task);

@@ -37,6 +37,15 @@ inline constexpr std::size_t kDefaultAgentGraphMaxNodes = 10'000;
 inline constexpr std::size_t kDefaultAgentGraphMaxEdges = 100'000;
 inline constexpr std::size_t kDefaultAgentGraphMaxNodeBytes = 64 * 1024;
 inline constexpr std::size_t kDefaultAgentGraphMaxTotalBytes = 16 * 1024 * 1024;
+inline constexpr std::size_t kMaxAgentGraphNodes = 100'000;
+inline constexpr std::size_t kMaxAgentGraphEdges = 1'000'000;
+inline constexpr std::size_t kMaxAgentGraphNodeBytes = 4 * 1024 * 1024;
+inline constexpr std::size_t kMaxAgentGraphTotalBytes = 256 * 1024 * 1024;
+inline constexpr std::size_t kMaxAgentGraphIdentityBytes = 4096;
+inline constexpr std::size_t kMaxAgentGraphTagsPerNode = 4096;
+inline constexpr std::size_t kMaxAgentGraphObservers = 4096;
+inline constexpr std::size_t kAgentGraphDetailMaxLines = 10'000;
+inline constexpr std::size_t kAgentGraphDetailMinLineBytes = 64;
 
 enum class AgentTaskState : std::uint8_t {
     Pending,

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any, cast
 
 import pytest
 
+import avui.widgets.agent_graph as agent_graph_module
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
 from avui.core import Lifecycle, Rect, Size
 from avui.data import TreeModel
+from avui.errors import ArgumentError, LifecycleError
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.runtime import Application, EventEmitter, RuntimeQueue, Scheduler, VirtualClock
@@ -30,6 +33,11 @@ from avui.widgets.agent_graph import (
     AgentTaskState,
 )
 from avui.widgets.builtins import register_agent_profile_widgets
+
+
+class HostileTuple(tuple[object, ...]):
+    def __iter__(self) -> Iterator[object]:
+        raise AssertionError("hostile tuple iteration must not run")
 
 
 def task(
@@ -121,6 +129,119 @@ def widget_address(node: Any) -> str:
     if not isinstance(node, Widget):
         raise TypeError("agent graph selection requires Widget targets")
     return node.address
+
+
+def test_public_records_are_structured_bounded_sanitized_and_owned() -> None:
+    node = AgentGraphNode(
+        "task\x1b]52;c;secret\x07-id",
+        "Safe\x1b]0;hidden\x07 label",
+        origin="local\x1b]0;hidden\x07-origin",
+        dependencies=("dependency",),
+    )
+    assert node.task_id == "task-id"
+    assert node.label == "Safe label"
+    assert node.origin == "local-origin"
+
+    with pytest.raises(ArgumentError) as hostile_dependencies:
+        AgentGraphNode(
+            "task",
+            "Task",
+            dependencies=cast(tuple[str, ...], HostileTuple()),
+        )
+    assert hostile_dependencies.value.context["parameter"] == "dependencies"
+
+    with pytest.raises(ArgumentError) as oversized_identity:
+        AgentGraphNode("x" * 4097, "Task")
+    assert oversized_identity.value.context == {
+        "maximum_bytes": 4096,
+        "parameter": "task_id",
+        "source": "avui.widgets.AgentGraphNode",
+    }
+
+    with pytest.raises(ArgumentError) as invalid_timestamp:
+        AgentGraphNode("task", "Task", started_ms=1 << 63)
+    assert invalid_timestamp.value.context["parameter"] == "started_ms"
+
+    with pytest.raises(ArgumentError) as invalid_config:
+        AgentGraphConfig(max_edges=0)
+    assert invalid_config.value.context["parameter"] == "max_edges"
+
+
+def test_model_public_boundary_and_observer_resources_are_exactly_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ArgumentError) as invalid_marker:
+        agent_graph_module.agent_task_state_marker("running")  # type: ignore[arg-type]
+    assert invalid_marker.value.context["parameter"] == "state"
+
+    with pytest.raises(ArgumentError) as invalid_model_config:
+        AgentGraphModel(object())  # type: ignore[arg-type]
+    assert invalid_model_config.value.context["parameter"] == "config"
+
+    model = AgentGraphModel()
+    with pytest.raises(ArgumentError) as invalid_node:
+        model.add_node(object())  # type: ignore[arg-type]
+    assert invalid_node.value.context["parameter"] == "node"
+    assert model.rejected_nodes == 1
+    with pytest.raises(ArgumentError):
+        model.node([])  # type: ignore[arg-type]
+    with pytest.raises(ArgumentError):
+        model.duration_ms(object(), 0)  # type: ignore[arg-type]
+    with pytest.raises(ArgumentError):
+        model.duration_ms(AgentGraphNode("task", "Task"), -1)
+    with pytest.raises(ArgumentError):
+        model.remove_observer("1")  # type: ignore[arg-type]
+
+    monkeypatch.setattr(agent_graph_module, "_MAX_MODEL_OBSERVERS", 1)
+    observer = model.add_observer(lambda: None)
+    inspected = model.inspect()
+    assert inspected["observer_count"] == 1
+    assert cast(dict[str, int], inspected["bounds"])["max_observers"] == 1
+    with pytest.raises(LifecycleError) as capacity:
+        model.add_observer(lambda: None)
+    assert capacity.value.code == "runtime.agent_graph_observer_capacity"
+    assert model.remove_observer(observer)
+
+    model.add_node(AgentGraphNode("root", "Root"))
+    model._revision = agent_graph_module._MAX_UNSIGNED_64
+    before_nodes = model.nodes
+    before_tree = model.tree_model.size
+    with pytest.raises(LifecycleError) as exhausted:
+        model.add_node(AgentGraphNode("next", "Next"))
+    assert exhausted.value.code == "runtime.agent_graph_counter_exhausted"
+    assert model.nodes == before_nodes
+    assert model.tree_model.size == before_tree
+
+    hierarchy = AgentGraphModel()
+    hierarchy.add_node(AgentGraphNode("root", "Root"))
+    hierarchy.add_node(AgentGraphNode("child", "Child", delegated_by="root"))
+    hierarchy.add_node(AgentGraphNode("leaf", "Leaf", delegated_by="child"))
+    assert hierarchy.remove_node("root") == 3
+    assert hierarchy.nodes == ()
+    assert hierarchy.tree_model.size == 0
+
+
+def test_widget_boundary_and_explicit_command_target_limit_are_structured() -> None:
+    with pytest.raises(ArgumentError) as invalid_config:
+        AgentGraph(object())  # type: ignore[arg-type]
+    assert invalid_config.value.context["parameter"] == "config"
+
+    model = AgentGraphModel(
+        AgentGraphConfig(
+            max_nodes=1,
+            max_edges=1,
+            max_node_bytes=128,
+            max_total_bytes=128,
+        )
+    )
+    model.add_node(AgentGraphNode("root", "Root"))
+    view = AgentGraph(WidgetConfig("graph"), model)
+    with pytest.raises(ArgumentError) as invalid_target:
+        view.task_target([])  # type: ignore[arg-type]
+    assert invalid_target.value.context["parameter"] == "task_id"
+    assert view._command_targets(
+        CommandContext(target=view, args={"task_ids": ["root", "root"]})
+    ) == ()
 
 
 def test_model_preserves_hierarchy_validates_dag_states_and_bounds() -> None:

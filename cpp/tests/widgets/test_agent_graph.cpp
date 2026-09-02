@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -168,6 +169,99 @@ TEST(AgentGraphModel, PreservesHierarchyValidatesDagStatesAndBounds) {
         error));
     EXPECT_EQ(bounded.rejected_nodes(), 1u);
     EXPECT_EQ(bounded.size(), 0u);
+}
+
+TEST(AgentGraphModel, HostileInputAndObserverResourcesAreBounded) {
+    std::string error;
+
+    AgentGraphModel sanitized;
+    AgentGraphNode safe =
+        task(std::string("task\x1b]52;c;secret") + '\x07' + "-id",
+             std::string("Safe\x1b]0;hidden") + '\x07' + " label",
+             AgentTaskState::Pending);
+    ASSERT_TRUE(sanitized.add_node(std::move(safe), error)) << error;
+    ASSERT_NE(sanitized.node("task-id"), nullptr);
+    EXPECT_EQ(sanitized.node("task-id")->label, "Safe label");
+
+    AgentGraphNode invalid_kind =
+        task("invalid-kind", "Invalid kind", AgentTaskState::Pending);
+    invalid_kind.kind = static_cast<AgentGraphNodeKind>(255);
+    EXPECT_FALSE(sanitized.add_node(std::move(invalid_kind), error));
+    EXPECT_NE(error.find("kind"), std::string::npos);
+
+    AgentGraphNode invalid_state =
+        task("invalid-state", "Invalid state", AgentTaskState::Pending);
+    invalid_state.state = static_cast<AgentTaskState>(255);
+    EXPECT_FALSE(sanitized.add_node(std::move(invalid_state), error));
+    EXPECT_NE(error.find("state"), std::string::npos);
+
+    AgentGraphNode oversized_id =
+        task(std::string(kMaxAgentGraphIdentityBytes + 1, 'x'),
+             "Oversized identity", AgentTaskState::Pending);
+    EXPECT_FALSE(sanitized.add_node(std::move(oversized_id), error));
+    EXPECT_NE(error.find("bound"), std::string::npos);
+
+    AgentGraphNode too_many_tags =
+        task("too-many-tags", "Too many tags", AgentTaskState::Pending);
+    too_many_tags.tags.assign(
+        kMaxAgentGraphTagsPerNode + 1,
+        {tags::Tag::parse("agent:planner"), tags::Provenance::Code});
+    EXPECT_FALSE(sanitized.add_node(std::move(too_many_tags), error));
+    EXPECT_NE(error.find("tags"), std::string::npos);
+
+    AgentGraphConfig one_edge;
+    one_edge.max_edges = 1;
+    AgentGraphModel edge_bounded(one_edge);
+    AgentGraphNode excess_dependencies =
+        task("excess", "Excess dependencies", AgentTaskState::Pending);
+    excess_dependencies.dependencies = {"one", "two"};
+    EXPECT_FALSE(
+        edge_bounded.add_node(std::move(excess_dependencies), error));
+    EXPECT_NE(error.find("max_edges"), std::string::npos);
+
+    EXPECT_THROW(sanitized.add_observer({}), std::invalid_argument);
+    for (std::size_t index = 0; index < kMaxAgentGraphObservers; ++index) {
+        EXPECT_NE(sanitized.add_observer([] {}), 0u);
+    }
+    EXPECT_EQ(sanitized.inspect()["observer_count"],
+              kMaxAgentGraphObservers);
+    EXPECT_EQ(sanitized.inspect()["bounds"]["max_observers"],
+              kMaxAgentGraphObservers);
+    EXPECT_THROW(sanitized.add_observer([] {}), std::overflow_error);
+
+    AgentGraphNode future = task("future", "Future", AgentTaskState::Running);
+    future.started_ms = std::numeric_limits<std::int64_t>::max();
+    EXPECT_EQ(sanitized.duration_ms(
+                  future, std::numeric_limits<std::int64_t>::min()),
+              0);
+}
+
+TEST(AgentGraphModel, SubtreeRemovalUsesTheIndexedHierarchy) {
+    AgentGraphModel model;
+    add(model, task("root", "Root", AgentTaskState::Running));
+    add(model,
+        task("child", "Child", AgentTaskState::Running, "root"));
+    add(model,
+        task("leaf", "Leaf", AgentTaskState::Running, "child"));
+    EXPECT_EQ(model.remove_node("root"), 3u);
+    EXPECT_EQ(model.size(), 0u);
+    EXPECT_EQ(model.tree_model().size(), 0u);
+}
+
+TEST(AgentGraph, DetailBufferIsIndependentOfTheNodeCountLimit) {
+    AgentGraphConfig limits;
+    limits.max_nodes = 1;
+    limits.max_edges = 1;
+    limits.max_node_bytes = 128;
+    limits.max_total_bytes = 128;
+    AgentGraph graph(config("bounded-graph"), limits);
+    AgentGraphNode root;
+    root.task_id = "root";
+    root.label = "Root";
+    std::string error;
+    ASSERT_TRUE(graph.model().add_node(std::move(root), error)) << error;
+    EXPECT_NE(graph.detail_view().export_text().find("Root"),
+              std::string::npos);
 }
 
 TEST(AgentGraph, CommandsRecheckPolicyAndKeyboardMovesFocusToDetail) {

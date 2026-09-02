@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R107; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R108; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -92,18 +92,18 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- TextArea, the shared TextBuffer substrate, and Canvas are reconciled with
-  restored files 04–06 and 12–14. Canvas renderer names, origins, semantic and
-  accessibility metadata, style parts, render contexts, diagnostics, and
-  registries are now bounded and defensively owned in both runtimes; retained
-  text is sanitized, hostile Python iteration is contained, and orphan
-  measure/metadata callbacks are rejected before state changes. Its complete
-  Python public boundary is structured and address-aware. AVUI-PY-007 now
-  covers **29 complete implementation modules**; its manifest-scoped inventory
-  is **321 sites across 50 files**. Next are `widgets/agent_graph.py` at 14 and
-  `widgets/list_view.py` at 13; `data/command_provider.py`, `data/manager.py`,
-  `data/system.py`, and `style/tokens.py` have 11 each. CI remains explicitly
-  out of scope.
+- TextArea, the shared TextBuffer substrate, Canvas, and AgentGraph are
+  reconciled with restored files 04–06, 09, and 12–14. AgentGraph now bounds,
+  sanitizes, and defensively owns records, identities, dependencies, tags,
+  observers, and explicit command targets in both runtimes; publishes those
+  limits through inspection; checks counter exhaustion; and removes subtrees
+  through the indexed hierarchy. Its detail TextBuffer is independently
+  bounded rather than coupled to the graph node limit. Its complete Python
+  public boundary is structured and address-aware. AVUI-PY-007 now covers
+  **30 complete implementation modules**; its manifest-scoped inventory is
+  **307 sites across 49 files**. Next is `widgets/list_view.py` at 13;
+  `data/command_provider.py`, `data/manager.py`, `data/system.py`, and
+  `style/tokens.py` have 11 each. CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17235,3 +17235,47 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/widgets/agent_graph.py`, preserving bounded DAG validation,
   model/widget reconciliation, timer and handler ownership, capability-checked
   task actions, virtualization, and terminal cleanup.
+
+### R108 — reconciled bounded AgentGraph boundary (AVUI-AGT-015 HARDENING; AVUI-SEC-004 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled restored file 09's complete agent/task graph contract and files
+  12–14's structured-failure and hostile-resource rules against both runtimes.
+  The existing six-state dependency/delegation model, virtualized hierarchy,
+  focusable detail pane, stable tag targets, frozen batch selection, and
+  execution-time cancel/retry/log/approval checks remain intact.
+- Node input is now sanitized and owned before retention without silent
+  truncation. Identities stop at 4 KiB, aggregate hostile node input at 4 MiB,
+  dependencies at the configured edge limit, tags at 4,096, observers at
+  4,096, and explicit command targets at the configured node limit. Native
+  kind/state/provenance values are closed and rejected before model mutation.
+  Rejected node/edge counters saturate, revision/observer/logical-target IDs
+  fail visibly on exhaustion, and both inspection surfaces publish the
+  effective identity, tag, observer, and detail-buffer ceilings plus current
+  observer count.
+- Subtree removal now walks `TreeModel.children_of()` instead of rescanning the
+  complete node collection for every descendant. The detail TextBuffer has an
+  independent 10,000-line ceiling and minimum 64-byte line capacity rather
+  than inheriting `max_nodes`; a one-node graph can therefore render its
+  ordinary multiline detail. Replacement no-ops avoid tree mutation, and
+  revision exhaustion is checked before every actual model change.
+- Converted all **14** manifest-visible explicit bare `TypeError`/`ValueError`
+  sites in `python/avui/widgets/agent_graph.py`. Configuration, records,
+  lookups, duration/state mutation, observer management, widget construction,
+  and command-target validation now use catch-compatible structured
+  `ArgumentError`; capacity/counter failures use stable `LifecycleError`
+  records. The module is in the no-bare-builtins source gate. AVUI-PY-007
+  advances to **30 converted modules**; its independently rerun manifest audit
+  is **307 sites across 49 files**. Next is `widgets/list_view.py` at 13;
+  `data/command_provider.py`, `data/manager.py`, `data/system.py`, and
+  `style/tokens.py` have 11 each.
+- Verification is green: **18 focused Python AgentGraph/public-error tests**
+  and all **9 focused native AgentGraph registrations** pass; the complete
+  Python suite passes **1,965 tests with 18 expected platform skips**, and the
+  complete native CTest suite passes **1,611/1,611**. Ruff is clean for owned
+  Python/scripts, strict mypy is clean across all **230 source modules**, both
+  generated API/config-schema checks and diff hygiene are clean. No
+  CI/workflow file was touched.
+- Next practical non-CI slice: reconcile and convert
+  `python/avui/widgets/list_view.py`, preserving virtualized keyed selection,
+  filtering/sorting/typeahead/navigation/export behavior, model replacement,
+  counter/buffer bounds, and terminal teardown.
