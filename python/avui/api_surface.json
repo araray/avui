@@ -71,6 +71,36 @@
             "default": 2000,
             "kind": "keyword-only",
             "name": "blocking_cancel_grace_ms"
+          },
+          {
+            "annotation": "int",
+            "default": 0,
+            "kind": "keyword-only",
+            "name": "cpu_workers"
+          },
+          {
+            "annotation": "int",
+            "default": 16,
+            "kind": "keyword-only",
+            "name": "cpu_queue_capacity"
+          },
+          {
+            "annotation": "Literal['fail-fast', 'wait']",
+            "default": "fail-fast",
+            "kind": "keyword-only",
+            "name": "cpu_overflow"
+          },
+          {
+            "annotation": "int",
+            "default": 2000,
+            "kind": "keyword-only",
+            "name": "cpu_cancel_grace_ms"
+          },
+          {
+            "annotation": "int",
+            "default": 16777216,
+            "kind": "keyword-only",
+            "name": "cpu_payload_limit"
           }
         ],
         "return": "None"

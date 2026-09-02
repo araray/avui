@@ -13,6 +13,12 @@ from typing import Any, ParamSpec, TypeVar, cast
 from avui.errors import CommandError, LifecycleError
 
 from .application import Application
+from .cpu_protocol import parse_cpu_response, prepare_cpu_request
+from .cpu_workers import (
+    CpuWorkerConfig,
+    CpuWorkerCounters,
+    CpuWorkerFacility,
+)
 from .executor import (
     DEFAULT_THREAD_EXECUTOR_QUEUE_CAPACITY,
     MAX_THREAD_EXECUTOR_QUEUE_CAPACITY,
@@ -125,11 +131,14 @@ class ApplicationWorkers:
         self,
         application: Application,
         config: BlockingWorkerConfig | None = None,
+        cpu_config: CpuWorkerConfig | None = None,
     ) -> None:
         if not isinstance(application, Application):
             raise TypeError("ApplicationWorkers requires a runtime Application")
         if config is not None and not isinstance(config, BlockingWorkerConfig):
             raise TypeError("worker config must be a BlockingWorkerConfig or None")
+        if cpu_config is not None and not isinstance(cpu_config, CpuWorkerConfig):
+            raise TypeError("CPU worker config must be a CpuWorkerConfig or None")
         self._application = application
         selected_config = config or BlockingWorkerConfig()
         self._config = (
@@ -146,6 +155,12 @@ class ApplicationWorkers:
         self._counters = BlockingWorkerCounters()
         self._closing = False
         self._closed = False
+        self._cpu = CpuWorkerFacility(
+            application,
+            cpu_config or CpuWorkerConfig(),
+            self._prepare_cpu_request,
+            self._parse_cpu_response,
+        )
 
     @property
     def config(self) -> BlockingWorkerConfig:
@@ -168,6 +183,26 @@ class ApplicationWorkers:
         """Expose bounded diagnostics without granting backend capability."""
 
         return self._executor
+
+    @property
+    def cpu_config(self) -> CpuWorkerConfig:
+        return self._cpu.config
+
+    @property
+    def cpu_counters(self) -> CpuWorkerCounters:
+        return self._cpu.counters
+
+    @property
+    def cpu_started(self) -> bool:
+        return self._cpu.started
+
+    @property
+    def cpu_pending(self) -> int:
+        return self._cpu.pending
+
+    @property
+    def cpu_process_ids(self) -> tuple[int, ...]:
+        return self._cpu.process_ids
 
     def _ensure_active(self) -> tuple[asyncio.AbstractEventLoop, Scope]:
         loop = asyncio.get_running_loop()
@@ -470,11 +505,45 @@ class ApplicationWorkers:
             self._cancel_on_loop(call)
             raise
 
+    async def _prepare_cpu_request(
+        self,
+        function: object,
+        args: tuple[object, ...],
+        kwargs: dict[str, object],
+        limit: int,
+    ) -> bytes:
+        return await self.run_blocking(
+            prepare_cpu_request,
+            function,
+            args,
+            kwargs,
+            limit,
+        )
+
+    async def _parse_cpu_response(self, payload: bytes, limit: int) -> object:
+        return await self.run_blocking(parse_cpu_response, payload, limit)
+
+    async def run_cpu(
+        self,
+        function: Callable[_P, _R],
+        /,
+        *args: _P.args,
+        **kwargs: _P.kwargs,
+    ) -> _R:
+        """Run one importable CPU-heavy callable in a scoped child process."""
+
+        return await self._cpu.run_cpu(function, *args, **kwargs)
+
     async def shutdown(self) -> None:
-        """Cancel owned calls, wait one bounded grace, then abandon threads."""
+        """Cancel CPU/thread calls and apply their bounded teardown policies."""
 
         if self._closed:
             return
+        cpu_failure: BaseException | None = None
+        try:
+            await self._cpu.shutdown()
+        except BaseException as error:
+            cpu_failure = error
         self._closing = True
         self._wake_capacity_waiters()
         for call in tuple(self._calls):
@@ -508,6 +577,8 @@ class ApplicationWorkers:
         if executor is not None:
             executor.shutdown(wait=False)
         self._closed = True
+        if cpu_failure is not None:
+            raise cpu_failure
 
     def close(self) -> None:
         """Idempotent non-blocking fallback for pre-run or failed cleanup."""
@@ -515,6 +586,11 @@ class ApplicationWorkers:
         if self._closed:
             return
         self._closing = True
+        cpu_failure: BaseException | None = None
+        try:
+            self._cpu.close()
+        except BaseException as error:
+            cpu_failure = error
         for call in tuple(self._calls):
             self._cancel_on_loop(call)
             self._mark_abandoned(call)
@@ -522,6 +598,8 @@ class ApplicationWorkers:
         if executor is not None:
             executor.shutdown(wait=False)
         self._closed = True
+        if cpu_failure is not None:
+            raise cpu_failure
 
 
 __all__ = [

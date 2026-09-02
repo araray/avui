@@ -96,6 +96,11 @@ class Application:
         blocking_queue_capacity: int = 1024,
         blocking_overflow: Literal["fail-fast", "wait"] = "fail-fast",
         blocking_cancel_grace_ms: int = 2000,
+        cpu_workers: int = 0,
+        cpu_queue_capacity: int = 16,
+        cpu_overflow: Literal["fail-fast", "wait"] = "fail-fast",
+        cpu_cancel_grace_ms: int = 2000,
+        cpu_payload_limit: int = 16 * 1024 * 1024,
     ) -> None:
         if not isinstance(title, str):
             raise TypeError("Application title must be text")
@@ -120,6 +125,7 @@ class Application:
             BlockingOverflowPolicy,
             BlockingWorkerConfig,
         )
+        from avui.runtime.cpu_workers import CpuOverflowPolicy, CpuWorkerConfig
 
         if clock is not None:
             try:
@@ -149,6 +155,12 @@ class Application:
             raise ValueError(
                 "Application blocking_overflow must be 'fail-fast' or 'wait'"
             ) from error
+        try:
+            selected_cpu_overflow = CpuOverflowPolicy(cpu_overflow)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                "Application cpu_overflow must be 'fail-fast' or 'wait'"
+            ) from error
         self.workers: ApplicationWorkers = ApplicationWorkers(
             self._runtime,
             BlockingWorkerConfig(
@@ -156,6 +168,13 @@ class Application:
                 queue_capacity=blocking_queue_capacity,
                 overflow=overflow,
                 cancel_grace_ms=blocking_cancel_grace_ms,
+            ),
+            CpuWorkerConfig(
+                workers=cpu_workers,
+                queue_capacity=cpu_queue_capacity,
+                overflow=selected_cpu_overflow,
+                cancel_grace_ms=cpu_cancel_grace_ms,
+                payload_limit=cpu_payload_limit,
             ),
         )
         emitter = EventEmitter(

@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R68; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R69; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -90,15 +90,18 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 658.
-- AVUI-PY-011 and AVUI-PY-012 are complete. RuntimeSession is the canonical
+- AVUI-PY-011 through AVUI-PY-013 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
   and backend plus mounted widget/property writes share one fail-fast writer
   identity. `Application.workers.run_blocking()` now adds the scoped, bounded,
   lazily started thread facility with explicit fail-fast/async-wait overflow,
   physical queued cancellation, bounded running-thread abandonment, and
-  counters. The next Python concurrency slices are spawn-safe `run_cpu`
-  (AVUI-PY-013) and weak-target foreign-thread adapters (AVUI-PY-014).
+  counters. `Application.workers.run_cpu()` adds bounded spawn-equivalent
+  process concurrency, a closed safe-value JSON protocol under the 16 MiB
+  cap, picklability preflight without pickle IPC, terminal-handle isolation,
+  and scoped process-tree termination. The next Python concurrency slice is
+  the weak-target foreign-thread adapter pair in AVUI-PY-014.
 - AVUI-AGT-022 is complete in both runtimes. Optional line-editing,
   completion, sanitized history-import, and event-stream adapters use bounded
   application registries and controlled trusted package discovery. Python
@@ -15546,3 +15549,62 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   argument/result envelope, termination on cancel, and terminal-handle
   isolation. Then close AVUI-PY-014 with weak-target `post_to_ui` and
   `call_in_loop` adapters.
+
+### R69 — scoped bounded Python CPU workers (AVUI-PY-013 COMPLETE)
+
+- Added the exact public spelling `await app.workers.run_cpu(fn, *args,
+  **kwargs)` to the existing inert application worker service. Construction
+  now owns independent CPU worker, pending-queue, overflow, cancellation-grace,
+  and payload-limit knobs. Zero workers resolves to one per detected CPU under
+  a finite 1024 ceiling; pending calls default to 16; payloads default to and
+  cannot exceed 16 MiB; overflow is explicit fail-fast or async wait.
+- Reconciled a recovered-spec conflict instead of choosing one chapter
+  silently: file 12 requires arguments/results to be picklable, while
+  AVUI-RUN-019 forbids pickle on every IPC path. Parent/child sides perform a
+  picklability preflight, but transport only an importable qualified callable
+  name plus a closed, deterministic, length-framed JSON safe-value protocol.
+  Callable/code objects and pickle bytes never cross the process boundary.
+- The protocol preserves `None`, bool, finite int/float, text, bytes/bytearray,
+  list/tuple, set/frozenset, and mapping shapes. It rejects duplicate JSON/
+  mapping/set members, noncanonical integers, invalid base64, unsupported
+  values, non-picklable values, depth/node overflow, malformed frames, and
+  oversized argument or result envelopes before application. Worker exception
+  messages remain private; only a closed failure kind and bounded exception
+  type return as structured `CpuWorkerError` context.
+- Each active call gets a fresh spawn-equivalent interpreter through the
+  stdlib-only CPU worker script; no multiprocessing/pickle channel or forked
+  Python state reaches user code. Unrelated descriptors are closed, stdio is a
+  private pipe/null rather than the terminal, and the child redirects all
+  three descriptors before importing/calling user code. POSIX calls own a new
+  process group, Linux installs `PR_SET_PDEATHSIG`, portable POSIX retains a
+  parent guard, and Windows uses no console window plus a self-owned
+  kill-on-close Job Object and parent-process wait guard.
+- CPU calls inherit the coordinator's exact application/view/widget/provider/
+  command Scope. Total accepted work is bounded by workers plus pending calls;
+  fail-fast saturation raises retry-safe
+  `runtime.cpu_worker_capacity_exhausted`, while wait mode suspends only the
+  caller. Cancelling a queued call removes its semaphore waiter. Cancelling a
+  running call sends process-tree termination, waits one absolute grace, then
+  force-kills and reaps it without cancelling the parent scope. Shutdown also
+  prevents a request still being serialized from spawning after closure.
+- Added immutable CPU counters (submitted/rejected/active/spawned/completed/
+  failed/cancelled/terminated/killed/protocol/validation), pending depth, and
+  live PID inspection without payload exposure. `docs/python_workers.md` now
+  documents both facilities and their exact knobs/safe-value contract.
+  `examples/python/scoped_cpu_work.py` concurrently computes three isolated
+  metric summaries and renders them through the high-level headless app.
+- Focused tests cover inert construction, framed-JSON/no-pickle transport,
+  spawn/stdio/backend-import isolation, type-preserving values, callable/
+  pickling/input-size/result-size/result-shape/awaitable/function failures,
+  both overflow modes, bounded pending depth, queued cancellation, exact
+  command-scope inheritance, no upward cancellation, and forced termination of
+  a SIGTERM-resistant process. The all-examples subprocess gate covers the new
+  consumer example.
+- Verification: complete Python suite `1846 passed, 18 skipped`; repository
+  Ruff is clean; strict mypy is clean across 229 production/script/example
+  files; API manifest generation/drift, diff hygiene, and direct example runs
+  pass. No CI/workflow file was touched.
+- Next: close AVUI-PY-014 with the named `post_to_ui` and `call_in_loop`
+  foreign-thread adapters. Preserve weak widget-target ownership, return a real
+  loop Future for calls, reuse the existing writer identity/runtime queue, and
+  prove disposed targets cannot be retained or mutated.
