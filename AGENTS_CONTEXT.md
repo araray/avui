@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R100; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R101; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -92,16 +92,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- The complete cross-runtime provider-type registry boundary is reconciled with
-  restored files 06, 13, and 14 without confusing it with the still-partial
-  nine-kind plugin registry contract. Both runtimes enforce bounded stable
-  names/metadata, a 256-entry ceiling, explicit duplicate/override behavior,
-  retained factories, and safe bounded failure diagnostics. Python's native-
-  provider bootstrap is atomic and Python also owns an exact bounded JSON copy
-  of type configuration during factory invocation. The manifest-scoped
-  AVUI-PY-007 inventory is now
-  **444 sites across 57 files**. Next is `data/command.py` at 20 sites, then
-  `widgets/text_view.py` at 19. CI remains explicitly out of scope.
+- The complete Python command boundary is reconciled with restored file 06 and
+  files 12–14: all public failures are structured and catch-compatible;
+  argv/parameters, hook names, parallelism, worker pools, and pending work are
+  bounded; service/callback arguments fail before worker or process side
+  effects; and falsey callable executors remain valid callbacks. The
+  manifest-scoped AVUI-PY-007 inventory is now **424 sites across 56 files**.
+  Next is `widgets/text_view.py` at 19 sites, then `data/streaming.py` and
+  `data/providers.py` at 18 each. CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -16911,3 +16909,45 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next practical non-CI slice: convert the complete
   `python/avui/data/command.py` public failure boundary, preserving the existing
   process-tree, timeout, redaction, and exact command-declaration semantics.
+
+### R101 — complete command argument boundary (AVUI-DAT-011…020 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled the direct Python command surface with restored file 06's command,
+  parameter, sandbox, and bounded-execution rules plus files 12–14's structured
+  public-failure/resource obligations. AVUI-DAT-011…020 remain Done; this slice
+  strengthens their code-first boundary without changing process-tree,
+  timeout, parser, secret, redaction, sandbox, or resolution-as-data behavior.
+- Converted all **25** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/data/command.py`; **20** were reachable through curated public
+  symbols. `CommandResolutionError`, `CommandSpec`, `ResolvedCommand`,
+  `CommandRunResult`, `CommandTask`, resolution/run entry points, and
+  `CommandExecutor` now use catch-compatible `ArgumentError` with exact
+  parameter/source and bounded machine-readable context. The whole module is
+  in the no-bare-builtins source gate.
+- Command argv declarations now stop at 4,096 items or 16 MiB while streaming
+  validation, so a hostile sequence is not materialized without a bound.
+  Runtime parameters stop at 256 entries, 256-byte names, 1 MiB values, and a
+  16 MiB aggregate; malformed mapping iteration becomes a typed resolution
+  failure. Sandbox hooks are capped at 256 bytes and `max_parallel` at uint32,
+  matching the published declarative domain.
+- `CommandExecutor` now distinguishes explicit zero from an omitted default,
+  caps pools at 256 workers and 65,536 pending jobs, and validates the complete
+  spec/cancellation/secret/sandbox/log/execute dependency boundary before
+  capacity acquisition or worker scheduling. Sync/async direct runs perform
+  the same validation before resolution or process activity. A callable whose
+  truth value is false is now correctly retained as the selected executor.
+- `docs/progress_matrix.md` records the hardened command evidence and advances
+  AVUI-PY-007 to **23 converted modules**. Its manifest-scoped inventory dropped
+  by all 20 public command sites to **424 sites across 56 files**. Next is
+  `widgets/text_view.py` at 19, followed by `data/streaming.py` and
+  `data/providers.py` at 18 each and `widgets/text_area.py` at 17.
+- Verification is green: **56 focused command/provider/stream/public-error
+  tests** passed; the complete Python suite passed **1940 tests with 18 expected
+  platform skips**. Repository Ruff and strict mypy are clean across all **230
+  source modules**; Python API/config-schema generated artifacts have no drift;
+  touched files are formatter-clean; and diff hygiene is clean. No native
+  product code or CI/workflow file was touched.
+- Next practical non-CI slice: convert and reconcile the complete
+  `python/avui/widgets/text_view.py` boundary while preserving grapheme/cell
+  geometry, stable scroll anchors, selection, streaming projection, and
+  viewport-bounded rendering.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from concurrent.futures import Future
 from dataclasses import replace
 import sys
 import threading
@@ -10,11 +11,15 @@ from typing import cast
 
 import pytest
 
+from avui import ArgumentError
 from avui.data.command import (
     CommandErrorKind,
     CommandExecutor,
     CommandResolutionError,
+    CommandRunResult,
     CommandSpec,
+    CommandTask,
+    ResolvedCommand,
     resolve_command,
     run_command,
 )
@@ -28,7 +33,7 @@ from avui.data.execution import (
     shlex_quote,
 )
 from avui.data.parsers import ParserSpec
-from avui.data.redaction import REDACTION_MASK
+from avui.data.redaction import REDACTION_MASK, RedactionPolicy
 from avui.secrets import (
     SecretError,
     SecretProbeResult,
@@ -87,6 +92,67 @@ def test_command_declarations_validate_all_three_execution_forms() -> None:
         CommandSpec(("x",), sandbox_hook="Bad_Name")
     with pytest.raises(TypeError):
         cast(dict[str, object], argv.parser.options)["mutated"] = True
+
+
+def test_command_public_boundary_is_structured_bounded_and_side_effect_free() -> None:
+    with pytest.raises(ArgumentError) as bad_parallel:
+        CommandSpec(("echo",), max_parallel=2**32)
+    assert bad_parallel.value.context == {
+        "maximum": 2**32 - 1,
+        "minimum": 1,
+        "parameter": "max_parallel",
+        "source": "avui.data.CommandSpec",
+    }
+    with pytest.raises(ArgumentError):
+        CommandSpec(("echo",), sandbox_hook="x" * 257)
+    with pytest.raises(ArgumentError) as argv_limit:
+        CommandSpec(tuple("x" for _ in range(4_097)))
+    assert argv_limit.value.context["maximum_items"] == 4_096
+    with pytest.raises(ArgumentError):
+        CommandResolutionError(cast(CommandErrorKind, "parameter"), "bad")
+    with pytest.raises(ArgumentError):
+        ResolvedCommand(cast(ExecSpec, object()), RedactionPolicy())
+    with pytest.raises(ArgumentError):
+        CommandRunResult(cast(object, object()))  # type: ignore[arg-type]
+    with pytest.raises(ArgumentError):
+        CommandTask(
+            cast(Future[CommandRunResult], object()),
+            ProcessCancellation(),
+        )
+    with pytest.raises(CommandResolutionError):
+        resolve_command(
+            CommandSpec(("echo",)),
+            {f"parameter-{index}": "value" for index in range(257)},
+        )
+
+    for workers, pending in ((0, 1), (257, 257), (2, 1), (1, 65_537)):
+        with pytest.raises(ArgumentError):
+            CommandExecutor(workers, pending)
+
+    executor = CommandExecutor(1, 1)
+    try:
+        with pytest.raises(ArgumentError) as invalid_submit:
+            executor.submit(
+                CommandSpec(("echo",)),
+                sandbox_hooks=object(),  # type: ignore[arg-type]
+            )
+        assert invalid_submit.value.context == {
+            "parameter": "sandbox_hooks",
+            "source": "avui.data.CommandExecutor.submit",
+        }
+        assert executor.active == 0
+    finally:
+        executor.shutdown()
+
+    class FalseyExecutor:
+        def __bool__(self) -> bool:
+            return False
+
+        def __call__(self, *_args: object) -> ExecResult:
+            return _exited(b"selected\n")
+
+    result = run_command(CommandSpec(("echo",)), execute=FalseyExecutor())
+    assert result.poll.value == [{"line": "selected"}]
 
 
 def test_argv_parameters_are_one_element_and_insertions_are_nonrecursive() -> None:

@@ -13,7 +13,7 @@ import signal
 import threading
 from types import MappingProxyType
 
-from avui.errors import CommandError
+from avui.errors import ArgumentError, CommandError
 from avui.secrets import (
     SecretError,
     SecretProvider,
@@ -24,6 +24,7 @@ from avui.secrets import (
 
 from .execution import (
     DEFAULT_MAX_OUTPUT,
+    MAX_EXEC_MS,
     ExecOutcome,
     ExecResult,
     ExecSpec,
@@ -53,6 +54,95 @@ from .redaction import ExplicitValueStreamRedactor, RedactionPolicy, Redactor
 _PARAM_PREFIX = "{params."
 _SECRET_PREFIX = "${secret:"
 _SANDBOX_NAME = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+_MAX_COMMAND_TEXT_BYTES = 16 * 1024
+_MAX_SANDBOX_HOOK_BYTES = 256
+_MAX_PARALLEL = 2**32 - 1
+_MAX_COMMAND_WORKERS = 256
+_MAX_COMMAND_PENDING = 65_536
+_MAX_COMMAND_ARGV_ITEMS = 4_096
+_MAX_COMMAND_DECLARATION_BYTES = 16 * 1024 * 1024
+_MAX_COMMAND_PARAMS = 256
+_MAX_COMMAND_PARAMETER_NAME_BYTES = 256
+_MAX_COMMAND_PARAMETER_VALUE_BYTES = 1024 * 1024
+_MAX_COMMAND_PARAMETER_TOTAL_BYTES = 16 * 1024 * 1024
+
+
+def _command_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+    )
+
+
+def _valid_bounded_text(value: object, maximum: int) -> bool:
+    if not isinstance(value, str) or not value or "\x00" in value:
+        return False
+    try:
+        return len(value.encode("utf-8")) <= maximum
+    except UnicodeEncodeError:
+        return False
+
+
+def _validate_resolution_arguments(
+    timeout_ms: object,
+    secret_provider: object,
+    secret_limits: object,
+    source: str,
+) -> None:
+    if type(timeout_ms) is not int or not 0 <= timeout_ms <= MAX_EXEC_MS:
+        raise _command_argument(
+            "command timeout must be a non-negative int64 duration",
+            "timeout_ms",
+            source,
+            context={"minimum": 0, "maximum": MAX_EXEC_MS},
+        )
+    if secret_provider is not None and not isinstance(secret_provider, SecretProvider):
+        raise _command_argument(
+            "command secret provider has the wrong type",
+            "secret_provider",
+            source,
+        )
+    if not isinstance(secret_limits, SecretResolutionLimits):
+        raise _command_argument(
+            "command secret limits have the wrong type",
+            "secret_limits",
+            source,
+        )
+
+
+def _validate_run_services(
+    sandbox_hooks: object,
+    stderr_log: object,
+    source: str,
+    *,
+    execute: object | None = None,
+) -> None:
+    if sandbox_hooks is not None and not isinstance(sandbox_hooks, SandboxHookRegistry):
+        raise _command_argument(
+            "command sandbox hook registry has the wrong type",
+            "sandbox_hooks",
+            source,
+        )
+    if stderr_log is not None and not callable(stderr_log):
+        raise _command_argument(
+            "command stderr log sink must be callable or None",
+            "stderr_log",
+            source,
+        )
+    if execute is not None and not callable(execute):
+        raise _command_argument(
+            "command execute callback must be callable or None",
+            "execute",
+            source,
+        )
 
 
 class CommandErrorKind(str, Enum):
@@ -71,26 +161,89 @@ class CommandResolutionError(CommandError):
         *,
         secret_error: SecretError = SecretError.NONE,
     ) -> None:
+        source = "avui.data.CommandResolutionError"
         if not isinstance(kind, CommandErrorKind):
-            raise TypeError("command resolution error kind must be typed")
-        if not isinstance(message, str) or not message:
-            raise ValueError("command resolution error message must be non-empty")
+            raise _command_argument(
+                "command resolution error kind must be typed",
+                "kind",
+                source,
+            )
+        if not _valid_bounded_text(message, _MAX_COMMAND_TEXT_BYTES):
+            raise _command_argument(
+                "command resolution error message must be bounded non-empty text",
+                "message",
+                source,
+                context={"maximum_utf8_bytes": _MAX_COMMAND_TEXT_BYTES},
+            )
         if not isinstance(secret_error, SecretError):
-            raise TypeError("command resolution secret error must be typed")
+            raise _command_argument(
+                "command resolution secret error must be typed",
+                "secret_error",
+                source,
+            )
         self.kind = kind
         self.secret_error = secret_error
         super().__init__(message)
 
 
-def _text_tuple(value: object, name: str) -> tuple[str, ...]:
+def _text_tuple(value: object, name: str, source: str) -> tuple[str, ...]:
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
-        raise TypeError(f"command {name} must be a sequence of strings")
-    selected = tuple(value)
-    if not all(isinstance(item, str) for item in selected):
-        raise TypeError(f"command {name} must contain only strings")
-    if any("\x00" in item for item in selected):
-        raise ValueError(f"command {name} must not contain NUL")
-    return selected
+        raise _command_argument(
+            f"command {name} must be a sequence of strings",
+            name,
+            source,
+        )
+    selected: list[str] = []
+    bytes_used = 0
+    try:
+        for index, item in enumerate(value):
+            if index >= _MAX_COMMAND_ARGV_ITEMS:
+                raise _command_argument(
+                    f"command {name} exceeds its item bound",
+                    name,
+                    source,
+                    context={"maximum_items": _MAX_COMMAND_ARGV_ITEMS},
+                )
+            if not isinstance(item, str):
+                raise _command_argument(
+                    f"command {name} must contain only strings",
+                    name,
+                    source,
+                    context={"index": index},
+                )
+            if "\x00" in item:
+                raise _command_argument(
+                    f"command {name} must not contain NUL",
+                    name,
+                    source,
+                    context={"index": index},
+                )
+            try:
+                bytes_used += len(item.encode("utf-8"))
+            except UnicodeEncodeError as error:
+                raise _command_argument(
+                    f"command {name} must contain valid Unicode text",
+                    name,
+                    source,
+                    context={"index": index},
+                ) from error
+            if bytes_used > _MAX_COMMAND_DECLARATION_BYTES:
+                raise _command_argument(
+                    f"command {name} exceeds its byte bound",
+                    name,
+                    source,
+                    context={"maximum_utf8_bytes": _MAX_COMMAND_DECLARATION_BYTES},
+                )
+            selected.append(item)
+    except ArgumentError:
+        raise
+    except Exception as error:
+        raise _command_argument(
+            f"command {name} sequence could not be read",
+            name,
+            source,
+        ) from error
+    return tuple(selected)
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,25 +269,50 @@ class CommandSpec:
     max_parallel: int | None = None
 
     def __post_init__(self) -> None:
-        argv = _text_tuple(self.argv, "argv")
+        source = "avui.data.CommandSpec"
+        argv = _text_tuple(self.argv, "argv", source)
         if not isinstance(self.parser, ParserSpec):
-            raise TypeError("command parser must be a ParserSpec")
+            raise _command_argument(
+                "command parser must be a ParserSpec", "parser", source
+            )
         if not isinstance(self.redaction, RedactionPolicy):
-            raise TypeError("command redaction must be a RedactionPolicy")
+            raise _command_argument(
+                "command redaction must be a RedactionPolicy",
+                "redaction",
+                source,
+            )
         if not isinstance(self.sandbox_hook, str) or (
-            self.sandbox_hook and _SANDBOX_NAME.fullmatch(self.sandbox_hook) is None
+            self.sandbox_hook
+            and (
+                len(self.sandbox_hook) > _MAX_SANDBOX_HOOK_BYTES
+                or _SANDBOX_NAME.fullmatch(self.sandbox_hook) is None
+            )
         ):
-            raise ValueError("command sandbox_hook must be a stable lowercase name")
+            raise _command_argument(
+                "command sandbox_hook must be a bounded stable lowercase name",
+                "sandbox_hook",
+                source,
+                context={"maximum_utf8_bytes": _MAX_SANDBOX_HOOK_BYTES},
+            )
         if type(self.max_parse_bytes) is not int or not (
             1 <= self.max_parse_bytes <= MAX_PARSE_BYTES
         ):
-            raise ValueError(
-                f"command max_parse_bytes must be in range 1..{MAX_PARSE_BYTES}"
+            raise _command_argument(
+                "command max_parse_bytes is outside its supported range",
+                "max_parse_bytes",
+                source,
+                context={"minimum": 1, "maximum": MAX_PARSE_BYTES},
             )
         if self.max_parallel is not None and (
-            type(self.max_parallel) is not int or self.max_parallel <= 0
+            type(self.max_parallel) is not int
+            or not 1 <= self.max_parallel <= _MAX_PARALLEL
         ):
-            raise ValueError("command max_parallel must be positive when declared")
+            raise _command_argument(
+                "command max_parallel is outside its supported range",
+                "max_parallel",
+                source,
+                context={"minimum": 1, "maximum": _MAX_PARALLEL},
+            )
 
         # ExecSpec owns the common closed execution declaration and performs
         # its defensive copy/validation. Placeholders remain inert text here.
@@ -196,7 +374,11 @@ class CommandSpec:
     ) -> CommandSpec:
         argv = shlex_split(command)
         if not argv:
-            raise ValueError("cmd declaration resolves to empty argv")
+            raise _command_argument(
+                "cmd declaration resolves to empty argv",
+                "command",
+                "avui.data.CommandSpec.from_cmd",
+            )
         return cls(
             argv=argv,
             cwd=cwd,
@@ -267,10 +449,19 @@ class ResolvedCommand:
     redaction: RedactionPolicy
 
     def __post_init__(self) -> None:
+        source = "avui.data.ResolvedCommand"
         if not isinstance(self.execution, ExecSpec):
-            raise TypeError("resolved command execution must be an ExecSpec")
+            raise _command_argument(
+                "resolved command execution must be an ExecSpec",
+                "execution",
+                source,
+            )
         if not isinstance(self.redaction, RedactionPolicy):
-            raise TypeError("resolved command redaction must be typed")
+            raise _command_argument(
+                "resolved command redaction must be typed",
+                "redaction",
+                source,
+            )
 
 
 def _normalize_params(params: Mapping[str, str] | None) -> dict[str, str]:
@@ -282,18 +473,50 @@ def _normalize_params(params: Mapping[str, str] | None) -> dict[str, str]:
             "command parameters must be a string mapping",
         )
     output: dict[str, str] = {}
-    for name, value in params.items():
-        if not isinstance(name, str) or not name or "\x00" in name:
-            raise CommandResolutionError(
-                CommandErrorKind.PARAMETER,
-                "command parameter names must be non-empty NUL-free text",
-            )
-        if not isinstance(value, str) or "\x00" in value:
-            raise CommandResolutionError(
-                CommandErrorKind.PARAMETER,
-                f"parameter {name!r} requires a NUL-free string value",
-            )
-        output[name] = value
+    total_bytes = 0
+    try:
+        for index, (name, value) in enumerate(params.items()):
+            if index >= _MAX_COMMAND_PARAMS:
+                raise CommandResolutionError(
+                    CommandErrorKind.PARAMETER,
+                    "command parameters exceed the 256-entry bound",
+                )
+            if not isinstance(name, str) or not name or "\x00" in name:
+                raise CommandResolutionError(
+                    CommandErrorKind.PARAMETER,
+                    "command parameter names must be non-empty NUL-free text",
+                )
+            name_bytes = _utf8_bytes(name)
+            if name_bytes is None or name_bytes > _MAX_COMMAND_PARAMETER_NAME_BYTES:
+                raise CommandResolutionError(
+                    CommandErrorKind.PARAMETER,
+                    "command parameter name exceeds its UTF-8 byte bound",
+                )
+            if not isinstance(value, str) or "\x00" in value:
+                raise CommandResolutionError(
+                    CommandErrorKind.PARAMETER,
+                    f"parameter {name!r} requires a NUL-free string value",
+                )
+            value_bytes = _utf8_bytes(value)
+            if value_bytes is None or value_bytes > _MAX_COMMAND_PARAMETER_VALUE_BYTES:
+                raise CommandResolutionError(
+                    CommandErrorKind.PARAMETER,
+                    f"parameter {name!r} exceeds its UTF-8 byte bound",
+                )
+            total_bytes += name_bytes + value_bytes
+            if total_bytes > _MAX_COMMAND_PARAMETER_TOTAL_BYTES:
+                raise CommandResolutionError(
+                    CommandErrorKind.PARAMETER,
+                    "command parameters exceed their aggregate byte bound",
+                )
+            output[name] = value
+    except CommandResolutionError:
+        raise
+    except Exception as error:
+        raise CommandResolutionError(
+            CommandErrorKind.PARAMETER,
+            "command parameters could not be read safely",
+        ) from error
     return output
 
 
@@ -394,7 +617,17 @@ def resolve_command(
     secret_limits: SecretResolutionLimits = SecretResolutionLimits(),
 ) -> ResolvedCommand:
     if not isinstance(spec, CommandSpec):
-        raise TypeError("command resolution requires a CommandSpec")
+        raise _command_argument(
+            "command resolution requires a CommandSpec",
+            "spec",
+            "avui.data.resolve_command",
+        )
+    _validate_resolution_arguments(
+        timeout_ms,
+        secret_provider,
+        secret_limits,
+        "avui.data.resolve_command",
+    )
     selected_params = _normalize_params(params)
     resolver = SecretResolver(secret_provider, secret_limits)
     cwd, _ = _resolve_template_text(spec.cwd, {}, shell_quote=False, resolver=resolver)
@@ -471,12 +704,23 @@ class CommandRunResult:
     outcome: ExecOutcome | None = None
 
     def __post_init__(self) -> None:
+        source = "avui.data.CommandRunResult"
         if not isinstance(self.poll, PollResult):
-            raise TypeError("command run result requires a PollResult")
+            raise _command_argument(
+                "command run result requires a PollResult", "poll", source
+            )
         if type(self.cancelled) is not bool:
-            raise TypeError("command run cancellation flag must be boolean")
+            raise _command_argument(
+                "command run cancellation flag must be boolean",
+                "cancelled",
+                source,
+            )
         if self.outcome is not None and not isinstance(self.outcome, ExecOutcome):
-            raise TypeError("command run outcome must be typed or None")
+            raise _command_argument(
+                "command run outcome must be typed or None",
+                "outcome",
+                source,
+            )
 
 
 def _resolution_failure(error: CommandResolutionError) -> CommandRunResult:
@@ -624,10 +868,30 @@ def run_command(
     """Resolve, supervise, redact, and parse one command on a worker context."""
 
     if not isinstance(spec, CommandSpec):
-        raise TypeError("run_command requires a CommandSpec")
-    token = cancellation or ProcessCancellation()
-    if not isinstance(token, ProcessCancellation):
-        raise TypeError("run_command cancellation token has the wrong type")
+        raise _command_argument(
+            "run_command requires a CommandSpec",
+            "spec",
+            "avui.data.run_command",
+        )
+    if cancellation is not None and not isinstance(cancellation, ProcessCancellation):
+        raise _command_argument(
+            "run_command cancellation token has the wrong type",
+            "cancellation",
+            "avui.data.run_command",
+        )
+    _validate_resolution_arguments(
+        timeout_ms,
+        secret_provider,
+        secret_limits,
+        "avui.data.run_command",
+    )
+    _validate_run_services(
+        sandbox_hooks,
+        stderr_log,
+        "avui.data.run_command",
+        execute=execute,
+    )
+    token = ProcessCancellation() if cancellation is None else cancellation
     if token.requested:
         return CommandRunResult(PollResult(no_sample=True), True, ExecOutcome.CANCELLED)
     try:
@@ -671,17 +935,13 @@ def run_command(
             resolved.redaction, encoding=spec.encoding
         )
         stderr_stream_redactor = (
-            ExplicitValueStreamRedactor(
-                resolved.redaction, encoding=spec.encoding
-            )
+            ExplicitValueStreamRedactor(resolved.redaction, encoding=spec.encoding)
             if stderr_log is not None
             else None
         )
     except ValueError:
         return CommandRunResult(
-            PollResult.failure(
-                "resolved values are not encodable under parser policy"
-            )
+            PollResult.failure("resolved values are not encodable under parser policy")
         )
 
     def safe_stderr_log(chunk: bytes) -> None:
@@ -690,7 +950,7 @@ def run_command(
         if selected:
             stderr_log(selected)
 
-    selected_execute = execute or run_process
+    selected_execute = run_process if execute is None else execute
     try:
         raw_result = selected_execute(
             execution,
@@ -738,10 +998,29 @@ async def run_command_async(
     """Resolve, supervise, redact, and parse one command in its asyncio scope."""
 
     if not isinstance(spec, CommandSpec):
-        raise TypeError("run_command_async requires a CommandSpec")
-    token = cancellation or ProcessCancellation()
-    if not isinstance(token, ProcessCancellation):
-        raise TypeError("run_command_async cancellation token has the wrong type")
+        raise _command_argument(
+            "run_command_async requires a CommandSpec",
+            "spec",
+            "avui.data.run_command_async",
+        )
+    if cancellation is not None and not isinstance(cancellation, ProcessCancellation):
+        raise _command_argument(
+            "run_command_async cancellation token has the wrong type",
+            "cancellation",
+            "avui.data.run_command_async",
+        )
+    _validate_resolution_arguments(
+        timeout_ms,
+        secret_provider,
+        secret_limits,
+        "avui.data.run_command_async",
+    )
+    _validate_run_services(
+        sandbox_hooks,
+        stderr_log,
+        "avui.data.run_command_async",
+    )
+    token = ProcessCancellation() if cancellation is None else cancellation
     if token.requested:
         return CommandRunResult(PollResult(no_sample=True), True, ExecOutcome.CANCELLED)
     try:
@@ -785,17 +1064,13 @@ async def run_command_async(
             resolved.redaction, encoding=spec.encoding
         )
         stderr_stream_redactor = (
-            ExplicitValueStreamRedactor(
-                resolved.redaction, encoding=spec.encoding
-            )
+            ExplicitValueStreamRedactor(resolved.redaction, encoding=spec.encoding)
             if stderr_log is not None
             else None
         )
     except ValueError:
         return CommandRunResult(
-            PollResult.failure(
-                "resolved values are not encodable under parser policy"
-            )
+            PollResult.failure("resolved values are not encodable under parser policy")
         )
 
     def safe_stderr_log(chunk: bytes) -> None:
@@ -826,9 +1101,7 @@ async def run_command_async(
                 stderr_log(tail)
         except BaseException:
             duration_ms = (
-                raw_result.duration_ms
-                if isinstance(raw_result, ExecResult)
-                else 0
+                raw_result.duration_ms if isinstance(raw_result, ExecResult) else 0
             )
             raw_result = ExecResult(
                 ExecOutcome.SPAWN_FAILED,
@@ -849,6 +1122,21 @@ async def run_command_async(
 class CommandTask:
     future: Future[CommandRunResult]
     cancellation: ProcessCancellation
+
+    def __post_init__(self) -> None:
+        source = "avui.data.CommandTask"
+        if not isinstance(self.future, Future):
+            raise _command_argument(
+                "command task future must be a concurrent Future",
+                "future",
+                source,
+            )
+        if not isinstance(self.cancellation, ProcessCancellation):
+            raise _command_argument(
+                "command task cancellation must be a ProcessCancellation",
+                "cancellation",
+                source,
+            )
 
     def cancel(self) -> None:
         self.cancellation.request()
@@ -872,12 +1160,27 @@ class CommandExecutor:
         max_workers: int | None = None,
         max_pending: int | None = None,
     ) -> None:
-        workers = max_workers or min(32, max(1, (os.cpu_count() or 1) * 2))
-        pending = max_pending or workers * 4
-        if type(workers) is not int or workers <= 0:
-            raise ValueError("command executor max_workers must be positive")
-        if type(pending) is not int or pending < workers:
-            raise ValueError("command executor max_pending must cover all workers")
+        source = "avui.data.CommandExecutor"
+        workers = (
+            min(32, max(1, (os.cpu_count() or 1) * 2))
+            if max_workers is None
+            else max_workers
+        )
+        if type(workers) is not int or not 1 <= workers <= _MAX_COMMAND_WORKERS:
+            raise _command_argument(
+                "command executor max_workers is outside its supported range",
+                "max_workers",
+                source,
+                context={"minimum": 1, "maximum": _MAX_COMMAND_WORKERS},
+            )
+        pending = workers * 4 if max_pending is None else max_pending
+        if type(pending) is not int or not workers <= pending <= _MAX_COMMAND_PENDING:
+            raise _command_argument(
+                "command executor max_pending is outside its supported range",
+                "max_pending",
+                source,
+                context={"minimum": workers, "maximum": _MAX_COMMAND_PENDING},
+            )
         self.max_workers = workers
         self.max_pending = pending
         self._pool = ThreadPoolExecutor(
@@ -901,9 +1204,36 @@ class CommandExecutor:
         stderr_log: StderrLogSink | None = None,
         execute: CommandExecFn | None = None,
     ) -> CommandTask | None:
+        source = "avui.data.CommandExecutor.submit"
+        if not isinstance(spec, CommandSpec):
+            raise _command_argument(
+                "command executor submit requires a CommandSpec",
+                "spec",
+                source,
+            )
+        if cancellation is not None and not isinstance(
+            cancellation, ProcessCancellation
+        ):
+            raise _command_argument(
+                "command executor cancellation token has the wrong type",
+                "cancellation",
+                source,
+            )
+        _validate_resolution_arguments(
+            timeout_ms,
+            secret_provider,
+            secret_limits,
+            source,
+        )
+        _validate_run_services(
+            sandbox_hooks,
+            stderr_log,
+            source,
+            execute=execute,
+        )
         if not self._capacity.acquire(blocking=False):
             return None
-        token = cancellation or ProcessCancellation()
+        token = ProcessCancellation() if cancellation is None else cancellation
         with self._lock:
             if self._shutdown:
                 self._capacity.release()
@@ -941,7 +1271,12 @@ class CommandExecutor:
 
     def shutdown(self, *, wait: bool = True, cancel: bool = True) -> None:
         if type(wait) is not bool or type(cancel) is not bool:
-            raise TypeError("command executor shutdown flags must be booleans")
+            parameter = "wait" if type(wait) is not bool else "cancel"
+            raise _command_argument(
+                "command executor shutdown flags must be booleans",
+                parameter,
+                "avui.data.CommandExecutor.shutdown",
+            )
         with self._lock:
             if self._shutdown:
                 return

@@ -43,6 +43,8 @@ from avui.data import BindingError as RuntimeBindingError
 from avui.data import (
     BindingDeclaration,
     ColumnMeta,
+    CommandExecutor,
+    CommandRunResult,
     CommandSpec,
     CommandStreamExecutor,
     CommandStreamProvider,
@@ -81,6 +83,8 @@ from avui.data import (
     WidgetBindingRegistry,
     json_type_matches,
     parse_binding_ref,
+    resolve_command,
+    run_command,
     run_command_stream,
     run_file_read,
     run_process,
@@ -132,6 +136,7 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "avui"
 STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "_application.py",
     PACKAGE_ROOT / "_command.py",
+    PACKAGE_ROOT / "data" / "command.py",
     PACKAGE_ROOT / "data" / "command_stream.py",
     PACKAGE_ROOT / "data" / "binding.py",
     PACKAGE_ROOT / "data" / "execution.py",
@@ -396,6 +401,47 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "parameter": "name",
         "source": "avui.data.ProviderRegistry.lookup",
     }
+
+    with pytest.raises(ArgumentError) as command_declaration:
+        CommandSpec(("echo",), max_parallel=0)
+    assert command_declaration.value.context == {
+        "maximum": 2**32 - 1,
+        "minimum": 1,
+        "parameter": "max_parallel",
+        "source": "avui.data.CommandSpec",
+    }
+
+    with pytest.raises(ArgumentError) as command_resolution:
+        resolve_command(object())  # type: ignore[arg-type]
+    assert command_resolution.value.context == {
+        "parameter": "spec",
+        "source": "avui.data.resolve_command",
+    }
+
+    with pytest.raises(ArgumentError) as command_result:
+        CommandRunResult(object())  # type: ignore[arg-type]
+    assert command_result.value.context == {
+        "parameter": "poll",
+        "source": "avui.data.CommandRunResult",
+    }
+
+    with pytest.raises(ArgumentError) as command_run:
+        run_command(CommandSpec(("echo",)), execute=object())  # type: ignore[arg-type]
+    assert command_run.value.context == {
+        "parameter": "execute",
+        "source": "avui.data.run_command",
+    }
+
+    command_executor = CommandExecutor(1, 1)
+    try:
+        with pytest.raises(ArgumentError) as command_submit:
+            command_executor.submit(object())  # type: ignore[arg-type]
+        assert command_submit.value.context == {
+            "parameter": "spec",
+            "source": "avui.data.CommandExecutor.submit",
+        }
+    finally:
+        command_executor.shutdown()
 
     with pytest.raises(ArgumentError) as container_declaration:
         Stack(axis="vertical")  # type: ignore[arg-type]
