@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R108; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R109; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -92,18 +92,20 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- TextArea, the shared TextBuffer substrate, Canvas, and AgentGraph are
-  reconciled with restored files 04–06, 09, and 12–14. AgentGraph now bounds,
-  sanitizes, and defensively owns records, identities, dependencies, tags,
-  observers, and explicit command targets in both runtimes; publishes those
-  limits through inspection; checks counter exhaustion; and removes subtrees
-  through the indexed hierarchy. Its detail TextBuffer is independently
-  bounded rather than coupled to the graph node limit. Its complete Python
-  public boundary is structured and address-aware. AVUI-PY-007 now covers
-  **30 complete implementation modules**; its manifest-scoped inventory is
-  **307 sites across 49 files**. Next is `widgets/list_view.py` at 13;
-  `data/command_provider.py`, `data/manager.py`, `data/system.py`, and
-  `style/tokens.py` have 11 each. CI remains explicitly out of scope.
+- TextArea, the shared TextBuffer substrate, Canvas, AgentGraph, and ListView
+  are reconciled with restored files 04–06, 09, and 12–14. ListView now owns a
+  bounded cross-runtime projection, bounded and sanitized filter/typeahead/
+  renderer text, visible truncation/rejection/failure accounting, safe integer
+  navigation, and a bounded item-renderer registry whose diagnostics cannot
+  retain arbitrary callback exception text. Its complete Python public
+  boundary is structured and address-aware. AVUI-PY-007 now covers **31
+  complete implementation modules**; its manifest-scoped inventory is **294
+  sites across 48 files**. `data/command_provider.py`, `data/manager.py`,
+  `data/system.py`, and `style/tokens.py` lead with 11 each. The restored
+  AVUI-DAT-025 wording also exposed a separate real gap: manually populated
+  record models do not yet all own declared capacity/eviction/accounting and
+  inspector/metrics/widget-stat propagation. That substrate reconciliation is
+  the next practical non-CI slice. CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17279,3 +17281,57 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/widgets/list_view.py`, preserving virtualized keyed selection,
   filtering/sorting/typeahead/navigation/export behavior, model replacement,
   counter/buffer bounds, and terminal teardown.
+
+### R109 — reconciled bounded ListView projection (AVUI-WID-017/028…031 HARDENING; AVUI-SEC-004 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled restored file 05's complete ListView contract and files 06,
+  12–14's structured-failure, complexity, and hostile-resource rules against
+  both runtimes. Existing separate keyed cursor/selection, stable identity
+  across filter/sort/model replacement, index-only filtering, typeahead,
+  virtualization, accessibility, export, presentation states, and canonical
+  navigation remain intact.
+- Projection rebuild is now transactional and bounded at 100,000 source rows
+  and 16 MiB of retained matched sort text. Filtering without sorting no
+  longer retains rendered text for the whole projection, and sorting retains
+  text only for matching rows. Oversized filter/typeahead/empty/rendered text
+  is incrementally sanitized and grapheme-bounded; split control strings
+  cannot escape across chunk boundaries. Regex-budget exhaustion and resource
+  rejection become visible presentation errors instead of silent empty
+  matches or partial index mutation.
+- Both runtimes expose saturating counters for truncated filter, empty,
+  typeahead, and rendered text; typeahead resets; renderer failures;
+  projection rejections; and truncated diagnostics. Renderer failures retain
+  stable bounded messages without embedding arbitrary callback exception text.
+  Selection restore stops at the declared 4,096-key ceiling. Native mode
+  values are closed, and cursor/wheel arithmetic handles signed integer
+  extremes without overflow.
+- The shared item-renderer registry now stops at 1,024 entries with 128-byte
+  names and visible saturating rejection accounting in both runtimes. Python
+  validation and lookup failures are structured; hostile replacement
+  selection sequences are consumed only to their declared bound and owned
+  before widget mutation.
+- Converted all **13** manifest-visible explicit bare `TypeError`/`ValueError`
+  sites in `python/avui/widgets/list_view.py`; the module now contains no
+  explicit bare runtime/argument/value raise and is in the source gate.
+  AVUI-PY-007 advances to **31 converted modules**; its independently rerun
+  manifest audit is **294 sites across 48 files**. The next four modules are
+  `data/command_provider.py`, `data/manager.py`, `data/system.py`, and
+  `style/tokens.py` at 11 sites each.
+- Verification is green: **42 focused Python ListView/renderer/public-error
+  tests**, all **18 focused native ListView/renderer registrations**, and the
+  impacted Table registry suites pass. The complete Python suite passes
+  **1,969 tests with 18 expected platform skips**, and the complete native
+  CTest suite passes **1,616/1,616**. Ruff is clean for Python/scripts and
+  strict mypy is clean across all **230 source modules**. Generated
+  Python-API/config-schema checks and diff hygiene are clean. No CI/workflow
+  file was touched.
+- Restored AVUI-DAT-025 is not covered merely by bounding ListView. Its exact
+  wording requires every record-bearing model to own declared capacity,
+  eviction, dropped/malformed accounting, and propagation into inspector,
+  metrics, and widget statistics. The existing stream/provider buffers meet
+  much of that contract, but manually populated model storage still needs an
+  end-to-end audit and implementation; the corresponding progress row is now
+  honestly Partial.
+- Next practical non-CI slice: reconcile AVUI-DAT-025 across the native and
+  Python record-model substrate and its inspector/metrics/widget-stat
+  consumers before returning to the remaining structured-error inventory.

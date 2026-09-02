@@ -5,8 +5,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -179,6 +181,97 @@ TEST(ListView, NaturalSortAndAllFilterModesUseAnIndexVector) {
     list.set_filter("[unterminated");
     EXPECT_FALSE(list.filter_error().empty());
     EXPECT_EQ(list.presentation_state(), PresentationState::Error);
+}
+
+TEST(ListView, PublicModesTextAndProjectionResourcesAreBounded) {
+    data::KeyedListModel model("bounded", "id");
+    model.replace_all({record("a", "apple"), record("b", "banana")});
+    ListView list(config("bounded-list"), model);
+
+    EXPECT_THROW(
+        list.set_selection_mode(static_cast<ListSelectionMode>(255)),
+        std::invalid_argument);
+    EXPECT_THROW(list.set_sort_mode(static_cast<ListSortMode>(255)),
+                 std::invalid_argument);
+    EXPECT_THROW(list.set_filter_mode(static_cast<ListFilterMode>(255)),
+                 std::invalid_argument);
+    EXPECT_THROW(list.set_filter_case(static_cast<ListFilterCase>(255)),
+                 std::invalid_argument);
+
+    list.set_filter(std::string(kMaxListFilterBytes + 10, 'x'));
+    EXPECT_EQ(list.filter().size(), kMaxListFilterBytes);
+    EXPECT_EQ(list.inspect()["list_view"]["resource_counters"]
+                            ["truncated_filter_inputs"],
+              1);
+    list.set_filter(std::string(kMaxListFilterBytes - 2, 'a') + "\x1b]" +
+                    "secret\x07");
+    EXPECT_EQ(list.filter().find("secret"), std::string::npos);
+
+    list.clear_filter();
+    EXPECT_TRUE(list.move_cursor(std::numeric_limits<std::int64_t>::max()));
+    EXPECT_EQ(*list.cursor_key(), "b");
+    EXPECT_TRUE(list.move_cursor(std::numeric_limits<std::int64_t>::min()));
+    EXPECT_EQ(*list.cursor_key(), "a");
+    EXPECT_TRUE(list.scroll_rows(std::numeric_limits<std::int64_t>::max()));
+    EXPECT_EQ(list.scroll_row(), 1u);
+    EXPECT_TRUE(list.scroll_rows(std::numeric_limits<std::int64_t>::min()));
+    EXPECT_EQ(list.scroll_row(), 0u);
+
+    nlohmann::json oversized = nlohmann::json::array();
+    for (std::size_t index = 0; index <= SelectionSet::kMaxSelections; ++index) {
+        oversized.push_back("a");
+    }
+    EXPECT_THROW(list.restore_persistence_field("selection_keys", oversized),
+                 WidgetError);
+}
+
+TEST(ItemRendererRegistry, CapacityNamesAndRejectionsAreBounded) {
+    ItemRendererRegistry registry;
+    const auto renderer = [](const nlohmann::json&) {
+        return std::string("row");
+    };
+    for (std::size_t index = 0; index < kMaxItemRenderers; ++index) {
+        ASSERT_TRUE(
+            registry.add("app.r" + std::to_string(index), renderer));
+    }
+    EXPECT_FALSE(registry.add("app.overflow", renderer));
+    EXPECT_FALSE(registry.add(
+        "app." + std::string(kMaxItemRendererNameBytes, 'x'), renderer));
+    EXPECT_EQ(registry.size(), kMaxItemRenderers);
+    EXPECT_EQ(registry.rejected(), 2u);
+    EXPECT_EQ(registry.lookup(
+                  "app." + std::string(kMaxItemRendererNameBytes, 'x')),
+              nullptr);
+}
+
+TEST(ListView, RegexBudgetFailureIsVisible) {
+    data::KeyedListModel model("slow", "id");
+    model.replace_all({record("slow", std::string(20'000, 'a'))});
+    ListView list(config("slow-list"), model);
+    list.set_filter_mode(ListFilterMode::Regex);
+    list.set_filter("(a?){256}z");
+    EXPECT_NE(list.filter_error().find("budget"), std::string::npos);
+    EXPECT_EQ(list.presentation_state(), PresentationState::Error);
+}
+
+TEST(ListView, SortProjectionHasAnAggregateByteCeiling) {
+    data::KeyedListModel model("projection", "id");
+    std::vector<nlohmann::json> records;
+    const std::size_t rows =
+        kMaxListIndexTextBytes / kMaxListRenderedItemBytes + 1;
+    records.reserve(rows);
+    const std::string label(kMaxListRenderedItemBytes, 'x');
+    for (std::size_t index = 0; index < rows; ++index) {
+        records.push_back({{"id", index}, {"label", label}});
+    }
+    model.replace_all(records);
+    ListView list(config("projection-list"), model);
+    list.set_sort_mode(ListSortMode::Asc);
+    EXPECT_EQ(list.visible_item_count(), 0u);
+    EXPECT_NE(list.filter_error().find("projection"), std::string::npos);
+    EXPECT_EQ(list.inspect()["list_view"]["resource_counters"]
+                            ["index_rejections"],
+              1);
 }
 
 TEST_F(ListViewFixture, CursorAndSelectionStayDistinctAndKeyStable) {
@@ -359,6 +452,13 @@ TEST(ListView, LargeModelPaintMaterializesOnlyViewportRows) {
     EXPECT_EQ(rendered, 5);
     EXPECT_EQ(list.visible_range().count, 5u);
     EXPECT_EQ(list.visible_range().overscan_count, 7u);
+
+    ASSERT_TRUE(model.upsert(record("overflow", "overflow")));
+    EXPECT_EQ(list.visible_item_count(), 0u);
+    EXPECT_NE(list.filter_error().find("ceiling"), std::string::npos);
+    EXPECT_EQ(list.inspect()["list_view"]["resource_counters"]
+                            ["index_rejections"],
+              1);
 }
 
 TEST_F(ListViewFixture, RegisteredRendererAndFailuresStayVisible) {
@@ -379,6 +479,28 @@ TEST_F(ListViewFixture, RegisteredRendererAndFailuresStayVisible) {
     EXPECT_EQ(mounted.presentation_state(), PresentationState::Error);
     EXPECT_NE(mounted.filter_error().find("not registered"), std::string::npos);
     EXPECT_EQ(paint_rows(mounted, 18, 1)[0], "(error) renderer '");
+}
+
+TEST_F(ListViewFixture, RendererOutputAndFailuresAreBoundedAndSanitized) {
+    ASSERT_TRUE(renderers.add("app.large", [](const nlohmann::json&) {
+        return std::string(kMaxListRenderedItemBytes + 10, 'x');
+    }));
+    ListView& mounted = mount(
+        [](ListView& value) { value.set_item_renderer("app.large"); }, 8, 2);
+    paint_rows(mounted, 8, 2);
+    EXPECT_GE(mounted.inspect()["list_view"]["resource_counters"]
+                               ["truncated_rendered_items"],
+              2);
+
+    ASSERT_TRUE(renderers.add("app.fail", [](const nlohmann::json&)
+                                           -> std::string {
+        throw std::runtime_error("\x1b]52;c;secret\x07");
+    }));
+    mounted.set_item_renderer("app.fail");
+    mounted.set_sort_mode(ListSortMode::Asc);
+    EXPECT_TRUE(mounted.inspect()["list_view"]["renderer_failed"]);
+    EXPECT_NE(mounted.filter_error().find("failed"), std::string::npos);
+    EXPECT_EQ(mounted.filter_error().find("secret"), std::string::npos);
 }
 
 TEST_F(ListViewFixture, RendererRetainsItsActiveCallbackAcrossOverride) {

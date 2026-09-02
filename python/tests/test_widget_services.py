@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from avui.errors import ArgumentError
 from avui.runtime import RuntimeQueue
 from avui.widget import (
     ClipboardService,
@@ -101,3 +102,27 @@ def test_item_renderer_registry_is_named_sorted_and_replaceable() -> None:
     assert registry.names == ("app.alpha", "app.row")
     assert not registry.add("not_namespaced", first)
     assert not registry.add("app.invalid", None)  # type: ignore[arg-type]
+    assert registry.size == 2
+    assert registry.rejected == 3
+
+
+def test_item_renderer_registry_capacity_and_names_are_bounded() -> None:
+    registry = ItemRendererRegistry()
+
+    def renderer(_record: dict[str, object]) -> str:
+        return "row"
+
+    for index in range(registry.MAX_RENDERERS):
+        assert registry.add(f"app.r{index}", renderer)
+    assert not registry.add("app.overflow", renderer)
+    assert not registry.add("app." + "x" * registry.MAX_NAME_BYTES, renderer)
+    assert registry.size == registry.MAX_RENDERERS
+    assert registry.rejected == 2
+    assert registry.lookup("app." + "x" * registry.MAX_NAME_BYTES) is None
+
+    with pytest.raises(ArgumentError) as invalid_overwrite:
+        registry.add("app.valid", renderer, overwrite=1)  # type: ignore[arg-type]
+    assert invalid_overwrite.value.context["parameter"] == "overwrite"
+    with pytest.raises(ArgumentError) as invalid_lookup:
+        registry.lookup(1)  # type: ignore[arg-type]
+    assert invalid_lookup.value.context["parameter"] == "name"

@@ -5,6 +5,7 @@
 #include <cctype>
 #include <limits>
 #include <numeric>
+#include <stdexcept>
 #include <utility>
 #include <variant>
 
@@ -18,16 +19,56 @@
 namespace avui::widgets {
 namespace {
 
-constexpr std::size_t kMaxFilterBytes = 1024;
-constexpr std::size_t kMaxTypeaheadBytes = 128;
-constexpr std::size_t kMaxRenderedItemBytes = 64 * 1024;
 constexpr std::int64_t kTypeaheadResetMs = 1000;
 
-std::string safe_line(std::string_view value, std::size_t max_bytes) {
-    std::string out = text::sanitize(value);
+struct SafeLine {
+    std::string text;
+    bool truncated = false;
+};
+
+void saturating_increment(std::uint64_t& value) noexcept {
+    if (value != std::numeric_limits<std::uint64_t>::max()) {
+        ++value;
+    }
+}
+
+std::int64_t saturating_row_delta(RowIndex row, std::int64_t delta) noexcept {
+    const std::int64_t base = static_cast<std::int64_t>(row);
+    if (delta > 0 && delta > std::numeric_limits<std::int64_t>::max() - base) {
+        return std::numeric_limits<std::int64_t>::max();
+    }
+    if (delta < 0 && delta < std::numeric_limits<std::int64_t>::min() + base) {
+        return std::numeric_limits<std::int64_t>::min();
+    }
+    return base + delta;
+}
+
+std::int64_t wheel_rows(std::int64_t delta) noexcept {
+    constexpr std::int64_t kRows = 3;
+    if (delta > std::numeric_limits<std::int64_t>::max() / kRows) {
+        return std::numeric_limits<std::int64_t>::min();
+    }
+    if (delta < std::numeric_limits<std::int64_t>::min() / kRows) {
+        return std::numeric_limits<std::int64_t>::max();
+    }
+    return -(delta * kRows);
+}
+
+SafeLine safe_line(std::string_view value, std::size_t max_bytes) {
+    std::size_t input_end = 0;
+    while (input_end < value.size() && input_end < max_bytes) {
+        const text::DecodeResult decoded = text::decode_one(value, input_end);
+        const std::size_t length = decoded.length == 0 ? 1 : decoded.length;
+        if (length > max_bytes - input_end) {
+            break;
+        }
+        input_end += length;
+    }
+    std::string out = text::sanitize(value.substr(0, input_end));
     std::replace(out.begin(), out.end(), '\n', ' ');
+    std::replace(out.begin(), out.end(), '\r', ' ');
     if (out.size() <= max_bytes) {
-        return out;
+        return {std::move(out), input_end < value.size()};
     }
     std::size_t end = 0;
     for (const auto& cluster : text::grapheme_clusters(out)) {
@@ -38,7 +79,7 @@ std::string safe_line(std::string_view value, std::size_t max_bytes) {
         end = next;
     }
     out.resize(end);
-    return out;
+    return {std::move(out), true};
 }
 
 std::string ascii_fold(std::string_view value) {
@@ -168,11 +209,18 @@ std::string command_error(std::string_view action, std::string_view detail) {
 
 bool ItemRendererRegistry::add(std::string name, Renderer renderer,
                                bool overwrite) {
-    if (!commands::valid_command_id(name) || !renderer) {
+    if (name.size() > kMaxItemRendererNameBytes ||
+        !commands::valid_command_id(name) || !renderer) {
+        saturating_increment(rejected_);
         return false;
     }
     const auto found = renderers_.find(name);
     if (found != renderers_.end() && !overwrite) {
+        saturating_increment(rejected_);
+        return false;
+    }
+    if (found == renderers_.end() && renderers_.size() >= kMaxItemRenderers) {
+        saturating_increment(rejected_);
         return false;
     }
     renderers_[std::move(name)] = std::move(renderer);
@@ -181,6 +229,9 @@ bool ItemRendererRegistry::add(std::string name, Renderer renderer,
 
 const ItemRendererRegistry::Renderer*
 ItemRendererRegistry::lookup(std::string_view name) const {
+    if (name.size() > kMaxItemRendererNameBytes) {
+        return nullptr;
+    }
     const auto found = renderers_.find(std::string(name));
     return found == renderers_.end() ? nullptr : &found->second;
 }
@@ -254,11 +305,16 @@ ListView::ListView(WidgetConfig config, data::KeyedListModel& model)
                 return declaration;
             }()),
       filter_(&properties(), "filter",
-              [] {
+              [this] {
                   PropertyDeclaration<std::string> declaration;
                   declaration.invalidation = InvalidationClass::Measure;
-                  declaration.normalize = [](const std::string& value) {
-                      return safe_line(value, kMaxFilterBytes);
+                  declaration.normalize = [this](const std::string& value) {
+                      SafeLine selected =
+                          safe_line(value, kMaxListFilterBytes);
+                      if (selected.truncated) {
+                          saturating_increment(truncated_filter_inputs_);
+                      }
+                      return std::move(selected.text);
                   };
                   declaration.config_eligible = true;
                   return declaration;
@@ -305,12 +361,17 @@ ListView::ListView(WidgetConfig config, data::KeyedListModel& model)
                       return declaration;
                   }()),
       empty_text_(&properties(), "empty_text",
-                  [] {
+                  [this] {
                       PropertyDeclaration<std::string> declaration;
                       declaration.initial = kEmptyPlaceholder;
                       declaration.invalidation = InvalidationClass::Paint;
-                      declaration.normalize = [](const std::string& value) {
-                          return safe_line(value, 256);
+                      declaration.normalize = [this](const std::string& value) {
+                          SafeLine selected = safe_line(value, 256);
+                          if (selected.truncated) {
+                              saturating_increment(
+                                  truncated_empty_text_inputs_);
+                          }
+                          return std::move(selected.text);
                       };
                       declaration.config_eligible = true;
                       return declaration;
@@ -319,7 +380,8 @@ ListView::ListView(WidgetConfig config, data::KeyedListModel& model)
           PropertyDeclaration<std::string> declaration;
           declaration.invalidation = InvalidationClass::Measure;
           declaration.normalize = [](const std::string& value) {
-              if (!value.empty() && !commands::valid_command_id(value)) {
+              if (value.size() > kMaxItemRendererNameBytes ||
+                  (!value.empty() && !commands::valid_command_id(value))) {
                   throw PropertyError("list-view.item_renderer: expected a "
                                       "registered namespaced renderer");
               }
@@ -400,9 +462,15 @@ ListView::~ListView() {
 }
 
 std::string ListView::mode_name(ListSelectionMode mode) {
-    return mode == ListSelectionMode::None    ? "none"
-           : mode == ListSelectionMode::Multi ? "multi"
-                                              : "single";
+    switch (mode) {
+    case ListSelectionMode::None:
+        return "none";
+    case ListSelectionMode::Single:
+        return "single";
+    case ListSelectionMode::Multi:
+        return "multi";
+    }
+    throw std::invalid_argument("list selection mode is invalid");
 }
 
 std::string ListView::mode_name(ListSortMode mode) {
@@ -416,19 +484,31 @@ std::string ListView::mode_name(ListSortMode mode) {
     case ListSortMode::Natural:
         return "natural";
     }
-    return "none";
+    throw std::invalid_argument("list sort mode is invalid");
 }
 
 std::string ListView::mode_name(ListFilterMode mode) {
-    return mode == ListFilterMode::Regex   ? "regex"
-           : mode == ListFilterMode::Fuzzy ? "fuzzy"
-                                           : "substring";
+    switch (mode) {
+    case ListFilterMode::Regex:
+        return "regex";
+    case ListFilterMode::Substring:
+        return "substring";
+    case ListFilterMode::Fuzzy:
+        return "fuzzy";
+    }
+    throw std::invalid_argument("list filter mode is invalid");
 }
 
 std::string ListView::mode_name(ListFilterCase mode) {
-    return mode == ListFilterCase::Sensitive     ? "sensitive"
-           : mode == ListFilterCase::Insensitive ? "insensitive"
-                                                 : "smart";
+    switch (mode) {
+    case ListFilterCase::Smart:
+        return "smart";
+    case ListFilterCase::Sensitive:
+        return "sensitive";
+    case ListFilterCase::Insensitive:
+        return "insensitive";
+    }
+    throw std::invalid_argument("list filter case is invalid");
 }
 
 void ListView::set_selection_mode(ListSelectionMode mode) {
@@ -486,6 +566,7 @@ std::string ListView::render_record(const nlohmann::json& record,
             renderers_ != nullptr ? renderers_->lookup(item_renderer_.get())
                                   : nullptr;
         if (renderer == nullptr) {
+            saturating_increment(renderer_failures_);
             if (error != nullptr) {
                 *error =
                     "renderer '" + item_renderer_.get() + "' is not registered";
@@ -495,20 +576,25 @@ std::string ListView::render_record(const nlohmann::json& record,
         const ItemRendererRegistry::Renderer selected = *renderer;
         try {
             rendered = selected(record);
-        } catch (const std::exception& exception) {
+        } catch (const std::exception&) {
+            saturating_increment(renderer_failures_);
             if (error != nullptr) {
-                *error = "renderer '" + item_renderer_.get() +
-                         "' failed: " + exception.what();
+                *error = "renderer '" + item_renderer_.get() + "' failed";
             }
             return "(renderer error)";
         } catch (...) {
+            saturating_increment(renderer_failures_);
             if (error != nullptr) {
                 *error = "renderer '" + item_renderer_.get() + "' failed";
             }
             return "(renderer error)";
         }
     }
-    return safe_line(rendered, kMaxRenderedItemBytes);
+    SafeLine selected = safe_line(rendered, kMaxListRenderedItemBytes);
+    if (selected.truncated) {
+        saturating_increment(truncated_rendered_items_);
+    }
+    return std::move(selected.text);
 }
 
 bool ListView::case_sensitive() const {
@@ -518,7 +604,8 @@ bool ListView::case_sensitive() const {
 }
 
 bool ListView::record_matches(std::string_view value,
-                              const data::BudgetRegex* regex) const {
+                              const data::BudgetRegex* regex,
+                              std::string* error) const {
     if (filter_.get().empty()) {
         return true;
     }
@@ -526,7 +613,13 @@ bool ListView::record_matches(std::string_view value,
         const std::string folded =
             case_sensitive() ? std::string(value) : ascii_fold(value);
         const data::BudgetRegex::MatchResult result = regex->search(folded);
-        return result.matched && !result.budget_exceeded;
+        if (result.budget_exceeded) {
+            if (error != nullptr) {
+                *error = "filter pattern exceeded the per-item budget";
+            }
+            return false;
+        }
+        return result.matched;
     }
     if (filter_mode_value_ == ListFilterMode::Fuzzy) {
         return fuzzy_match(value, filter_.get(), case_sensitive());
@@ -576,19 +669,31 @@ void ListView::reconcile_identity() {
 }
 
 void ListView::rebuild_index(bool announce_filter_change) {
-    indices_.clear();
+    std::vector<std::size_t> next_indices;
     filter_error_.clear();
     renderer_failed_ = false;
+    const auto set_error = [this](std::string message) {
+        SafeLine selected = safe_line(message, kMaxListDiagnosticBytes);
+        filter_error_ = std::move(selected.text);
+        if (selected.truncated) {
+            saturating_increment(truncated_diagnostics_);
+        }
+    };
     data::BudgetRegex regex;
     const data::BudgetRegex* compiled_regex = nullptr;
-    if (!filter_.get().empty() && filter_mode_value_ == ListFilterMode::Regex) {
+    if (model_.size() > kMaxListIndexRows) {
+        saturating_increment(index_rejections_);
+        set_error("list-view index row ceiling exceeded (" +
+                  std::to_string(model_.size()) + "/" +
+                  std::to_string(kMaxListIndexRows) + ")");
+    } else if (!filter_.get().empty() &&
+               filter_mode_value_ == ListFilterMode::Regex) {
         data::BudgetRegex::CompileError error;
         const std::string pattern =
             case_sensitive() ? filter_.get() : ascii_fold_regex(filter_.get());
         if (!data::BudgetRegex::compile(pattern, regex, error)) {
-            filter_error_ = "invalid filter at " +
-                            std::to_string(error.position) + ": " +
-                            error.message;
+            set_error("invalid filter at " + std::to_string(error.position) +
+                      ": " + error.message);
         } else {
             compiled_regex = &regex;
         }
@@ -596,43 +701,71 @@ void ListView::rebuild_index(bool announce_filter_change) {
     if (filter_error_.empty() && !item_renderer_.get().empty() && mounted() &&
         (renderers_ == nullptr ||
          renderers_->lookup(item_renderer_.get()) == nullptr)) {
-        filter_error_ =
-            "renderer '" + item_renderer_.get() + "' is not registered";
+        set_error("renderer '" + item_renderer_.get() +
+                  "' is not registered");
         renderer_failed_ = true;
+        saturating_increment(renderer_failures_);
     }
-    std::vector<std::string> rendered(model_.size());
     const bool needs_rendered_index =
         !filter_.get().empty() || sort_value_ != ListSortMode::None;
     if (filter_error_.empty() && !needs_rendered_index) {
-        indices_.resize(model_.size());
-        std::iota(indices_.begin(), indices_.end(), 0);
+        next_indices.resize(model_.size());
+        std::iota(next_indices.begin(), next_indices.end(), 0);
     } else if (filter_error_.empty()) {
+        std::vector<std::pair<std::size_t, std::string>> projected;
+        std::size_t projected_bytes = 0;
         for (std::size_t index = 0; index < model_.size(); ++index) {
             std::string error;
-            rendered[index] = render_record(model_.at(index), &error);
+            std::string rendered = render_record(model_.at(index), &error);
             if (!error.empty()) {
                 renderer_failed_ = true;
-                filter_error_ = error;
+                set_error(std::move(error));
                 break;
             }
-            if (record_matches(rendered[index], compiled_regex)) {
-                indices_.push_back(index);
+            std::string match_error;
+            if (!record_matches(rendered, compiled_regex, &match_error)) {
+                if (!match_error.empty()) {
+                    set_error(std::move(match_error));
+                    break;
+                }
+                continue;
+            }
+            if (sort_value_ == ListSortMode::None) {
+                next_indices.push_back(index);
+                continue;
+            }
+            if (rendered.size() >
+                kMaxListIndexTextBytes - projected_bytes) {
+                saturating_increment(index_rejections_);
+                set_error("list-view sort projection exceeds its " +
+                          std::to_string(kMaxListIndexTextBytes) +
+                          "-byte ceiling");
+                break;
+            }
+            projected_bytes += rendered.size();
+            projected.emplace_back(index, std::move(rendered));
+        }
+        if (filter_error_.empty() && sort_value_ != ListSortMode::None) {
+            std::stable_sort(
+                projected.begin(), projected.end(),
+                [this](const auto& left, const auto& right) {
+                if (sort_value_ == ListSortMode::Natural) {
+                    return natural_less(left.second, right.second);
+                }
+                if (sort_value_ == ListSortMode::Desc) {
+                    return right.second < left.second;
+                }
+                return left.second < right.second;
+                });
+            next_indices.reserve(projected.size());
+            for (const auto& [index, text_value] : projected) {
+                (void)text_value;
+                next_indices.push_back(index);
             }
         }
     }
-    if (filter_error_.empty() && sort_value_ != ListSortMode::None) {
-        std::stable_sort(
-            indices_.begin(), indices_.end(),
-            [this, &rendered](std::size_t left, std::size_t right) {
-                if (sort_value_ == ListSortMode::Natural) {
-                    return natural_less(rendered[left], rendered[right]);
-                }
-                if (sort_value_ == ListSortMode::Desc) {
-                    return rendered[right] < rendered[left];
-                }
-                return rendered[left] < rendered[right];
-            });
-    }
+    indices_ = filter_error_.empty() ? std::move(next_indices)
+                                     : std::vector<std::size_t>{};
     reconcile_identity();
     if (!filter_error_.empty()) {
         set_presentation_state(PresentationState::Error, {filter_error_});
@@ -687,6 +820,10 @@ void ListView::restore_persistence_field(std::string_view key,
             throw WidgetError(
                 "list-view.persistence: selection keys must be an array");
         }
+        if (value.size() > SelectionSet::kMaxSelections) {
+            throw WidgetError(
+                "list-view.persistence: selection key bound exceeded");
+        }
         selection_.clear();
         for (const auto& restored : value) {
             if (model_.contains_key(restored)) {
@@ -722,7 +859,8 @@ bool ListView::move_cursor(std::int64_t delta) {
         return false;
     }
     const RowIndex before = cursor_.row();
-    cursor_.scroll_by(delta, indices_.size(),
+    cursor_.scroll_to(saturating_row_delta(cursor_.row(), delta),
+                      indices_.size(),
                       [this](RowIndex row) { return key_at(row); });
     hidden_cursor_key_.reset();
     keep_cursor_visible();
@@ -895,7 +1033,8 @@ bool ListView::scroll_rows(std::int64_t delta) {
         return false;
     }
     const RowIndex before = scroll_.row();
-    scroll_.scroll_by(delta, indices_.size(),
+    scroll_.scroll_to(saturating_row_delta(scroll_.row(), delta),
+                      indices_.size(),
                       [this](RowIndex row) { return key_at(row); });
     mark_invalidated(InvalidationClass::Paint);
     return before != scroll_.row();
@@ -907,12 +1046,17 @@ void ListView::reset_typeahead() {
 }
 
 bool ListView::type_ahead(std::string inserted) {
-    inserted = safe_line(inserted, kMaxTypeaheadBytes);
+    SafeLine selected = safe_line(inserted, kMaxListTypeaheadBytes);
+    if (selected.truncated) {
+        saturating_increment(truncated_typeahead_inputs_);
+    }
+    inserted = std::move(selected.text);
     if (inserted.empty() || indices_.empty()) {
         return false;
     }
-    if (typeahead_.size() + inserted.size() > kMaxTypeaheadBytes) {
+    if (typeahead_.size() + inserted.size() > kMaxListTypeaheadBytes) {
         typeahead_.clear();
+        saturating_increment(typeahead_resets_);
     }
     typeahead_ += inserted;
     if (scheduler_ != nullptr) {
@@ -1330,7 +1474,7 @@ void ListView::register_input_handlers() {
             const std::int64_t delta =
                 context.event().payload.value<std::int64_t>("delta_y", 0);
             if (delta != 0) {
-                scroll_rows(-delta * 3);
+                scroll_rows(wheel_rows(delta));
                 context.mark_handled();
             }
         }));
@@ -1452,6 +1596,27 @@ nlohmann::json ListView::inspect() const {
           {"overscan_first", range.overscan_first},
           {"overscan_count", range.overscan_count}}},
         {"typeahead", typeahead_},
+        {"resource_counters",
+         {{"truncated_filter_inputs", truncated_filter_inputs_},
+          {"truncated_empty_text_inputs", truncated_empty_text_inputs_},
+          {"truncated_typeahead_inputs", truncated_typeahead_inputs_},
+          {"truncated_rendered_items", truncated_rendered_items_},
+          {"typeahead_resets", typeahead_resets_},
+          {"renderer_failures", renderer_failures_},
+          {"index_rejections", index_rejections_},
+          {"truncated_diagnostics", truncated_diagnostics_},
+          {"renderer_registry_rejected",
+           renderers_ == nullptr ? 0 : renderers_->rejected()}}},
+        {"bounds",
+         {{"max_filter_bytes", kMaxListFilterBytes},
+          {"max_typeahead_bytes", kMaxListTypeaheadBytes},
+          {"max_rendered_item_bytes", kMaxListRenderedItemBytes},
+          {"max_index_rows", kMaxListIndexRows},
+          {"max_index_text_bytes", kMaxListIndexTextBytes},
+          {"max_diagnostic_bytes", kMaxListDiagnosticBytes},
+          {"max_selection_keys", SelectionSet::kMaxSelections},
+          {"max_item_renderer_name_bytes", kMaxItemRendererNameBytes},
+          {"max_item_renderers", kMaxItemRenderers}}},
     };
     return out;
 }

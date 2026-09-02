@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
 import time
+from typing import cast
 
 import pytest
 
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
 from avui.core import Lifecycle, Point, Rect, Size
 from avui.data import KeyedListModel
+from avui.errors import ArgumentError
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.render import Attr, Canvas, Painter
@@ -35,6 +38,7 @@ from avui.widgets._bounded_regex import BoundedRegex, RegexCompileError
 from avui.widgets import (
     BASELINE_WIDGET_NAMES,
     MAX_LIST_FILTER_BYTES,
+    MAX_RENDERED_ITEM_BYTES,
     ListFilterCase,
     ListFilterMode,
     ListSelectionMode,
@@ -42,6 +46,7 @@ from avui.widgets import (
     ListView,
     register_baseline_widgets,
 )
+from avui.widgets import list_view as list_view_module
 
 
 def records() -> list[dict[str, object]]:
@@ -268,6 +273,10 @@ def test_defaults_validation_owned_model_and_baseline_registration() -> None:
         view.set_item_renderer("not_namespaced")
     view.set_filter("x" * (MAX_LIST_FILTER_BYTES + 20))
     assert len(view.filter.encode("utf-8")) == MAX_LIST_FILTER_BYTES
+    counters = cast(
+        dict[str, int], view.inspect()["list_view"]["resource_counters"]
+    )
+    assert counters["truncated_filter_inputs"] == 1
 
     registry = WidgetRegistry()
     result = register_baseline_widgets(registry)
@@ -278,6 +287,98 @@ def test_defaults_validation_owned_model_and_baseline_registration() -> None:
     configured = registration.configured_factory
     assert configured is not None
     assert isinstance(configured(WidgetConfig("factory")), ListView)
+
+
+def test_public_argument_failures_are_structured_and_addressed() -> None:
+    with pytest.raises(ArgumentError) as invalid_config:
+        ListView(object())  # type: ignore[arg-type]
+    assert invalid_config.value.context["parameter"] == "config"
+
+    with pytest.raises(ArgumentError) as invalid_model:
+        ListView(WidgetConfig("list"), object())  # type: ignore[arg-type]
+    assert invalid_model.value.context["parameter"] == "model"
+
+    view = ListView(WidgetConfig("arguments"), model())
+    invalid_calls = (
+        (lambda: view.set_selection_mode("single"), "mode"),
+        (lambda: view.set_sort_mode("asc"), "mode"),
+        (lambda: view.set_filter_mode("regex"), "mode"),
+        (lambda: view.set_filter_case("smart"), "mode"),
+        (lambda: view.move_cursor(True), "delta"),
+        (lambda: view.move_cursor_edge(1), "end"),
+        (lambda: view.move_cursor_page(False), "pages"),
+        (lambda: view.replace_selection("a"), "keys"),
+        (lambda: view.click_row(False), "row"),
+        (lambda: view.scroll_to(-1), "row"),
+        (lambda: view.scroll_rows(None), "delta"),
+        (lambda: view.type_ahead(1), "inserted"),
+    )
+    for invoke, parameter in invalid_calls:
+        with pytest.raises(ArgumentError) as failure:
+            invoke()
+        assert failure.value.context["parameter"] == parameter
+        assert failure.value.context["address"].endswith("/arguments")
+
+
+def test_selection_consumption_and_index_projection_are_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class HostileSequence(Sequence[object]):
+        def __len__(self) -> int:
+            return 1
+
+        def __getitem__(self, index: int) -> object:
+            if index == 0:
+                return "a"
+            raise IndexError(index)
+
+        def __iter__(self) -> Iterator[object]:
+            raise AssertionError("unbounded iteration must not be used")
+
+    view = ListView(WidgetConfig("bounded-selection"), model())
+    assert view.replace_selection(HostileSequence()) is True
+
+    source = model("bounded-index")
+    monkeypatch.setattr(list_view_module, "MAX_LIST_INDEX_ROWS", 1)
+    bounded = ListView(WidgetConfig("bounded-index"), source)
+    assert bounded.visible_item_count == 0
+    assert "ceiling" in bounded.filter_error
+    inspected = cast(dict[str, object], bounded.inspect()["list_view"])
+    counters = cast(dict[str, int], inspected["resource_counters"])
+    assert counters["index_rejections"] == 1
+
+    monkeypatch.setattr(list_view_module, "MAX_LIST_INDEX_ROWS", 100_000)
+    monkeypatch.setattr(list_view_module, "MAX_LIST_INDEX_TEXT_BYTES", 5)
+    projection = ListView(WidgetConfig("bounded-projection"), model())
+    projection.set_sort_mode(ListSortMode.ASC)
+    assert projection.visible_item_count == 0
+    assert "projection" in projection.filter_error
+
+
+def test_sanitized_renderer_results_and_failures_have_visible_accounting() -> None:
+    runtime = harness()
+    source = model("renderer-bounds")
+    assert runtime.renderers.add(
+        "app.large", lambda _record: "x" * (MAX_RENDERED_ITEM_BYTES + 10)
+    )
+    view = runtime.mount(ListView(WidgetConfig("renderer-bounds"), source))
+    view.set_item_renderer("app.large")
+    view.set_sort_mode(ListSortMode.ASC)
+    inspected = cast(dict[str, object], view.inspect()["list_view"])
+    counters = cast(dict[str, int], inspected["resource_counters"])
+    assert counters["truncated_rendered_items"] >= source.size
+
+    def fail(_record: dict[str, object]) -> str:
+        raise RuntimeError("\x1b]52;c;secret\x07")
+
+    assert runtime.renderers.add("app.fail", fail)
+    view.set_item_renderer("app.fail")
+    assert view.inspect()["list_view"]["renderer_failed"] is True
+    assert "secret" not in view.filter_error
+    assert "failed" in view.filter_error
+
+    view.set_filter("a" * (MAX_LIST_FILTER_BYTES - 2) + "\x1b]secret\x07")
+    assert "secret" not in view.filter
 
 
 def test_empty_injected_model_is_retained_instead_of_replaced() -> None:

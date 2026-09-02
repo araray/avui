@@ -22,6 +22,15 @@
 
 namespace avui::widgets {
 
+inline constexpr std::size_t kMaxListFilterBytes = 1024;
+inline constexpr std::size_t kMaxListTypeaheadBytes = 128;
+inline constexpr std::size_t kMaxListRenderedItemBytes = 64 * 1024;
+inline constexpr std::size_t kMaxListIndexRows = 100'000;
+inline constexpr std::size_t kMaxListIndexTextBytes = 16 * 1024 * 1024;
+inline constexpr std::size_t kMaxListDiagnosticBytes = 4096;
+inline constexpr std::size_t kMaxItemRendererNameBytes = 128;
+inline constexpr std::size_t kMaxItemRenderers = 1024;
+
 class ItemRendererRegistry {
   public:
     using Renderer = std::function<std::string(const nlohmann::json& record)>;
@@ -29,9 +38,12 @@ class ItemRendererRegistry {
     bool add(std::string name, Renderer renderer, bool overwrite = false);
     const Renderer* lookup(std::string_view name) const;
     std::vector<std::string> names() const;
+    std::size_t size() const noexcept { return renderers_.size(); }
+    std::uint64_t rejected() const noexcept { return rejected_; }
 
   private:
     std::map<std::string, Renderer> renderers_;
+    std::uint64_t rejected_ = 0;
 };
 
 enum class ListSelectionMode : std::uint8_t { None, Single, Multi };
@@ -141,7 +153,8 @@ class ListView final : public DataWidget {
     std::string default_record_text(const nlohmann::json& record) const;
     bool case_sensitive() const;
     bool record_matches(std::string_view text,
-                        const data::BudgetRegex* regex) const;
+                        const data::BudgetRegex* regex,
+                        std::string* error = nullptr) const;
     void rebuild_index(bool announce_filter = false);
     void reconcile_identity();
     void keep_cursor_visible();
@@ -178,6 +191,14 @@ class ListView final : public DataWidget {
     ListFilterCase filter_case_value_ = ListFilterCase::Smart;
     std::string filter_error_;
     bool renderer_failed_ = false;
+    mutable std::uint64_t truncated_filter_inputs_ = 0;
+    mutable std::uint64_t truncated_empty_text_inputs_ = 0;
+    mutable std::uint64_t truncated_typeahead_inputs_ = 0;
+    mutable std::uint64_t truncated_rendered_items_ = 0;
+    mutable std::uint64_t typeahead_resets_ = 0;
+    mutable std::uint64_t renderer_failures_ = 0;
+    mutable std::uint64_t index_rejections_ = 0;
+    mutable std::uint64_t truncated_diagnostics_ = 0;
 
     std::string typeahead_;
     std::optional<Scheduler::TimerId> typeahead_timer_;

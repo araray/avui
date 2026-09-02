@@ -22,12 +22,14 @@ from avui.commands import (
 from avui.commands import valid_command_id
 from avui.core import Point, Rect, Size
 from avui.core.persistence import JsonValue
-from avui.data import JsonObject, KeyedListModel, StableKey
+from avui.data import IncrementalParserSanitizer, JsonObject, KeyedListModel, StableKey
+from avui.errors import ArgumentError
 from avui.events import EventContext, EventRouter
 from avui.layout import EllipsisPlacement, LayoutContext
 from avui.render import Attr, Painter
 from avui.runtime import Scheduler
-from avui.text import graphemes, sanitize, text_width
+from avui.text import graphemes, text_width
+from avui.text._unicode import scalar_text
 from avui.widget import (
     DataWidget,
     InvalidationClass,
@@ -56,8 +58,15 @@ from .virtualization import (
 MAX_LIST_FILTER_BYTES = 1024
 MAX_LIST_TYPEAHEAD_BYTES = 128
 MAX_RENDERED_ITEM_BYTES = 64 * 1024
+MAX_LIST_INDEX_ROWS = 100_000
+MAX_LIST_INDEX_TEXT_BYTES = 16 * 1024 * 1024
+MAX_LIST_DIAGNOSTIC_BYTES = 4096
+MAX_ITEM_RENDERER_NAME_BYTES = 128
+MAX_ITEM_RENDERERS = 1024
 LIST_TYPEAHEAD_RESET_MS = 1000
 _WHEEL_ROWS = 3
+_TEXT_CHUNK_CHARACTERS = 1024
+_MAX_UNSIGNED_64 = (1 << 64) - 1
 
 
 class ListSelectionMode(str, Enum):
@@ -97,10 +106,75 @@ def _bounded_text_bytes(value: str, maximum: int) -> str:
     return "".join(output)
 
 
-def _safe_line(value: str, maximum: int) -> str:
-    if not isinstance(value, str):
-        raise TypeError("list-view text must be a string")
-    return _bounded_text_bytes(sanitize(value).replace("\n", " "), maximum)
+def _list_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: dict[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
+
+
+def _saturating_counter(value: int) -> int:
+    return min(_MAX_UNSIGNED_64, value + 1)
+
+
+def _safe_line(
+    value: str,
+    maximum: int,
+    *,
+    parameter: str,
+    source: str,
+    address: str | None = None,
+) -> tuple[str, bool]:
+    """Sanitize one bounded line without scanning or copying an oversized input."""
+
+    if type(value) is not str:
+        raise _list_argument(
+            "list-view text must be a string",
+            parameter,
+            source,
+            address=address,
+        )
+    sanitizer = IncrementalParserSanitizer()
+    fragments: list[str] = []
+    input_bytes = 0
+    truncated = False
+    for offset in range(0, len(value), _TEXT_CHUNK_CHARACTERS):
+        fragment = scalar_text(value[offset : offset + _TEXT_CHUNK_CHARACTERS])
+        encoded = fragment.encode("utf-8")
+        remaining = maximum - input_bytes
+        if len(encoded) > remaining:
+            accepted: list[str] = []
+            for character in fragment:
+                encoded_character = character.encode("utf-8")
+                if len(encoded_character) > remaining:
+                    break
+                accepted.append(character)
+                remaining -= len(encoded_character)
+            fragment = "".join(accepted)
+            encoded = fragment.encode("utf-8")
+            truncated = True
+        input_bytes += len(encoded)
+        if fragment:
+            fragments.append(sanitizer.feed(fragment))
+        if truncated or input_bytes == maximum:
+            truncated = truncated or offset + _TEXT_CHUNK_CHARACTERS < len(value)
+            break
+    tail = sanitizer.finish()
+    if tail:
+        fragments.append(tail)
+    safe = "".join(fragments).replace("\n", " ").replace("\r", " ")
+    bounded = _bounded_text_bytes(safe, maximum)
+    return bounded, truncated or len(bounded.encode("utf-8")) < len(safe.encode("utf-8"))
 
 
 def _ascii_fold(value: str) -> str:
@@ -191,7 +265,11 @@ def _json_text(value: object) -> str:
 
 def _list_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("ListView requires a WidgetConfig")
+        raise _list_argument(
+            "ListView requires a WidgetConfig",
+            "config",
+            "avui.widgets.ListView",
+        )
     return replace(
         config,
         type_name="ListView" if config.type_name == "Widget" else config.type_name,
@@ -237,7 +315,11 @@ class ListView(DataWidget):
         self, config: WidgetConfig, model: KeyedListModel | None = None
     ) -> None:
         if model is not None and not isinstance(model, KeyedListModel):
-            raise TypeError("list-view.model must be a KeyedListModel")
+            raise _list_argument(
+                "list-view.model must be a KeyedListModel",
+                "model",
+                "avui.widgets.ListView",
+            )
         super().__init__(_list_config(config))
         self._owned_model = model is None
         self._model = (
@@ -254,6 +336,14 @@ class ListView(DataWidget):
         self._filter_case_value = ListFilterCase.SMART
         self._filter_error = ""
         self._renderer_failed = False
+        self._truncated_filter_inputs = 0
+        self._truncated_empty_text_inputs = 0
+        self._truncated_typeahead_inputs = 0
+        self._truncated_rendered_items = 0
+        self._typeahead_resets = 0
+        self._renderer_failures = 0
+        self._index_rejections = 0
+        self._truncated_diagnostics = 0
         self._typeahead = ""
         self._typeahead_timer: int | None = None
         self._scheduler: Scheduler | None = None
@@ -305,7 +395,7 @@ class ListView(DataWidget):
             PropertyDeclaration(
                 str,
                 "",
-                normalize=lambda value: _safe_line(value, MAX_LIST_FILTER_BYTES),
+                normalize=self._normalize_filter,
                 invalidation=InvalidationClass.MEASURE,
                 config_eligible=True,
             ),
@@ -358,7 +448,7 @@ class ListView(DataWidget):
             PropertyDeclaration(
                 str,
                 "(empty)",
-                normalize=lambda value: _safe_line(value, 256),
+                normalize=self._normalize_empty_text,
                 invalidation=InvalidationClass.PAINT,
                 config_eligible=True,
             ),
@@ -407,8 +497,41 @@ class ListView(DataWidget):
         DataWidget.set_empty_text(self, self._empty_text.get())
         self._rebuild_index()
 
-    @staticmethod
-    def _normalize_item_renderer(value: str) -> str:
+    def _normalize_filter(self, value: str) -> str:
+        selected, truncated = _safe_line(
+            value,
+            MAX_LIST_FILTER_BYTES,
+            parameter="value",
+            source="avui.widgets.ListView.set_filter",
+            address=self.address,
+        )
+        if truncated:
+            self._truncated_filter_inputs = _saturating_counter(
+                self._truncated_filter_inputs
+            )
+        return selected
+
+    def _normalize_empty_text(self, value: str) -> str:
+        selected, truncated = _safe_line(
+            value,
+            256,
+            parameter="text",
+            source="avui.widgets.ListView.set_empty_text",
+            address=self.address,
+        )
+        if truncated:
+            self._truncated_empty_text_inputs = _saturating_counter(
+                self._truncated_empty_text_inputs
+            )
+        return selected
+
+    def _normalize_item_renderer(self, value: str) -> str:
+        if len(value) > MAX_ITEM_RENDERER_NAME_BYTES:
+            raise self._public_argument_failure(
+                "set_item_renderer",
+                "name",
+                "list item renderer name exceeds 128 bytes",
+            )
         if value and not valid_command_id(value):
             raise PropertyError(
                 "list-view.item_renderer: expected a registered namespaced renderer"
@@ -461,7 +584,11 @@ class ListView(DataWidget):
 
     def set_selection_mode(self, mode: ListSelectionMode) -> bool:
         if not isinstance(mode, ListSelectionMode):
-            raise TypeError("list selection mode must be a ListSelectionMode")
+            raise self._public_argument_failure(
+                "set_selection_mode",
+                "mode",
+                "list selection mode must be a ListSelectionMode",
+            )
         return self._selection_mode.set(mode.value)
 
     @property
@@ -470,7 +597,11 @@ class ListView(DataWidget):
 
     def set_sort_mode(self, mode: ListSortMode) -> bool:
         if not isinstance(mode, ListSortMode):
-            raise TypeError("list sort mode must be a ListSortMode")
+            raise self._public_argument_failure(
+                "set_sort_mode",
+                "mode",
+                "list sort mode must be a ListSortMode",
+            )
         return self._sort.set(mode.value)
 
     @property
@@ -489,7 +620,11 @@ class ListView(DataWidget):
 
     def set_filter_mode(self, mode: ListFilterMode) -> bool:
         if not isinstance(mode, ListFilterMode):
-            raise TypeError("list filter mode must be a ListFilterMode")
+            raise self._public_argument_failure(
+                "set_filter_mode",
+                "mode",
+                "list filter mode must be a ListFilterMode",
+            )
         return self._filter_mode.set(mode.value)
 
     @property
@@ -498,7 +633,11 @@ class ListView(DataWidget):
 
     def set_filter_case(self, mode: ListFilterCase) -> bool:
         if not isinstance(mode, ListFilterCase):
-            raise TypeError("list filter case must be a ListFilterCase")
+            raise self._public_argument_failure(
+                "set_filter_case",
+                "mode",
+                "list filter case must be a ListFilterCase",
+            )
         return self._filter_case.set(mode.value)
 
     @property
@@ -587,6 +726,10 @@ class ListView(DataWidget):
                 raise WidgetError(
                     "list-view.persistence: selection keys must be an array"
                 )
+            if len(value) > SelectionSet.MAX_SELECTIONS:
+                raise WidgetError(
+                    "list-view.persistence: selection key bound exceeded"
+                )
             self._selection.clear()
             for item in value:
                 if type(item) in {bool, int, float, str}:
@@ -670,30 +813,57 @@ class ListView(DataWidget):
 
     def _render_record(self, record: JsonObject) -> tuple[str, str]:
         if not self.item_renderer:
-            return (
-                _safe_line(self._default_record_text(record), MAX_RENDERED_ITEM_BYTES),
-                "",
+            rendered, truncated = _safe_line(
+                self._default_record_text(record),
+                MAX_RENDERED_ITEM_BYTES,
+                parameter="record",
+                source="avui.widgets.ListView._render_record",
+                address=self.address,
             )
+            if truncated:
+                self._truncated_rendered_items = _saturating_counter(
+                    self._truncated_rendered_items
+                )
+            return (rendered, "")
         renderer = (
             None
             if self._renderers is None
             else self._renderers.lookup(self.item_renderer)
         )
         if renderer is None:
+            self._renderer_failures = _saturating_counter(self._renderer_failures)
             return (
                 "(renderer error)",
                 f"renderer {self.item_renderer!r} is not registered",
             )
         try:
             rendered = renderer(cast(dict[str, Any], deepcopy(record)))
-            if not isinstance(rendered, str):
-                raise TypeError("renderer must return a string")
-        except Exception as error:
+            if type(rendered) is not str:
+                self._renderer_failures = _saturating_counter(
+                    self._renderer_failures
+                )
+                return (
+                    "(renderer error)",
+                    f"renderer {self.item_renderer!r} must return a string",
+                )
+        except BaseException:
+            self._renderer_failures = _saturating_counter(self._renderer_failures)
             return (
                 "(renderer error)",
-                f"renderer {self.item_renderer!r} failed: {error}",
+                f"renderer {self.item_renderer!r} failed",
             )
-        return (_safe_line(rendered, MAX_RENDERED_ITEM_BYTES), "")
+        selected, truncated = _safe_line(
+            rendered,
+            MAX_RENDERED_ITEM_BYTES,
+            parameter="renderer result",
+            source="avui.widgets.ListView._render_record",
+            address=self.address,
+        )
+        if truncated:
+            self._truncated_rendered_items = _saturating_counter(
+                self._truncated_rendered_items
+            )
+        return (selected, "")
 
     def _case_sensitive(self) -> bool:
         return self._filter_case_value is ListFilterCase.SENSITIVE or (
@@ -719,6 +889,20 @@ class ListView(DataWidget):
         if sensitive:
             return (self.filter in value, "")
         return (_ascii_fold(self.filter) in _ascii_fold(value), "")
+
+    def _set_filter_error(self, message: str) -> None:
+        selected, truncated = _safe_line(
+            message,
+            MAX_LIST_DIAGNOSTIC_BYTES,
+            parameter="message",
+            source="avui.widgets.ListView._set_filter_error",
+            address=self.address,
+        )
+        self._filter_error = selected
+        if truncated:
+            self._truncated_diagnostics = _saturating_counter(
+                self._truncated_diagnostics
+            )
 
     def _reconcile_identity(self) -> None:
         self._selection.prune(self._model.contains_key)
@@ -754,11 +938,17 @@ class ListView(DataWidget):
         self._keep_cursor_visible()
 
     def _rebuild_index(self, announce_filter: bool = False) -> None:
-        self._indices.clear()
+        next_indices: list[int] = []
         self._filter_error = ""
         self._renderer_failed = False
         regex: BoundedRegex | None = None
-        if self.filter and self._filter_mode_value is ListFilterMode.REGEX:
+        if self._model.size > MAX_LIST_INDEX_ROWS:
+            self._index_rejections = _saturating_counter(self._index_rejections)
+            self._set_filter_error(
+                "list-view index row ceiling exceeded "
+                f"({self._model.size}/{MAX_LIST_INDEX_ROWS})"
+            )
+        elif self.filter and self._filter_mode_value is ListFilterMode.REGEX:
             pattern = (
                 self.filter
                 if self._case_sensitive()
@@ -767,7 +957,7 @@ class ListView(DataWidget):
             try:
                 regex = BoundedRegex(pattern)
             except RegexCompileError as compile_error:
-                self._filter_error = (
+                self._set_filter_error(
                     f"invalid filter at {compile_error.position}: "
                     f"{compile_error.message}"
                 )
@@ -780,35 +970,52 @@ class ListView(DataWidget):
                 or self._renderers.lookup(self.item_renderer) is None
             )
         ):
-            self._filter_error = f"renderer {self.item_renderer!r} is not registered"
+            self._set_filter_error(
+                f"renderer {self.item_renderer!r} is not registered"
+            )
             self._renderer_failed = True
+            self._renderer_failures = _saturating_counter(self._renderer_failures)
 
-        rendered: list[str] = ["" for _ in range(self._model.size)]
         needs_rendered_index = (
             bool(self.filter) or self._sort_value is not ListSortMode.NONE
         )
         if not self._filter_error and not needs_rendered_index:
-            self._indices = list(range(self._model.size))
+            next_indices = list(range(self._model.size))
         elif not self._filter_error:
+            projected: list[tuple[int, str]] = []
+            projected_bytes = 0
             for index in range(self._model.size):
                 text, render_error = self._render_record(self._model.at(index))
-                rendered[index] = text
                 if render_error:
                     self._renderer_failed = True
-                    self._filter_error = render_error
+                    self._set_filter_error(render_error)
                     break
                 matched, match_error = self._record_matches(text, regex)
                 if match_error:
-                    self._filter_error = match_error
+                    self._set_filter_error(match_error)
                     break
                 if matched:
-                    self._indices.append(index)
+                    if self._sort_value is ListSortMode.NONE:
+                        next_indices.append(index)
+                        continue
+                    text_bytes = len(text.encode("utf-8"))
+                    if text_bytes > MAX_LIST_INDEX_TEXT_BYTES - projected_bytes:
+                        self._index_rejections = _saturating_counter(
+                            self._index_rejections
+                        )
+                        self._set_filter_error(
+                            "list-view sort projection exceeds its "
+                            f"{MAX_LIST_INDEX_TEXT_BYTES}-byte ceiling"
+                        )
+                        break
+                    projected_bytes += text_bytes
+                    projected.append((index, text))
 
         if not self._filter_error and self._sort_value is not ListSortMode.NONE:
 
-            def compare(left: int, right: int) -> int:
-                left_value = rendered[left]
-                right_value = rendered[right]
+            def compare(left: tuple[int, str], right: tuple[int, str]) -> int:
+                left_value = left[1]
+                right_value = right[1]
                 if self._sort_value is ListSortMode.NATURAL:
                     if _natural_less(left_value, right_value):
                         return -1
@@ -822,8 +1029,10 @@ class ListView(DataWidget):
                     ascending = not ascending
                 return -1 if ascending else 1
 
-            self._indices.sort(key=cmp_to_key(compare))
+            projected.sort(key=cmp_to_key(compare))
+            next_indices = [index for index, _text in projected]
 
+        self._indices = [] if self._filter_error else next_indices
         self._reconcile_identity()
         if self._filter_error:
             self.set_presentation_state(PresentationState.ERROR, self._filter_error)
@@ -862,7 +1071,11 @@ class ListView(DataWidget):
 
     def move_cursor(self, delta: int) -> bool:
         if type(delta) is not int:
-            raise TypeError("list cursor delta must be an integer")
+            raise self._public_argument_failure(
+                "move_cursor",
+                "delta",
+                "list cursor delta must be an integer",
+            )
         if not self._indices or delta == 0:
             return False
         before = self._cursor.row
@@ -875,7 +1088,11 @@ class ListView(DataWidget):
 
     def move_cursor_edge(self, end: bool) -> bool:
         if type(end) is not bool:
-            raise TypeError("list cursor edge flag must be a boolean")
+            raise self._public_argument_failure(
+                "move_cursor_edge",
+                "end",
+                "list cursor edge flag must be a boolean",
+            )
         if not self._indices:
             return False
         before = self._cursor.row
@@ -891,7 +1108,11 @@ class ListView(DataWidget):
 
     def move_cursor_page(self, pages: int) -> bool:
         if type(pages) is not int:
-            raise TypeError("list cursor page delta must be an integer")
+            raise self._public_argument_failure(
+                "move_cursor_page",
+                "pages",
+                "list cursor page delta must be an integer",
+            )
         page = max(
             1,
             self.content_rect.size.height - (2 if self.show_count else 1),
@@ -955,15 +1176,38 @@ class ListView(DataWidget):
 
     def replace_selection(self, keys: Sequence[object]) -> bool:
         if isinstance(keys, (str, bytes)) or not isinstance(keys, Sequence):
-            raise TypeError("list selection replacement must be a sequence")
-        if len(keys) > SelectionSet.MAX_SELECTIONS:
+            raise self._public_argument_failure(
+                "replace_selection",
+                "keys",
+                "list selection replacement must be a sequence",
+            )
+        try:
+            key_count = len(keys)
+        except BaseException as error:
+            raise self._public_argument_failure(
+                "replace_selection",
+                "keys",
+                "list selection replacement length could not be read",
+            ) from error
+        if key_count > SelectionSet.MAX_SELECTIONS:
             raise WidgetError("list-view.selection: selection bound exceeded")
-        if self._selection_mode_value is ListSelectionMode.NONE and keys:
+        try:
+            owned_keys = tuple(keys[index] for index in range(key_count))
+        except BaseException as error:
+            raise self._public_argument_failure(
+                "replace_selection",
+                "keys",
+                "list selection replacement could not be consumed",
+            ) from error
+        if self._selection_mode_value is ListSelectionMode.NONE and owned_keys:
             raise WidgetError("list-view.selection: selection is disabled")
-        if self._selection_mode_value is ListSelectionMode.SINGLE and len(keys) > 1:
+        if (
+            self._selection_mode_value is ListSelectionMode.SINGLE
+            and len(owned_keys) > 1
+        ):
             raise WidgetError("list-view.selection: single mode accepts one key")
         selected = SelectionSet()
-        for key in keys:
+        for key in owned_keys:
             if not self._model.contains_key(key):
                 raise WidgetError("list-view.selection: key is unavailable")
             if not selected.select(key):
@@ -992,7 +1236,11 @@ class ListView(DataWidget):
 
     def click_row(self, row: int) -> bool:
         if type(row) is not int:
-            raise TypeError("list click row must be an integer")
+            raise self._public_argument_failure(
+                "click_row",
+                "row",
+                "list click row must be an integer",
+            )
         if not 0 <= row < len(self._indices):
             return False
         self._cursor.scroll_to(row, len(self._indices), self._key_at)
@@ -1005,7 +1253,11 @@ class ListView(DataWidget):
 
     def scroll_to(self, row: int) -> None:
         if type(row) is not int or row < 0:
-            raise TypeError("list scroll row must be a non-negative integer")
+            raise self._public_argument_failure(
+                "scroll_to",
+                "row",
+                "list scroll row must be a non-negative integer",
+            )
         self._scroll.scroll_to(row, len(self._indices), self._key_at)
         self.mark_invalidated(InvalidationClass.PAINT)
 
@@ -1018,7 +1270,11 @@ class ListView(DataWidget):
 
     def scroll_rows(self, delta: int) -> bool:
         if type(delta) is not int:
-            raise TypeError("list scroll delta must be an integer")
+            raise self._public_argument_failure(
+                "scroll_rows",
+                "delta",
+                "list scroll delta must be an integer",
+            )
         if not self._indices or delta == 0:
             return False
         before = self._scroll.row
@@ -1031,11 +1287,22 @@ class ListView(DataWidget):
         self._typeahead_timer = None
 
     def type_ahead(self, inserted: str) -> bool:
-        value = _safe_line(inserted, MAX_LIST_TYPEAHEAD_BYTES)
+        value, truncated = _safe_line(
+            inserted,
+            MAX_LIST_TYPEAHEAD_BYTES,
+            parameter="inserted",
+            source="avui.widgets.ListView.type_ahead",
+            address=self.address,
+        )
+        if truncated:
+            self._truncated_typeahead_inputs = _saturating_counter(
+                self._truncated_typeahead_inputs
+            )
         if not value or not self._indices:
             return False
         if len((self._typeahead + value).encode("utf-8")) > MAX_LIST_TYPEAHEAD_BYTES:
             self._typeahead = ""
+            self._typeahead_resets = _saturating_counter(self._typeahead_resets)
         self._typeahead += value
         if self._scheduler is not None:
             if self._typeahead_timer is not None:
@@ -1625,5 +1892,29 @@ class ListView(DataWidget):
                 "overscan_count": visible.overscan_count,
             },
             "typeahead": self._typeahead,
+            "resource_counters": {
+                "truncated_filter_inputs": self._truncated_filter_inputs,
+                "truncated_empty_text_inputs": self._truncated_empty_text_inputs,
+                "truncated_typeahead_inputs": self._truncated_typeahead_inputs,
+                "truncated_rendered_items": self._truncated_rendered_items,
+                "typeahead_resets": self._typeahead_resets,
+                "renderer_failures": self._renderer_failures,
+                "index_rejections": self._index_rejections,
+                "truncated_diagnostics": self._truncated_diagnostics,
+                "renderer_registry_rejected": (
+                    0 if self._renderers is None else self._renderers.rejected
+                ),
+            },
+            "bounds": {
+                "max_filter_bytes": MAX_LIST_FILTER_BYTES,
+                "max_typeahead_bytes": MAX_LIST_TYPEAHEAD_BYTES,
+                "max_rendered_item_bytes": MAX_RENDERED_ITEM_BYTES,
+                "max_index_rows": MAX_LIST_INDEX_ROWS,
+                "max_index_text_bytes": MAX_LIST_INDEX_TEXT_BYTES,
+                "max_diagnostic_bytes": MAX_LIST_DIAGNOSTIC_BYTES,
+                "max_selection_keys": SelectionSet.MAX_SELECTIONS,
+                "max_item_renderer_name_bytes": MAX_ITEM_RENDERER_NAME_BYTES,
+                "max_item_renderers": MAX_ITEM_RENDERERS,
+            },
         }
         return output

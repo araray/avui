@@ -9,17 +9,28 @@ import json
 from typing import Any, Protocol, runtime_checkable
 
 from avui.commands import valid_command_id
+from avui.errors import ArgumentError
 
 
 TextValidator = Callable[[str], str | None]
 ItemRenderer = Callable[[dict[str, Any]], str]
+MAX_ITEM_RENDERERS = 1024
+MAX_ITEM_RENDERER_NAME_BYTES = 128
+_MAX_UNSIGNED_64 = (1 << 64) - 1
 
 
 class ItemRendererRegistry:
     """Closed registered-name callbacks for list and table item text."""
 
+    MAX_RENDERERS = MAX_ITEM_RENDERERS
+    MAX_NAME_BYTES = MAX_ITEM_RENDERER_NAME_BYTES
+
     def __init__(self) -> None:
         self._renderers: dict[str, ItemRenderer] = {}
+        self._rejected = 0
+
+    def _reject(self) -> None:
+        self._rejected = min(_MAX_UNSIGNED_64, self._rejected + 1)
 
     def add(
         self,
@@ -29,22 +40,51 @@ class ItemRendererRegistry:
         overwrite: bool = False,
     ) -> bool:
         if type(overwrite) is not bool:
-            raise TypeError("renderer overwrite flag must be a boolean")
-        if not valid_command_id(name) or not callable(renderer):
+            raise ArgumentError(
+                "renderer overwrite flag must be a boolean",
+                parameter="overwrite",
+                source="avui.widget.ItemRendererRegistry.add",
+            )
+        if (
+            type(name) is not str
+            or len(name) > MAX_ITEM_RENDERER_NAME_BYTES
+            or not valid_command_id(name)
+            or not callable(renderer)
+        ):
+            self._reject()
             return False
-        if name in self._renderers and not overwrite:
+        replacing = name in self._renderers
+        if replacing and not overwrite:
+            self._reject()
+            return False
+        if not replacing and len(self._renderers) >= MAX_ITEM_RENDERERS:
+            self._reject()
             return False
         self._renderers[name] = renderer
         return True
 
     def lookup(self, name: str) -> ItemRenderer | None:
-        if not isinstance(name, str):
-            raise TypeError("renderer name must be a string")
+        if type(name) is not str:
+            raise ArgumentError(
+                "renderer name must be a string",
+                parameter="name",
+                source="avui.widget.ItemRendererRegistry.lookup",
+            )
+        if len(name) > MAX_ITEM_RENDERER_NAME_BYTES:
+            return None
         return self._renderers.get(name)
 
     @property
     def names(self) -> tuple[str, ...]:
         return tuple(sorted(self._renderers))
+
+    @property
+    def size(self) -> int:
+        return len(self._renderers)
+
+    @property
+    def rejected(self) -> int:
+        return self._rejected
 
 
 class TextValidatorRegistry:
