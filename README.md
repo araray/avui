@@ -4,7 +4,7 @@ A general-purpose terminal user interface (TUI) framework for rich, responsive,
 data-driven text applications — usable as an embeddable library (C++17 / Python
 3.11+) and as a standalone CLI runner for declarative application files.
 
-The normative specification lives in `docs/specs/` (files 00–09 of the master
+The normative specification lives in `docs/specs/` (files 00–16 of the master
 set; the set is a draft under staged review). All design decisions trace to the
 ratified decision log (`D-01..D-34`) and correction register (`C-01..C-12`) in
 `docs/specs/00-governance.md`.
@@ -62,8 +62,9 @@ link-only target as an implemented adapter.
 The [example gallery](examples/README.md) includes command-driven declarative
 dashboards and standalone C++/Python library consumers. The
 [progress matrix](docs/progress_matrix.md) tracks every canonical requirement
-currently present in the checked-in specification and calls out work blocked
-by the missing chapters.
+currently present in the checked-in specification and calls out remaining
+implementation evidence. The [AVUI2 migration guide](docs/config_migration.md)
+documents the legacy dialects, security quarantine, CLI, and pure library API.
 
 ## Milestone order
 

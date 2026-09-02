@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R75; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R82; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -104,21 +104,23 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   `call_in_loop()` now complete the concurrency cluster through a bounded
   loop-woken queue handoff, application-loop result Futures, and weak mounted-
   widget targeting that cannot retain or mutate disposed targets.
-- AVUI-PY-021 is actively being reconciled. The public high-level Application
-  now starts each provider in one exact provider-scope TaskGroup task and
-  awaits cancellation and `on_stop` in that same task during ordered async
-  shutdown. Restart creates a fresh provider scope/task; hostile cleanup is
-  reported only after scope teardown. The deterministic synchronous manager
-  path remains for direct/virtual-time hosts. The row stays Partial until the
-  default POSIX snapshot CommandProvider now adds each run to that provider
-  TaskGroup and uses `asyncio.create_subprocess_exec`, bounded incremental
-  output, process sessions/groups, and awaited descendant teardown. TimerProvider
-  now owns a recursively rearmed provider loop handle, and default coroutine
-  CallableProvider acquisition plus timeout/interval scheduling runs as scoped
-  tasks/handles; sync/custom callables retain the bounded executor and direct
-  VirtualClock hosts retain deterministic scheduling. The row stays Partial
-  until file, command-stream, Windows asyncio ownership without Job Object
-  regression, and the declarative host use their required mechanisms.
+- AVUI-PY-021 is complete. The high-level and declarative applications own
+  every provider through the canonical asyncio runtime and exact provider
+  TaskGroup scope. Timers and POSIX file/process/stream work use loop-native
+  scheduling and subprocess transports; mandatory Windows Job assignment uses
+  the bounded scoped blocking seam without weakening process-tree ownership.
+  Cancellation, batching, backpressure, restart, portable Win32, and native-
+  conditional coverage are green; CI execution remains separately deferred.
+- Python `config migrate` is now implemented against restored file 15 rather
+  than the former single-schema assumption. It detects both documented AVUI2
+  YAML dialects, transforms them purely to `avui.app/v1`, emits a versioned
+  confidence/manual-action report, converts safe commands to argv providers,
+  quarantines shell-dependent behavior as disabled extension data, preserves
+  unmapped fields visibly, validates before atomic no-clobber publication, and
+  never changes the input. AVUI-CLI-005 and AVUI-MAINT-022…024/026 are Done for
+  Python; CFG-012, MAINT-021, and MAINT-027 remain Partial for the exact reasons
+  recorded in `docs/progress_matrix.md`. Python's stable CLI now lacks only
+  control-backed `reload`; native migration is still absent.
 - AVUI-AGT-022 is complete in both runtimes. Optional line-editing,
   completion, sanitized history-import, and event-stream adapters use bounded
   application registries and controlled trusted package discovery. Python
@@ -16111,3 +16113,59 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - `docs/progress_matrix.md` now marks AVUI-PY-008 Done. Continue with another
   restored-spec claim/evidence gap; AVUI-PY-007 remains a concrete public-value
   failure audit, while MCP/AHP/ABI work is substantially broader.
+
+### R82 — restored AVUI2 migration contract reconciled and implemented
+
+- Re-read restored file 15 against the former “spec-gated” migration notes and
+  the archived AVUI2 sources. The recovered contract does define two concrete
+  source dialects and their required v1 behavior: the `class`/`state` serialized
+  window layout and the `type`/nested-`command` runnable system monitor. The
+  archived `default_layout.yaml`, `system_monitor.yaml`, `Window.save_layout`,
+  and shell-backed runner confirmed their actual shapes. The old matrix claim
+  that no migration transform was specified was therefore stale.
+- Added the pure `avui.config` migration service. It detects both dialects,
+  accepts only target `avui.app/v1` (`1`/`v1` aliases), preserves stable IDs,
+  tags, titles, content, ranges, table columns, and legacy state/geometry/color
+  data, and emits responsive View → Frame → Stack trees. Every applied mapping
+  and manual follow-up has a stable code, source object path, and high/medium/
+  low confidence. Unrecognized widgets become visible placeholders; unmapped
+  non-behavior fields remain explicit inert `x-avui2-*` data instead of being
+  lost. `ConfigMigrationError` is a structured public configuration failure.
+- Safe legacy commands are tokenized into argv providers with shell mode absent
+  and receive current progress/table/label bindings and models. Newlines,
+  metacharacters, shell interpreters, tokenization failures, and interactive
+  behavior commands never become executable declarations: they remain only in
+  `x-avui2-quarantined-command` with `enabled: false` and a required manual
+  security action. Callback/on-event fields are reported and never serialized
+  as callables. Generated output therefore reintroduces none of file 15's five
+  forbidden legacy patterns.
+- Added `avui config migrate CONFIG --to VERSION [--out PATH] [--format
+  text|json]`. The default output is deterministic (`<stem>.avui.yaml`, or JSON
+  for JSON input); an explicit or default existing destination is refused.
+  Migration reads through the bounded YAML 1.2/JSON front end, runs strict
+  current-schema and complete inert validation, applies canonical post-
+  normalization, then atomically links a private same-directory temporary into
+  a new destination. It never mutates or overwrites the input and cannot win a
+  destination race by replacement. The `avui.migration-report/v1` JSON shape
+  names the dialect, target, applied chain, output, validation, counts, and all
+  actions. No v1 identity migration is invented.
+- Added exact fixtures for both AVUI2 dialects plus safe/unsafe command,
+  callback, unmapped-field, mapping, report, full-v1-validation, no-clobber,
+  byte-preservation, target/dialect error, and temporary-cleanup assertions.
+  `docs/config_migration.md` documents CLI and library use, the security
+  boundary, and the still-incomplete AC-21 qualification set. README now points
+  at the complete 00–16 spec set. The progress matrix splits MAINT-021…028:
+  Python MAINT-022…024 and 026 plus CLI-005 are Done; CFG-012, MAINT-021, and
+  MAINT-027 remain honestly Partial; PY-023 now lacks only control-backed
+  `reload`. Native migration remains Not started.
+- Verification: complete Python suite **1902 passed, 18 skipped**; focused
+  migration/CLI slice **54 passed**; repository Ruff checks pass; strict mypy
+  passes across all **230 production modules**; touched files are formatter-
+  clean and diff hygiene is clean. The repository's pre-existing global Ruff
+  formatter baseline still reports unrelated older files, so it was not
+  mass-reformatted. No CI/workflow file was touched.
+- Next practical work can close Python's last stable CLI gap by implementing
+  control-backed `reload`, or continue AVUI-PY-007's public argument/value
+  failure audit. AC-21's normalized-tree/visual/interaction/provider/size/manual
+  qualification remains explicit and must not be declared complete from the
+  migration conversion tests alone.

@@ -1,0 +1,37 @@
+windows:
+  - id: main_window
+    name: System Monitor
+    position: [0, 0]
+    size: [80, 24]
+    components:
+      - id: cpu_label
+        type: LabelComponent
+        text: "CPU Usage:"
+        position: [2, 1]
+        size: [12, 1]
+        alignment: LEFT
+        foreground_color: 1
+      - id: cpu_progress
+        type: ProgressBarComponent
+        position: [18, 1]
+        size: [50, 1]
+        max_value: 100
+        command:
+          type: current_value
+          cmd: |
+            bash -c 'mpstat 1 1 | awk "/Average/ {print 100-$NF}"'
+          update_interval: 1
+        foreground_color: 2
+      - id: process_table
+        type: TableComponent
+        position: [2, 5]
+        size: [76, 16]
+        columns:
+          - {name: PID, width: 8}
+          - {name: Command, width: 48}
+        command:
+          type: rows
+          cmd: ps aux | head -20
+          update_interval: 2
+        show_headers: true
+        selected_row: 0

@@ -23,12 +23,14 @@ from avui.config_schema import (
 
 from .config import (
     CompositionOptions,
+    ConfigMigrationError,
     ConstructionPlanOptions,
     ConstructionResult,
     DeclarativeRuntimeHost,
     LayoutContentError,
     LayoutExplanationError,
     LayoutSelectorError,
+    MIGRATION_REPORT_SCHEMA,
     PlainRenderError,
     RegistryValidationOptions,
     RuntimeHostConfig,
@@ -41,8 +43,10 @@ from .config import (
     build_layout_explanation,
     classify_app_security,
     load_fully_validated_app,
+    load_data_source,
     layout_explanation_text,
     normalize_app_document,
+    migrate_legacy_document,
     render_plain_frame,
 )
 from .control import current_implementation_capability_profile
@@ -520,6 +524,30 @@ def _atomic_write(path: Path, contents: str) -> None:
                 pass
 
 
+def _atomic_write_new(path: Path, contents: str) -> None:
+    temporary_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temporary_name = stream.name
+            stream.write(contents)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temporary_name, path)
+    finally:
+        if temporary_name is not None:
+            try:
+                Path(temporary_name).unlink()
+            except OSError:
+                pass
+
+
 def _normalize(args: argparse.Namespace) -> int:
     if args.out is not None and args.out.resolve(strict=False) == args.config.resolve(
         strict=False
@@ -565,6 +593,133 @@ def _normalize(args: argparse.Namespace) -> int:
                 f"{diagnostic.severity.value} {diagnostic.code}: "
                 f"{diagnostic.message}\n"
             )
+    return 0
+
+
+def _migration_output(source: Path, selected: Path | None) -> Path:
+    if selected is not None:
+        return selected
+    suffix = ".json" if source.suffix.lower() == ".json" else ".yaml"
+    return source.with_name(f"{source.stem}.avui{suffix}")
+
+
+def _write_migration_report(
+    report: dict[str, object], output_format: str, stream: TextIO
+) -> None:
+    if output_format == "json":
+        json.dump(report, stream, ensure_ascii=False, indent=2, sort_keys=True)
+        stream.write("\n")
+        return
+    summary = cast(dict[str, object], report["summary"])
+    stream.write(f"migrated: {report['source']} -> {report['output']}\n")
+    stream.write(f"dialect: {report['dialect']}\n")
+    stream.write(f"target: {report['target']}\n")
+    stream.write("validation: valid\n")
+    stream.write(
+        f"actions: {summary['automatic']} automatic, {summary['manual']} manual\n"
+    )
+    for action in cast(list[dict[str, object]], report["actions"]):
+        if action["manual"]:
+            stream.write(
+                f"manual [{action['confidence']}] {action['object_path'] or '/'}: "
+                f"{action['message']}\n"
+            )
+
+
+def _migrate(args: argparse.Namespace) -> int:
+    destination = _migration_output(args.config, args.out)
+    if destination.resolve(strict=False) == args.config.resolve(strict=False):
+        sys.stderr.write("avui: config migrate refuses to overwrite its input\n")
+        return 2
+    if destination.exists():
+        sys.stderr.write(
+            f"avui: config migrate refuses to overwrite existing output: {destination}\n"
+        )
+        return 2
+    source_result = load_data_source(args.config)
+    if source_result.document is None or source_result.has_errors:
+        for diagnostic in source_result.diagnostics:
+            location = diagnostic.location
+            sys.stderr.write(
+                f"{location.file}:{location.line}:{location.column}: "
+                f"{diagnostic.severity.value} {diagnostic.code}: {diagnostic.message}\n"
+            )
+        return 2 if source_result.environment_error else 1
+    try:
+        migrated = migrate_legacy_document(
+            source_result.document.value,
+            source=str(args.config),
+            target=args.target,
+        )
+        serialization_format = (
+            "json" if destination.suffix.lower() == ".json" else "text"
+        )
+        contents = _canonical_text(migrated.document, serialization_format)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=destination.parent,
+            prefix=f".{destination.name}.validation.",
+            suffix=destination.suffix,
+            delete=False,
+        ) as stream:
+            validation_path = Path(stream.name)
+            stream.write(contents)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            validation = load_fully_validated_app(
+                validation_path,
+                structural_options=StructuralValidationOptions(
+                    strict_unknown_keys=True
+                ),
+                semantic_options=SemanticValidationOptions(strict=False),
+                security_options=SecurityValidationOptions(
+                    trust=TrustStance.INSPECT_ONLY,
+                    no_shell=True,
+                ),
+                construction_options=ConstructionPlanOptions(strict_unknown_keys=True),
+            )
+        finally:
+            validation_path.unlink(missing_ok=True)
+        if not validation.ok:
+            sys.stderr.write("avui: migrated output failed current v1 validation\n")
+            _write_validation_text(validation, destination, sys.stderr)
+            return 1
+        contents = _canonical_text(
+            normalize_app_document(validation), serialization_format
+        )
+        _atomic_write_new(destination, contents)
+    except ConfigMigrationError as error:
+        if args.output_format == "json":
+            json.dump(
+                {
+                    "schema": MIGRATION_REPORT_SCHEMA,
+                    "ok": False,
+                    "source": str(args.config),
+                    "target": args.target,
+                    "error": error.to_record(),
+                },
+                sys.stderr,
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+            sys.stderr.write("\n")
+        else:
+            sys.stderr.write(f"avui: {error}\n")
+            sys.stderr.write(f"  remediation: {error.remediation}\n")
+        return 1
+    except (OSError, UnicodeError, ValueError) as error:
+        sys.stderr.write(
+            f"avui: cannot migrate configuration: {_safe_cli_text(error)}\n"
+        )
+        return 2
+    report = migrated.report.to_json(output=str(destination))
+    report["ok"] = True
+    report["validation"] = {"schema": migrated.document["schema"], "ok": True}
+    _write_migration_report(report, args.output_format, sys.stdout)
     return 0
 
 
@@ -1278,6 +1433,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "--format", dest="output_format", choices=("text", "json"), default="json"
     )
     normalize.set_defaults(handler=_normalize)
+    migrate = config_commands.add_parser("migrate")
+    migrate.add_argument("config", type=Path)
+    migrate.add_argument("--to", dest="target", required=True)
+    migrate.add_argument("--out", type=Path)
+    migrate.add_argument(
+        "--format", dest="output_format", choices=("text", "json"), default="text"
+    )
+    migrate.set_defaults(handler=_migrate)
     return parser
 
 
