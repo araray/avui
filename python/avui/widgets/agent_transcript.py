@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
@@ -25,6 +25,7 @@ from avui.data import (
     is_gap_marker,
     streaming_buffer,
 )
+from avui.errors import ArgumentError
 from avui.text import grapheme_count, graphemes, sanitize
 from avui.widget import (
     InvalidationClass,
@@ -50,6 +51,21 @@ _MAX_TRANSCRIPT_LINES = 1_000_000
 _MAX_METADATA_BYTES = 4096
 _MAX_UINT64 = 2**64 - 1
 _TRUNCATED_MARKER = " … [block truncated]"
+
+
+def _transcript_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        context=context,
+        source=source,
+    )
 
 
 class TranscriptRole(str, Enum):
@@ -89,25 +105,55 @@ class AgentTranscriptConfig:
             "max_total_lines",
         ):
             if type(getattr(self, name)) is not int:
-                raise TypeError(f"agent transcript {name} must be an integer")
+                raise _transcript_argument(
+                    f"agent transcript {name} must be an integer",
+                    name,
+                    "avui.widgets.AgentTranscriptConfig",
+                )
         if not 1 <= self.capacity <= _MAX_TRANSCRIPT_BLOCKS:
-            raise ValueError("agent transcript capacity must be in [1, 100000]")
+            raise _transcript_argument(
+                "agent transcript capacity must be in [1, 100000]",
+                "capacity",
+                "avui.widgets.AgentTranscriptConfig",
+                context={"minimum": 1, "maximum": _MAX_TRANSCRIPT_BLOCKS},
+            )
         if (
             not len(_TRUNCATED_MARKER.encode())
             < self.max_block_bytes
             <= _MAX_TRANSCRIPT_BYTES
         ):
-            raise ValueError(
-                "agent transcript max_block_bytes is outside its bounded range"
+            raise _transcript_argument(
+                "agent transcript max_block_bytes is outside its bounded range",
+                "max_block_bytes",
+                "avui.widgets.AgentTranscriptConfig",
+                context={
+                    "minimum_exclusive": len(_TRUNCATED_MARKER.encode()),
+                    "maximum": _MAX_TRANSCRIPT_BYTES,
+                },
             )
         if not self.max_block_bytes <= self.max_total_bytes <= _MAX_TRANSCRIPT_BYTES:
-            raise ValueError(
-                "agent transcript max_total_bytes must contain one block and stay bounded"
+            raise _transcript_argument(
+                "agent transcript max_total_bytes must contain one block and stay bounded",
+                "max_total_bytes",
+                "avui.widgets.AgentTranscriptConfig",
+                context={
+                    "minimum": self.max_block_bytes,
+                    "maximum": _MAX_TRANSCRIPT_BYTES,
+                },
             )
         if not 1 <= self.max_total_lines <= _MAX_TRANSCRIPT_LINES:
-            raise ValueError("agent transcript max_total_lines must be in [1, 1000000]")
+            raise _transcript_argument(
+                "agent transcript max_total_lines must be in [1, 1000000]",
+                "max_total_lines",
+                "avui.widgets.AgentTranscriptConfig",
+                context={"minimum": 1, "maximum": _MAX_TRANSCRIPT_LINES},
+            )
         if type(self.persist_content) is not bool:
-            raise TypeError("agent transcript persist_content must be a boolean")
+            raise _transcript_argument(
+                "agent transcript persist_content must be a boolean",
+                "persist_content",
+                "avui.widgets.AgentTranscriptConfig",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,14 +197,30 @@ def _line_count(value: str) -> int:
     return value.count("\n") + 1
 
 
-def _metadata(value: str, maximum: int, name: str, *, allow_empty: bool = True) -> str:
+def _metadata(
+    value: str,
+    maximum: int,
+    name: str,
+    *,
+    allow_empty: bool = True,
+    parameter: str | None = None,
+    source: str = "avui.widgets.AgentTranscriptModel",
+) -> str:
+    selected_parameter = parameter or name
     if not isinstance(value, str):
-        raise TypeError(f"{name} must be a string")
+        raise _transcript_argument(
+            f"{name} must be a string", selected_parameter, source
+        )
     safe = sanitize(value).replace("\n", " ")
     size = len(safe.encode())
     if (not allow_empty and not safe) or size > maximum:
         span = "0.." if allow_empty else "1.."
-        raise ValueError(f"{name} must be {span}{maximum} bytes")
+        raise _transcript_argument(
+            f"{name} must be {span}{maximum} bytes",
+            selected_parameter,
+            source,
+            context={"maximum_bytes": maximum, "allow_empty": allow_empty},
+        )
     return safe
 
 
@@ -168,7 +230,11 @@ class AgentTranscriptModel:
     def __init__(self, config: AgentTranscriptConfig | None = None) -> None:
         self._config = config or AgentTranscriptConfig()
         if not isinstance(self._config, AgentTranscriptConfig):
-            raise TypeError("agent transcript config must be typed")
+            raise _transcript_argument(
+                "agent transcript config must be typed",
+                "config",
+                "avui.widgets.AgentTranscriptModel",
+            )
         self._blocks: deque[TranscriptBlock] = deque()
         self._retained_bytes = 0
         self._retained_lines = 0
@@ -284,7 +350,11 @@ class AgentTranscriptModel:
 
     def _bounded_content(self, value: str) -> tuple[str, bool]:
         if not isinstance(value, str):
-            raise TypeError("agent transcript content must be a string")
+            raise _transcript_argument(
+                "agent transcript content must be a string",
+                "content",
+                "avui.widgets.AgentTranscriptModel.append_block",
+            )
         return self._bounded_safe_content(sanitize(value))
 
     def _next_id(self) -> int:
@@ -345,23 +415,68 @@ class AgentTranscriptModel:
         if not isinstance(role, TranscriptRole) or not isinstance(
             status, TranscriptStatus
         ):
-            raise TypeError("agent transcript role and status must be typed")
+            parameter = "role" if not isinstance(role, TranscriptRole) else "status"
+            raise _transcript_argument(
+                "agent transcript role and status must be typed",
+                parameter,
+                "avui.widgets.AgentTranscriptModel.append_block",
+            )
         if type(timestamp_ms) is not int or timestamp_ms < 0:
-            raise ValueError(
-                "agent transcript timestamp must be a non-negative integer"
+            raise _transcript_argument(
+                "agent transcript timestamp must be a non-negative integer",
+                "timestamp_ms",
+                "avui.widgets.AgentTranscriptModel.append_block",
+                context={"minimum": 0},
             )
         if not self._legal_status(role, status):
-            raise ValueError("agent transcript role/status combination is invalid")
+            raise _transcript_argument(
+                "agent transcript role/status combination is invalid",
+                "status",
+                "avui.widgets.AgentTranscriptModel.append_block",
+                context={"role": role.value, "status": status.value},
+            )
         if status is TranscriptStatus.INTERRUPTED_GAP:
-            raise ValueError("interrupted-gap blocks must be created by append_gap")
+            raise _transcript_argument(
+                "interrupted-gap blocks must be created by append_gap",
+                "status",
+                "avui.widgets.AgentTranscriptModel.append_block",
+            )
         if role is TranscriptRole.TOOL:
-            tool_name = _metadata(tool_name, 256, "tool name", allow_empty=False)
-            call_id = _metadata(call_id, 256, "tool call ID", allow_empty=False)
-            trace_id = _metadata(trace_id, 256, "tool trace ID")
+            tool_name = _metadata(
+                tool_name,
+                256,
+                "tool name",
+                allow_empty=False,
+                parameter="tool_name",
+                source="avui.widgets.AgentTranscriptModel.append_block",
+            )
+            call_id = _metadata(
+                call_id,
+                256,
+                "tool call ID",
+                allow_empty=False,
+                parameter="call_id",
+                source="avui.widgets.AgentTranscriptModel.append_block",
+            )
+            trace_id = _metadata(
+                trace_id,
+                256,
+                "tool trace ID",
+                parameter="trace_id",
+                source="avui.widgets.AgentTranscriptModel.append_block",
+            )
         elif tool_name or call_id or trace_id:
-            raise ValueError("only tool transcript blocks may carry tool metadata")
+            raise _transcript_argument(
+                "only tool transcript blocks may carry tool metadata",
+                "tool_name/call_id/trace_id",
+                "avui.widgets.AgentTranscriptModel.append_block",
+            )
         error_digest = _metadata(
-            error_digest, _MAX_METADATA_BYTES, "transcript error digest"
+            error_digest,
+            _MAX_METADATA_BYTES,
+            "transcript error digest",
+            parameter="error_digest",
+            source="avui.widgets.AgentTranscriptModel.append_block",
         )
         bounded, truncated = self._bounded_content(content)
         block_id = self._next_id()
@@ -394,18 +509,31 @@ class AgentTranscriptModel:
         self, from_sequence: int, to_sequence: int, timestamp_ms: int
     ) -> int:
         if type(from_sequence) is not int or type(to_sequence) is not int:
-            raise TypeError("agent transcript gap bounds must be integers")
+            parameter = (
+                "from_sequence" if type(from_sequence) is not int else "to_sequence"
+            )
+            raise _transcript_argument(
+                "agent transcript gap bounds must be integers",
+                parameter,
+                "avui.widgets.AgentTranscriptModel.append_gap",
+            )
         if (
             from_sequence < 0
             or to_sequence < from_sequence
             or to_sequence > _MAX_UINT64
         ):
-            raise ValueError(
-                "agent transcript gap range must be ordered unsigned 64-bit values"
+            raise _transcript_argument(
+                "agent transcript gap range must be ordered unsigned 64-bit values",
+                "from_sequence/to_sequence",
+                "avui.widgets.AgentTranscriptModel.append_gap",
+                context={"minimum": 0, "maximum": _MAX_UINT64},
             )
         if type(timestamp_ms) is not int or timestamp_ms < 0:
-            raise ValueError(
-                "agent transcript timestamp must be a non-negative integer"
+            raise _transcript_argument(
+                "agent transcript timestamp must be a non-negative integer",
+                "timestamp_ms",
+                "avui.widgets.AgentTranscriptModel.append_gap",
+                context={"minimum": 0},
             )
         missing = to_sequence - from_sequence + 1
         if (
@@ -445,7 +573,11 @@ class AgentTranscriptModel:
     def append_chunk(self, block_id: int, chunk: str) -> bool:
         selected = self.block(block_id)
         if not isinstance(chunk, str):
-            raise TypeError("agent transcript chunk must be a string")
+            raise _transcript_argument(
+                "agent transcript chunk must be a string",
+                "chunk",
+                "avui.widgets.AgentTranscriptModel.append_chunk",
+            )
         if (
             selected is None
             or selected is not self._blocks[-1]
@@ -488,7 +620,11 @@ class AgentTranscriptModel:
         error_digest: str = "",
     ) -> bool:
         if not isinstance(status, TranscriptStatus):
-            raise TypeError("agent transcript status must be typed")
+            raise _transcript_argument(
+                "agent transcript status must be typed",
+                "status",
+                "avui.widgets.AgentTranscriptModel.set_status",
+            )
         selected = self.block(block_id)
         if (
             selected is None
@@ -497,7 +633,11 @@ class AgentTranscriptModel:
         ):
             return False
         error_digest = _metadata(
-            error_digest, _MAX_METADATA_BYTES, "transcript error digest"
+            error_digest,
+            _MAX_METADATA_BYTES,
+            "transcript error digest",
+            parameter="error_digest",
+            source="avui.widgets.AgentTranscriptModel.set_status",
         )
         if selected.status is status and selected.error_digest == error_digest:
             return False
@@ -511,7 +651,11 @@ class AgentTranscriptModel:
 
     def set_collapsed(self, block_id: int, collapsed: bool) -> bool:
         if type(collapsed) is not bool:
-            raise TypeError("agent transcript collapsed flag must be a boolean")
+            raise _transcript_argument(
+                "agent transcript collapsed flag must be a boolean",
+                "collapsed",
+                "avui.widgets.AgentTranscriptModel.set_collapsed",
+            )
         selected = self.block(block_id)
         if selected is None or selected.collapsed is collapsed:
             return False
@@ -537,7 +681,11 @@ class AgentTranscriptModel:
 
     def add_observer(self, observer: TranscriptObserver) -> int:
         if not callable(observer):
-            raise TypeError("agent transcript observer must be callable")
+            raise _transcript_argument(
+                "agent transcript observer must be callable",
+                "observer",
+                "avui.widgets.AgentTranscriptModel.add_observer",
+            )
         if self._next_observer_id >= _MAX_UINT64:
             raise OverflowError("agent transcript observer ID exhausted")
         observer_id = self._next_observer_id
@@ -636,6 +784,16 @@ class AgentTranscriptModel:
     ) -> None:
         """Atomically restore metadata and optional text without inventing gaps."""
 
+        source = "avui.widgets.AgentTranscriptModel.restore_persistence"
+
+        def invalid(
+            message: str,
+            parameter: str,
+            *,
+            context: Mapping[str, object] | None = None,
+        ) -> ArgumentError:
+            return _transcript_argument(message, parameter, source, context=context)
+
         metadata_keys = {
             "block_count",
             "roles",
@@ -647,38 +805,58 @@ class AgentTranscriptModel:
             "blocks",
         }
         if not isinstance(metadata, dict) or set(metadata) != metadata_keys:
-            raise ValueError("agent transcript persistence metadata has invalid shape")
+            raise invalid(
+                "agent transcript persistence metadata has invalid shape", "metadata"
+            )
 
         def unsigned(value: object, name: str) -> int:
             if type(value) is not int or not 0 <= value <= _MAX_UINT64:
-                raise ValueError(f"agent transcript persistence {name} is invalid")
+                raise invalid(
+                    f"agent transcript persistence {name} is invalid",
+                    name,
+                    context={"minimum": 0, "maximum": _MAX_UINT64},
+                )
             return value
 
         raw_blocks = metadata["blocks"]
         if not isinstance(raw_blocks, list) or len(raw_blocks) > self._config.capacity:
-            raise ValueError("agent transcript persistence blocks exceed the bound")
+            raise invalid(
+                "agent transcript persistence blocks exceed the bound",
+                "metadata.blocks",
+                context={"maximum_items": self._config.capacity},
+            )
         if unsigned(metadata["block_count"], "block_count") != len(raw_blocks):
-            raise ValueError("agent transcript persistence block_count does not match")
+            raise invalid(
+                "agent transcript persistence block_count does not match",
+                "metadata.block_count",
+            )
 
         contents: dict[int, str] = {}
         if content is not None:
             if not isinstance(content, list) or len(content) > self._config.capacity:
-                raise ValueError("agent transcript persistence content has invalid shape")
+                raise invalid(
+                    "agent transcript persistence content has invalid shape",
+                    "content",
+                    context={"maximum_items": self._config.capacity},
+                )
             for item in content:
                 if not isinstance(item, dict) or set(item) != {"id", "text"}:
-                    raise ValueError(
-                        "agent transcript persistence content has invalid shape"
+                    raise invalid(
+                        "agent transcript persistence content has invalid shape",
+                        "content",
                     )
                 block_id = unsigned(item["id"], "content id")
                 text = item["text"]
                 if not isinstance(text, str) or block_id in contents:
-                    raise ValueError(
-                        "agent transcript persistence content has invalid entry"
+                    raise invalid(
+                        "agent transcript persistence content has invalid entry",
+                        "content",
                     )
                 bounded, truncated = self._bounded_content(text)
                 if truncated or bounded != text:
-                    raise ValueError(
-                        "agent transcript persistence content exceeds current bounds"
+                    raise invalid(
+                        "agent transcript persistence content exceeds current bounds",
+                        "content",
                     )
                 contents[block_id] = text
 
@@ -704,23 +882,29 @@ class AgentTranscriptModel:
         retained_lines = 0
         for item in raw_blocks:
             if not isinstance(item, dict) or set(item) != block_keys:
-                raise ValueError("agent transcript persistence block has invalid shape")
+                raise invalid(
+                    "agent transcript persistence block has invalid shape",
+                    "metadata.blocks",
+                )
             block_id = unsigned(item["id"], "block id")
             if block_id == 0 or block_id <= previous_id:
-                raise ValueError(
-                    "agent transcript persistence block IDs must increase"
+                raise invalid(
+                    "agent transcript persistence block IDs must increase",
+                    "metadata.blocks.id",
                 )
             previous_id = block_id
             try:
                 role = TranscriptRole(item["role"])
                 status = TranscriptStatus(item["status"])
             except (TypeError, ValueError) as error:
-                raise ValueError(
-                    "agent transcript persistence role/status is invalid"
+                raise invalid(
+                    "agent transcript persistence role/status is invalid",
+                    "metadata.blocks.role/status",
                 ) from error
             if not self._legal_status(role, status):
-                raise ValueError(
-                    "agent transcript persistence role/status is invalid"
+                raise invalid(
+                    "agent transcript persistence role/status is invalid",
+                    "metadata.blocks.role/status",
                 )
             timestamp_ms = unsigned(item["timestamp_ms"], "timestamp")
             collapsed = item["collapsed"]
@@ -730,8 +914,9 @@ class AgentTranscriptModel:
                 type(value) is not bool
                 for value in (collapsed, truncated, declared_available)
             ):
-                raise ValueError(
-                    "agent transcript persistence flags must be booleans"
+                raise invalid(
+                    "agent transcript persistence flags must be booleans",
+                    "metadata.blocks.collapsed/truncated/content_available",
                 )
             strings: dict[str, str] = {}
             for key, maximum in (
@@ -742,23 +927,33 @@ class AgentTranscriptModel:
             ):
                 value = item[key]
                 if not isinstance(value, str):
-                    raise ValueError(
-                        "agent transcript persistence metadata must be text"
+                    raise invalid(
+                        "agent transcript persistence metadata must be text",
+                        f"metadata.blocks.{key}",
                     )
-                normalized = _metadata(value, maximum, key)
+                normalized = _metadata(
+                    value,
+                    maximum,
+                    key,
+                    parameter=f"metadata.blocks.{key}",
+                    source=source,
+                )
                 if normalized != value:
-                    raise ValueError(
-                        "agent transcript persistence metadata is not sanitized"
+                    raise invalid(
+                        "agent transcript persistence metadata is not sanitized",
+                        f"metadata.blocks.{key}",
                     )
                 strings[key] = value
             if role is TranscriptRole.TOOL:
                 if not strings["tool_name"] or not strings["call_id"]:
-                    raise ValueError(
-                        "agent transcript persistence tool metadata is incomplete"
+                    raise invalid(
+                        "agent transcript persistence tool metadata is incomplete",
+                        "metadata.blocks.tool_name/call_id",
                     )
             elif strings["tool_name"] or strings["call_id"] or strings["trace_id"]:
-                raise ValueError(
-                    "agent transcript persistence non-tool metadata is invalid"
+                raise invalid(
+                    "agent transcript persistence non-tool metadata is invalid",
+                    "metadata.blocks.tool_name/call_id/trace_id",
                 )
             gap_from = item["gap_from"]
             gap_to = item["gap_to"]
@@ -766,12 +961,14 @@ class AgentTranscriptModel:
                 gap_from = unsigned(gap_from, "gap_from")
                 gap_to = unsigned(gap_to, "gap_to")
                 if gap_to < gap_from:
-                    raise ValueError(
-                        "agent transcript persistence gap is unordered"
+                    raise invalid(
+                        "agent transcript persistence gap is unordered",
+                        "metadata.blocks.gap_from/gap_to",
                     )
             elif gap_from is not None or gap_to is not None:
-                raise ValueError(
-                    "agent transcript persistence non-gap block has gap bounds"
+                raise invalid(
+                    "agent transcript persistence non-gap block has gap bounds",
+                    "metadata.blocks.gap_from/gap_to",
                 )
             available = bool(declared_available and block_id in contents)
             text = contents.get(block_id, "") if available else ""
@@ -797,12 +994,22 @@ class AgentTranscriptModel:
             )
             role_counts[role.value] += 1
         if set(contents) - {block.id for block in restored}:
-            raise ValueError("agent transcript persistence content has unknown IDs")
-        if retained_bytes > self._config.max_total_bytes or retained_lines > self._config.max_total_lines:
-            raise ValueError("agent transcript persistence content exceeds total bounds")
+            raise invalid(
+                "agent transcript persistence content has unknown IDs", "content.id"
+            )
+        if (
+            retained_bytes > self._config.max_total_bytes
+            or retained_lines > self._config.max_total_lines
+        ):
+            raise invalid(
+                "agent transcript persistence content exceeds total bounds", "content"
+            )
         roles = metadata["roles"]
         if roles != role_counts:
-            raise ValueError("agent transcript persistence role histogram does not match")
+            raise invalid(
+                "agent transcript persistence role histogram does not match",
+                "metadata.roles",
+            )
 
         counters = {
             name: unsigned(metadata[name], name)
@@ -815,7 +1022,10 @@ class AgentTranscriptModel:
             )
         }
         if previous_id >= _MAX_UINT64:
-            raise ValueError("agent transcript persistence block ID space is exhausted")
+            raise invalid(
+                "agent transcript persistence block ID space is exhausted",
+                "metadata.blocks.id",
+            )
         self._blocks = restored
         self._retained_bytes = retained_bytes
         self._retained_lines = retained_lines
@@ -844,9 +1054,20 @@ class AgentTranscriptStream:
         trace_id: str = "",
     ) -> None:
         if not isinstance(model, AgentTranscriptModel):
-            raise TypeError("agent transcript stream requires a transcript model")
-        if role not in {TranscriptRole.ASSISTANT, TranscriptRole.TOOL}:
-            raise ValueError("agent transcript streams require assistant or tool role")
+            raise _transcript_argument(
+                "agent transcript stream requires a transcript model",
+                "model",
+                "avui.widgets.AgentTranscriptStream",
+            )
+        if not isinstance(role, TranscriptRole) or role not in {
+            TranscriptRole.ASSISTANT,
+            TranscriptRole.TOOL,
+        }:
+            raise _transcript_argument(
+                "agent transcript streams require assistant or tool role",
+                "role",
+                "avui.widgets.AgentTranscriptStream",
+            )
         self._model = model
         self._role = role
         self._timestamp_ms = timestamp_ms
@@ -912,7 +1133,11 @@ class AgentTranscriptStream:
                 continue
             chunk = record.get("text")
             if not isinstance(chunk, str):
-                raise ValueError("agent transcript token stream record lacks text")
+                raise _transcript_argument(
+                    "agent transcript token stream record lacks text",
+                    "chunk",
+                    "avui.widgets.AgentTranscriptStream.feed",
+                )
             self._tokens.feed(chunk, now_ms)
             self._drain_batches()
 
@@ -946,7 +1171,11 @@ class AgentTranscriptStream:
             TranscriptStatus.FAILED,
             TranscriptStatus.CANCELLED,
         }:
-            raise ValueError("agent transcript stream final status must be terminal")
+            raise _transcript_argument(
+                "agent transcript stream final status must be terminal",
+                "status",
+                "avui.widgets.AgentTranscriptStream.finish",
+            )
         self._process(self._sequencer.finish(), now_ms)
         self._tokens.finish(now_ms)
         self._drain_batches()
@@ -997,9 +1226,17 @@ class AgentTranscript(TextView):
         model_config: AgentTranscriptConfig | None = None,
     ) -> None:
         if model is not None and model_config is not None:
-            raise ValueError("provide a transcript model or model_config, not both")
+            raise _transcript_argument(
+                "provide a transcript model or model_config, not both",
+                "model/model_config",
+                "avui.widgets.AgentTranscript",
+            )
         if model is not None and not isinstance(model, AgentTranscriptModel):
-            raise TypeError("agent transcript model must be typed")
+            raise _transcript_argument(
+                "agent transcript model must be typed",
+                "model",
+                "avui.widgets.AgentTranscript",
+            )
         self._model = model or AgentTranscriptModel(model_config)
         projection = TextBuffer(
             TextBufferConfig(
@@ -1064,7 +1301,11 @@ class AgentTranscript(TextView):
 
     def set_timestamp_mode(self, mode: TranscriptTimestampMode) -> bool:
         if not isinstance(mode, TranscriptTimestampMode):
-            raise TypeError("agent transcript timestamp mode must be typed")
+            raise self._public_argument_failure(
+                "set_timestamp_mode",
+                "mode",
+                "agent transcript timestamp mode must be typed",
+            )
         return self._timestamp_mode.set(mode.value)
 
     @property
@@ -1073,7 +1314,11 @@ class AgentTranscript(TextView):
 
     def set_persist_content(self, enabled: bool) -> bool:
         if type(enabled) is not bool:
-            raise TypeError("agent transcript persist_content must be a boolean")
+            raise self._public_argument_failure(
+                "set_persist_content",
+                "enabled",
+                "agent transcript persist_content must be a boolean",
+            )
         return self._persist_content.set(enabled)
 
     def viewport_state(self) -> dict[str, object]:
@@ -1097,14 +1342,21 @@ class AgentTranscript(TextView):
             "anchor_block",
             "following",
         }:
-            raise ValueError("agent transcript viewport has invalid shape")
+            raise self._public_argument_failure(
+                "restore_viewport_state",
+                "state",
+                "agent transcript viewport has invalid shape",
+            )
         anchor = state["anchor_block"]
         following = state["following"]
-        if (
-            (anchor is not None and (type(anchor) is not int or anchor <= 0))
-            or type(following) is not bool
-        ):
-            raise ValueError("agent transcript viewport has invalid values")
+        if (anchor is not None and (type(anchor) is not int or anchor <= 0)) or type(
+            following
+        ) is not bool:
+            raise self._public_argument_failure(
+                "restore_viewport_state",
+                "state",
+                "agent transcript viewport has invalid values",
+            )
         block_id = anchor if isinstance(anchor, int) else None
         if block_id not in self._header_lines:
             block_id = self._model.blocks[-1].id if self._model.blocks else None
@@ -1383,9 +1635,7 @@ class AgentTranscript(TextView):
         if len(errors) == 1:
             raise errors[0]
         if errors:
-            raise BaseExceptionGroup(
-                "agent transcript command detach failed", errors
-            )
+            raise BaseExceptionGroup("agent transcript command detach failed", errors)
 
     def on_mount(self) -> None:
         super().on_mount()

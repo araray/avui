@@ -46,9 +46,17 @@ from avui.render import PaintError
 from avui.runtime import AppState
 from avui.runtime import LifecycleError as RuntimeLifecycleError
 from avui.widget import DuplicateIdError as RuntimeDuplicateIdError
+from avui.widget import WidgetConfig
 from avui.widget import WidgetError as RuntimeWidgetError
 from avui.tags import Provenance
-from avui.widgets import CallbackComposerExternalEditor, Table, TableColumnSpec
+from avui.widgets import (
+    AgentTranscript,
+    AgentTranscriptConfig,
+    AgentTranscriptModel,
+    CallbackComposerExternalEditor,
+    Table,
+    TableColumnSpec,
+)
 from avui.dom import Container, View, Widget
 
 
@@ -60,6 +68,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "dom" / "reactive.py",
     PACKAGE_ROOT / "dom" / "view.py",
     PACKAGE_ROOT / "widget" / "widget.py",
+    PACKAGE_ROOT / "widgets" / "agent_transcript.py",
     PACKAGE_ROOT / "widgets" / "table.py",
 )
 
@@ -180,6 +189,32 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "address": "avui://app/avui/view/main/widget/records",
         "parameter": "dx/dy",
         "source": "avui.widgets.table.Table.move_cursor",
+    }
+
+    with pytest.raises(ArgumentError) as transcript_declaration:
+        AgentTranscriptConfig(capacity=0)
+    assert transcript_declaration.value.context == {
+        "maximum": 100_000,
+        "minimum": 1,
+        "parameter": "capacity",
+        "source": "avui.widgets.AgentTranscriptConfig",
+    }
+
+    transcript_model = AgentTranscriptModel()
+    with pytest.raises(ArgumentError) as transcript_model_method:
+        transcript_model.append_chunk(1, object())  # type: ignore[arg-type]
+    assert transcript_model_method.value.context == {
+        "parameter": "chunk",
+        "source": "avui.widgets.AgentTranscriptModel.append_chunk",
+    }
+
+    transcript = AgentTranscript(WidgetConfig("transcript-errors"))
+    with pytest.raises(ArgumentError) as transcript_method:
+        transcript.set_timestamp_mode("relative")  # type: ignore[arg-type]
+    assert transcript_method.value.context == {
+        "address": "avui://app/avui/view/main/widget/transcript-errors",
+        "parameter": "mode",
+        "source": "avui.widgets.agent_transcript.AgentTranscript.set_timestamp_mode",
     }
 
 

@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R84; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R86; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16306,3 +16306,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   repository Ruff and strict mypy are clean across all **230 source modules**;
   Python API/config-schema generated artifacts have no drift; touched files are
   formatter-clean; and diff hygiene is clean. No CI/workflow work is included.
+
+### R86 — complete AgentTranscript argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **55** explicit bare `TypeError`/`ValueError` raises in
+  `python/avui/widgets/agent_transcript.py`. The slice covers bounded config,
+  model mutation, block/tool metadata, gaps and streaming, persistence restore,
+  widget construction and property changes, and viewport restoration.
+- Config/model/stream failures now use public `ArgumentError` with the rejected
+  parameter and exact public source. Transcript widget instance methods use the
+  shared Widget helper, adding the canonical widget address and concrete
+  module/qualified-method source. Persistence failures name the rejected nested
+  field without retaining content.
+- Extended the no-bare-builtins source gate to the complete AgentTranscript
+  module. Behavior assertions cover config bounds, model chunk validation, and
+  an address-aware widget method. Existing `TypeError`/`ValueError` catches stay
+  compatible through `ArgumentError` inheritance.
+- The manifest-scoped inventory dropped by all **53** exported AgentTranscript
+  sites: **919 sites across 71 files remain**. The two additional private helper
+  sites were converted too. The largest next modules are widget containers and
+  agent adapters at 40 sites each, then data models and file providers at 37.
+- Verification is green: **19 focused transcript/public-error tests passed**;
+  the complete Python suite passed **1913 tests with 18 expected platform
+  skips**; repository Ruff and strict mypy are clean across all **230 source
+  modules**; Python API/config-schema generated artifacts have no drift; touched
+  files are formatter-clean; and diff hygiene is clean. No CI/workflow work is
+  included.
