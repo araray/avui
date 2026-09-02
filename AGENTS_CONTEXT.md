@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R95; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R96; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -16657,3 +16657,48 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `python/avui/layout/containers.py` boundary, the sole 34-site inventory
   leader, preserving layout geometry while adding exact source/address and
   atomic-mutation regressions.
+
+### R96 — complete layout-policy argument boundary is structured (AVUI-PY-007 PARTIAL)
+
+- Converted all **34** explicit bare `TypeError`/`ValueError` raises in the
+  manifest-exported `python/avui/layout/containers.py` source blocks. Coverage
+  includes Stack, Dock, Overlay, Scroll, Flex, Grid, Frame, ViewStack, and
+  SplitPane declarations, public lookup/mutation methods, and child-count or
+  grid-bound failures reached during measurement and arrangement.
+- Public argument failures now use `ArgumentError` with the exact rejected
+  parameter, public source, and machine-readable integer/item/track bounds.
+  These low-level policies are not mounted application objects, so no canonical
+  `avui://` address exists at this layer; widget-container methods continue to
+  provide mounted widget addresses at the higher public boundary.
+- Reconciled real restored-contract gaps beyond the explicit inventory:
+  `FlexItem` now shares the native/unit-system 10,000 weight ceiling instead of
+  accepting one million; `GridPlacement` rejects zero, out-of-range, and
+  start-plus-span overflow at value construction; `OverlayPlacement` enforces
+  typed Point/Size values; and public per-child lookup helpers reject negative
+  Python indexes rather than accidentally selecting the last declaration.
+- Every input-driven policy vector is now capped at 4,096 entries and copied at
+  construction, while gaps, offsets, deltas, indexes, weights, minima, and
+  active pages enforce their shared signed/bounded domains. Directly mutated
+  mutable policy declarations are revalidated before geometry/cache changes.
+  Measurement constraints and bases publish only after a complete successful
+  pass, so invalid arguments or child-measure failures retain the prior usable
+  inspection state.
+- Extended the no-bare-builtins source gate to the complete layout-container
+  policy module. Regressions cover exact constructor/method context, copied and
+  bounded vectors, immediate relative grid-span rejection, flex parity,
+  negative-index rejection, pre-validation cache atomicity, and atomic scroll
+  offset failure while preserving the existing container geometry corpus.
+- The manifest-scoped inventory dropped by all **34** layout-policy sites:
+  **553 sites across 61 files remain**. `style/theme.py` is now the largest
+  remaining file at 31 sites, followed by `data/binding.py` at 29 and
+  `widgets/operations_palette.py` at 26.
+- Verification is green: **67 focused layout/widget/public-error tests passed**;
+  the complete Python suite passed **1927 tests with 18 expected platform
+  skips**; repository Ruff and strict mypy are clean across all **230 source
+  modules**; Python API/config-schema generated artifacts have no drift;
+  touched files are formatter-clean; and diff hygiene is clean. No CI/workflow
+  work is included.
+- Next practical non-CI slice: convert the complete
+  `python/avui/style/theme.py` boundary, the sole 31-site inventory leader,
+  preserving exact theme resolution/serialization while adding bounded-copy,
+  callback-free atomicity, and source-context regressions.

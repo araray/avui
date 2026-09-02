@@ -78,7 +78,16 @@ from avui.data import (
     shlex_split,
 )
 from avui.data import ProviderError as RuntimeProviderError
-from avui.layout import UnitError
+from avui.layout import (
+    MAX_FR_WEIGHT,
+    FlexItem,
+    GridPlacement,
+    OverlayPlacement,
+    ScrollLayout,
+    SplitPaneLayout,
+    StackLayout,
+    UnitError,
+)
 from avui.render import PaintError
 from avui.runtime import AppState
 from avui.runtime import LifecycleError as RuntimeLifecycleError
@@ -120,6 +129,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "dom" / "container.py",
     PACKAGE_ROOT / "dom" / "reactive.py",
     PACKAGE_ROOT / "dom" / "view.py",
+    PACKAGE_ROOT / "layout" / "containers.py",
     PACKAGE_ROOT / "widget" / "widget.py",
     PACKAGE_ROOT / "widgets" / "agent_adapters.py",
     PACKAGE_ROOT / "widgets" / "agent_composer.py",
@@ -356,6 +366,63 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
         "address": "avui://app/avui/view/main/widget/grid-errors",
         "parameter": "rows",
         "source": "avui.widgets.containers.Grid.set_rows",
+    }
+
+    with pytest.raises(ArgumentError) as layout_declaration:
+        StackLayout(axis="vertical")  # type: ignore[arg-type]
+    assert layout_declaration.value.context == {
+        "parameter": "axis",
+        "source": "avui.layout.StackLayout",
+    }
+
+    with pytest.raises(ArgumentError) as layout_lookup:
+        StackLayout().track_for(-1)
+    assert layout_lookup.value.context == {
+        "maximum": 4095,
+        "minimum": 0,
+        "parameter": "child_index",
+        "source": "avui.layout.StackLayout.track_for",
+    }
+
+    with pytest.raises(ArgumentError) as overlay_placement:
+        OverlayPlacement(origin=object())  # type: ignore[arg-type]
+    assert overlay_placement.value.context == {
+        "parameter": "origin",
+        "source": "avui.layout.OverlayPlacement",
+    }
+
+    with pytest.raises(ArgumentError) as flex_item:
+        FlexItem(grow=MAX_FR_WEIGHT + 1)
+    assert flex_item.value.context == {
+        "maximum": MAX_FR_WEIGHT,
+        "minimum": 0,
+        "parameter": "grow",
+        "source": "avui.layout.FlexItem",
+    }
+
+    with pytest.raises(ArgumentError) as grid_placement:
+        GridPlacement(row_span=0)
+    assert grid_placement.value.context == {
+        "maximum": 4096,
+        "minimum": 1,
+        "parameter": "row_span",
+        "source": "avui.layout.GridPlacement",
+    }
+
+    with pytest.raises(ArgumentError) as scroll_declaration:
+        ScrollLayout(scroll_x=1)  # type: ignore[arg-type]
+    assert scroll_declaration.value.context == {
+        "parameter": "scroll_x",
+        "source": "avui.layout.ScrollLayout",
+    }
+
+    with pytest.raises(ArgumentError) as split_declaration:
+        SplitPaneLayout(weights=[1, 0])
+    assert split_declaration.value.context == {
+        "maximum": 1_000_000,
+        "minimum": 1,
+        "parameter": "weights[1]",
+        "source": "avui.layout.SplitPaneLayout",
     }
 
     with pytest.raises(ArgumentError) as adapter_declaration:

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Sequence
+from typing import TypeVar, cast
 
 from avui.core import Point, Rect, Size, Visibility
+from avui.errors import ArgumentError
 
 from .box import BoxModel, resolve_box
 from .distribute import Track, distribute
@@ -15,6 +17,7 @@ from .node import Axis, LayoutContext, LayoutNode, cross_axis, extent_on
 from .overflow import resolve_overflow
 from .units import (
     MAX_CELLS_VALUE,
+    MAX_FR_WEIGHT,
     Length,
     LengthKind,
     resolve_absolute,
@@ -23,6 +26,171 @@ from .units import (
 
 _INT32_MAX = 2**31 - 1
 _INT32_MIN = -(2**31)
+MAX_GRID_TRACKS = 4096
+_MAX_LAYOUT_ITEMS = MAX_GRID_TRACKS
+
+_T = TypeVar("_T")
+
+
+def _container_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        context=context,
+    )
+
+
+def _bounded_integer(
+    value: object,
+    parameter: str,
+    source: str,
+    minimum: int,
+    maximum: int,
+    description: str,
+) -> int:
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise _container_argument(
+            f"{description} must be an integer in [{minimum}, {maximum}]",
+            parameter,
+            source,
+            context={"minimum": minimum, "maximum": maximum},
+        )
+    return value
+
+
+def _layout_index(value: object, parameter: str, source: str) -> int:
+    return _bounded_integer(
+        value,
+        parameter,
+        source,
+        0,
+        _MAX_LAYOUT_ITEMS - 1,
+        "layout child index",
+    )
+
+
+def _typed_layout_list(
+    value: object,
+    expected: type[_T],
+    parameter: str,
+    source: str,
+    description: str,
+) -> list[_T]:
+    if not isinstance(value, list):
+        raise _container_argument(
+            f"{description} must be a list",
+            parameter,
+            source,
+        )
+    if len(value) > _MAX_LAYOUT_ITEMS:
+        raise _container_argument(
+            f"{description} exceeds the {_MAX_LAYOUT_ITEMS}-item bound",
+            parameter,
+            source,
+            context={"maximum_items": _MAX_LAYOUT_ITEMS},
+        )
+    for index, item in enumerate(value):
+        if not isinstance(item, expected):
+            raise _container_argument(
+                f"{description} must contain {expected.__name__} values",
+                f"{parameter}[{index}]",
+                source,
+            )
+    return cast(list[_T], value)
+
+
+def _integer_layout_list(
+    value: object,
+    parameter: str,
+    source: str,
+    minimum: int,
+    maximum: int,
+    description: str,
+) -> list[int]:
+    if not isinstance(value, list):
+        raise _container_argument(
+            f"{description} must be a list",
+            parameter,
+            source,
+        )
+    if len(value) > _MAX_LAYOUT_ITEMS:
+        raise _container_argument(
+            f"{description} exceeds the {_MAX_LAYOUT_ITEMS}-item bound",
+            parameter,
+            source,
+            context={"maximum_items": _MAX_LAYOUT_ITEMS},
+        )
+    for index, item in enumerate(value):
+        _bounded_integer(
+            item,
+            f"{parameter}[{index}]",
+            source,
+            minimum,
+            maximum,
+            description,
+        )
+    return cast(list[int], value)
+
+
+def _measure_arguments(
+    context: object,
+    node: object,
+    available: object,
+    source: str,
+) -> tuple[LayoutContext, LayoutNode, Size]:
+    if not isinstance(context, LayoutContext):
+        raise _container_argument(
+            "layout measure context must be a LayoutContext",
+            "context",
+            source,
+        )
+    if not isinstance(node, LayoutNode):
+        raise _container_argument(
+            "layout measure node must be a LayoutNode",
+            "node",
+            source,
+        )
+    if not isinstance(available, Size):
+        raise _container_argument(
+            "layout measure available must be a Size",
+            "available",
+            source,
+        )
+    return context, node, available
+
+
+def _arrange_arguments(
+    context: object,
+    node: object,
+    frame: object,
+    source: str,
+) -> tuple[LayoutContext, LayoutNode, Rect]:
+    if not isinstance(context, LayoutContext):
+        raise _container_argument(
+            "layout arrange context must be a LayoutContext",
+            "context",
+            source,
+        )
+    if not isinstance(node, LayoutNode):
+        raise _container_argument(
+            "layout arrange node must be a LayoutNode",
+            "node",
+            source,
+        )
+    if not isinstance(frame, Rect):
+        raise _container_argument(
+            "layout arrange frame must be a Rect",
+            "frame",
+            source,
+        )
+    return context, node, frame
 
 
 def _layout_children(node: LayoutNode) -> list[int]:
@@ -134,22 +302,53 @@ class StackLayout:
     _last_constraints: list[Size] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
+        self.tracks = list(self._validate("avui.layout.StackLayout"))
+
+    def _validate(self, source: str) -> list[Length]:
         if not isinstance(self.axis, Axis):
-            raise TypeError("stack axis must be an Axis")
-        if not isinstance(self.tracks, list) or any(
-            not isinstance(track, Length) for track in self.tracks
-        ):
-            raise TypeError("stack tracks must contain Length values")
-        if type(self.gap) is not int or self.gap < 0:
-            raise ValueError("stack gap must be a non-negative integer")
+            raise _container_argument(
+                "stack axis must be an Axis",
+                "axis",
+                source,
+            )
+        tracks = _typed_layout_list(
+            self.tracks,
+            Length,
+            "tracks",
+            source,
+            "stack tracks",
+        )
+        _bounded_integer(
+            self.gap,
+            "gap",
+            source,
+            0,
+            _INT32_MAX,
+            "stack gap",
+        )
         if type(self.cross_fill) is not bool:
-            raise TypeError("stack cross_fill must be a boolean")
+            raise _container_argument(
+                "stack cross_fill must be a boolean",
+                "cross_fill",
+                source,
+            )
+        return tracks
 
     @property
     def name(self) -> str:
+        self._validate("avui.layout.StackLayout.name")
+        return self._name()
+
+    def _name(self) -> str:
         return f"stack:{self.axis.value}"
 
     def track_for(self, child_index: int) -> Length:
+        source = "avui.layout.StackLayout.track_for"
+        index = _layout_index(child_index, "child_index", source)
+        self._validate(source)
+        return self._track_at(index)
+
+    def _track_at(self, child_index: int) -> Length:
         return (
             self.tracks[child_index]
             if child_index < len(self.tracks)
@@ -159,7 +358,10 @@ class StackLayout:
     def measure(
         self, context: LayoutContext, node: LayoutNode, available: Size
     ) -> Size:
-        self._last_constraints.clear()
+        source = "avui.layout.StackLayout.measure"
+        context, node, available = _measure_arguments(context, node, available, source)
+        self._validate(source)
+        constraints: list[Size] = []
         content_available = _content_available(available, node.box_model)
         visible = _layout_children(node)
         main_available = extent_on(content_available, self.axis)
@@ -169,7 +371,7 @@ class StackLayout:
         cross_max = 0
         for index in visible:
             child = node.children[index]
-            length = self.track_for(index)
+            length = self._track_at(index)
             constraint_main = main_available
             if length.effective_kind in {LengthKind.CELLS, LengthKind.PERCENT}:
                 desired_main = _clamped_desired(
@@ -187,7 +389,7 @@ class StackLayout:
                     min(constraint_main, content_available.width), cross_available
                 )
             )
-            self._last_constraints.append(constraint)
+            constraints.append(constraint)
             measured = child.measure(context, constraint)
             if desired_main < 0:
                 desired_main = _clamped_desired(
@@ -204,9 +406,13 @@ class StackLayout:
             if self.axis is Axis.VERTICAL
             else Size(main, cross_extent)
         )
+        self._last_constraints = constraints
         return _add_box(content_measured, node.box_model, available)
 
     def arrange(self, context: LayoutContext, node: LayoutNode, frame: Rect) -> None:
+        source = "avui.layout.StackLayout.arrange"
+        context, node, frame = _arrange_arguments(context, node, frame, source)
+        self._validate(source)
         box = resolve_box(frame, node.box_model)
         _zero_arrange_collapsed(context, node)
         visible = _layout_children(node)
@@ -216,8 +422,8 @@ class StackLayout:
                 _record_child(
                     context,
                     child,
-                    self.name,
-                    self.track_for(index),
+                    self._name(),
+                    self._track_at(index),
                     Size(),
                     box.content,
                 )
@@ -228,10 +434,10 @@ class StackLayout:
         cross_extent = extent_on(box.content.size, cross)
         tracks = [
             Track(
-                self.track_for(index),
+                self._track_at(index),
                 (
                     extent_on(node.children[index].measured_size, self.axis)
-                    if self.track_for(index).effective_kind is LengthKind.AUTO
+                    if self._track_at(index).effective_kind is LengthKind.AUTO
                     else 0
                 ),
             )
@@ -264,8 +470,8 @@ class StackLayout:
             _record_child(
                 context,
                 child,
-                self.name,
-                self.track_for(index),
+                self._name(),
+                self._track_at(index),
                 constraint,
                 child_frame,
             )
@@ -288,48 +494,76 @@ class DockLayout:
     _last_constraints: list[Size] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.edges, list) or any(
-            not isinstance(edge, DockEdge) for edge in self.edges
-        ):
-            raise TypeError("dock edges must contain DockEdge values")
-        if not isinstance(self.extents, list) or any(
-            not isinstance(extent, Length) for extent in self.extents
-        ):
-            raise TypeError("dock extents must contain Length values")
+        edges, extents = self._validate("avui.layout.DockLayout")
+        self.edges = list(edges)
+        self.extents = list(extents)
+
+    def _validate(self, source: str) -> tuple[list[DockEdge], list[Length]]:
+        edges = _typed_layout_list(
+            self.edges,
+            DockEdge,
+            "edges",
+            source,
+            "dock edges",
+        )
+        extents = _typed_layout_list(
+            self.extents,
+            Length,
+            "extents",
+            source,
+            "dock extents",
+        )
+        return edges, extents
 
     def edge_for(self, child_index: int) -> DockEdge:
+        source = "avui.layout.DockLayout.edge_for"
+        index = _layout_index(child_index, "child_index", source)
+        self._validate(source)
+        return self._edge_at(index)
+
+    def _edge_at(self, child_index: int) -> DockEdge:
         return (
             self.edges[child_index] if child_index < len(self.edges) else DockEdge.TOP
         )
 
     def extent_for(self, child_index: int) -> Length | None:
+        source = "avui.layout.DockLayout.extent_for"
+        index = _layout_index(child_index, "child_index", source)
+        self._validate(source)
+        return self._extent_at(index)
+
+    def _extent_at(self, child_index: int) -> Length | None:
         return self.extents[child_index] if child_index < len(self.extents) else None
 
     def _fill_ordinal(self, visible: Sequence[int]) -> int:
         for ordinal, index in enumerate(visible):
-            if self.edge_for(index) is DockEdge.FILL:
+            if self._edge_at(index) is DockEdge.FILL:
                 return ordinal
         return len(visible) - 1
 
     def measure(
         self, context: LayoutContext, node: LayoutNode, available: Size
     ) -> Size:
-        self._last_constraints.clear()
+        source = "avui.layout.DockLayout.measure"
+        context, node, available = _measure_arguments(context, node, available, source)
+        self._validate(source)
+        constraints: list[Size] = []
         content_available = _content_available(available, node.box_model)
         visible = _layout_children(node)
         if not visible:
+            self._last_constraints = constraints
             return _add_box(Size(), node.box_model, available)
         fill = self._fill_ordinal(visible)
         top_height = bottom_height = left_width = right_width = 0
         side_height = across_width = fill_width = fill_height = 0
         for ordinal, index in enumerate(visible):
             child = node.children[index]
-            self._last_constraints.append(content_available)
+            constraints.append(content_available)
             measured = child.measure(context, content_available)
             if ordinal == fill:
                 fill_width, fill_height = measured.width, measured.height
                 continue
-            edge = self.edge_for(index)
+            edge = self._edge_at(index)
             if edge is DockEdge.TOP:
                 top_height += measured.height
                 across_width = max(across_width, measured.width)
@@ -346,9 +580,13 @@ class DockLayout:
             min(max(across_width, left_width + fill_width + right_width), _INT32_MAX),
             min(top_height + bottom_height + max(fill_height, side_height), _INT32_MAX),
         )
+        self._last_constraints = constraints
         return _add_box(measured, node.box_model, available)
 
     def arrange(self, context: LayoutContext, node: LayoutNode, frame: Rect) -> None:
+        source = "avui.layout.DockLayout.arrange"
+        context, node, frame = _arrange_arguments(context, node, frame, source)
+        self._validate(source)
         box = resolve_box(frame, node.box_model)
         _zero_arrange_collapsed(context, node)
         visible = _layout_children(node)
@@ -360,8 +598,8 @@ class DockLayout:
             child = node.children[index]
             if ordinal == fill_ordinal:
                 continue
-            edge = self.edge_for(index)
-            configured = self.extent_for(index)
+            edge = self._edge_at(index)
+            configured = self._extent_at(index)
             if edge is DockEdge.FILL:
                 zero = Rect(remaining.origin, Size())
                 _record_child(context, child, "dock", configured, remaining.size, zero)
@@ -448,7 +686,7 @@ class DockLayout:
             context,
             fill_child,
             "dock",
-            self.extent_for(fill_index),
+            self._extent_at(fill_index),
             remaining.size,
             remaining,
         )
@@ -460,20 +698,44 @@ class OverlayPlacement:
     origin: Point = Point()
     size: Size = Size()
 
+    def __post_init__(self) -> None:
+        source = "avui.layout.OverlayPlacement"
+        if not isinstance(self.origin, Point):
+            raise _container_argument(
+                "overlay placement origin must be a Point",
+                "origin",
+                source,
+            )
+        if not isinstance(self.size, Size):
+            raise _container_argument(
+                "overlay placement size must be a Size",
+                "size",
+                source,
+            )
+
 
 @dataclass(slots=True)
 class OverlayLayout:
     placements: list[OverlayPlacement] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.placements, list) or any(
-            not isinstance(placement, OverlayPlacement) for placement in self.placements
-        ):
-            raise TypeError("overlay placements must contain OverlayPlacement values")
+        self.placements = list(self._validate("avui.layout.OverlayLayout"))
+
+    def _validate(self, source: str) -> list[OverlayPlacement]:
+        return _typed_layout_list(
+            self.placements,
+            OverlayPlacement,
+            "placements",
+            source,
+            "overlay placements",
+        )
 
     def measure(
         self, context: LayoutContext, node: LayoutNode, available: Size
     ) -> Size:
+        source = "avui.layout.OverlayLayout.measure"
+        context, node, available = _measure_arguments(context, node, available, source)
+        self._validate(source)
         content_available = _content_available(available, node.box_model)
         width = height = 0
         for index in _layout_children(node):
@@ -498,6 +760,9 @@ class OverlayLayout:
         return _add_box(content_measured, node.box_model, available)
 
     def arrange(self, context: LayoutContext, node: LayoutNode, frame: Rect) -> None:
+        source = "avui.layout.OverlayLayout.arrange"
+        context, node, frame = _arrange_arguments(context, node, frame, source)
+        self._validate(source)
         box = resolve_box(frame, node.box_model)
         _zero_arrange_collapsed(context, node)
         for index in _layout_children(node):
@@ -532,10 +797,25 @@ class ScrollLayout:
     SCROLLED_AXIS_EXTENT = MAX_CELLS_VALUE
 
     def __post_init__(self) -> None:
-        if type(self.scroll_x) is not bool or type(self.scroll_y) is not bool:
-            raise TypeError("scroll axis flags must be booleans")
-        if type(self.offset_x) is not int or type(self.offset_y) is not int:
-            raise TypeError("scroll offsets must be integers")
+        self._validate("avui.layout.ScrollLayout")
+
+    def _validate(self, source: str) -> None:
+        for name in ("scroll_x", "scroll_y"):
+            if type(getattr(self, name)) is not bool:
+                raise _container_argument(
+                    f"scroll {name} must be a boolean",
+                    name,
+                    source,
+                )
+        for name in ("offset_x", "offset_y"):
+            _bounded_integer(
+                getattr(self, name),
+                name,
+                source,
+                _INT32_MIN,
+                _INT32_MAX,
+                f"scroll {name}",
+            )
 
     @property
     def viewport(self) -> Size:
@@ -562,24 +842,43 @@ class ScrollLayout:
         )
 
     def set_offsets(self, x: int, y: int) -> None:
-        if type(x) is not int or type(y) is not int:
-            raise TypeError("scroll offsets must be integers")
-        self.offset_x, self.offset_y = x, y
+        source = "avui.layout.ScrollLayout.set_offsets"
+        selected_x = _bounded_integer(
+            x,
+            "x",
+            source,
+            _INT32_MIN,
+            _INT32_MAX,
+            "scroll x offset",
+        )
+        selected_y = _bounded_integer(
+            y,
+            "y",
+            source,
+            _INT32_MIN,
+            _INT32_MAX,
+            "scroll y offset",
+        )
+        self.offset_x, self.offset_y = selected_x, selected_y
         self._clamp_offsets()
 
     def measure(
         self, context: LayoutContext, node: LayoutNode, available: Size
     ) -> Size:
+        source = "avui.layout.ScrollLayout.measure"
+        context, node, available = _measure_arguments(context, node, available, source)
+        self._validate(source)
         content_available = _content_available(available, node.box_model)
         visible = _layout_children(node)
         if not visible:
+            self._last_constraint = Size()
             return _add_box(Size(), node.box_model, available)
         constraint = Size(
             self.SCROLLED_AXIS_EXTENT if self.scroll_x else content_available.width,
             self.SCROLLED_AXIS_EXTENT if self.scroll_y else content_available.height,
         )
-        self._last_constraint = constraint
         measured = node.children[visible[0]].measure(context, constraint)
+        self._last_constraint = constraint
         return _add_box(
             Size(
                 min(measured.width, content_available.width),
@@ -590,6 +889,9 @@ class ScrollLayout:
         )
 
     def arrange(self, context: LayoutContext, node: LayoutNode, frame: Rect) -> None:
+        source = "avui.layout.ScrollLayout.arrange"
+        context, node, frame = _arrange_arguments(context, node, frame, source)
+        self._validate(source)
         box = resolve_box(frame, node.box_model)
         _zero_arrange_collapsed(context, node)
         visible = _layout_children(node)
@@ -650,12 +952,29 @@ class FlexItem:
     align_self: FlexAlign = FlexAlign.AUTO
 
     def __post_init__(self) -> None:
-        if type(self.grow) is not int or not 0 <= self.grow <= MAX_CELLS_VALUE:
-            raise ValueError("flex grow must be in [0, 1000000]")
-        if type(self.shrink) is not int or not 0 <= self.shrink <= MAX_CELLS_VALUE:
-            raise ValueError("flex shrink must be in [0, 1000000]")
+        source = "avui.layout.FlexItem"
+        _bounded_integer(
+            self.grow,
+            "grow",
+            source,
+            0,
+            MAX_FR_WEIGHT,
+            "flex grow",
+        )
+        _bounded_integer(
+            self.shrink,
+            "shrink",
+            source,
+            0,
+            MAX_FR_WEIGHT,
+            "flex shrink",
+        )
         if not isinstance(self.align_self, FlexAlign):
-            raise TypeError("flex align_self must be a FlexAlign")
+            raise _container_argument(
+                "flex align_self must be a FlexAlign",
+                "align_self",
+                source,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -782,27 +1101,60 @@ class FlexLayout:
     _last_bases: list[int] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
+        self.items = list(self._validate("avui.layout.FlexLayout"))
+
+    def _validate(self, source: str) -> list[FlexItem]:
         if not isinstance(self.axis, Axis):
-            raise TypeError("flex axis must be an Axis")
-        if type(self.gap) is not int or self.gap < 0:
-            raise ValueError("flex gap must be a non-negative integer")
+            raise _container_argument(
+                "flex axis must be an Axis",
+                "axis",
+                source,
+            )
+        _bounded_integer(
+            self.gap,
+            "gap",
+            source,
+            0,
+            _INT32_MAX,
+            "flex gap",
+        )
         if not isinstance(self.justify, FlexJustify):
-            raise TypeError("flex justify must be a FlexJustify")
+            raise _container_argument(
+                "flex justify must be a FlexJustify",
+                "justify",
+                source,
+            )
         if not isinstance(self.align_items, FlexAlign):
-            raise TypeError("flex align_items must be a FlexAlign")
-        if not isinstance(self.items, list) or any(
-            not isinstance(item, FlexItem) for item in self.items
-        ):
-            raise TypeError("flex items must contain FlexItem values")
+            raise _container_argument(
+                "flex align_items must be a FlexAlign",
+                "align_items",
+                source,
+            )
+        return _typed_layout_list(
+            self.items,
+            FlexItem,
+            "items",
+            source,
+            "flex items",
+        )
 
     def item_for(self, child_index: int) -> FlexItem:
+        source = "avui.layout.FlexLayout.item_for"
+        index = _layout_index(child_index, "child_index", source)
+        self._validate(source)
+        return self._item_at(index)
+
+    def _item_at(self, child_index: int) -> FlexItem:
         return self.items[child_index] if child_index < len(self.items) else FlexItem()
 
     def measure(
         self, context: LayoutContext, node: LayoutNode, available: Size
     ) -> Size:
-        self._last_constraints.clear()
-        self._last_bases.clear()
+        source = "avui.layout.FlexLayout.measure"
+        context, node, available = _measure_arguments(context, node, available, source)
+        self._validate(source)
+        constraints: list[Size] = []
+        bases: list[int] = []
         content_available = _content_available(available, node.box_model)
         visible = _layout_children(node)
         cross = cross_axis(self.axis)
@@ -812,12 +1164,12 @@ class FlexLayout:
         for index in visible:
             measured = node.children[index].measure(context, content_available)
             basis = extent_on(measured, self.axis)
-            self._last_bases.append(basis)
-            visible_items.append(self.item_for(index))
+            bases.append(basis)
+            visible_items.append(self._item_at(index))
             intrinsic_main += basis
             intrinsic_cross = max(intrinsic_cross, extent_on(measured, cross))
         allocation = _allocate_flex(
-            self._last_bases,
+            bases,
             visible_items,
             extent_on(content_available, self.axis),
             self.gap,
@@ -830,7 +1182,7 @@ class FlexLayout:
                 if self.axis is Axis.HORIZONTAL
                 else Size(content_available.width, extent)
             )
-            self._last_constraints.append(constraint)
+            constraints.append(constraint)
             node.children[index].measure(context, constraint)
         measured_main = min(intrinsic_main, extent_on(content_available, self.axis))
         measured_cross = min(intrinsic_cross, extent_on(content_available, cross))
@@ -839,9 +1191,14 @@ class FlexLayout:
             if self.axis is Axis.HORIZONTAL
             else Size(measured_cross, measured_main)
         )
+        self._last_bases = bases
+        self._last_constraints = constraints
         return _add_box(measured, node.box_model, available)
 
     def arrange(self, context: LayoutContext, node: LayoutNode, frame: Rect) -> None:
+        source = "avui.layout.FlexLayout.arrange"
+        context, node, frame = _arrange_arguments(context, node, frame, source)
+        self._validate(source)
         box = resolve_box(frame, node.box_model)
         _zero_arrange_collapsed(context, node)
         visible = _layout_children(node)
@@ -859,7 +1216,7 @@ class FlexLayout:
             else extent_on(node.children[index].measured_size, self.axis)
             for ordinal, index in enumerate(visible)
         ]
-        visible_items = [self.item_for(index) for index in visible]
+        visible_items = [self._item_at(index) for index in visible]
         allocation = _allocate_flex(
             bases,
             visible_items,
@@ -919,9 +1276,6 @@ class FlexLayout:
                 cursor += allocation.gaps[ordinal]
 
 
-MAX_GRID_TRACKS = 4096
-
-
 @dataclass(frozen=True, slots=True)
 class GridPlacement:
     row: int = 0
@@ -930,13 +1284,41 @@ class GridPlacement:
     column_span: int = 1
 
     def __post_init__(self) -> None:
-        if any(
-            type(value) is not int
-            for value in (self.row, self.column, self.row_span, self.column_span)
-        ):
-            raise TypeError("grid placement fields must be integers")
-        if self.row < 0 or self.column < 0:
-            raise ValueError("grid row and column must be non-negative")
+        source = "avui.layout.GridPlacement"
+        row = _bounded_integer(
+            self.row,
+            "row",
+            source,
+            0,
+            MAX_GRID_TRACKS - 1,
+            "grid row",
+        )
+        column = _bounded_integer(
+            self.column,
+            "column",
+            source,
+            0,
+            MAX_GRID_TRACKS - 1,
+            "grid column",
+        )
+        row_span = _bounded_integer(
+            self.row_span,
+            "row_span",
+            source,
+            1,
+            MAX_GRID_TRACKS,
+            "grid row span",
+        )
+        column_span = _bounded_integer(
+            self.column_span,
+            "column_span",
+            source,
+            1,
+            MAX_GRID_TRACKS,
+            "grid column span",
+        )
+        _checked_grid_end(row, row_span, "row_span", source)
+        _checked_grid_end(column, column_span, "column_span", source)
 
 
 @dataclass(slots=True)
@@ -952,9 +1334,19 @@ def _grid_track(declared: Sequence[Length], index: int) -> Length:
     return declared[index] if index < len(declared) else Length.auto()
 
 
-def _checked_grid_end(start: int, span: int) -> int:
+def _checked_grid_end(
+    start: int,
+    span: int,
+    parameter: str,
+    source: str,
+) -> int:
     if span <= 0 or start >= MAX_GRID_TRACKS or span > MAX_GRID_TRACKS - start:
-        raise ValueError("grid placement exceeds the 4096-track bound")
+        raise _container_argument(
+            "grid placement exceeds the 4096-track bound",
+            parameter,
+            source,
+            context={"maximum_tracks": MAX_GRID_TRACKS, "start": start},
+        )
     return start + span
 
 
@@ -1052,21 +1444,61 @@ class GridLayout:
     _last_constraints: list[Size] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
-        for name, values, expected in (
-            ("rows", self.rows, Length),
-            ("columns", self.columns, Length),
-            ("placements", self.placements, GridPlacement),
-        ):
-            if not isinstance(values, list) or any(
-                not isinstance(value, expected) for value in values
-            ):
-                raise TypeError(f"grid {name} contains invalid values")
-        if type(self.row_gap) is not int or self.row_gap < 0:
-            raise ValueError("grid row_gap must be a non-negative integer")
-        if type(self.column_gap) is not int or self.column_gap < 0:
-            raise ValueError("grid column_gap must be a non-negative integer")
+        rows, columns, placements = self._validate("avui.layout.GridLayout")
+        self.rows = list(rows)
+        self.columns = list(columns)
+        self.placements = list(placements)
+
+    def _validate(
+        self, source: str
+    ) -> tuple[list[Length], list[Length], list[GridPlacement]]:
+        rows = _typed_layout_list(
+            self.rows,
+            Length,
+            "rows",
+            source,
+            "grid rows",
+        )
+        columns = _typed_layout_list(
+            self.columns,
+            Length,
+            "columns",
+            source,
+            "grid columns",
+        )
+        placements = _typed_layout_list(
+            self.placements,
+            GridPlacement,
+            "placements",
+            source,
+            "grid placements",
+        )
+        _bounded_integer(
+            self.row_gap,
+            "row_gap",
+            source,
+            0,
+            _INT32_MAX,
+            "grid row gap",
+        )
+        _bounded_integer(
+            self.column_gap,
+            "column_gap",
+            source,
+            0,
+            _INT32_MAX,
+            "grid column gap",
+        )
+        return rows, columns, placements
 
     def placement_for(self, child_index: int, visible_ordinal: int) -> GridPlacement:
+        source = "avui.layout.GridLayout.placement_for"
+        index = _layout_index(child_index, "child_index", source)
+        ordinal = _layout_index(visible_ordinal, "visible_ordinal", source)
+        self._validate(source)
+        return self._placement_at(index, ordinal)
+
+    def _placement_at(self, child_index: int, visible_ordinal: int) -> GridPlacement:
         if child_index < len(self.placements):
             return self.placements[child_index]
         column_count = max(len(self.columns), 1)
@@ -1080,16 +1512,33 @@ class GridLayout:
         row_count = len(self.rows)
         column_count = len(self.columns)
         if row_count > MAX_GRID_TRACKS or column_count > MAX_GRID_TRACKS:
-            raise ValueError("grid declares more than 4096 tracks on an axis")
+            parameter = "rows" if row_count > MAX_GRID_TRACKS else "columns"
+            raise _container_argument(
+                "grid declares more than 4096 tracks on an axis",
+                parameter,
+                "avui.layout.GridLayout._solve",
+                context={"maximum_items": MAX_GRID_TRACKS},
+            )
         placements: list[GridPlacement] = []
         for ordinal, child_index in enumerate(visible):
-            placement = self.placement_for(child_index, ordinal)
+            placement = self._placement_at(child_index, ordinal)
             row_count = max(
-                row_count, _checked_grid_end(placement.row, placement.row_span)
+                row_count,
+                _checked_grid_end(
+                    placement.row,
+                    placement.row_span,
+                    f"placements[{child_index}].row_span",
+                    "avui.layout.GridLayout._solve",
+                ),
             )
             column_count = max(
                 column_count,
-                _checked_grid_end(placement.column, placement.column_span),
+                _checked_grid_end(
+                    placement.column,
+                    placement.column_span,
+                    f"placements[{child_index}].column_span",
+                    "avui.layout.GridLayout._solve",
+                ),
             )
             placements.append(placement)
         if not visible and row_count == 0 and column_count == 0:
@@ -1133,7 +1582,10 @@ class GridLayout:
     def measure(
         self, context: LayoutContext, node: LayoutNode, available: Size
     ) -> Size:
-        self._last_constraints.clear()
+        source = "avui.layout.GridLayout.measure"
+        context, node, available = _measure_arguments(context, node, available, source)
+        self._validate(source)
+        constraints: list[Size] = []
         content_available = _content_available(available, node.box_model)
         visible = _layout_children(node)
         for index in visible:
@@ -1155,9 +1607,10 @@ class GridLayout:
                     self.row_gap,
                 ),
             )
-            self._last_constraints.append(constraint)
+            constraints.append(constraint)
             node.children[index].measure(context, constraint)
         solution = self._solve(node, visible, content_available)
+        self._last_constraints = constraints
         return _add_box(
             Size(solution.used_width, solution.used_height),
             node.box_model,
@@ -1165,6 +1618,9 @@ class GridLayout:
         )
 
     def arrange(self, context: LayoutContext, node: LayoutNode, frame: Rect) -> None:
+        source = "avui.layout.GridLayout.arrange"
+        context, node, frame = _arrange_arguments(context, node, frame, source)
+        self._validate(source)
         box = resolve_box(frame, node.box_model)
         _zero_arrange_collapsed(context, node)
         visible = _layout_children(node)
@@ -1224,22 +1680,32 @@ class FrameLayout:
     _last_constraint: Size = field(default=Size(), init=False)
 
     @staticmethod
-    def _validate(node: LayoutNode) -> None:
+    def _validate(node: LayoutNode, source: str) -> None:
         if len(node.children) > 1:
-            raise ValueError("frame accepts at most one content child")
+            raise _container_argument(
+                "frame accepts at most one content child",
+                "node.children",
+                source,
+                context={"maximum_items": 1, "actual_items": len(node.children)},
+            )
 
     def measure(
         self, context: LayoutContext, node: LayoutNode, available: Size
     ) -> Size:
-        self._validate(node)
-        self._last_constraint = _content_available(available, node.box_model)
+        source = "avui.layout.FrameLayout.measure"
+        context, node, available = _measure_arguments(context, node, available, source)
+        self._validate(node, source)
+        constraint = _content_available(available, node.box_model)
         measured = Size()
         if node.children and node.children[0].visibility is not Visibility.COLLAPSED:
-            measured = node.children[0].measure(context, self._last_constraint)
+            measured = node.children[0].measure(context, constraint)
+        self._last_constraint = constraint
         return _add_box(measured, node.box_model, available)
 
     def arrange(self, context: LayoutContext, node: LayoutNode, frame: Rect) -> None:
-        self._validate(node)
+        source = "avui.layout.FrameLayout.arrange"
+        context, node, frame = _arrange_arguments(context, node, frame, source)
+        self._validate(node, source)
         _zero_arrange_collapsed(context, node)
         if not node.children or node.children[0].visibility is Visibility.COLLAPSED:
             return
@@ -1255,30 +1721,44 @@ class ViewStackLayout:
     _last_constraint: Size = field(default=Size(), init=False)
 
     def __post_init__(self) -> None:
-        if type(self.active_index) is not int or self.active_index < 0:
-            raise ValueError("view-stack active_index must be non-negative")
+        self._validate("avui.layout.ViewStackLayout")
 
-    def _active(self, node: LayoutNode) -> LayoutNode | None:
+    def _validate(self, source: str) -> None:
+        _layout_index(self.active_index, "active_index", source)
+
+    def _active(self, node: LayoutNode, source: str) -> LayoutNode | None:
         if not node.children:
             return None
         if self.active_index >= len(node.children):
-            raise ValueError("view-stack active_index exceeds its child count")
+            raise _container_argument(
+                "view-stack active_index exceeds its child count",
+                "active_index",
+                source,
+                context={"maximum": len(node.children) - 1},
+            )
         return node.children[self.active_index]
 
     def measure(
         self, context: LayoutContext, node: LayoutNode, available: Size
     ) -> Size:
-        self._last_constraint = _content_available(available, node.box_model)
-        active = self._active(node)
+        source = "avui.layout.ViewStackLayout.measure"
+        context, node, available = _measure_arguments(context, node, available, source)
+        self._validate(source)
+        constraint = _content_available(available, node.box_model)
+        active = self._active(node, source)
         measured = (
             Size()
             if active is None or active.visibility is Visibility.COLLAPSED
-            else active.measure(context, self._last_constraint)
+            else active.measure(context, constraint)
         )
+        self._last_constraint = constraint
         return _add_box(measured, node.box_model, available)
 
     def arrange(self, context: LayoutContext, node: LayoutNode, frame: Rect) -> None:
-        active = self._active(node)
+        source = "avui.layout.ViewStackLayout.arrange"
+        context, node, frame = _arrange_arguments(context, node, frame, source)
+        self._validate(source)
+        active = self._active(node, source)
         if active is None:
             return
         content = resolve_box(frame, node.box_model).content
@@ -1348,33 +1828,66 @@ class SplitPaneLayout:
     _divider_rects: list[Rect] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.axis, Axis):
-            raise TypeError("split axis must be an Axis")
-        if not isinstance(self.weights, list) or any(
-            type(value) is not int for value in self.weights
-        ):
-            raise TypeError("split weights must be integer values")
-        if not isinstance(self.minima, list) or any(
-            type(value) is not int for value in self.minima
-        ):
-            raise TypeError("split minima must be integer values")
-        self._validate_vectors()
+        weights, minima = self._validate("avui.layout.SplitPaneLayout")
+        self.weights = list(weights)
+        self.minima = list(minima)
 
-    def _validate_vectors(self) -> None:
-        if any(not 1 <= value <= MAX_SPLIT_WEIGHT for value in self.weights):
-            raise ValueError("split weight must be in [1, 1000000]")
-        if any(not 1 <= value <= MAX_SPLIT_MINIMUM for value in self.minima):
-            raise ValueError("split minimum must be in [1, 1000000]")
+    def _validate(self, source: str) -> tuple[list[int], list[int]]:
+        if not isinstance(self.axis, Axis):
+            raise _container_argument(
+                "split axis must be an Axis",
+                "axis",
+                source,
+            )
+        weights = _integer_layout_list(
+            self.weights,
+            "weights",
+            source,
+            1,
+            MAX_SPLIT_WEIGHT,
+            "split weights",
+        )
+        minima = _integer_layout_list(
+            self.minima,
+            "minima",
+            source,
+            1,
+            MAX_SPLIT_MINIMUM,
+            "split minima",
+        )
+        return weights, minima
 
     @staticmethod
-    def _validate_child_count(node: LayoutNode) -> None:
-        if len(node.children) < 2:
-            raise ValueError("split requires at least two region children")
+    def _validate_child_count(node: LayoutNode, source: str) -> None:
+        count = len(node.children)
+        if not 2 <= count <= _MAX_LAYOUT_ITEMS:
+            raise _container_argument(
+                "split requires at least two and at most 4096 region children",
+                "node.children",
+                source,
+                context={
+                    "minimum_items": 2,
+                    "maximum_items": _MAX_LAYOUT_ITEMS,
+                    "actual_items": count,
+                },
+            )
 
     def weight_for(self, child_index: int) -> int:
+        source = "avui.layout.SplitPaneLayout.weight_for"
+        index = _layout_index(child_index, "child_index", source)
+        self._validate(source)
+        return self._weight_at(index)
+
+    def _weight_at(self, child_index: int) -> int:
         return self.weights[child_index] if child_index < len(self.weights) else 1
 
     def minimum_for(self, child_index: int) -> int:
+        source = "avui.layout.SplitPaneLayout.minimum_for"
+        index = _layout_index(child_index, "child_index", source)
+        self._validate(source)
+        return self._minimum_at(index)
+
+    def _minimum_at(self, child_index: int) -> int:
         return self.minima[child_index] if child_index < len(self.minima) else 1
 
     @property
@@ -1392,9 +1905,11 @@ class SplitPaneLayout:
     def measure(
         self, context: LayoutContext, node: LayoutNode, available: Size
     ) -> Size:
-        self._validate_child_count(node)
-        self._validate_vectors()
-        self._last_constraints.clear()
+        source = "avui.layout.SplitPaneLayout.measure"
+        context, node, available = _measure_arguments(context, node, available, source)
+        self._validate(source)
+        self._validate_child_count(node, source)
+        constraints: list[Size] = []
         content_available = _content_available(available, node.box_model)
         visible = _layout_children(node)
         cross = cross_axis(self.axis)
@@ -1406,8 +1921,8 @@ class SplitPaneLayout:
             measured = node.children[index].measure(context, content_available)
             intrinsic_main += extent_on(measured, self.axis)
             intrinsic_cross = max(intrinsic_cross, extent_on(measured, cross))
-            visible_weights.append(self.weight_for(index))
-            visible_minima.append(self.minimum_for(index))
+            visible_weights.append(self._weight_at(index))
+            visible_minima.append(self._minimum_at(index))
         divider_total = SPLIT_DIVIDER_EXTENT * max(len(visible) - 1, 0)
         track_space = _saturating_int32(
             extent_on(content_available, self.axis) - divider_total
@@ -1420,7 +1935,7 @@ class SplitPaneLayout:
                 if self.axis is Axis.HORIZONTAL
                 else Size(content_available.width, extent)
             )
-            self._last_constraints.append(constraint)
+            constraints.append(constraint)
             node.children[index].measure(context, constraint)
         measured_main = min(intrinsic_main, extent_on(content_available, self.axis))
         measured_cross = min(intrinsic_cross, extent_on(content_available, cross))
@@ -1429,11 +1944,14 @@ class SplitPaneLayout:
             if self.axis is Axis.HORIZONTAL
             else Size(measured_cross, measured_main)
         )
+        self._last_constraints = constraints
         return _add_box(measured, node.box_model, available)
 
     def arrange(self, context: LayoutContext, node: LayoutNode, frame: Rect) -> None:
-        self._validate_child_count(node)
-        self._validate_vectors()
+        source = "avui.layout.SplitPaneLayout.arrange"
+        context, node, frame = _arrange_arguments(context, node, frame, source)
+        self._validate(source)
+        self._validate_child_count(node, source)
         box = resolve_box(frame, node.box_model)
         _zero_arrange_collapsed(context, node)
         self._arranged_children = _layout_children(node)
@@ -1441,8 +1959,8 @@ class SplitPaneLayout:
         self._divider_rects.clear()
         if not self._arranged_children:
             return
-        visible_weights = [self.weight_for(index) for index in self._arranged_children]
-        visible_minima = [self.minimum_for(index) for index in self._arranged_children]
+        visible_weights = [self._weight_at(index) for index in self._arranged_children]
+        visible_minima = [self._minimum_at(index) for index in self._arranged_children]
         divider_total = SPLIT_DIVIDER_EXTENT * (len(self._arranged_children) - 1)
         track_space = _saturating_int32(
             extent_on(box.content.size, self.axis) - divider_total
@@ -1501,23 +2019,30 @@ class SplitPaneLayout:
                 cursor += SPLIT_DIVIDER_EXTENT
 
     def resize_divider(self, divider_index: int, delta: int) -> bool:
-        if type(divider_index) is not int or type(delta) is not int:
-            raise TypeError("split divider index and delta must be integers")
-        if (
-            divider_index < 0
-            or divider_index >= len(self._divider_rects)
-            or divider_index + 1 >= len(self._arranged_extents)
+        source = "avui.layout.SplitPaneLayout.resize_divider"
+        index = _layout_index(divider_index, "divider_index", source)
+        selected_delta = _bounded_integer(
+            delta,
+            "delta",
+            source,
+            _INT32_MIN,
+            _INT32_MAX,
+            "split divider delta",
+        )
+        self._validate(source)
+        if index >= len(self._divider_rects) or index + 1 >= len(
+            self._arranged_extents
         ):
             return False
-        first = divider_index
-        second = divider_index + 1
+        first = index
+        second = index + 1
         combined = self._arranged_extents[first] + self._arranged_extents[second]
-        first_minimum = self.minimum_for(self._arranged_children[first])
-        second_minimum = self.minimum_for(self._arranged_children[second])
+        first_minimum = self._minimum_at(self._arranged_children[first])
+        second_minimum = self._minimum_at(self._arranged_children[second])
         if combined < first_minimum + second_minimum:
             return False
         next_first = min(
-            max(self._arranged_extents[first] + delta, first_minimum),
+            max(self._arranged_extents[first] + selected_delta, first_minimum),
             combined - second_minimum,
         )
         next_second = combined - next_first

@@ -9,6 +9,7 @@ import random
 import pytest
 
 from avui.core import Point, Rect, Size, Visibility
+from avui.errors import ArgumentError
 from avui.layout import (
     DEFAULT_MIN_SIZE,
     MAX_CELLS_VALUE,
@@ -738,11 +739,10 @@ def test_grid_matrix_spans_inspection_and_bounds() -> None:
     assert [record.arranged_by for record in recorder.records] == ["grid", "grid"]
     assert recorder.records[1].constraint == Size(9, 4)
 
-    for placement in (GridPlacement(0, 0, 0, 1), GridPlacement(4096, 0)):
-        invalid = MockContainer("invalid", GridLayout(placements=[placement]))
-        invalid.add_leaf("child", Size(1, 1))
-        with pytest.raises(ValueError):
-            invalid.measure(ctx, Size(10, 10))
+    with pytest.raises(ValueError):
+        GridPlacement(0, 0, 0, 1)
+    with pytest.raises(ValueError):
+        GridPlacement(4096, 0)
 
 
 def test_frame_and_view_stack_contracts() -> None:
@@ -844,6 +844,58 @@ def test_split_pane_distribution_resize_and_validation() -> None:
             invalid.arrange(context(), rect(0, 0, 8, 2))
     with pytest.raises(ValueError):
         SplitPaneLayout(weights=[0, 1])
+
+
+def test_container_policy_boundaries_are_bounded_copied_and_atomic() -> None:
+    tracks = [Length.cells(2)]
+    stack_policy = StackLayout(tracks=tracks)
+    tracks[0] = Length.cells(9)
+    assert stack_policy.track_for(0) == Length.cells(2)
+
+    weights = [1, 2]
+    split_policy = SplitPaneLayout(weights=weights)
+    weights[0] = 99
+    assert split_policy.weight_for(0) == 1
+
+    with pytest.raises(ArgumentError) as too_many_tracks:
+        StackLayout(tracks=[Length.auto()] * 4097)
+    assert too_many_tracks.value.context == {
+        "maximum_items": 4096,
+        "parameter": "tracks",
+        "source": "avui.layout.StackLayout",
+    }
+
+    with pytest.raises(ArgumentError) as relative_grid_bound:
+        GridPlacement(row=4095, row_span=2)
+    assert relative_grid_bound.value.context == {
+        "maximum_tracks": 4096,
+        "parameter": "row_span",
+        "source": "avui.layout.GridPlacement",
+        "start": 4095,
+    }
+
+    root = MockContainer("root", stack_policy)
+    root.add_leaf("child", Size(1, 1))
+    stack_policy.measure(context(), root, Size(4, 2))
+    cached_constraints = tuple(stack_policy._last_constraints)
+    with pytest.raises(ArgumentError) as invalid_available:
+        stack_policy.measure(context(), root, object())  # type: ignore[arg-type]
+    assert invalid_available.value.context == {
+        "parameter": "available",
+        "source": "avui.layout.StackLayout.measure",
+    }
+    assert tuple(stack_policy._last_constraints) == cached_constraints
+
+    scroll = ScrollLayout(offset_x=4, offset_y=5)
+    with pytest.raises(ArgumentError) as invalid_y:
+        scroll.set_offsets(8, object())  # type: ignore[arg-type]
+    assert invalid_y.value.context == {
+        "maximum": 2**31 - 1,
+        "minimum": -(2**31),
+        "parameter": "y",
+        "source": "avui.layout.ScrollLayout.set_offsets",
+    }
+    assert (scroll.offset_x, scroll.offset_y) == (4, 5)
 
 
 def _inspection_fixture() -> MockContainer:
@@ -986,9 +1038,7 @@ def test_layout_engine_settle_oscillation_fallback_and_gates() -> None:
 
 
 def test_layout_engine_reports_collapsed_widgets_with_exact_epoch() -> None:
-    root = MockContainer(
-        "root", StackLayout(tracks=[Length.cells(1)])
-    )
+    root = MockContainer("root", StackLayout(tracks=[Length.cells(1)]))
     leaf = root.add_leaf("tiny", Size(5, 5))
     leaf.box = BoxModel(border=EdgeSizes.uniform(1))
     collapsed_events: list[tuple[str, int]] = []
@@ -1027,9 +1077,7 @@ def test_layout_sinks_can_detach_themselves_safely() -> None:
     assert engine.run(LayoutContext(epoch=2), oscillating, Size(20, 5)).oscillated
     assert diagnostic_calls == 1
 
-    collapsed = MockContainer(
-        "root", StackLayout(tracks=[Length.cells(1)])
-    )
+    collapsed = MockContainer("root", StackLayout(tracks=[Length.cells(1)]))
     leaf = collapsed.add_leaf("tiny", Size(5, 5))
     leaf.box = BoxModel(border=EdgeSizes.uniform(1))
     collapse_engine = LayoutEngine(LayoutEngineConfig(min_size=None))
