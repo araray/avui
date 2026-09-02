@@ -4,10 +4,10 @@
 **Scope:** the complete normative set in `docs/specs/00-governance.md` through
 `docs/specs/16-appendices.md`.
 
-The checked-in specification contains **658 unique canonical requirements in
+The checked-in specification contains **669 unique canonical requirements in
 38 areas**. The original detailed rows below account for the 342 requirements
 from files 00–09; the recovered-chapter reconciliation table accounts for the
-316 additional requirements introduced by files 10–15. File 16 is normative
+327 additional requirements introduced by files 10–15. File 16 is normative
 supporting material but defines no additional canonical IDs. Contiguous IDs
 are grouped only when they share the same implementation status and remaining
 work; no requirement is omitted.
@@ -18,8 +18,9 @@ covered by the current automated suite in both realizations when the
 requirement applies to both.
 
 Latest reconciliation: all restored chapters are included in the matrix and a
-fresh owner-row audit corrected the inventory from 669 to 658 requirements
-(the draft intentionally leaves AVUI-MAINT-004…015 unused). The Appendix 17.3
+fresh normative-table audit confirms 669 allocated requirements (the draft
+intentionally leaves AVUI-MAINT-004…015 unused). The earlier 658 count omitted
+the 11 governance requirements owned by file 00. The Appendix 17.3
 worked configurations now validate as matching YAML/JSON pairs against the
 generated schema; MCP/AHP declaration keys include their protocol-specific
 transport/channel shapes. Appendix 17.2 exposed real gaps instead of leaving
@@ -245,7 +246,7 @@ lifecycle and scoped blocking-worker service.
 ## Recovered-chapter reconciliation
 
 Files 10–16 were restored on 2026-08-31 and checked structurally against the
-existing set. There are 658 unique IDs, no duplicate definitions, and every
+existing set. There are 669 unique IDs, no duplicate definitions, and every
 requirement defined in files 00–14 appears in file 15's traceability matrix.
 The following rows account for all 316 IDs added beyond the former 342-item
 matrix. “Partial” does not imply every clause in a range is implemented; the

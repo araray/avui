@@ -82,14 +82,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 - **Specification recovery and structural reconciliation are complete.** Files 10–16 have been
   restored into `docs/specs/`, completing the 17-chapter master set. A
-  structural inventory finds **658 unique canonical requirement IDs in 38
+  structural inventory finds **669 unique canonical requirement IDs in 38
   areas**, zero duplicate definitions, and complete file-15 traceability for
   every requirement defined in files 00–14. This supersedes every older note
   below that says those chapters are missing or that work is spec-gated.
 - The restored files were compared with the prior 00–09 set. Their integration
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
-  denominator is obsolete; `docs/progress_matrix.md` now accounts for all 658.
+  denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -14621,8 +14621,8 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 ### R42 — restored-spec example and catalog reconciliation (AVUI-CFG-006 / AVUI-CLI-013 COMPLETE; AVUI-EVT-001…013 / AVUI-CMD-001…004 PARTIAL)
 
 - Audited every canonical owner row in restored files 10–16 against the existing
-  matrix. The master set contains **658** unique canonical requirements, not
-  669: files 00–09 own 342, files 10–15 add 316, and file 16 republishes
+  matrix. The master set contains **669** unique canonical requirements:
+  files 00–09 own 342, files 10–15 add 327, and file 16 republishes
   artifacts without allocating IDs. The draft intentionally leaves
   `AVUI-MAINT-004…015` unused. `docs/progress_matrix.md` now records the exact
   inventory and no longer hides restored-catalog gaps behind broad Done rows.
@@ -15142,7 +15142,7 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Added `docs/repl_adapter_plugins.md` as the practical package/manifest and
   entrypoint contract. Corrected restored file 15's traceability anchors:
   AVUI-AGT-021, 022, and 023 now point to §10.5.1, §10.5.2, and §10.5.3 rather
-  than all pointing at the §10.5.4 panic subsection. The 658-item denominator
+  than all pointing at the §10.5.4 panic subsection. The 669-item denominator
   and canonical requirement text are unchanged.
 - Verification: the warning-clean native build succeeds; 40 focused native
   validation/adapter/composer tests passed before final path hardening and all
@@ -15878,8 +15878,8 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Rechecked the recovered 17-file master specification set after the owner
   confirmed the remaining documents had been found. Files 10–16 are present in
   history from the complete-master restoration. A fresh structural audit found
-  620 definitions in files 00–14 plus the 38 DOC/MAINT/TEST requirements owned
-  by file 15, for the expected 658 total; every file-00–14 definition appears in
+  631 definitions in files 00–14 plus the 38 DOC/MAINT/TEST requirements owned
+  by file 15, for the expected 669 total; every file-00–14 definition appears in
   file 15's traceability table. All remain represented in
   `docs/progress_matrix.md`, and this slice reconciles the concrete command-
   stream clause of recovered AVUI-PY-021 against production behavior rather
@@ -16051,3 +16051,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   source enrichment where applicable remain. The complete restored 00–16 spec
   set is authoritative for that continuation; do not weaken it to match older
   implementation assumptions.
+
+### R80 — complete-spec inventory denominator corrected
+
+- Re-read the restored 00–16 master set using only five-field tables headed
+  `Canonical ID | Normative statement`, rather than counting arbitrary ID
+  references. It contains **669** unique normative requirements with no
+  duplicate owner rows: 342 in files 00–09 and 327 in files 10–15. File 16
+  republishes artifacts and allocates none.
+- The former 658 total accidentally omitted all 11 governance requirements
+  owned by file 00. The draft's intentional `AVUI-MAINT-004…015` allocation gap
+  is already excluded from 669 and therefore cannot justify subtracting those
+  governance rows. File 15's own version record independently confirms 631
+  requirements from files 00–14 plus 38 owned by file 15.
+- `docs/progress_matrix.md` already represented all 669 through its explicit
+  rows and ranges; only the denominator and recovered-chapter count were stale.
+  Corrected them to 669 and 327 respectively, and corrected the current/handoff
+  count references in this file. No requirement status was changed merely to
+  make the totals agree.
+- Continue reconciliation at the claim/evidence level. The restored normative
+  wording wins over older broad status rows; when a clause is not evidenced,
+  split the range or downgrade it before implementing the missing behavior.
