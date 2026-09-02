@@ -49,6 +49,7 @@ from avui.data import (
     CallableTask,
     ColumnMeta,
     CommandExecutor,
+    CommandProvider,
     CommandRunResult,
     CommandSpec,
     CommandStreamExecutor,
@@ -157,6 +158,7 @@ STRUCTURED_ARGUMENT_BOUNDARY_PATHS = (
     PACKAGE_ROOT / "_application.py",
     PACKAGE_ROOT / "_command.py",
     PACKAGE_ROOT / "data" / "command.py",
+    PACKAGE_ROOT / "data" / "command_provider.py",
     PACKAGE_ROOT / "data" / "command_stream.py",
     PACKAGE_ROOT / "data" / "binding.py",
     PACKAGE_ROOT / "data" / "execution.py",
@@ -295,6 +297,13 @@ def test_code_first_public_arguments_raise_structured_failures_with_context() ->
     assert table_declaration.value.context == {
         "parameter": "key",
         "source": "avui.widgets.TableColumnSpec",
+    }
+
+    with pytest.raises(ArgumentError) as command_provider_declaration:
+        CommandProvider(object(), CommandSpec(("echo",)))  # type: ignore[arg-type]
+    assert command_provider_declaration.value.context == {
+        "parameter": "config",
+        "source": "avui.data.CommandProvider",
     }
 
     table = Table(id="records")

@@ -786,6 +786,39 @@ TEST_F(CommandFixture, RebindingCancelsInFlightAndRerunsImmediately) {
     EXPECT_EQ(seen_argv->at(1).at(1), "two");
 }
 
+TEST(CommandProviderConfig, ParameterRetentionIsBoundedAndAtomic) {
+    ProviderConfig config;
+    config.id = "bounded-params";
+    CommandProvider provider(std::move(config), argv_spec({"/fake"}));
+    provider.set_param("kept", "value");
+
+    EXPECT_THROW(provider.set_param(std::string(257, 'n'), "x"),
+                 ProviderError);
+    EXPECT_THROW(provider.set_param("bad", std::string(1024 * 1024 + 1, 'x')),
+                 ProviderError);
+    EXPECT_EQ(provider.params().size(), 1u);
+    EXPECT_EQ(provider.params().at("kept"), "value");
+
+    for (int index = 0; index < 255; ++index) {
+        provider.set_param("p" + std::to_string(index), "x");
+    }
+    EXPECT_THROW(provider.set_param("overflow", "x"), ProviderError);
+    EXPECT_EQ(provider.params().size(), 256u);
+    provider.set_param("kept", "updated");
+    EXPECT_EQ(provider.params().at("kept"), "updated");
+
+    ProviderConfig aggregate_config;
+    aggregate_config.id = "aggregate-params";
+    CommandProvider aggregate(std::move(aggregate_config),
+                              argv_spec({"/fake"}));
+    const std::string one_mib(1024 * 1024, 'x');
+    for (int index = 0; index < 15; ++index) {
+        aggregate.set_param("p" + std::to_string(index), one_mib);
+    }
+    EXPECT_THROW(aggregate.set_param("p15", one_mib), ProviderError);
+    EXPECT_EQ(aggregate.params().size(), 15u);
+}
+
 // --- shell escape hatch + sandbox hooks ---
 
 TEST(CommandProviderConfig, ShellTrueFiresTheWarningSink) {
@@ -955,6 +988,120 @@ TEST_F(CommandFixture, CommandStreamAppendsParsedRecords) {
     EXPECT_EQ(values, (std::vector<int>{1, 2, 3}));
     // Clean exit without an interval: the stream completes, no restart.
     EXPECT_EQ(manager.lookup("cs")->counters().failures, 0u);
+}
+
+TEST_F(CommandFixture, CommandStreamRebindsParametersAndCancelsOldRun) {
+    std::atomic<int> attempts{0};
+    std::atomic<bool> first_cancelled{false};
+    std::mutex seen_mutex;
+    std::vector<std::string> seen;
+    ExecFn fn = [&](const ExecSpec& spec,
+                    std::shared_ptr<ProcessCancellation> cancellation,
+                    const OutputChunkSink& sink) {
+        const int attempt = ++attempts;
+        {
+            std::lock_guard<std::mutex> lock(seen_mutex);
+            seen.push_back(spec.argv.at(1));
+        }
+        if (attempt == 1) {
+            while (!cancellation->requested()) {
+                std::this_thread::sleep_for(1ms);
+            }
+            first_cancelled = true;
+            ExecResult result;
+            result.outcome = ExecOutcome::Cancelled;
+            return result;
+        }
+        sink(spec.argv.at(1) + "\n");
+        return exited(0);
+    };
+    ProviderConfig config = base_config("stream-rebind");
+    config.interval_ms = 60000;
+    auto* provider = new CommandStreamProvider(
+        std::move(config), argv_spec({"/fake", "{params.q}"}), exec,
+        std::move(fn));
+    provider->set_param("q", "one");
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("stream-rebind");
+    manager.start("stream-rebind");
+    ASSERT_TRUE(wait_until([&] { return attempts.load() == 1; }));
+
+    provider->set_param("q", "two");
+    ASSERT_TRUE(wait_until([&] {
+        return first_cancelled.load() && attempts.load() == 2 && !got->empty();
+    }));
+    {
+        std::lock_guard<std::mutex> lock(seen_mutex);
+        ASSERT_EQ(seen.size(), 2u);
+        EXPECT_EQ(seen.at(0), "one");
+        EXPECT_EQ(seen.at(1), "two");
+    }
+    EXPECT_EQ(got->back().value,
+              nlohmann::json::array({{{"line", "two"}}}));
+    EXPECT_EQ(provider->params().at("q"), "two");
+    EXPECT_EQ(provider->stream_counters().rebinding_cancels, 1u);
+    EXPECT_EQ(provider->stream_counters().late_discarded, 1u);
+    EXPECT_EQ(manager.lookup("stream-rebind")->counters().failures, 0u);
+}
+
+TEST_F(CommandFixture, CommandStreamRebindRecoversAfterCompletionRejection) {
+    std::atomic<int> attempts{0};
+    std::atomic<bool> cancel_seen{false};
+    std::atomic<bool> release_first{false};
+    ExecFn fn = [&](const ExecSpec& spec,
+                    std::shared_ptr<ProcessCancellation> cancellation,
+                    const OutputChunkSink& sink) {
+        const int attempt = ++attempts;
+        if (attempt == 1) {
+            while (!cancellation->requested()) {
+                std::this_thread::sleep_for(1ms);
+            }
+            cancel_seen = true;
+            while (!release_first.load()) {
+                std::this_thread::sleep_for(1ms);
+            }
+            ExecResult result;
+            result.outcome = ExecOutcome::Cancelled;
+            return result;
+        }
+        sink(spec.argv.at(1) + "\n");
+        return exited(0);
+    };
+    ProviderConfig config = base_config("stream-rebind-recovery");
+    config.timeout_ms = 50;
+    auto* provider = new CommandStreamProvider(
+        std::move(config), argv_spec({"/fake", "{params.q}"}), exec,
+        std::move(fn));
+    provider->set_param("q", "one");
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("stream-rebind-recovery");
+    manager.start("stream-rebind-recovery");
+    ASSERT_TRUE(wait_until([&] { return attempts.load() == 1; }));
+
+    provider->set_param("q", "two");
+    ASSERT_TRUE(wait_until([&] { return cancel_seen.load(); }));
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        ASSERT_EQ(app.queue().post(Message{[] {}, Lane::Provider, "", false, 0}),
+                  PostResult::Accepted);
+    }
+    release_first = true;
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (provider->stream_counters().queue_rejected == 0 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    ASSERT_GE(provider->stream_counters().queue_rejected, 1u);
+
+    advance_to(50);
+    ASSERT_TRUE(wait_until([&] { return attempts.load() == 2 && !got->empty(); }));
+    EXPECT_EQ(got->back().value,
+              nlohmann::json::array({{{"line", "two"}}}));
+    EXPECT_EQ(provider->stream_counters().rebinding_cancels, 1u);
+    EXPECT_EQ(provider->stream_counters().timed_out, 0u);
+    EXPECT_EQ(provider->stream_counters().late_discarded, 1u);
+    EXPECT_EQ(manager.lookup("stream-rebind-recovery")->counters().failures,
+              0u);
 }
 
 TEST_F(CommandFixture, CommandStreamDecodesSplitUtf8Incrementally) {

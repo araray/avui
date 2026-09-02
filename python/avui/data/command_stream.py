@@ -33,6 +33,7 @@ from .command import (
     CommandResolutionError,
     CommandSpec,
     ResolvedCommand,
+    _validated_parameter_update,
     resolve_command,
 )
 from .execution import (
@@ -1579,23 +1580,15 @@ class CommandStreamProvider(Provider):
 
     def set_param(self, name: str, value: str) -> None:
         source = "avui.data.CommandStreamProvider.set_param"
-        selected_name = _utf8_text(
+        selected_params = _validated_parameter_update(
+            self._params,
             name,
-            "name",
-            source,
-            allow_empty=False,
-            maximum_bytes=1024,
-            address=self.address or None,
-        )
-        selected_value = _utf8_text(
             value,
-            "value",
-            source,
-            maximum_bytes=1 << 20,
+            source=source,
             address=self.address or None,
         )
         with self._condition:
-            self._params[selected_name] = selected_value
+            self._params = selected_params
         if self._context is None:
             return
         self._drain_records(self._generation)

@@ -31,6 +31,7 @@ nlohmann::json CommandStreamCounters::to_json() const {
             {"records", records},
             {"executor_rejected", executor_rejected},
             {"queue_rejected", queue_rejected},
+            {"rebinding_cancels", rebinding_cancels},
             {"timed_out", timed_out},
             {"late_discarded", late_discarded},
             {"active", active}};
@@ -53,6 +54,44 @@ std::shared_ptr<ThreadExecutor> default_process_executor() {
 bool valid_exec_text(std::string_view value) {
     return value.find('\0') == std::string_view::npos &&
            text::is_valid_utf8(value);
+}
+
+constexpr std::size_t kMaxCommandParams = 256;
+constexpr std::size_t kMaxCommandParameterNameBytes = 256;
+constexpr std::size_t kMaxCommandParameterValueBytes = 1024 * 1024;
+constexpr std::size_t kMaxCommandParameterTotalBytes = 16 * 1024 * 1024;
+
+std::string command_parameter_update_error(
+    const std::map<std::string, std::string>& params, std::string_view name,
+    std::string_view value) {
+    if (name.empty() || !valid_exec_text(name)) {
+        return "parameter name must be non-empty valid UTF-8 without NUL";
+    }
+    if (name.size() > kMaxCommandParameterNameBytes) {
+        return "parameter name exceeds the 256-byte bound";
+    }
+    if (!valid_exec_text(value)) {
+        return "parameter value must be valid UTF-8 without NUL";
+    }
+    if (value.size() > kMaxCommandParameterValueBytes) {
+        return "parameter value exceeds the 1 MiB bound";
+    }
+    if (params.find(std::string(name)) == params.end() &&
+        params.size() >= kMaxCommandParams) {
+        return "parameters exceed the 256-entry bound";
+    }
+    std::size_t total = name.size() + value.size();
+    for (const auto& [existing_name, existing_value] : params) {
+        if (existing_name == name) {
+            continue;
+        }
+        const std::size_t size = existing_name.size() + existing_value.size();
+        if (size > kMaxCommandParameterTotalBytes - total) {
+            return "parameters exceed the 16 MiB aggregate bound";
+        }
+        total += size;
+    }
+    return {};
 }
 
 bool valid_sandbox_hook_name(std::string_view value) {
@@ -442,7 +481,13 @@ OverlapCounters CommandProvider::overlap_counters() const {
 }
 
 void CommandProvider::set_param(std::string name, std::string value) {
-    params_[std::move(name)] = std::move(value);
+    if (const std::string error =
+            command_parameter_update_error(params_, name, value);
+        !error.empty()) {
+        throw ProviderError(to_string(state()), "set parameter (" + error + ")",
+                            id());
+    }
+    params_.insert_or_assign(std::move(name), std::move(value));
     if (!ctx()) {
         return; // not started: the next run picks the value up
     }
@@ -984,6 +1029,7 @@ void CommandStreamProvider::on_stop() {
         active_run_.reset();
     }
     stream_counters_.active = 0;
+    rebind_pending_ = false;
     clear_staging_buffer();
     stream_->cv.notify_all();
     stream_->streaming = false;
@@ -1001,6 +1047,26 @@ CommandStreamCounters CommandStreamProvider::stream_counters() const {
 
 std::uint64_t CommandStreamProvider::batches() const {
     return stream_counters().batches;
+}
+
+void CommandStreamProvider::set_param(std::string name, std::string value) {
+    if (const std::string error =
+            command_parameter_update_error(params_, name, value);
+        !error.empty()) {
+        throw ProviderError(to_string(state()), "set parameter (" + error + ")",
+                            id());
+    }
+    params_.insert_or_assign(std::move(name), std::move(value));
+    if (!ctx()) {
+        return;
+    }
+    if (active_run_) {
+        ++stream_counters_.rebinding_cancels;
+        rebind_pending_ = true;
+        active_run_->cancel->request();
+        return;
+    }
+    schedule_spawn(0);
 }
 
 void CommandStreamProvider::retire_stream_run(
@@ -1029,6 +1095,7 @@ void CommandStreamProvider::spawn() {
     stream_->streaming = true;
 
     const CommandSpec declaration = spec_;
+    const std::map<std::string, std::string> params = params_;
     const std::int64_t timeout_ms = config().timeout_ms;
     const auto secret_provider = secrets_;
     const std::string sandbox_hook = spec_.sandbox_hook;
@@ -1043,7 +1110,7 @@ void CommandStreamProvider::spawn() {
     const auto queue_rejected = stream_queue_rejected_;
 
     const bool submitted = executor_->try_submit(
-        [declaration, timeout_ms, secret_provider, sandbox, sandbox_hook,
+        [declaration, params, timeout_ms, secret_provider, sandbox, sandbox_hook,
          shared, run, queue, queue_rejected, alive = std::move(alive), this,
          fn = std::move(fn)]() mutable {
             auto post_failure = [queue, queue_rejected, alive, this,
@@ -1085,13 +1152,12 @@ void CommandStreamProvider::spawn() {
                 return;
             }
 
-            static const std::map<std::string, std::string> kNoParams;
             ExecSpec exec;
             RedactionPolicy redaction;
             std::string error;
             secrets::SecretError secret_error = secrets::SecretError::None;
             bool param_error = false;
-            if (!resolve_exec_spec(declaration, kNoParams, timeout_ms,
+            if (!resolve_exec_spec(declaration, params, timeout_ms,
                                    secret_provider, exec, redaction, error,
                                    secret_error, param_error)) {
                 const Redactor redactor(redaction);
@@ -1354,6 +1420,12 @@ void CommandStreamProvider::on_stream_failure(std::uint64_t run_id,
     if (state() == ProviderState::STOPPING || state() == ProviderState::STOPPED) {
         return;
     }
+    if (rebind_pending_) {
+        rebind_pending_ = false;
+        ++stream_counters_.late_discarded;
+        schedule_spawn(0);
+        return;
+    }
     deliver(std::move(failure));
     schedule_restart();
 }
@@ -1374,6 +1446,12 @@ void CommandStreamProvider::on_stream_end(std::uint64_t run_id,
     stream_->streaming = false;
     if (state() == ProviderState::STOPPING || state() == ProviderState::STOPPED) {
         ++stream_counters_.late_discarded;
+        return;
+    }
+    if (rebind_pending_) {
+        rebind_pending_ = false;
+        ++stream_counters_.late_discarded;
+        schedule_spawn(0);
         return;
     }
     if (result.outcome == ExecOutcome::Cancelled && result.error.empty()) {
@@ -1465,8 +1543,14 @@ void CommandStreamProvider::on_stream_timeout(std::uint64_t run_id) {
     active_run_.reset();
     stream_counters_.active = 0;
     stream_->streaming = false;
-    ++stream_counters_.timed_out;
     ++stream_counters_.late_discarded;
+
+    if (rebind_pending_) {
+        rebind_pending_ = false;
+        schedule_spawn(0);
+        return;
+    }
+    ++stream_counters_.timed_out;
 
     PollResult failure = PollResult::failure(
         "command stream timed out after " +
@@ -1486,12 +1570,7 @@ void CommandStreamProvider::on_stream_timeout(std::uint64_t run_id) {
     schedule_restart();
 }
 
-void CommandStreamProvider::schedule_restart() {
-    // Retry/backoff per Table 7.9: exponential/fixed while DEGRADED, the
-    // slow probe at retry.cap under FAILED (AVUI-DAT-008).
-    const std::int64_t delay = state() == ProviderState::FAILED
-                                   ? config().retry.cap_ms
-                                   : backoff_delay_ms();
+void CommandStreamProvider::schedule_spawn(std::int64_t delay) {
     Scheduler::TimerId& slot = poll_timer_slot();
     if (slot != 0) {
         scheduler().cancel(slot);
@@ -1512,6 +1591,13 @@ void CommandStreamProvider::schedule_restart() {
                 spawn();
             }
         }, lifecycle_scope());
+}
+
+void CommandStreamProvider::schedule_restart() {
+    // Retry/backoff per Table 7.9: exponential/fixed while DEGRADED, the
+    // slow probe at retry.cap under FAILED (AVUI-DAT-008).
+    schedule_spawn(state() == ProviderState::FAILED ? config().retry.cap_ms
+                                                    : backoff_delay_ms());
 }
 
 } // namespace avui::data

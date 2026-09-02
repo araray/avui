@@ -221,6 +221,16 @@ def test_stream_arguments_fail_before_executor_capacity_or_provider_mutation() -
         "source": "avui.data.CommandStreamProvider.set_param",
     }
     assert provider.params == {"kept": "value"}
+    for index in range(255):
+        provider.set_param(f"p{index}", "x")
+    with pytest.raises(ArgumentError) as capacity_failure:
+        provider.set_param("overflow", "x")
+    assert capacity_failure.value.context == {
+        "maximum_items": 256,
+        "parameter": "name",
+        "source": "avui.data.CommandStreamProvider.set_param",
+    }
+    assert len(provider.params) == 256
 
 
 def test_stream_callback_contract_failures_are_structured_or_contained() -> None:

@@ -72,12 +72,14 @@ def _command_argument(
     parameter: str,
     source: str,
     *,
+    address: str | None = None,
     context: Mapping[str, object] | None = None,
 ) -> ArgumentError:
     return ArgumentError(
         message,
         parameter=parameter,
         source=source,
+        address=address,
         context=context,
     )
 
@@ -518,6 +520,110 @@ def _normalize_params(params: Mapping[str, str] | None) -> dict[str, str]:
             "command parameters could not be read safely",
         ) from error
     return output
+
+
+def _validated_parameter_update(
+    params: Mapping[str, str],
+    name: object,
+    value: object,
+    *,
+    source: str,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> dict[str, str]:
+    """Return one bounded, owned parameter-map update or fail atomically."""
+
+    if not isinstance(name, str) or not name or "\x00" in name:
+        raise _command_argument(
+            "command parameter name must be non-empty NUL-free text",
+            "name",
+            source,
+            address=address,
+            context=context,
+        )
+    name_bytes = _utf8_bytes(name)
+    if name_bytes is None:
+        raise _command_argument(
+            "command parameter name must contain valid Unicode text",
+            "name",
+            source,
+            address=address,
+            context=context,
+        )
+    if name_bytes > _MAX_COMMAND_PARAMETER_NAME_BYTES:
+        raise _command_argument(
+            "command parameter name exceeds its UTF-8 byte bound",
+            "name",
+            source,
+            address=address,
+            context={
+                **dict(context or {}),
+                "maximum_utf8_bytes": _MAX_COMMAND_PARAMETER_NAME_BYTES,
+            },
+        )
+    if not isinstance(value, str) or "\x00" in value:
+        raise _command_argument(
+            "command parameter value must be NUL-free text",
+            "value",
+            source,
+            address=address,
+            context=context,
+        )
+    value_bytes = _utf8_bytes(value)
+    if value_bytes is None:
+        raise _command_argument(
+            "command parameter value must contain valid Unicode text",
+            "value",
+            source,
+            address=address,
+            context=context,
+        )
+    if value_bytes > _MAX_COMMAND_PARAMETER_VALUE_BYTES:
+        raise _command_argument(
+            "command parameter value exceeds its UTF-8 byte bound",
+            "value",
+            source,
+            address=address,
+            context={
+                **dict(context or {}),
+                "maximum_utf8_bytes": _MAX_COMMAND_PARAMETER_VALUE_BYTES,
+            },
+        )
+    if name not in params and len(params) >= _MAX_COMMAND_PARAMS:
+        raise _command_argument(
+            "command parameters exceed the 256-entry bound",
+            "name",
+            source,
+            address=address,
+            context={
+                **dict(context or {}),
+                "maximum_items": _MAX_COMMAND_PARAMS,
+            },
+        )
+
+    total_bytes = name_bytes + value_bytes
+    for existing_name, existing_value in params.items():
+        if existing_name == name:
+            continue
+        total_bytes += len(existing_name.encode("utf-8"))
+        total_bytes += len(existing_value.encode("utf-8"))
+        if total_bytes > _MAX_COMMAND_PARAMETER_TOTAL_BYTES:
+            break
+    if total_bytes > _MAX_COMMAND_PARAMETER_TOTAL_BYTES:
+        raise _command_argument(
+            "command parameters exceed their aggregate byte bound",
+            "value",
+            source,
+            address=address,
+            context={
+                **dict(context or {}),
+                "maximum_utf8_bytes": _MAX_COMMAND_PARAMETER_TOTAL_BYTES,
+            },
+        )
+
+    selected = dict(params)
+    selected[name] = value
+    return selected
 
 
 def _utf8_bytes(value: str) -> int | None:

@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from avui import ArgumentError, ProviderError as StructuredProviderError
 from avui.data import (
     CommandExecutor,
     CommandProvider,
@@ -16,6 +17,7 @@ from avui.data import (
     ExecOutcome,
     ExecResult,
     ExecSpec,
+    OverlapCounters,
     OverlapPolicy,
     ParserSpec,
     ProcessCancellation,
@@ -146,6 +148,96 @@ def test_configuration_is_inert_closed_and_warns_only_for_shell(
             CommandSpec(("/fake",)),
             executor=executor_factory(1),
         )
+
+
+def test_public_arguments_are_structured_and_warning_failure_is_contained() -> None:
+    spec = CommandSpec(("/fake",))
+    with pytest.raises(ArgumentError) as config_failure:
+        CommandProvider(object(), spec)  # type: ignore[arg-type]
+    assert config_failure.value.context == {
+        "parameter": "config",
+        "source": "avui.data.CommandProvider",
+    }
+
+    with pytest.raises(ArgumentError) as counter_failure:
+        OverlapCounters(skipped=-1)
+    assert counter_failure.value.context == {
+        "maximum": 2**64 - 1,
+        "minimum": 0,
+        "parameter": "skipped",
+        "source": "avui.data.OverlapCounters",
+    }
+
+    def fail_warning(_provider_id: str) -> None:
+        raise OSError("warning sink failed")
+
+    with pytest.raises(StructuredProviderError) as warning_failure:
+        CommandProvider(
+            ProviderConfig("warning-failure"),
+            CommandSpec.from_shell("echo safe"),
+            shell_warning=fail_warning,
+        )
+    assert warning_failure.value.code == "io.command_warning_failed"
+    assert warning_failure.value.context == {
+        "provider_id": "warning-failure",
+        "source": "avui.data.CommandProvider",
+    }
+
+
+def test_parameter_retention_is_bounded_owned_and_atomic() -> None:
+    provider = CommandProvider(
+        ProviderConfig("bounded-params"),
+        CommandSpec(("/fake", "{params.kept}")),
+    )
+    provider.set_param("kept", "value")
+    snapshot = provider.params
+
+    with pytest.raises(ArgumentError) as unicode_failure:
+        provider.set_param("bad", "\ud800")
+    assert unicode_failure.value.context == {
+        "parameter": "value",
+        "source": "avui.data.CommandProvider.set_param",
+    }
+    assert provider.params == {"kept": "value"}
+    assert snapshot == {"kept": "value"}
+
+    for index in range(255):
+        provider.set_param(f"p{index}", "x")
+    with pytest.raises(ArgumentError) as count_failure:
+        provider.set_param("overflow", "x")
+    assert count_failure.value.context == {
+        "maximum_items": 256,
+        "parameter": "name",
+        "source": "avui.data.CommandProvider.set_param",
+    }
+    assert len(provider.params) == 256
+
+    provider._set_address("avui://app/test/provider/bounded-params")
+    with pytest.raises(ArgumentError) as value_failure:
+        provider.set_param("kept", "x" * (1024 * 1024 + 1))
+    assert value_failure.value.context == {
+        "address": "avui://app/test/provider/bounded-params",
+        "maximum_utf8_bytes": 1024 * 1024,
+        "parameter": "value",
+        "source": "avui.data.CommandProvider.set_param",
+    }
+    assert provider.params["kept"] == "value"
+
+    aggregate = CommandProvider(
+        ProviderConfig("aggregate-params"),
+        CommandSpec(("/fake",)),
+    )
+    one_mib = "x" * (1024 * 1024)
+    for index in range(15):
+        aggregate.set_param(f"p{index}", one_mib)
+    with pytest.raises(ArgumentError) as aggregate_failure:
+        aggregate.set_param("p15", one_mib)
+    assert aggregate_failure.value.context == {
+        "maximum_utf8_bytes": 16 * 1024 * 1024,
+        "parameter": "value",
+        "source": "avui.data.CommandProvider.set_param",
+    }
+    assert len(aggregate.params) == 15
 
 
 def test_real_command_runs_off_writer_through_manager_and_parser(

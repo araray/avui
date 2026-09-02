@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R110; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R111; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -98,17 +98,20 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   renderer text, visible truncation/rejection/failure accounting, safe integer
   navigation, and a bounded item-renderer registry whose diagnostics cannot
   retain arbitrary callback exception text. Its complete Python public
-  boundary is structured and address-aware. AVUI-PY-007 now covers **31
-  complete implementation modules**; its manifest-scoped inventory is **294
-  sites across 48 files**. `data/command_provider.py`, `data/manager.py`,
-  `data/system.py`, and `style/tokens.py` lead with 11 each. The restored
+  boundary is structured and address-aware. AVUI-PY-007 now covers **32
+  complete implementation modules**; its manifest-scoped inventory is **284
+  sites across 47 files**. `data/manager.py`, `data/system.py`, and
+  `style/tokens.py` lead with 11 each. The restored
   AVUI-DAT-025 wording also exposed and drove closure of a real KeyedList gap:
   it now joins Table/Stream on the bounded RecordBuffer substrate with
   declarative capacity/eviction, monotonic identity, and visible loss/malformed
   accounting in inspection and enabled ListView/Table footers. AVUI-DAT-025
   remains Partial only on its dependency on the broader AVUI-OBS-002 metrics
-  pipeline. Next practical work returns to the four leading 11-site
-  structured-error modules. CI remains explicitly out of scope.
+  pipeline. Snapshot command-provider arguments/counters now use structured
+  failures, both command-provider variants retain at most 256 parameters / 16
+  MiB, and native command streams now implement immediate parameter rebinding.
+  Next practical work returns to the three leading 11-site structured-error
+  modules. CI remains explicitly out of scope.
 - AVUI-PY-011 through AVUI-PY-014 are complete. RuntimeSession is the canonical
   asyncio loop; application-owned scopes have nested TaskGroups and loop
   timers; queue work is woken cross-thread but drained only by the loop writer;
@@ -17386,3 +17389,45 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   11-site leaders (`data/command_provider.py`, `data/manager.py`,
   `data/system.py`, or `style/tokens.py`), reconciling its restored-spec
   resource and lifecycle obligations at the same time.
+
+### R111 — structured and bounded command-provider parameters (AVUI-DAT-016 HARDENING; AVUI-PY-007 PARTIAL)
+
+- Reconciled restored file 06's parameter-binding and file 12's structured
+  public-failure rules against both command-provider variants. Every explicit
+  bare `TypeError`/`ValueError` in Python's snapshot `command_provider.py` is
+  now a catch-compatible `ArgumentError` with exact parameter/source context;
+  registered providers additionally attach their canonical address. Config,
+  command spec, executor/callback/service injection, and overlap-counter
+  construction all fail before provider mutation.
+- Hostile shell-warning callbacks from snapshot command construction no longer
+  leak arbitrary exceptions. They become stable `io.command_warning_failed`
+  provider failures with bounded provider/source context and remediation,
+  matching the existing command-stream containment boundary.
+- Both Python command-provider variants now share one atomic parameter-update
+  validator. Retention stops at 256 entries, each name at 256 UTF-8 bytes,
+  each value at 1 MiB, and the whole map at 16 MiB. Invalid Unicode, NUL,
+  count, single-value, or aggregate overflow leaves the prior parameter map
+  and in-flight run unchanged; exposed `params` remains an owned read-only
+  snapshot.
+- Applied the same bounds to both native providers. Native command streams now
+  expose the parameter API they previously lacked, resolve each value as one
+  exact argv element, cancel a superseded in-flight process, collapse to the
+  latest map, and restart immediately after completion or deadline recovery.
+  Rebind cancellation and late-discard counts are inspectable; superseded
+  failures do not degrade the live provider.
+- Focused Python command/provider/public-error coverage passes **42 tests**;
+  the complete Python suite passes **1,975 tests with 18 expected platform
+  skips**, and the complete native suite passes **1,623/1,623** registrations.
+  Ruff is clean for Python/scripts, strict mypy is clean across all **230
+  source modules**, both generated API/schema drift checks pass, and diff
+  hygiene is clean.
+- AVUI-PY-007 advances to **32 converted implementation modules**. A fresh
+  manifest-reachable AST audit finds **284 explicit built-in argument failures
+  across 47 files**; `data/manager.py`, `data/system.py`, and
+  `style/tokens.py` now lead at 11 sites each. The apparent one-site mismatch
+  versus R110's arithmetic is the new manifest-reachable `BufferedRecord`
+  provenance-field validation added at the end of R110; this audit is the
+  authoritative current count.
+- No CI/workflow file is in scope or touched. Next practical slice is one of
+  the three remaining 11-site leaders, preferably `data/manager.py` because it
+  owns provider fan-out, pause/resume, subscription, and shutdown lifecycles.

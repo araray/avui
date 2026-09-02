@@ -11,6 +11,10 @@ import threading
 from types import MappingProxyType
 from typing import cast
 
+from avui.errors import (
+    ArgumentError,
+    ProviderError as StructuredProviderError,
+)
 from avui.runtime import BlockingWorkRejectedError, Lane, Message, PostResult
 from avui.secrets import SecretProvider, SecretResolutionLimits
 
@@ -20,6 +24,7 @@ from .command import (
     CommandRunResult,
     CommandSpec,
     CommandTask,
+    _validated_parameter_update,
     run_command,
     run_command_async,
 )
@@ -43,6 +48,25 @@ from .provider import (
 
 
 ShellWarningSink = Callable[[str], None]
+_MAX_U64 = 2**64 - 1
+_MAX_U32 = 2**32 - 1
+
+
+def _command_provider_argument(
+    message: str,
+    parameter: str,
+    source: str,
+    *,
+    address: str | None = None,
+    context: Mapping[str, object] | None = None,
+) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+        address=address,
+        context=context,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +83,7 @@ class OverlapCounters:
     late_discarded: int = 0
 
     def __post_init__(self) -> None:
+        source = "avui.data.OverlapCounters"
         for name in (
             "skipped",
             "queued",
@@ -72,8 +97,14 @@ class OverlapCounters:
             "late_discarded",
         ):
             value = getattr(self, name)
-            if type(value) is not int or value < 0:
-                raise ValueError(f"command overlap {name} must be non-negative")
+            maximum = _MAX_U32 if name == "parallel_active" else _MAX_U64
+            if type(value) is not int or not 0 <= value <= maximum:
+                raise _command_provider_argument(
+                    f"command overlap {name} is outside its counter range",
+                    name,
+                    source,
+                    context={"minimum": 0, "maximum": maximum},
+                )
 
     def to_json(self) -> dict[str, int]:
         return {
@@ -135,26 +166,65 @@ class CommandProvider(Provider):
         secret_limits: SecretResolutionLimits = SecretResolutionLimits(),
         stderr_log: StderrLogSink | None = None,
     ) -> None:
+        source = "avui.data.CommandProvider"
+        if not isinstance(config, ProviderConfig):
+            raise _command_provider_argument(
+                "command provider requires a ProviderConfig",
+                "config",
+                source,
+            )
         if not isinstance(spec, CommandSpec):
-            raise TypeError("command provider requires a CommandSpec")
+            raise _command_provider_argument(
+                "command provider requires a CommandSpec",
+                "spec",
+                source,
+            )
         if executor is not None and not isinstance(executor, CommandExecutor):
-            raise TypeError("command provider executor has the wrong type")
+            raise _command_provider_argument(
+                "command provider executor has the wrong type",
+                "executor",
+                source,
+            )
         if execute is not None and not callable(execute):
-            raise TypeError("command provider execution seam must be callable")
+            raise _command_provider_argument(
+                "command provider execution seam must be callable",
+                "execute",
+                source,
+            )
         if sandbox_hooks is not None and not isinstance(
             sandbox_hooks, SandboxHookRegistry
         ):
-            raise TypeError("command provider sandbox registry has the wrong type")
+            raise _command_provider_argument(
+                "command provider sandbox registry has the wrong type",
+                "sandbox_hooks",
+                source,
+            )
         if shell_warning is not None and not callable(shell_warning):
-            raise TypeError("command provider shell warning sink must be callable")
+            raise _command_provider_argument(
+                "command provider shell warning sink must be callable",
+                "shell_warning",
+                source,
+            )
         if secret_provider is not None and not isinstance(
             secret_provider, SecretProvider
         ):
-            raise TypeError("command provider secret service has the wrong type")
+            raise _command_provider_argument(
+                "command provider secret service has the wrong type",
+                "secret_provider",
+                source,
+            )
         if not isinstance(secret_limits, SecretResolutionLimits):
-            raise TypeError("command provider secret limits have the wrong type")
+            raise _command_provider_argument(
+                "command provider secret limits have the wrong type",
+                "secret_limits",
+                source,
+            )
         if stderr_log is not None and not callable(stderr_log):
-            raise TypeError("command provider stderr log sink must be callable")
+            raise _command_provider_argument(
+                "command provider stderr log sink must be callable",
+                "stderr_log",
+                source,
+            )
         if spec.sandbox_hook and (
             sandbox_hooks is None or not sandbox_hooks.has(spec.sandbox_hook)
         ):
@@ -162,12 +232,14 @@ class CommandProvider(Provider):
                 ProviderState.CREATED,
                 f"configure unregistered sandbox hook {spec.sandbox_hook!r}",
                 config.id,
+                source=source,
             )
         if config.overlap is OverlapPolicy.PARALLEL and spec.max_parallel is None:
             raise ProviderError(
                 ProviderState.CREATED,
                 "configure parallel overlap without max_parallel",
                 config.id,
+                source=source,
             )
         super().__init__(
             replace(
@@ -203,7 +275,16 @@ class CommandProvider(Provider):
         self._loop_poll_timer: asyncio.TimerHandle | None = None
         self._completion_key = f"command-complete:{config.id}"
         if spec.shell and shell_warning is not None:
-            shell_warning(config.id)
+            try:
+                shell_warning(config.id)
+            except Exception as error:
+                raise StructuredProviderError(
+                    "command provider shell warning callback failed",
+                    code="io.command_warning_failed",
+                    context={"provider_id": config.id},
+                    source=source,
+                    remediation="Repair or remove the shell warning callback.",
+                ) from error
 
     @property
     def command_spec(self) -> CommandSpec:
@@ -225,11 +306,13 @@ class CommandProvider(Provider):
         return True
 
     def set_param(self, name: str, value: str) -> None:
-        if not isinstance(name, str) or not name or "\x00" in name:
-            raise ValueError("command parameter name must be non-empty NUL-free text")
-        if not isinstance(value, str) or "\x00" in value:
-            raise TypeError("command parameter value must be NUL-free text")
-        self._params[name] = value
+        self._params = _validated_parameter_update(
+            self._params,
+            name,
+            value,
+            source="avui.data.CommandProvider.set_param",
+            address=self.address or None,
+        )
         if self._context is None:
             return
         current = tuple(

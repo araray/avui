@@ -195,6 +195,7 @@ struct CommandStreamCounters {
     std::uint64_t records = 0;
     std::uint64_t executor_rejected = 0;
     std::uint64_t queue_rejected = 0;
+    std::uint64_t rebinding_cancels = 0;
     std::uint64_t timed_out = 0;
     std::uint64_t late_discarded = 0;
     std::uint32_t active = 0;
@@ -221,6 +222,11 @@ class CommandStreamProvider final : public Provider {
     std::uint64_t batches() const;
     bool alive_and_streaming() const { return stream_->streaming.load(); }
     CommandStreamCounters stream_counters() const;
+
+    // Long-lived command streams follow the same bounded, exact argv-slot
+    // and immediate rebind semantics as snapshot command providers.
+    void set_param(std::string name, std::string value);
+    const std::map<std::string, std::string>& params() const { return params_; }
 
   protected:
     void on_start() override;
@@ -249,6 +255,7 @@ class CommandStreamProvider final : public Provider {
     void on_stream_timeout(std::uint64_t run_id);
     void clear_staging_buffer();
     void retire_stream_run(const std::shared_ptr<RunState>& run);
+    void schedule_spawn(std::int64_t delay_ms);
     void schedule_restart();
 
     CommandSpec spec_;
@@ -256,11 +263,13 @@ class CommandStreamProvider final : public Provider {
     ExecFn fn_;
     SandboxHookRegistry* sandbox_hooks_; // non-owning
     std::shared_ptr<secrets::SecretProvider> secrets_;
+    std::map<std::string, std::string> params_;
     std::shared_ptr<StreamShared> stream_;
     Redactor redactor_;
     CommandStreamCounters stream_counters_;
     std::shared_ptr<std::atomic<std::uint64_t>> stream_queue_rejected_;
     std::shared_ptr<RunState> active_run_;
+    bool rebind_pending_ = false;
     std::uint64_t next_stream_run_id_ = 1;
 };
 
