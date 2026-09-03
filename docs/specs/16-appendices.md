@@ -1148,7 +1148,7 @@ The three checklists below operationalize existing requirements for gate reviews
 | S11 | One policy engine returns granted/denied/consent-required for all initiators; prompts show capability, requester, redacted arguments, consequences; timeout defaults to deny; every verdict is audited; remembered decisions are persisted, revocable, and stance-bounded. | AVUI-SEC-014, AVUI-SEC-015, AVUI-SEC-016 |
 | S12 | Sandbox-hook declarations are validated integration points; a hook that fails to start blocks the command rather than running unwrapped. | AVUI-SEC-017 |
 | S13 | Audit log is append-only, digest-chained, pre-redacted, bounded with recorded eviction, and reachable headlessly. | AVUI-SEC-021, AVUI-OBS-019 |
-| S14 | External-agent posture is deny-by-default with the inspect-only baseline; the thirteen grants are separate and revocable; consent routing auto-denies stance-forbidden requests; no agent-supplied metadata lowers policy. | AVUI-CTL-021, AVUI-CTL-022, AVUI-SEC-024 |
+| S14 | External-agent posture is deny-by-default with the inspect-only baseline; the fourteen grants are separate and revocable; consent routing auto-denies stance-forbidden requests; no agent-supplied metadata lowers policy. | AVUI-CTL-021, AVUI-CTL-022, AVUI-SEC-024 |
 | S15 | Remote transports require authentication, per-grant authorization, TLS where applicable, origin display, and disconnect cleanup; default local deployments open no network listeners. | AVUI-CTL-020, AVUI-SEC-013 |
 | S16 | The MCP/AHP threat model (T1–T5) was reviewed this release cycle and updated for any protocol-baseline change. | AVUI-SEC-023, AVUI-SEC-025 |
 | S17 | Dependency registry entries carry purpose, ownership, version range, license review, and security-update policy. | AVUI-SEC-022 |
