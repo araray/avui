@@ -1,8 +1,9 @@
 # ADR-0002: Validated configuration reload through the control plane (`config.reload`)
 
-- **Status:** proposed (swarm B00/D1 reconciliation proposal — pending owner acceptance; the
-  normative chapter edits listed under "Affected chapter files" are applied by the batch
-  integrator, not by this proposal)
+- **Status:** accepted (coordinator proxy, 2026-09-03; owner ratification review pending at
+  the B00 batch gate). Swarm B00/D1 reconciliation proposal; the normative chapter edits
+  listed under "Affected chapter files" are applied by the batch integrator, not by this
+  proposal.
 - **Date:** 2026-09-03
 - **Supersedes / reopens:** none — resolves a cross-chapter gap between
   [file 07, §8.3.4/§8.6.1, AVUI-CFG-023/AVUI-CLI-006] and the closed file-10 operation
@@ -461,3 +462,17 @@ default. Applications that want live reload opt in with one `control.endpoint` b
 operators gain a new grant to (not) award agent sessions. Instance records appear only for
 opting instances and are removed at clean exit; a crash-orphaned record is inert (its
 endpoint is gone) and reported by `doctor` as stale.
+
+## Acceptance record
+
+```text
+Decision ID: D1 (reload operation contract)
+Proposal path/commit: docs/decisions/ADR-0002-config-reload-operation.md (branch swarm/b00-D1, commit 3d66240)
+Accepted outcome: ACCEPTED as proposed, with the integration edits of its "Affected chapter files" section applied at batch integration.
+Owner/reviewer and date: batch coordinator accepting as owner proxy, 2026-09-03 (swarm pack 06-owner-decisions process; subject to owner ratification review at the B00 batch gate).
+Normative chapters/tables changed: listed in "Affected chapter files" (applied by the batch integrator).
+Schemas/catalogs/corpora changed: listed in "Affected chapter files" (applied by the batch integrator).
+Compatibility/migration impact: as stated in the proposal's Compatibility/Migration sections.
+Dependent tasks unblocked: B02-L1…L3 reload implementation; B02 CLI registration
+Rejected alternatives and why: as stated in the proposal's Alternatives section.
+```
