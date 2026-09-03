@@ -1,0 +1,502 @@
+{
+  "version": 1,
+  "description": "Accepted governance-audit exceptions for the current corpus. Every entry is explicit data with a justification and disposition; silent hard-coded skips are forbidden. A stale entry (one that no longer matches a finding) is an AUD-EXC-001 error. Entries marked 'open' name batch I00 as the owner of the normative fix.",
+  "exceptions": [
+    {
+      "check": "AUD-KEY-001",
+      "match": {
+        "file": "00-governance.md",
+        "quote": "The key words MUST"
+      },
+      "justification": "Section 1.1.1 imports and defines the RFC 2119/8174 keywords themselves; the keywords are the subject of the sentence, not binding usage (AVUI-DOC-001 binds usage, not definition).",
+      "disposition": "accepted-definitional",
+      "owner": "none"
+    },
+    {
+      "check": "AUD-KEY-001",
+      "match": {
+        "file": "00-governance.md",
+        "quote": "MUST / MUST NOT"
+      },
+      "justification": "The §1.1.1 binding table's first column names the keyword 'MUST' as data; the keyword is the row's subject, not a normative use.",
+      "disposition": "accepted-definitional",
+      "owner": "none"
+    },
+    {
+      "check": "AUD-KEY-001",
+      "match": {
+        "file": "00-governance.md",
+        "quote": "SHOULD / SHOULD NOT"
+      },
+      "justification": "The §1.1.1 binding table's first column names the keyword 'SHOULD' as data; the keyword is the row's subject, not a normative use.",
+      "disposition": "accepted-definitional",
+      "owner": "none"
+    },
+    {
+      "check": "AUD-KEY-001",
+      "match": {
+        "file": "00-governance.md",
+        "quote": "MAY"
+      },
+      "justification": "The §1.1.1 binding table's first column names the keyword 'MAY' as data; the keyword is the row's subject, not a normative use.",
+      "disposition": "accepted-definitional",
+      "owner": "none"
+    },
+    {
+      "check": "AUD-MTX-003",
+      "match": {
+        "id": "AVUI-AGT-021"
+      },
+      "justification": "Requirement rows for sections 10.5.1-10.5.3 of file 09 physically sit in the last requirement table of the chapter (under §10.5.4 'Panic and safe-mode UI'); the matrix cites the intended sections. Row placement or matrix anchor needs an explicit normative fix.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-MTX-003",
+      "match": {
+        "id": "AVUI-AGT-022"
+      },
+      "justification": "Requirement rows for sections 10.5.1-10.5.3 of file 09 physically sit in the last requirement table of the chapter (under §10.5.4 'Panic and safe-mode UI'); the matrix cites the intended sections. Row placement or matrix anchor needs an explicit normative fix.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-MTX-003",
+      "match": {
+        "id": "AVUI-AGT-023"
+      },
+      "justification": "Requirement rows for sections 10.5.1-10.5.3 of file 09 physically sit in the last requirement table of the chapter (under §10.5.4 'Panic and safe-mode UI'); the matrix cites the intended sections. Row placement or matrix anchor needs an explicit normative fix.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-BCK-001"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-BCK-002"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-BCK-003"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-CFG-002"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-CFG-005"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-CFG-025"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-CLI-009"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-DAT-004"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-DAT-005"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-DAT-008"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-DAT-013"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-DAT-015"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-DAT-018"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-DOM-003"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-DOM-004"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-DOM-005"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-FOC-007"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-MAINT-016"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-MAINT-017"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-MAINT-019"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-MAINT-027"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-PY-003"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-PY-007"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-PY-008"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-PY-014"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-PY-016"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-PY-018"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-PY-019"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-PY-020"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-RUN-009"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-RUN-011"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-RUN-016"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-RUN-017"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-RUN-019"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-RUN-020"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-RUN-021"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-RUN-022"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-RUN-023"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-STA-005"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-STY-003"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-STY-005"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-FLD-004",
+      "match": {
+        "id": "AVUI-STY-006"
+      },
+      "justification": "Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-ID-004",
+      "match": {
+        "area": "MAINT",
+        "seq_from": 4,
+        "seq_to": 15
+      },
+      "justification": "The MAINT area intentionally leaves AVUI-MAINT-004..015 unused; the allocation gap is recorded in AGENTS_CONTEXT.md (R42) and docs/progress_matrix.md, and file 15's own version record confirms 631 requirements from files 00-14 plus 38 owned by file 15.",
+      "disposition": "accepted-documented-gap",
+      "owner": "none"
+    },
+    {
+      "check": "AUD-REF-001",
+      "match": {
+        "file": "00-governance.md",
+        "quote": "Schema 10.2"
+      },
+      "justification": "Section 1.1.4 uses 'Table 4.3, Schema 10.2' as illustrations of the numbering convention, not as citations to specific schemas.",
+      "disposition": "accepted-convention-example",
+      "owner": "none"
+    },
+    {
+      "check": "AUD-KEY-001",
+      "match": {
+        "file": "05-widget-catalog.md",
+        "quote": "order MUST NOT change the command schema"
+      },
+      "justification": "The closing sentence of file 05 §5.2.7 (export-command local argument schema) carries 'MUST NOT' in prose outside any requirement row and without a canonical-ID cross-reference; per file 00 §1.1.1 rule 2 this is a traceability error that needs an explicit requirement ID or binding rewording.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-KEY-001",
+      "match": {
+        "file": "06-data-command-sources.md",
+        "quote": "Config-time validation: the target model MUST declare"
+      },
+      "justification": "Table 7.13 (merge semantics) 'upsert' row carries binding 'MUST' statements in a non-requirement table without a canonical-ID cross-reference; per file 00 §1.1.1 rule 2 this needs an explicit requirement ID or cross-reference (e.g. to a DAT/CFG row).",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    },
+    {
+      "check": "AUD-KEY-001",
+      "match": {
+        "file": "09-agent-repl-profile.md",
+        "quote": "Default MUST be deny unless the trusted profile"
+      },
+      "justification": "The §10.3.1 approval FSM table 'TIMED_OUT' cleanup cell carries a binding 'MUST' in a non-requirement table without a canonical-ID cross-reference; per file 00 §1.1.1 rule 2 this needs an explicit requirement ID or cross-reference.",
+      "disposition": "open — normative fix owned by batch I00",
+      "owner": "I00"
+    }
+  ]
+}
