@@ -2,7 +2,7 @@
 
 **Document control:** version `1.0.0-draft.0`; status: draft; master file `00-governance.md` of the 17-file Markdown master set; applies to files 00 through 16.
 
-This chapter defines the rules under which the entire specification is written, read, and changed: the normative language, the requirement identifier grammar, the evidence and provenance conventions, the approved decision log (D-01 through D-34), the correction register (C-01 through C-12), the change process for reopening decisions, the traceability policy, and the document-control rules for the deliverable set. Every other chapter cites these conventions normatively; this chapter deliberately does not restate runtime architecture, protocol, CLI, or security content, which is owned by files 03 through 14. The provenance aliases used throughout the document set are defined in §1.1.2.
+This chapter defines the rules under which the entire specification is written, read, and changed: the normative language, the requirement identifier grammar, the evidence and provenance conventions, the approved decision log (D-01 through D-35), the correction register (C-01 through C-12), the change process for reopening decisions, the traceability policy, and the document-control rules for the deliverable set. Every other chapter cites these conventions normatively; this chapter deliberately does not restate runtime architecture, protocol, CLI, or security content, which is owned by files 03 through 14. The provenance aliases used throughout the document set are defined in §1.1.2.
 
 ### 1.1 Normative Language and Document Conventions
 
@@ -94,9 +94,9 @@ Structural conventions:
 
 ### 1.2 Decision Log and Correction Register
 
-This section is the authoritative record of scope decisions. The decision log freezes the 34 approved defaults; the correction register freezes the 12 approved syntheses that resolve contradictions between [SRC-A] and [SRC-B]. Both are append-only after ratification (§1.2.3).
+This section is the authoritative record of scope decisions. The decision log freezes the 34 approved defaults; the correction register freezes the 12 approved syntheses that resolve contradictions between [SRC-A] and [SRC-B]. Both are append-only after ratification (§1.2.3): decision rows appended after ratification (D-35 onward) are recorded by ADR per §1.2.3 and join the same log.
 
-#### 1.2.1 Decision log (D-01 through D-34)
+#### 1.2.1 Decision log (D-01 through D-35)
 
 Each row records the approved default verbatim from [SRC-C §6], the alternatives that were considered and rejected, and the chapter files where the decision is applied normatively. Where [SRC-A] open questions (O-001…O-020) or [SRC-B] questions (Q1–Q7) cover the same ground, the D-item wins.
 
@@ -126,7 +126,7 @@ Each row records the approved default verbatim from [SRC-C §6], the alternative
 | D-22 | Unicode dependency policy | Correctness-focused grapheme/width dependencies allowed; C++ may use ICU or bundled tables after review | No dependencies; full bidi/ICU mandatory initially | files 04, 11 |
 | D-23 | Bidi text | Document limits initially; avoid byte-offset-only cursor design | Full bidi in first release; ignore entirely | file 04 |
 | D-24 | Pty/terminal-in-a-pane | Defer to a future gated component; design backend boundary so it is possible | Include full VT emulator in v1 | files 01, 04 |
-| D-25 | Release naming | Project "AVUI"; package/release naming resolved after availability review | Force `avui3`; keep `avui2` | §1.3.3; file 15 |
+| D-25 | Release naming | Project "AVUI"; package/release naming resolved after availability review | Force `avui3`; keep `avui2` | §1.3.3; file 15 — package/release half completed by D-35 (ADR-0005) |
 | D-26 | Final output format | Markdown master set + DOCX consolidated document | Markdown only; DOCX only; add PDF | §1.3.2 |
 | D-27 | MCP/AHP availability | Built-in but optional modules, disabled by default and explicitly selected by the application/user | Always enabled; external plugin only; AHP only; MCP only | files 10, 11, 12 |
 | D-28 | Control-plane architecture | Stable protocol-neutral fine-grained internal API first; MCP and AHP adapters map onto it | Protocol-specific integrations scattered through widgets; remote control only through generic key injection | file 10 |
@@ -136,6 +136,7 @@ Each row records the approved default verbatim from [SRC-C §6], the alternative
 | D-32 | Default external-agent privileges | Inspect-only semantic/tree reads; mutations, input injection, process execution, file/network/secret access, exports, and lifecycle control require explicit scoped grants | Full control once protocol is enabled; read-only only | files 10, 14 |
 | D-33 | Agent safety and audit | Human-in-the-loop approval for destructive/high-risk actions plus bounded redacted audit log and introspection UI | Trust MCP/AHP annotations; approvals optional; no protocol-specific audit | files 09, 10, 13 |
 | D-34 | C++/Python protocol parity | Same control model, schemas, capability IDs, errors, and conformance suite in both implementations before stable 1.0 | Implement Python first; implement C++ first; allow undocumented divergence | files 10, 11, 12, 15 |
+| D-35 | OD-01 package/release naming (completes the deferred half of D-25) | Per ADR-0005: project name **AVUI** retained; canonical package/release naming adopted — Python distribution `avui` on PyPI with import package and console script `avui` (frozen for the project lifetime), C++ source package `avui-cpp`, CMake package name `AVUI` with `AVUI::` export namespace and targets `avui_core`/`avui_render`/`avui_terminal`/`avui_config`/`avui_cli`/`avui_c`, C ABI header `<prefix>/include/avui/avui_c.h` with symbol prefix `avui_`, executables `avui-run`/`avui-host`/`avui-reset`, library basenames `libavui_core`/`libavui_terminal`/`libavui_config`/`libavui_c`, binding names (`avui-sys` + `avui` crates, `github.com/avui-project/avui-go`, C# `Avui`, Swift `Avui`/`CAvui`), schema-ID namespace `avui.<area>/v<major>` with `<schema-id>.schema.json` file names, and the reserved `AVUI_` environment-variable prefix; artifact versions stay literal `0.0.0` until release qualification, the first qualified release is `1.0.0`, and registry availability is re-verified immediately before first publication with the ADR-0005 §5 fallback rule | Force `avui3`; `avui2`/`avui3` distribution names; `avui-py`/`avui-cpp` as primary distribution names; lowercase `avui::` CMake namespace; vanity Go domain (`go.avui.dev`) as a dependency; `avui.org` project domain (unavailable) | §1.3.3; files 11, 12, 15 (ADR-0005) |
 
 #### 1.2.2 Correction register (C-01 through C-12)
 
@@ -158,7 +159,7 @@ Each row records the original tension between the two uploaded drafts, the appro
 
 #### 1.2.3 Change process for decisions and requirements
 
-Decisions D-01 through D-34 and corrections C-01 through C-12 are ratified scope. Reopening one is possible but deliberately costly, because downstream chapters cite them normatively.
+Decisions D-01 through D-34 and corrections C-01 through C-12 are ratified scope; decision rows appended after ratification (D-35 onward) enter the log only through the ADR process below. Reopening one is possible but deliberately costly, because downstream chapters cite them normatively.
 
 1. **ADR requirement.** Reopening a decision or correction requires an Architecture Decision Record (ADR) that names the superseded D- or C-identifier, the new evidence, the affected canonical requirement IDs, the affected chapter files, and the migration impact. An ADR is approved through the same review gate that ratified the inventory; informal edits to the log or register are forbidden.
 2. **Append-only registers.** The decision log and correction register are append-only after ratification. A reversed decision is recorded as a new row referencing the old one (for example, `D-35 supersedes D-16`); the original row is annotated `SUPERSEDED`, never rewritten or deleted.
@@ -216,7 +217,7 @@ The governance requirements of this chapter, expressed in the mandatory five-fie
 | AVUI-DOC-006 | The decision log and correction register MUST be append-only after ratification; reopening a decision MUST follow the ADR process of §1.2.3 including same-change-set matrix update. | Specification review (at change time) | core-1.0 | retained item 153 |
 | AVUI-DOC-007 | Each master file MUST carry a version history block and review/approval metadata per §1.3.2. | Specification review (file-header lint) | core-1.0 | retained item 153; D-26 |
 | AVUI-DOC-008 | The deliverable set MUST comprise the 17-file Markdown master set, a consolidated Markdown document, and a consolidated DOCX produced after the writing and review pipeline; the DOCX MUST be derived, never hand-edited. | Delivery-pipeline inspection | core-1.0 | D-26; [RAT §11] |
-| AVUI-DOC-009 | The project name MUST be written "AVUI"; package/release naming MUST remain open pending the availability review recorded as an open decision in file 15. | Specification review | core-1.0 | D-25 |
+| AVUI-DOC-009 | The project name MUST be written "AVUI"; package/release naming MUST follow the canonical naming adopted by D-35 (ADR-0005) as recorded in §1.3.3, and frozen names MUST NOT be re-spelled. | Specification review | core-1.0 | D-25 |
 | AVUI-DOC-010 | Provenance identifiers (`D-*`, `C-*`, `N-*`, retained item numbers, `DS:*`, `D01:*`) MUST NOT be used as canonical requirement IDs in any normative row. | Specification review (ID lint) | core-1.0 | [RAT §1]; retained item 153 |
 | AVUI-DOC-011 | Requirement rows MUST use only verification-method phrases registered in §1.3.1, and any new phrase MUST be added to that registry in the same change set as the rows that use it. | Specification review; Schema validation test (matrix schema check) | core-1.0 | retained item 153; [RAT §1] |
 
@@ -233,7 +234,7 @@ Each master file carries a document-control block with: document version (SemVer
 
 #### 1.3.3 Release naming rule
 
-Per D-25, the project name is **AVUI** and is used consistently across all chapters, schemas (`avui.app/v1`, `avui.snapshot/v1`), control addresses (`avui://`), and CLI examples. Package and release naming (distribution names for the C++ and Python artifacts) is deliberately deferred to an availability review and is recorded as an open decision in [file 15, §16.5.2]. Until that review closes, chapters use the descriptive labels "AVUI/C++" and "AVUI/Python" for the two implementations; these labels are not package names and carry no normative deployment meaning.
+Per D-25 and D-35 (ADR-0005), the project name is **AVUI** and is used consistently across all chapters, schemas (`avui.app/v1`, `avui.snapshot/v1`), control addresses (`avui://`), and CLI examples. Package and release naming is no longer open: D-35 (ADR-0005, closing open decision OD-01 of [file 15, §16.5.2]) adopted the canonical naming — the Python distribution `avui` on PyPI with the import package and console script `avui` frozen for the project lifetime, the C++ source package `avui-cpp`, the CMake package name `AVUI` with the `AVUI::` export namespace, the C ABI header `<prefix>/include/avui/avui_c.h` with the `avui_` symbol prefix, the binding/package names, library basenames, executable names, schema-file conventions, and reserved-path rows of the ADR-0005 canonical naming table, and the schema-ID namespace `avui.<area>/v<major>`. Artifact versions remain literal `0.0.0` until release qualification; the first qualified release is `1.0.0`; registry availability is point-in-time evidence and is re-verified immediately before first publication, applying the ADR-0005 §5 fallback rule if a name was taken. The descriptive labels "AVUI/C++" and "AVUI/Python" remain the implementation labels used across the chapters; they are not package names and carry no normative deployment meaning.
 ### 1.4 Version History
 
 | Version | Date | Change summary | Affected canonical requirement IDs | Reviewer / approver |
