@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from urllib.parse import quote
 
+from avui.errors import ArgumentError
 from avui.runtime import AppState, Application, Scope, ScopeKind
 
 from .binding import (
@@ -23,7 +24,11 @@ from .transforms import TransformPlacement, TransformRegistry
 
 def _encode_segment(value: str, *, context: str) -> str:
     if not isinstance(value, str):
-        raise TypeError(f"{context} must be a string")
+        raise ArgumentError(
+            f"{context} must be a string",
+            parameter="address_segment",
+            source="avui.data.BindingEngine",
+        )
     if not value or value in {".", ".."}:
         raise BindingError(f"{context} cannot form an address segment")
     try:
@@ -70,19 +75,33 @@ class BindingEngine:
         transform_executor: TransformExecutor | None = None,
     ) -> None:
         if not isinstance(application, Application):
-            raise TypeError("binding engine requires an Application")
+            raise ArgumentError(
+                "binding engine requires an Application",
+                parameter="application",
+                source="avui.data.BindingEngine",
+            )
         if not isinstance(context, BindingContext):
-            raise TypeError("binding engine requires a BindingContext")
+            raise ArgumentError(
+                "binding engine requires a BindingContext",
+                parameter="context",
+                source="avui.data.BindingEngine",
+            )
         selected = (
             TransformRegistry.with_builtins() if transforms is None else transforms
         )
         if not isinstance(selected, TransformRegistry):
-            raise TypeError("binding engine transforms must be a TransformRegistry")
+            raise ArgumentError(
+                "binding engine transforms must be a TransformRegistry",
+                parameter="transforms",
+                source="avui.data.BindingEngine",
+            )
         if transform_executor is not None and not isinstance(
             transform_executor, TransformExecutor
         ):
-            raise TypeError(
-                "binding engine transform executor must be a TransformExecutor or None"
+            raise ArgumentError(
+                "binding engine transform executor must be a TransformExecutor or None",
+                parameter="transform_executor",
+                source="avui.data.BindingEngine",
             )
         self._application: Application | None = application
         self._context: BindingContext | None = context
@@ -123,7 +142,11 @@ class BindingEngine:
 
     def lookup(self, identifier: str) -> Binding | None:
         if not isinstance(identifier, str):
-            raise TypeError("binding lookup id must be a string")
+            raise ArgumentError(
+                "binding lookup id must be a string",
+                parameter="identifier",
+                source="avui.data.BindingEngine",
+            )
         return self._bindings.get(identifier)
 
     def address_of(self, identifier: str) -> str:
@@ -134,7 +157,11 @@ class BindingEngine:
 
     def set_error_sink(self, sink: BindingErrorSink | None) -> None:
         if sink is not None and not callable(sink):
-            raise TypeError("binding error sink must be callable or None")
+            raise ArgumentError(
+                "binding error sink must be callable or None",
+                parameter="sink",
+                source="avui.data.BindingEngine",
+            )
         if self._closed:
             if sink is None:
                 return
@@ -143,7 +170,11 @@ class BindingEngine:
 
     def set_error_boundary(self, boundary: BindingErrorSink | None) -> None:
         if boundary is not None and not callable(boundary):
-            raise TypeError("binding error boundary must be callable or None")
+            raise ArgumentError(
+                "binding error boundary must be callable or None",
+                parameter="boundary",
+                source="avui.data.BindingEngine",
+            )
         if self._closed:
             if boundary is None:
                 return
@@ -169,7 +200,11 @@ class BindingEngine:
 
     def _resolve_candidate(self, declaration: BindingDeclaration) -> ResolvedBinding:
         if not isinstance(declaration, BindingDeclaration):
-            raise TypeError("binding engine requires a BindingDeclaration")
+            raise ArgumentError(
+                "binding engine requires a BindingDeclaration",
+                parameter="declaration",
+                source="avui.data.BindingEngine",
+            )
         if declaration.id in self._bindings:
             raise BindingError(
                 f"binding engine: duplicate binding id {declaration.id!r}"
@@ -282,7 +317,11 @@ class BindingEngine:
 
     def remove(self, identifier: str) -> bool:
         if not isinstance(identifier, str):
-            raise TypeError("binding removal id must be a string")
+            raise ArgumentError(
+                "binding removal id must be a string",
+                parameter="identifier",
+                source="avui.data.BindingEngine",
+            )
         binding = self._bindings.pop(identifier, None)
         if binding is None:
             return False
@@ -312,9 +351,7 @@ class BindingEngine:
             (self._bindings[identifier], self._scopes[identifier])
             for identifier in self.binding_ids
         )
-        executor = (
-            self._transform_executor if self._owns_transform_executor else None
-        )
+        executor = self._transform_executor if self._owns_transform_executor else None
         self._bindings.clear()
         self._scopes.clear()
         self._application = None
@@ -343,9 +380,7 @@ class BindingEngine:
         self._raise_cleanup_errors("binding engine close failed", errors)
 
     @staticmethod
-    def _raise_cleanup_errors(
-        message: str, errors: list[BaseException]
-    ) -> None:
+    def _raise_cleanup_errors(message: str, errors: list[BaseException]) -> None:
         if len(errors) == 1:
             raise errors[0]
         if errors:
@@ -353,7 +388,11 @@ class BindingEngine:
 
     def provider_ids_bound_to_widget(self, widget_id: str) -> tuple[str, ...]:
         if not isinstance(widget_id, str):
-            raise TypeError("binding widget id must be a string")
+            raise ArgumentError(
+                "binding widget id must be a string",
+                parameter="widget_id",
+                source="avui.data.BindingEngine",
+            )
         pending = [BindingRef(BindingRefKind.WIDGET, widget_id)]
         visited = {pending[0].node()}
         providers: set[str] = set()

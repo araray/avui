@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING
 
+from avui.errors import ArgumentError
+
 from .binding import (
     BindingDeclaration,
     BindingDirection,
@@ -48,13 +50,25 @@ class BindingContext:
         if self.providers is not None and not isinstance(
             self.providers, ProviderManager
         ):
-            raise TypeError("binding context providers must be a ProviderManager")
+            raise ArgumentError(
+                "binding context providers must be a ProviderManager",
+                parameter="providers",
+                source="avui.data.BindingContext",
+            )
         if self.models is not None and not isinstance(self.models, ModelRegistry):
-            raise TypeError("binding context models must be a ModelRegistry")
+            raise ArgumentError(
+                "binding context models must be a ModelRegistry",
+                parameter="models",
+                source="avui.data.BindingContext",
+            )
         if self.widgets is not None and not isinstance(
             self.widgets, WidgetBindingRegistry
         ):
-            raise TypeError("binding context widgets must be a WidgetBindingRegistry")
+            raise ArgumentError(
+                "binding context widgets must be a WidgetBindingRegistry",
+                parameter="widgets",
+                source="avui.data.BindingContext",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,13 +88,25 @@ class CompiledTransform:
         if self.registry is not None and not isinstance(
             self.registry, TransformRegistry
         ):
-            raise TypeError("compiled transform registry must be typed")
+            raise ArgumentError(
+                "compiled transform registry must be typed",
+                parameter="registry",
+                source="avui.data.CompiledTransform",
+            )
         if self.expression is not None and not isinstance(
             self.expression, TransformExpression
         ):
-            raise TypeError("compiled transform expression must be typed")
+            raise ArgumentError(
+                "compiled transform expression must be typed",
+                parameter="expression",
+                source="avui.data.CompiledTransform",
+            )
         if not isinstance(self.placement, TransformPlacement):
-            raise TypeError("compiled transform placement must be typed")
+            raise ArgumentError(
+                "compiled transform placement must be typed",
+                parameter="placement",
+                source="avui.data.CompiledTransform",
+            )
 
     @property
     def is_expression(self) -> bool:
@@ -161,11 +187,23 @@ def resolve_binding(
     """Resolve and validate one declaration without installing subscriptions."""
 
     if not isinstance(declaration, BindingDeclaration):
-        raise TypeError("binding resolution requires a BindingDeclaration")
+        raise ArgumentError(
+            "binding resolution requires a BindingDeclaration",
+            parameter="declaration",
+            source="avui.data.resolve_binding",
+        )
     if not isinstance(context, BindingContext):
-        raise TypeError("binding resolution requires a BindingContext")
+        raise ArgumentError(
+            "binding resolution requires a BindingContext",
+            parameter="context",
+            source="avui.data.resolve_binding",
+        )
     if transforms is not None and not isinstance(transforms, TransformRegistry):
-        raise TypeError("binding transforms must be a TransformRegistry or None")
+        raise ArgumentError(
+            "binding transforms must be a TransformRegistry or None",
+            parameter="transforms",
+            source="avui.data.resolve_binding",
+        )
     try:
         parsed_source = parse_binding_ref(declaration.source)
         parsed_target = parse_binding_ref(declaration.target)
