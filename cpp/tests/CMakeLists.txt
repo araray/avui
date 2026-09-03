@@ -1,6 +1,7 @@
 # AVUI/C++ tests — GoogleTest, ctest-registered.
 
 add_executable(avui_tests
+    test_error.cpp
     test_geometry.cpp
     test_address.cpp
     control/test_audit.cpp
@@ -210,6 +211,9 @@ target_compile_definitions(avui_tests
 # Shared implementation capability-profile parity corpus (Schema 11.3).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_CONTROL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/control")
+# Shared structured error conformance corpus (Schema 15.1 avui.error/v1).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_ERROR_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/errors")
 target_compile_definitions(avui_tests
     PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
 target_compile_definitions(avui_tests PRIVATE
