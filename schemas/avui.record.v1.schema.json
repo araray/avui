@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "avui.record/v1",
+  "title": "AVUI application/protocol recording envelope (avui.record/v1)",
+  "description": "Canonical JSON recording envelope per file 13, 14.2.1 (self-contained reconstruction per ADR-0003). The integrity digest is sha256 over the canonical serialization with integrity.digest zeroed. Metadata shapes (avui.record-metadata/v1, avui.replay-metadata/v1) are carried in $defs.",
+  "type": "object",
+  "required": ["header", "streams", "redaction", "truncation", "integrity"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"const": "avui.record/v1"},
+    "header": {
+      "type": "object",
+      "required": ["implementation", "configuration_digest", "application", "clock"],
+      "additionalProperties": false,
+      "properties": {
+        "implementation": {
+          "type": "object",
+          "required": ["name", "version"],
+          "additionalProperties": false,
+          "properties": {
+            "name": {"$ref": "#/$defs/text"},
+            "version": {"$ref": "#/$defs/text"}
+          }
+        },
+        "configuration_digest": {
+          "description": "Digest of the redaction-normalized configuration; when reconstruction.kind is declarative it MUST equal sha256(canonical_json(reconstruction.document)).",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "application": {
+          "type": "object",
+          "required": ["id", "version"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {"$ref": "#/$defs/text"},
+            "version": {"$ref": "#/$defs/text"}
+          }
+        },
+        "clock": {
+          "description": "Clock epoch metadata (kind, unit).",
+          "type": "object",
+          "properties": {
+            "kind": {"type": "string"},
+            "unit": {"type": "string"}
+          },
+          "additionalProperties": false
+        },
+        "determinism": {
+          "description": "Optional, additive (ADR-0003): set only when the implementation can observe the consumption; implementations that cannot observe it do not set the flag and do not claim the guarantee.",
+          "type": "object",
+          "required": ["wall_clock_observed"],
+          "additionalProperties": false,
+          "properties": {
+            "wall_clock_observed": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "reconstruction": {
+      "description": "Optional, additive (ADR-0003). Recordings without it decode exactly as before and replay as stored-frame verification.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"const": "none"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "schema", "redacted", "persistence_seed_applied", "document"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"const": "declarative"},
+            "schema": {
+              "description": "Embedded document schema identifier; for 1.0 always avui.app/v1 (future revisions per AVUI-CFG-012).",
+              "$ref": "#/$defs/text"
+            },
+            "redacted": {
+              "description": "True when the redaction filter altered the document; the recording is then a partial reconstruction (the reconstructed application renders placeholders literally).",
+              "type": "boolean"
+            },
+            "persistence_seed_applied": {
+              "description": "True when a snapshot seed was loaded before the first recorded frame; replay never loads snapshots, so a seeded session is only partially reproducible.",
+              "type": "boolean"
+            },
+            "document": {
+              "description": "Exact canonical JSON serialization of the normalized avui.app/v1 document as the loader produced it at record time, after the redaction filter; secret-classified values are inert placeholder markers that validate against the application schema.",
+              "type": "object"
+            }
+          }
+        }
+      ]
+    },
+    "streams": {
+      "type": "object",
+      "required": ["inputs", "providers", "capabilities", "clock", "display"],
+      "additionalProperties": false,
+      "properties": {
+        "inputs": {
+          "type": "array",
+          "description": "Normalized file 04 events with sequence positions.",
+          "items": {"type": "object"}
+        },
+        "providers": {
+          "type": "array",
+          "description": "Provider output envelopes of file 06 as delivered to bindings.",
+          "items": {"type": "object"}
+        },
+        "capabilities": {
+          "type": "array",
+          "description": "Resolved terminal/backend capability set and implementation capability profile (file 10, Schema 11.3).",
+          "items": {"type": "object"}
+        },
+        "clock": {
+          "type": "array",
+          "description": "Virtual tick values delivered by the scheduler.",
+          "items": {"type": "integer", "minimum": 0}
+        },
+        "display": {
+          "type": "array",
+          "description": "Canonical avui.display/v1 display lists, one per frame.",
+          "items": {"type": "object"}
+        }
+      }
+    },
+    "redaction": {
+      "type": "object",
+      "required": ["applied"],
+      "additionalProperties": false,
+      "properties": {
+        "applied": {"type": "boolean"},
+        "policy": {"type": "string"}
+      }
+    },
+    "truncation": {
+      "type": "object",
+      "required": ["truncated", "reason", "size_limit"],
+      "additionalProperties": false,
+      "properties": {
+        "truncated": {"type": "boolean"},
+        "reason": {"type": ["string", "null"], "description": "size-limit when truncation occurred, else null"},
+        "size_limit": {"type": "integer", "minimum": 16384}
+      }
+    },
+    "integrity": {
+      "type": "object",
+      "required": ["algorithm", "digest"],
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {"const": "sha256"},
+        "digest": {
+          "description": "sha256 over the canonical bytes with integrity.digest zeroed; covers the reconstruction member automatically.",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "RecordMetadata": {
+      "title": "avui.record-metadata/v1",
+      "type": "object",
+      "required": ["path", "recording_schema", "application", "implementation", "configuration_digest", "streams", "truncated", "redaction_applied", "size_bytes"],
+      "properties": {
+        "$schema": {"const": "avui.record-metadata/v1"},
+        "path": {"type": ["string", "null"]},
+        "recording_schema": {"const": "avui.record/v1"},
+        "application": {
+          "type": "object",
+          "required": ["id", "version"],
+          "properties": {
+            "id": {"$ref": "#/$defs/text"},
+            "version": {"$ref": "#/$defs/text"}
+          }
+        },
+        "implementation": {
+          "type": "object",
+          "required": ["name", "version"],
+          "properties": {
+            "name": {"$ref": "#/$defs/text"},
+            "version": {"$ref": "#/$defs/text"}
+          }
+        },
+        "configuration_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "streams": {
+          "type": "object",
+          "required": ["inputs", "providers", "capabilities", "clock", "display"],
+          "properties": {
+            "inputs": {"type": "integer", "minimum": 0},
+            "providers": {"type": "integer", "minimum": 0},
+            "capabilities": {"type": "integer", "minimum": 0},
+            "clock": {"type": "integer", "minimum": 0},
+            "display": {"type": "integer", "minimum": 0}
+          }
+        },
+        "truncated": {"type": "boolean"},
+        "redaction_applied": {"type": "boolean"},
+        "size_bytes": {"type": "integer", "minimum": 0},
+        "reconstructable": {
+          "description": "Additive (ADR-0003): true when the recording carries a usable reconstruction section.",
+          "type": "boolean"
+        },
+        "redacted": {
+          "description": "Additive (ADR-0003): true when the embedded document was altered by the redaction filter.",
+          "type": "boolean"
+        }
+      }
+    },
+    "ReplayMetadata": {
+      "title": "avui.replay-metadata/v1",
+      "type": "object",
+      "required": ["ok", "mode", "frames_verified", "first_divergent_frame", "reason", "truncated", "live_sources_activated", "network_accessed", "recording"],
+      "properties": {
+        "$schema": {"const": "avui.replay-metadata/v1"},
+        "ok": {"type": "boolean"},
+        "mode": {
+          "description": "Replay mode: verification (default) or interactive; additive strategy member per ADR-0003 names the verification strategy.",
+          "enum": ["verification", "interactive"]
+        },
+        "strategy": {
+          "description": "Additive (ADR-0003): verification strategy actually used.",
+          "enum": ["reconstructed", "stored"]
+        },
+        "frames_verified": {"type": "integer", "minimum": 0},
+        "first_divergent_frame": {"type": ["integer", "null"], "minimum": 0},
+        "reason": {
+          "description": "Stable machine-readable outcome code of the file 13, 14.2.1 outcome table (verified, diverged, verified-stored, diverged-stored, reconstruction-unavailable, invalid-recording).",
+          "type": ["string", "null"]
+        },
+        "truncated": {"type": "boolean"},
+        "live_sources_activated": {"type": "boolean"},
+        "network_accessed": {"type": "boolean"},
+        "reconstructable": {
+          "description": "Additive (ADR-0003): false for kind none recordings and for readers lacking the embedded schema.",
+          "type": "boolean"
+        },
+        "redacted": {"type": "boolean"},
+        "determinism_wall_clock_observed": {
+          "description": "Additive (ADR-0003): retained from header.determinism of the source recording.",
+          "type": "boolean"
+        },
+        "recording": {"$ref": "#/$defs/RecordMetadata"}
+      }
+    }
+  }
+}

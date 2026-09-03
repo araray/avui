@@ -782,7 +782,75 @@ Skeleton invariants: the delta is computed and classified server-authoritatively
 }
 ```
 
-Record invariants (AVUI-CTL-023): every external-agent request, capability decision, approval, command invocation, data export, input injection, snapshot restore, and lifecycle action produces a record; redaction runs before the record is written; and retention eviction is itself recorded so gaps are never silent ([file 13]; AVUI-OBS-019).
+Record invariants (AVUI-CTL-023): every external-agent request, capability decision, approval, command invocation, data export, input injection, snapshot restore, lifecycle action, and configuration reload produces a record; redaction runs before the record is written; and retention eviction is itself recorded so gaps are never silent ([file 13]; AVUI-OBS-019).
+
+**Schema 17.7 — Recording envelope `avui.record/v1` reference skeleton (owned by [file 13, §14.2.1]; protocol section per [file 10, §11.8.2], stored per [file 13, §14.2.2]; new per ADR-0003; the published JSON Schema artifact is `schemas/avui.record.v1.schema.json`).**
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://avui.dev/schemas/avui.record/v1",
+  "title": "AVUI application/protocol recording envelope",
+  "type": "object",
+  "required": ["header", "streams", "redaction", "truncation", "integrity"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema":        { "const": "avui.record/v1" },
+    "header": {
+      "type": "object", "additionalProperties": false,
+      "required": ["implementation", "configuration_digest", "application", "clock"],
+      "properties": {
+        "implementation": { "type": "object", "required": ["name", "version"],
+          "properties": { "name": { "type": "string" }, "version": { "type": "string" } } },
+        "configuration_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest of the redaction-normalized configuration; when reconstruction.kind is declarative it MUST equal sha256(canonical_json(reconstruction.document))" },
+        "application": { "type": "object", "required": ["id", "version"],
+          "properties": { "id": { "type": "string" }, "version": { "type": "string" } } },
+        "clock": { "type": "object", "description": "Clock epoch metadata (kind, unit)" },
+        "determinism": { "type": "object", "additionalProperties": false,
+          "description": "Optional, additive: set only when the implementation can observe the consumption",
+          "required": ["wall_clock_observed"],
+          "properties": { "wall_clock_observed": { "type": "boolean" } } }
+      }
+    },
+    "reconstruction": {
+      "type": "object", "additionalProperties": false,
+      "description": "Optional, additive (ADR-0003); omitted entirely by recordings that predate it — those decode and replay as stored-frame verification",
+      "oneOf": [
+        { "properties": { "kind": { "const": "none" } },
+          "required": ["kind"], "additionalProperties": false },
+        { "properties": {
+            "kind":       { "const": "declarative" },
+            "schema":     { "type": "string", "description": "Embedded document schema id; for 1.0 always avui.app/v1" },
+            "redacted":   { "type": "boolean", "description": "True when the redaction filter altered the document" },
+            "persistence_seed_applied": { "type": "boolean", "description": "True when a snapshot seed was loaded before the first recorded frame; replay never loads snapshots" },
+            "document":   { "type": "object", "description": "Exact canonical JSON serialization of the normalized avui.app/v1 document as the loader produced it at record time, after the redaction filter" } },
+          "required": ["kind", "schema", "redacted", "persistence_seed_applied", "document"],
+          "additionalProperties": false } ]
+    },
+    "streams": {
+      "type": "object", "additionalProperties": false,
+      "required": ["inputs", "providers", "capabilities", "clock", "display"],
+      "properties": {
+        "inputs":       { "type": "array", "items": { "type": "object" }, "description": "Normalized file 04 events with sequence positions" },
+        "providers":    { "type": "array", "items": { "type": "object" }, "description": "Provider output envelopes of file 06 as delivered to bindings" },
+        "capabilities": { "type": "array", "items": { "type": "object" }, "description": "Resolved capability set and implementation capability profile (file 10, Schema 11.3)" },
+        "clock":        { "type": "array", "items": { "type": "integer" }, "description": "Virtual tick values delivered by the scheduler" },
+        "display":      { "type": "array", "items": { "type": "object" }, "description": "Canonical avui.display/v1 display lists, one per frame" }
+      }
+    },
+    "redaction":  { "type": "object", "required": ["applied"],
+                    "properties": { "applied": { "type": "boolean" },
+                                    "policy": { "type": "string" } } },
+    "truncation": { "type": "object", "description": "Present when the size ceiling finalized the file: truncated marker and bounds" },
+    "integrity":  { "type": "object", "required": ["algorithm", "digest"],
+                    "properties": { "algorithm": { "const": "sha256" },
+                                    "digest": { "type": "string", "description": "sha256: over the canonical bytes with integrity.digest zeroed; covers reconstruction automatically" } } }
+  }
+}
+```
+
+Skeleton invariants (AVUI-SER-021…024, AVUI-SER-029): the envelope is one canonical JSON document — UTF-8, sorted keys, no insignificant whitespace, finite numbers only — with no binary segment or framing in v1; every stream, including the embedded document, passes the shared redaction filter before write, so recordings contain no recoverable secrets; and readers reject unknown envelope members with a stable structured error (whole-file rejection), so the pre-update reader cannot silently half-consume a reconstructable recording. The `reconstruction` member, `header.determinism`, and the replay-metadata fields of ADR-0003 §7 (`mode`, `strategy`, `reconstructable`, `redacted`, `determinism_wall_clock_observed`; record metadata gains `reconstructable` and `redacted`) are additive and optional.
 
 **MCP tool/resource/prompt mapping.** The MCP adapter publishes exactly three surfaces, each a projection of the control plane ([file 10, Table 11.1]; AVUI-MCP-001…004): resources are read-only context produced by `get`/`inspect`/`watch` envelopes under `tree.read`/`state.read` grants; tools are author-exposed commands translating to `command.invoke`, `property.set`, or other catalog envelopes, with input schemas derived from the command's typed argument declaration and results in MCP structured content plus a human-readable text fallback; prompts are parameterized operator workflows whose expansion yields content only. Discovery (`server/discover`, then exposure-filtered `tools/list`, `resources/list`, `prompts/list`) reflects author exposure, never the session's grant set (AVUI-MCP-006). Illustrative message exchange (owned semantics per [file 10, §11.4.2, §11.7.2]):
 
