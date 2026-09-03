@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from avui.errors import LayoutError
+from avui.errors import ArgumentError, LayoutError
 
 MAX_CELLS_VALUE = 1_000_000
 MAX_PERCENT_VALUE = 10_000
@@ -46,7 +46,11 @@ class Bound:
 
     def __post_init__(self) -> None:
         if not isinstance(self.unit, BoundUnit):
-            raise TypeError("layout bound unit must be a BoundUnit")
+            raise ArgumentError(
+                "layout bound unit must be a BoundUnit",
+                parameter="unit",
+                source="avui.layout.Bound",
+            )
         limit = MAX_CELLS_VALUE if self.unit is BoundUnit.CELLS else MAX_PERCENT_VALUE
         _checked(f"{self.unit.value} bound", self.value, 0, limit)
 
@@ -75,9 +79,17 @@ class Length:
         if not isinstance(self.kind, LengthKind) or not isinstance(
             self.inner_kind, LengthKind
         ):
-            raise TypeError("layout length kinds must be LengthKind values")
+            raise ArgumentError(
+                "layout length kinds must be LengthKind values",
+                parameter="kind/inner_kind",
+                source="avui.layout.Length",
+            )
         if not isinstance(self.minimum, Bound) or not isinstance(self.maximum, Bound):
-            raise TypeError("minmax bounds must be Bound values")
+            raise ArgumentError(
+                "minmax bounds must be Bound values",
+                parameter="minimum/maximum",
+                source="avui.layout.Length",
+            )
         if self.kind is LengthKind.CELLS:
             _checked("cells", self.value, 0, MAX_CELLS_VALUE)
         elif self.kind is LengthKind.PERCENT:
@@ -120,7 +132,11 @@ class Length:
     @classmethod
     def minmax(cls, inner: Length, minimum: Bound, maximum: Bound) -> Length:
         if not isinstance(inner, Length):
-            raise TypeError("minmax inner value must be a Length")
+            raise ArgumentError(
+                "minmax inner value must be a Length",
+                parameter="inner",
+                source="avui.layout.Length.minmax",
+            )
         if inner.kind is LengthKind.MINMAX:
             raise UnitError("avui.layout: minmax cannot clamp another minmax")
         return cls(
@@ -261,7 +277,11 @@ class _Parser:
 
 def parse_length(text: str) -> Length:
     if not isinstance(text, str):
-        raise TypeError("layout length spelling must be a string")
+        raise ArgumentError(
+            "layout length spelling must be a string",
+            parameter="text",
+            source="avui.layout.parse_length",
+        )
     parser = _Parser(text)
     parser.skip_space()
     if parser.position == len(text):
@@ -275,14 +295,22 @@ def parse_length(text: str) -> Length:
 
 def resolve_bound(bound: Bound, available: int) -> int:
     if not isinstance(bound, Bound) or type(available) is not int:
-        raise TypeError("resolve_bound requires a Bound and integer extent")
+        raise ArgumentError(
+            "resolve_bound requires a Bound and integer extent",
+            parameter="bound/available",
+            source="avui.layout.resolve_bound",
+        )
     extent = max(available, 0)
     return bound.value if bound.unit is BoundUnit.CELLS else bound.value * extent // 100
 
 
 def resolve_absolute(length: Length, available: int) -> int:
     if not isinstance(length, Length) or type(available) is not int:
-        raise TypeError("resolve_absolute requires a Length and integer extent")
+        raise ArgumentError(
+            "resolve_absolute requires a Length and integer extent",
+            parameter="length/available",
+            source="avui.layout.resolve_absolute",
+        )
     kind = length.effective_kind
     if kind is LengthKind.CELLS:
         value = length.effective_value
@@ -299,7 +327,11 @@ def resolve_absolute(length: Length, available: int) -> int:
 
 def length_to_json(length: Length) -> str:
     if not isinstance(length, Length):
-        raise TypeError("length_to_json requires a Length")
+        raise ArgumentError(
+            "length_to_json requires a Length",
+            parameter="length",
+            source="avui.layout.length_to_json",
+        )
     return str(length)
 
 

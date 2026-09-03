@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from avui.core import Size
+from avui.errors import ArgumentError
 
 
 class OverflowPolicy(str, Enum):
@@ -82,13 +83,29 @@ def resolve_overflow(
     if not isinstance(policy_x, OverflowPolicy) or not isinstance(
         policy_y, OverflowPolicy
     ):
-        raise TypeError("overflow policies must be OverflowPolicy values")
+        raise ArgumentError(
+            "overflow policies must be OverflowPolicy values",
+            parameter="policy_x/policy_y",
+            source="avui.layout.resolve_overflow",
+        )
     if not isinstance(measured, Size) or not isinstance(arranged, Size):
-        raise TypeError("overflow resolution requires measured and arranged Size")
+        raise ArgumentError(
+            "overflow resolution requires measured and arranged Size",
+            parameter="measured/arranged",
+            source="avui.layout.resolve_overflow",
+        )
     if not isinstance(placement, EllipsisPlacement):
-        raise TypeError("ellipsis placement must be an EllipsisPlacement")
+        raise ArgumentError(
+            "ellipsis placement must be an EllipsisPlacement",
+            parameter="placement",
+            source="avui.layout.resolve_overflow",
+        )
     if type(reduced_motion) is not bool:
-        raise TypeError("reduced_motion must be a boolean")
+        raise ArgumentError(
+            "reduced_motion must be a boolean",
+            parameter="reduced_motion",
+            source="avui.layout.resolve_overflow",
+        )
     overflow_x = measured.width > arranged.width
     overflow_y = measured.height > arranged.height
     x = _apply(policy_x, overflow_x, reduced_motion)

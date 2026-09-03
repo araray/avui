@@ -8,6 +8,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Sequence
 
 from avui.core import Rect, Size, Visibility
+from avui.errors import ArgumentError
 
 from .box import BoxModel
 from .overflow import EllipsisPlacement, OverflowPolicy
@@ -23,13 +24,21 @@ class Axis(str, Enum):
 
 def cross_axis(axis: Axis) -> Axis:
     if not isinstance(axis, Axis):
-        raise TypeError("layout axis must be an Axis")
+        raise ArgumentError(
+            "layout axis must be an Axis",
+            parameter="axis",
+            source="avui.layout.cross_axis",
+        )
     return Axis.VERTICAL if axis is Axis.HORIZONTAL else Axis.HORIZONTAL
 
 
 def extent_on(size: Size, axis: Axis) -> int:
     if not isinstance(size, Size) or not isinstance(axis, Axis):
-        raise TypeError("extent_on requires Size and Axis values")
+        raise ArgumentError(
+            "extent_on requires Size and Axis values",
+            parameter="size/axis",
+            source="avui.layout.extent_on",
+        )
     return size.width if axis is Axis.HORIZONTAL else size.height
 
 
@@ -54,13 +63,31 @@ class LayoutContext:
 
     def __post_init__(self) -> None:
         if type(self.epoch) is not int or self.epoch < 0:
-            raise ValueError("layout epoch must be non-negative")
+            raise ArgumentError(
+                "layout epoch must be non-negative",
+                parameter="epoch",
+                source="avui.layout.LayoutContext",
+                context={"minimum": 0},
+            )
         if type(self.pass_number) is not int or self.pass_number < 0:
-            raise ValueError("layout pass number must be non-negative")
+            raise ArgumentError(
+                "layout pass number must be non-negative",
+                parameter="pass_number",
+                source="avui.layout.LayoutContext",
+                context={"minimum": 0},
+            )
         if not isinstance(self.cause, InvalidationCause):
-            raise TypeError("layout cause must be an InvalidationCause")
+            raise ArgumentError(
+                "layout cause must be an InvalidationCause",
+                parameter="cause",
+                source="avui.layout.LayoutContext",
+            )
         if type(self.reduced_motion) is not bool:
-            raise TypeError("reduced_motion must be a boolean")
+            raise ArgumentError(
+                "reduced_motion must be a boolean",
+                parameter="reduced_motion",
+                source="avui.layout.LayoutContext",
+            )
 
 
 class LayoutNode(ABC):
@@ -96,7 +123,11 @@ class LayoutNode(ABC):
 
     def overflow_policy(self, axis: Axis) -> OverflowPolicy:
         if not isinstance(axis, Axis):
-            raise TypeError("layout axis must be an Axis")
+            raise ArgumentError(
+                "layout axis must be an Axis",
+                parameter="axis",
+                source="avui.layout.LayoutNode.overflow_policy",
+            )
         return OverflowPolicy.CLIP
 
     @property
