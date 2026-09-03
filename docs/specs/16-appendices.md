@@ -852,6 +852,57 @@ Record invariants (AVUI-CTL-023): every external-agent request, capability decis
 
 Skeleton invariants (AVUI-SER-021…024, AVUI-SER-029): the envelope is one canonical JSON document — UTF-8, sorted keys, no insignificant whitespace, finite numbers only — with no binary segment or framing in v1; every stream, including the embedded document, passes the shared redaction filter before write, so recordings contain no recoverable secrets; and readers reject unknown envelope members with a stable structured error (whole-file rejection), so the pre-update reader cannot silently half-consume a reconstructable recording. The `reconstruction` member, `header.determinism`, and the replay-metadata fields of ADR-0003 §7 (`mode`, `strategy`, `reconstructable`, `redacted`, `determinism_wall_clock_observed`; record metadata gains `reconstructable` and `redacted`) are additive and optional.
 
+**Schema 17.8 — `avui.widget-state/v1` snapshot section (owned by [file 13, §14.1.1]; registration metadata per [file 05, §6.5]; new per ADR-0004).**
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://avui.dev/schemas/avui.widget-state/v1",
+  "title": "AVUI custom-widget persisted-state section",
+  "description": "Carried as the `widget-state` section of the avui.snapshot/v1 envelope (Schema 17.2); the envelope sections map is open, so no envelope-schema change was required. Version scope: this section's own integer version is the envelope spelling version (starts at 1) and is governed by AVUI-SER-006; AVUI-WID-033 governs each entry's payload version inside it (ADR-0004).",
+  "type": "object",
+  "required": ["schema", "version", "fields"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "avui.widget-state/v1" },
+    "version": { "type": "integer", "minimum": 1 },
+    "fields": {
+      "type": "object",
+      "description": "One entry per widget instance, keyed by the resolved stable ID, emitted in ascending stable-ID order; at most 4,096 entries; covered by the envelope integrity.digest (no separate per-widget digest).",
+      "maxProperties": 4096,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^.{1,256}$": {
+          "type": "object",
+          "required": ["type", "state_version", "state"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "Registered external name from the widget registry (reverse-domain form for third parties, e.g. com.acme.sparkline); never an implementation class or module path (AVUI-PLG-003).",
+              "$ref": "#/$defs/text"
+            },
+            "state_version": {
+              "description": "Widget registration's state_version at capture time (uint32 domain). Version 0 never appears in a written snapshot (a registration whose state_version is 0 declares no persisted state); the per-widget state schema id is derived, not stored: avui.widget-state/<registered-name>/v<state_version>.",
+              "type": "integer", "minimum": 1, "maximum": 4294967295
+            },
+            "state": {
+              "description": "Finite canonical-JSON object: no callables, no NaN/Infinity, nesting depth <= 32, per-entry byte ceiling persistence.max_widget_state_bytes (default 65536, minimum 1024).",
+              "type": "object"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 256,
+              "pattern": "^[^\\u0000]+$" }
+  }
+}
+```
+
+Entry invariants: a widget whose registration declares no persisted fields produces no entry (no empty envelopes); the section appears only when the application opts in with `persistence.widget_state: capture` ([file 13, §14.1.1]); per-entry failures default only the affected widget, and only envelope-level conditions skip the whole section.
+
 **MCP tool/resource/prompt mapping.** The MCP adapter publishes exactly three surfaces, each a projection of the control plane ([file 10, Table 11.1]; AVUI-MCP-001…004): resources are read-only context produced by `get`/`inspect`/`watch` envelopes under `tree.read`/`state.read` grants; tools are author-exposed commands translating to `command.invoke`, `property.set`, or other catalog envelopes, with input schemas derived from the command's typed argument declaration and results in MCP structured content plus a human-readable text fallback; prompts are parameterized operator workflows whose expansion yields content only. Discovery (`server/discover`, then exposure-filtered `tools/list`, `resources/list`, `prompts/list`) reflects author exposure, never the session's grant set (AVUI-MCP-006). Illustrative message exchange (owned semantics per [file 10, §11.4.2, §11.7.2]):
 
 ```json
