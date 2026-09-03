@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "avui.control.config.reload/v1",
+  "title": "AVUI config.reload argument and result schemas",
+  "$defs": {
+    "ConfigReloadArguments": {
+      "type": "object",
+      "required": ["document", "documentDigest"],
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "description": "Canonical serialization of the new avui.app/v1 document — the same canonical form `avui config normalize` emits, with --set interpolation values already applied. Canonical JSON depth bound: 64 (file 14, 15.2.1 rule B4).",
+          "type": "object"
+        },
+        "documentDigest": {
+          "description": "SHA-256 of the canonical serialization of `document`; lets the receiver reject a truncated or transcoded payload before validation.",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "allow": {
+          "description": "Closed object: omitted keys equal false, and unknown members are validation failures, not ignored extensions. There is no way to admit a restart-required delta.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "providerRestart": {
+              "description": "Admit deltas classified provider-restart (default false).",
+              "type": "boolean",
+              "default": false
+            },
+            "viewRebuild": {
+              "description": "Admit deltas classified view-rebuild (default false).",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        }
+      }
+    },
+    "ConfigReloadResult": {
+      "type": "object",
+      "required": ["generation", "outcome", "applied", "rejected", "diagnostics"],
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "description": "Application-local configuration generation (uint64); advances only on applied and is returned unchanged on rejected.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "outcome": {
+          "description": "A rejected delta is a completed operation, not a failed one: the envelope result status is completed with this ConfigReloadResult as its value.",
+          "enum": ["applied", "rejected"]
+        },
+        "applied": {
+          "$ref": "#/$defs/changeReportList"
+        },
+        "rejected": {
+          "$ref": "#/$defs/changeReportList"
+        },
+        "diagnostics": {
+          "description": "Lint-shaped records of file 07, Schema 8.3 (avui.lints/v1); at most 256 per result.",
+          "type": "array",
+          "maxItems": 256,
+          "items": {"type": "object"}
+        }
+      }
+    },
+    "changeReportList": {
+      "description": "Changes are reported separately (AVUI-CLI-006): on applied, `applied` lists every change and `rejected` is empty; on rejected, the reverse. Ordering is deterministic: canonical document path order (byte-wise on the dot-path). At most 4,096 entries; overflow truncates deterministically with a final entry whose `detail` names the truncation count.",
+      "type": "array",
+      "maxItems": 4096,
+      "items": {
+        "type": "object",
+        "required": ["path", "action", "classification"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Canonical document dot-path; at most 1,024 bytes.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "action": {
+            "description": "Applied change action (for example added, updated, removed).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "classification": {
+            "description": "Exactly one of the four closed delta classes (ADR-0002, D4).",
+            "enum": ["live-safe", "provider-restart", "view-rebuild", "restart-required"]
+          },
+          "detail": {
+            "description": "At most 256 Unicode scalar values, single-line, sanitized: no secret values, no control characters (file 14, 15.1.2 rules apply).",
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+          }
+        }
+      }
+    }
+  }
+}

@@ -84,6 +84,18 @@ Snapshots are bounded in size and write frequency [retained item 120; D-19; SRC-
 
 Concurrency uses locking and per-instance files. A running instance holds an advisory lock on `<app>.lock` containing its instance ID. A second instance of the same application that cannot acquire the lock does not write to the shared file: it either runs with persistence disabled (`--no-persist` semantics, `persistence.multi_instance: disable`, the default) or writes a per-instance file `<app>.snapshot.<instance-id>.json` (`persistence.multi_instance: per-instance`); two writers never interleave on one file. On platforms supporting POSIX-style permissions, snapshot files are created mode `0600` and state directories mode `0700`; where the platform has no equivalent, the documentation records the gap in the capability profile ([file 10, Schema 11.3]) rather than silently weakening the rule. Secrets are excluded by construction (AVUI-SER-004): nothing in the storage layer ever handles a resolved secret value, so file permissions are defense in depth, not the primary control.
 
+**The `avui.instance/v1` instance-state record.** When the running instance's document enables its local control endpoint (`control.endpoint` under [file 07, §8.6.3]), the instance writes one additional defined artifact beside the lock file: the **`avui.instance/v1` record**, which addresses the endpoint for internal consumers such as `avui reload` ([file 07, §8.6.1]). The record is written atomically (the same temp-file/rename discipline as AVUI-SER-010) when the endpoint is enabled and is removed at clean exit; it has exactly the closed shape
+
+```json
+{ "schema": "avui.instance/v1",
+  "instanceId": "inst_01JZK4M6T4",
+  "pid": 4311,
+  "startedAt": "2026-09-03T10:14:03.512Z",
+  "endpoint": { "path": "/home/u/.local/state/avui/notes/notes.control.sock" } }
+```
+
+A stale record (dead PID, refused connect) is an environment fault reported by the CLI, and `doctor` may report staleness; nothing but the owning instance ever writes or removes its own record. The record is deliberately separate from `<app>.lock` (AVUI-SER-012): the lock is an advisory snapshot-writer lock, and keeping each artifact single-purpose lets an instance run with persistence disabled (`--no-persist`) while still exposing a reload endpoint. A crash-orphaned record is inert — its endpoint is gone — and is reported as stale rather than trusted.
+
 **Table 14.4 — Normative requirements: storage mechanics**
 
 | Canonical ID | Normative statement | Verification method | Release applicability | Provenance |
@@ -330,7 +342,7 @@ AVUI is infrastructure used to build other applications; framework behavior must
 | Signal | Content | Bound / sampling | Primary surface |
 |---|---|---|---|
 | Structured logs | Named loggers `avui.lifecycle`, `avui.input`, `avui.event`, `avui.command`, `avui.focus`, `avui.layout`, `avui.render`, `avui.backend`, `avui.provider`, `avui.binding`, `avui.config`, `avui.persistence`, `avui.plugin`, `avui.performance`; structured fields, never free-text-only | Bounded ring per logger (default 4,096 entries); per-category levels; high-frequency categories (`render`, `input`) support sampling | Diagnostics sink → file, overlay, `inspect` |
-| Metrics | Queue depth and maximum; events by type; dropped/coalesced messages; frame count and duration distribution; style/layout/paint/diff/commit stage durations; changed cells and full-frame count; invalidations by class/source; provider latency, errors, stale duration, retries; command duration and failures; task count and cancellation latency; widget count, mounted depth, virtualized item count | Fixed-window counters and bounded histograms; collection disableable | Metrics endpoint of the control plane; overlay; `doctor` |
+| Metrics | Queue depth and maximum; events by type; dropped/coalesced messages; frame count and duration distribution; style/layout/paint/diff/commit stage durations; changed cells and full-frame count; invalidations by class/source; provider latency, errors, stale duration, retries; command duration and failures; task count and cancellation latency; widget count, mounted depth, virtualized item count; configuration reload count by outcome and by delta classification (`live-safe`, `provider-restart`, `view-rebuild`, `restart-required`), apply/rollback duration, and the application-local configuration generation (ADR-0002) | Fixed-window counters and bounded histograms; collection disableable | Metrics endpoint of the control plane; overlay; `doctor` |
 | Traces | Correlation IDs (`traceId`) threading raw input → normalized event → target path → command → state change → invalidation → layout → paint → backend commit, per [file 10, Schema 11.2] correlation | Bounded trace buffer; sampling for high-frequency chains; sensitive fields redacted before entry | Inspector event view; replay correlation |
 | Debug overlay | Layout boxes, clipping rectangles, focusability/tab order, dirty/damaged regions, repaint-frequency heatmap, cell-width anomalies, z-order and hit-test targets | Frame-local; no retention | In-application overlay |
 | Inspector | §14.4.2 views | Bounded event/invalidation history | In-application + headless `inspect` |

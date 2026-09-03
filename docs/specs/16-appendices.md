@@ -663,7 +663,7 @@ All protocol content in this section is owned by [file 10] and republished here 
     "method":     { "type": "string", "enum": ["inspect", "list", "get", "watch", "command.invoke",
                     "property.set", "focus.set", "selection.apply", "scroll.to", "input.inject",
                     "provider.refresh", "binding.update", "model.export", "snapshot.capture",
-                    "snapshot.restore", "approval.decide", "lifecycle.control"] },
+                    "snapshot.restore", "approval.decide", "lifecycle.control", "config.reload"] },
     "target":     { "type": "string", "description": "avui:// address per file 02, Schema 3.1; list/inspect may address the bare application scope" },
     "arguments":  { "type": "object", "description": "Validated against the operation's argument schema before capability checks are acted on" },
     "capabilityToken": { "type": "string",
@@ -679,7 +679,68 @@ All protocol content in this section is owned by [file 10] and republished here 
 }
 ```
 
-Envelope invariants (AVUI-CTL-015…017): required fields are validated before execution; unresolvable or expired targets produce `address.unresolvable` with no structural-path fallback; evolution is additive within a major version — receivers ignore unknown fields (hence `additionalProperties: true`), operations are added only additively, and removing an operation or tightening a result schema requires a new major; the maximum serialized envelope defaults to 256 KiB with oversized envelopes rejected before argument parsing.
+Envelope invariants (AVUI-CTL-015…017): required fields are validated before execution; unresolvable or expired targets produce `address.unresolvable` with no structural-path fallback; evolution is additive within a major version — receivers ignore unknown fields (hence `additionalProperties: true`), operations are added only additively, and removing an operation or tightening a result schema requires a new major; the maximum serialized envelope defaults to 256 KiB (per-operation overrides declared in the catalog entry; [file 14, §15.2.1]) with oversized envelopes rejected before argument parsing.
+
+**`avui.control.config.reload/v1` request/result skeleton (owned by [file 10, §11.3.2, `config.reload`]; new per ADR-0002; the published JSON Schema artifact is `schemas/avui.control.config.reload.v1.schema.json`).**
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://avui.dev/schemas/avui.control.config.reload/v1",
+  "title": "AVUI validated configuration reload request and result",
+  "type": "object",
+  "required": ["arguments"],
+  "properties": {
+    "arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document", "documentDigest"],
+      "properties": {
+        "document":       { "type": "object", "description": "Canonical serialization of the new avui.app/v1 document (the form `avui config normalize` emits, --set interpolation applied)" },
+        "documentDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "SHA-256 of the canonical serialization of document; rejects truncated or transcoded payloads before validation" },
+        "allow": {
+          "type": "object", "additionalProperties": false,
+          "description": "Closed object; omitted keys equal false; unknown members are validation failures",
+          "properties": {
+            "providerRestart": { "type": "boolean", "default": false, "description": "Admit deltas classified provider-restart" },
+            "viewRebuild":     { "type": "boolean", "default": false, "description": "Admit deltas classified view-rebuild" }
+          }
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "title": "ConfigReloadResult",
+      "required": ["generation", "outcome", "applied", "rejected", "diagnostics"],
+      "additionalProperties": false,
+      "properties": {
+        "generation":  { "type": "integer", "minimum": 0, "maximum": 18446744073709551615, "description": "Application-local configuration generation; advances only on applied, unchanged on rejected" },
+        "outcome":     { "enum": ["applied", "rejected"], "description": "A rejected delta is a completed operation, not a failed one" },
+        "applied":     { "$ref": "#/$defs/changeReports" },
+        "rejected":    { "$ref": "#/$defs/changeReports" },
+        "diagnostics": { "type": "array", "maxItems": 256, "description": "Lint-shaped records of file 07, Schema 8.3" }
+      }
+    }
+  },
+  "$defs": {
+    "changeReports": {
+      "type": "array", "maxItems": 4096,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "action", "classification"],
+        "properties": {
+          "path":           { "type": "string", "maxLength": 1024, "description": "Canonical document dot-path" },
+          "action":         { "type": "string" },
+          "classification": { "enum": ["live-safe", "provider-restart", "view-rebuild", "restart-required"] },
+          "detail":         { "type": "string", "maxLength": 256, "description": "Single-line, sanitized; never carries values derived from secrets" }
+        }
+      }
+    }
+  }
+}
+```
+
+Skeleton invariants: the delta is computed and classified server-authoritatively by the instance against its own running configuration ([file 10, §11.3.2]); application is one writer-serialized transaction and the generation advances only after a successful commit; a rollback is a *failed* envelope result carrying `config.reload.failed` (Table 17.16), while a rejection is a *completed* result with `outcome: "rejected"`.
 
 **Schema 17.6 — Protocol audit record `avui.audit/v1` as a JSON Schema skeleton (owned by [file 10, §11.7.3, Schema 11.2]; storage per [file 13, §14.4.4]; redaction policy per [file 14, §15.2.4]).**
 
@@ -704,7 +765,7 @@ Envelope invariants (AVUI-CTL-015…017): required fields are validated before e
     "traceId":   { "type": "string", "description": "Correlates envelope, approval, execution, transcript, and tool-call records end to end" },
     "correlation": { "type": "object",
       "properties": { "transcriptBlockId": { "type": "string" }, "toolCallId": { "type": "string" } } },
-    "event":     { "type": "string", "description": "Closed set: session.*, capability.check, approval.*, operation.invoke, operation.result, data.export, input.inject, snapshot.capture, snapshot.restore, lifecycle.control, replay.marker" },
+    "event":     { "type": "string", "description": "Closed set: session.*, capability.check, approval.*, operation.invoke, operation.result, data.export, input.inject, snapshot.capture, snapshot.restore, lifecycle.control, config.reload, replay.marker" },
     "operation": { "type": "string" },
     "target":    { "type": "string" },
     "capabilityCheck": { "type": "object",
@@ -778,6 +839,7 @@ The full reconnect cycle — snapshot catch-up at 131, rebase of `C#9`/`C#10` to
 | `operation.cancelled` | protocol | no | Cooperative cancellation via the envelope's cancellation token | [file 10, Table 11.5] |
 | `validation.failed` | property / config | yes (after correction) | Argument or configuration validation rejected the change; carries source location | [file 10, §11.3.2]; [file 07, §8.5.1] |
 | `envelope.unsupported-version` | protocol | no | Unknown envelope major version; names the supported set | [file 10, §11.3.1] |
+| `config.reload.failed` | config | yes (after correction) | The validated delta failed during application and was rolled back; instance state unchanged; carries the first failing path and lifecycle state | [file 10, §11.3.2] (ADR-0002) |
 | `action.stale` | protocol | yes (rebase and resubmit) | AHP action rejected: base sequence or preconditions invalidated; carries the current head | [file 10, §11.5.3] |
 | `terminal.already_acquired` | runtime | no | Second `TerminalSession` acquisition on a terminal with an active session | [file 11, §12.2.2]; AVUI-CPP-019 |
 | `host.lost` | io | no (session-terminal) | `avui-host` crashed or violated the protocol; delivered on all outstanding operations | [file 11, §12.3.3]; AVUI-ABI-016 |
