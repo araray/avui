@@ -99,6 +99,7 @@ configure_file(
 # exported AVUI::render target below records that merged component boundary.
 add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/core/address.cpp
+    src/core/error.cpp
     src/core/persistence.cpp
     src/control/audit.cpp
     src/control/capability_profile.cpp
