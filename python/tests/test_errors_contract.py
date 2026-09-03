@@ -29,9 +29,7 @@ CORPUS_PATH = (
 
 
 def corpus() -> dict[str, Any]:
-    return cast(
-        dict[str, Any], json.loads(CORPUS_PATH.read_text(encoding="utf-8"))
-    )
+    return cast(dict[str, Any], json.loads(CORPUS_PATH.read_text(encoding="utf-8")))
 
 
 def apply_case(base: dict[str, Any], test_case: dict[str, Any]) -> dict[str, Any]:
@@ -182,8 +180,7 @@ def test_explicit_causes_are_sanitized_and_depth_bounded() -> None:
             "provider failed",
             code="io.provider_error",
             causes=[
-                {"type": "OSError", "message": f"cause {index}"}
-                for index in range(9)
+                {"type": "OSError", "message": f"cause {index}"} for index in range(9)
             ],
         )
 

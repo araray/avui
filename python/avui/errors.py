@@ -297,8 +297,10 @@ def _detect_removals(text: str) -> frozenset[str]:
         # ESC (0x1B) bytes are attributed to escape-sequence removal, never
         # double-counted as generic control-character removal.
         if (
-            codepoint < 0x20 and codepoint not in (0x09, 0x0A, 0x1B)
-        ) or codepoint == 0x7F or 0x80 <= codepoint <= 0x9F:
+            (codepoint < 0x20 and codepoint not in (0x09, 0x0A, 0x1B))
+            or codepoint == 0x7F
+            or 0x80 <= codepoint <= 0x9F
+        ):
             removed.add("control-characters")
             break
     return frozenset(removed)
@@ -636,9 +638,7 @@ class AvuiError(RuntimeError):
             selected_detail = "�"
 
         selected_remediation = remediation or self.default_remediation
-        _bounded_text(
-            selected_remediation, "error remediation", _MAX_REMEDIATION_BYTES
-        )
+        _bounded_text(selected_remediation, "error remediation", _MAX_REMEDIATION_BYTES)
         (
             selected_remediation,
             remediation_removed,
@@ -879,9 +879,7 @@ class AvuiError(RuntimeError):
         if self.lifecycle_state is not None:
             record["lifecycleState"] = self.lifecycle_state
         if self.sequence is not None:
-            record["sequence"] = {
-                key: self.sequence.get(key) for key in _SEQUENCE_KEYS
-            }
+            record["sequence"] = {key: self.sequence.get(key) for key in _SEQUENCE_KEYS}
         record["traceId"] = self.trace_id
         removed = set(self._removed)
         secrets_redacted = self._secrets_redacted
@@ -1080,10 +1078,7 @@ def validate_error_record(record: Mapping[str, object]) -> None:
             source=_SOURCE,
         )
     code = _validate_record_text(record, "code", _MAX_CODE_BYTES)
-    if (
-        _DOTTED_CODE.fullmatch(code) is None
-        and _CATALOG_CODE.fullmatch(code) is None
-    ):
+    if _DOTTED_CODE.fullmatch(code) is None and _CATALOG_CODE.fullmatch(code) is None:
         _argument_failure(
             "error record code must be a stable dotted or catalog identifier",
             parameter="code",
