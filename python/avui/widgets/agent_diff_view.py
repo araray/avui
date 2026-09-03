@@ -18,6 +18,7 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.core import Point, Rect, Size, Visibility
+from avui.errors import ArgumentError
 from avui.layout import LayoutContext
 from avui.render import Painter
 from avui.text import grapheme_count, graphemes, sanitize
@@ -103,8 +104,11 @@ class AgentDiffViewConfig:
         )
         for name, value, minimum, maximum in bounds:
             if type(value) is not int or not minimum <= value <= maximum:
-                raise ValueError(
-                    f"agent-diff-view {name} must be in [{minimum}, {maximum}]"
+                raise ArgumentError(
+                    f"agent-diff-view {name} must be in [{minimum}, {maximum}]",
+                    parameter=name,
+                    source="avui.widgets.AgentDiffViewConfig",
+                    context={"minimum": minimum, "maximum": maximum},
                 )
 
 
@@ -224,7 +228,11 @@ class AgentDiffModel:
     def __init__(self, config: AgentDiffViewConfig | None = None) -> None:
         self._config = config or AgentDiffViewConfig()
         if not isinstance(self._config, AgentDiffViewConfig):
-            raise TypeError("agent diff model config must be typed")
+            raise ArgumentError(
+                "agent diff model config must be typed",
+                parameter="config",
+                source="avui.widgets.AgentDiffModel.__init__",
+            )
         self._hunks: list[DiffHunk] = []
         self._retained_lines = 0
         self._retained_bytes = 0
@@ -325,20 +333,27 @@ class AgentDiffModel:
                     hunk.lines[added_begin + offset].changed_span = new_span
 
     def load_unified(self, source: str, diff_id: str, trace_id: str) -> None:
-        if not all(isinstance(value, str) for value in (source, diff_id, trace_id)):
-            raise TypeError("agent diff input and identities must be strings")
+        for name, value in (("source", source), ("diff_id", diff_id), ("trace_id", trace_id)):
+            if not isinstance(value, str):
+                raise ArgumentError(
+                    "agent diff input and identities must be strings",
+                    parameter=name,
+                    source="avui.widgets.AgentDiffModel.load_unified",
+                )
         diff_id, trace_id = sanitize(diff_id), sanitize(trace_id)
-        if (
-            not diff_id
-            or not trace_id
-            or len(diff_id.encode("utf-8")) > _MAX_IDENTITY_BYTES
-            or len(trace_id.encode("utf-8")) > _MAX_IDENTITY_BYTES
-            or "\n" in diff_id
-            or "\n" in trace_id
-        ):
-            raise ValueError(
-                "agent-diff-view requires one-line diff and trace IDs of at most 4096 bytes"
-            )
+        for name, value in (("diff_id", diff_id), ("trace_id", trace_id)):
+            if (
+                not value
+                or len(value.encode("utf-8")) > _MAX_IDENTITY_BYTES
+                or "\n" in value
+            ):
+                raise ArgumentError(
+                    "agent-diff-view requires one-line diff and trace IDs of "
+                    "at most 4096 bytes",
+                    parameter=name,
+                    source="avui.widgets.AgentDiffModel.load_unified",
+                    context={"maximum": _MAX_IDENTITY_BYTES},
+                )
         self._hunks.clear()
         self._retained_lines = self._retained_bytes = 0
         self._total_hunks = self._dropped_hunks = self._dropped_lines = 0
@@ -486,7 +501,11 @@ class AgentDiffModel:
 
     def add_observer(self, observer: Callable[[], None]) -> int:
         if not callable(observer):
-            raise TypeError("agent diff observer must be callable")
+            raise ArgumentError(
+                "agent diff observer must be callable",
+                parameter="observer",
+                source="avui.widgets.AgentDiffModel.add_observer",
+            )
         identifier = self._next_observer
         self._next_observer += 1
         self._observers[identifier] = observer
@@ -607,7 +626,11 @@ class AgentDiffView(DataWidget):
         self._owned_model = model is None
         self.model = model or AgentDiffModel(model_config)
         if not isinstance(self.model, AgentDiffModel):
-            raise TypeError("agent diff view model must be typed")
+            raise ArgumentError(
+                "agent diff view model must be typed",
+                parameter="model",
+                source="avui.widgets.AgentDiffView.__init__",
+            )
         projection = TextBufferConfig(
             self.model.config.max_projection_lines,
             self.model.config.max_line_bytes + 128,
@@ -665,7 +688,9 @@ class AgentDiffView(DataWidget):
 
     def set_mode(self, mode: DiffViewMode) -> bool:
         if not isinstance(mode, DiffViewMode):
-            raise TypeError("agent diff mode must be typed")
+            raise self._public_argument_failure(
+                "set_mode", "mode", "agent diff mode must be typed"
+            )
         return self._mode.set(mode.value)
 
     @property
@@ -687,7 +712,9 @@ class AgentDiffView(DataWidget):
 
     def select_hunk(self, index: int) -> bool:
         if type(index) is not int:
-            raise TypeError("diff hunk index must be an integer")
+            raise self._public_argument_failure(
+                "select_hunk", "index", "diff hunk index must be an integer"
+            )
         if not 0 <= index < self.model.retained_hunks or index == self._current_hunk:
             return False
         self._current_hunk = index

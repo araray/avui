@@ -18,6 +18,7 @@ from avui.commands import (
     valid_command_id,
 )
 from avui.core import Availability, Enablement, Point, Rect, Size
+from avui.errors import ArgumentError
 from avui.events import EventContext, EventRouter
 from avui.layout import EllipsisPlacement, LayoutContext
 from avui.render import Attr, Cursor, CursorShape, Painter
@@ -61,7 +62,11 @@ class _WordKind(str, Enum):
 
 def _input_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("TextInput requires a WidgetConfig")
+        raise ArgumentError(
+            "TextInput requires a WidgetConfig",
+            parameter="config",
+            source="avui.widgets.TextInput.__init__",
+        )
     return replace(
         config,
         type_name="TextInput" if config.type_name == "Widget" else config.type_name,
@@ -73,7 +78,11 @@ def _input_config(config: WidgetConfig) -> WidgetConfig:
 
 def _bounded_graphemes(value: str, count: int) -> str:
     if count < 0:
-        raise ValueError("grapheme bound must be non-negative")
+        raise ArgumentError(
+            "grapheme bound must be non-negative",
+            parameter="count",
+            source="avui.widgets.text_input._bounded_graphemes",
+        )
     return "".join(graphemes(value)[:count])
 
 
@@ -348,7 +357,9 @@ class TextInput(Widget):
 
     def set_mode(self, mode: TextInputMode) -> bool:
         if not isinstance(mode, TextInputMode):
-            raise TypeError("text input mode must be a TextInputMode")
+            raise self._public_argument_failure(
+                "set_mode", "mode", "text input mode must be a TextInputMode"
+            )
         return self._mode.set(mode.value)
 
     @property
@@ -361,9 +372,15 @@ class TextInput(Widget):
         extend_selection: bool = False,
     ) -> None:
         if not isinstance(cursor, GraphemeIndex):
-            raise TypeError("text input cursor must be a GraphemeIndex")
+            raise self._public_argument_failure(
+                "set_cursor", "cursor", "text input cursor must be a GraphemeIndex"
+            )
         if type(extend_selection) is not bool:
-            raise TypeError("text input selection extension must be a boolean")
+            raise self._public_argument_failure(
+                "set_cursor",
+                "extend_selection",
+                "text input selection extension must be a boolean",
+            )
         count = grapheme_count(self.value)
         clamped = GraphemeIndex(min(max(cursor.value, 0), count))
         if extend_selection and self._selection_anchor is None:
@@ -563,7 +580,9 @@ class TextInput(Widget):
 
     def insert(self, text: str) -> bool:
         if not isinstance(text, str):
-            raise TypeError("text input insertion must be a string")
+            raise self._public_argument_failure(
+                "insert", "text", "text input insertion must be a string"
+            )
         return self._apply_replacement(text, user_edit=True)
 
     def erase_backward(self) -> bool:
@@ -590,9 +609,15 @@ class TextInput(Widget):
 
     def move_cursor(self, delta: int, extend_selection: bool = False) -> bool:
         if type(delta) is not int:
-            raise TypeError("text cursor delta must be an integer")
+            raise self._public_argument_failure(
+                "move_cursor", "delta", "text cursor delta must be an integer"
+            )
         if type(extend_selection) is not bool:
-            raise TypeError("text selection extension must be a boolean")
+            raise self._public_argument_failure(
+                "move_cursor",
+                "extend_selection",
+                "text selection extension must be a boolean",
+            )
         current = self._cursor.value
         count = grapheme_count(self.value)
         target = min(max(current + delta, 0), count)
@@ -735,7 +760,7 @@ class TextInput(Widget):
             try:
                 result = validator(candidate)
                 if result is not None and not isinstance(result, str):
-                    raise TypeError("returned a non-string diagnostic")
+                    raise WidgetError("returned a non-string diagnostic")
                 error = result
             except Exception as exception:
                 error = f"validator {self.validator_name!r} failed: {exception}"
@@ -787,7 +812,11 @@ class TextInput(Widget):
 
     def declare_value_persistence(self, sensitivity: Sensitivity) -> None:
         if not isinstance(sensitivity, Sensitivity):
-            raise TypeError("text input persistence requires a Sensitivity")
+            raise self._public_argument_failure(
+                "declare_value_persistence",
+                "sensitivity",
+                "text input persistence requires a Sensitivity",
+            )
         if self.password:
             raise WidgetError(
                 "text-input.persistence: password values are never persisted"

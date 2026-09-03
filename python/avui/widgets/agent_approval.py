@@ -28,10 +28,11 @@ from avui.control import (
     ApprovalVerdict,
 )
 from avui.core import Visibility
+from avui.errors import ArgumentError
 from avui.input import make_chord
 from avui.runtime import Scheduler
 from avui.text import sanitize
-from avui.widget import InvalidationClass, WidgetConfig
+from avui.widget import InvalidationClass, WidgetConfig, WidgetError
 
 from .agent_diff_view import AgentDiffView
 from .button import Button
@@ -52,14 +53,29 @@ class ApprovalPreviewKind(str, Enum):
 def _bounded_preview_text(
     value: object, field: str, maximum: int, *, empty: bool = False
 ) -> str:
+    source = "avui.widgets.agent_approval._bounded_preview_text"
     if not isinstance(value, str) or (not empty and not value):
-        raise ValueError(f"approval preview {field} must be bounded text")
+        raise ArgumentError(
+            f"approval preview {field} must be bounded text",
+            parameter=field,
+            source=source,
+            context={"maximum": maximum},
+        )
     try:
         encoded = value.encode("utf-8")
     except UnicodeError as error:
-        raise ValueError(f"approval preview {field} must be valid Unicode") from error
+        raise ArgumentError(
+            f"approval preview {field} must be valid Unicode",
+            parameter=field,
+            source=source,
+        ) from error
     if b"\0" in encoded or len(encoded) > maximum:
-        raise ValueError(f"approval preview {field} must be bounded text")
+        raise ArgumentError(
+            f"approval preview {field} must be bounded text",
+            parameter=field,
+            source=source,
+            context={"maximum": maximum},
+        )
     return value
 
 
@@ -71,7 +87,11 @@ class ApprovalPreview:
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, ApprovalPreviewKind):
-            raise TypeError("approval preview kind must be an ApprovalPreviewKind")
+            raise ArgumentError(
+                "approval preview kind must be an ApprovalPreviewKind",
+                parameter="kind",
+                source="avui.widgets.agent_approval.ApprovalPreview",
+            )
         _bounded_preview_text(
             self.title, "title", MAX_APPROVAL_PREVIEW_TITLE_BYTES, empty=True
         )
@@ -92,7 +112,11 @@ def _internal_config(identifier: str, type_name: str, role: str) -> WidgetConfig
 
 def _approval_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("AgentApproval requires a WidgetConfig")
+        raise ArgumentError(
+            "AgentApproval requires a WidgetConfig",
+            parameter="config",
+            source="avui.widgets.AgentApproval.__init__",
+        )
     return replace(
         config,
         type_name=(
@@ -579,7 +603,9 @@ class AgentApproval(Dialog):
                     "Preview unavailable: the referenced proposal is not retained."
                 )
             elif not isinstance(preview, ApprovalPreview):
-                raise TypeError("approval preview resolver returned an invalid value")
+                raise WidgetError(
+                    "approval preview resolver returned an invalid value"
+                )
             elif preview.kind is ApprovalPreviewKind.UNIFIED_DIFF:
                 try:
                     self._diff_view.model.load_unified(
