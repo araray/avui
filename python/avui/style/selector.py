@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import unicodedata
 
+from avui.errors import ArgumentError
 from avui.tags import (
     MAX_QUERY_DEPTH,
     MAX_QUERY_LENGTH,
@@ -133,9 +134,17 @@ def compile_selector(
     types: TypeRegistry | None = None,
 ) -> SelectorResult:
     if not isinstance(text, str):
-        raise TypeError("style selector text must be a string")
+        raise ArgumentError(
+            "style selector text must be a string",
+            parameter="text",
+            source="avui.style.compile_selector",
+        )
     if types is not None and not isinstance(types, TypeRegistry):
-        raise TypeError("types must be a TypeRegistry or None")
+        raise ArgumentError(
+            "types must be a TypeRegistry or None",
+            parameter="types",
+            source="avui.style.compile_selector",
+        )
     normalized_input = unicodedata.normalize("NFC", text.strip(_TRIM_WHITESPACE))
     diagnostics: list[Diagnostic] = []
 

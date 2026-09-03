@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from avui.backend.capabilities import CapabilityProfile, ColorLevel
+from avui.errors import ArgumentError
 from avui.render import Attr, DamageSet, Style, degrade_style
 from avui.runtime import Lane, Message, PostResult, RuntimeQueue
 from avui.tags import TaggableNode
@@ -17,6 +18,14 @@ from .theme import (
     StateOverlay,
     select_glyph_set,
 )
+
+
+def _engine_argument(
+    message: str,
+    parameter: str,
+    source: str,
+) -> ArgumentError:
+    return ArgumentError(message, parameter=parameter, source=source)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,9 +54,17 @@ class StyleEngine:
         capabilities: CapabilityProfile,
     ) -> None:
         if not isinstance(theme, CompiledTheme):
-            raise TypeError("style engine theme must be a CompiledTheme")
+            raise _engine_argument(
+                "style engine theme must be a CompiledTheme",
+                "theme",
+                "avui.style.StyleEngine",
+            )
         if not isinstance(capabilities, CapabilityProfile):
-            raise TypeError("style engine capabilities must be a CapabilityProfile")
+            raise _engine_argument(
+                "style engine capabilities must be a CapabilityProfile",
+                "capabilities",
+                "avui.style.StyleEngine",
+            )
         self._theme = theme
         self._capabilities = capabilities
         self._theme_epoch = 0
@@ -123,7 +140,11 @@ class StyleEngine:
 
     def resolve_part(self, node: TaggableNode, part: str) -> Style:
         if not isinstance(part, str):
-            raise TypeError("style part must be a string")
+            raise _engine_argument(
+                "style part must be a string",
+                "part",
+                "avui.style.StyleEngine.resolve_part",
+            )
         parts = self._entry(node).part_cache()
         cached = parts.get(part)
         if cached is not None:
@@ -159,13 +180,21 @@ class StyleEngine:
 
     def set_capabilities(self, capabilities: CapabilityProfile) -> None:
         if not isinstance(capabilities, CapabilityProfile):
-            raise TypeError("capabilities must be a CapabilityProfile")
+            raise _engine_argument(
+                "capabilities must be a CapabilityProfile",
+                "capabilities",
+                "avui.style.StyleEngine.set_capabilities",
+            )
         self._capabilities = capabilities
         self.invalidate_tree()
 
     def set_reduced_motion(self, enabled: bool) -> None:
         if type(enabled) is not bool:
-            raise TypeError("reduced-motion flag must be a boolean")
+            raise _engine_argument(
+                "reduced-motion flag must be a boolean",
+                "enabled",
+                "avui.style.StyleEngine.set_reduced_motion",
+            )
         if enabled == self._reduced_motion:
             return
         self._reduced_motion = enabled
@@ -178,9 +207,17 @@ class StyleEngine:
         damage: DamageSet | None = None,
     ) -> None:
         if not isinstance(theme, CompiledTheme):
-            raise TypeError("theme change requires a CompiledTheme")
+            raise _engine_argument(
+                "theme change requires a CompiledTheme",
+                "theme",
+                "avui.style.StyleEngine.apply_theme_change",
+            )
         if damage is not None and not isinstance(damage, DamageSet):
-            raise TypeError("theme damage target must be a DamageSet or None")
+            raise _engine_argument(
+                "theme damage target must be a DamageSet or None",
+                "damage",
+                "avui.style.StyleEngine.apply_theme_change",
+            )
         self._theme = theme
         self._cache.clear()
         self._theme_epoch += 1
@@ -199,7 +236,11 @@ class StyleEngine:
         damage: DamageSet | None = None,
     ) -> PostResult:
         if not isinstance(queue, RuntimeQueue):
-            raise TypeError("theme change queue must be a RuntimeQueue")
+            raise _engine_argument(
+                "theme change queue must be a RuntimeQueue",
+                "queue",
+                "avui.style.StyleEngine.post_theme_change",
+            )
         return queue.post(
             Message(
                 Lane.INTERNAL,
@@ -221,7 +262,11 @@ class StyleEngine:
         force_ascii: bool = False,
     ) -> StateIndicator:
         if not isinstance(state, StateOverlay):
-            raise TypeError("indicator state must be a StateOverlay")
+            raise _engine_argument(
+                "indicator state must be a StateOverlay",
+                "state",
+                "avui.style.StyleEngine.indicator",
+            )
         indicator = self._theme.indicators[list(StateOverlay).index(state)]
         glyph = indicator.glyph
         if glyph is None:
