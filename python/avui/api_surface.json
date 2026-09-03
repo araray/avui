@@ -158,6 +158,12 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
           }
         ],
         "return": "None"
@@ -206,6 +212,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -234,6 +246,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -264,6 +330,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -292,6 +364,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -340,6 +466,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -368,6 +500,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -398,6 +584,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -426,6 +618,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -492,6 +738,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -520,6 +772,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -550,6 +856,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -578,6 +890,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -642,6 +1008,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -670,6 +1042,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -744,6 +1170,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -772,6 +1204,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -802,6 +1288,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -830,6 +1322,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -866,6 +1412,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -894,6 +1446,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -924,6 +1530,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -952,6 +1564,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -982,6 +1648,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -1010,6 +1682,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -1040,6 +1766,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -1068,6 +1800,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -1098,6 +1884,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -1126,6 +1918,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -1213,6 +2059,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -1241,6 +2093,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -1713,6 +2619,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -1741,6 +2653,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -4238,6 +5204,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -4266,6 +5238,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -4597,6 +5623,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -4625,6 +5657,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -5969,6 +7055,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -5997,6 +7089,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -6047,6 +7193,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -6075,6 +7227,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -6807,6 +8013,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -6835,6 +8047,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -9324,6 +10590,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -9352,6 +10624,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
@@ -11427,6 +12753,12 @@
             "name": "category"
           },
           {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
             "annotation": "bool | None",
             "default": null,
             "kind": "keyword-only",
@@ -11455,6 +12787,60 @@
             "default": null,
             "kind": "keyword-only",
             "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
           }
         ],
         "return": "None"
