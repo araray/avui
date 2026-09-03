@@ -4,10 +4,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from avui.errors import ArgumentError
 from avui.layout import EllipsisPlacement
 from avui.text import TextPolicy, grapheme_width, graphemes, text_width
 
 ELLIPSIS = "…"
+_SOURCE = "avui.widgets.text"
+
+
+def _text_argument(message: str, parameter: str, source: str) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,7 +31,9 @@ def first_line(text: str) -> tuple[str, bool]:
     """Return the first LF-delimited line and whether more text followed."""
 
     if not isinstance(text, str):
-        raise TypeError("first_line text must be a string")
+        raise _text_argument(
+            "first_line text must be a string", "text", f"{_SOURCE}.first_line"
+        )
     line, separator, _rest = text.partition("\n")
     return line, bool(separator)
 
@@ -30,9 +42,17 @@ def truncate_graphemes(text: str, maximum: int) -> str:
     """Bound text by extended grapheme clusters; zero means unbounded."""
 
     if not isinstance(text, str):
-        raise TypeError("truncate_graphemes text must be a string")
+        raise _text_argument(
+            "truncate_graphemes text must be a string",
+            "text",
+            f"{_SOURCE}.truncate_graphemes",
+        )
     if type(maximum) is not int or maximum < 0:
-        raise ValueError("grapheme limit must be a non-negative integer")
+        raise _text_argument(
+            "grapheme limit must be a non-negative integer",
+            "maximum",
+            f"{_SOURCE}.truncate_graphemes",
+        )
     if maximum == 0:
         return text
     return "".join(graphemes(text)[:maximum])
@@ -64,11 +84,21 @@ def ellipsize(
     """Fit text to cells without splitting a grapheme or wide footprint."""
 
     if not isinstance(text, str):
-        raise TypeError("ellipsize text must be a string")
+        raise _text_argument(
+            "ellipsize text must be a string", "text", f"{_SOURCE}.ellipsize"
+        )
     if type(max_cells) is not int:
-        raise TypeError("ellipsize cell limit must be an integer")
+        raise _text_argument(
+            "ellipsize cell limit must be an integer",
+            "max_cells",
+            f"{_SOURCE}.ellipsize",
+        )
     if placement is not None and not isinstance(placement, EllipsisPlacement):
-        raise TypeError("ellipsis placement must be an EllipsisPlacement or None")
+        raise _text_argument(
+            "ellipsis placement must be an EllipsisPlacement or None",
+            "placement",
+            f"{_SOURCE}.ellipsize",
+        )
     maximum = max(max_cells, 0)
     selected = policy or TextPolicy()
     spans = _cluster_spans(text, selected)
@@ -113,11 +143,21 @@ def cell_window(
     """Return a fixed cell window, blanking partial wide graphemes and gaps."""
 
     if not isinstance(text, str):
-        raise TypeError("cell_window text must be a string")
+        raise _text_argument(
+            "cell_window text must be a string", "text", f"{_SOURCE}.cell_window"
+        )
     if type(start) is not int or start < 0:
-        raise ValueError("cell window start must be a non-negative integer")
+        raise _text_argument(
+            "cell window start must be a non-negative integer",
+            "start",
+            f"{_SOURCE}.cell_window",
+        )
     if type(cells) is not int or cells < 0:
-        raise ValueError("cell window width must be a non-negative integer")
+        raise _text_argument(
+            "cell window width must be a non-negative integer",
+            "cells",
+            f"{_SOURCE}.cell_window",
+        )
     spans = _cluster_spans(text, policy or TextPolicy())
     starts = {span.cell: span for span in spans if span.width > 0}
     output: list[str] = []

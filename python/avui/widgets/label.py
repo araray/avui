@@ -8,6 +8,7 @@ import math
 import weakref
 
 from avui.core import Point, Size
+from avui.errors import ArgumentError
 from avui.layout import EllipsisPlacement, LayoutContext
 from avui.render import Painter
 from avui.runtime import Scheduler
@@ -42,6 +43,17 @@ class MarqueeMode(str, Enum):
     BOUNCE = "bounce"
 
 
+_SOURCE = "avui.widgets.label"
+
+
+def _label_argument(message: str, parameter: str, source: str) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+    )
+
+
 def _one_of(value: str, choices: frozenset[str], property_name: str) -> str:
     if value not in choices:
         raise PropertyError(f"label.{property_name}: unknown value {value!r}")
@@ -62,7 +74,9 @@ def _positive_finite(value: float) -> float:
 
 def _label_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("Label requires a WidgetConfig")
+        raise _label_argument(
+            "Label requires a WidgetConfig", "config", f"{_SOURCE}._label_config"
+        )
     if config.type_name == "Widget":
         return replace(config, type_name="Label")
     return config
@@ -86,7 +100,11 @@ class Label(Widget):
             super().__init__(_label_config(config))
         else:
             if config is not None and not isinstance(config, str):
-                raise TypeError("Label requires text, a WidgetConfig, or None")
+                raise _label_argument(
+                    "Label requires text, a WidgetConfig, or None",
+                    "config",
+                    f"{_SOURCE}.Label.__init__",
+                )
             initial_text = config or ""
             super().__init__(id=id, type_name="Label")
         host = self.properties
@@ -219,7 +237,11 @@ class Label(Widget):
 
     def set_align(self, value: LabelAlign) -> bool:
         if not isinstance(value, LabelAlign):
-            raise TypeError("label alignment must be a LabelAlign")
+            raise _label_argument(
+                "label alignment must be a LabelAlign",
+                "value",
+                f"{_SOURCE}.Label.set_align",
+            )
         return self._align.set(value.value)
 
     @property
@@ -233,8 +255,10 @@ class Label(Widget):
 
     def set_ellipsis(self, value: EllipsisPlacement | None) -> bool:
         if value is not None and not isinstance(value, EllipsisPlacement):
-            raise TypeError(
-                "label ellipsis must be an EllipsisPlacement or None"
+            raise _label_argument(
+                "label ellipsis must be an EllipsisPlacement or None",
+                "value",
+                f"{_SOURCE}.Label.set_ellipsis",
             )
         return self._ellipsis.set("none" if value is None else value.value)
 
@@ -265,7 +289,11 @@ class Label(Widget):
 
     def set_marquee_speed(self, value: int | float) -> bool:
         if type(value) not in {int, float}:
-            raise TypeError("label marquee speed must be a number")
+            raise _label_argument(
+                "label marquee speed must be a number",
+                "value",
+                f"{_SOURCE}.Label.set_marquee_speed",
+            )
         return self._marquee_speed.set(float(value))
 
     @property
@@ -281,7 +309,11 @@ class Label(Widget):
 
     def set_marquee_mode(self, value: MarqueeMode) -> bool:
         if not isinstance(value, MarqueeMode):
-            raise TypeError("label marquee mode must be a MarqueeMode")
+            raise _label_argument(
+                "label marquee mode must be a MarqueeMode",
+                "value",
+                f"{_SOURCE}.Label.set_marquee_mode",
+            )
         return self._marquee_mode.set(value.value)
 
     @property

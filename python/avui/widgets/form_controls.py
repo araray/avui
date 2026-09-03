@@ -18,6 +18,7 @@ from avui.commands import (
     valid_command_id,
 )
 from avui.core import Availability, Enablement, Point, Size
+from avui.errors import ArgumentError
 from avui.events import EventContext, EventRouter
 from avui.layout import EllipsisPlacement, LayoutContext
 from avui.render import Painter
@@ -37,6 +38,16 @@ from .text import display_width, ellipsize
 MAX_RADIO_OPTIONS = 1024
 MAX_FORM_LABEL_BYTES = 64 * 1024
 MAX_RADIO_VALUE_BYTES = 128
+
+_SOURCE = "avui.widgets.form_controls"
+
+
+def _form_argument(message: str, parameter: str, source: str) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+    )
 
 
 class BooleanControlKind(str, Enum):
@@ -91,7 +102,11 @@ def _boolean_control_config(
     config: WidgetConfig, kind: BooleanControlKind
 ) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("boolean form control requires a WidgetConfig")
+        raise _form_argument(
+            "boolean form control requires a WidgetConfig",
+            "config",
+            f"{_SOURCE}._boolean_control_config",
+        )
     checkbox = kind is BooleanControlKind.CHECKBOX
     return replace(
         config,
@@ -109,7 +124,11 @@ class BooleanControl(Widget):
 
     def __init__(self, config: WidgetConfig, kind: BooleanControlKind) -> None:
         if not isinstance(kind, BooleanControlKind):
-            raise TypeError("boolean form control kind must be a BooleanControlKind")
+            raise _form_argument(
+                "boolean form control kind must be a BooleanControlKind",
+                "kind",
+                f"{_SOURCE}.BooleanControl.__init__",
+            )
         super().__init__(_boolean_control_config(config, kind))
         self._kind = kind
         property_prefix = kind.value
@@ -636,7 +655,11 @@ def _canonical_radio_options(
     output: list[dict[str, Any]] = []
     for value in values:
         if not isinstance(value, RadioOption):
-            raise TypeError("radio options must contain RadioOption values")
+            raise _form_argument(
+                "radio options must contain RadioOption values",
+                "values",
+                f"{_SOURCE}._canonical_radio_options",
+            )
         output.append(
             {
                 "value": value.value,
@@ -653,7 +676,11 @@ def _normalize_radio_options(value: list[Any]) -> list[Any]:
 
 def _radio_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("RadioGroup requires a WidgetConfig")
+        raise _form_argument(
+            "RadioGroup requires a WidgetConfig",
+            "config",
+            f"{_SOURCE}._radio_config",
+        )
     return replace(
         config,
         type_name="RadioGroup" if config.type_name == "Widget" else config.type_name,
@@ -798,7 +825,11 @@ class RadioGroup(Widget):
 
     def set_options(self, values: Sequence[RadioOption]) -> bool:
         if isinstance(values, (str, bytes, bytearray)):
-            raise TypeError("radio options must be a sequence of RadioOption values")
+            raise _form_argument(
+                "radio options must be a sequence of RadioOption values",
+                "values",
+                f"{_SOURCE}.RadioGroup.set_options",
+            )
         return self._options.set(_canonical_radio_options(values))
 
     @property
