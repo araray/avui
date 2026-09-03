@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import NoReturn
 
-from avui.errors import CapabilityError
+from avui.errors import CapabilityError, JsonValue
 
 
 class SecretError(str, Enum):
@@ -130,8 +130,23 @@ class SecretResolutionFailure(CapabilityError):
     def __init__(self, error: SecretResolutionError) -> None:
         if not isinstance(error, SecretResolutionError):
             raise TypeError("secret resolution failure requires typed detail")
-        self.detail = error
         super().__init__(resolution_error_message(error))
+        self._typed_detail = error
+
+    @property  # type: ignore[override]
+    def detail(self) -> SecretResolutionError:
+        """The typed, value-free resolution failure detail."""
+        return self._typed_detail
+
+    @detail.setter
+    def detail(self, value: SecretResolutionError) -> None:
+        if isinstance(value, SecretResolutionError):
+            self._typed_detail = value
+
+    def to_error_record(self) -> dict[str, JsonValue]:
+        record = super().to_error_record()
+        record["detail"] = str(self)
+        return record
 
 
 def _utf8_size(value: str) -> int | None:
