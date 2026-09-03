@@ -7,6 +7,7 @@ import json
 from threading import RLock
 from typing import Any, cast
 
+from avui.errors import ArgumentError
 from avui.events import ChannelHub
 from avui.runtime import Event, Lane, Message, PostResult
 from avui.tags import TaggableNode, TypeRegistry
@@ -59,11 +60,25 @@ class ChannelProvider(Provider):
         types: TypeRegistry | None = None,
     ) -> None:
         if not isinstance(hub, ChannelHub):
-            raise TypeError("channel provider requires a ChannelHub")
+            raise ArgumentError(
+                "channel provider requires a ChannelHub",
+                parameter="hub",
+                source="avui.data.ChannelProvider",
+                context={"actual_type": type(hub).__name__},
+            )
         if not isinstance(selector_text, str) or not selector_text:
-            raise ValueError("channel selector must be a non-empty string")
+            raise ArgumentError(
+                "channel selector must be a non-empty string",
+                parameter="selector_text",
+                source="avui.data.ChannelProvider",
+            )
         if types is not None and not isinstance(types, TypeRegistry):
-            raise TypeError("channel provider types must be a TypeRegistry or None")
+            raise ArgumentError(
+                "channel provider types must be a TypeRegistry or None",
+                parameter="types",
+                source="avui.data.ChannelProvider",
+                context={"actual_type": type(types).__name__},
+            )
         super().__init__(
             replace(
                 config,

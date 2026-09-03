@@ -6,6 +6,8 @@ from collections import deque
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from avui.errors import ArgumentError
+
 from .sample import Sample
 
 
@@ -41,14 +43,30 @@ class BindingQueueConfig:
     sample_n: int = 1
 
     def __post_init__(self) -> None:
+        source = "avui.data.BindingQueueConfig"
         for name in ("depth", "sample_n"):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
-                raise ValueError(f"binding queue {name} must be positive")
+                raise ArgumentError(
+                    f"binding queue {name} must be positive",
+                    parameter=name,
+                    source=source,
+                    context={"value": value if type(value) is int else None},
+                )
         if not isinstance(self.overflow, BindingOverflow):
-            raise TypeError("binding queue overflow policy must be typed")
+            raise ArgumentError(
+                "binding queue overflow policy must be typed",
+                parameter="overflow",
+                source=source,
+                context={"actual_type": type(self.overflow).__name__},
+            )
         if not isinstance(self.mode, UpdateMode):
-            raise TypeError("binding queue update mode must be typed")
+            raise ArgumentError(
+                "binding queue update mode must be typed",
+                parameter="mode",
+                source=source,
+                context={"actual_type": type(self.mode).__name__},
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +84,12 @@ class BindingQueue:
 
     def __init__(self, config: BindingQueueConfig = BindingQueueConfig()) -> None:
         if not isinstance(config, BindingQueueConfig):
-            raise TypeError("binding queue requires a BindingQueueConfig")
+            raise ArgumentError(
+                "binding queue requires a BindingQueueConfig",
+                parameter="config",
+                source="avui.data.BindingQueue",
+                context={"actual_type": type(config).__name__},
+            )
         self._config = config
         self._queue: deque[Sample] = deque()
         self._counters = BindingQueueCounters()
@@ -90,7 +113,12 @@ class BindingQueue:
 
     def push(self, sample: Sample) -> BindingPush:
         if not isinstance(sample, Sample):
-            raise TypeError("binding queue push requires a Sample")
+            raise ArgumentError(
+                "binding queue push requires a Sample",
+                parameter="sample",
+                source="avui.data.BindingQueue.push",
+                context={"actual_type": type(sample).__name__},
+            )
         self._bump("pushed")
         if self._config.mode is UpdateMode.LATEST_VALUE:
             if self._queue:

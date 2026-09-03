@@ -15,6 +15,8 @@ from enum import Enum
 import math
 from typing import TypeAlias, cast
 
+from avui.errors import ArgumentError
+
 
 DEFAULT_RECORD_CAPACITY = 10_000
 MAX_RECORD_CAPACITY = 1_000_000
@@ -25,30 +27,59 @@ _JsonValue: TypeAlias = (
 )
 
 
+_JSON_SOURCE = "avui.data.buffers._json"
+_INTEGER_SOURCE = "avui.data.buffers._integer"
+
+
 def _json(value: object) -> _JsonValue:
     if value is None or type(value) in {bool, int, str}:
         return cast(_JsonValue, deepcopy(value))
     if type(value) is float:
         if math.isfinite(value):
             return value
-        raise ValueError("record buffer values must be exact finite JSON")
+        raise ArgumentError(
+            "record buffer values must be exact finite JSON",
+            parameter="record",
+            source=_JSON_SOURCE,
+            context={"reason": "non-finite-float"},
+        )
     if type(value) is list:
         return [_json(item) for item in cast(list[object], value)]
     if type(value) is dict:
         mapping = cast(dict[object, object], value)
         if not all(isinstance(key, str) for key in mapping):
-            raise ValueError("record buffer values must have string object keys")
+            raise ArgumentError(
+                "record buffer values must have string object keys",
+                parameter="record",
+                source=_JSON_SOURCE,
+                context={"reason": "non-string-object-key"},
+            )
         return {
             cast(str, key): _json(item) for key, item in mapping.items()
         }
-    raise ValueError("record buffer values must be exact finite JSON")
+    raise ArgumentError(
+        "record buffer values must be exact finite JSON",
+        parameter="record",
+        source=_JSON_SOURCE,
+        context={"actual_type": type(value).__name__},
+    )
 
 
 def _integer(value: object, *, name: str, minimum: int = 0) -> int:
     if type(value) is not int:
-        raise TypeError(f"{name} must be an integer")
+        raise ArgumentError(
+            f"{name} must be an integer",
+            parameter=name,
+            source=_INTEGER_SOURCE,
+            context={"actual_type": type(value).__name__},
+        )
     if value < minimum:
-        raise ValueError(f"{name} must be at least {minimum}")
+        raise ArgumentError(
+            f"{name} must be at least {minimum}",
+            parameter=name,
+            source=_INTEGER_SOURCE,
+            context={"minimum": minimum},
+        )
     return value
 
 
@@ -83,7 +114,12 @@ class BufferedRecord:
         _integer(self.seq, name="buffer record sequence")
         object.__setattr__(self, "record", _json(self.record))
         if type(self.synthetic_summary) is not bool:
-            raise TypeError("buffer record synthetic-summary flag must be boolean")
+            raise ArgumentError(
+                "buffer record synthetic-summary flag must be boolean",
+                parameter="synthetic_summary",
+                source="avui.data.BufferedRecord",
+                context={"actual_type": type(self.synthetic_summary).__name__},
+            )
 
 
 def make_summary_marker(evicted_count: int) -> dict[str, _JsonValue]:
@@ -115,11 +151,19 @@ class RecordBuffer:
     ) -> None:
         count = _integer(capacity, name="record buffer capacity", minimum=1)
         if count > MAX_RECORD_CAPACITY:
-            raise ValueError(
-                f"record buffer capacity exceeds {MAX_RECORD_CAPACITY}"
+            raise ArgumentError(
+                f"record buffer capacity exceeds {MAX_RECORD_CAPACITY}",
+                parameter="capacity",
+                source="avui.data.RecordBuffer",
+                context={"maximum": MAX_RECORD_CAPACITY},
             )
         if not isinstance(policy, EvictionPolicy):
-            raise TypeError("record buffer policy must be an EvictionPolicy")
+            raise ArgumentError(
+                "record buffer policy must be an EvictionPolicy",
+                parameter="policy",
+                source="avui.data.RecordBuffer",
+                context={"actual_type": type(policy).__name__},
+            )
         self._capacity = count
         self._policy = policy
         self._records: deque[BufferedRecord] = deque()
@@ -316,7 +360,12 @@ class RecordBufferView:
 
     def __init__(self, buffer: RecordBuffer) -> None:
         if not isinstance(buffer, RecordBuffer):
-            raise TypeError("record buffer view requires a RecordBuffer")
+            raise ArgumentError(
+                "record buffer view requires a RecordBuffer",
+                parameter="buffer",
+                source="avui.data.RecordBufferView",
+                context={"actual_type": type(buffer).__name__},
+            )
         self._buffer = buffer
 
     @property
