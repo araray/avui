@@ -25,6 +25,16 @@ implementation completion**. This estimate describes implementation progress,
 not release readiness; several broad Partial ranges are substantially more than
 half built but still lack one named clause or cross-runtime proof.
 
+Post-R114 audit note: these aggregate counts remain the frozen planning
+baseline until the mechanical B00 reconciliation splits several broad rows.
+The detailed evidence is already corrected where possible: the Python API
+manifest has 693 symbols; the 251-site PY-007 inventory has nine, not seven,
+modules at the nine-site tier; native CLI is not yet a general subcommand
+dispatcher; Python SER-023 does not yet reconstruct an application; and the
+broad DAT, PLG, OBS, I18N, TEST, CPP, PORT, SEC, and MAINT ranges contain
+materially different per-ID states. See `docs/swarm_plan.md`; do not derive a
+new completion percentage until those IDs are split and recounted.
+
 Latest reconciliation: all restored chapters are included in the matrix and a
 fresh normative-table audit confirms 669 allocated requirements (the draft
 intentionally leaves AVUI-MAINT-004…015 unused). The earlier 658 count omitted
@@ -78,7 +88,7 @@ stable `avui.testing` surface now supplies the specified real headless
 application harness, virtual clock, event injection, provider doubles, and
 golden assertions; terminal-inert public protocols live in `avui.typing`.
 The six curated Python facades now expand deterministically into a packaged
-692-symbol classified API manifest with local drift, SemVer compatibility, and
+693-symbol classified API manifest with local drift, SemVer compatibility, and
 targeted-deprecation gates.
 The recovered asyncio contract is now implemented by the existing canonical
 runtime rather than a parallel loop: the application owns loop/thread writer
@@ -333,7 +343,7 @@ is being folded into the main subject tables.
 | AVUI-SER-019…020 | Agent-session snapshot integration, stable resume IDs, and transcript-persistence audit | Done | Done | Both hosts own the version-3 section, preserve unrelated fields while merging remembered approvals, resume/rotate stable IDs, capture/restore transcript metadata plus redacted opt-in content, and emit durable transcript opt-in audit records. Sensitive composer history/default-disable and draft/opt-in fields round-trip with atomic validation and honest restored-draft state. Internal layout, viewport, and model-setting projections round-trip before frame one, with stable identity and current-configuration fallback rules. The v2→v3 migration is a registered, revalidated host path with failed/newer-section diagnostics and deferred on-disk rewrite. The recovered prose now correctly describes one active section keyed internally by `session.id`; primary/backup are recovery storage, not an unspecified session archive. |
 | AVUI-SER-021 | Five-stream application recording envelope and metadata header | Not started | Done | Python's `avui.record/v1` codec captures normalized input events, delivered `avui.sample/v1` provider envelopes, resolved `avui.caps/v1` profiles, monotonic clock ticks, and canonical `avui.display/v1` frames. The header binds implementation/version, redaction-normalized configuration digest, application identity, and clock domain; strict load validates every nested schema and stream ordering. |
 | AVUI-SER-022 | Recording redaction and secret exclusion | Not started | Done | The shared deterministic redactor runs on configuration material and every captured stream before retention; sensitive-key and configured exact-secret replacements are marked in metadata. Tests inject provider/configuration secrets and prove they are unrecoverable from the file. |
-| AVUI-SER-023 | Deterministic verification replay through normal input/provider paths | Not started | Partial | Python verification replay reconstructs every recorded canonical frame through the real headless backend, reports the first divergent frame, and never loads configuration, network, or live providers. Re-feeding recorded input/provider streams through a reconstructed fake-clock application and diffing its newly produced frames remains; the current recording header intentionally contains only the specified configuration digest, so this needs an explicit self-contained reconstruction contract rather than an invented embedded-config field. |
+| AVUI-SER-023 | Deterministic verification replay through normal input/provider paths | Not started | Partial | Python verification replay validates and submits the recorded canonical display lists to the real headless backend, reports the first malformed or divergent stored frame, and never loads configuration, network, or live providers. It does not yet reconstruct an application or produce new frames. Re-feeding recorded input/provider/clock streams through a reconstructed fake-clock application and diffing its newly produced frames remains; the current recording header intentionally contains only the specified configuration digest, so this needs an explicit self-contained reconstruction contract rather than an invented embedded-config field. |
 | AVUI-SER-024 | Bounded clean finalization and machine metadata | Not started | Done | Python enforces a 256 MiB default/hard ceiling with constant-time incremental accounting, atomically writes private files, retains aligned clock/frame pairs, and replaces an over-limit append with a valid truncation marker. Record and replay expose stable schema-versioned JSON metadata. |
 | AVUI-SER-025…026 | Protocol-traffic recording, ordered replay, and destructive-side-effect stubs | Not started | Not started | Application recording is separate and complete for its implemented mechanics; per-agent protocol capture, approval replay, payload-digest commitments, and verified destructive-operation stubs remain in both realizations. |
 | AVUI-SER-027 | Snapshot size ceiling and save coalescing | Done | Done | Both runtimes enforce the generated configuration bounds (16 MiB default/1024-byte floor and 5 s default/1 s floor), refuse oversize storage writes before touching primary or backup, and connect their hosts to a monotonic trailing-edge latest-state coalescer. Virtual-time host tests prove no early write, a write at the configured deadline with the latest state, and an unconditional latest-state flush on clean exit. Resolved-policy reporting remains tracked under the CLI/doctor surface rather than this storage requirement. |

@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R114; M0 complete, M1a rendering
+steps. Last updated: 2026-09-02 (through R115; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -17571,3 +17571,59 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   pass, and diff hygiene is clean. No CI/workflow file was touched. The next
   implementation slice should be selected from the dependency-safe swarm plan
   maintained in the external AVUI documentation repository.
+
+### R115 — comprehensive dependency-safe swarm handoff (planning/evidence reconciliation; no runtime change)
+
+- Confirmed the interrupted R114 semantic-token work was complete, its full
+  verification was green, commit `33c8c9d` was on clean `main`, and it was
+  already synchronized with `origin/main`. There are no abandoned or broken
+  source edits.
+- Re-audited the complete restored 00–16 specification, current matrix,
+  implementation, tests, CLI/package surfaces, examples, persistence/control,
+  plugin/observability, ABI/binding, quality, portability, accessibility,
+  localization, acceptance, and documentation domains specifically for safe
+  parallel ownership. The new launch pack lives at
+  `/av/data/repos/av_repos_docs_avui_swarm/avui/swarm/` in the clean external
+  documentation worktree (repository path `avui/swarm/`);
+  `docs/swarm_plan.md` is the in-repository pointer. The complete pack is
+  committed and pushed on external-docs `main` at `9fc6d7a`.
+- The pack contains a frozen current-state brief, source-of-truth ordering,
+  worktree/isolation rules, completion/evidence contract, eight ordered batches
+  with **113 leaf task cards plus one integrator per batch**, a comprehensive
+  requirement gap ledger, explicit owner decisions, conflict/hotspot map,
+  integration/regrouping playbook, and ready-to-copy coordinator/leaf/integrator
+  prompts. Parallel leaf agents never share a checkout or central-file
+  ownership; each batch is reviewed, regrouped, fully verified locally,
+  documented, committed, and pushed before the next dependent batch.
+- Fresh audit corrections are now explicit. The Python API manifest has **693
+  symbols** (475 stable, 218 provisional), not 692. The PY-007 nine-site tier
+  has nine modules, not seven. Native CLI currently lacks a real general
+  subcommand dispatcher. DAT-025/026/027 are the concrete open members of the
+  formerly broad DAT row. Custom-widget `state_version` is retained but not
+  consumed end to end. Python SER-023 validates stored frames but does not
+  reconstruct an application. I18N-001…003, major plugin lifecycle/DI pieces,
+  unified logging/inspector/time travel, the C ABI/bindings, MCP/AHP, and the
+  shared acceptance framework are real unstarted product families rather than
+  evidence-only gaps.
+- Four public decisions are front-loaded before dependent code: the reload
+  operation/endpoint across files 07/10/13; self-contained recording
+  reconstruction; custom-widget state-version/migration semantics; and OD-01
+  distribution naming. The common structured error schema/root and mechanical
+  traceability generator are also foundations before broad parallel work.
+- The progress matrix keeps its **324/284/55/5/1 and 70.3%** values only as the
+  frozen R114 planning baseline until B00 mechanically splits/recounts the
+  over-broad DAT, PLG, OBS, I18N, TEST, CPP, PORT, SEC, and MAINT rows. It now
+  warns agents not to infer a new percentage prematurely and corrects the
+  overstatement that Python SER-023 performs reconstructed replay.
+- Updated current README prose that still described restored files 10–16 as
+  missing/undrafted or treated their remaining work as spec-gated. Historical
+  entries earlier in this chronological handoff remain unchanged because they
+  accurately describe the information available when those revisions occurred.
+- Owner instruction remains absolute throughout the plan: **no CI/workflow
+  implementation now**. Local conformance runners, fixtures, package installs,
+  static checks, stress/benchmark evidence, and platform seams remain in scope;
+  hosted/CI execution is recorded as `DEFERRED-OWNER`, not mislabeled as either
+  a product gap or completed proof.
+- Next action: launch **B00**. Run D1–D5 and E1 in isolated worktrees, integrate
+  the error contract, then launch P1–P8 concurrently over the exact 251-site
+  Python inventory. Run I00 before any dependent batch.

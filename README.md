@@ -54,8 +54,8 @@ layout explanation, and doctor support, and rejects an interactive launch with
 a typed environment error. The retired `AVUI_ENABLE_CONFY` option is rejected
 because AVUI's canonical configuration pipeline does not use `confy-cpp`.
 `AVUI_ENABLE_MCP` is also rejected explicitly: the protocol-neutral control
-contract belongs to missing specification file 10, and AVUI does not expose a
-link-only target as an implemented adapter.
+contract is defined and implemented, but the MCP adapter is not; AVUI does not
+expose a link-only target as an implemented capability.
 
 ## Examples and implementation status
 
@@ -63,7 +63,8 @@ The [example gallery](examples/README.md) includes command-driven declarative
 dashboards and standalone C++/Python library consumers. The
 [progress matrix](docs/progress_matrix.md) tracks every canonical requirement
 currently present in the checked-in specification and calls out remaining
-implementation evidence. The [AVUI2 migration guide](docs/config_migration.md)
+implementation evidence. The [swarm plan](docs/swarm_plan.md) points to the
+dependency-safe parallel implementation pack. The [AVUI2 migration guide](docs/config_migration.md)
 documents the legacy dialects, security quarantine, CLI, and pure library API.
 
 ## Milestone order
@@ -237,9 +238,9 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   commands, accessibility projection, declarative profile gating, and real
   interrupt-to-`CANCELLED` integration.
   The complete POSIX and Windows VT/legacy/hosted-ConPTY backend mechanism set
-  is implemented in both runtimes; native-platform CI proof remains ongoing.
-  Several persistence/control surfaces are gated on the undrafted spec files
-  10–16.)*
+  is implemented in both runtimes; native-platform CI proof remains deferred.
+  The restored 00–16 specification set now makes the remaining persistence,
+  control, plugin, ABI, and observability work concrete.)*
 - **M5 — Staged-1.0**: C++ selection sets and group operations are complete;
   native Python now has the Application-scoped named live/frozen selection
   core and exact `avui.selection/v1` output over the shared address/tag
@@ -251,9 +252,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   lifecycle-aware refresh of transitively bound providers;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,
-  and draggable, minimum-constrained SplitPane. The underspecified config-
-  package surface remains gated on its unpublished wire formats.
-- **M6 — Partial / partly spec-gated**: the `agent-repl` profile declaration
-  and transcript are implemented; composer/inspection/diff/graph remain local
-  work, while process isolation, ABI/host, MCP/AHP control, persistence, and
-  security portions depend on missing specification chapters.
+  and draggable, minimum-constrained SplitPane. Remaining tag telemetry,
+  external authorization, migration, and custom-widget persistence clauses are
+  tracked explicitly in the progress matrix.
+- **M6 — Partial**: the complete local `agent-repl` widget surface,
+  protocol-neutral control plane, approvals, snapshots, audit storage, and
+  Python application recording are implemented. General plugins/DI and
+  observability, native reconstructed recording, C ABI/host/bindings, and the
+  optional MCP/AHP adapters remain concrete implementation work; none is
+  blocked by a missing specification chapter.
