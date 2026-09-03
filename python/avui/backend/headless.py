@@ -9,6 +9,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Sequence
 
 from avui.core import Point, Rect, Size
+from avui.errors import ArgumentError
 from avui.render import (
     Canvas,
     Cell,
@@ -41,7 +42,11 @@ class HeadlessConfig:
 
     def __post_init__(self) -> None:
         if self.max_recorded_frames < 0:
-            raise ValueError("max_recorded_frames must be non-negative")
+            raise ArgumentError(
+                "max_recorded_frames must be non-negative",
+                parameter="max_recorded_frames",
+                source="avui.backend.HeadlessConfig",
+            )
 
 
 class TrailingSpacePolicy(str, Enum):
@@ -272,7 +277,11 @@ class HeadlessBackend(Backend):
         from avui.runtime.event import Event
 
         if not isinstance(event, Event):
-            raise TypeError("headless input requires an Event")
+            raise ArgumentError(
+                "headless input requires an Event",
+                parameter="event",
+                source="avui.backend.HeadlessBackend.push_event",
+            )
         self._input.append(Event.from_json(event.to_json()))
 
     def request_shutdown(self) -> None:
@@ -286,7 +295,11 @@ class HeadlessBackend(Backend):
 
     def fail_next_commits(self, count: int) -> None:
         if count < 0:
-            raise ValueError("failure count must be non-negative")
+            raise ArgumentError(
+                "failure count must be non-negative",
+                parameter="count",
+                source="avui.backend.HeadlessBackend.fail_next_commits",
+            )
         self._fail_recoverable += count
 
     def fail_next_commit_fatal(self) -> None:

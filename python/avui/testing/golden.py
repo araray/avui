@@ -7,7 +7,10 @@ from difflib import unified_diff
 import json
 
 from avui.backend.headless import HeadlessBackend, TrailingSpacePolicy
+from avui.errors import ArgumentError
 from avui.render.display_list import DisplayList
+
+_GOLDEN_SOURCE = "avui.testing.golden"
 
 
 def _display(value: DisplayList | str) -> DisplayList:
@@ -15,7 +18,11 @@ def _display(value: DisplayList | str) -> DisplayList:
         return value
     if isinstance(value, str):
         return DisplayList.deserialize(value)
-    raise TypeError("display-list golden must be a DisplayList or serialized text")
+    raise ArgumentError(
+        "display-list golden must be a DisplayList or serialized text",
+        parameter="expected",
+        source=_GOLDEN_SOURCE,
+    )
 
 
 def _pretty(value: object) -> str:
@@ -45,13 +52,21 @@ def assert_plain_text(
     """Assert a headless canvas projection with a readable unified diff."""
 
     if not isinstance(expected, str):
-        raise TypeError("plain-text golden must be text")
+        raise ArgumentError(
+            "plain-text golden must be text",
+            parameter="expected",
+            source=_GOLDEN_SOURCE,
+        )
     if isinstance(actual, HeadlessBackend):
         rendered = actual.plain_text(trailing)
     elif isinstance(actual, str):
         rendered = actual
     else:
-        raise TypeError("plain-text actual value must be a HeadlessBackend or text")
+        raise ArgumentError(
+            "plain-text actual value must be a HeadlessBackend or text",
+            parameter="actual",
+            source=_GOLDEN_SOURCE,
+        )
     _assert_equal(expected, rendered, "plain-text")
 
 
@@ -64,9 +79,17 @@ def assert_display_list(
     """Assert one canonical display list, optionally ignoring frame identity."""
 
     if not isinstance(actual, DisplayList):
-        raise TypeError("display-list actual value must be a DisplayList")
+        raise ArgumentError(
+            "display-list actual value must be a DisplayList",
+            parameter="actual",
+            source=_GOLDEN_SOURCE,
+        )
     if type(ignore_sequence) is not bool:
-        raise TypeError("ignore_sequence must be a boolean")
+        raise ArgumentError(
+            "ignore_sequence must be a boolean",
+            parameter="ignore_sequence",
+            source=_GOLDEN_SOURCE,
+        )
     actual_json = actual.to_json()
     expected_json = _display(expected).to_json()
     if ignore_sequence:
@@ -86,9 +109,17 @@ def assert_frame_sequence(
     if isinstance(actual, (str, bytes)) or any(
         not isinstance(frame, DisplayList) for frame in actual
     ):
-        raise TypeError("actual frames must contain DisplayList values")
+        raise ArgumentError(
+            "actual frames must contain DisplayList values",
+            parameter="actual",
+            source=_GOLDEN_SOURCE,
+        )
     if isinstance(expected, (str, bytes)):
-        raise TypeError("expected frames must be a display-list sequence")
+        raise ArgumentError(
+            "expected frames must be a display-list sequence",
+            parameter="expected",
+            source=_GOLDEN_SOURCE,
+        )
     if len(actual) != len(expected):
         raise AssertionError(
             f"frame count differs: expected {len(expected)}, got {len(actual)}"

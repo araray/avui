@@ -8,6 +8,7 @@ from types import TracebackType
 
 from avui import Application, LifecycleError
 from avui.backend.headless import HeadlessBackend, HeadlessConfig
+from avui.errors import ArgumentError
 from avui.geometry import Size
 from avui.input.keys import parse_key_chord
 from avui.render.display_list import DisplayList
@@ -32,7 +33,11 @@ class HeadlessHarness:
         max_recorded_frames: int = 1024,
     ) -> None:
         if not isinstance(root, Widget):
-            raise TypeError("headless harness root must be a Widget")
+            raise ArgumentError(
+                "headless harness root must be a Widget",
+                parameter="root",
+                source="avui.testing.HeadlessHarness",
+            )
         self.clock = VirtualClock()
         self.backend = HeadlessBackend(
             HeadlessConfig(size=size, max_recorded_frames=max_recorded_frames)
@@ -116,13 +121,29 @@ class HeadlessHarness:
         """Pump the runtime until a deterministic observable condition holds."""
 
         if not callable(predicate):
-            raise TypeError("headless wait predicate must be callable")
+            raise ArgumentError(
+                "headless wait predicate must be callable",
+                parameter="predicate",
+                source="avui.testing.HeadlessHarness.wait_until",
+            )
         if type(timeout) not in {int, float} or timeout <= 0:
-            raise ValueError("headless wait timeout must be positive seconds")
+            raise ArgumentError(
+                "headless wait timeout must be positive seconds",
+                parameter="timeout",
+                source="avui.testing.HeadlessHarness.wait_until",
+            )
         if not isinstance(description, str) or not description:
-            raise ValueError("headless wait description must be non-empty text")
+            raise ArgumentError(
+                "headless wait description must be non-empty text",
+                parameter="description",
+                source="avui.testing.HeadlessHarness.wait_until",
+            )
         if type(advance_ms) is not int or advance_ms < 0:
-            raise ValueError("headless wait advance must be non-negative milliseconds")
+            raise ArgumentError(
+                "headless wait advance must be non-negative milliseconds",
+                parameter="advance_ms",
+                source="avui.testing.HeadlessHarness.wait_until",
+            )
         try:
             async with asyncio.timeout(float(timeout)):
                 while not predicate():
@@ -146,7 +167,11 @@ class HeadlessHarness:
 
     async def wait_for_text(self, text: str, *, timeout: float = 1.0) -> None:
         if not isinstance(text, str) or not text:
-            raise ValueError("headless expected text must be non-empty")
+            raise ArgumentError(
+                "headless expected text must be non-empty",
+                parameter="text",
+                source="avui.testing.HeadlessHarness.wait_for_text",
+            )
         await self.wait_until(
             lambda: text in self.backend.plain_text(),
             timeout=timeout,
@@ -157,7 +182,11 @@ class HeadlessHarness:
         """Inject one normalized backend event and wake the writer loop."""
 
         if not isinstance(event, Event):
-            raise TypeError("headless injection requires an Event")
+            raise ArgumentError(
+                "headless injection requires an Event",
+                parameter="event",
+                source="avui.testing.HeadlessHarness.inject",
+            )
         self.backend.push_event(event)
         self._wake()
 
@@ -173,7 +202,11 @@ class HeadlessHarness:
 
     def inject_text(self, text: str) -> None:
         if not isinstance(text, str):
-            raise TypeError("injected text must be text")
+            raise ArgumentError(
+                "injected text must be text",
+                parameter="text",
+                source="avui.testing.HeadlessHarness.inject_text",
+            )
         self.inject(Event("input.text", payload={"text": text}))
 
     def advance(self, milliseconds: int) -> int:
@@ -207,7 +240,11 @@ class HeadlessHarness:
         """Request clean shutdown and await complete owner teardown."""
 
         if type(timeout) not in {int, float} or timeout <= 0:
-            raise ValueError("headless stop timeout must be positive seconds")
+            raise ArgumentError(
+                "headless stop timeout must be positive seconds",
+                parameter="timeout",
+                source="avui.testing.HeadlessHarness.stop",
+            )
         task = self._task
         if task is None:
             self.application.stop(exit_code, reason="headless harness stopped")

@@ -5,6 +5,8 @@ from __future__ import annotations
 import time
 from typing import Protocol
 
+from avui.errors import ArgumentError
+
 
 class Clock(Protocol):
     @property
@@ -26,7 +28,11 @@ class VirtualClock:
 
     def __init__(self, now_ms: int = 0) -> None:
         if type(now_ms) is not int or now_ms < 0:
-            raise ValueError("virtual clock time must be non-negative")
+            raise ArgumentError(
+                "virtual clock time must be non-negative",
+                parameter="now_ms",
+                source="avui.runtime.VirtualClock",
+            )
         self._now_ms = now_ms
 
     @property
@@ -35,7 +41,11 @@ class VirtualClock:
 
     def advance(self, milliseconds: int) -> int:
         if type(milliseconds) is not int or milliseconds < 0:
-            raise ValueError("virtual clock cannot advance backwards")
+            raise ArgumentError(
+                "virtual clock cannot advance backwards",
+                parameter="milliseconds",
+                source="avui.runtime.VirtualClock.advance",
+            )
         self._now_ms += milliseconds
         return self._now_ms
 
@@ -44,7 +54,11 @@ class VirtualClock:
 
     def set(self, now_ms: int) -> None:
         if type(now_ms) is not int or now_ms < self._now_ms:
-            raise ValueError("virtual clock cannot move backwards")
+            raise ArgumentError(
+                "virtual clock cannot move backwards",
+                parameter="now_ms",
+                source="avui.runtime.VirtualClock.set",
+            )
         self._now_ms = now_ms
 
     def set_ms(self, now_ms: int) -> None:
