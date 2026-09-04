@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from avui.errors import ArgumentError
+
 from .provider import Provider, ProviderState
 from .sample import SampleQuality
 
@@ -29,12 +31,24 @@ def evaluate_freshness(
     provider_stale_after_ms: int | None = None,
 ) -> FreshnessEvaluation:
     if not isinstance(state, ProviderState):
-        raise TypeError("freshness state must be a ProviderState")
+        raise ArgumentError(
+            "freshness state must be a ProviderState",
+            parameter="state",
+            source="avui.data.evaluate_freshness",
+        )
     if type(has_good_sample) is not bool:
-        raise TypeError("freshness has_good_sample must be a boolean")
+        raise ArgumentError(
+            "freshness has_good_sample must be a boolean",
+            parameter="has_good_sample",
+            source="avui.data.evaluate_freshness",
+        )
     for name, time_value in (("last_good", last_good_ms), ("now", now_ms)):
         if type(time_value) is not int or time_value < 0:
-            raise ValueError(f"freshness {name} time must be non-negative")
+            raise ArgumentError(
+                f"freshness {name} time must be non-negative",
+                parameter=name,
+                source="avui.data.evaluate_freshness",
+            )
     for name, window_value in (
         ("binding stale_after", binding_stale_after_ms),
         ("provider stale_after", provider_stale_after_ms),
@@ -42,7 +56,11 @@ def evaluate_freshness(
         if window_value is not None and (
             type(window_value) is not int or window_value <= 0
         ):
-            raise ValueError(f"freshness {name} must be positive or None")
+            raise ArgumentError(
+                f"freshness {name} must be positive or None",
+                parameter=name,
+                source="avui.data.evaluate_freshness",
+            )
     effective = (
         binding_stale_after_ms
         if binding_stale_after_ms is not None
@@ -80,7 +98,11 @@ def evaluate_provider_freshness(
     binding_stale_after_ms: int | None = None,
 ) -> FreshnessEvaluation:
     if not isinstance(provider, Provider):
-        raise TypeError("provider freshness requires a Provider")
+        raise ArgumentError(
+            "provider freshness requires a Provider",
+            parameter="provider",
+            source="avui.data.evaluate_provider_freshness",
+        )
     return evaluate_freshness(
         provider.state,
         provider.has_good_sample,
@@ -95,7 +117,11 @@ def presentation_for_evaluation(
     evaluation: FreshnessEvaluation,
 ) -> PresentationState:
     if not isinstance(evaluation, FreshnessEvaluation):
-        raise TypeError("presentation mapping requires FreshnessEvaluation")
+        raise ArgumentError(
+            "presentation mapping requires FreshnessEvaluation",
+            parameter="evaluation",
+            source="avui.data.presentation_for_evaluation",
+        )
     from avui.widget import Freshness, PresentationState, presentation_for_freshness
 
     if evaluation.no_sample:

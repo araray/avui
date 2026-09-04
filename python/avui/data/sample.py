@@ -11,7 +11,7 @@ import re
 from typing import Any, cast
 from urllib.parse import quote, unquote
 
-from avui.errors import ValidationError
+from avui.errors import ArgumentError, ValidationError
 
 
 class SampleError(ValidationError):
@@ -231,7 +231,11 @@ class Sample:
     @classmethod
     def deserialize(cls, payload: str | bytes) -> Sample:
         if not isinstance(payload, (str, bytes)):
-            raise TypeError("sample payload must be text or bytes")
+            raise ArgumentError(
+                "sample payload must be text or bytes",
+                parameter="payload",
+                source="avui.data.Sample",
+            )
         try:
             document = json.loads(payload)
         except (UnicodeDecodeError, json.JSONDecodeError) as error:

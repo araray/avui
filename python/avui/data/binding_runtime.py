@@ -12,6 +12,7 @@ from threading import RLock
 from typing import TypeAlias, TypeVar, cast
 import weakref
 
+from avui.errors import ArgumentError
 from avui.runtime import (
     Clock,
     Event,
@@ -109,32 +110,58 @@ class BindingServices:
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
-            raise TypeError("binding services queue must be a RuntimeQueue")
+            raise ArgumentError(
+                "binding services queue must be a RuntimeQueue",
+                parameter="queue",
+                source="avui.data.BindingServices",
+            )
         now_ms = getattr(self.clock, "now_ms", None)
         if type(now_ms) is not int or now_ms < 0:
-            raise TypeError("binding services clock must expose non-negative now_ms")
+            raise ArgumentError(
+                "binding services clock must expose non-negative now_ms",
+                parameter="clock",
+                source="avui.data.BindingServices",
+            )
         if self.scope is not None:
             if not isinstance(self.scope, Scope):
-                raise TypeError("binding services scope must be a Scope or None")
+                raise ArgumentError(
+                    "binding services scope must be a Scope or None",
+                    parameter="scope",
+                    source="avui.data.BindingServices",
+                )
             if self.scope.kind is not ScopeKind.BINDING:
                 raise BindingError("binding services scope must have binding kind")
             if self.scope.torn_down:
                 raise BindingError("binding services scope is already torn down")
         if self.scheduler is not None and not isinstance(self.scheduler, Scheduler):
-            raise TypeError("binding services scheduler must be a Scheduler or None")
+            raise ArgumentError(
+                "binding services scheduler must be a Scheduler or None",
+                parameter="scheduler",
+                source="avui.data.BindingServices",
+            )
         if self.transform_executor is not None and not isinstance(
             self.transform_executor, TransformExecutor
         ):
-            raise TypeError(
+            raise ArgumentError(
                 "binding services transform executor must be a TransformExecutor "
-                "or None"
+                "or None",
+                parameter="transform_executor",
+                source="avui.data.BindingServices",
             )
         if type(self.transform_timeout_ms) is not int or self.transform_timeout_ms <= 0:
-            raise ValueError("binding transform timeout must be a positive integer")
+            raise ArgumentError(
+                "binding transform timeout must be a positive integer",
+                parameter="transform_timeout_ms",
+                source="avui.data.BindingServices",
+            )
         for name in ("error_sink", "error_boundary"):
             callback = getattr(self, name)
             if callback is not None and not callable(callback):
-                raise TypeError(f"binding services {name} must be callable or None")
+                raise ArgumentError(
+                    f"binding services {name} must be callable or None",
+                    parameter=name,
+                    source="avui.data.BindingServices",
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,7 +288,11 @@ class Binding:
         transforms: TransformRegistry,
     ) -> None:
         if not isinstance(services, BindingServices):
-            raise TypeError("binding runtime requires BindingServices")
+            raise ArgumentError(
+                "binding runtime requires BindingServices",
+                parameter="services",
+                source="avui.data.Binding",
+            )
         resolved = resolve_binding(declaration, context, transforms)
         if declaration.queue_overflow is BindingOverflow.PAUSE_UPSTREAM:
             if resolved.source.kind is not BindingRefKind.PROVIDER:
@@ -586,7 +617,6 @@ class Binding:
         self._guard_delivery(self._synchronize)
 
     def _synchronize(self) -> None:
-
         if (
             not self._enabled
             or self._declaration.direction is BindingDirection.ONE_WAY_TO_SOURCE
@@ -836,7 +866,6 @@ class Binding:
         self._guard_delivery(self._refresh_freshness)
 
     def _refresh_freshness(self) -> None:
-
         if not self._enabled:
             return
         provider = self._resolved.provider
