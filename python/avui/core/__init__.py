@@ -12,7 +12,7 @@ from .address import (
     validate_address,
 )
 from avui.geometry import Point, Rect, Size
-from .persistence import PersistenceField, Sensitivity
+from .persistence import PersistenceField, Sensitivity, WidgetPersistedField
 from .state import Availability, Enablement, Focus, Lifecycle, Visibility
 
 __all__ = [
@@ -29,6 +29,7 @@ __all__ = [
     "Size",
     "Sensitivity",
     "Visibility",
+    "WidgetPersistedField",
     "address_to_string",
     "canonicalize_address",
     "decode_segment",

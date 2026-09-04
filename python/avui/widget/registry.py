@@ -9,14 +9,19 @@ import json
 from types import MappingProxyType
 from typing import Any, TypeVar
 
+from avui.core import PersistenceField, Sensitivity, WidgetPersistedField
+from avui.core.persistence import normalize_persistence_type
+
 from .widget import Widget, WidgetConfig
 
 MAX_REGISTRATION_TEXT = 256
 MAX_CAPABILITY_DECLARATIONS = 64
 MAX_SLOT_NAME = 128
+MAX_PERSISTED_FIELDS = 64
 
 WidgetFactory = Callable[[], Widget]
 ConfiguredWidgetFactory = Callable[[WidgetConfig], Widget]
+WidgetStateMigration = Callable[[Mapping[str, object]], Mapping[str, object]]
 W = TypeVar("W", bound=Widget)
 
 
@@ -91,6 +96,14 @@ class WidgetRegistration:
     factory: WidgetFactory | None = None
     configured_factory: ConfiguredWidgetFactory | None = None
     override_existing: bool = False
+    # Persisted-state metadata (ADR-0004, §6.5.1 item 7): registration-declared
+    # field entries and the version-to-version migration chain. State version 0
+    # declares "no persisted state" and forbids both.
+    persisted_fields: Sequence[WidgetPersistedField] = ()
+    minimum_state_version: int = 1
+    state_migrations: Mapping[int, WidgetStateMigration] = field(
+        default_factory=dict
+    )
 
     def __post_init__(self) -> None:
         for name in ("name", "config_schema", "origin", "type_name"):
@@ -98,6 +111,30 @@ class WidgetRegistration:
                 raise TypeError(f"widget registration {name} must be a string")
         if type(self.state_version) is not int or not 0 <= self.state_version < 2**32:
             raise ValueError("widget registration state version must be uint32")
+        if type(self.minimum_state_version) is not int or not 0 <= (
+            self.minimum_state_version
+        ) < 2**32:
+            raise ValueError(
+                "widget registration minimum state version must be uint32"
+            )
+        if isinstance(self.persisted_fields, (str, bytes)) or not isinstance(
+            self.persisted_fields, Sequence
+        ):
+            raise TypeError(
+                "widget persisted fields must be a sequence of field entries"
+            )
+        fields = tuple(
+            _coerce_persisted_field(raw, self.name) for raw in self.persisted_fields
+        )
+        if not isinstance(self.state_migrations, Mapping):
+            raise TypeError("widget state migrations must be a mapping")
+        migrations: dict[int, WidgetStateMigration] = {}
+        for version, migrator in self.state_migrations.items():
+            if type(version) is not int or not 0 <= version < 2**32:
+                raise ValueError("widget state migration version must be uint32")
+            if not callable(migrator):
+                raise TypeError("widget state migration must be callable")
+            migrations[version] = migrator
         if not isinstance(self.capabilities, Mapping) or any(
             not isinstance(name, str) or not isinstance(value, str)
             for name, value in self.capabilities.items()
@@ -134,6 +171,55 @@ class WidgetRegistration:
         )
         object.__setattr__(self, "slots", tuple(sorted(set(self.slots))))
         object.__setattr__(self, "config_schema_document", document)
+        object.__setattr__(self, "persisted_fields", fields)
+        object.__setattr__(
+            self, "state_migrations", MappingProxyType(migrations)
+        )
+
+
+def _coerce_persisted_field(
+    raw: WidgetPersistedField | Mapping[str, Any], name: str
+) -> WidgetPersistedField:
+    if isinstance(raw, WidgetPersistedField):
+        return raw
+    if not isinstance(raw, Mapping):
+        raise TypeError(
+            f"widget {name!r} persisted field entry must be a mapping or "
+            "WidgetPersistedField"
+        )
+    for member in ("key", "type", "default"):
+        if member not in raw:
+            raise ValueError(
+                f"widget {name!r} persisted field entry requires {member!r}"
+            )
+    try:
+        type_spelling = normalize_persistence_type(raw["type"])
+    except (TypeError, ValueError) as error:
+        raise ValueError(
+            f"widget {name!r} persisted field type is invalid: {error}"
+        ) from error
+    sensitivity = raw.get("sensitivity", "public")
+    if isinstance(sensitivity, Sensitivity):
+        selected = sensitivity
+    elif isinstance(sensitivity, str):
+        try:
+            selected = Sensitivity(sensitivity)
+        except ValueError as error:
+            raise ValueError(
+                f"widget {name!r} persisted field sensitivity must be public, "
+                "internal, sensitive, or secret"
+            ) from error
+    else:
+        raise TypeError(
+            f"widget {name!r} persisted field sensitivity must be a string"
+        )
+    phase = raw.get("phase", "mounted")
+    try:
+        return WidgetPersistedField(
+            raw["key"], type_spelling, raw["default"], selected, phase
+        )
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"widget {name!r} persisted field is invalid: {error}") from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +307,71 @@ def _validate(registration: WidgetRegistration) -> RegistrationResult:
             f"widget.registry.config-schema: {registration.name!r} document $id "
             f"must equal registered id {registration.config_schema!r}",
         )
+    if registration.state_version == 0:
+        if (
+            registration.persisted_fields
+            or registration.state_migrations
+            or registration.minimum_state_version != 0
+        ):
+            return RegistrationResult(
+                False,
+                f"widget.registry.state: {registration.name!r} declares state "
+                "version 0 (no persisted state) and cannot declare persisted "
+                "fields or migrations (AVUI-WID-033)",
+            )
+        return RegistrationResult(True)
+    if registration.minimum_state_version > registration.state_version:
+        return RegistrationResult(
+            False,
+            f"widget.registry.state: {registration.name!r} minimum state "
+            f"version {registration.minimum_state_version} exceeds current "
+            f"state version {registration.state_version} (AVUI-WID-033)",
+        )
+    if len(registration.persisted_fields) > MAX_PERSISTED_FIELDS:
+        return RegistrationResult(
+            False,
+            f"widget.registry.state: {registration.name!r} declares more than "
+            f"{MAX_PERSISTED_FIELDS} persisted fields",
+        )
+    keys = [item.key for item in registration.persisted_fields]
+    if len(set(keys)) != len(keys):
+        return RegistrationResult(
+            False,
+            f"widget.registry.state: {registration.name!r} declares a "
+            "duplicate persisted field key",
+        )
+    from avui.persistence.capture import validate_declared_value
+
+    for item in registration.persisted_fields:
+        declaration = PersistenceField(
+            item.key, item.type, item.default, item.sensitivity
+        )
+        try:
+            validate_declared_value(declaration, declaration.default)
+        except Exception:
+            return RegistrationResult(
+                False,
+                f"widget.registry.state: {registration.name!r} persisted field "
+                f"{item.key!r} has an invalid default for type {item.type!r}",
+            )
+    required = set(range(registration.minimum_state_version, registration.state_version))
+    declared = set(registration.state_migrations)
+    missing = sorted(required - declared)
+    if missing:
+        return RegistrationResult(
+            False,
+            f"widget.registry.state: {registration.name!r} migration chain has "
+            f"no step from version {missing[0]} to {missing[0] + 1} "
+            "(AVUI-WID-033)",
+        )
+    extra = sorted(declared - required)
+    if extra:
+        return RegistrationResult(
+            False,
+            f"widget.registry.state: {registration.name!r} migration chain "
+            f"declares a step outside the supported range "
+            f"{registration.minimum_state_version}..{registration.state_version}",
+        )
     return RegistrationResult(True)
 
 
@@ -229,6 +380,7 @@ class WidgetRegistry:
 
     def __init__(self) -> None:
         self._by_name: dict[str, WidgetRegistration] = {}
+        self._by_type_name: dict[str, WidgetRegistration] = {}
 
     def add(self, registration: WidgetRegistration) -> RegistrationResult:
         if not isinstance(registration, WidgetRegistration):
@@ -257,18 +409,27 @@ class WidgetRegistry:
                     f"registered ({both})",
                 )
             self._by_name[normalized.name] = normalized
+            self._by_type_name[normalized.type_name] = normalized
             return RegistrationResult(
                 True,
                 f"widget.registry.override: {normalized.name!r} registration "
                 f"replaced ({both})",
             )
         self._by_name[normalized.name] = normalized
+        self._by_type_name[normalized.type_name] = normalized
         return RegistrationResult(True)
 
     def lookup(self, name: str) -> WidgetRegistration | None:
         if not isinstance(name, str):
             raise TypeError("widget registry lookup name must be a string")
         return self._by_name.get(name)
+
+    def lookup_by_type_name(self, spelling: str) -> WidgetRegistration | None:
+        """Return the registration owning a tag/type-registry spelling."""
+
+        if not isinstance(spelling, str):
+            raise TypeError("widget registry type-name lookup must be a string")
+        return self._by_type_name.get(spelling)
 
     def is_registered(self, name: str) -> bool:
         return self.lookup(name) is not None
@@ -350,12 +511,18 @@ def register(
     child_container: bool = False,
     focusable: bool = False,
     slots: Sequence[str] = (),
+    persisted_fields: Sequence[WidgetPersistedField | Mapping[str, Any]] = (),
+    minimum_state_version: int = 1,
+    state_migrations: Mapping[int, WidgetStateMigration] | None = None,
     override_existing: bool = False,
     registry: WidgetRegistry | None = None,
 ) -> Callable[[type[W]], type[W]]:
     """The §6.5.2 Python decorator shape for custom widgets."""
 
     def decorate(widget_type: type[W]) -> type[W]:
+        coerced_fields = tuple(
+            _coerce_persisted_field(item, name) for item in persisted_fields
+        )
         result = register_widget(
             widget_type,
             WidgetRegistration(
@@ -369,6 +536,9 @@ def register(
                 child_container=child_container,
                 focusable=focusable,
                 slots=slots,
+                persisted_fields=coerced_fields,
+                minimum_state_version=minimum_state_version,
+                state_migrations=state_migrations or {},
                 override_existing=override_existing,
             ),
             registry,
