@@ -6,7 +6,7 @@ data-driven text applications — usable as an embeddable library (C++17 / Pytho
 
 The normative specification lives in `docs/specs/` (files 00–16 of the master
 set; the set is a draft under staged review). All design decisions trace to the
-ratified decision log (`D-01..D-34`) and correction register (`C-01..C-12`) in
+ratified decision log (`D-01..D-35`) and correction register (`C-01..C-12`) in
 `docs/specs/00-governance.md`.
 
 ## Repository layout

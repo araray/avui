@@ -2,7 +2,8 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-02 (through R115; M0 complete, M1a rendering
+steps. Last updated: 2026-09-03 (through R116 — B00 batch integration; M0
+complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -17627,3 +17628,74 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next action: launch **B00**. Run D1–D5 and E1 in isolated worktrees, integrate
   the error contract, then launch P1–P8 concurrently over the exact 251-site
   Python inventory. Run I00 before any dependent batch.
+
+### R116 — B00 batch integration (decisions D1–D5, error contract E1, boundary ratchet P1–P8; no runtime behavior change beyond the new error contract)
+
+- Integrated the complete B00 batch on this tree (worktree `B00/I00`, branch
+  `swarm/b00-i00`) as one revision. Four decisions are now **accepted**
+  (coordinator proxy, owner ratification review pending at the B00 batch gate)
+  and applied to the normative chapters and schemas by the integrator:
+  **ADR-0002** adds the normative `config.reload` control operation (file 10
+  Table 11.5 + §11 semantics) and the recorded control endpoint (file 13
+  §14.1.2) behind file 07's `avui reload`/`--control` spelling — deliberately
+  **not implemented or advertised** by either runtime until B02 (capability
+  truth); **ADR-0003** defines the self-contained recording/replay
+  reconstruction contract (the recording embeds the canonical redacted
+  normalized application configuration) as new requirement **AVUI-SER-029**
+  (file 13 §14.2.2, staged-1.0) and re-bases AVUI-SER-021/023 on it;
+  **ADR-0004** fixes per-custom-widget persisted-state versioning/migration
+  semantics (AVUI-WID-033/035) reconciled with the file-13 section-migration
+  contract — implementation lands in B01; **ADR-0005** closes **OD-01**
+  (package/release naming) as decision **D-35**: Python distribution `avui` on
+  PyPI, C++ source package `avui-cpp`, CMake package `AVUI` with the `AVUI::`
+  export namespace, generated C ABI header `<prefix>/include/avui/avui_c.h`
+  with `avui_` symbols, the binding names, the `avui.<area>/v<major>` schema
+  namespace, and the reserved `AVUI_` env prefix — AVUI-MAINT-028 moves to
+  Done, and no open decision remains in file 15 Table 16.19.
+- **D5 — deterministic governance auditor** (`scripts/audit_governance.py`):
+  stdlib-only mechanical auditor for AVUI-DOC-001…011 and the AVUI-TEST-020…023
+  matrix mechanics. It validates the 17-file corpus against file 00's own
+  governance tables, cross-checks every requirement definition against the
+  file-15 consolidated traceability matrix, and emits
+  `docs/audit/requirement-ledger.json` plus `docs/audit/governance-summary.md`.
+  Current result: **PASS over 670 requirements** (669 restored IDs plus
+  AVUI-SER-029), with all 54 current findings accepted as explicit data in
+  `scripts/governance_audit_exceptions.json` — never hard-coded skips, and a
+  stale exception is itself an error. The matrix
+  (`docs/progress_matrix.md`) has been recounted from its own rows on the same
+  per-ID basis: **326 Done / 282 Partial / 56 Not started / 5 Deferred /
+  1 N/A = 670** (48.7% strictly closed; 70.3% practical by the established
+  half-Partial, deferred-excluded method). The frozen R114 baseline
+  324/284/55/5/1 is retired.
+- **E1 — common structured error contract `avui.error/v1`** (Schema 15.1):
+  `python/avui/errors.py` is rewritten around `AvuiError` with the closed
+  Table 15.1 scope classification, the complete Schema 15.1 field set, the
+  pre-retention sanitization pipeline (secret redaction → text sanitize →
+  single-line summary → bounded truncation), atomic record validation, and
+  byte-identical canonical serialization; the matching new C++ common base
+  lives in `cpp/include/avui/core/error.hpp` + `cpp/src/core/error.cpp`. Both
+  implementations validate and serialize the **shared hostile corpus**
+  `tests/errors/avui_error_v1.json` identically
+  (`python/tests/test_errors_contract.py`, `cpp/tests/test_error.cpp`).
+  This is the foundation for AVUI-PLG-023 and completes the Python side;
+  existing native exception classes still derive `std::runtime_error` and are
+  not yet re-rooted on `avui::Error`, so AVUI-REL-001…015 and PLG-023 stay
+  Partial on the C++ hierarchy and the boundary/default-response wiring.
+- **P1–P8 + integrator regroup — PY-007 bare-builtins ratchet complete.** The
+  final 251 explicit `TypeError`/`ValueError` sites across 44 curated
+  implementation files (plus `tags/predicate.py`) now raise catch-compatible
+  structured `ArgumentError`; the manifest inventory is **zeroed** and the
+  central gate `tests/test_public_errors.py`
+  (`STRUCTURED_ARGUMENT_BOUNDARY_PATHS`) now enforces **79 boundary paths**.
+  AVUI-PY-007 is Done.
+- Verification for this revision: Python suite **2131 passed / 28 skipped**;
+  native suite **1644/1644**; governance audit **PASS (670 requirements)**;
+  `ruff` **0.12.5** clean; `mypy` **1.16.1** strict reports **26 pre-existing
+  errors unchanged** (strict-mode toolchain drift since R115 — the same 26
+  errors were present before B00 and no new typing failures were introduced).
+- Deferred, deliberately: `config.reload`/`avui reload` implementation and
+  native migration/record/replay (B02, with custom-widget migration
+  implementation in B01); SER-029 embedding/reconstruction implementation
+  (B02); consolidated Markdown/DOCX deliverables; CI remains explicitly out of
+  scope at the owner's instruction.
+- Next action: launch **B01**.
