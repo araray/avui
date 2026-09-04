@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import json
+from pathlib import Path
 import time
 
 import pytest
@@ -16,12 +18,21 @@ from avui.commands import (
     CommandResult,
     HandlerTier,
 )
-from avui.core import Availability, Enablement, Visibility
+from avui.control import AuditLog
+from avui.core import (
+    Availability,
+    Enablement,
+    PersistenceField,
+    Sensitivity,
+    Visibility,
+)
 from avui.data import (
     BindingContext,
     BindingDeclaration,
     BindingEngine,
     CallableProvider,
+    ColumnMeta,
+    MergePolicy,
     ModelRegistry,
     ObjectModel,
     PollResult,
@@ -29,13 +40,17 @@ from avui.data import (
     ProviderManager,
     ProviderRefreshResult,
     StaticProvider,
+    TableModel,
     TimerProvider,
     TransformRegistry,
     WidgetBindingRegistry,
     make_property_adapter,
 )
 from avui.focus import FocusManager, ScopeConfig
+from avui.persistence import CaptureContext, ExportService, RedactionResult
+from avui.persistence.export import ExportFormat, ExportRequest, ExportScope
 from avui.render import Color
+from avui.widgets import Table
 from avui.runtime import Application, Event, EventEmitter, RuntimeQueue, VirtualClock
 from avui.style import (
     ClassRule,
@@ -58,6 +73,7 @@ from avui.tags import (
     TagIndex,
 )
 from avui.widget import (
+    InvalidationClass,
     Property,
     PropertyDeclaration,
     PropertyError,
@@ -1132,3 +1148,357 @@ def test_query_requires_transactional_tag_index_but_selection_target_is_typed() 
         groups.hide("prod")
     with pytest.raises(TypeError, match="query string or SelectionSet"):
         groups.hide(object())  # type: ignore[arg-type]
+
+
+# --- Table 9.8 export-models and snapshot-selected-state rows (AVUI-TAG-023) ---
+
+
+def _export_table(
+    identifier: str, tags: tuple[str, ...], rows: dict[str, str]
+) -> Table:
+    model = TableModel(
+        f"{identifier}-model",
+        "id",
+        (
+            ColumnMeta("id", "string", "fixed(4)"),
+            ColumnMeta("name", "string", "fixed(8)"),
+        ),
+        buffer_capacity=16,
+    )
+    outcome = model.apply_merge(
+        [{"id": key, "name": value} for key, value in rows.items()],
+        MergePolicy.REPLACE,
+    )
+    assert outcome.ok
+    table = Table(WidgetConfig(identifier, type_name="Table"), model)
+    for tag in tags:
+        table.assign_tag(tag, Provenance.CODE)
+    return table
+
+
+class ExportHarness:
+    """A group-operations tree whose tagged members are export-capable Tables."""
+
+    def __init__(self) -> None:
+        self.sequence = 0
+        self.queue = RuntimeQueue()
+        self.index = TagIndex()
+        self.audit = AuditLog()
+        self.clock = VirtualClock()
+
+        def next_sequence() -> int:
+            self.sequence += 1
+            return self.sequence
+
+        self.emitter = EventEmitter(next_sequence, self.clock, "group-export-test")
+        self.commands = CommandRegistry(self.emitter)
+        self.tree = WidgetTree(
+            WidgetTreeConfig(
+                self.queue,
+                tag_index=self.index,
+                command_registry=self.commands,
+                export_service=ExportService(),
+                operator_audit=self.audit,
+                address_prefix="avui://app/fleet/view/main/widget/",
+            )
+        )
+        self.groups = GroupOperations(self.tree)
+        root = make_widget("root")
+        self.first = root.add_child(
+            _export_table("first", ("export", "solo"), {"a": "alpha", "b": "beta"})
+        )
+        self.second = root.add_child(
+            _export_table("second", ("export",), {"c": "gamma"})
+        )
+        self.plain = root.add_child(make_widget("plain", production=True))
+        self.tree.mount_root(root)
+        self.queue.drain()
+
+
+def drain_until(
+    queue: RuntimeQueue,
+    predicate: Callable[[], bool],
+    timeout: float = 2.0,
+) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        queue.drain(4096)
+        if predicate():
+            return True
+        time.sleep(0.001)
+    queue.drain(4096)
+    return predicate()
+
+
+def export_audits(harness: ExportHarness) -> list[object]:
+    return [record for record in harness.audit.records if record.event == "data.export"]
+
+
+def test_group_export_admits_members_shares_trace_and_completes(
+    tmp_path: Path,
+) -> None:
+    harness = ExportHarness()
+    first = tmp_path / "first.json"
+    second = tmp_path / "second.json"
+    request = ExportRequest(
+        ExportFormat.JSON, tmp_path / "unused.json", ExportScope.ALL
+    )
+
+    result = harness.groups.export_models(
+        "export",
+        request,
+        {"first": first, "second": second},
+        trace_id="trace-group-1",
+    )
+
+    assert result.requested == result.applied == 2
+    assert result.skipped == result.failed == 0
+    assert result.fully_accounted
+    assert all(record.code == "tag.group.export_started" for record in result.records)
+    assert drain_until(harness.queue, lambda: len(export_audits(harness)) == 2)
+    audits = export_audits(harness)
+    assert {record.target for record in audits} == {
+        harness.first.address,
+        harness.second.address,
+    }
+    assert {record.trace_id for record in audits} == {"trace-group-1"}
+    assert all(record.status == "succeeded" for record in audits)
+    first_records = json.loads(first.read_text(encoding="utf-8"))
+    assert first_records == [{"id": "a", "name": "alpha"}, {"id": "b", "name": "beta"}]
+    second_records = json.loads(second.read_text(encoding="utf-8"))
+    assert second_records == [{"id": "c", "name": "gamma"}]
+
+
+def test_group_export_without_force_never_silently_overwrites(tmp_path: Path) -> None:
+    harness = ExportHarness()
+    destination = tmp_path / "single.json"
+    request = ExportRequest(ExportFormat.JSON, destination, ExportScope.ALL)
+
+    first = harness.groups.export_models("solo", request)
+    assert first.applied == 1
+    assert drain_until(harness.queue, lambda: len(export_audits(harness)) == 1)
+    original = destination.read_text(encoding="utf-8")
+
+    second = harness.groups.export_models("solo", request)
+    assert second.applied == 1
+    assert drain_until(harness.queue, lambda: len(export_audits(harness)) == 2)
+    assert export_audits(harness)[-1].status == "failed"
+    assert destination.read_text(encoding="utf-8") == original
+
+    forced = harness.groups.export_models(
+        "solo",
+        ExportRequest(ExportFormat.JSON, destination, ExportScope.ALL, True),
+    )
+    assert forced.applied == 1
+    assert drain_until(harness.queue, lambda: len(export_audits(harness)) == 3)
+    assert export_audits(harness)[-1].status == "succeeded"
+    assert destination.read_text(encoding="utf-8") == original
+
+
+def test_group_export_multi_member_destination_rules_are_request_wide(
+    tmp_path: Path,
+) -> None:
+    harness = ExportHarness()
+    request = ExportRequest(
+        ExportFormat.JSON, tmp_path / "unused.json", ExportScope.ALL
+    )
+
+    with pytest.raises(GroupOperationError, match="tag.group.export_destinations"):
+        harness.groups.export_models("export", request)
+    with pytest.raises(GroupOperationError, match="tag.group.export_destinations"):
+        harness.groups.export_models("export", request, {"first": tmp_path / "a.json"})
+    with pytest.raises(GroupOperationError, match="tag.group.export_destinations"):
+        harness.groups.export_models(
+            "export",
+            request,
+            {
+                "first": tmp_path / "a.json",
+                "second": tmp_path / "b.json",
+                "stranger": tmp_path / "c.json",
+            },
+        )
+    with pytest.raises(GroupOperationError, match="tag.group.export_destinations"):
+        harness.groups.export_models(
+            "export",
+            request,
+            {"first": tmp_path / "same.json", "second": tmp_path / "same.json"},
+        )
+    with pytest.raises(GroupOperationError, match="tag.group.export_destination"):
+        harness.groups.export_models(
+            "export",
+            request,
+            {"first": tmp_path / "a.json", "second": tmp_path / "bad\x00.json"},
+        )
+    assert export_audits(harness) == []
+    assert list(tmp_path.iterdir()) == []
+
+    unexportable = harness.groups.export_models("prod", request)
+    assert unexportable.requested == 1
+    assert unexportable.applied == 0
+    assert unexportable.records[0].status is GroupTargetStatus.SKIPPED
+    assert unexportable.records[0].code == "tag.group.export_unavailable"
+
+
+def test_group_export_preflights_request_shape(tmp_path: Path) -> None:
+    harness = ExportHarness()
+    request = ExportRequest(
+        ExportFormat.JSON, tmp_path / "unused.json", ExportScope.ALL
+    )
+    with pytest.raises(GroupOperationError, match="tag.group.export_request"):
+        harness.groups.export_models("solo", object())  # type: ignore[arg-type]
+    with pytest.raises(GroupOperationError, match="tag.group.export_presentation"):
+        harness.groups.export_models(
+            "solo",
+            ExportRequest(
+                ExportFormat.JSON,
+                tmp_path / "with-presentation.json",
+                ExportScope.ALL,
+                presentation=harness.first.address,
+            ),
+        )
+    for bad_trace in ("", "tr\x00ace", "x" * 257, 7):
+        with pytest.raises(GroupOperationError, match="tag.group.export_trace"):
+            harness.groups.export_models(
+                "solo",
+                request,
+                trace_id=bad_trace,  # type: ignore[arg-type]
+            )
+    assert export_audits(harness) == []
+
+
+def test_group_export_requires_a_command_registry(tmp_path: Path) -> None:
+    tree = WidgetTree(WidgetTreeConfig(RuntimeQueue()))
+    groups = GroupOperations(tree)
+    request = ExportRequest(
+        ExportFormat.JSON, tmp_path / "unused.json", ExportScope.ALL
+    )
+    with pytest.raises(GroupOperationError, match="tag.group.command_registry"):
+        groups.export_models("prod", request)
+
+
+class SnapshotHarness:
+    """A group-operations tree with declared persistence-field members."""
+
+    def __init__(self) -> None:
+        self.queue = RuntimeQueue()
+        self.index = TagIndex()
+        self.tree = WidgetTree(
+            WidgetTreeConfig(
+                self.queue,
+                tag_index=self.index,
+                address_prefix="avui://app/fleet/view/main/widget/",
+            )
+        )
+        self.groups = GroupOperations(self.tree)
+        root = make_widget("root")
+        self.first = make_widget("first", production=True)
+        self.first.assign_tag("drafty", Provenance.CODE)
+        self.second = make_widget("second", production=True)
+        self.second.assign_tag("clean", Provenance.CODE)
+        self.second.assign_tag("mixed-op", Provenance.CODE)
+        self.third = make_widget("third", production=True)
+        self.third.assign_tag("mixed-op", Provenance.CODE)
+        self.bare = make_widget("bare", production=True)
+        self.bare.assign_tag("bare", Provenance.CODE)
+        self._add_property(self.first, "cursor", 0)
+        self._add_property(self.first, "draft", "")
+        self._add_property(self.second, "cursor", 0)
+        self._add_property(self.third, "token", "")
+        root.add_child(self.first)
+        root.add_child(self.second)
+        root.add_child(self.third)
+        root.add_child(self.bare)
+        self.tree.mount_root(root)
+        self.queue.drain()
+        self.first.declare_persistence_field(PersistenceField("cursor", "integer", 0))
+        self.first.declare_persistence_field(
+            PersistenceField("draft", "string", "", Sensitivity.SENSITIVE)
+        )
+        self.second.declare_persistence_field(PersistenceField("cursor", "integer", 0))
+        self.third.declare_persistence_field(
+            PersistenceField("token", "string", "", Sensitivity.SECRET)
+        )
+
+    @staticmethod
+    def _add_property(widget: Widget, name: str, default: object) -> None:
+        Property(
+            widget.properties,
+            name,
+            PropertyDeclaration(
+                type(default),
+                default,
+                invalidation=InvalidationClass.PAINT,
+            ),
+        )
+
+
+def test_group_snapshot_captures_only_declared_fields_by_stable_id() -> None:
+    harness = SnapshotHarness()
+    harness.second.properties.find("cursor").assign_json(9)
+
+    outcome = harness.groups.snapshot_selected_state("clean")
+
+    assert outcome.section.schema == "avui.widgets/v1"
+    assert outcome.section.version == 1
+    assert dict(outcome.section.fields) == {"second": {"cursor": 9}}
+    assert outcome.accounting.requested == outcome.accounting.applied == 1
+    assert outcome.accounting.skipped == outcome.accounting.failed == 0
+    assert outcome.accounting.fully_accounted
+    assert outcome.to_json()["section"]["schema"] == "avui.widgets/v1"
+    # The selector itself is never persisted; keys are resolved stable IDs.
+    assert set(dict(outcome.section.fields)) == {"second"}
+
+
+def test_group_snapshot_skips_members_without_declarations() -> None:
+    harness = SnapshotHarness()
+
+    outcome = harness.groups.snapshot_selected_state("bare")
+
+    assert outcome.accounting.requested == 1
+    assert outcome.accounting.applied == 0
+    assert outcome.accounting.skipped == 1
+    assert outcome.accounting.failed == 0
+    assert outcome.accounting.records[0].code == "tag.group.snapshot_undeclared"
+    assert dict(outcome.section.fields) == {}
+
+
+def test_group_snapshot_isolates_secret_values_without_capture() -> None:
+    harness = SnapshotHarness()
+    harness.second.properties.find("cursor").assign_json(4)
+    harness.third.properties.find("token").assign_json("resolved-secret")
+
+    outcome = harness.groups.snapshot_selected_state("mixed-op")
+
+    assert outcome.accounting.requested == 2
+    assert outcome.accounting.applied == 1
+    assert outcome.accounting.failed == 1
+    assert outcome.accounting.records[0].code == "tag.group.applied"
+    assert outcome.accounting.records[1].code == "tag.group.snapshot_secret"
+    assert dict(outcome.section.fields) == {"second": {"cursor": 4}}
+    assert "resolved-secret" not in repr(outcome.section.to_json())
+
+
+def test_group_snapshot_sensitive_values_pass_the_supplied_redactor() -> None:
+    harness = SnapshotHarness()
+    harness.first.properties.find("cursor").assign_json(3)
+    harness.first.properties.find("draft").assign_json("password=hunter2")
+
+    refused = harness.groups.snapshot_selected_state("drafty")
+    assert refused.accounting.records[0].code == "tag.group.snapshot_redactor"
+    assert dict(refused.section.fields) == {}
+
+    calls: list[tuple[str, str]] = []
+
+    def keep_safe(context: CaptureContext, value: object) -> RedactionResult:
+        assert isinstance(value, str)
+        calls.append((context.stable_id, context.field.key))
+        return RedactionResult.keep("[safe]")
+
+    kept = harness.groups.snapshot_selected_state("drafty", redactor=keep_safe)
+    assert calls == [("first", "draft")]
+    assert dict(kept.section.fields) == {"first": {"cursor": 3, "draft": "[safe]"}}
+
+    excluded = harness.groups.snapshot_selected_state(
+        "drafty", redactor=lambda _context, _value: RedactionResult.exclude()
+    )
+    assert dict(excluded.section.fields) == {"first": {"cursor": 3}}

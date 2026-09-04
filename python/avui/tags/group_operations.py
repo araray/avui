@@ -9,10 +9,13 @@ result engine (AVUI-TAG-019…023).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum
+from itertools import count
+from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 from avui.core import (
@@ -30,11 +33,26 @@ from .predicate import DiagnosticSeverity, Matcher, compile_widget_targeting
 from .selection import SelectionSet
 
 if TYPE_CHECKING:
+    from avui.persistence import Redactor, SnapshotSection
+    from avui.persistence.export import ExportRequest
     from avui.widget.property import JsonValue
     from avui.widget.tree import WidgetTree
     from avui.widget.widget import Widget
 
 _UINT32_MAX = 2**32 - 1
+
+# The group export row of Table 9.8 routes through each member's registered
+# `model.export` command, so worker-side streaming, overwrite policy, and
+# per-export audit records stay owned by the canonical export machinery.
+GROUP_EXPORT_COMMAND = "model.export"
+
+# Group snapshot fragments serialize through the same section schema the
+# runtime persistence host uses for declared widget fields (AVUI-SER-002/003).
+GROUP_SNAPSHOT_SECTION_SCHEMA = "avui.widgets/v1"
+GROUP_SNAPSHOT_SECTION_VERSION = 1
+
+_EXPORT_TRACE_LOCK = Lock()
+_EXPORT_TRACE_SEQUENCE = count(1)
 
 
 class GroupTargetStatus(str, Enum):
@@ -84,6 +102,20 @@ class GroupResult:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class GroupSnapshotResult:
+    """Per-target accounting plus the captured declared-field section."""
+
+    accounting: GroupResult
+    section: SnapshotSection
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "accounting": self.accounting.to_json(),
+            "section": self.section.to_json(),
+        }
+
+
 class GroupOperationError(WidgetError):
     """A request-wide group-operation preflight or resolution failure."""
 
@@ -119,6 +151,26 @@ def _query_failure(query: str, index: TagIndex) -> Matcher:
             f"tag.group.query: {diagnostic.code}{position}: {diagnostic.message}"
         )
     raise GroupOperationError("tag.group.query: query compilation failed")
+
+
+def _next_export_trace() -> str:
+    with _EXPORT_TRACE_LOCK:
+        return f"tag-group-export-{next(_EXPORT_TRACE_SEQUENCE)}"
+
+
+def _checked_export_trace(trace_id: str | None) -> str:
+    if trace_id is None:
+        return _next_export_trace()
+    if (
+        not isinstance(trace_id, str)
+        or not trace_id
+        or "\x00" in trace_id
+        or len(trace_id.encode("utf-8")) > 256
+    ):
+        raise GroupOperationError(
+            "tag.group.export_trace: trace id must be non-empty bounded text"
+        )
+    return trace_id
 
 
 def _view_id_from_address(raw: str) -> str:
@@ -597,11 +649,312 @@ class GroupOperations:
 
         return self._apply_checked(targets, refresh)
 
+    def export_models(
+        self,
+        target: GroupTarget,
+        request: ExportRequest,
+        destinations: Mapping[str, Path | str] | None = None,
+        trace_id: str | None = None,
+    ) -> GroupResult:
+        """Export every member's bound model through its registered command.
+
+        Each member's ``model.export`` command runs the canonical worker-side
+        export service path, so atomic writes, overwrite policy, formula
+        sanitization, and per-export ``data.export`` audit records remain
+        owned by the export machinery (AVUI-SER-014…018/028, Table 9.8).
+        All member audit records share ``trace_id``. A single-member group
+        uses the request destination verbatim; a multi-member group requires
+        explicit per-member destinations keyed by stable widget ID, and every
+        destination must be distinct. Members that do not register the export
+        command are skipped, matching the "model is exportable" eligibility.
+        """
+
+        from avui.commands import CommandContext, GroupMember
+        from avui.persistence.export import ExportRequest as ExportRequestType
+
+        if not isinstance(request, ExportRequestType):
+            raise GroupOperationError(
+                "tag.group.export_request: request must be an ExportRequest"
+            )
+        if request.presentation is not None:
+            raise GroupOperationError(
+                "tag.group.export_presentation: widget-local group export "
+                "derives the visible projection from each member and does "
+                "not accept a presentation override"
+            )
+        correlation = _checked_export_trace(trace_id)
+        registry = self._tree.command_registry
+        if registry is None:
+            raise GroupOperationError(
+                "tag.group.command_registry: WidgetTree has no command registry"
+            )
+        valid, validation_error = registry.validate_invocation(
+            GROUP_EXPORT_COMMAND,
+            {
+                "format": request.format.value,
+                "destination": str(request.destination),
+                "scope": request.scope.value,
+                "force": request.force,
+            },
+        )
+        if not valid:
+            raise GroupOperationError(f"tag.group.export: {validation_error}")
+
+        targets = self._resolve(target)
+        requests = self._export_member_requests(request, targets, destinations)
+        for member in targets:
+            member_request = requests[member.identifier]
+            arguments = {
+                "format": request.format.value,
+                "destination": str(member_request.destination),
+                "scope": request.scope.value,
+                "force": request.force,
+            }
+            valid, validation_error = registry.validate_invocation(
+                GROUP_EXPORT_COMMAND, arguments
+            )
+            if not valid:
+                raise GroupOperationError(f"tag.group.export: {validation_error}")
+
+        from avui.commands import CommandStatus
+
+        def export(widget: Widget, member: _Target) -> _TargetOutcome:
+            member_request = requests[member.identifier]
+            context = CommandContext(
+                target=widget,
+                view_id=_view_id_from_address(widget.address),
+                scope_id="",
+                trace_id=correlation,
+                group_member=GroupMember(
+                    member.address,
+                    member.rank,
+                    member.selection_address,
+                ),
+            )
+            result = registry.invoke(
+                GROUP_EXPORT_COMMAND,
+                {
+                    "format": member_request.format.value,
+                    "destination": str(member_request.destination),
+                    "scope": member_request.scope.value,
+                    "force": member_request.force,
+                },
+                context,
+            )
+            if result.status is CommandStatus.PENDING:
+                return _TargetOutcome(
+                    GroupTargetStatus.APPLIED,
+                    "tag.group.export_started",
+                    "model export admitted for target",
+                )
+            if result.status is CommandStatus.COMPLETED:
+                return _TargetOutcome(
+                    GroupTargetStatus.APPLIED,
+                    "tag.group.applied",
+                    "model export completed",
+                )
+            if result.status is CommandStatus.DISABLED:
+                return _TargetOutcome(
+                    GroupTargetStatus.SKIPPED,
+                    "tag.group.export_unavailable",
+                    result.error,
+                )
+            if result.status is CommandStatus.UNKNOWN:
+                return _TargetOutcome(
+                    GroupTargetStatus.SKIPPED,
+                    "tag.group.export_missing",
+                    "target does not register a model export",
+                )
+            if result.status is CommandStatus.CANCELLED:
+                return _TargetOutcome(
+                    GroupTargetStatus.FAILED,
+                    "tag.group.export_cancelled",
+                    result.error,
+                )
+            return _TargetOutcome(
+                GroupTargetStatus.FAILED,
+                "tag.group.export_failed",
+                result.error,
+            )
+
+        return self._apply_checked(targets, export)
+
+    def _export_member_requests(
+        self,
+        request: ExportRequest,
+        targets: tuple[_Target, ...],
+        destinations: Mapping[str, Path | str] | None,
+    ) -> dict[str, ExportRequest]:
+        """Validate per-member destinations before any member is invoked."""
+
+        from avui.persistence.export import ExportRequest as ExportRequestType
+
+        if destinations is None:
+            if len(targets) > 1:
+                raise GroupOperationError(
+                    "tag.group.export_destinations: a multi-member group "
+                    "requires explicit per-member destinations keyed by "
+                    "stable widget ID"
+                )
+            return {target.identifier: request for target in targets}
+        if not isinstance(destinations, Mapping):
+            raise GroupOperationError(
+                "tag.group.export_destinations: destinations must be a "
+                "stable-ID mapping of bounded file paths"
+            )
+        member_ids = {target.identifier for target in targets}
+        for key, value in destinations.items():
+            if not isinstance(key, str) or not key:
+                raise GroupOperationError(
+                    "tag.group.export_destinations: destination keys must be "
+                    "non-empty stable widget IDs"
+                )
+            if key not in member_ids:
+                raise GroupOperationError(
+                    f"tag.group.export_destinations: destination names "
+                    f"non-member stable ID {key!r}"
+                )
+            if not isinstance(value, (str, Path)):
+                raise GroupOperationError(
+                    f"tag.group.export_destinations: destination for "
+                    f"{key!r} must be a bounded file path"
+                )
+        missing = sorted(member_ids - set(destinations))
+        if missing:
+            raise GroupOperationError(
+                "tag.group.export_destinations: member "
+                f"{missing[0]!r} has no destination"
+            )
+        resolved: dict[str, ExportRequest] = {}
+        claimed: dict[str, str] = {}
+        for target in targets:
+            raw = destinations[target.identifier]
+            try:
+                member_request = ExportRequestType(
+                    request.format,
+                    Path(raw),
+                    request.scope,
+                    request.force,
+                )
+            except (TypeError, ValueError) as error:
+                raise GroupOperationError(
+                    f"tag.group.export_destination: {error}"
+                ) from error
+            spelling = str(member_request.destination)
+            previous = claimed.get(spelling)
+            if previous is not None:
+                raise GroupOperationError(
+                    "tag.group.export_destinations: members "
+                    f"{previous!r} and {target.identifier!r} claim the same "
+                    "destination"
+                )
+            claimed[spelling] = target.identifier
+            resolved[target.identifier] = member_request
+        return resolved
+
+    def snapshot_selected_state(
+        self,
+        target: GroupTarget,
+        redactor: Redactor | None = None,
+    ) -> GroupSnapshotResult:
+        """Capture only declared opt-in persistence fields of the members.
+
+        The fragment is keyed by resolved stable widget IDs — the query or
+        selection identity itself is never persisted (AVUI-SER-003) — and
+        contains exactly the declared fields of [file 05, §6.1.1]; undeclared
+        state is absent by construction. Secret-classified values that reach
+        capture fail their target without being retained, and sensitive
+        values require a redactor (AVUI-TAG-023, AVUI-SER-002…004).
+        """
+
+        from avui.persistence import (
+            CaptureError,
+            PersistenceObject,
+            SnapshotSection,
+            capture_declared_fields,
+        )
+        from avui.persistence.capture import CaptureErrorCode
+
+        _SNAPSHOT_ERROR_CODES: dict[str, str] = {
+            CaptureErrorCode.INVALID_DECLARATION.value: (
+                "tag.group.snapshot_declaration"
+            ),
+            CaptureErrorCode.INVALID_VALUE.value: "tag.group.snapshot_value",
+            CaptureErrorCode.REDACTOR_REQUIRED.value: "tag.group.snapshot_redactor",
+            CaptureErrorCode.SECRET_VALUE.value: "tag.group.snapshot_secret",
+            CaptureErrorCode.DUPLICATE_STABLE_ID.value: (
+                "tag.group.snapshot_duplicate"
+            ),
+        }
+
+        targets = self._resolve(target)
+        identifiers = [target.identifier for target in targets]
+        if len(set(identifiers)) != len(identifiers):
+            raise GroupOperationError(
+                "tag.group.snapshot_duplicate: target membership repeats a "
+                "stable widget ID"
+            )
+        fields: dict[str, Any] = {}
+
+        def capture(widget: Widget, member: _Target) -> _TargetOutcome:
+            declarations = widget.persistence_fields
+            if not declarations:
+                return _TargetOutcome(
+                    GroupTargetStatus.SKIPPED,
+                    "tag.group.snapshot_undeclared",
+                    "target declares no persistence fields",
+                )
+            try:
+                values = {
+                    field.key: widget.capture_persistence_field(field.key)
+                    for field in declarations
+                }
+            except WidgetError as error:
+                return _TargetOutcome(
+                    GroupTargetStatus.FAILED,
+                    "tag.group.snapshot_adapter",
+                    str(error),
+                )
+            try:
+                captured = capture_declared_fields(
+                    PersistenceObject(
+                        member.identifier,
+                        tuple(declarations),
+                        values,
+                    ),
+                    redactor=redactor,
+                )
+            except CaptureError as error:
+                mapped = _SNAPSHOT_ERROR_CODES.get(error.code)
+                return _TargetOutcome(
+                    GroupTargetStatus.FAILED,
+                    mapped if mapped is not None else "tag.group.snapshot_value",
+                    str(error),
+                )
+            fields[member.identifier] = captured
+            return _TargetOutcome(
+                GroupTargetStatus.APPLIED,
+                "tag.group.applied",
+                f"captured {len(captured)} declared field(s)",
+            )
+
+        accounting = self._apply_checked(targets, capture)
+        section = SnapshotSection(
+            GROUP_SNAPSHOT_SECTION_SCHEMA,
+            GROUP_SNAPSHOT_SECTION_VERSION,
+            fields,
+        )
+        return GroupSnapshotResult(accounting, section)
+
 
 __all__ = [
+    "GROUP_EXPORT_COMMAND",
+    "GROUP_SNAPSHOT_SECTION_SCHEMA",
+    "GROUP_SNAPSHOT_SECTION_VERSION",
     "GroupOperationError",
     "GroupOperations",
     "GroupResult",
+    "GroupSnapshotResult",
     "GroupTarget",
     "GroupTargetRecord",
     "GroupTargetStatus",

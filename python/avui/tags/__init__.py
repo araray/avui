@@ -1,9 +1,13 @@
 """Shared tag algebra, predicate compiler, and live index."""
 
 from .group_operations import (
+    GROUP_EXPORT_COMMAND,
+    GROUP_SNAPSHOT_SECTION_SCHEMA,
+    GROUP_SNAPSHOT_SECTION_VERSION,
     GroupOperationError,
     GroupOperations,
     GroupResult,
+    GroupSnapshotResult,
     GroupTarget,
     GroupTargetRecord,
     GroupTargetStatus,
@@ -58,6 +62,9 @@ from .selection import (
 )
 
 __all__ = [
+    "GROUP_EXPORT_COMMAND",
+    "GROUP_SNAPSHOT_SECTION_SCHEMA",
+    "GROUP_SNAPSHOT_SECTION_VERSION",
     "MAX_OR_ALTERNATIVES",
     "MAX_QUERY_ATOMS",
     "MAX_QUERY_DEPTH",
@@ -79,6 +86,7 @@ __all__ = [
     "GroupOperationError",
     "GroupOperations",
     "GroupResult",
+    "GroupSnapshotResult",
     "GroupTarget",
     "GroupTargetRecord",
     "GroupTargetStatus",
