@@ -1,5 +1,5 @@
 // Uniform group-operation foundation — file 08 §9.5
-// (AVUI-TAG-019…023 implemented local-authority rows).
+// (AVUI-TAG-019…023 local-authority rows; AVUI-TAG-022 external authority).
 
 #include <avui/tags/group_operations.hpp>
 
@@ -83,6 +83,24 @@ void append(GroupResult& result, GroupTargetRecord record) {
     result.records.push_back(std::move(record));
 }
 
+bool bounded_text(std::string_view text, std::size_t maximum) noexcept {
+    if (text.empty() || text.size() > maximum) {
+        return false;
+    }
+    return text.find('\0') == std::string_view::npos;
+}
+
+bool qualifier_matches(std::string_view qualifier, std::string_view address) {
+    if (qualifier == "*") {
+        return true;
+    }
+    if (qualifier.back() == '*') {
+        return address.substr(0, qualifier.size() - 1) ==
+               qualifier.substr(0, qualifier.size() - 1);
+    }
+    return qualifier == address;
+}
+
 } // namespace
 
 const char* to_string(GroupTargetStatus status) noexcept {
@@ -95,6 +113,175 @@ const char* to_string(GroupTargetStatus status) noexcept {
         return "failed";
     }
     return "failed";
+}
+
+const char* to_string(GroupAuthorityVerdict verdict) noexcept {
+    switch (verdict) {
+    case GroupAuthorityVerdict::Granted:
+        return "granted";
+    case GroupAuthorityVerdict::Denied:
+        return "denied";
+    case GroupAuthorityVerdict::ConsentRequired:
+        return "consent-required";
+    }
+    return "denied";
+}
+
+GroupAuthorizationDecision GroupAuthorizationDecision::granted() {
+    return GroupAuthorizationDecision{GroupAuthorityVerdict::Granted,
+                                      "matching scoped grant is active"};
+}
+
+GroupAuthorizationDecision
+GroupAuthorizationDecision::denied(std::string reason) {
+    if (reason.empty()) {
+        reason = "grant is not active";
+    }
+    return GroupAuthorizationDecision{GroupAuthorityVerdict::Denied,
+                                      std::move(reason)};
+}
+
+GroupAuthorizationDecision
+GroupAuthorizationDecision::consent(std::string reason) {
+    if (reason.empty()) {
+        reason = "operator consent is required";
+    }
+    return GroupAuthorizationDecision{GroupAuthorityVerdict::ConsentRequired,
+                                      std::move(reason)};
+}
+
+GroupCommandAuthority::GroupCommandAuthority(ScopedGroupAuthority scoped)
+    : authorize([scoped = std::move(scoped)](
+                    const std::string& grant, const std::string& address) {
+          return scoped.authorize(grant, address);
+      }) {}
+
+ScopedGroupAuthority::ScopedGroupAuthority(std::string session_id)
+    : session_(std::move(session_id)), state_(std::make_shared<State>()) {
+    if (!bounded_text(session_, 256) || session_ == "internal") {
+        throw GroupOperationError(
+            "tag.group.authority: session identity must be bounded text and "
+            "not the reserved internal session");
+    }
+}
+
+ScopedGroupAuthority::ScopedGroupAuthority(
+    std::string session_id, std::map<std::string, std::string> grants,
+    std::set<std::string> consent_grants)
+    : session_(std::move(session_id)), state_(std::make_shared<State>()) {
+    if (!bounded_text(session_, 256) || session_ == "internal") {
+        throw GroupOperationError(
+            "tag.group.authority: session identity must be bounded text and "
+            "not the reserved internal session");
+    }
+    if (grants.size() > 64 || consent_grants.size() > 64) {
+        throw GroupOperationError(
+            "tag.group.authority: grants must be a bounded set");
+    }
+    for (const auto& [grant_id, qualifier] : grants) {
+        if (grant_id.empty() || !bounded_text(qualifier, 4096)) {
+            throw GroupOperationError(
+                "tag.group.authority: grants must map grant IDs to bounded "
+                "address patterns");
+        }
+        state_->qualifiers.emplace(grant_id, qualifier);
+    }
+    for (const std::string& consent_grant : consent_grants) {
+        if (consent_grant.empty()) {
+            throw GroupOperationError(
+                "tag.group.authority: consent grants must be bounded text");
+        }
+        state_->consent.insert(consent_grant);
+    }
+}
+
+GroupAuthorizationDecision
+ScopedGroupAuthority::authorize(const std::string& grant,
+                                const std::string& address) const {
+    if (grant.empty() || address.empty()) {
+        throw GroupOperationError(
+            "tag.group.authority: grant and address must be text");
+    }
+    const std::shared_ptr<State> state = state_;
+    if (state->revoked_all) {
+        return GroupAuthorizationDecision::denied("session grants were revoked");
+    }
+    const auto found = state->qualifiers.find(grant);
+    if (found == state->qualifiers.end() ||
+        !qualifier_matches(found->second, address)) {
+        return GroupAuthorizationDecision::denied(
+            "grant '" + grant + "' is not active for this target");
+    }
+    if (state->consent.count(grant) != 0) {
+        return GroupAuthorizationDecision::consent(
+            "grant '" + grant + "' requires operator consent for this target");
+    }
+    return GroupAuthorizationDecision::granted();
+}
+
+bool ScopedGroupAuthority::grant(const std::string& grant_id,
+                                 std::string qualifier) {
+    if (grant_id.empty() || !bounded_text(qualifier, 4096)) {
+        return false;
+    }
+    if (state_->revoked_all || state_->qualifiers.size() >= 64) {
+        return false;
+    }
+    state_->qualifiers.insert_or_assign(grant_id, std::move(qualifier));
+    return true;
+}
+
+bool ScopedGroupAuthority::revoke(const std::string& grant_id) {
+    if (grant_id.empty()) {
+        return false;
+    }
+    return state_->qualifiers.erase(grant_id) != 0;
+}
+
+void ScopedGroupAuthority::revoke_all() {
+    state_->qualifiers.clear();
+    state_->revoked_all = true;
+}
+
+std::string required_group_grant(const commands::CommandRegistry& registry,
+                                 std::string_view command_id) {
+    if (command_id.empty()) {
+        throw GroupOperationError(
+            "tag.group.command_name: command name must be non-empty");
+    }
+    const commands::CommandRegistry::AliasMetadata* alias =
+        registry.alias_metadata(command_id);
+    if (alias != nullptr) {
+        switch (alias->exposure.kind) {
+        case commands::CommandExposureKind::Provider:
+            return kGrantProviderExec;
+        case commands::CommandExposureKind::Safe:
+            return kGrantCommandInvoke;
+        case commands::CommandExposureKind::Local:
+            throw GroupOperationError(
+                "tag.group.exposure: command '" + std::string(command_id) +
+                "' is not agent-exposable");
+        }
+    }
+    const commands::CommandRegistry::Metadata* metadata =
+        registry.lookup(command_id);
+    if (metadata == nullptr) {
+        throw GroupOperationError("tag.group.command: unregistered command '" +
+                                  std::string(command_id) + "'");
+    }
+    switch (metadata->exposure.kind) {
+    case commands::CommandExposureKind::Provider:
+        return kGrantProviderExec;
+    case commands::CommandExposureKind::Safe:
+        return kGrantCommandInvoke;
+    case commands::CommandExposureKind::Local:
+        throw GroupOperationError(
+            "tag.group.exposure: command '" + std::string(command_id) +
+            "' is not agent-exposable");
+    }
+    throw GroupOperationError(
+        "tag.group.exposure: command '" + std::string(command_id) +
+        "' is not agent-exposable");
 }
 
 nlohmann::json GroupTargetRecord::to_json() const {
@@ -461,22 +648,25 @@ GroupResult GroupOperations::set_style_class(std::vector<Target> targets,
     });
 }
 
-GroupResult GroupOperations::invoke_command(SelectionSet& selection,
-                                            std::string command,
-                                            nlohmann::json args) {
+GroupResult GroupOperations::invoke_command(
+    SelectionSet& selection, std::string command, nlohmann::json args,
+    const GroupCommandAuthority& authority) {
     return invoke_command(resolve(selection), std::move(command),
-                          std::move(args));
+                          std::move(args), authority);
 }
 
-GroupResult GroupOperations::invoke_command(std::string_view query,
-                                            std::string command,
-                                            nlohmann::json args) {
-    return invoke_command(resolve(query), std::move(command), std::move(args));
+GroupResult GroupOperations::invoke_command(
+    std::string_view query, std::string command, nlohmann::json args,
+    const GroupCommandAuthority& authority) {
+    return invoke_command(resolve(query), std::move(command), std::move(args),
+                          authority);
 }
 
 GroupResult GroupOperations::invoke_command(std::vector<Target> targets,
                                             std::string command,
-                                            nlohmann::json args) {
+                                            nlohmann::json args,
+                                            const GroupCommandAuthority&
+                                                authority) {
     commands::CommandRegistry* registry = tree_->command_registry();
     if (registry == nullptr) {
         throw GroupOperationError(
@@ -490,6 +680,29 @@ GroupResult GroupOperations::invoke_command(std::vector<Target> targets,
     if (!registry->validate_invocation(command, args, validation_error)) {
         throw GroupOperationError("tag.group.command: " + validation_error);
     }
+    if (targets.size() > kMaxGroupCommandTargets) {
+        throw GroupOperationError(
+            "tag.group.size: group command requests are bounded to " +
+            std::to_string(kMaxGroupCommandTargets) + " targets; " +
+            std::to_string(targets.size()) + " resolved");
+    }
+
+    // AVUI-TAG-022: externally initiated requests authorize the derived
+    // grant per target. The plan is computed before any mutation and every
+    // target rechecks at its own mutation point, so revocation between plan
+    // and mutation executes nothing and authority that widens after the
+    // plan never resurrects a target the plan denied. Local initiators keep
+    // application authority and never consult this layer.
+    const bool external = !authority.is_local();
+    std::string grant;
+    std::map<std::string, GroupAuthorizationDecision> plan;
+    if (external) {
+        grant = required_group_grant(*registry, command);
+        for (const Target& target : targets) {
+            plan.emplace(target.address,
+                         authority.authorize(grant, target.address));
+        }
+    }
 
     std::string scope_id;
     if (tree_->focus_manager() != nullptr &&
@@ -499,8 +712,39 @@ GroupResult GroupOperations::invoke_command(std::vector<Target> targets,
     return apply_checked(
         targets,
         [registry, command = std::move(command), args = std::move(args),
-         scope_id = std::move(scope_id)](
-            Widget& widget, const Target& target) -> TargetOutcome {
+         scope_id = std::move(scope_id), &authority, external, &grant,
+         &plan](Widget& widget, const Target& target) -> TargetOutcome {
+            if (external) {
+                const GroupAuthorizationDecision& planned =
+                    plan.at(target.address);
+                const GroupAuthorizationDecision recheck =
+                    authority.authorize(grant, target.address);
+                if (planned.verdict == GroupAuthorityVerdict::Denied) {
+                    return TargetOutcome{
+                        GroupTargetStatus::Failed,
+                        "tag.group.capability_denied",
+                        planned.reason.empty()
+                            ? std::string{"grant is not active for this target"}
+                            : planned.reason};
+                }
+                if (planned.verdict ==
+                    GroupAuthorityVerdict::ConsentRequired) {
+                    return TargetOutcome{GroupTargetStatus::Failed,
+                                         "tag.group.consent_required",
+                                         planned.reason};
+                }
+                if (recheck.verdict == GroupAuthorityVerdict::Denied) {
+                    return TargetOutcome{GroupTargetStatus::Failed,
+                                         "tag.group.capability_denied",
+                                         recheck.reason};
+                }
+                if (recheck.verdict ==
+                    GroupAuthorityVerdict::ConsentRequired) {
+                    return TargetOutcome{GroupTargetStatus::Failed,
+                                         "tag.group.consent_required",
+                                         recheck.reason};
+                }
+            }
             commands::CommandContext context;
             context.target = &widget;
             context.view_id = view_id_from_address(widget.address());

@@ -1,10 +1,12 @@
-"""Uniform local-application group operations over queries and selections.
+"""Uniform group operations over queries and selections.
 
 Each invocation snapshots stable widget IDs and addresses in document order,
 then validates, mutates, and accounts for every target independently. The
-state, heterogeneous property-assignment, focus-first, style-class, and local
+state, heterogeneous property-assignment, focus-first, style-class, and
 command/provider-refresh rows of Table 9.8 share the same resolution and
-result engine (AVUI-TAG-019…023).
+result engine (AVUI-TAG-019…023). Local initiators keep application
+authority; externally initiated command requests consult the
+group-authority seam of :mod:`avui.tags.group_authority` (AVUI-TAG-022).
 """
 
 from __future__ import annotations
@@ -33,6 +35,8 @@ if TYPE_CHECKING:
     from avui.widget.property import JsonValue
     from avui.widget.tree import WidgetTree
     from avui.widget.widget import Widget
+
+    from .group_authority import GroupAuthorizationDecision, GroupCommandAuthority
 
 _UINT32_MAX = 2**32 - 1
 
@@ -454,6 +458,7 @@ class GroupOperations:
         target: GroupTarget,
         command: str,
         args: JsonValue = None,
+        authority: GroupCommandAuthority | None = None,
     ) -> GroupResult:
         targets = self._resolve(target)
         registry = self._tree.command_registry
@@ -468,14 +473,82 @@ class GroupOperations:
         valid, validation_error = registry.validate_invocation(command, args)
         if not valid:
             raise GroupOperationError(f"tag.group.command: {validation_error}")
-
+        # Imported lazily to keep the tags package import order acyclic
+        # (group_authority consumes this module's GroupOperationError).
+        from .group_authority import (
+            MAX_GROUP_COMMAND_TARGETS,
+            GroupCommandAuthority,
+            LocalGroupAuthority,
+        )
+        if len(targets) > MAX_GROUP_COMMAND_TARGETS:
+            raise GroupOperationError(
+                f"tag.group.size: group command requests are bounded to "
+                f"{MAX_GROUP_COMMAND_TARGETS} targets; "
+                f"{len(targets)} resolved"
+            )
+        if authority is None:
+            authority = LocalGroupAuthority()
+        elif not isinstance(authority, GroupCommandAuthority):
+            raise GroupOperationError(
+                "tag.group.authority: authority must provide authorize()"
+            )
+        # AVUI-TAG-022: externally initiated requests authorize the derived
+        # grant per target. The plan is computed before any mutation and every
+        # target rechecks at its own mutation point, so revocation between
+        # plan and mutation executes nothing and authority that widens after
+        # the plan never resurrects a target the plan denied. Local
+        # initiators keep application authority and never consult this layer.
         from avui.commands import CommandContext, CommandStatus, GroupMember
+
+        grant = ""
+        effective_authority: GroupCommandAuthority = authority
+        plan_decisions: dict[str, GroupAuthorizationDecision] | None = None
+        if not isinstance(authority, LocalGroupAuthority):
+            from .group_authority import (
+                GroupAuthorityVerdict,
+                required_group_grant,
+            )
+
+            grant = required_group_grant(registry, command)
+            plan_decisions = {
+                member.address: effective_authority.authorize(
+                    grant, member.address
+                )
+                for member in targets
+            }
 
         focus_manager = self._tree.focus_manager
         active_scope = None if focus_manager is None else focus_manager.active_scope
         scope_id = "" if active_scope is None else active_scope.id
 
         def invoke(widget: Widget, member: _Target) -> _TargetOutcome:
+            if plan_decisions is not None:
+                recheck = effective_authority.authorize(grant, member.address)
+                plan = plan_decisions[member.address]
+                if plan.verdict is GroupAuthorityVerdict.DENIED:
+                    return _TargetOutcome(
+                        GroupTargetStatus.FAILED,
+                        "tag.group.capability_denied",
+                        plan.reason or "grant is not active for this target",
+                    )
+                if plan.verdict is GroupAuthorityVerdict.CONSENT_REQUIRED:
+                    return _TargetOutcome(
+                        GroupTargetStatus.FAILED,
+                        "tag.group.consent_required",
+                        plan.reason,
+                    )
+                if recheck.verdict is GroupAuthorityVerdict.DENIED:
+                    return _TargetOutcome(
+                        GroupTargetStatus.FAILED,
+                        "tag.group.capability_denied",
+                        recheck.reason,
+                    )
+                if recheck.verdict is GroupAuthorityVerdict.CONSENT_REQUIRED:
+                    return _TargetOutcome(
+                        GroupTargetStatus.FAILED,
+                        "tag.group.consent_required",
+                        recheck.reason,
+                    )
             context = CommandContext(
                 target=widget,
                 view_id=_view_id_from_address(widget.address),
