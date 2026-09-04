@@ -204,19 +204,6 @@
       "timeout": {"defaultMs": 10000, "minMs": 1000, "maxMs": 60000},
       "cancellation": "pre-dispatch",
       "resultSchema": "LifecycleResult"
-    },
-    {
-      "name": "config.reload",
-      "targetClasses": ["app"],
-      "sideEffect": "S3",
-      "requiredCapabilities": ["config.reload"],
-      "capabilityMode": "single",
-      "capabilityByTargetClass": {},
-      "idempotent": false,
-      "timeout": {"defaultMs": 60000, "minMs": 5000, "maxMs": 300000},
-      "cancellation": "cooperative",
-      "resultSchema": "ConfigReloadResult",
-      "maxEnvelopeBytes": 16777216
     }
   ]
 }

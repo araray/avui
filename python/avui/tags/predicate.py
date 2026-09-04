@@ -8,6 +8,7 @@ from enum import Enum
 from typing import Protocol, runtime_checkable
 import unicodedata
 
+from avui.errors import ArgumentError
 from avui.runtime.event import Event
 
 from .model import MAX_SEGMENT_LENGTH, Provenance, Tag, TagAssignment, TagError
@@ -62,7 +63,11 @@ class TypeRegistry:
 
     def register_type(self, name: str) -> bool:
         if not isinstance(name, str):
-            raise TypeError("registered type name must be a string")
+            raise ArgumentError(
+            "registered type name must be a string",
+            parameter="name",
+            source="avui.tags.predicate.TypeRegistry.register_type",
+        )
         if (
             not name
             or not "A" <= name[0] <= "Z"
@@ -74,7 +79,11 @@ class TypeRegistry:
 
     def lookup(self, name: str) -> str | None:
         if not isinstance(name, str):
-            raise TypeError("type lookup name must be a string")
+            raise ArgumentError(
+            "type lookup name must be a string",
+            parameter="name",
+            source="avui.tags.predicate.TypeRegistry.lookup",
+        )
         return self._by_lower.get(name.lower())
 
     def __len__(self) -> int:
@@ -115,11 +124,23 @@ class Expr:
 
     def __post_init__(self) -> None:
         if self.kind is ExprKind.ATOM and self.children:
-            raise ValueError("atom expression must not have children")
+            raise ArgumentError(
+            "atom expression must not have children",
+            parameter="children",
+            source="avui.tags.predicate.Expr",
+        )
         if self.kind is ExprKind.NOT and len(self.children) != 1:
-            raise ValueError("NOT expression requires exactly one child")
+            raise ArgumentError(
+            "NOT expression requires exactly one child",
+            parameter="children",
+            source="avui.tags.predicate.Expr",
+        )
         if self.kind in {ExprKind.AND, ExprKind.OR} and len(self.children) < 2:
-            raise ValueError("AND/OR expression requires at least two children")
+            raise ArgumentError(
+            "AND/OR expression requires at least two children",
+            parameter="children",
+            source="avui.tags.predicate.Expr",
+        )
 
 
 def describe(value: Atom | Expr) -> str:
@@ -130,7 +151,11 @@ def describe(value: Atom | Expr) -> str:
             return f"from:{value.authority.value}"
         return f"{value.kind.value}:{value.value}"
     if not isinstance(value, Expr):
-        raise TypeError("describe requires an Atom or Expr")
+        raise ArgumentError(
+            "describe requires an Atom or Expr",
+            parameter="value",
+            source="avui.tags.predicate.describe",
+        )
     if value.kind is ExprKind.ATOM:
         return describe(value.atom)
     if value.kind is ExprKind.NOT:
@@ -647,9 +672,17 @@ def _provably_empty(expr: Expr) -> bool:
 
 def compile_query(text: str, types: TypeRegistry | None = None) -> CompileResult:
     if not isinstance(text, str):
-        raise TypeError("query text must be a string")
+        raise ArgumentError(
+            "query text must be a string",
+            parameter="text",
+            source="avui.tags.predicate.compile_query",
+        )
     if types is not None and not isinstance(types, TypeRegistry):
-        raise TypeError("types must be a TypeRegistry or None")
+        raise ArgumentError(
+            "types must be a TypeRegistry or None",
+            parameter="types",
+            source="avui.tags.predicate.compile_query",
+        )
     normalized = unicodedata.normalize("NFC", text.strip(_TRIM_WHITESPACE))
     compiler = _QueryCompiler(text, normalized, types)
     if not normalized:
@@ -731,7 +764,11 @@ class CombinedSelector:
 
     def matches(self, event: Event, origin: TaggableNode | None) -> bool:
         if not isinstance(event, Event):
-            raise TypeError("combined selector requires an Event")
+            raise ArgumentError(
+            "combined selector requires an Event",
+            parameter="event",
+            source="avui.tags.predicate.CombinedSelector.matches",
+        )
         if not self.event.matches(event.type):
             return False
         return self.query is None or (origin is not None and self.query.matches(origin))
@@ -790,7 +827,11 @@ def compile_combined(
     types: TypeRegistry | None = None,
 ) -> CombinedResult:
     if not isinstance(text, str):
-        raise TypeError("combined selector text must be a string")
+        raise ArgumentError(
+            "combined selector text must be a string",
+            parameter="text",
+            source="avui.tags.predicate.compile_combined",
+        )
     trimmed = unicodedata.normalize("NFC", text.strip(" \t"))
     diagnostics: list[Diagnostic] = []
     if not trimmed:
@@ -839,7 +880,11 @@ def compile_widget_targeting(
     types: TypeRegistry | None = None,
 ) -> CompileResult:
     if not isinstance(text, str):
-        raise TypeError("widget selector text must be a string")
+        raise ArgumentError(
+            "widget selector text must be a string",
+            parameter="text",
+            source="avui.tags.predicate.compile_widget_targeting",
+        )
     if "@" not in text:
         return compile_query(text, types)
     event_text, query_text = text.split("@", 1)

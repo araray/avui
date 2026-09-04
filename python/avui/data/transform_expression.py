@@ -12,7 +12,7 @@ from enum import Enum, auto
 import math
 from typing import Any, Final
 
-from avui.errors import ArgumentError, ValidationError
+from avui.errors import ArgumentError, AvuiError, ValidationError
 
 from .models import json_type_name
 from .regex_lite import BudgetRegex, RegexCompileError
@@ -561,7 +561,7 @@ class _Evaluator:
     @staticmethod
     def _required(node: _Node | None) -> _Node:
         if node is None:
-            raise RuntimeError("compiled transform node is incomplete")
+            raise AvuiError("compiled transform node is incomplete")
         return node
 
     def _compare(self, operation: str, left: Any, right: Any) -> tuple[bool, Any]:
