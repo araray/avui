@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import json
 from typing import cast
 
-from avui.errors import LifecycleError
+from avui.errors import ArgumentError, LifecycleError
 
 from .models import JsonObject, JsonValue
 from .sample import SampleError, _copy_exact_json
@@ -41,17 +41,33 @@ class RedactionPolicy:
         if not isinstance(self.extra_keys, tuple) or not all(
             isinstance(key, str) for key in self.extra_keys
         ):
-            raise TypeError("redaction extra_keys must be a tuple of strings")
+            raise ArgumentError(
+                "redaction extra_keys must be a tuple of strings",
+                parameter="extra_keys",
+                source="avui.data.RedactionPolicy",
+            )
         if not isinstance(self.secret_values, tuple) or not all(
             isinstance(value, str) for value in self.secret_values
         ):
-            raise TypeError("redaction secret_values must be a tuple of strings")
+            raise ArgumentError(
+                "redaction secret_values must be a tuple of strings",
+                parameter="secret_values",
+                source="avui.data.RedactionPolicy",
+            )
         if not isinstance(self.mask, str) or not self.mask:
-            raise ValueError("redaction mask must be a non-empty string")
+            raise ArgumentError(
+                "redaction mask must be a non-empty string",
+                parameter="mask",
+                source="avui.data.RedactionPolicy",
+            )
 
     def with_secret_values(self, values: tuple[str, ...]) -> RedactionPolicy:
         if not isinstance(values, tuple):
-            raise TypeError("resolved secret values must be a tuple")
+            raise ArgumentError(
+                "resolved secret values must be a tuple",
+                parameter="values",
+                source="avui.data.RedactionPolicy.with_secret_values",
+            )
         return RedactionPolicy(
             self.extra_keys,
             self.secret_values + values,
@@ -95,13 +111,21 @@ class Redactor:
 
     def key_is_sensitive(self, key: str) -> bool:
         if not isinstance(key, str):
-            raise TypeError("redaction key must be a string")
+            raise ArgumentError(
+                "redaction key must be a string",
+                parameter="key",
+                source="avui.data.Redactor.key_is_sensitive",
+            )
         lowered = key.casefold()
         return any(needle in lowered for needle in self._keys)
 
     def redact_explicit_text(self, text: str) -> str:
         if not isinstance(text, str):
-            raise TypeError("redaction text must be a string")
+            raise ArgumentError(
+                "redaction text must be a string",
+                parameter="text",
+                source="avui.data.Redactor.redact_explicit_text",
+            )
         return _replace_values(text, self._secret_values, self._mask)
 
     def redact_text(self, text: str) -> str:
@@ -148,7 +172,12 @@ class Redactor:
         try:
             return cast(JsonValue, _copy_exact_json(value, "$"))
         except SampleError as error:
-            raise ValueError("redaction payload must be exact finite JSON") from error
+            raise ArgumentError(
+                "redaction payload must be exact finite JSON",
+                parameter="value",
+                source="avui.data.Redactor",
+                context={"reason": type(error).__name__},
+            ) from error
 
     def _redact_value(self, value: JsonValue, *, sensitive_keys: bool) -> JsonValue:
         if isinstance(value, dict):
@@ -196,7 +225,12 @@ class ExplicitValueStreamRedactor:
             }
             mask = selected.mask.encode(encoding)
         except (LookupError, UnicodeEncodeError) as error:
-            raise ValueError("redaction values are not encodable") from error
+            raise ArgumentError(
+                "redaction values are not encodable",
+                parameter="policy",
+                source="avui.data.ExplicitValueStreamRedactor",
+                context={"reason": type(error).__name__},
+            ) from error
         self._values = tuple(sorted(values, key=lambda value: (-len(value), value)))
         self._mask = mask
         self._max_secret_bytes = max((len(value) for value in self._values), default=0)
@@ -216,7 +250,11 @@ class ExplicitValueStreamRedactor:
                 remediation="Create a new stream redactor for additional input.",
             )
         if not isinstance(chunk, bytes):
-            raise TypeError("stream redactor chunks must be bytes")
+            raise ArgumentError(
+                "stream redactor chunks must be bytes",
+                parameter="chunk",
+                source="avui.data.ExplicitValueStreamRedactor.push",
+            )
         self._pending += chunk
         if not self._values:
             return self._redact_prefix(len(self._pending))

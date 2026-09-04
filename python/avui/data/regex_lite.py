@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
-from avui.errors import ValidationError
+from avui.errors import ArgumentError, ValidationError
 
 
 DEFAULT_REGEX_BUDGET = 250_000
@@ -538,9 +538,17 @@ class BudgetRegex:
 
     def __init__(self, pattern: str, *, multiline: bool = False) -> None:
         if not isinstance(pattern, str):
-            raise TypeError("bounded regex pattern must be a string")
+            raise ArgumentError(
+                "bounded regex pattern must be a string",
+                parameter="pattern",
+                source="avui.data.BudgetRegex",
+            )
         if type(multiline) is not bool:
-            raise TypeError("bounded regex multiline flag must be a boolean")
+            raise ArgumentError(
+                "bounded regex multiline flag must be a boolean",
+                parameter="multiline",
+                source="avui.data.BudgetRegex",
+            )
         if len(pattern) > MAX_REGEX_PATTERN_CODEPOINTS:
             raise RegexCompileError(
                 f"pattern exceeds {MAX_REGEX_PATTERN_CODEPOINTS} code points",
@@ -577,9 +585,17 @@ class BudgetRegex:
 
     def search(self, subject: str, budget: int = 0) -> RegexMatch:
         if not isinstance(subject, str):
-            raise TypeError("bounded regex subject must be a string")
+            raise ArgumentError(
+                "bounded regex subject must be a string",
+                parameter="subject",
+                source="avui.data.BudgetRegex.search",
+            )
         if type(budget) is not int or budget < 0:
-            raise ValueError("bounded regex budget must be a non-negative integer")
+            raise ArgumentError(
+                "bounded regex budget must be a non-negative integer",
+                parameter="budget",
+                source="avui.data.BudgetRegex.search",
+            )
         step_limit = budget or DEFAULT_REGEX_BUDGET
         slot_count = 2 * (self._group_count + 1) + self._guard_count
         slots = [-1] * slot_count

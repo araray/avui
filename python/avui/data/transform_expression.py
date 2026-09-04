@@ -12,7 +12,7 @@ from enum import Enum, auto
 import math
 from typing import Any, Final
 
-from avui.errors import ValidationError
+from avui.errors import ArgumentError, ValidationError
 
 from .models import json_type_name
 from .regex_lite import BudgetRegex, RegexCompileError
@@ -47,15 +47,27 @@ class TransformGrammarLimits:
         ):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
-                raise ValueError(f"transform grammar {name} must be positive")
+                raise ArgumentError(
+                    f"transform grammar {name} must be positive",
+                    parameter=name,
+                    source="avui.data.TransformGrammarLimits",
+                )
 
 
 class TransformCompileError(ValidationError):
     def __init__(self, message: str, position: int = 0) -> None:
         if not isinstance(message, str) or not message:
-            raise ValueError("transform compile error requires a message")
+            raise ArgumentError(
+                "transform compile error requires a message",
+                parameter="message",
+                source="avui.data.TransformCompileError",
+            )
         if type(position) is not int or position < 0:
-            raise ValueError("transform compile error position must be non-negative")
+            raise ArgumentError(
+                "transform compile error position must be non-negative",
+                parameter="position",
+                source="avui.data.TransformCompileError",
+            )
         self.message = message
         self.position = position
         super().__init__(f"{message} at code-point offset {position}")
@@ -727,9 +739,17 @@ def compile_transform_expression(
     source: str, limits: TransformGrammarLimits = TransformGrammarLimits()
 ) -> TransformExpression:
     if not isinstance(source, str):
-        raise TypeError("transform expression source must be a string")
+        raise ArgumentError(
+            "transform expression source must be a string",
+            parameter="source",
+            source="avui.data.compile_transform_expression",
+        )
     if not isinstance(limits, TransformGrammarLimits):
-        raise TypeError("transform expression limits must be typed")
+        raise ArgumentError(
+            "transform expression limits must be typed",
+            parameter="limits",
+            source="avui.data.compile_transform_expression",
+        )
     if not source:
         raise TransformCompileError("transform grammar: empty expression")
     if len(source) > limits.max_source_chars:
