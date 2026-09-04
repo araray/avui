@@ -7,6 +7,8 @@
 #include <utility>
 
 #include <avui/persistence/capture.hpp>
+#include <avui/persistence/widget_state.hpp>
+#include <avui/widget/registry.hpp>
 
 namespace avui::config {
 namespace {
@@ -74,6 +76,25 @@ std::vector<std::string> planned_widget_ids(const ConstructionPlan& plan) {
                   return left < right;
               });
     return ids;
+}
+
+std::map<std::string, std::string>
+planned_widget_types(const ConstructionPlan& plan) {
+    std::map<std::string, std::string> planned;
+    const auto widgets = plan.value.find("widgets");
+    if (widgets == plan.value.end() || !widgets->is_array()) {
+        return planned;
+    }
+    for (const auto& widget : *widgets) {
+        if (!widget.is_object() || !widget.contains("id") ||
+            !widget["id"].is_string() || !widget.contains("type") ||
+            !widget["type"].is_string()) {
+            fail({}, "construction plan widget must carry id and type text");
+        }
+        planned.emplace(widget["id"].get<std::string>(),
+                        widget["type"].get<std::string>());
+    }
+    return planned;
 }
 
 std::pair<std::string, std::string>
@@ -249,12 +270,14 @@ AgentSessionRestore prepare_agent_session_restore(
 
 RuntimeRestoreState prepare_runtime_restore(
     const ConstructionPlan& plan,
-    const std::optional<persistence::SnapshotEnvelope>& snapshot) {
+    const std::optional<persistence::SnapshotEnvelope>& snapshot,
+    const WidgetRegistry* registry, WidgetStateRestorePolicy widget_state) {
     RuntimeRestoreState state;
     state.declarations = resolve_persistence_declarations(plan);
     const auto objects = state.declarations.restore_objects();
     persistence::SnapshotSection selected{"avui.widgets/v1", 1,
                                           nlohmann::json::object()};
+    std::vector<persistence::MigrationDiagnostic> migration_diagnostics;
     if (snapshot.has_value()) {
         const auto found = snapshot->sections.find("widgets");
         if (found != snapshot->sections.end()) {
@@ -264,13 +287,103 @@ RuntimeRestoreState prepare_runtime_restore(
                                             return fields.is_object();
                                         });
             auto migrated = migrations.migrate("widgets", found->second);
-            state.migration_diagnostics = std::move(migrated.diagnostics);
+            migration_diagnostics = std::move(migrated.diagnostics);
             if (migrated.section.has_value()) {
                 selected = std::move(*migrated.section);
             }
         }
     }
     state.plan = persistence::plan_restore("widgets", selected, objects);
+
+    persistence::RestorePlan widget_state_plan;
+    std::vector<persistence::MigrationDiagnostic> widget_state_migration;
+    if (snapshot.has_value()) {
+        const auto found = snapshot->sections.find("widget-state");
+        if (found != snapshot->sections.end()) {
+            persistence::SectionMigrationRegistry migrations;
+            if (widget_state.enabled && registry != nullptr) {
+                migrations.register_section(
+                    "avui.widget-state/v1", 1, 1,
+                    [](const nlohmann::json& fields) {
+                        return fields.is_object();
+                    });
+            }
+            auto migrated = migrations.migrate("widget-state", found->second);
+            widget_state_migration = std::move(migrated.diagnostics);
+            if (migrated.section.has_value()) {
+                // Registry metadata only: no factory executes during restore
+                // planning (ADR-0004 §8).
+                persistence::WidgetStateRestore restore =
+                    persistence::plan_widget_state_restore(
+                        *migrated.section,
+                        [registry](std::string_view name) {
+                            return registry != nullptr
+                                       ? registry->lookup(name)
+                                       : nullptr;
+                        },
+                        planned_widget_types(plan));
+                // The two declaration paths may address the same widget
+                // instance but never the same resolved object field
+                // (ADR-0004 §3).
+                std::set<std::pair<std::string, std::string>> declared;
+                for (const auto& resolved : state.declarations.fields()) {
+                    declared.emplace(resolved.stable_id,
+                                     resolved.declaration.key);
+                }
+                for (const auto& object : restore.objects) {
+                    for (const auto& field : object.fields) {
+                        if (declared.count({object.stable_id,
+                                            field.declaration.key}) != 0) {
+                            fail(object.stable_id + "." +
+                                     field.declaration.key,
+                                 "widget registration and persistence "
+                                 "declaration address the same resolved "
+                                 "object field");
+                        }
+                    }
+                }
+                persistence::SnapshotSection filtered{
+                    std::string(persistence::kWidgetStateSchema),
+                    migrated.section->version,
+                    restore.filtered_fields};
+                widget_state_plan =
+                    persistence::plan_restore("widget-state", filtered,
+                                              restore.objects);
+                state.widget_state_diagnostics =
+                    std::move(restore.diagnostics);
+                state.widget_state_outcomes = restore.outcomes;
+            }
+        }
+    }
+    state.migration_diagnostics = std::move(migration_diagnostics);
+    state.migration_diagnostics.insert(
+        state.migration_diagnostics.end(),
+        widget_state_migration.begin(), widget_state_migration.end());
+    // Merge the two-phase plans so both sections restore through one map.
+    for (const auto& [stable_id, values] : widget_state_plan.builder_values) {
+        nlohmann::json& merged = state.plan.builder_values[stable_id];
+        if (!merged.is_object()) {
+            merged = nlohmann::json::object();
+        }
+        for (const auto& [key, value] : values.items()) {
+            merged[key] = value;
+        }
+    }
+    for (const auto& [stable_id, values] : widget_state_plan.mounted_values) {
+        nlohmann::json& merged = state.plan.mounted_values[stable_id];
+        if (!merged.is_object()) {
+            merged = nlohmann::json::object();
+        }
+        for (const auto& [key, value] : values.items()) {
+            merged[key] = value;
+        }
+    }
+    state.plan.diagnostics.insert(state.plan.diagnostics.end(),
+                                  widget_state_plan.diagnostics.begin(),
+                                  widget_state_plan.diagnostics.end());
+    state.plan.stale_ids.insert(state.plan.stale_ids.end(),
+                                widget_state_plan.stale_ids.begin(),
+                                widget_state_plan.stale_ids.end());
     return state;
 }
 

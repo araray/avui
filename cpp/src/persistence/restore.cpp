@@ -1,10 +1,15 @@
 #include <avui/persistence/restore.hpp>
 
+#include <avui/widget/registry.hpp>
+
+#include <avui/persistence/capture.hpp>
+#include <avui/persistence/widget_state.hpp>
+
+#include <cmath>
+#include <cstdint>
 #include <set>
 #include <string_view>
 #include <utility>
-
-#include <avui/persistence/capture.hpp>
 
 namespace avui::persistence {
 namespace {
@@ -198,6 +203,201 @@ RestorePlan plan_restore(std::string section_name,
         }
     }
     return plan;
+}
+
+} // namespace avui::persistence
+
+namespace avui::persistence {
+namespace {
+
+bool widget_state_in_bounds(const nlohmann::json& value, std::size_t depth,
+                            std::size_t& nodes) {
+    ++nodes;
+    if (depth > kMaxWidgetStateDepth || nodes > 100'000) {
+        return false;
+    }
+    if (value.is_null() || value.is_boolean() || value.is_number_integer() ||
+        value.is_number_unsigned() || value.is_string()) {
+        return true;
+    }
+    if (value.is_number_float()) {
+        return std::isfinite(value.get<double>());
+    }
+    if (value.is_array()) {
+        for (const auto& item : value) {
+            if (!widget_state_in_bounds(item, depth + 1, nodes)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (value.is_object()) {
+        for (const auto& [key, item] : value.items()) {
+            (void)key;
+            if (!widget_state_in_bounds(item, depth + 1, nodes)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+RestoreField widget_state_field(const WidgetPersistedField& field) {
+    PersistenceField declaration{field.key, field.type, field.default_value,
+                                 field.sensitivity};
+    return RestoreField{std::move(declaration),
+                        field.phase == WidgetStatePhase::Builder
+                            ? RestorePhase::Builder
+                            : RestorePhase::Mounted};
+}
+
+} // namespace
+
+WidgetStateRestore plan_widget_state_restore(
+    const SnapshotSection& section, const WidgetStateRegistryLookup& registry,
+    const std::map<std::string, std::string>& planned_types) {
+    WidgetStateRestore result;
+    if (!section.fields.is_object()) {
+        return result;
+    }
+    for (const auto& [stable_id, raw] : section.fields.items()) {
+        if (planned_types.find(stable_id) == planned_types.end()) {
+            // Widget ID absent from the current tree: the existing stale-ID
+            // policy applies (ignored, counted by the restore planner).
+            result.filtered_fields[stable_id] = raw;
+            continue;
+        }
+        std::string stored_type =
+            raw.is_object() && raw.contains("type") && raw["type"].is_string()
+                ? raw["type"].get<std::string>()
+                : std::string{};
+        const auto emit = [&](WidgetStateDiagnosticCode code,
+                              const std::string& message) {
+            result.diagnostics.push_back(
+                {code, std::string(kWidgetStateSection), stable_id,
+                 stored_type, message});
+        };
+        const WidgetRegistration* registration = registry(stored_type);
+        if (!raw.is_object() || !raw.contains("state_version") ||
+            !raw.contains("state") || raw.size() != 3 ||
+            stored_type.empty() || stored_type.size() > 256 ||
+            stored_type.find('\0') != std::string::npos ||
+            !raw["state_version"].is_number_integer() ||
+            raw["state_version"].get<std::int64_t>() < 0 ||
+            raw["state_version"].get<std::uint64_t>() > 0xFFFFFFFFULL ||
+            !raw["state"].is_object()) {
+            emit(WidgetStateDiagnosticCode::InvalidEntry,
+                 "widget-state entry is malformed and was ignored");
+            ++result.outcomes.ignored;
+            continue;
+        }
+        if (registration == nullptr) {
+            emit(WidgetStateDiagnosticCode::UnknownType,
+                 "widget type '" + stored_type +
+                     "' is not registered; entry ignored and defaults used");
+            ++result.outcomes.ignored;
+            continue;
+        }
+        // Stored state belongs to the current widget type only; a mismatched
+        // registration is ignored rather than applied to a foreign object.
+        const auto planned = planned_types.find(stable_id);
+        const WidgetRegistration* planned_registration =
+            registry(planned->second);
+        if (planned_registration == nullptr ||
+            planned_registration->name != registration->name) {
+            emit(WidgetStateDiagnosticCode::UnknownType,
+                 "stored type '" + stored_type +
+                     "' does not match the current widget type; entry ignored "
+                     "and defaults used");
+            ++result.outcomes.ignored;
+            continue;
+        }
+        if (registration->persisted_fields.empty()) {
+            emit(WidgetStateDiagnosticCode::UnknownType,
+                 "widget type '" + stored_type +
+                     "' declares no persisted fields; entry ignored");
+            ++result.outcomes.ignored;
+            continue;
+        }
+        RestoreObject object{stable_id, {}};
+        object.fields.reserve(registration->persisted_fields.size());
+        for (const WidgetPersistedField& field : registration->persisted_fields) {
+            object.fields.push_back(widget_state_field(field));
+        }
+        const std::uint32_t stored_version =
+            raw["state_version"].get<std::uint32_t>();
+        if (stored_version > registration->state_version) {
+            emit(WidgetStateDiagnosticCode::UnsupportedNewerVersion,
+                 "stored state version " + std::to_string(stored_version) +
+                     " is newer than supported " +
+                     std::to_string(registration->minimum_state_version) +
+                     ".." + std::to_string(registration->state_version) +
+                     "; reset to declared defaults (AVUI-WID-033)");
+            result.objects.push_back(std::move(object));
+            ++result.outcomes.defaulted;
+            continue;
+        }
+        nlohmann::json migrated = raw["state"];
+        std::uint32_t version = stored_version;
+        bool failed = false;
+        while (version < registration->state_version) {
+            const auto step = registration->state_migrations.find(version);
+            if (step == registration->state_migrations.end()) {
+                emit(WidgetStateDiagnosticCode::MissingMigration,
+                     "no migration from state version " +
+                         std::to_string(version) + " to " +
+                         std::to_string(version + 1) +
+                         "; reset to declared defaults");
+                failed = true;
+                break;
+            }
+            try {
+                nlohmann::json migrated_result = step->second(migrated);
+                if (!migrated_result.is_object()) {
+                    failed = true;
+                } else {
+                    std::size_t nodes = 0;
+                    if (!widget_state_in_bounds(migrated_result, 1, nodes)) {
+                        failed = true;
+                    } else {
+                        for (const WidgetPersistedField& field :
+                             registration->persisted_fields) {
+                            if (migrated_result.contains(field.key)) {
+                                (void)validate_declared_value(
+                                    PersistenceField{
+                                        field.key, field.type,
+                                        field.default_value,
+                                        field.sensitivity},
+                                    migrated_result[field.key]);
+                            }
+                        }
+                        migrated = std::move(migrated_result);
+                    }
+                }
+            } catch (const std::exception&) {
+                failed = true;
+            }
+            if (failed) {
+                emit(WidgetStateDiagnosticCode::MigrationFailed,
+                     "migration from state version " +
+                         std::to_string(version) + " to " +
+                         std::to_string(version + 1) +
+                         " failed; reset to declared defaults");
+                break;
+            }
+            ++version;
+        }
+        if (failed) {
+            result.objects.push_back(std::move(object));
+            ++result.outcomes.defaulted;
+            continue;
+        }
+        result.filtered_fields[stable_id] = std::move(migrated);
+        result.objects.push_back(std::move(object));
+        ++result.outcomes.applied;
+    }
+    return result;
 }
 
 } // namespace avui::persistence

@@ -17,3 +17,17 @@ const char* to_string(Sensitivity sensitivity) noexcept {
 }
 
 } // namespace avui
+
+namespace avui {
+
+const char* to_string(WidgetStatePhase phase) noexcept {
+    switch (phase) {
+    case WidgetStatePhase::Builder:
+        return "builder";
+    case WidgetStatePhase::Mounted:
+        return "mounted";
+    }
+    return "mounted";
+}
+
+} // namespace avui
