@@ -6,6 +6,8 @@ from dataclasses import replace
 from enum import Enum
 from typing import Any
 
+from avui.errors import ArgumentError
+
 from .manager import ProviderManager
 from .provider import (
     CoalesceMode,
@@ -44,11 +46,20 @@ class CombinedProvider(Provider):
         mode: ProviderMode = ProviderMode.PUSH,
     ) -> None:
         if not isinstance(manager, ProviderManager):
-            raise TypeError("combined provider requires a ProviderManager")
+            raise ArgumentError(
+                "combined provider requires a ProviderManager",
+                parameter="manager",
+                source="avui.data.CombinedProvider",
+                context={"actual_type": type(manager).__name__},
+            )
         if not isinstance(member_ids, tuple) or any(
             not isinstance(member, str) or not member for member in member_ids
         ):
-            raise TypeError("combined provider members must be non-empty strings")
+            raise ArgumentError(
+                "combined provider members must be non-empty strings",
+                parameter="member_ids",
+                source="avui.data.CombinedProvider",
+            )
         if len(member_ids) < 2:
             raise ProviderError(
                 ProviderState.CREATED,
@@ -56,9 +67,19 @@ class CombinedProvider(Provider):
                 config.id,
             )
         if not isinstance(policy, CombinedSyncPolicy):
-            raise TypeError("combined provider policy must be a CombinedSyncPolicy")
+            raise ArgumentError(
+                "combined provider policy must be a CombinedSyncPolicy",
+                parameter="policy",
+                source="avui.data.CombinedProvider",
+                context={"actual_type": type(policy).__name__},
+            )
         if not isinstance(mode, ProviderMode):
-            raise TypeError("combined provider mode must be a ProviderMode")
+            raise ArgumentError(
+                "combined provider mode must be a ProviderMode",
+                parameter="mode",
+                source="avui.data.CombinedProvider",
+                context={"actual_type": type(mode).__name__},
+            )
         selected = replace(config, mode=mode)
         if selected.default_merge == "append":
             selected = replace(selected, coalesce=CoalesceMode.NONE)
