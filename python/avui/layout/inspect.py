@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from avui.core import Point, Rect, Size
+from avui.errors import ArgumentError
 
 from .box import BoxModel, EdgeSizes
 from .node import InvalidationCause
@@ -72,15 +73,37 @@ class LayoutRecord:
 
     def __post_init__(self) -> None:
         if not self.node_id or not self.arranged_by:
-            raise ValueError("layout records require node and arranger names")
+            raise ArgumentError(
+                "layout records require node and arranger names",
+                parameter="node_id/arranged_by",
+                source="avui.layout.LayoutRecord",
+            )
         if self.requested_unit is not None and not isinstance(self.requested_unit, str):
-            raise TypeError("requested layout unit must be a string or None")
+            raise ArgumentError(
+                "requested layout unit must be a string or None",
+                parameter="requested_unit",
+                source="avui.layout.LayoutRecord",
+            )
         if not isinstance(self.cause, InvalidationCause):
-            raise TypeError("layout record cause must be an InvalidationCause")
+            raise ArgumentError(
+                "layout record cause must be an InvalidationCause",
+                parameter="cause",
+                source="avui.layout.LayoutRecord",
+            )
         if type(self.epoch) is not int or self.epoch < 0:
-            raise ValueError("layout record epoch must be non-negative")
+            raise ArgumentError(
+                "layout record epoch must be non-negative",
+                parameter="epoch",
+                source="avui.layout.LayoutRecord",
+                context={"minimum": 0},
+            )
         if type(self.pass_number) is not int or self.pass_number < 0:
-            raise ValueError("layout record pass must be non-negative")
+            raise ArgumentError(
+                "layout record pass must be non-negative",
+                parameter="pass_number",
+                source="avui.layout.LayoutRecord",
+                context={"minimum": 0},
+            )
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -116,7 +139,11 @@ class LayoutRecorder:
 
     def record(self, record: LayoutRecord) -> None:
         if not isinstance(record, LayoutRecord):
-            raise TypeError("layout recorder accepts LayoutRecord values")
+            raise ArgumentError(
+                "layout recorder accepts LayoutRecord values",
+                parameter="record",
+                source="avui.layout.LayoutRecorder.record",
+            )
         self._records.append(record)
 
     def clear(self) -> None:
@@ -124,9 +151,19 @@ class LayoutRecorder:
 
     def to_json(self, epoch: int, pass_number: int) -> dict[str, Any]:
         if type(epoch) is not int or epoch < 0:
-            raise ValueError("inspection epoch must be non-negative")
+            raise ArgumentError(
+                "inspection epoch must be non-negative",
+                parameter="epoch",
+                source="avui.layout.LayoutRecorder.to_json",
+                context={"minimum": 0},
+            )
         if type(pass_number) is not int or pass_number < 0:
-            raise ValueError("inspection pass must be non-negative")
+            raise ArgumentError(
+                "inspection pass must be non-negative",
+                parameter="pass_number",
+                source="avui.layout.LayoutRecorder.to_json",
+                context={"minimum": 0},
+            )
         return {
             "epoch": epoch,
             "pass": pass_number,

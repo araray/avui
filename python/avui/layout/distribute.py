@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from avui.errors import ArgumentError
+
 from .units import Length, LengthKind, resolve_bound
 
 FILL_WEIGHT = 1 << 20
@@ -16,7 +18,11 @@ class Track:
 
     def __post_init__(self) -> None:
         if not isinstance(self.length, Length) or type(self.intrinsic) is not int:
-            raise TypeError("track requires a Length and integer intrinsic extent")
+            raise ArgumentError(
+                "track requires a Length and integer intrinsic extent",
+                parameter="length/intrinsic",
+                source="avui.layout.Track",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,9 +123,17 @@ def distribute(
     tracks: list[Track] | tuple[Track, ...], available: int, gap: int = 0
 ) -> Distribution:
     if type(available) is not int or type(gap) is not int:
-        raise TypeError("distribution extent and gap must be integers")
+        raise ArgumentError(
+            "distribution extent and gap must be integers",
+            parameter="available/gap",
+            source="avui.layout.distribute",
+        )
     if any(not isinstance(track, Track) for track in tracks):
-        raise TypeError("distribution tracks must be Track values")
+        raise ArgumentError(
+            "distribution tracks must be Track values",
+            parameter="tracks",
+            source="avui.layout.distribute",
+        )
     count = len(tracks)
     extents = [0] * count
     available = max(available, 0)

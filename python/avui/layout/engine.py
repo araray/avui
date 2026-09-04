@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from avui.core import Point, Rect, Size
+from avui.errors import ArgumentError, LayoutError
 
 from .box import CollapseTracker, resolve_box
 from .fallback import DEFAULT_MIN_SIZE, below_min_size
@@ -85,9 +86,18 @@ class LayoutEngineConfig:
 
     def __post_init__(self) -> None:
         if type(self.max_passes) is not int or self.max_passes < 0:
-            raise ValueError("layout max_passes must be non-negative")
+            raise ArgumentError(
+                "layout max_passes must be non-negative",
+                parameter="max_passes",
+                source="avui.layout.LayoutEngineConfig",
+                context={"minimum": 0},
+            )
         if self.min_size is not None and not isinstance(self.min_size, Size):
-            raise TypeError("layout min_size must be a Size or None")
+            raise ArgumentError(
+                "layout min_size must be a Size or None",
+                parameter="min_size",
+                source="avui.layout.LayoutEngineConfig",
+            )
 
 
 Snapshot = dict[str, PassSample]
@@ -95,7 +105,12 @@ Snapshot = dict[str, PassSample]
 
 def _snapshot(node: LayoutNode, output: Snapshot) -> None:
     if node.identifier in output:
-        raise ValueError(f"duplicate layout node identifier {node.identifier!r}")
+        raise LayoutError(
+            "duplicate layout node identifier",
+            context={"identifier": node.identifier},
+            source="avui.layout.LayoutEngine.run",
+            remediation="Assign a unique identifier to every node in the layout tree.",
+        )
     output[node.identifier] = PassSample(0, node.measured_size, node.arranged_rect)
     for child in node.children:
         _snapshot(child, output)
@@ -167,14 +182,22 @@ class LayoutEngine:
         self, sink: Callable[[OscillationDiagnostic], None] | None
     ) -> None:
         if sink is not None and not callable(sink):
-            raise TypeError("oscillation sink must be callable or None")
+            raise ArgumentError(
+                "oscillation sink must be callable or None",
+                parameter="sink",
+                source="avui.layout.LayoutEngine.set_oscillation_sink",
+            )
         self._oscillation_sink = sink
 
     def clear_oscillation_sink_if(
         self, sink: Callable[[OscillationDiagnostic], None]
     ) -> bool:
         if not callable(sink):
-            raise TypeError("oscillation sink must be callable")
+            raise ArgumentError(
+                "oscillation sink must be callable",
+                parameter="sink",
+                source="avui.layout.LayoutEngine.clear_oscillation_sink_if",
+            )
         if self._oscillation_sink is not sink:
             return False
         self._oscillation_sink = None
@@ -182,14 +205,20 @@ class LayoutEngine:
 
     def set_collapse_sink(self, sink: Callable[[str, int], None] | None) -> None:
         if sink is not None and not callable(sink):
-            raise TypeError("collapse sink must be callable or None")
+            raise ArgumentError(
+                "collapse sink must be callable or None",
+                parameter="sink",
+                source="avui.layout.LayoutEngine.set_collapse_sink",
+            )
         self._collapse_sink = sink
 
-    def clear_collapse_sink_if(
-        self, sink: Callable[[str, int], None]
-    ) -> bool:
+    def clear_collapse_sink_if(self, sink: Callable[[str, int], None]) -> bool:
         if not callable(sink):
-            raise TypeError("collapse sink must be callable")
+            raise ArgumentError(
+                "collapse sink must be callable",
+                parameter="sink",
+                source="avui.layout.LayoutEngine.clear_collapse_sink_if",
+            )
         if self._collapse_sink is not sink:
             return False
         self._collapse_sink = None
@@ -199,11 +228,23 @@ class LayoutEngine:
         self, context: LayoutContext, root: LayoutNode, viewport: Size
     ) -> LayoutResult:
         if not isinstance(context, LayoutContext):
-            raise TypeError("layout run requires a LayoutContext")
+            raise ArgumentError(
+                "layout run requires a LayoutContext",
+                parameter="context",
+                source="avui.layout.LayoutEngine.run",
+            )
         if not isinstance(root, LayoutNode):
-            raise TypeError("layout root must be a LayoutNode")
+            raise ArgumentError(
+                "layout root must be a LayoutNode",
+                parameter="root",
+                source="avui.layout.LayoutEngine.run",
+            )
         if not isinstance(viewport, Size):
-            raise TypeError("layout viewport must be a Size")
+            raise ArgumentError(
+                "layout viewport must be a Size",
+                parameter="viewport",
+                source="avui.layout.LayoutEngine.run",
+            )
         if self._config.min_size is not None and below_min_size(
             viewport, self._config.min_size
         ):

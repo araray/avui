@@ -6,11 +6,17 @@ from dataclasses import dataclass
 from enum import Enum
 
 from avui.core import Point, Rect, Size
+from avui.errors import ArgumentError
 
 
 def _edge(value: int, name: str) -> None:
     if type(value) is not int or not 0 <= value <= 2**31 - 1:
-        raise ValueError(f"{name} must be a non-negative signed 32-bit integer")
+        raise ArgumentError(
+            f"{name} must be a non-negative signed 32-bit integer",
+            parameter=name,
+            source="avui.layout.EdgeSizes",
+            context={"minimum": 0, "maximum": 2**31 - 1},
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +58,11 @@ class BoxModel:
             not isinstance(value, EdgeSizes)
             for value in (self.margin, self.border, self.padding)
         ):
-            raise TypeError("box model layers must be EdgeSizes")
+            raise ArgumentError(
+                "box model layers must be EdgeSizes",
+                parameter="margin/border/padding",
+                source="avui.layout.BoxModel",
+            )
 
 
 class CollapsePresentation(str, Enum):
@@ -73,7 +83,11 @@ class BoxRects:
 
 def inset(rect: Rect, edges: EdgeSizes) -> Rect:
     if not isinstance(rect, Rect) or not isinstance(edges, EdgeSizes):
-        raise TypeError("inset requires Rect and EdgeSizes values")
+        raise ArgumentError(
+            "inset requires Rect and EdgeSizes values",
+            parameter="rect/edges",
+            source="avui.layout.inset",
+        )
     return Rect(
         Point(rect.origin.x + edges.left, rect.origin.y + edges.top),
         Size(
@@ -85,7 +99,11 @@ def inset(rect: Rect, edges: EdgeSizes) -> Rect:
 
 def resolve_box(frame: Rect, box: BoxModel) -> BoxRects:
     if not isinstance(frame, Rect) or not isinstance(box, BoxModel):
-        raise TypeError("resolve_box requires Rect and BoxModel values")
+        raise ArgumentError(
+            "resolve_box requires Rect and BoxModel values",
+            parameter="frame/box",
+            source="avui.layout.resolve_box",
+        )
     bordered = inset(frame, box.margin)
     padded = inset(bordered, box.border)
     content = inset(padded, box.padding)
@@ -106,11 +124,24 @@ class CollapseTracker:
 
     def note(self, node_id: str, epoch: int, collapsed: bool) -> bool:
         if not isinstance(node_id, str) or not node_id:
-            raise ValueError("collapsed node identifier must be non-empty")
+            raise ArgumentError(
+                "collapsed node identifier must be non-empty",
+                parameter="node_id",
+                source="avui.layout.CollapseTracker.note",
+            )
         if type(epoch) is not int or epoch < 0:
-            raise ValueError("geometry epoch must be non-negative")
+            raise ArgumentError(
+                "geometry epoch must be non-negative",
+                parameter="epoch",
+                source="avui.layout.CollapseTracker.note",
+                context={"minimum": 0},
+            )
         if type(collapsed) is not bool:
-            raise TypeError("collapsed projection must be a boolean")
+            raise ArgumentError(
+                "collapsed projection must be a boolean",
+                parameter="collapsed",
+                source="avui.layout.CollapseTracker.note",
+            )
         if not collapsed or self._reported.get(node_id) == epoch:
             return False
         self._reported[node_id] = epoch
