@@ -20,6 +20,7 @@ from avui.commands import (
 )
 from avui.core import Point, Rect, Size, Visibility
 from avui.data import BindingEngine, ProviderManager, ProviderRefreshStatus
+from avui.errors import ArgumentError
 from avui.events import EventContext, EventRouter, PointerPolicy
 from avui.layout import EllipsisPlacement, LayoutContext
 from avui.render import Painter
@@ -58,6 +59,16 @@ MAX_NOTIFICATION_HISTORY = 128
 MAX_NOTIFICATION_MESSAGE_BYTES = 4096
 MAX_NOTIFICATION_DURATION_SECONDS = 3600.0
 PREFERRED_NOTIFICATION_WIDTH = 48
+
+_SOURCE = "avui.widgets.status_surfaces"
+
+
+def _status_argument(message: str, parameter: str, source: str) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+    )
 
 
 class StatusFieldWidth(str, Enum):
@@ -102,11 +113,29 @@ class NotificationRequest:
 
     def __post_init__(self) -> None:
         if not isinstance(self.message, str):
-            raise TypeError("notification message must be a string")
+            raise _status_argument(
+                "notification message must be a string",
+                "message",
+                f"{_SOURCE}.NotificationRequest",
+            )
         if not isinstance(self.severity, NotificationSeverity):
-            raise TypeError("notification severity must be a NotificationSeverity")
-        if type(self.assertive) is not bool or type(self.requires_decision) is not bool:
-            raise TypeError("notification flags must be booleans")
+            raise _status_argument(
+                "notification severity must be a NotificationSeverity",
+                "severity",
+                f"{_SOURCE}.NotificationRequest",
+            )
+        if type(self.assertive) is not bool:
+            raise _status_argument(
+                "notification flags must be booleans",
+                "assertive",
+                f"{_SOURCE}.NotificationRequest",
+            )
+        if type(self.requires_decision) is not bool:
+            raise _status_argument(
+                "notification flags must be booleans",
+                "requires_decision",
+                f"{_SOURCE}.NotificationRequest",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +155,11 @@ class NotificationPostResult:
 
 def _bounded_safe_text(value: str, maximum: int) -> str:
     if not isinstance(value, str):
-        raise TypeError("status surface text must be a string")
+        raise _status_argument(
+            "status surface text must be a string",
+            "value",
+            f"{_SOURCE}._bounded_safe_text",
+        )
     value = sanitize(value).replace("\n", " ")
     used = 0
     output: list[str] = []
@@ -141,7 +174,9 @@ def _bounded_safe_text(value: str, maximum: int) -> str:
 
 def _status_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("StatusBar requires a WidgetConfig")
+        raise _status_argument(
+            "StatusBar requires a WidgetConfig", "config", f"{_SOURCE}._status_config"
+        )
     return replace(
         config,
         type_name="StatusBar" if config.type_name == "Widget" else config.type_name,
@@ -320,8 +355,18 @@ class StatusBar(Widget):
         return self._fields.set(value)
 
     def set_field_text(self, identifier: str, value: str) -> bool:
-        if not isinstance(identifier, str) or not isinstance(value, str):
-            raise TypeError("status field ID and text must be strings")
+        if not isinstance(identifier, str):
+            raise _status_argument(
+                "status field ID and text must be strings",
+                "identifier",
+                f"{_SOURCE}.StatusBar.set_field_text",
+            )
+        if not isinstance(value, str):
+            raise _status_argument(
+                "status field ID and text must be strings",
+                "value",
+                f"{_SOURCE}.StatusBar.set_field_text",
+            )
         fields = self.fields
         for field in fields:
             assert isinstance(field, dict)
@@ -333,10 +378,24 @@ class StatusBar(Widget):
     def set_field_presentation(
         self, identifier: str, state: PresentationState, detail: str = ""
     ) -> bool:
-        if not isinstance(identifier, str) or not isinstance(detail, str):
-            raise TypeError("status field ID and detail must be strings")
+        if not isinstance(identifier, str):
+            raise _status_argument(
+                "status field ID and detail must be strings",
+                "identifier",
+                f"{_SOURCE}.StatusBar.set_field_presentation",
+            )
+        if not isinstance(detail, str):
+            raise _status_argument(
+                "status field ID and detail must be strings",
+                "detail",
+                f"{_SOURCE}.StatusBar.set_field_presentation",
+            )
         if not isinstance(state, PresentationState):
-            raise TypeError("status field state must be a PresentationState")
+            raise _status_argument(
+                "status field state must be a PresentationState",
+                "state",
+                f"{_SOURCE}.StatusBar.set_field_presentation",
+            )
         fields = self.fields
         for field in fields:
             assert isinstance(field, dict)
@@ -348,7 +407,11 @@ class StatusBar(Widget):
 
     def resolved_widths(self, available: int) -> tuple[int, ...]:
         if type(available) is not int:
-            raise TypeError("status width must be an integer")
+            raise _status_argument(
+                "status width must be an integer",
+                "available",
+                f"{_SOURCE}.StatusBar.resolved_widths",
+            )
         widths = [0] * len(self._specs)
         if available <= 0 or not self._specs:
             return tuple(widths)
@@ -580,7 +643,11 @@ _DEFAULT_SEVERITY_STYLES = {
 
 def _center_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("NotificationCenter requires a WidgetConfig")
+        raise _status_argument(
+            "NotificationCenter requires a WidgetConfig",
+            "config",
+            f"{_SOURCE}._center_config",
+        )
     return replace(
         config,
         type_name=(
@@ -1019,7 +1086,11 @@ class NotificationCenter(Widget):
 
     def set_duration(self, value: int | float) -> bool:
         if type(value) not in {int, float} or type(value) is bool:
-            raise TypeError("notification duration must be a number")
+            raise _status_argument(
+                "notification duration must be a number",
+                "value",
+                f"{_SOURCE}.NotificationCenter.set_duration",
+            )
         return self._duration.set(float(value))
 
     @property
@@ -1150,7 +1221,11 @@ class NotificationCenter(Widget):
 
     def post(self, request: NotificationRequest) -> NotificationPostResult:
         if not isinstance(request, NotificationRequest):
-            raise TypeError("notification post requires a NotificationRequest")
+            raise _status_argument(
+                "notification post requires a NotificationRequest",
+                "request",
+                f"{_SOURCE}.NotificationCenter.post",
+            )
         if (
             not self.mounted
             or self._tree_service is None
@@ -1253,8 +1328,18 @@ class NotificationCenter(Widget):
         self._schedule_visual_rebuild()
 
     def acknowledge(self, identifier: str, reason: str = "acknowledged") -> bool:
-        if not isinstance(identifier, str) or not isinstance(reason, str):
-            raise TypeError("notification ID and reason must be strings")
+        if not isinstance(identifier, str):
+            raise _status_argument(
+                "notification ID and reason must be strings",
+                "identifier",
+                f"{_SOURCE}.NotificationCenter.acknowledge",
+            )
+        if not isinstance(reason, str):
+            raise _status_argument(
+                "notification ID and reason must be strings",
+                "reason",
+                f"{_SOURCE}.NotificationCenter.acknowledge",
+            )
         index = next(
             (
                 position

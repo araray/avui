@@ -20,6 +20,7 @@ from avui.commands import (
     valid_command_alias_id,
 )
 from avui.core import Enablement, Focus, Point, Rect, Size, Visibility
+from avui.errors import ArgumentError
 from avui.events import EventContext, EventRouter
 from avui.focus import FocusManager, OutsidePressPolicy, ScopeConfig
 from avui.layout import EllipsisPlacement, LayoutContext
@@ -56,6 +57,16 @@ _CONTROL_COMMANDS = (
     "dialog.dismiss",
 )
 _RECURSIVE_COMMANDS = {*_CONTROL_COMMANDS, "dialog.action"}
+
+_SOURCE = "avui.widgets.dialog"
+
+
+def _dialog_argument(message: str, parameter: str, source: str) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+    )
 
 
 class DialogActionRole(str, Enum):
@@ -96,7 +107,9 @@ DialogCloseCallback = Callable[[DialogCloseResult], None]
 
 def _bounded_safe_text(value: str, maximum: int, *, single_line: bool) -> str:
     if not isinstance(value, str):
-        raise TypeError("dialog text must be a string")
+        raise _dialog_argument(
+            "dialog text must be a string", "value", f"{_SOURCE}._bounded_safe_text"
+        )
     output = sanitize(value)
     if single_line:
         output = output.replace("\n", " ")
@@ -217,7 +230,9 @@ def _parse_actions(value: Sequence[object]) -> list[DialogAction]:
 
 def _dialog_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("Dialog requires a WidgetConfig")
+        raise _dialog_argument(
+            "Dialog requires a WidgetConfig", "config", f"{_SOURCE}._dialog_config"
+        )
     return replace(
         config,
         type_name="Dialog" if config.type_name == "Widget" else config.type_name,
@@ -898,7 +913,11 @@ class Dialog(Widget):
 
     def set_body_widget(self, widget: Widget) -> Widget:
         if not isinstance(widget, Widget):
-            raise TypeError("dialog body widget must be a Widget")
+            raise _dialog_argument(
+                "dialog body widget must be a Widget",
+                "widget",
+                f"{_SOURCE}.Dialog.set_body_widget",
+            )
         if self.mounted or self._body_widget is not None or self.children:
             raise WidgetError(
                 "dialog.body: widget subtree must be assigned exactly once before mount"
@@ -920,7 +939,11 @@ class Dialog(Widget):
 
     def set_auto_open(self, enabled: bool) -> bool:
         if type(enabled) is not bool:
-            raise TypeError("dialog auto-open flag must be a boolean")
+            raise _dialog_argument(
+                "dialog auto-open flag must be a boolean",
+                "enabled",
+                f"{_SOURCE}.Dialog.set_auto_open",
+            )
         if enabled == self._auto_open:
             return False
         self._auto_open = enabled
@@ -967,7 +990,11 @@ class Dialog(Widget):
 
     def set_close_callback(self, callback: DialogCloseCallback | None) -> None:
         if callback is not None and not callable(callback):
-            raise TypeError("dialog close callback must be callable or None")
+            raise _dialog_argument(
+                "dialog close callback must be callable or None",
+                "callback",
+                f"{_SOURCE}.Dialog.set_close_callback",
+            )
         self._close_callback = callback
 
     def _diagnose(self, message: str) -> None:
@@ -1002,7 +1029,11 @@ class Dialog(Widget):
 
     def open(self, trace_id: str = "") -> bool:
         if not isinstance(trace_id, str):
-            raise TypeError("dialog trace ID must be a string")
+            raise _dialog_argument(
+                "dialog trace ID must be a string",
+                "trace_id",
+                f"{_SOURCE}.Dialog.open",
+            )
         if self._open or self._opening_pending:
             return False
         if self._mounted_tree is None or self._focus is None:
@@ -1398,7 +1429,11 @@ class Dialog(Widget):
 
     def _control_context(self, trace_id: str) -> CommandContext:
         if not isinstance(trace_id, str):
-            raise TypeError("dialog trace ID must be a string")
+            raise _dialog_argument(
+                "dialog trace ID must be a string",
+                "trace_id",
+                f"{_SOURCE}.Dialog._control_context",
+            )
         return CommandContext(
             target=self,
             view_id=self._invoker_view_id,
@@ -1740,7 +1775,11 @@ class DialogConfirmationService:
 
     def attach(self, tree: WidgetTree) -> None:
         if not isinstance(tree, WidgetTree):
-            raise TypeError("dialog confirmation service requires a WidgetTree")
+            raise _dialog_argument(
+                "dialog confirmation service requires a WidgetTree",
+                "tree",
+                f"{_SOURCE}.DialogConfirmationService.attach",
+            )
         if self._tree is not None and self._tree is not tree:
             raise WidgetError(
                 "dialog.confirmation: service is already attached to another tree"
@@ -1778,9 +1817,17 @@ class DialogConfirmationService:
         resolution: ConfirmationResolution,
     ) -> bool:
         if not isinstance(request, ConfirmationRequest):
-            raise TypeError("dialog confirmation requires a ConfirmationRequest")
+            raise _dialog_argument(
+                "dialog confirmation requires a ConfirmationRequest",
+                "request",
+                f"{_SOURCE}.DialogConfirmationService.request",
+            )
         if not callable(resolution):
-            raise TypeError("dialog confirmation resolution must be callable")
+            raise _dialog_argument(
+                "dialog confirmation resolution must be callable",
+                "resolution",
+                f"{_SOURCE}.DialogConfirmationService.request",
+            )
         if (
             self._tree is None
             or self._tree.find(request.owner_id) is None
@@ -1914,7 +1961,11 @@ class DialogConfirmationService:
 
     def cancel(self, owner_id: str) -> bool:
         if not isinstance(owner_id, str):
-            raise TypeError("dialog confirmation owner ID must be a string")
+            raise _dialog_argument(
+                "dialog confirmation owner ID must be a string",
+                "owner_id",
+                f"{_SOURCE}.DialogConfirmationService.cancel",
+            )
         for index, pending in enumerate(self._pending):
             if pending.request.owner_id == owner_id:
                 del self._pending[index]

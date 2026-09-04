@@ -9,6 +9,7 @@ import weakref
 
 from avui.core import Point, Size
 from avui.data import json_display
+from avui.errors import ArgumentError
 from avui.layout import EllipsisPlacement, LayoutContext
 from avui.render import Painter
 from avui.runtime import Scheduler
@@ -36,6 +37,17 @@ class ProgressOrientation(str, Enum):
     HORIZONTAL = "horizontal"
 
 
+_SOURCE = "avui.widgets.progress_bar"
+
+
+def _progress_argument(message: str, parameter: str, source: str) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+    )
+
+
 def _finite(value: float, property_name: str) -> float:
     if not math.isfinite(value):
         raise PropertyError(
@@ -46,13 +58,19 @@ def _finite(value: float, property_name: str) -> float:
 
 def _number(value: int | float, property_name: str) -> float:
     if type(value) not in {int, float}:
-        raise TypeError(f"progress-bar.{property_name} must be a number")
+        raise _progress_argument(
+            f"progress-bar.{property_name} must be a number",
+            property_name,
+            f"{_SOURCE}._number",
+        )
     return float(value)
 
 
 def _progress_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("ProgressBar requires a WidgetConfig")
+        raise _progress_argument(
+            "ProgressBar requires a WidgetConfig", "config", f"{_SOURCE}._progress_config"
+        )
     return replace(
         config,
         type_name="ProgressBar" if config.type_name == "Widget" else config.type_name,
@@ -323,7 +341,11 @@ class ProgressBar(DataWidget):
 
     def set_clamp_policy(self, value: ProgressClampPolicy) -> bool:
         if not isinstance(value, ProgressClampPolicy):
-            raise TypeError("progress clamp policy must be a ProgressClampPolicy")
+            raise _progress_argument(
+                "progress clamp policy must be a ProgressClampPolicy",
+                "value",
+                f"{_SOURCE}.ProgressBar.set_clamp_policy",
+            )
         return self._clamp_policy.set(value.value)
 
     @property

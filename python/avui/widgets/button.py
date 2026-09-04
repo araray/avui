@@ -21,6 +21,7 @@ from avui.commands import (
     valid_command_id,
 )
 from avui.core import Availability, Enablement, Point, Size
+from avui.errors import ArgumentError, WidgetError
 from avui.events import EventContext, EventRouter
 from avui.layout import EllipsisPlacement, LayoutContext
 from avui.render import Attr, Painter
@@ -50,6 +51,16 @@ class ButtonVariant(str, Enum):
 
 
 BUTTON_CONFIRMATION_DELIVERY_POLL_MS = 50
+
+_SOURCE = "avui.widgets.button"
+
+
+def _button_argument(message: str, parameter: str, source: str) -> ArgumentError:
+    return ArgumentError(
+        message,
+        parameter=parameter,
+        source=source,
+    )
 
 
 class _ConfirmationMailbox:
@@ -92,7 +103,9 @@ class _DeferredActivation:
 
 def _button_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("Button requires a WidgetConfig")
+        raise _button_argument(
+            "Button requires a WidgetConfig", "config", f"{_SOURCE}._button_config"
+        )
     return replace(
         config,
         type_name="Button" if config.type_name == "Widget" else config.type_name,
@@ -330,7 +343,11 @@ class Button(Widget):
         self, command: str, args: Mapping[str, Any] | None = None
     ) -> None:
         if not isinstance(command, str):
-            raise TypeError("button command must be a string")
+            raise _button_argument(
+                "button command must be a string",
+                "command",
+                f"{_SOURCE}.Button.set_command",
+            )
         selected = {} if args is None else dict(args)
         normalized_args = _json_object(selected)
         normalized_command = _normalize_bound_command(command)
@@ -344,7 +361,11 @@ class Button(Widget):
 
     def set_variant(self, variant: ButtonVariant) -> bool:
         if not isinstance(variant, ButtonVariant):
-            raise TypeError("button variant must be a ButtonVariant")
+            raise _button_argument(
+                "button variant must be a ButtonVariant",
+                "variant",
+                f"{_SOURCE}.Button.set_variant",
+            )
         return self._variant.set(variant.value)
 
     @property
@@ -370,7 +391,11 @@ class Button(Widget):
 
     def set_busy(self, busy: bool) -> None:
         if type(busy) is not bool:
-            raise TypeError("button busy state must be a boolean")
+            raise _button_argument(
+                "button busy state must be a boolean",
+                "busy",
+                f"{_SOURCE}.Button.set_busy",
+            )
         self._requested_busy = busy
         self._sync_busy_state()
 
@@ -506,8 +531,9 @@ class Button(Widget):
                     resolved,
                 )
                 if type(accepted) is not bool:
-                    raise TypeError(
-                        "modal confirmation request must return a boolean"
+                    raise WidgetError(
+                        "modal confirmation request must return a boolean",
+                        source=f"{_SOURCE}.Button._handle_activation",
                     )
             except Exception as error:
                 self._confirmation_generation += 1
