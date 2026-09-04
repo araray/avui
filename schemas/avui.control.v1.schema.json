@@ -12,7 +12,7 @@
         "inspect", "list", "get", "watch", "command.invoke", "property.set",
         "focus.set", "selection.apply", "scroll.to", "input.inject",
         "provider.refresh", "binding.update", "model.export", "snapshot.capture",
-        "snapshot.restore", "approval.decide", "lifecycle.control"
+        "snapshot.restore", "approval.decide", "lifecycle.control", "config.reload"
       ]
     },
     "target": {

@@ -242,7 +242,7 @@ Third-party and application-specific widgets extend the catalog through the widg
 4. **Pure measure/paint through the bounded painter.** `measure()` and `paint()` obey AVUI-REN-004/006 exactly as built-ins do: no backend I/O, no state mutation in paint, clipping enforced. Direct backend access disqualifies the widget from backend-neutral conformance (AVUI-WID-026).
 5. **Capability declarations.** The widget declares required capabilities (for example a Unicode profile or color level) so the runtime can degrade or warn before mount, rather than failing mid-frame. Each declared capability is marked `required` or `preferred`; a `preferred` capability may name a fallback (for example `unicode_fallback: ascii`) that selects a declared degraded renderer, while an absent `required` capability mounts the widget in the unavailable presentation state of Table 6.4.
 6. **Worker delegation.** Long-running or blocking work is delegated to the runtime's worker facility with a function importable by qualified name (spawn-compatible across process-based executors on Linux, macOS, and Windows); closures and other non-importable callables are rejected with a clear error. Results return through the runtime queue; the worker never draws.
-7. **Persistence migration path.** Declared fields, sensitivity classification, and the version-to-version migration functions are part of registration, exercised by the snapshot conformance tests of [file 13].
+7. **Persistence migration path.** Declared fields, sensitivity classification, and the version-to-version migration functions are part of *registration metadata* (ADR-0004), exercised by the snapshot conformance tests of [file 13]. The registration carries a `persisted_fields` list of `{key, type, default, sensitivity, phase}` entries (key is a widget-local field key; sensitivity is one of the [file 13, Table 14.1] classes; `phase` is `builder` or `mounted`, default `mounted`), a `minimum_state_version` (default `1`; `0` declares "no persisted state" unless the widget registers a legacy migration step), and `state_migrations` — a map of `from_version` → pure callable. The migration chain is validated at registration for adjacency and completeness: for every `v` in `[minimum_state_version, state_version)`, exactly one function must exist, and a hole is a registration error reported on a pristine terminal (AVUI-PLG-005/007), never a restore-time surprise. Persisted state is carried in the `widget-state` section of the `avui.snapshot/v1` envelope (section schema `avui.widget-state/v1`; [file 13, §14.1.1]), gated by the application-level `persistence.widget_state` switch (default `off`); config-declared `persistence.fields` entries spelled `<stable-id>.<field-key>` ([file 07, §8.2.1]) continue to be captured into the legacy `avui.widgets/v1` section unchanged. Registration metadata — never factory execution — is what `validate`/`check`/`inspect`/`doctor` and restore planning consult (ADR-0004 §8).
 
 Serialized callables are forbidden in both directions: configuration references registered names only (retained item 115), and persisted state never contains code, per AVUI-WID-006.
 
@@ -275,14 +275,13 @@ The same custom widget — a sparkline rendering a bounded series of floats as b
 }
 ```
 
-**Shared persistence declaration:** state version `1`; persisted fields `{last_value: float, sensitivity: "public"}`; a snapshot carrying `state_version: 0` migrates by dropping the legacy `window` field; a snapshot carrying `state_version: 2` is rejected with a log entry and reset to defaults (AVUI-WID-033).
+**Shared persistence declaration (per ADR-0004):** registration at state version `1` with `minimum_state_version: 0`; registration-declared persisted fields `[{key: "last_value", type: float, default: 0.0, sensitivity: "public", phase: "mounted"}]`; migration chain `state_migrations = {0: <migrate 0→1, dropping the legacy `window` field>}`. Captured state is written to the `widget-state` section of the `avui.snapshot/v1` envelope (section schema `avui.widget-state/v1`) when the application opts in with `persistence.widget_state: capture` ([file 13, §14.1.1]); with the default (`off`), nothing new is serialized. A stored entry at `state_version: 0` migrates in memory by dropping the legacy `window` field; a stored `state_version` higher than the registration's current version is rejected with a log entry and a reset to that widget's declared defaults — only that widget, never the section (AVUI-WID-033; [file 13, §14.1.1]).
 
 **Python 3.11+ registration sketch:**
 
 ```python
-from avui.widgets import Widget, register
-from avui.geometry import Size
-from avui.painting import Painter
+def _migrate_sparkline_0_to_1(state: dict) -> dict:
+    return {k: v for k, v in state.items() if k != "window"}  # pure, deep-copied in
 
 @register(
     "sparkline",
@@ -291,11 +290,23 @@ from avui.painting import Painter
     # "preferred" (not "required") plus a named fallback: the runtime may mount
     # the ASCII renderer when the capability profile reports no Unicode.
     capabilities={"unicode": "preferred", "unicode_fallback": "ascii"},
+    # Persisted-state metadata (ADR-0004): the registered chain, not a widget
+    # method, is the migration contract; it is validated for adjacency and
+    # completeness at registration and consulted without executing the factory.
+    persisted_fields=[
+        {"key": "last_value", "type": float, "default": 0.0,
+         "sensitivity": "public", "phase": "mounted"},
+    ],
+    minimum_state_version=0,
+    state_migrations={0: _migrate_sparkline_0_to_1},
 )
 class Sparkline(Widget):
     def measure(self, available: Size) -> Size: ...   # pure
     def paint(self, painter: Painter) -> None: ...    # bounded painter only
-    def migrate_state(self, state: dict, from_version: int) -> dict: ...
+    # Thin-delegate spelling (permitted, not the contract): delegates to the
+    # registered module-level migration function above.
+    def migrate_state(self, state: dict, from_version: int) -> dict:
+        return _migrate_sparkline_0_to_1(state)
 ```
 
 **C++17 registration sketch** (positional construction plus member assignment — C++17 has no designated initializers)**:**
@@ -315,8 +326,18 @@ registration.config_schema = "avui.widget/sparkline.config/v1";
 registration.state_version = 1;
 // Same declaration as the Python sketch: preferred Unicode with ASCII fallback.
 registration.capabilities = {{"unicode", "preferred"}, {"unicode_fallback", "ascii"}};
+// Persisted-state metadata (ADR-0004): registered chain validated at
+// registration; migrations are pure module-level functions, never factories.
+registration.persisted_fields = {
+    {"last_value", PersistenceField::kind_float, 0.0, Sensitivity::Public, Phase::Mounted}};
+registration.minimum_state_version = 0;
+registration.state_migrations = {{0, &migrate_sparkline_0_to_1}};
 avui::registry::register_widget<Sparkline>(registration);
 ```
+
+The `migrate_state` member of the C++ sketch is likewise a thin delegate to the
+registered `migrate_sparkline_0_to_1` function — a permitted spelling, not the
+contract; the registered chain is what restore planning consults.
 
 **Verification of the example.** Both registrations accept the same YAML/JSON fragment — `type: sparkline` with `series: model:load.history` — validate it against the shared schema, and produce identical headless display lists for identical model input in the parity suite. The ASCII-fallback path renders `▁▂▃`-class glyphs as `._-` when the capability profile reports no Unicode, because the `unicode: preferred` declaration with its named `unicode_fallback: ascii` lets the runtime select the degraded renderer before mount rather than discovering the gap in paint.
 

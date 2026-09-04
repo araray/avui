@@ -663,7 +663,7 @@ All protocol content in this section is owned by [file 10] and republished here 
     "method":     { "type": "string", "enum": ["inspect", "list", "get", "watch", "command.invoke",
                     "property.set", "focus.set", "selection.apply", "scroll.to", "input.inject",
                     "provider.refresh", "binding.update", "model.export", "snapshot.capture",
-                    "snapshot.restore", "approval.decide", "lifecycle.control"] },
+                    "snapshot.restore", "approval.decide", "lifecycle.control", "config.reload"] },
     "target":     { "type": "string", "description": "avui:// address per file 02, Schema 3.1; list/inspect may address the bare application scope" },
     "arguments":  { "type": "object", "description": "Validated against the operation's argument schema before capability checks are acted on" },
     "capabilityToken": { "type": "string",
@@ -679,7 +679,68 @@ All protocol content in this section is owned by [file 10] and republished here 
 }
 ```
 
-Envelope invariants (AVUI-CTL-015…017): required fields are validated before execution; unresolvable or expired targets produce `address.unresolvable` with no structural-path fallback; evolution is additive within a major version — receivers ignore unknown fields (hence `additionalProperties: true`), operations are added only additively, and removing an operation or tightening a result schema requires a new major; the maximum serialized envelope defaults to 256 KiB with oversized envelopes rejected before argument parsing.
+Envelope invariants (AVUI-CTL-015…017): required fields are validated before execution; unresolvable or expired targets produce `address.unresolvable` with no structural-path fallback; evolution is additive within a major version — receivers ignore unknown fields (hence `additionalProperties: true`), operations are added only additively, and removing an operation or tightening a result schema requires a new major; the maximum serialized envelope defaults to 256 KiB (per-operation overrides declared in the catalog entry; [file 14, §15.2.1]) with oversized envelopes rejected before argument parsing.
+
+**`avui.control.config.reload/v1` request/result skeleton (owned by [file 10, §11.3.2, `config.reload`]; new per ADR-0002; the published JSON Schema artifact is `schemas/avui.control.config.reload.v1.schema.json`).**
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://avui.dev/schemas/avui.control.config.reload/v1",
+  "title": "AVUI validated configuration reload request and result",
+  "type": "object",
+  "required": ["arguments"],
+  "properties": {
+    "arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document", "documentDigest"],
+      "properties": {
+        "document":       { "type": "object", "description": "Canonical serialization of the new avui.app/v1 document (the form `avui config normalize` emits, --set interpolation applied)" },
+        "documentDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "SHA-256 of the canonical serialization of document; rejects truncated or transcoded payloads before validation" },
+        "allow": {
+          "type": "object", "additionalProperties": false,
+          "description": "Closed object; omitted keys equal false; unknown members are validation failures",
+          "properties": {
+            "providerRestart": { "type": "boolean", "default": false, "description": "Admit deltas classified provider-restart" },
+            "viewRebuild":     { "type": "boolean", "default": false, "description": "Admit deltas classified view-rebuild" }
+          }
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "title": "ConfigReloadResult",
+      "required": ["generation", "outcome", "applied", "rejected", "diagnostics"],
+      "additionalProperties": false,
+      "properties": {
+        "generation":  { "type": "integer", "minimum": 0, "maximum": 18446744073709551615, "description": "Application-local configuration generation; advances only on applied, unchanged on rejected" },
+        "outcome":     { "enum": ["applied", "rejected"], "description": "A rejected delta is a completed operation, not a failed one" },
+        "applied":     { "$ref": "#/$defs/changeReports" },
+        "rejected":    { "$ref": "#/$defs/changeReports" },
+        "diagnostics": { "type": "array", "maxItems": 256, "description": "Lint-shaped records of file 07, Schema 8.3" }
+      }
+    }
+  },
+  "$defs": {
+    "changeReports": {
+      "type": "array", "maxItems": 4096,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "action", "classification"],
+        "properties": {
+          "path":           { "type": "string", "maxLength": 1024, "description": "Canonical document dot-path" },
+          "action":         { "type": "string" },
+          "classification": { "enum": ["live-safe", "provider-restart", "view-rebuild", "restart-required"] },
+          "detail":         { "type": "string", "maxLength": 256, "description": "Single-line, sanitized; never carries values derived from secrets" }
+        }
+      }
+    }
+  }
+}
+```
+
+Skeleton invariants: the delta is computed and classified server-authoritatively by the instance against its own running configuration ([file 10, §11.3.2]); application is one writer-serialized transaction and the generation advances only after a successful commit; a rollback is a *failed* envelope result carrying `config.reload.failed` (Table 17.16), while a rejection is a *completed* result with `outcome: "rejected"`.
 
 **Schema 17.6 — Protocol audit record `avui.audit/v1` as a JSON Schema skeleton (owned by [file 10, §11.7.3, Schema 11.2]; storage per [file 13, §14.4.4]; redaction policy per [file 14, §15.2.4]).**
 
@@ -704,7 +765,7 @@ Envelope invariants (AVUI-CTL-015…017): required fields are validated before e
     "traceId":   { "type": "string", "description": "Correlates envelope, approval, execution, transcript, and tool-call records end to end" },
     "correlation": { "type": "object",
       "properties": { "transcriptBlockId": { "type": "string" }, "toolCallId": { "type": "string" } } },
-    "event":     { "type": "string", "description": "Closed set: session.*, capability.check, approval.*, operation.invoke, operation.result, data.export, input.inject, snapshot.capture, snapshot.restore, lifecycle.control, replay.marker" },
+    "event":     { "type": "string", "description": "Closed set: session.*, capability.check, approval.*, operation.invoke, operation.result, data.export, input.inject, snapshot.capture, snapshot.restore, lifecycle.control, config.reload, replay.marker" },
     "operation": { "type": "string" },
     "target":    { "type": "string" },
     "capabilityCheck": { "type": "object",
@@ -721,7 +782,126 @@ Envelope invariants (AVUI-CTL-015…017): required fields are validated before e
 }
 ```
 
-Record invariants (AVUI-CTL-023): every external-agent request, capability decision, approval, command invocation, data export, input injection, snapshot restore, and lifecycle action produces a record; redaction runs before the record is written; and retention eviction is itself recorded so gaps are never silent ([file 13]; AVUI-OBS-019).
+Record invariants (AVUI-CTL-023): every external-agent request, capability decision, approval, command invocation, data export, input injection, snapshot restore, lifecycle action, and configuration reload produces a record; redaction runs before the record is written; and retention eviction is itself recorded so gaps are never silent ([file 13]; AVUI-OBS-019).
+
+**Schema 17.7 — Recording envelope `avui.record/v1` reference skeleton (owned by [file 13, §14.2.1]; protocol section per [file 10, §11.8.2], stored per [file 13, §14.2.2]; new per ADR-0003; the published JSON Schema artifact is `schemas/avui.record.v1.schema.json`).**
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://avui.dev/schemas/avui.record/v1",
+  "title": "AVUI application/protocol recording envelope",
+  "type": "object",
+  "required": ["header", "streams", "redaction", "truncation", "integrity"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema":        { "const": "avui.record/v1" },
+    "header": {
+      "type": "object", "additionalProperties": false,
+      "required": ["implementation", "configuration_digest", "application", "clock"],
+      "properties": {
+        "implementation": { "type": "object", "required": ["name", "version"],
+          "properties": { "name": { "type": "string" }, "version": { "type": "string" } } },
+        "configuration_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest of the redaction-normalized configuration; when reconstruction.kind is declarative it MUST equal sha256(canonical_json(reconstruction.document))" },
+        "application": { "type": "object", "required": ["id", "version"],
+          "properties": { "id": { "type": "string" }, "version": { "type": "string" } } },
+        "clock": { "type": "object", "description": "Clock epoch metadata (kind, unit)" },
+        "determinism": { "type": "object", "additionalProperties": false,
+          "description": "Optional, additive: set only when the implementation can observe the consumption",
+          "required": ["wall_clock_observed"],
+          "properties": { "wall_clock_observed": { "type": "boolean" } } }
+      }
+    },
+    "reconstruction": {
+      "type": "object", "additionalProperties": false,
+      "description": "Optional, additive (ADR-0003); omitted entirely by recordings that predate it — those decode and replay as stored-frame verification",
+      "oneOf": [
+        { "properties": { "kind": { "const": "none" } },
+          "required": ["kind"], "additionalProperties": false },
+        { "properties": {
+            "kind":       { "const": "declarative" },
+            "schema":     { "type": "string", "description": "Embedded document schema id; for 1.0 always avui.app/v1" },
+            "redacted":   { "type": "boolean", "description": "True when the redaction filter altered the document" },
+            "persistence_seed_applied": { "type": "boolean", "description": "True when a snapshot seed was loaded before the first recorded frame; replay never loads snapshots" },
+            "document":   { "type": "object", "description": "Exact canonical JSON serialization of the normalized avui.app/v1 document as the loader produced it at record time, after the redaction filter" } },
+          "required": ["kind", "schema", "redacted", "persistence_seed_applied", "document"],
+          "additionalProperties": false } ]
+    },
+    "streams": {
+      "type": "object", "additionalProperties": false,
+      "required": ["inputs", "providers", "capabilities", "clock", "display"],
+      "properties": {
+        "inputs":       { "type": "array", "items": { "type": "object" }, "description": "Normalized file 04 events with sequence positions" },
+        "providers":    { "type": "array", "items": { "type": "object" }, "description": "Provider output envelopes of file 06 as delivered to bindings" },
+        "capabilities": { "type": "array", "items": { "type": "object" }, "description": "Resolved capability set and implementation capability profile (file 10, Schema 11.3)" },
+        "clock":        { "type": "array", "items": { "type": "integer" }, "description": "Virtual tick values delivered by the scheduler" },
+        "display":      { "type": "array", "items": { "type": "object" }, "description": "Canonical avui.display/v1 display lists, one per frame" }
+      }
+    },
+    "redaction":  { "type": "object", "required": ["applied"],
+                    "properties": { "applied": { "type": "boolean" },
+                                    "policy": { "type": "string" } } },
+    "truncation": { "type": "object", "description": "Present when the size ceiling finalized the file: truncated marker and bounds" },
+    "integrity":  { "type": "object", "required": ["algorithm", "digest"],
+                    "properties": { "algorithm": { "const": "sha256" },
+                                    "digest": { "type": "string", "description": "sha256: over the canonical bytes with integrity.digest zeroed; covers reconstruction automatically" } } }
+  }
+}
+```
+
+Skeleton invariants (AVUI-SER-021…024, AVUI-SER-029): the envelope is one canonical JSON document — UTF-8, sorted keys, no insignificant whitespace, finite numbers only — with no binary segment or framing in v1; every stream, including the embedded document, passes the shared redaction filter before write, so recordings contain no recoverable secrets; and readers reject unknown envelope members with a stable structured error (whole-file rejection), so the pre-update reader cannot silently half-consume a reconstructable recording. The `reconstruction` member, `header.determinism`, and the replay-metadata fields of ADR-0003 §7 (`mode`, `strategy`, `reconstructable`, `redacted`, `determinism_wall_clock_observed`; record metadata gains `reconstructable` and `redacted`) are additive and optional.
+
+**Schema 17.8 — `avui.widget-state/v1` snapshot section (owned by [file 13, §14.1.1]; registration metadata per [file 05, §6.5]; new per ADR-0004).**
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://avui.dev/schemas/avui.widget-state/v1",
+  "title": "AVUI custom-widget persisted-state section",
+  "description": "Carried as the `widget-state` section of the avui.snapshot/v1 envelope (Schema 17.2); the envelope sections map is open, so no envelope-schema change was required. Version scope: this section's own integer version is the envelope spelling version (starts at 1) and is governed by AVUI-SER-006; AVUI-WID-033 governs each entry's payload version inside it (ADR-0004).",
+  "type": "object",
+  "required": ["schema", "version", "fields"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "avui.widget-state/v1" },
+    "version": { "type": "integer", "minimum": 1 },
+    "fields": {
+      "type": "object",
+      "description": "One entry per widget instance, keyed by the resolved stable ID, emitted in ascending stable-ID order; at most 4,096 entries; covered by the envelope integrity.digest (no separate per-widget digest).",
+      "maxProperties": 4096,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^.{1,256}$": {
+          "type": "object",
+          "required": ["type", "state_version", "state"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "Registered external name from the widget registry (reverse-domain form for third parties, e.g. com.acme.sparkline); never an implementation class or module path (AVUI-PLG-003).",
+              "$ref": "#/$defs/text"
+            },
+            "state_version": {
+              "description": "Widget registration's state_version at capture time (uint32 domain). Version 0 never appears in a written snapshot (a registration whose state_version is 0 declares no persisted state); the per-widget state schema id is derived, not stored: avui.widget-state/<registered-name>/v<state_version>.",
+              "type": "integer", "minimum": 1, "maximum": 4294967295
+            },
+            "state": {
+              "description": "Finite canonical-JSON object: no callables, no NaN/Infinity, nesting depth <= 32, per-entry byte ceiling persistence.max_widget_state_bytes (default 65536, minimum 1024).",
+              "type": "object"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 256,
+              "pattern": "^[^\\u0000]+$" }
+  }
+}
+```
+
+Entry invariants: a widget whose registration declares no persisted fields produces no entry (no empty envelopes); the section appears only when the application opts in with `persistence.widget_state: capture` ([file 13, §14.1.1]); per-entry failures default only the affected widget, and only envelope-level conditions skip the whole section.
 
 **MCP tool/resource/prompt mapping.** The MCP adapter publishes exactly three surfaces, each a projection of the control plane ([file 10, Table 11.1]; AVUI-MCP-001…004): resources are read-only context produced by `get`/`inspect`/`watch` envelopes under `tree.read`/`state.read` grants; tools are author-exposed commands translating to `command.invoke`, `property.set`, or other catalog envelopes, with input schemas derived from the command's typed argument declaration and results in MCP structured content plus a human-readable text fallback; prompts are parameterized operator workflows whose expansion yields content only. Discovery (`server/discover`, then exposure-filtered `tools/list`, `resources/list`, `prompts/list`) reflects author exposure, never the session's grant set (AVUI-MCP-006). Illustrative message exchange (owned semantics per [file 10, §11.4.2, §11.7.2]):
 
@@ -778,6 +958,7 @@ The full reconnect cycle — snapshot catch-up at 131, rebase of `C#9`/`C#10` to
 | `operation.cancelled` | protocol | no | Cooperative cancellation via the envelope's cancellation token | [file 10, Table 11.5] |
 | `validation.failed` | property / config | yes (after correction) | Argument or configuration validation rejected the change; carries source location | [file 10, §11.3.2]; [file 07, §8.5.1] |
 | `envelope.unsupported-version` | protocol | no | Unknown envelope major version; names the supported set | [file 10, §11.3.1] |
+| `config.reload.failed` | config | yes (after correction) | The validated delta failed during application and was rolled back; instance state unchanged; carries the first failing path and lifecycle state | [file 10, §11.3.2] (ADR-0002) |
 | `action.stale` | protocol | yes (rebase and resubmit) | AHP action rejected: base sequence or preconditions invalidated; carries the current head | [file 10, §11.5.3] |
 | `terminal.already_acquired` | runtime | no | Second `TerminalSession` acquisition on a terminal with an active session | [file 11, §12.2.2]; AVUI-CPP-019 |
 | `host.lost` | io | no (session-terminal) | `avui-host` crashed or violated the protocol; delivered on all outstanding operations | [file 11, §12.3.3]; AVUI-ABI-016 |
@@ -967,7 +1148,7 @@ The three checklists below operationalize existing requirements for gate reviews
 | S11 | One policy engine returns granted/denied/consent-required for all initiators; prompts show capability, requester, redacted arguments, consequences; timeout defaults to deny; every verdict is audited; remembered decisions are persisted, revocable, and stance-bounded. | AVUI-SEC-014, AVUI-SEC-015, AVUI-SEC-016 |
 | S12 | Sandbox-hook declarations are validated integration points; a hook that fails to start blocks the command rather than running unwrapped. | AVUI-SEC-017 |
 | S13 | Audit log is append-only, digest-chained, pre-redacted, bounded with recorded eviction, and reachable headlessly. | AVUI-SEC-021, AVUI-OBS-019 |
-| S14 | External-agent posture is deny-by-default with the inspect-only baseline; the thirteen grants are separate and revocable; consent routing auto-denies stance-forbidden requests; no agent-supplied metadata lowers policy. | AVUI-CTL-021, AVUI-CTL-022, AVUI-SEC-024 |
+| S14 | External-agent posture is deny-by-default with the inspect-only baseline; the fourteen grants are separate and revocable; consent routing auto-denies stance-forbidden requests; no agent-supplied metadata lowers policy. | AVUI-CTL-021, AVUI-CTL-022, AVUI-SEC-024 |
 | S15 | Remote transports require authentication, per-grant authorization, TLS where applicable, origin display, and disconnect cleanup; default local deployments open no network listeners. | AVUI-CTL-020, AVUI-SEC-013 |
 | S16 | The MCP/AHP threat model (T1–T5) was reviewed this release cycle and updated for any protocol-baseline change. | AVUI-SEC-023, AVUI-SEC-025 |
 | S17 | Dependency registry entries carry purpose, ownership, version range, license review, and security-update policy. | AVUI-SEC-022 |
