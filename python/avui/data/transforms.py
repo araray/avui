@@ -12,7 +12,7 @@ import time
 from typing import Any
 import weakref
 
-from avui.errors import ValidationError
+from avui.errors import ArgumentError, ValidationError
 
 from .models import (
     JsonPointerSegment,
@@ -123,7 +123,11 @@ class TransformResult:
     @classmethod
     def failure(cls, error: str) -> TransformResult:
         if not isinstance(error, str) or not error:
-            raise ValueError("transform failure requires a non-empty diagnostic")
+            raise ArgumentError(
+                "transform failure requires a non-empty diagnostic",
+                parameter="error",
+                source="avui.data.TransformResult.failure",
+            )
         return cls(False, None, error)
 
 
@@ -283,18 +287,34 @@ class TransformRegistry:
                 "transform registry: bounded name and function required"
             )
         if not isinstance(description, str):
-            raise TypeError("transform description must be a string")
+            raise ArgumentError(
+                "transform description must be a string",
+                parameter="description",
+                source="avui.data.TransformRegistry.add",
+            )
         if type(overwrite) is not bool:
-            raise TypeError("transform overwrite flag must be a boolean")
+            raise ArgumentError(
+                "transform overwrite flag must be a boolean",
+                parameter="overwrite",
+                source="avui.data.TransformRegistry.add",
+            )
         if not isinstance(placement, TransformPlacement):
-            raise TypeError("transform placement must be typed")
+            raise ArgumentError(
+                "transform placement must be typed",
+                parameter="placement",
+                source="avui.data.TransformRegistry.add",
+            )
         if name in self._entries and not overwrite:
             raise TransformError(f"transform registry: duplicate transform {name!r}")
         self._entries[name] = _Entry(function, description, placement)
 
     def lookup(self, name: str) -> TransformFn | None:
         if not isinstance(name, str):
-            raise TypeError("transform lookup name must be a string")
+            raise ArgumentError(
+                "transform lookup name must be a string",
+                parameter="name",
+                source="avui.data.TransformRegistry.lookup",
+            )
         entry = self._entries.get(name)
         return None if entry is None else entry.function
 
@@ -303,7 +323,11 @@ class TransformRegistry:
 
     def placement(self, name: str) -> TransformPlacement | None:
         if not isinstance(name, str):
-            raise TypeError("transform placement name must be a string")
+            raise ArgumentError(
+                "transform placement name must be a string",
+                parameter="name",
+                source="avui.data.TransformRegistry.placement",
+            )
         entry = self._entries.get(name)
         return None if entry is None else entry.placement
 
@@ -314,7 +338,11 @@ class TransformRegistry:
         args: Mapping[str, Any] | None = None,
     ) -> TransformResult:
         if not isinstance(name, str):
-            raise TypeError("transform name must be a string")
+            raise ArgumentError(
+                "transform name must be a string",
+                parameter="name",
+                source="avui.data.TransformRegistry.apply",
+            )
         function = self.lookup(name)
         if function is None:
             return TransformResult.failure(

@@ -17,7 +17,7 @@ import json
 from types import MappingProxyType
 from typing import cast
 
-from avui.errors import ValidationError
+from avui.errors import ArgumentError, ValidationError
 from avui.text import REPLACEMENT_CHAR, code_point_width
 
 from .models import JsonObject, JsonValue
@@ -85,11 +85,23 @@ class ParseOutcome:
         for name in ("skipped", "malformed", "short_rows"):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
-                raise ValueError(f"parse outcome {name} must be non-negative")
+                raise ArgumentError(
+                    f"parse outcome {name} must be non-negative",
+                    parameter=name,
+                    source="avui.data.ParseOutcome",
+                )
         if type(self.run_error) is not bool:
-            raise TypeError("parse outcome run_error must be a boolean")
+            raise ArgumentError(
+                "parse outcome run_error must be a boolean",
+                parameter="run_error",
+                source="avui.data.ParseOutcome",
+            )
         if not isinstance(self.error, str):
-            raise TypeError("parse outcome error must be a string")
+            raise ArgumentError(
+                "parse outcome error must be a string",
+                parameter="error",
+                source="avui.data.ParseOutcome",
+            )
 
 
 def is_parser_kind(kind: object) -> bool:
@@ -158,7 +170,11 @@ class IncrementalParserSanitizer:
         if self._finished:
             raise ParserError("cannot feed a finished parser sanitizer")
         if not isinstance(text, str):
-            raise TypeError("parser sanitizer input must be text")
+            raise ArgumentError(
+                "parser sanitizer input must be text",
+                parameter="text",
+                source="avui.data.IncrementalParserSanitizer.feed",
+            )
         output: list[str] = []
         position = 0
         while position < len(text):
@@ -270,7 +286,11 @@ def sanitize_for_parsing(
     elif isinstance(value, str):
         text = value
     else:
-        raise TypeError("parser input must be text or bytes")
+        raise ArgumentError(
+            "parser input must be text or bytes",
+            parameter="value",
+            source="avui.data.sanitize_for_parsing",
+        )
     return sanitizer.feed(text) + sanitizer.finish()
 
 
@@ -433,7 +453,11 @@ class RecordParser(ABC):
         if self._finished:
             raise ParserError(f"cannot feed finished {self.kind} parser")
         if not isinstance(text, str):
-            raise TypeError("record parser feed requires sanitized text")
+            raise ArgumentError(
+                "record parser feed requires sanitized text",
+                parameter="text",
+                source="avui.data.RecordParser.feed",
+            )
         if self._run_error:
             return
         self._pending += text
@@ -566,7 +590,11 @@ class ParserPipeline:
         if self._finished:
             raise ParserError("cannot feed a finished parser pipeline")
         if not isinstance(chunk, bytes):
-            raise TypeError("parser pipeline chunks must be bytes")
+            raise ArgumentError(
+                "parser pipeline chunks must be bytes",
+                parameter="chunk",
+                source="avui.data.ParserPipeline.feed_bytes",
+            )
         if self._parser.run_error:
             return
         self._bytes += len(chunk)
@@ -936,7 +964,10 @@ class _TsvParser(_DelimitedParser):
 
 
 def _json_constant(value: str) -> None:
-    raise ValueError(f"non-finite JSON constant {value}")
+    # json.loads' parse_constant hook rejects by raising; the ValueError
+    # domain is preserved because ParserError subclasses ValueError and both
+    # call sites catch it to convert malformed input into run diagnostics.
+    raise ParserError(f"non-finite JSON constant {value}")
 
 
 def _load_exact_json(raw: str) -> JsonValue:

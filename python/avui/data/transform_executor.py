@@ -8,6 +8,8 @@ from dataclasses import dataclass
 import os
 import threading
 
+from avui.errors import ArgumentError
+
 
 @dataclass(frozen=True, slots=True)
 class TransformExecutorCounters:
@@ -37,9 +39,17 @@ class TransformExecutor:
         )
         pending = workers * 4 if max_pending is None else max_pending
         if type(workers) is not int or workers <= 0:
-            raise ValueError("transform executor max_workers must be positive")
+            raise ArgumentError(
+                "transform executor max_workers must be positive",
+                parameter="max_workers",
+                source="avui.data.TransformExecutor",
+            )
         if type(pending) is not int or pending <= 0:
-            raise ValueError("transform executor max_pending must be positive")
+            raise ArgumentError(
+                "transform executor max_pending must be positive",
+                parameter="max_pending",
+                source="avui.data.TransformExecutor",
+            )
         self.max_workers = workers
         self.max_pending = pending
         self._pool = ThreadPoolExecutor(
@@ -58,7 +68,11 @@ class TransformExecutor:
         """Accept ``task`` without blocking, or return ``False`` when full."""
 
         if not callable(task):
-            raise TypeError("transform executor task must be callable")
+            raise ArgumentError(
+                "transform executor task must be callable",
+                parameter="task",
+                source="avui.data.TransformExecutor.submit",
+            )
         with self._lock:
             if self._closed or len(self._futures) >= self.max_pending:
                 self._rejected += 1
@@ -101,7 +115,11 @@ class TransformExecutor:
         """Stop acceptance and join workers; optionally cancel queued calls."""
 
         if type(cancel) is not bool:
-            raise TypeError("transform executor cancel flag must be a boolean")
+            raise ArgumentError(
+                "transform executor cancel flag must be a boolean",
+                parameter="cancel",
+                source="avui.data.TransformExecutor.shutdown",
+            )
         with self._lock:
             if self._closed:
                 return
