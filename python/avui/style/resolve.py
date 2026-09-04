@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from avui.errors import ArgumentError
 from avui.render import Style
 from avui.tags import TaggableNode
 
@@ -15,7 +16,11 @@ def _instance_style(node: TaggableNode) -> Style | None:
     if callable(value):
         value = value()
     if value is not None and not isinstance(value, Style):
-        raise TypeError("node instance_style must be a Style or None")
+        raise ArgumentError(
+            "node instance_style must be a Style or None",
+            parameter="instance_style",
+            source="avui.style.resolve_base",
+        )
     return value
 
 
@@ -24,13 +29,21 @@ def _stale(node: TaggableNode) -> bool:
     if callable(value):
         value = value()
     if type(value) is not bool:
-        raise TypeError("node stale projection must be a boolean")
+        raise ArgumentError(
+            "node stale projection must be a boolean",
+            parameter="stale",
+            source="avui.style.resolve_base",
+        )
     return value
 
 
 def overlay_holds(overlay: StateOverlay, node: TaggableNode) -> bool:
     if not isinstance(overlay, StateOverlay):
-        raise TypeError("overlay must be a StateOverlay")
+        raise ArgumentError(
+            "overlay must be a StateOverlay",
+            parameter="overlay",
+            source="avui.style.overlay_holds",
+        )
     if overlay is StateOverlay.DISABLED:
         return node.pseudo_state("disabled")
     if overlay is StateOverlay.STALE:
@@ -44,7 +57,11 @@ def overlay_holds(overlay: StateOverlay, node: TaggableNode) -> bool:
 
 def resolve_base(theme: CompiledTheme, node: TaggableNode) -> Style:
     if not isinstance(theme, CompiledTheme):
-        raise TypeError("resolve_base requires a CompiledTheme")
+        raise ArgumentError(
+            "resolve_base requires a CompiledTheme",
+            parameter="theme",
+            source="avui.style.resolve_base",
+        )
     resolved = theme.defaults
     for selector, style in theme.class_rules:
         if selector.matches(node):
@@ -63,7 +80,11 @@ def resolve_base(theme: CompiledTheme, node: TaggableNode) -> Style:
 
 def resolve_part(theme: CompiledTheme, node: TaggableNode, part: str) -> Style:
     if not isinstance(part, str):
-        raise TypeError("style part must be a string")
+        raise ArgumentError(
+            "style part must be a string",
+            parameter="part",
+            source="avui.style.resolve_part",
+        )
     resolved = resolve_base(theme, node)
     for rule in theme.class_part_rules:
         if rule.part == part and rule.selector.matches(node):
