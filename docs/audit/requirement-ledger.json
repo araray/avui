@@ -4,13 +4,13 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "578799833c1686fde1742111621ea4ecd1679b5190b7d69f67a7aa88a2f2cd73",
+    "content_sha256": "6b7431107e33f3d9df45c569f0cf32e7a2e5d459a7eee8b367dc24781805f507",
     "files": [
       {
         "file": "00-governance.md",
         "chapter": 1,
         "chapter_title": "1. Governance, Conventions, and Requirement Traceability",
-        "sha256": "f59c0ea2918d0d243c42da7041fe2c00743e63dbd96d1457b05931ee0e6facac"
+        "sha256": "70ab4884018750590a9c7a83b218f634b2ff8e3b1ec383a8ca71b5630e88e5f5"
       },
       {
         "file": "01-vision-usecases.md",
@@ -40,7 +40,7 @@
         "file": "05-widget-catalog.md",
         "chapter": 6,
         "chapter_title": "6. Widget and Container Catalog",
-        "sha256": "9e455c35b6a421a9a5dc6615218d169b6d09f3ab8dc7ae2897edc74341e44992"
+        "sha256": "ed9f2a7ae6dc042e66c3de5f28c37ceed9b41d285eb167744772e35f29d293aa"
       },
       {
         "file": "06-data-command-sources.md",
@@ -52,7 +52,7 @@
         "file": "07-declarative-cli.md",
         "chapter": 8,
         "chapter_title": "8. Declarative YAML/JSON Schema and CLI",
-        "sha256": "8b0dab3e372278fcadb121c98c3c02cb7cf2dde84ee00f7357df0a70e1abbe01"
+        "sha256": "4ad0c90772639af9b61119e7f062ccb962b14c21929ba07a8b4d57df77ccb20f"
       },
       {
         "file": "08-tags-selectors.md",
@@ -70,43 +70,43 @@
         "file": "10-agent-control-protocols.md",
         "chapter": 11,
         "chapter_title": "11. External Agent Control: MCP and AHP",
-        "sha256": "ea013cf2f4c3986c5700fa30b25a0e8d4960dfce03157e6b03ea6a4999ab29cc"
+        "sha256": "80150b485d2dd0b0386e2ce5c956dc8993c7b1443a7acbe8d246c37afc094b2b"
       },
       {
         "file": "11-cpp-implementation.md",
         "chapter": 12,
         "chapter_title": "12. C++17+ Implementation Specification",
-        "sha256": "278955379cbe0dd36cf501c96c7349852ade24d15e52dab8f3e69bf554e2b06c"
+        "sha256": "5461f5b0ec6eb7bd29d56ab512457643265ab854fd2587dfd81144b1c7de2fe2"
       },
       {
         "file": "12-python-implementation.md",
         "chapter": 13,
         "chapter_title": "13. Python 3.11+ Implementation Specification",
-        "sha256": "c3ab1d22dee14606819b6dfb469b158c3afbca25347b1877d20ea445c75b2ca2"
+        "sha256": "cb2128d113d921746d5210beecd4d72b8d76134bb1eb6bc8a99aeffa5442f8a8"
       },
       {
         "file": "13-persistence-plugins-observability.md",
         "chapter": 14,
         "chapter_title": "14. Persistence, Plugins, Observability, and Developer Experience",
-        "sha256": "17dbf08c6956b8da548ad17fb3d58aa7b2a4395db65b28df0db8dfb8bfc1c785"
+        "sha256": "cf95cd7df6aca5e8f9fd852e9b05692563cae43ba1695211d487e3632f37100f"
       },
       {
         "file": "14-quality-security-portability.md",
         "chapter": 15,
         "chapter_title": "15. Quality Attributes, Security, Accessibility, and Portability",
-        "sha256": "f2de1c1659e3e58bcc7fbe07451a8e2458f1eb112393d69392468054845d2aee"
+        "sha256": "b8ff0b1bb6f9d34cc919634288ded38e047489dff05a4c587b30f956a94fa2df"
       },
       {
         "file": "15-acceptance-roadmap-migration.md",
         "chapter": 16,
         "chapter_title": "16. Acceptance, Roadmap, and Migration",
-        "sha256": "3daeecb177abda723de2802e60b99e5db062262c68c5308bf8472b082f0de6ad"
+        "sha256": "f7dd8c981c60490825eea3b671df5e6d7d3bc6a4e37299914aaf475988cb3cf2"
       },
       {
         "file": "16-appendices.md",
         "chapter": 17,
         "chapter_title": "17. Appendices",
-        "sha256": "f5c18fa408c0a77b5fda5b1dd06cbbf7e1741a7627ecc287943060ac87cd0585"
+        "sha256": "dbb0e806d64c3aa462c32c0665ff70c4b21d37df800c2e03bee973bef91be22b"
       }
     ]
   },
@@ -196,168 +196,168 @@
         "base": "ABI conformance test",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 191
+        "line": 192
       },
       {
         "phrase": "API surface inspection",
         "base": "API surface inspection",
         "method": "Inspection",
         "file": "00-governance.md",
-        "line": 184
+        "line": 185
       },
       {
         "phrase": "Acceptance scenario run (headless, replayable; includes CLI acceptance scenarios)",
         "base": "Acceptance scenario run",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 198
+        "line": 199
       },
       {
         "phrase": "Backend conformance suite",
         "base": "Backend conformance suite",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 188
+        "line": 189
       },
       {
         "phrase": "Binding smoke test",
         "base": "Binding smoke test",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 192
+        "line": 193
       },
       {
         "phrase": "Build-matrix verification",
         "base": "Build-matrix verification",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 197
+        "line": 198
       },
       {
         "phrase": "Build-target inspection",
         "base": "Build-target inspection",
         "method": "Inspection",
         "file": "00-governance.md",
-        "line": 183
+        "line": 184
       },
       {
         "phrase": "CI matrix entry",
         "base": "CI matrix entry",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 196
+        "line": 197
       },
       {
         "phrase": "Complexity or resource-bound analysis",
         "base": "Complexity or resource-bound analysis",
         "method": "Analysis",
         "file": "00-governance.md",
-        "line": 202
+        "line": 203
       },
       {
         "phrase": "Conformance parity suite",
         "base": "Conformance parity suite",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 193
+        "line": 194
       },
       {
         "phrase": "Delivery-pipeline inspection",
         "base": "Delivery-pipeline inspection",
         "method": "Inspection",
         "file": "00-governance.md",
-        "line": 182
+        "line": 183
       },
       {
         "phrase": "Documented manual procedure",
         "base": "Documented manual procedure",
         "method": "Demonstration",
         "file": "00-governance.md",
-        "line": 203
+        "line": 204
       },
       {
         "phrase": "Headless golden display-list test",
         "base": "Headless golden display-list test",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 186
+        "line": 187
       },
       {
         "phrase": "Packaging/install test in CI",
         "base": "Packaging/install test in CI",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 195
+        "line": 196
       },
       {
         "phrase": "Performance gate",
         "base": "Performance gate",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 200
+        "line": 201
       },
       {
         "phrase": "Profile conformance test",
         "base": "Profile conformance test",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 194
+        "line": 195
       },
       {
         "phrase": "Protocol conformance test (MCP/AHP)",
         "base": "Protocol conformance test",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 190
+        "line": 191
       },
       {
         "phrase": "Pseudo-terminal test with a VT parser",
         "base": "Pseudo-terminal test with a VT parser",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 189
+        "line": 190
       },
       {
         "phrase": "Schema validation test (including matrix schema check)",
         "base": "Schema validation test",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 187
+        "line": 188
       },
       {
         "phrase": "Soak, fuzz, or failure-injection run",
         "base": "Soak, fuzz, or failure-injection run",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 199
+        "line": 200
       },
       {
         "phrase": "Specification review (including file-header lint and master-set lint)",
         "base": "Specification review",
         "method": "Inspection",
         "file": "00-governance.md",
-        "line": 180
+        "line": 181
       },
       {
         "phrase": "Threat-model or risk analysis",
         "base": "Threat-model or risk analysis",
         "method": "Analysis",
         "file": "00-governance.md",
-        "line": 201
+        "line": 202
       },
       {
         "phrase": "Traceability-matrix audit",
         "base": "Traceability-matrix audit",
         "method": "Inspection",
         "file": "00-governance.md",
-        "line": 181
+        "line": 182
       },
       {
         "phrase": "Unit or property test",
         "base": "Unit or property test",
         "method": "Test",
         "file": "00-governance.md",
-        "line": 185
+        "line": 186
       }
     ],
     "release_applicability": [
@@ -661,9 +661,9 @@
     },
     {
       "area": "SER",
-      "count": 28,
+      "count": 29,
       "min_seq": 1,
-      "max_seq": 28,
+      "max_seq": 29,
       "contiguous": true,
       "gaps": [],
       "accepted_gap_runs": 0
@@ -729,7 +729,7 @@
       "area": "A11Y",
       "seq": 1,
       "file": "14-quality-security-portability.md",
-      "line": 237,
+      "line": 238,
       "section": "15.3.1",
       "statement": "Every core interactive feature MUST be operable without a mouse, with keyboard and pointer activation converging on the same semantic command; pointer-only activation MUST NOT occur in the shipped catalog.",
       "verification": {
@@ -758,7 +758,7 @@
       "area": "A11Y",
       "seq": 2,
       "file": "14-quality-security-portability.md",
-      "line": 238,
+      "line": 239,
       "section": "15.3.1",
       "statement": "The focused widget MUST have a visible indicator in every bundled theme including monochrome and high-contrast fallbacks; focus, error, selection, and presentation states MUST NOT be conveyed by color alone.",
       "verification": {
@@ -787,7 +787,7 @@
       "area": "A11Y",
       "seq": 3,
       "file": "14-quality-security-portability.md",
-      "line": 239,
+      "line": 240,
       "section": "15.3.1",
       "statement": "Widgets MUST expose a semantic tree carrying role, name, description, value/range, states, relationships, and table coordinates, derived from widget state rather than painted glyphs and serializable beside the display list.",
       "verification": {
@@ -816,7 +816,7 @@
       "area": "A11Y",
       "seq": 4,
       "file": "14-quality-security-portability.md",
-      "line": 240,
+      "line": 241,
       "section": "15.3.1",
       "statement": "The semantic tree MUST be exposed through the control plane under the `tree.read` grant and MUST serve headless tests, the inspector, and recording/replay identically.",
       "verification": {
@@ -845,7 +845,7 @@
       "area": "A11Y",
       "seq": 5,
       "file": "14-quality-security-portability.md",
-      "line": 241,
+      "line": 242,
       "section": "15.3.1",
       "statement": "Modal overlays MUST declare modality, trap and restore focus per the focus-scope machine, and expose the modal state on the semantic tree.",
       "verification": {
@@ -874,7 +874,7 @@
       "area": "A11Y",
       "seq": 6,
       "file": "14-quality-security-portability.md",
-      "line": 242,
+      "line": 243,
       "section": "15.3.1",
       "statement": "The runtime MUST expose a reduced-motion preference; when enabled, marquee, blink, indeterminate progress, and animated transitions MUST stop or use a less disruptive representation.",
       "verification": {
@@ -903,7 +903,7 @@
       "area": "A11Y",
       "seq": 7,
       "file": "14-quality-security-portability.md",
-      "line": 243,
+      "line": 244,
       "section": "15.3.1",
       "statement": "Every presentation and interaction state MUST be visually and semantically distinguishable under monochrome and degraded capability profiles.",
       "verification": {
@@ -961,7 +961,7 @@
       "area": "ABI",
       "seq": 2,
       "file": "11-cpp-implementation.md",
-      "line": 172,
+      "line": 173,
       "section": "12.3.1",
       "statement": "All cross-ABI state MUST be represented by opaque handles to incomplete types; no C++ type layout, STL object, or STL ownership MUST cross the ABI boundary.",
       "verification": {
@@ -990,7 +990,7 @@
       "area": "ABI",
       "seq": 3,
       "file": "11-cpp-implementation.md",
-      "line": 173,
+      "line": 174,
       "section": "12.3.1",
       "statement": "Every handle type MUST have a paired explicit destroy function that is NULL-safe, MUST document caller ownership, and MUST be safe to call exactly once per owned handle (idempotent where marked).",
       "verification": {
@@ -1019,7 +1019,7 @@
       "area": "ABI",
       "seq": 4,
       "file": "11-cpp-implementation.md",
-      "line": 174,
+      "line": 175,
       "section": "12.3.1",
       "statement": "All strings crossing the ABI MUST be UTF-8 buffers with explicit lengths; embedded NULs MUST be preserved, and invalid UTF-8 MUST be rejected with a structured error rather than truncated or sanitized silently.",
       "verification": {
@@ -1048,7 +1048,7 @@
       "area": "ABI",
       "seq": 5,
       "file": "11-cpp-implementation.md",
-      "line": 175,
+      "line": 176,
       "section": "12.3.1",
       "statement": "Every callback registration MUST carry a caller-owned user-data pointer, MUST document the invoking thread (default: the runtime/UI thread), and MUST guarantee no invocation after its unregister call returns.",
       "verification": {
@@ -1077,7 +1077,7 @@
       "area": "ABI",
       "seq": 6,
       "file": "11-cpp-implementation.md",
-      "line": 176,
+      "line": 177,
       "section": "12.3.1",
       "statement": "Every input/output struct crossing the ABI MUST begin with an explicit `size` field and MUST extend only by appending fields, with the callee ignoring fields beyond the caller's declared size.",
       "verification": {
@@ -1101,7 +1101,7 @@
       "area": "ABI",
       "seq": 7,
       "file": "11-cpp-implementation.md",
-      "line": 177,
+      "line": 178,
       "section": "12.3.1",
       "statement": "Every fallible ABI entry point MUST report failures through the structured error object of Schema 12.1 (code, category, retryability, message, optional JSON context); bare status integers alone MUST NOT be the only error channel.",
       "verification": {
@@ -1125,7 +1125,7 @@
       "area": "ABI",
       "seq": 8,
       "file": "11-cpp-implementation.md",
-      "line": 178,
+      "line": 179,
       "section": "12.3.1",
       "statement": "No C++ exception MUST propagate across the ABI; every entry point MUST catch all exceptions at the boundary and translate them into structured errors.",
       "verification": {
@@ -1154,7 +1154,7 @@
       "area": "ABI",
       "seq": 9,
       "file": "11-cpp-implementation.md",
-      "line": 179,
+      "line": 180,
       "section": "12.3.1",
       "statement": "The ABI MUST be versioned as a packed major/minor integer (`major` shifted left 16, plus `minor`), changes within a major MUST be additive (new functions, size-gated trailing fields, new error codes), and a breaking change MUST ship as a new ABI major with a parallel symbol surface coexisting in one process.",
       "verification": {
@@ -1183,7 +1183,7 @@
       "area": "ABI",
       "seq": 10,
       "file": "11-cpp-implementation.md",
-      "line": 180,
+      "line": 181,
       "section": "12.3.1",
       "statement": "The `avui_c` facade MUST be the canonical binding definition from which the C header and the language bindings of §12.3.2 are generated or mechanically maintained, so no binding hand-encodes ABI details.",
       "verification": {
@@ -1212,7 +1212,7 @@
       "area": "ABI",
       "seq": 11,
       "file": "11-cpp-implementation.md",
-      "line": 205,
+      "line": 206,
       "section": "12.3.2",
       "statement": "The Rust binding MUST be delivered as a generated `avui-sys` FFI crate plus a safe wrapper encoding handle ownership in types, with all `unsafe` code confined to the FFI crate.",
       "verification": {
@@ -1241,7 +1241,7 @@
       "area": "ABI",
       "seq": 12,
       "file": "11-cpp-implementation.md",
-      "line": 206,
+      "line": 207,
       "section": "12.3.2",
       "statement": "The Go binding MUST offer both a cgo in-process module and a pure-Go module over `avui-host`, and MUST document the pure-Go host binding as the recommended default for isolation-sensitive applications.",
       "verification": {
@@ -1270,7 +1270,7 @@
       "area": "ABI",
       "seq": 13,
       "file": "11-cpp-implementation.md",
-      "line": 207,
+      "line": 208,
       "section": "12.3.2",
       "statement": "The C# binding MUST bind over `avui_c` via P/Invoke with `SafeHandle`-based handle ownership and MUST map structured error objects to typed exceptions.",
       "verification": {
@@ -1294,7 +1294,7 @@
       "area": "ABI",
       "seq": 14,
       "file": "11-cpp-implementation.md",
-      "line": 208,
+      "line": 209,
       "section": "12.3.2",
       "statement": "The Swift binding MUST bind via C interop over the generated C header with ARC-managed wrappers, and MUST NOT require consumers to call raw destroy functions.",
       "verification": {
@@ -1318,7 +1318,7 @@
       "area": "ABI",
       "seq": 15,
       "file": "11-cpp-implementation.md",
-      "line": 220,
+      "line": 221,
       "section": "12.3.3",
       "statement": "`avui-host` MUST use the framed envelope of [file 03, Schema 4.1] verbatim and MUST carry control-plane operation envelopes of [file 10, Schema 11.1] in `HOST_OP` frames; it MUST NOT define additional framing, envelope fields, or wire formats, and MUST NOT tunnel MCP/AHP wire formats.",
       "verification": {
@@ -1347,7 +1347,7 @@
       "area": "ABI",
       "seq": 16,
       "file": "11-cpp-implementation.md",
-      "line": 221,
+      "line": 222,
       "section": "12.3.3",
       "statement": "On `avui-host` crash or protocol violation the embedding side MUST receive structured `host.lost` errors on all outstanding operations with its own process state unaffected; on transport closure `avui-host` MUST shut down and restore any owned terminal within the worker-join shutdown grace of [file 03, §4.3.3] (default 3 s), a lifecycle grace distinct from the RAT §10 post-cancellation-grace shutdown ceiling (≤ 2 s).",
       "verification": {
@@ -2072,7 +2072,7 @@
       "area": "AHP",
       "seq": 1,
       "file": "10-agent-control-protocols.md",
-      "line": 448,
+      "line": 457,
       "section": "11.5.3",
       "statement": "In embedded-host mode the host MUST own authoritative, immutable session state; clients MUST NOT mutate channel state except by submitting actions to the host.",
       "verification": {
@@ -2096,7 +2096,7 @@
       "area": "AHP",
       "seq": 2,
       "file": "10-agent-control-protocols.md",
-      "line": 449,
+      "line": 458,
       "section": "11.5.3",
       "statement": "Channel state MUST be delivered as URI-addressed channels comprising a snapshot at a declared sequence number followed by an ordered action stream with monotonic host-assigned sequence numbers.",
       "verification": {
@@ -2120,7 +2120,7 @@
       "area": "AHP",
       "seq": 3,
       "file": "10-agent-control-protocols.md",
-      "line": 450,
+      "line": 459,
       "section": "11.5.3",
       "statement": "All channel state updates MUST flow through pure reducers with no I/O, no wall-clock reads, and no hidden state; identical (state, action) inputs MUST produce identical next state.",
       "verification": {
@@ -2144,7 +2144,7 @@
       "area": "AHP",
       "seq": 4,
       "file": "10-agent-control-protocols.md",
-      "line": 451,
+      "line": 460,
       "section": "11.5.3",
       "statement": "In client mode the adapter MUST render external channels as views/widgets through provider-backed models and MUST send user actions to the host; hosted content MUST follow the same layout, focus, keymap, and accessibility rules as local content.",
       "verification": {
@@ -2173,7 +2173,7 @@
       "area": "AHP",
       "seq": 5,
       "file": "10-agent-control-protocols.md",
-      "line": 452,
+      "line": 461,
       "section": "11.5.3",
       "statement": "Client-mode write-ahead optimistic actions MUST carry client origin (client ID, per-client ordinal, base sequence number), MUST be reconciled against authoritative server sequence numbers, MUST be rolled back on rejection by replaying the authoritative stream, and MUST be visibly marked provisional where operator decisions depend on them.",
       "verification": {
@@ -2197,7 +2197,7 @@
       "area": "AHP",
       "seq": 6,
       "file": "10-agent-control-protocols.md",
-      "line": 453,
+      "line": 462,
       "section": "11.5.3",
       "statement": "The adapter MUST distinguish and separately manage UI-local, application-authoritative, and external-host-authoritative state; state in one tier MUST NOT be silently committed to another.",
       "verification": {
@@ -2226,7 +2226,7 @@
       "area": "AHP",
       "seq": 7,
       "file": "10-agent-control-protocols.md",
-      "line": 454,
+      "line": 463,
       "section": "11.5.3",
       "statement": "The terminal MUST remain single-writer locally while the AHP host is the synchronization authority for channel state; reducer outputs MUST reach the canvas only as frame inputs through the runtime queue.",
       "verification": {
@@ -2255,7 +2255,7 @@
       "area": "AHP",
       "seq": 8,
       "file": "10-agent-control-protocols.md",
-      "line": 455,
+      "line": 464,
       "section": "11.5.3",
       "statement": "The adapter MUST perform initialize-time SemVer protocol negotiation, proceeding at the highest mutually supported version and failing negotiation when the supported-range intersection is empty.",
       "verification": {
@@ -2279,7 +2279,7 @@
       "area": "AHP",
       "seq": 9,
       "file": "10-agent-control-protocols.md",
-      "line": 456,
+      "line": 465,
       "section": "11.5.3",
       "statement": "The adapter MUST perform channel stability checks per AHP 0.8.0; a channel whose stability index has advanced incompatibly MUST be degraded to read-only with a diagnostic rather than operated on stale assumptions.",
       "verification": {
@@ -2303,7 +2303,7 @@
       "area": "AHP",
       "seq": 10,
       "file": "10-agent-control-protocols.md",
-      "line": 457,
+      "line": 466,
       "section": "11.5.3",
       "statement": "On reconnect the adapter MUST support snapshot catch-up and ordered replay from the client's last accepted sequence, reconstructing channel state deterministically per the worked example of §11.5.3.",
       "verification": {
@@ -2332,7 +2332,7 @@
       "area": "AHP",
       "seq": 11,
       "file": "10-agent-control-protocols.md",
-      "line": 458,
+      "line": 467,
       "section": "11.5.3",
       "statement": "The adapter MUST implement stale-action rejection: an action whose base sequence or preconditions are invalidated by accepted actions MUST be rejected with a structured error carrying the current head sequence, and the client MUST roll back its provisional effect.",
       "verification": {
@@ -2356,7 +2356,7 @@
       "area": "AHP",
       "seq": 12,
       "file": "10-agent-control-protocols.md",
-      "line": 459,
+      "line": 468,
       "section": "11.5.3",
       "statement": "Because AHP is pre-1.0, the adapter MUST degrade gracefully across minor-version differences — disabling affected channels rather than failing the session — and MUST declare the negotiated version and any degradation in the capability profile.",
       "verification": {
@@ -2385,7 +2385,7 @@
       "area": "AHP",
       "seq": 13,
       "file": "10-agent-control-protocols.md",
-      "line": 460,
+      "line": 469,
       "section": "11.5.3",
       "statement": "AHP MUST use JSON-RPC over WebSocket for remote clients and local IPC/message-port transport for embedded/local clients, per the transport matrix of Table 11.9.",
       "verification": {
@@ -2409,7 +2409,7 @@
       "area": "AHP",
       "seq": 14,
       "file": "10-agent-control-protocols.md",
-      "line": 461,
+      "line": 470,
       "section": "11.5.3",
       "statement": "Each AHP client or embedded-host peer relationship MUST be represented as a §11.2.2 agent session, including reconnect handling within the reconnect grace policy and full teardown cleanup on `DISCONNECTED`.",
       "verification": {
@@ -2433,7 +2433,7 @@
       "area": "AHP",
       "seq": 15,
       "file": "10-agent-control-protocols.md",
-      "line": 462,
+      "line": 471,
       "section": "11.5.3",
       "statement": "AVUI/C++ and AVUI/Python AHP adapters MUST share channel semantics, reducer contracts, negotiation behavior, reconciliation rules, and conformance tests; implementation-specific limits MUST be declared in the capability profile rather than silently diverging.",
       "verification": {
@@ -2510,7 +2510,7 @@
       "area": "API",
       "seq": 3,
       "file": "11-cpp-implementation.md",
-      "line": 181,
+      "line": 182,
       "section": "12.3.1",
       "statement": "Every installed C++ header MUST be classified into exactly one tier of Table 12.4, and internal headers MUST NOT be installed or reachable from installed headers' public interfaces.",
       "verification": {
@@ -2534,7 +2534,7 @@
       "area": "API",
       "seq": 4,
       "file": "11-cpp-implementation.md",
-      "line": 182,
+      "line": 183,
       "section": "12.3.1",
       "statement": "The public C++ API MUST be SemVer-versioned: source-compatible within a major release, with deprecations marked for at least one minor release before removal.",
       "verification": {
@@ -2563,7 +2563,7 @@
       "area": "API",
       "seq": 5,
       "file": "11-cpp-implementation.md",
-      "line": 183,
+      "line": 184,
       "section": "12.3.1",
       "statement": "The public C++ API surface that participates in parity (runtime, widgets, providers, commands, config) MUST expose semantics identical to the AVUI/Python public API for every scenario in the parity suite, with naming allowed to follow C++ idioms.",
       "verification": {
@@ -4078,7 +4078,7 @@
       "area": "CLI",
       "seq": 1,
       "file": "07-declarative-cli.md",
-      "line": 475,
+      "line": 484,
       "section": "8.6.5",
       "statement": "The CLI MUST expose the stable-1.0 command set of Table 8.10 (`run`, `validate`/`check`, `config normalize`, `config migrate`, `reload`, `inspect`, `explain-layout`, `doctor`, `record`, `replay`, `version`, `schema`); `theme preview` and `avui new` MAY be present as optional tooling.",
       "verification": {
@@ -4107,7 +4107,7 @@
       "area": "CLI",
       "seq": 2,
       "file": "07-declarative-cli.md",
-      "line": 476,
+      "line": 485,
       "section": "8.6.5",
       "statement": "Every CLI command that loads a configuration document MUST run the complete validation pipeline of §8.5.1 before acting; there MUST be no unvalidated execution path.",
       "verification": {
@@ -4136,7 +4136,7 @@
       "area": "CLI",
       "seq": 3,
       "file": "07-declarative-cli.md",
-      "line": 477,
+      "line": 486,
       "section": "8.6.5",
       "statement": "CLI exit codes MUST be: 0 success, 1 content failures (validation errors, rejected reloads), 2 usage/environment faults; the mapping MUST be documented and stable.",
       "verification": {
@@ -4160,7 +4160,7 @@
       "area": "CLI",
       "seq": 4,
       "file": "07-declarative-cli.md",
-      "line": 478,
+      "line": 487,
       "section": "8.6.5",
       "statement": "`config normalize` MUST emit the canonical form of AVUI-CFG-029 to stdout or `--out`, MUST NOT modify its input, and MUST be composable as the pre/post stage of `config migrate`.",
       "verification": {
@@ -4184,7 +4184,7 @@
       "area": "CLI",
       "seq": 5,
       "file": "07-declarative-cli.md",
-      "line": 479,
+      "line": 488,
       "section": "8.6.5",
       "statement": "`config migrate` MUST apply the versioned migrations of AVUI-CFG-012 to a requested target version, MUST write a new file rather than mutating its input, and MUST report the applied migration chain in the migration report.",
       "verification": {
@@ -4213,9 +4213,9 @@
       "area": "CLI",
       "seq": 6,
       "file": "07-declarative-cli.md",
-      "line": 480,
+      "line": 489,
       "section": "8.6.5",
-      "statement": "`reload` MUST address the target running instance only through an explicitly configured control endpoint (`--control ADDRESS` or the endpoint recorded in the instance's state per [file 13]) with no ambient instance discovery, MUST signal that instance with the validated delta of AVUI-CFG-023, MUST exit 1 and leave the instance unmodified when the delta is rejected, and MUST report accepted and rejected changes separately.",
+      "statement": "`reload` MUST address the target running instance only through an explicitly configured control endpoint (`--control ADDRESS` or the `endpoint.path` of the `avui.instance/v1` instance-state record per [file 13, §14.1.2]) with no ambient instance discovery, MUST signal that instance with the validated canonical document of AVUI-CFG-023 (the validated delta is computed and classified server-side by the instance and reported in the operation result), MUST exit 1 and leave the instance unmodified when the delta is rejected, and MUST report accepted and rejected changes separately.",
       "verification": {
         "raw": "Acceptance scenario run (reload accept/reject via CLI)",
         "phrases": [
@@ -4237,7 +4237,7 @@
       "area": "CLI",
       "seq": 7,
       "file": "07-declarative-cli.md",
-      "line": 481,
+      "line": 490,
       "section": "8.6.5",
       "statement": "`--format json` MUST be available with stable, schema-versioned output shapes at minimum for validation, inspection, layout explanation, doctor, schema, record metadata, and replay metadata per [RAT §9]; Table 8.10 MAY mark additional commands as requiring it.",
       "verification": {
@@ -4266,7 +4266,7 @@
       "area": "CLI",
       "seq": 8,
       "file": "07-declarative-cli.md",
-      "line": 482,
+      "line": 491,
       "section": "8.6.5",
       "statement": "The flag set of Table 8.11 MUST be the stable 1.0 spelling; unknown flags MUST be usage errors; precedence MUST be flag over document `settings` over defaults.",
       "verification": {
@@ -4290,7 +4290,7 @@
       "area": "CLI",
       "seq": 9,
       "file": "07-declarative-cli.md",
-      "line": 483,
+      "line": 492,
       "section": "8.6.5",
       "statement": "With `--no-shell` in force, a `shell: true` declaration MUST be a validation error regardless of trust grants (enforcing AVUI-CFG-002 at the CLI boundary).",
       "verification": {
@@ -4314,7 +4314,7 @@
       "area": "CLI",
       "seq": 10,
       "file": "07-declarative-cli.md",
-      "line": 484,
+      "line": 493,
       "section": "8.6.5",
       "statement": "`record` MUST capture the display-list stream to the declared PATH and `replay` MUST reproduce recorded frames without live data sources, network, or the originating machine; the recording format, metadata header, and replay mechanics themselves are owned by [file 13], this row fixing only the CLI surface contract.",
       "verification": {
@@ -4338,7 +4338,7 @@
       "area": "CLI",
       "seq": 11,
       "file": "07-declarative-cli.md",
-      "line": 485,
+      "line": 494,
       "section": "8.6.5",
       "statement": "`doctor` MUST report terminal capabilities, backend availability, config/state path permissions, plugin-path hygiene, and secret-provider reachability, with suggested remediations, and MUST NOT modify any file or setting.",
       "verification": {
@@ -4362,7 +4362,7 @@
       "area": "CLI",
       "seq": 12,
       "file": "07-declarative-cli.md",
-      "line": 486,
+      "line": 495,
       "section": "8.6.5",
       "statement": "`version` MUST report tool, schema, profile-matrix, lint-catalog, and ABI versions; `schema` MUST emit the generated JSON Schema, the profile capability matrix, or the lint catalog exactly as published, selected by `--kind`.",
       "verification": {
@@ -4391,7 +4391,7 @@
       "area": "CLI",
       "seq": 13,
       "file": "07-declarative-cli.md",
-      "line": 487,
+      "line": 496,
       "section": "8.6.5",
       "statement": "Control-plane enablement MUST be declarative, disabled by default, and least-privilege: an `enabled: true` block MUST be a validation error under any profile that declares no control plane (including `embedded-minimal` and `restricted`) and under an inspect-only or restricted document trust stance; the non-executing tooling posture of `validate`/`inspect` MUST NOT by itself reject an enable block that the selected profile and stance permit; listed capabilities MUST resolve against the active profile's capability matrix; control-plane-only content without a corresponding enable block MUST be a validation error.",
       "verification": {
@@ -4420,7 +4420,7 @@
       "area": "CLI",
       "seq": 14,
       "file": "07-declarative-cli.md",
-      "line": 488,
+      "line": 497,
       "section": "8.6.5",
       "statement": "`avui new app|widget|provider|theme`, when present, MUST generate skeletons in the selected C++/Python/declarative idiom that validate cleanly against the published schema.",
       "verification": {
@@ -4444,7 +4444,7 @@
       "area": "CLI",
       "seq": 15,
       "file": "07-declarative-cli.md",
-      "line": 489,
+      "line": 498,
       "section": "8.6.5",
       "statement": "Schema-aware authoring support, when present, MUST publish the generated JSON Schema at a stable URI and MUST generate editor completion, snippets, the example gallery, and migration codemods from the same shared model as the validator.",
       "verification": {
@@ -4603,7 +4603,7 @@
       "area": "CPP",
       "seq": 2,
       "file": "11-cpp-implementation.md",
-      "line": 50,
+      "line": 51,
       "section": "12.1.3",
       "statement": "The C++ build MUST decompose into the six targets of Table 12.1 as the core decomposition — the `avui_mcp`/`avui_ahp` adapter targets of §12.5.1 are additive optional targets outside this core set — with the dependency direction acyclic in table order, and `avui_core` MUST NOT link or load any terminal library or perform terminal I/O outside the Backend interface.",
       "verification": {
@@ -4632,7 +4632,7 @@
       "area": "CPP",
       "seq": 3,
       "file": "11-cpp-implementation.md",
-      "line": 51,
+      "line": 52,
       "section": "12.1.3",
       "statement": "`avui_render` MAY be merged into `avui_core`; whether merged or separate, the diff/compositor code MUST NOT acquire terminal modes and MUST consume only the backend output transaction of [file 04, §5.1.1].",
       "verification": {
@@ -4661,7 +4661,7 @@
       "area": "CPP",
       "seq": 4,
       "file": "11-cpp-implementation.md",
-      "line": 52,
+      "line": 53,
       "section": "12.1.3",
       "statement": "`avui_terminal` MUST be the only target that performs terminal I/O, and each backend MUST be selectable independently at build time, with headless-only builds linkable without any OS terminal dependency.",
       "verification": {
@@ -4690,7 +4690,7 @@
       "area": "CPP",
       "seq": 5,
       "file": "11-cpp-implementation.md",
-      "line": 53,
+      "line": 54,
       "section": "12.1.3",
       "statement": "`avui_config` MUST NOT depend on `avui_terminal`, and MUST load and validate the file 07 YAML/JSON data model identically in headless and interactive builds.",
       "verification": {
@@ -4719,7 +4719,7 @@
       "area": "CPP",
       "seq": 6,
       "file": "11-cpp-implementation.md",
-      "line": 54,
+      "line": 55,
       "section": "12.1.3",
       "statement": "The `avui_cli` executables MUST be built from the library targets of Table 12.1 only (no private copies of core code), and MUST be excludable from embedded packages.",
       "verification": {
@@ -4748,7 +4748,7 @@
       "area": "CPP",
       "seq": 7,
       "file": "11-cpp-implementation.md",
-      "line": 55,
+      "line": 56,
       "section": "12.1.3",
       "statement": "The `avui_c` facade MUST expose only the C ABI surface of §12.3 and MUST NOT export any C++ symbol from its shared artifact.",
       "verification": {
@@ -4777,7 +4777,7 @@
       "area": "CPP",
       "seq": 8,
       "file": "11-cpp-implementation.md",
-      "line": 56,
+      "line": 57,
       "section": "12.1.3",
       "statement": "The build MUST install CMake package configuration exporting the namespaced targets of §12.1.2 and one pkg-config file per target with correct static-link transitive resolution.",
       "verification": {
@@ -4801,7 +4801,7 @@
       "area": "CPP",
       "seq": 9,
       "file": "11-cpp-implementation.md",
-      "line": 57,
+      "line": 58,
       "section": "12.1.3",
       "statement": "Static and shared artifacts MUST both be produced and tested in CI and MUST be behaviorally identical across the conformance corpus of §12.5.2.",
       "verification": {
@@ -4830,7 +4830,7 @@
       "area": "CPP",
       "seq": 10,
       "file": "11-cpp-implementation.md",
-      "line": 58,
+      "line": 59,
       "section": "12.1.3",
       "statement": "An embeddable source package MUST be published per release, buildable via `add_subdirectory` with no generated-code prerequisite, and MUST NOT require `avui_terminal` for core-only consumers.",
       "verification": {
@@ -4854,7 +4854,7 @@
       "area": "CPP",
       "seq": 11,
       "file": "11-cpp-implementation.md",
-      "line": 59,
+      "line": 60,
       "section": "12.1.3",
       "statement": "All shared artifacts MUST compile with hidden default visibility, export only `AVUI_API`-marked declarations (plus a linker version script on ELF platforms), and MUST NOT leak internal symbols into the dynamic symbol table.",
       "verification": {
@@ -4883,7 +4883,7 @@
       "area": "CPP",
       "seq": 12,
       "file": "11-cpp-implementation.md",
-      "line": 60,
+      "line": 61,
       "section": "12.1.3",
       "statement": "Sanitizer presets (`asan`, `ubsan`, `tsan`) MUST be maintained, and the headless conformance corpus MUST pass under `asan`+`ubsan` and the concurrency suite under `tsan` in CI.",
       "verification": {
@@ -4912,7 +4912,7 @@
       "area": "CPP",
       "seq": 13,
       "file": "11-cpp-implementation.md",
-      "line": 61,
+      "line": 62,
       "section": "12.1.3",
       "statement": "vcpkg and Conan manifests MUST be maintained and built in CI from the same source tree as the embeddable source package.",
       "verification": {
@@ -4936,7 +4936,7 @@
       "area": "CPP",
       "seq": 14,
       "file": "11-cpp-implementation.md",
-      "line": 62,
+      "line": 63,
       "section": "12.1.3",
       "statement": "Feature macros enabling C++20/23 facilities MUST be set by build-system compile checks under the `AVUI_HAVE_<STANDARD>_<FEATURE>` convention and MUST NOT change the stable C ABI surface, struct layouts, or handle semantics.",
       "verification": {
@@ -4965,7 +4965,7 @@
       "area": "CPP",
       "seq": 15,
       "file": "11-cpp-implementation.md",
-      "line": 63,
+      "line": 64,
       "section": "12.1.3",
       "statement": "The Unicode implementation MUST be ICU or reviewed bundled tables selected by the `AVUI_UNICODE` build option (`icu` or `bundled`); the selection MUST be recorded in the capability profile, bundled tables MUST declare their Unicode version and generator provenance, and both selections MUST pass the shared Unicode corpus with results identical to AVUI/Python.",
       "verification": {
@@ -4994,7 +4994,7 @@
       "area": "CPP",
       "seq": 16,
       "file": "11-cpp-implementation.md",
-      "line": 107,
+      "line": 108,
       "section": "12.2.2",
       "statement": "AVUI/C++ MUST NOT permanently install global signal handlers, MUST NOT mutate global locale or global `stdio` state, and MUST NOT write to `stdout`/`stderr` except while a `TerminalSession` holds terminal mode; any transient signal handler MUST be installed at acquisition, chained, and restored at release.",
       "verification": {
@@ -5023,7 +5023,7 @@
       "area": "CPP",
       "seq": 17,
       "file": "11-cpp-implementation.md",
-      "line": 108,
+      "line": 109,
       "section": "12.2.2",
       "statement": "Loading the AVUI/C++ library and constructing a `Runtime` MUST have no terminal, locale, signal, or `stdio` side effects; all host integration points (log sink, filesystem, network, scheduler) MUST be explicit injected parameters.",
       "verification": {
@@ -5052,7 +5052,7 @@
       "area": "CPP",
       "seq": 18,
       "file": "11-cpp-implementation.md",
-      "line": 109,
+      "line": 110,
       "section": "12.2.2",
       "statement": "`TerminalSession` MUST be a move-only RAII object whose acquisition occurs only through the Backend from the single-writer runtime context, whose `release()` is idempotent, and whose destructor restores the prior terminal state on every exit path including exceptions and partial startup failure.",
       "verification": {
@@ -5081,7 +5081,7 @@
       "area": "CPP",
       "seq": 19,
       "file": "11-cpp-implementation.md",
-      "line": 110,
+      "line": 111,
       "section": "12.2.2",
       "statement": "Acquiring a second `TerminalSession` on a terminal with an active session MUST fail with a structured `avui::Error` (`terminal.already_acquired`) and MUST NOT assert, abort, or corrupt the active session's state.",
       "verification": {
@@ -5110,7 +5110,7 @@
       "area": "CPP",
       "seq": 20,
       "file": "11-cpp-implementation.md",
-      "line": 251,
+      "line": 252,
       "section": "12.4.2",
       "statement": "The C++ runtime MUST expose explicit `run_loop`, `post_to_ui`, and `spawn_worker` primitives with no hidden global event loop and no implicitly started threads; `post_to_ui` MUST be the only cross-thread path into UI state and MUST be bounded with explicit overflow policy.",
       "verification": {
@@ -5139,7 +5139,7 @@
       "area": "CPP",
       "seq": 21,
       "file": "11-cpp-implementation.md",
-      "line": 252,
+      "line": 253,
       "section": "12.4.2",
       "statement": "Worker lifetimes MUST attach to the scope/cancellation tree of [file 03, §4.4.2–4.4.3], and asynchronous completions (futures at C++17, coroutines where available) MUST complete on the runtime queue via `post_to_ui`, never directly on a worker.",
       "verification": {
@@ -5168,7 +5168,7 @@
       "area": "CPP",
       "seq": 22,
       "file": "11-cpp-implementation.md",
-      "line": 253,
+      "line": 254,
       "section": "12.4.2",
       "statement": "The C++ API MUST enforce the single-writer invariant by construction (output transaction reachable only from runtime-context objects) and MUST assert writer-thread affinity on canvas/output access in debug and test builds; widget-owned terminal threads MUST NOT be expressible through the public API.",
       "verification": {
@@ -5202,7 +5202,7 @@
       "area": "CPP",
       "seq": 23,
       "file": "11-cpp-implementation.md",
-      "line": 254,
+      "line": 255,
       "section": "12.4.2",
       "statement": "The C++ build MUST ship headless, direct ANSI/VT, and Windows Console/ConPTY/VT backends plus an optional ncurses/terminfo backend, all consuming the same DisplayList diff transaction and all exposing the capability profile of [file 04, Schema 5.1] as `avui.caps/v1`.",
       "verification": {
@@ -5231,7 +5231,7 @@
       "area": "CPP",
       "seq": 24,
       "file": "11-cpp-implementation.md",
-      "line": 255,
+      "line": 256,
       "section": "12.4.2",
       "statement": "The Windows backend MUST prefer VT processing with a documented legacy-console fallback, MUST use job objects for process-tree supervision and console input events for resize/mouse, and MUST NOT assume POSIX signal semantics.",
       "verification": {
@@ -5260,7 +5260,7 @@
       "area": "CPP",
       "seq": 25,
       "file": "11-cpp-implementation.md",
-      "line": 256,
+      "line": 257,
       "section": "12.4.2",
       "statement": "The ncurses/terminfo backend MUST be a separate build option; no core, render, or config target MUST link curses, and no other backend MUST require curses state.",
       "verification": {
@@ -5289,7 +5289,7 @@
       "area": "CPP",
       "seq": 26,
       "file": "11-cpp-implementation.md",
-      "line": 274,
+      "line": 275,
       "section": "12.5.2",
       "statement": "The MCP and AHP adapters MUST be delivered as separate C++ build targets (`avui_mcp`, `avui_ahp`) depending only on the protocol-neutral control-plane API, and MUST be disabled by default at runtime.",
       "verification": {
@@ -5318,7 +5318,7 @@
       "area": "CPP",
       "seq": 27,
       "file": "11-cpp-implementation.md",
-      "line": 275,
+      "line": 276,
       "section": "12.5.2",
       "statement": "A minimal embedded build MUST exclude `avui_mcp` and `avui_ahp` entirely at link time, and the remaining targets MUST build and pass the full parity corpus and ABI conformance with the adapters absent.",
       "verification": {
@@ -5347,7 +5347,7 @@
       "area": "CPP",
       "seq": 28,
       "file": "11-cpp-implementation.md",
-      "line": 276,
+      "line": 277,
       "section": "12.5.2",
       "statement": "The C++ implementation MUST execute the shared parity suite — identical headless scenarios, config files, golden display lists, Unicode corpus, parser corpus, and acceptance scenarios as AVUI/Python — from the shared artifact set, reporting results against the same scenario identifiers.",
       "verification": {
@@ -5376,7 +5376,7 @@
       "area": "CPP",
       "seq": 29,
       "file": "11-cpp-implementation.md",
-      "line": 277,
+      "line": 278,
       "section": "12.5.2",
       "statement": "Any behavioral difference between the C++ and Python parity runs MUST be declared as a capability difference in the capability profile (and the file 10 cross-language profile where applicable); an undocumented divergence MUST be treated as a conformance failure.",
       "verification": {
@@ -5405,7 +5405,7 @@
       "area": "CPP",
       "seq": 30,
       "file": "11-cpp-implementation.md",
-      "line": 278,
+      "line": 279,
       "section": "12.5.2",
       "statement": "Parity-suite agreement (same control model, schemas, capability IDs, errors, and conformance results across both implementations) MUST gate the stable 1.0 release, and CI MUST block changes that reduce agreement.",
       "verification": {
@@ -5820,7 +5820,7 @@
       "area": "CTL",
       "seq": 15,
       "file": "10-agent-control-protocols.md",
-      "line": 361,
+      "line": 370,
       "section": "11.3.2",
       "statement": "Every control-plane invocation MUST be carried in the operation envelope of Schema 11.1 with all required fields validated before execution; an unresolvable or expired target address MUST produce the structured error `address.unresolvable` and MUST NOT fall back to structural paths.",
       "verification": {
@@ -5849,7 +5849,7 @@
       "area": "CTL",
       "seq": 16,
       "file": "10-agent-control-protocols.md",
-      "line": 362,
+      "line": 371,
       "section": "11.3.2",
       "statement": "Envelope evolution MUST be additive within a major version: receivers MUST ignore unknown fields, operations MUST be added only additively, and removing an operation or tightening a result schema MUST require a new envelope major version.",
       "verification": {
@@ -5878,7 +5878,7 @@
       "area": "CTL",
       "seq": 17,
       "file": "10-agent-control-protocols.md",
-      "line": 363,
+      "line": 372,
       "section": "11.3.2",
       "statement": "Every operation in Table 11.5 MUST declare its side-effect level, required capability, idempotency, default timeout with bounds, cancellation semantics, and result schema; the catalog MUST be closed for 1.0 and extension MUST occur only through new envelope versions.",
       "verification": {
@@ -5907,7 +5907,7 @@
       "area": "CTL",
       "seq": 18,
       "file": "10-agent-control-protocols.md",
-      "line": 364,
+      "line": 373,
       "section": "11.3.2",
       "statement": "Side-effect levels MUST follow the four-step taxonomy S0/S1/S2/S3; S2 operations MUST route through the approval overlay when policy marks the target sensitive, and S3 operations MUST route through the approval overlay unless a remembered grant at compatible scope applies.",
       "verification": {
@@ -5936,7 +5936,7 @@
       "area": "CTL",
       "seq": 19,
       "file": "10-agent-control-protocols.md",
-      "line": 486,
+      "line": 495,
       "section": "11.6.1",
       "statement": "Adapter transports MUST conform to Table 11.9: local MCP over stdio by default, remote MCP over Streamable HTTP with WebSocket only where justified by the selected MCP profile, AHP over JSON-RPC/WebSocket remotely, and AHP over local IPC/message-port locally.",
       "verification": {
@@ -5965,7 +5965,7 @@
       "area": "CTL",
       "seq": 20,
       "file": "10-agent-control-protocols.md",
-      "line": 487,
+      "line": 496,
       "section": "11.6.1",
       "statement": "Every remote transport MUST require authentication before negotiation, per-grant authorization thereafter, TLS where applicable, operator-visible origin display, and disconnect cleanup per Table 11.2; default local deployments MUST NOT open network listeners.",
       "verification": {
@@ -5994,9 +5994,9 @@
       "area": "CTL",
       "seq": 21,
       "file": "10-agent-control-protocols.md",
-      "line": 558,
+      "line": 570,
       "section": "11.7.3",
-      "statement": "The control plane MUST implement the thirteen scoped grants of Table 11.11 as separate, independently revocable grants with deny-by-default posture and an inspect-only baseline limited to grant-filtered `inspect` and `list`.",
+      "statement": "The control plane MUST implement the fourteen scoped grants of Table 11.11 as separate, independently revocable grants with deny-by-default posture and an inspect-only baseline limited to grant-filtered `inspect` and `list`.",
       "verification": {
         "raw": "Protocol conformance test (grant matrix corpus)",
         "phrases": [
@@ -6018,7 +6018,7 @@
       "area": "CTL",
       "seq": 22,
       "file": "10-agent-control-protocols.md",
-      "line": 559,
+      "line": 571,
       "section": "11.7.3",
       "statement": "Operations requiring consent MUST route through the approval overlay of [file 09, §10.3.1] presenting agent identity, operation, target, redacted arguments, diff/preview, data-leaving indicator, and consequences; consent scopes MUST be exactly once/session/scoped/remembered per policy, and restricted or inspect-only stances MUST auto-deny forbidden grants rather than presenting prompts.",
       "verification": {
@@ -6047,7 +6047,7 @@
       "area": "CTL",
       "seq": 23,
       "file": "10-agent-control-protocols.md",
-      "line": 560,
+      "line": 572,
       "section": "11.7.3",
       "statement": "Every external-agent request, capability decision, approval, command invocation, data export, input injection, snapshot restore, and lifecycle action MUST produce a Schema 11.2 audit record with mandatory trace ID and correlation fields; secrets and sensitive values MUST be redacted before the record is written, with `payloadDigest` committing to the pre-redaction payload.",
       "verification": {
@@ -6076,7 +6076,7 @@
       "area": "CTL",
       "seq": 24,
       "file": "10-agent-control-protocols.md",
-      "line": 599,
+      "line": 611,
       "section": "11.8.3",
       "statement": "The implementation MUST provide an agent-control introspection UI showing per-client identity, negotiated versions, session state, granted capabilities with scopes, active subscriptions, pending approvals, request rates, failures, and recent audited actions; the operator MUST be able to pause, resume, revoke grants, disconnect, or quarantine a session from it, and equivalent oversight MUST be reachable in headless mode.",
       "verification": {
@@ -6105,7 +6105,7 @@
       "area": "CTL",
       "seq": 25,
       "file": "10-agent-control-protocols.md",
-      "line": 600,
+      "line": 612,
       "section": "11.8.3",
       "statement": "Protocol/session recording MUST capture ordered envelopes, AHP snapshots and actions, approvals, and reconciliation outcomes through the §11.7.3 redaction pipeline; headless replay MUST preserve ordering, resolve approvals from the recording, and MUST NOT re-execute destructive side effects except behind an explicit recorded opt-in.",
       "verification": {
@@ -7209,7 +7209,7 @@
       "area": "DOC",
       "seq": 1,
       "file": "00-governance.md",
-      "line": 211,
+      "line": 212,
       "section": "1.3.1",
       "statement": "Every normative statement in files 00–16 MUST carry an RFC 2119/8174 keyword and MUST bind to a canonical requirement ID either as a requirement row or as an explicit cross-reference.",
       "verification": {
@@ -7233,7 +7233,7 @@
       "area": "DOC",
       "seq": 2,
       "file": "00-governance.md",
-      "line": 212,
+      "line": 213,
       "section": "1.3.1",
       "statement": "Requirement IDs MUST use the grammar `AVUI-<AREA>-<NNN>` with an area code from the §1.1.3 registry, and MUST be tombstoned after publication — never reused, never reassigned.",
       "verification": {
@@ -7262,7 +7262,7 @@
       "area": "DOC",
       "seq": 3,
       "file": "00-governance.md",
-      "line": 213,
+      "line": 214,
       "section": "1.3.1",
       "statement": "Every requirement table row MUST include exactly the five fields: canonical ID, normative statement, verification method, release applicability, and provenance.",
       "verification": {
@@ -7291,7 +7291,7 @@
       "area": "DOC",
       "seq": 4,
       "file": "00-governance.md",
-      "line": 214,
+      "line": 215,
       "section": "1.3.1",
       "statement": "Release applicability MUST be exactly one of `core-1.0`, `staged-1.0`, `optional-capability`, or `deferred`, interpreted per [RAT §2].",
       "verification": {
@@ -7315,7 +7315,7 @@
       "area": "DOC",
       "seq": 5,
       "file": "00-governance.md",
-      "line": 215,
+      "line": 216,
       "section": "1.3.1",
       "statement": "Every requirement MUST trace to a retained item (1–153), an N-feature (N-01..N-62), a decision (D-01..D-34), or an orchestrator ratification ([RAT §n]); orphan requirements MUST NOT be merged.",
       "verification": {
@@ -7339,7 +7339,7 @@
       "area": "DOC",
       "seq": 6,
       "file": "00-governance.md",
-      "line": 216,
+      "line": 217,
       "section": "1.3.1",
       "statement": "The decision log and correction register MUST be append-only after ratification; reopening a decision MUST follow the ADR process of §1.2.3 including same-change-set matrix update.",
       "verification": {
@@ -7363,7 +7363,7 @@
       "area": "DOC",
       "seq": 7,
       "file": "00-governance.md",
-      "line": 217,
+      "line": 218,
       "section": "1.3.1",
       "statement": "Each master file MUST carry a version history block and review/approval metadata per §1.3.2.",
       "verification": {
@@ -7387,7 +7387,7 @@
       "area": "DOC",
       "seq": 8,
       "file": "00-governance.md",
-      "line": 218,
+      "line": 219,
       "section": "1.3.1",
       "statement": "The deliverable set MUST comprise the 17-file Markdown master set, a consolidated Markdown document, and a consolidated DOCX produced after the writing and review pipeline; the DOCX MUST be derived, never hand-edited.",
       "verification": {
@@ -7411,9 +7411,9 @@
       "area": "DOC",
       "seq": 9,
       "file": "00-governance.md",
-      "line": 219,
+      "line": 220,
       "section": "1.3.1",
-      "statement": "The project name MUST be written \"AVUI\"; package/release naming MUST remain open pending the availability review recorded as an open decision in file 15.",
+      "statement": "The project name MUST be written \"AVUI\"; package/release naming MUST follow the canonical naming adopted by D-35 (ADR-0005) as recorded in §1.3.3, and frozen names MUST NOT be re-spelled.",
       "verification": {
         "raw": "Specification review",
         "phrases": [
@@ -7435,7 +7435,7 @@
       "area": "DOC",
       "seq": 10,
       "file": "00-governance.md",
-      "line": 220,
+      "line": 221,
       "section": "1.3.1",
       "statement": "Provenance identifiers (`D-*`, `C-*`, `N-*`, retained item numbers, `DS:*`, `D01:*`) MUST NOT be used as canonical requirement IDs in any normative row.",
       "verification": {
@@ -7459,7 +7459,7 @@
       "area": "DOC",
       "seq": 11,
       "file": "00-governance.md",
-      "line": 221,
+      "line": 222,
       "section": "1.3.1",
       "statement": "Requirement rows MUST use only verification-method phrases registered in §1.3.1, and any new phrase MUST be added to that registry in the same change set as the rows that use it.",
       "verification": {
@@ -7488,7 +7488,7 @@
       "area": "DOC",
       "seq": 12,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 929,
+      "line": 930,
       "section": "16.4.1",
       "statement": "The reference application set of Table 16.14 MUST ship as executable examples in both language realizations and MUST build and run headlessly in CI, per the executable-examples rule AVUI-MAINT-003.",
       "verification": {
@@ -7512,7 +7512,7 @@
       "area": "DOC",
       "seq": 13,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 930,
+      "line": 931,
       "section": "16.4.1",
       "statement": "Each reference application MUST name the scenario families it exercises, and each MUST be cited by at least one acceptance scenario, tutorial, or chapter example so that no reference application is untested documentation.",
       "verification": {
@@ -7536,7 +7536,7 @@
       "area": "DOC",
       "seq": 14,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 931,
+      "line": 932,
       "section": "16.4.1",
       "statement": "The documentation set MUST comprise a README, a usage guide, the widget reference, the declarative schema reference, an extension/plugin guide, a security-posture document, and migration notes — the legacy documentation baseline expanded for C++, Python, bindings, and the agent harness.",
       "verification": {
@@ -7560,7 +7560,7 @@
       "area": "DOC",
       "seq": 15,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 932,
+      "line": 933,
       "section": "16.4.1",
       "statement": "Public API reference documentation MUST be generated from, or checked against, the shipped API surface of each implementation, and divergence between documented and shipped signatures MUST fail the documentation build.",
       "verification": {
@@ -8404,7 +8404,7 @@
       "area": "I18N",
       "seq": 1,
       "file": "14-quality-security-portability.md",
-      "line": 253,
+      "line": 254,
       "section": "15.3.2",
       "statement": "All framework-visible strings MUST be localizable through a message catalog keyed by stable message IDs, with English as the built-in fallback.",
       "verification": {
@@ -8433,7 +8433,7 @@
       "area": "I18N",
       "seq": 2,
       "file": "14-quality-security-portability.md",
-      "line": 254,
+      "line": 255,
       "section": "15.3.2",
       "statement": "Messages MUST NOT be assembled by word-order-dependent concatenation; every localizable string MUST be one catalog entry with typed placeholders.",
       "verification": {
@@ -8462,7 +8462,7 @@
       "area": "I18N",
       "seq": 3,
       "file": "14-quality-security-portability.md",
-      "line": 255,
+      "line": 256,
       "section": "15.3.2",
       "statement": "Pluralization and locale-aware number/date formatting MUST integrate through an optional injected localization service; the core MUST NOT require a locale library.",
       "verification": {
@@ -8491,7 +8491,7 @@
       "area": "I18N",
       "seq": 4,
       "file": "14-quality-security-portability.md",
-      "line": 256,
+      "line": 257,
       "section": "15.3.2",
       "statement": "Under `LC_ALL=C` and non-UTF-8 locales the framework MUST run correctly with ASCII-degraded glyphs and fallback messages.",
       "verification": {
@@ -8819,7 +8819,7 @@
       "area": "MAINT",
       "seq": 1,
       "file": "13-persistence-plugins-observability.md",
-      "line": 307,
+      "line": 368,
       "section": "14.3.6",
       "statement": "The specification, the C++ library, and the Python package MUST use semantic versioning, with breaking public-API changes confined to major versions.",
       "verification": {
@@ -8848,7 +8848,7 @@
       "area": "MAINT",
       "seq": 2,
       "file": "13-persistence-plugins-observability.md",
-      "line": 308,
+      "line": 369,
       "section": "14.3.6",
       "statement": "Deprecations MUST be targeted: machine-readable deprecation code, migration note, and removal no earlier than the next major version; requirement IDs MUST follow the tombstoning rules of [file 00, §1.1.3].",
       "verification": {
@@ -8877,7 +8877,7 @@
       "area": "MAINT",
       "seq": 3,
       "file": "13-persistence-plugins-observability.md",
-      "line": 440,
+      "line": 501,
       "section": "14.4.5",
       "statement": "Every code example in the documentation set MUST be executable and MUST be run in CI; an example failing to execute MUST fail the documentation build.",
       "verification": {
@@ -8906,7 +8906,7 @@
       "area": "MAINT",
       "seq": 16,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 895,
+      "line": 896,
       "section": "16.3.1",
       "statement": "The nine-phase roadmap of Table 16.12 MUST be executed in phase order; a phase MUST NOT be declared complete until its exit criteria are evidenced by passing artifacts recorded in the traceability matrix.",
       "verification": {
@@ -8930,7 +8930,7 @@
       "area": "MAINT",
       "seq": 17,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 896,
+      "line": 897,
       "section": "16.3.1",
       "statement": "Each phase-gate review MUST record entry-criteria confirmation, exit-criteria evidence with artifact references, and the affected master files in the release journal.",
       "verification": {
@@ -8954,7 +8954,7 @@
       "area": "MAINT",
       "seq": 18,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 897,
+      "line": 898,
       "section": "16.3.1",
       "statement": "Scope discovered during a phase MUST enter through the inventory/ADR process of [file 00, §1.2.3] with new canonical IDs; it MUST NOT be absorbed silently into existing requirement rows.",
       "verification": {
@@ -8978,7 +8978,7 @@
       "area": "MAINT",
       "seq": 19,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 898,
+      "line": 899,
       "section": "16.3.1",
       "statement": "Phases 1–4 (pure core through models/tables) MUST complete before process-isolation hardening of providers begins, realizing the single-process-first sequencing rationale of [SRC-B §17].",
       "verification": {
@@ -9002,7 +9002,7 @@
       "area": "MAINT",
       "seq": 20,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 899,
+      "line": 900,
       "section": "16.3.1",
       "statement": "Phase 9 (hardening/release) MUST include execution of the release qualification checklist of [file 14, §15.5] in both implementations, with results recorded against requirement IDs per AVUI-TEST-009.",
       "verification": {
@@ -9031,7 +9031,7 @@
       "area": "MAINT",
       "seq": 21,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 986,
+      "line": 987,
       "section": "16.5.1",
       "statement": "The migration mapping of Table 16.16 MUST be normative for migrations from original AVUI and AVUI2: migration preserves user intent and data where feasible and MUST NOT preserve implementation accidents.",
       "verification": {
@@ -9060,7 +9060,7 @@
       "area": "MAINT",
       "seq": 22,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 987,
+      "line": 988,
       "section": "16.5.1",
       "statement": "`avui config migrate` MUST recognize both demonstrated AVUI2 YAML dialects — the serialized window-layout form and the runnable system-monitor form — MUST identify the source dialect, and MUST emit `avui.app/v1` output plus a migration report with confidence ratings and enumerated manual actions.",
       "verification": {
@@ -9089,7 +9089,7 @@
       "area": "MAINT",
       "seq": 23,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 988,
+      "line": 989,
       "section": "16.5.1",
       "statement": "The migrator MUST quarantine commands requiring a shell for manual security review and MUST NOT carry `shell: true` forward silently into migrated documents.",
       "verification": {
@@ -9113,7 +9113,7 @@
       "area": "MAINT",
       "seq": 24,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 989,
+      "line": 990,
       "section": "16.5.1",
       "statement": "Non-serializable callbacks and unresolved behaviors in legacy documents MUST be reported as manual actions in the migration report; they MUST NOT be silently dropped or serialized as callables.",
       "verification": {
@@ -9137,7 +9137,7 @@
       "area": "MAINT",
       "seq": 25,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 990,
+      "line": 991,
       "section": "16.5.1",
       "statement": "A compatibility shim (the `avui.compat` package or C++ compatibility header), when provided, MUST emit deprecation warnings, MUST delegate to the replacement mechanisms of Table 16.16, MUST NOT reintroduce the unsafe patterns of Table 16.17, and MUST carry a documented support and removal horizon.",
       "verification": {
@@ -9161,7 +9161,7 @@
       "area": "MAINT",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 991,
+      "line": 992,
       "section": "16.5.1",
       "statement": "The unsafe legacy patterns of Table 16.17 — widget-owned rendering threads, broadcast events as a substitute for focus routing, serialized callables, shell-by-default execution, and direct curses coupling — MUST NOT be reintroduced by migration tooling, shims, or migrated documents.",
       "verification": {
@@ -9190,7 +9190,7 @@
       "area": "MAINT",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 992,
+      "line": 993,
       "section": "16.5.1",
       "statement": "Migrated applications MUST be validated through the AC-21 migration fixture set: normalized widget-tree comparison, headless visual snapshots, action/command behavior tests, provider output fixtures, focus and navigation scenarios, a terminal-size matrix, and manual review of shell and process capabilities.",
       "verification": {
@@ -9214,9 +9214,9 @@
       "area": "MAINT",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 993,
+      "line": 994,
       "section": "16.5.1",
-      "statement": "The open-decision register of Table 16.19 MUST be reviewed at every phase gate from phase 7 onward, and OD-01 (package/release naming) MUST be closed before the consolidated Markdown and DOCX deliverables of [file 00, §1.3.2] are produced.",
+      "statement": "The open-decision register of Table 16.19 MUST be reviewed at every phase gate from phase 7 onward, and OD-01 (package/release naming) MUST be closed before the consolidated Markdown and DOCX deliverables of [file 00, §1.3.2] are produced; OD-01 is recorded Closed per D-35 (ADR-0005), and release qualification re-runs the availability checks with the ADR-0005 §5 fallback rule before first publication.",
       "verification": {
         "raw": "Documented manual procedure",
         "phrases": [
@@ -9238,7 +9238,7 @@
       "area": "MCP",
       "seq": 1,
       "file": "10-agent-control-protocols.md",
-      "line": 397,
+      "line": 406,
       "section": "11.4.3",
       "statement": "MCP server mode MUST expose read-only context exclusively as MCP resources produced by `get`/`inspect`/`watch` envelopes, and resources MUST NOT mutate application state.",
       "verification": {
@@ -9262,7 +9262,7 @@
       "area": "MCP",
       "seq": 2,
       "file": "10-agent-control-protocols.md",
-      "line": 398,
+      "line": 407,
       "section": "11.4.3",
       "statement": "Every MCP tool MUST translate to a control-plane catalog operation; tool input schemas MUST derive from the command's typed argument declaration, and no tool MUST exist without a corresponding addressable control-plane object.",
       "verification": {
@@ -9291,7 +9291,7 @@
       "area": "MCP",
       "seq": 3,
       "file": "10-agent-control-protocols.md",
-      "line": 399,
+      "line": 408,
       "section": "11.4.3",
       "statement": "MCP prompts MUST be reusable, parameterized operator workflows; expanding a prompt MUST produce content only, and executing any described action MUST pass the capability and consent path of §11.7.",
       "verification": {
@@ -9315,7 +9315,7 @@
       "area": "MCP",
       "seq": 4,
       "file": "10-agent-control-protocols.md",
-      "line": 400,
+      "line": 409,
       "section": "11.4.3",
       "statement": "Tool results MUST use MCP structured content with an explicit output schema derived from the catalog result schema wherever applicable, and MUST always include a human-readable text fallback.",
       "verification": {
@@ -9339,7 +9339,7 @@
       "area": "MCP",
       "seq": 5,
       "file": "10-agent-control-protocols.md",
-      "line": 401,
+      "line": 410,
       "section": "11.4.3",
       "statement": "The adapter MUST implement MCP 2026-07-28 as its baseline over JSON-RPC 2.0 with stateless, self-contained requests carrying per-request protocol-version and capability metadata.",
       "verification": {
@@ -9363,7 +9363,7 @@
       "area": "MCP",
       "seq": 6,
       "file": "10-agent-control-protocols.md",
-      "line": 402,
+      "line": 411,
       "section": "11.4.3",
       "statement": "The adapter MUST answer `server/discover` with server identity, supported protocol versions, and capability flags, and MUST provide author-exposure-filtered `tools/list`, `resources/list`, and `prompts/list` — listing exactly the surfaces the application author marked agent-exposable, independent of the session's current grants, while invocation and content access remain grant- and consent-checked per §11.7 — whose responses are deterministic for a fixed registry generation.",
       "verification": {
@@ -9387,7 +9387,7 @@
       "area": "MCP",
       "seq": 7,
       "file": "10-agent-control-protocols.md",
-      "line": 403,
+      "line": 412,
       "section": "11.4.3",
       "statement": "The adapter MUST map the §11.3.2 error taxonomy onto MCP structured errors without loss of `code` or `retryable`, and MUST support MCP pagination, cancellation, and progress notifications correlated by trace ID.",
       "verification": {
@@ -9411,7 +9411,7 @@
       "area": "MCP",
       "seq": 8,
       "file": "10-agent-control-protocols.md",
-      "line": 404,
+      "line": 413,
       "section": "11.4.3",
       "statement": "Tools that are destructive, long-running, or data-egressing MUST declare the corresponding MCP annotations; annotations and descriptions MUST be treated as hints only and MUST NOT lower capability policy, bypass consent, or substitute for grants.",
       "verification": {
@@ -9440,7 +9440,7 @@
       "area": "MCP",
       "seq": 9,
       "file": "10-agent-control-protocols.md",
-      "line": 405,
+      "line": 414,
       "section": "11.4.3",
       "statement": "Compatibility with MCP 2025-11-25 MUST be optional and capability-declared, MUST be negotiated per request onto the same stateless handling, and MUST NOT resurrect the removed session handshake or `Mcp-Session-Id` behavior as baseline behavior.",
       "verification": {
@@ -9469,7 +9469,7 @@
       "area": "MCP",
       "seq": 10,
       "file": "10-agent-control-protocols.md",
-      "line": 406,
+      "line": 415,
       "section": "11.4.3",
       "statement": "MCP client mode MUST import external servers as providers through the registry system of [file 06], surfacing external tools as typed commands, resources as provider-backed models, and prompts as workflow templates.",
       "verification": {
@@ -9498,7 +9498,7 @@
       "area": "MCP",
       "seq": 11,
       "file": "10-agent-control-protocols.md",
-      "line": 407,
+      "line": 416,
       "section": "11.4.3",
       "statement": "Imported external tools MUST appear in the command palette and tool-call inspector with provenance labels (server identity, transport, origin, negotiated version) and policy-assigned risk labels; server-supplied annotations MUST NOT set the risk label.",
       "verification": {
@@ -9522,7 +9522,7 @@
       "area": "MCP",
       "seq": 12,
       "file": "10-agent-control-protocols.md",
-      "line": 408,
+      "line": 417,
       "section": "11.4.3",
       "statement": "Each authenticated MCP client relationship MUST be represented as a §11.2.2 agent session; MCP's stateless request model MUST NOT require clients to perform a session handshake, and session correlation MUST be an adapter-internal concern.",
       "verification": {
@@ -9546,7 +9546,7 @@
       "area": "MCP",
       "seq": 13,
       "file": "10-agent-control-protocols.md",
-      "line": 409,
+      "line": 418,
       "section": "11.4.3",
       "statement": "MCP server mode MUST default to stdio for local clients and use Streamable HTTP for remote clients; WebSocket MUST be used only where justified by the selected MCP profile and recorded in the capability profile.",
       "verification": {
@@ -9575,7 +9575,7 @@
       "area": "MCP",
       "seq": 14,
       "file": "10-agent-control-protocols.md",
-      "line": 410,
+      "line": 419,
       "section": "11.4.3",
       "statement": "The MCP adapter MUST NOT introduce operations, capabilities, or error codes with no control-plane counterpart; any MCP-specific extension MUST be declared in the capability profile of Schema 11.3.",
       "verification": {
@@ -9604,7 +9604,7 @@
       "area": "MCP",
       "seq": 15,
       "file": "10-agent-control-protocols.md",
-      "line": 411,
+      "line": 420,
       "section": "11.4.3",
       "statement": "AVUI/C++ and AVUI/Python MCP adapters MUST share the same tool/resource/prompt projection rules, discovery payloads, error mapping, and conformance suite; implementation-specific limits MUST be declared in the capability profile rather than silently diverging.",
       "verification": {
@@ -9628,7 +9628,7 @@
       "area": "OBS",
       "seq": 1,
       "file": "13-persistence-plugins-observability.md",
-      "line": 347,
+      "line": 408,
       "section": "14.4.1",
       "statement": "The implementation MUST emit structured logs through the named loggers of Table 14.20 with structured fields, per-category levels, and sampling for high-frequency categories.",
       "verification": {
@@ -9657,7 +9657,7 @@
       "area": "OBS",
       "seq": 2,
       "file": "13-persistence-plugins-observability.md",
-      "line": 348,
+      "line": 409,
       "section": "14.4.1",
       "statement": "The implementation MUST collect the metric set of Table 14.20, with collection disableable and low overhead when enabled.",
       "verification": {
@@ -9686,7 +9686,7 @@
       "area": "OBS",
       "seq": 3,
       "file": "13-persistence-plugins-observability.md",
-      "line": 349,
+      "line": 410,
       "section": "14.4.1",
       "statement": "Commands, provider requests, and frames MUST carry correlation IDs threading the pipeline stages of Table 14.20, correlatable with the trace IDs of [file 10, Schema 11.2].",
       "verification": {
@@ -9715,7 +9715,7 @@
       "area": "OBS",
       "seq": 4,
       "file": "13-persistence-plugins-observability.md",
-      "line": 350,
+      "line": 411,
       "section": "14.4.1",
       "statement": "Every observability buffer MUST be bounded per Table 14.20; unbounded memory growth under sustained signal volume MUST NOT occur.",
       "verification": {
@@ -9744,7 +9744,7 @@
       "area": "OBS",
       "seq": 5,
       "file": "13-persistence-plugins-observability.md",
-      "line": 351,
+      "line": 412,
       "section": "14.4.1",
       "statement": "Debug mode MUST offer the overlay set of Table 14.20 (layout boxes, clipping, focusability, damaged regions, repaint heatmap, cell-width anomalies, z-order/hit-test targets).",
       "verification": {
@@ -9773,7 +9773,7 @@
       "area": "OBS",
       "seq": 6,
       "file": "13-persistence-plugins-observability.md",
-      "line": 352,
+      "line": 413,
       "section": "14.4.1",
       "statement": "`doctor` MUST report the environment fields of Table 14.20 and MUST remain diagnostic-only (AVUI-CLI-011).",
       "verification": {
@@ -9802,7 +9802,7 @@
       "area": "OBS",
       "seq": 7,
       "file": "13-persistence-plugins-observability.md",
-      "line": 353,
+      "line": 414,
       "section": "14.4.1",
       "statement": "Fatal paths MUST produce a sanitized crash report per Table 14.20; full widget text and provider payloads MUST NOT be included by default.",
       "verification": {
@@ -9826,7 +9826,7 @@
       "area": "OBS",
       "seq": 8,
       "file": "13-persistence-plugins-observability.md",
-      "line": 354,
+      "line": 415,
       "section": "14.4.1",
       "statement": "Per-frame stage durations and damaged-region sizes MUST be exposed as frame stats over a bounded sliding window.",
       "verification": {
@@ -9855,7 +9855,7 @@
       "area": "OBS",
       "seq": 9,
       "file": "13-persistence-plugins-observability.md",
-      "line": 355,
+      "line": 416,
       "section": "14.4.1",
       "statement": "Provider health (state, latency, errors, staleness, retries) MUST be surfaced per provider through the inspector and `doctor`.",
       "verification": {
@@ -9884,7 +9884,7 @@
       "area": "OBS",
       "seq": 10,
       "file": "13-persistence-plugins-observability.md",
-      "line": 356,
+      "line": 417,
       "section": "14.4.1",
       "statement": "Invalidations MUST carry originating call-site diagnostics in debug builds, classified by invalidation class, over a bounded history.",
       "verification": {
@@ -9913,7 +9913,7 @@
       "area": "OBS",
       "seq": 11,
       "file": "13-persistence-plugins-observability.md",
-      "line": 366,
+      "line": 427,
       "section": "14.4.2",
       "statement": "The inspector MUST provide the nine views — tree, tags, styles, layout, focus, providers, bindings, events, invalidations — over the live application, and MUST be reachable headless through the CLI `inspect` surface.",
       "verification": {
@@ -9942,7 +9942,7 @@
       "area": "OBS",
       "seq": 12,
       "file": "13-persistence-plugins-observability.md",
-      "line": 367,
+      "line": 428,
       "section": "14.4.2",
       "statement": "Inspector views MUST be filterable by tag query, and hit-test node selection MUST resolve a cell position to the node that would receive events there.",
       "verification": {
@@ -9971,7 +9971,7 @@
       "area": "OBS",
       "seq": 13,
       "file": "13-persistence-plugins-observability.md",
-      "line": 368,
+      "line": 429,
       "section": "14.4.2",
       "statement": "For any selected node the inspector MUST produce why-explanations: the winning style source with its precedence chain and source location, and the layout constraints and measure/arrange inputs that produced its geometry.",
       "verification": {
@@ -10000,7 +10000,7 @@
       "area": "OBS",
       "seq": 14,
       "file": "13-persistence-plugins-observability.md",
-      "line": 369,
+      "line": 430,
       "section": "14.4.2",
       "statement": "Inspector reads MUST flow through the control-plane envelope of [file 10]; a privileged introspection channel bypassing it MUST NOT exist (AVUI-CTL-011).",
       "verification": {
@@ -10029,7 +10029,7 @@
       "area": "OBS",
       "seq": 15,
       "file": "13-persistence-plugins-observability.md",
-      "line": 379,
+      "line": 440,
       "section": "14.4.3",
       "statement": "A bounded time-travel buffer MUST capture recent events, provider deltas, ticks, and frames with configurable bounds, and MUST support scrubbing in the debug overlay and scripted scrubbing in headless mode.",
       "verification": {
@@ -10058,7 +10058,7 @@
       "area": "OBS",
       "seq": 16,
       "file": "13-persistence-plugins-observability.md",
-      "line": 380,
+      "line": 441,
       "section": "14.4.3",
       "statement": "The time-travel buffer MUST apply the §14.2.1 redaction pipeline before entry; secrets MUST NOT be retained by default, and saving the buffer to a recording MUST produce a valid `avui.record/v1` envelope.",
       "verification": {
@@ -10087,7 +10087,7 @@
       "area": "OBS",
       "seq": 17,
       "file": "13-persistence-plugins-observability.md",
-      "line": 409,
+      "line": 470,
       "section": "14.4.4",
       "statement": "Tag-scoped telemetry series of [file 08, §9.6.3] (AVUI-TAG-026) MUST be emitted into the metrics pipeline, displayed in the debug overlay, and queryable through the control plane.",
       "verification": {
@@ -10116,7 +10116,7 @@
       "area": "OBS",
       "seq": 18,
       "file": "13-persistence-plugins-observability.md",
-      "line": 410,
+      "line": 471,
       "section": "14.4.4",
       "statement": "The operator audit log MUST record commands invoked, approvals, exports, process executions, file writes, and configuration reloads as `avui.audit/v1` records with mandatory trace IDs.",
       "verification": {
@@ -10145,7 +10145,7 @@
       "area": "OBS",
       "seq": 19,
       "file": "13-persistence-plugins-observability.md",
-      "line": 411,
+      "line": 472,
       "section": "14.4.4",
       "statement": "Audit storage MUST be append-only JSONL segments per Schema 14.2 with digest-chained records and segments; retention MUST be bounded with rotation, and every eviction MUST itself be recorded.",
       "verification": {
@@ -10174,7 +10174,7 @@
       "area": "OBS",
       "seq": 20,
       "file": "13-persistence-plugins-observability.md",
-      "line": 412,
+      "line": 473,
       "section": "14.4.4",
       "statement": "Redaction MUST run before any audit record is written; secrets MUST NOT reach the log, and `payloadDigest` MUST commit to pre-redaction payloads without storing them.",
       "verification": {
@@ -10203,7 +10203,7 @@
       "area": "OBS",
       "seq": 21,
       "file": "13-persistence-plugins-observability.md",
-      "line": 439,
+      "line": 500,
       "section": "14.4.5",
       "statement": "The documentation set of Table 14.25 MUST be published, covering C++, Python, the bindings, and the agent harness, with the configuration reference generated from the normative schema.",
       "verification": {
@@ -10232,7 +10232,7 @@
       "area": "PERF",
       "seq": 1,
       "file": "14-quality-security-portability.md",
-      "line": 285,
+      "line": 286,
       "section": "15.4.1",
       "statement": "The runtime MUST be invalidation-driven: with no pending frame input it MUST perform no repaint work, and idle CPU MUST NOT exceed the Table 15.15 ceiling.",
       "verification": {
@@ -10261,7 +10261,7 @@
       "area": "PERF",
       "seq": 2,
       "file": "14-quality-security-portability.md",
-      "line": 286,
+      "line": 287,
       "section": "15.4.1",
       "statement": "Virtualized list/table/tree paint MUST cost O(visible rows), and large models MUST NOT allocate one widget per row.",
       "verification": {
@@ -10290,7 +10290,7 @@
       "area": "PERF",
       "seq": 3,
       "file": "14-quality-security-portability.md",
-      "line": 287,
+      "line": 288,
       "section": "15.4.1",
       "statement": "Widget lookup by ID MUST be O(1) average, and targeted event routing MUST be O(tree depth).",
       "verification": {
@@ -10319,7 +10319,7 @@
       "area": "PERF",
       "seq": 4,
       "file": "14-quality-security-portability.md",
-      "line": 288,
+      "line": 289,
       "section": "15.4.1",
       "statement": "Operations exceeding 50 ms MUST run off the UI path on bounded executors or managed workers and MUST surface progress in the owning widget; development mode MUST report handlers exceeding configurable thresholds.",
       "verification": {
@@ -10348,7 +10348,7 @@
       "area": "PERF",
       "seq": 5,
       "file": "14-quality-security-portability.md",
-      "line": 289,
+      "line": 290,
       "section": "15.4.1",
       "statement": "The frame pipeline MUST emit per-stage durations over a bounded sliding window (AVUI-OBS-008), and CI MUST flag or fail regressions beyond configured thresholds.",
       "verification": {
@@ -10377,7 +10377,7 @@
       "area": "PERF",
       "seq": 6,
       "file": "14-quality-security-portability.md",
-      "line": 290,
+      "line": 291,
       "section": "15.4.1",
       "statement": "The ceilings of Table 15.15 MUST be measured in the reference environments and terminal profiles recorded in [file 15, §16.2.3] before becoming release gates; source-draft microbenchmarks MUST be labeled provisional until so measured.",
       "verification": {
@@ -10406,7 +10406,7 @@
       "area": "PERF",
       "seq": 7,
       "file": "14-quality-security-portability.md",
-      "line": 291,
+      "line": 292,
       "section": "15.4.1",
       "statement": "Every queue, buffer, and coalescing window on the frame path MUST be bounded per AVUI-SEC-004, with overload degrading to visible drops rather than unbounded latency or memory.",
       "verification": {
@@ -10435,7 +10435,7 @@
       "area": "PERF",
       "seq": 8,
       "file": "14-quality-security-portability.md",
-      "line": 292,
+      "line": 293,
       "section": "15.4.1",
       "statement": "Graceful shutdown MUST complete within the Table 15.15 ceiling after cancellation grace (AVUI-REL-015).",
       "verification": {
@@ -10464,7 +10464,7 @@
       "area": "PLG",
       "seq": 1,
       "file": "13-persistence-plugins-observability.md",
-      "line": 196,
+      "line": 257,
       "section": "14.3.1",
       "statement": "The implementation MUST provide typed registries for the nine kinds — widgets, providers, commands/actions, transforms, themes, backends, serializers, config extensions, and dev tools — each conforming to Table 14.9.",
       "verification": {
@@ -10493,7 +10493,7 @@
       "area": "PLG",
       "seq": 2,
       "file": "13-persistence-plugins-observability.md",
-      "line": 197,
+      "line": 258,
       "section": "14.3.1",
       "statement": "Registered names MUST be stable, namespaced, and independent of implementation class names; declarative documents MUST reference entries only by registered name, with unresolvable names producing validation errors carrying source locations.",
       "verification": {
@@ -10522,7 +10522,7 @@
       "area": "PLG",
       "seq": 3,
       "file": "13-persistence-plugins-observability.md",
-      "line": 198,
+      "line": 259,
       "section": "14.3.1",
       "statement": "Factory references MUST NOT be serializable, and declarative documents MUST NOT spell implementation class or module paths.",
       "verification": {
@@ -10551,7 +10551,7 @@
       "area": "PLG",
       "seq": 4,
       "file": "13-persistence-plugins-observability.md",
-      "line": 199,
+      "line": 260,
       "section": "14.3.1",
       "statement": "Every registry entry MUST declare its capability requirements, which MUST be checked against the active trust stance before instantiation.",
       "verification": {
@@ -10580,7 +10580,7 @@
       "area": "PLG",
       "seq": 5,
       "file": "13-persistence-plugins-observability.md",
-      "line": 209,
+      "line": 270,
       "section": "14.3.2",
       "statement": "Duplicate registration of an already-registered name MUST fail with an error naming both origins, unless the caller passes an explicit override flag.",
       "verification": {
@@ -10604,7 +10604,7 @@
       "area": "PLG",
       "seq": 6,
       "file": "13-persistence-plugins-observability.md",
-      "line": 210,
+      "line": 271,
       "section": "14.3.2",
       "statement": "An override MUST emit a diagnostic identifying the replaced and replacing entries (name, version, origin), and runtime overrides under the standalone runner MUST be recorded in the operator audit log.",
       "verification": {
@@ -10633,7 +10633,7 @@
       "area": "PLG",
       "seq": 7,
       "file": "13-persistence-plugins-observability.md",
-      "line": 211,
+      "line": 272,
       "section": "14.3.2",
       "statement": "Registration, validation, and compatibility failures MUST be detected and reported before the backend enters raw/alternate-screen mode.",
       "verification": {
@@ -10657,7 +10657,7 @@
       "area": "PLG",
       "seq": 8,
       "file": "13-persistence-plugins-observability.md",
-      "line": 236,
+      "line": 297,
       "section": "14.3.3",
       "statement": "Plugin discovery MUST occur only from configured roots filtered by an allowlist; ambient search-path scanning MUST NOT occur, and world-writable plugin directories MUST be rejected with a diagnostic.",
       "verification": {
@@ -10686,7 +10686,7 @@
       "area": "PLG",
       "seq": 9,
       "file": "13-persistence-plugins-observability.md",
-      "line": 237,
+      "line": 298,
       "section": "14.3.3",
       "statement": "A hardened mode MUST be available that disables auto-discovery entirely, loading only programmatically registered entries and explicitly enumerated plugin files.",
       "verification": {
@@ -10715,7 +10715,7 @@
       "area": "PLG",
       "seq": 10,
       "file": "13-persistence-plugins-observability.md",
-      "line": 238,
+      "line": 299,
       "section": "14.3.3",
       "statement": "Loading a declarative document MUST NOT trigger module import; configuration references MUST resolve only through registry names.",
       "verification": {
@@ -10744,7 +10744,7 @@
       "area": "PLG",
       "seq": 11,
       "file": "13-persistence-plugins-observability.md",
-      "line": 239,
+      "line": 300,
       "section": "14.3.3",
       "statement": "Plugins MUST receive the application-scoped lifecycle hooks of Table 14.12 with the stated failure semantics; hooks MUST NOT be process-global (coexisting Applications per AVUI-RUN-005).",
       "verification": {
@@ -10768,7 +10768,7 @@
       "area": "PLG",
       "seq": 12,
       "file": "13-persistence-plugins-observability.md",
-      "line": 240,
+      "line": 301,
       "section": "14.3.3",
       "statement": "A plugin's declared framework version range MUST be checked at load, before terminal mode entry, and an incompatible plugin MUST be refused with a diagnostic naming entry, range, and running version.",
       "verification": {
@@ -10797,7 +10797,7 @@
       "area": "PLG",
       "seq": 13,
       "file": "13-persistence-plugins-observability.md",
-      "line": 252,
+      "line": 313,
       "section": "14.3.4",
       "statement": "In-process plugins MUST be documented as trusted code executing with full application authority, and loading one MUST require an explicit trust decision under the standalone runner.",
       "verification": {
@@ -10826,7 +10826,7 @@
       "area": "PLG",
       "seq": 14,
       "file": "13-persistence-plugins-observability.md",
-      "line": 253,
+      "line": 314,
       "section": "14.3.4",
       "statement": "Registry entry metadata MUST be sufficient to route factories through an out-of-process boundary; specification of an external plugin protocol itself is deferred.",
       "verification": {
@@ -10855,7 +10855,7 @@
       "area": "PLG",
       "seq": 15,
       "file": "13-persistence-plugins-observability.md",
-      "line": 254,
+      "line": 315,
       "section": "14.3.4",
       "statement": "Every plugin/package MUST record supply-chain metadata — origin, version, optional content hash — surfaced in `doctor` and inspection output; signature verification MUST remain optional and outside core.",
       "verification": {
@@ -10884,7 +10884,7 @@
       "area": "PLG",
       "seq": 16,
       "file": "13-persistence-plugins-observability.md",
-      "line": 255,
+      "line": 316,
       "section": "14.3.4",
       "statement": "Released AVUI binaries and binding packages MUST be published with an SBOM enumerating their dependencies.",
       "verification": {
@@ -10913,7 +10913,7 @@
       "area": "PLG",
       "seq": 17,
       "file": "13-persistence-plugins-observability.md",
-      "line": 277,
+      "line": 338,
       "section": "14.3.5",
       "statement": "Clock, diagnostics, scheduler, workers, filesystem, HTTP, secrets, and application services MUST be injectable; framework code MUST NOT hard-wire singletons for them (per-Application service instances per AVUI-RUN-005).",
       "verification": {
@@ -10942,7 +10942,7 @@
       "area": "PLG",
       "seq": 18,
       "file": "13-persistence-plugins-observability.md",
-      "line": 278,
+      "line": 339,
       "section": "14.3.5",
       "statement": "Every injectable service MUST be replaceable by a documented test double without monkey-patching, and the headless harness MUST use injected fakes for clock and filesystem.",
       "verification": {
@@ -10971,7 +10971,7 @@
       "area": "PLG",
       "seq": 19,
       "file": "13-persistence-plugins-observability.md",
-      "line": 279,
+      "line": 340,
       "section": "14.3.5",
       "statement": "The container MUST implement the five scopes of Table 14.15, with service lifetimes bounded by their scope.",
       "verification": {
@@ -10995,7 +10995,7 @@
       "area": "PLG",
       "seq": 20,
       "file": "13-persistence-plugins-observability.md",
-      "line": 280,
+      "line": 341,
       "section": "14.3.5",
       "statement": "Scope teardown MUST dispose services in exact reverse order of construction, deterministically.",
       "verification": {
@@ -11019,7 +11019,7 @@
       "area": "PLG",
       "seq": 21,
       "file": "13-persistence-plugins-observability.md",
-      "line": 281,
+      "line": 342,
       "section": "14.3.5",
       "statement": "Dependency cycles MUST be detected at resolution time and MUST fail with an error naming the full cycle path.",
       "verification": {
@@ -11043,7 +11043,7 @@
       "area": "PLG",
       "seq": 22,
       "file": "13-persistence-plugins-observability.md",
-      "line": 303,
+      "line": 364,
       "section": "14.3.6",
       "statement": "Public APIs MUST be classified as stable/provisional/internal per Table 14.17, and each realization MUST publish a curated import surface exposing only stable and provisional APIs.",
       "verification": {
@@ -11067,7 +11067,7 @@
       "area": "PLG",
       "seq": 23,
       "file": "13-persistence-plugins-observability.md",
-      "line": 304,
+      "line": 365,
       "section": "14.3.6",
       "statement": "The error hierarchy MUST root at a common base carrying code, category, context, source provenance, retry-safety flag, and remediation hint.",
       "verification": {
@@ -11096,7 +11096,7 @@
       "area": "PLG",
       "seq": 24,
       "file": "13-persistence-plugins-observability.md",
-      "line": 305,
+      "line": 366,
       "section": "14.3.6",
       "statement": "Errors raised by plugins MUST be wrapped with plugin origin provenance attached, never replaced.",
       "verification": {
@@ -11125,7 +11125,7 @@
       "area": "PLG",
       "seq": 25,
       "file": "13-persistence-plugins-observability.md",
-      "line": 306,
+      "line": 367,
       "section": "14.3.6",
       "statement": "Retry-safety flags MUST be truthful: a command or operation marked `retry_safe` MUST be idempotent under re-invocation.",
       "verification": {
@@ -11154,7 +11154,7 @@
       "area": "PLG",
       "seq": 26,
       "file": "13-persistence-plugins-observability.md",
-      "line": 318,
+      "line": 379,
       "section": "14.3.7",
       "statement": "While a backend owns the terminal in raw/alternate-screen mode, framework code MUST NOT write to stdout/stderr and MUST NOT install global console logging handlers (`logging.basicConfig()` or equivalent); diagnostics MUST flow to the injected diagnostics sink (single-writer invariant AVUI-RUN-007).",
       "verification": {
@@ -11183,7 +11183,7 @@
       "area": "PLG",
       "seq": 27,
       "file": "13-persistence-plugins-observability.md",
-      "line": 319,
+      "line": 380,
       "section": "14.3.7",
       "statement": "An opt-in stdio capture guard MUST intercept stray stdout/stderr writes while the backend owns the screen, attribute them to their source, and route them to the diagnostics sink.",
       "verification": {
@@ -11212,7 +11212,7 @@
       "area": "PLG",
       "seq": 28,
       "file": "13-persistence-plugins-observability.md",
-      "line": 320,
+      "line": 381,
       "section": "14.3.7",
       "statement": "A strict-stdio development mode MUST be available that escalates any stray write to an error.",
       "verification": {
@@ -11299,7 +11299,7 @@
       "area": "PORT",
       "seq": 3,
       "file": "14-quality-security-portability.md",
-      "line": 315,
+      "line": 316,
       "section": "15.4.2",
       "statement": "Every enhanced behavior MUST be capability-gated against the per-frame capability profile with a functional fallback per Table 15.17; degradation MUST never hang or crash.",
       "verification": {
@@ -11328,7 +11328,7 @@
       "area": "PORT",
       "seq": 4,
       "file": "14-quality-security-portability.md",
-      "line": 316,
+      "line": 317,
       "section": "15.4.2",
       "statement": "The application MUST remain usable under monochrome, no-mouse, no-focus-events, no-bracketed-paste, ASCII-only, and minimum-size conditions, per the fallback column of Table 15.17.",
       "verification": {
@@ -11357,7 +11357,7 @@
       "area": "PORT",
       "seq": 5,
       "file": "14-quality-security-portability.md",
-      "line": 317,
+      "line": 318,
       "section": "15.4.2",
       "statement": "Under `TERM=dumb` the runtime MUST refuse interactive mode or offer render-once/plain-text mode, and this path MUST be exercised in CI.",
       "verification": {
@@ -11386,7 +11386,7 @@
       "area": "PORT",
       "seq": 6,
       "file": "14-quality-security-portability.md",
-      "line": 318,
+      "line": 319,
       "section": "15.4.2",
       "statement": "Under non-UTF-8 locales the framework MUST degrade glyph sets to ASCII and MUST keep width calculations consistent between measure and paint.",
       "verification": {
@@ -11415,7 +11415,7 @@
       "area": "PORT",
       "seq": 7,
       "file": "14-quality-security-portability.md",
-      "line": 319,
+      "line": 320,
       "section": "15.4.2",
       "statement": "Bidirectional text MUST be documented as unsupported in this release in the portability matrix and user documentation; cursor/selection APIs MUST keep the grapheme-domain positions that do not foreclose future support.",
       "verification": {
@@ -11444,7 +11444,7 @@
       "area": "PORT",
       "seq": 8,
       "file": "14-quality-security-portability.md",
-      "line": 320,
+      "line": 321,
       "section": "15.4.2",
       "statement": "OS-specific providers, values, and behaviors MUST be capability-gated and MUST produce clear diagnostics on unsupported platforms; declarative manifests MUST use UTF-8 and platform-neutral paths where possible.",
       "verification": {
@@ -11473,7 +11473,7 @@
       "area": "PORT",
       "seq": 9,
       "file": "14-quality-security-portability.md",
-      "line": 321,
+      "line": 322,
       "section": "15.4.2",
       "statement": "Windows MUST behave per the documented tiering of [file 04, §5.1.5] — VT preferred, ConPTY for hosted sessions, legacy console fallback, console-event or polled resize — with no fake `SIGWINCH` assumptions.",
       "verification": {
@@ -14526,7 +14526,7 @@
       "area": "SEC",
       "seq": 10,
       "file": "14-quality-security-portability.md",
-      "line": 160,
+      "line": 161,
       "section": "15.2.2",
       "statement": "Runtime permission decisions MUST resolve per Table 15.7 against the document's trust stance, using the unified capability vocabulary with the fixed mapping to the [file 10, Table 11.11] grant IDs; undeclared capabilities MUST resolve to denied.",
       "verification": {
@@ -14555,7 +14555,7 @@
       "area": "SEC",
       "seq": 11,
       "file": "14-quality-security-portability.md",
-      "line": 161,
+      "line": 162,
       "section": "15.2.2",
       "statement": "The matrix MUST be monotone in trust and free of ambient wildcard grants; a document without an explicit, attributable trust grant MUST execute under the default posture of D-20.",
       "verification": {
@@ -14584,7 +14584,7 @@
       "area": "SEC",
       "seq": 12,
       "file": "14-quality-security-portability.md",
-      "line": 162,
+      "line": 163,
       "section": "15.2.2",
       "statement": "A document declaring commands or command providers MUST be classified, reported, and displayed as an executable artifact before any execution, in every stance including restricted.",
       "verification": {
@@ -14613,7 +14613,7 @@
       "area": "SEC",
       "seq": 13,
       "file": "14-quality-security-portability.md",
-      "line": 163,
+      "line": 164,
       "section": "15.2.2",
       "statement": "`controlplane.enable` MUST be denied under inspect-only and restricted stances and MUST require an explicit enable block under trusted stance; enabling MCP/AHP MUST grant no ambient authority beyond the session's declared grants (D-32).",
       "verification": {
@@ -14642,7 +14642,7 @@
       "area": "SEC",
       "seq": 14,
       "file": "14-quality-security-portability.md",
-      "line": 173,
+      "line": 174,
       "section": "15.2.3",
       "statement": "All capability checks — declarative, interactive, and external-agent — MUST pass through one policy engine returning exactly granted/denied/consent-required, consuming declared requests, runtime context, and recorded decisions.",
       "verification": {
@@ -14671,7 +14671,7 @@
       "area": "SEC",
       "seq": 15,
       "file": "14-quality-security-portability.md",
-      "line": 174,
+      "line": 175,
       "section": "15.2.3",
       "statement": "Runtime prompts MUST present capability, requester identity, redacted arguments, and consequences, and MUST support allow/deny with once/session/remember scopes under the §15.2.3 ceilings; prompt timeout MUST default to deny.",
       "verification": {
@@ -14700,7 +14700,7 @@
       "area": "SEC",
       "seq": 16,
       "file": "14-quality-security-portability.md",
-      "line": 175,
+      "line": 176,
       "section": "15.2.3",
       "statement": "Every verdict, including auto-denials and timeouts, MUST produce an audit record per [file 10, Schema 11.2]; remembered decisions MUST be persisted, revocable, and MUST NOT widen a trust stance.",
       "verification": {
@@ -14729,7 +14729,7 @@
       "area": "SEC",
       "seq": 17,
       "file": "14-quality-security-portability.md",
-      "line": 191,
+      "line": 192,
       "section": "15.2.4",
       "statement": "Sandbox hooks MUST be validated declared integration points whose use is recorded in diagnostics and audit; a command whose declared hook fails to start MUST NOT run unwrapped.",
       "verification": {
@@ -14758,7 +14758,7 @@
       "area": "SEC",
       "seq": 18,
       "file": "14-quality-security-portability.md",
-      "line": 192,
+      "line": 193,
       "section": "15.2.4",
       "statement": "Secrets MUST be values of a redacted-string type whose string conversion, serialization, logging, and snapshot paths yield a fixed mask by construction; `secret`-classified values MUST NOT appear in any output sink.",
       "verification": {
@@ -14787,7 +14787,7 @@
       "area": "SEC",
       "seq": 19,
       "file": "14-quality-security-portability.md",
-      "line": 193,
+      "line": 194,
       "section": "15.2.4",
       "statement": "Secret reveal MUST occur only in trusted-stance prompts as scoped, single-purpose, audited `secrets.reveal` operations; revealed values MUST NOT be persisted.",
       "verification": {
@@ -14816,7 +14816,7 @@
       "area": "SEC",
       "seq": 20,
       "file": "14-quality-security-portability.md",
-      "line": 194,
+      "line": 195,
       "section": "15.2.4",
       "statement": "Released binaries, bindings, and the Python distribution MUST ship an SBOM, and registry/plugin metadata MUST carry origin and version with optional hash/signature verification outside core.",
       "verification": {
@@ -14845,7 +14845,7 @@
       "area": "SEC",
       "seq": 21,
       "file": "14-quality-security-portability.md",
-      "line": 195,
+      "line": 196,
       "section": "15.2.4",
       "statement": "The audit log MUST provide tamper-evident (not tamper-proof) digest chaining, mandatory bounded retention with recorded eviction, pre-write redaction, and headless reachability of audit surfaces.",
       "verification": {
@@ -14874,7 +14874,7 @@
       "area": "SEC",
       "seq": 22,
       "file": "14-quality-security-portability.md",
-      "line": 196,
+      "line": 197,
       "section": "15.2.4",
       "statement": "Every framework dependency MUST carry purpose/ownership rationale, supported version range, license review, and security-update policy in the dependency registry.",
       "verification": {
@@ -14903,7 +14903,7 @@
       "area": "SEC",
       "seq": 23,
       "file": "14-quality-security-portability.md",
-      "line": 216,
+      "line": 217,
       "section": "15.2.5",
       "statement": "The mitigations of Table 15.11 MUST be implemented as cited from [file 10]; this threat model MUST be reviewed at each release and updated when protocol baselines change.",
       "verification": {
@@ -14932,7 +14932,7 @@
       "area": "SEC",
       "seq": 24,
       "file": "14-quality-security-portability.md",
-      "line": 217,
+      "line": 218,
       "section": "15.2.5",
       "statement": "No agent-supplied metadata — MCP annotations, tool descriptions, AHP action metadata — MUST ever lower policy, widen a grant, or suppress a consent prompt.",
       "verification": {
@@ -14961,7 +14961,7 @@
       "area": "SEC",
       "seq": 25,
       "file": "14-quality-security-portability.md",
-      "line": 218,
+      "line": 219,
       "section": "15.2.5",
       "statement": "Approval prompts MUST present truthful, injection-resistant content: redacted arguments, exact argv for executions, diff/preview for mutations, and a data-leaving indicator for egress, so T1/T2 cannot launder intent through the prompt itself.",
       "verification": {
@@ -14990,7 +14990,7 @@
       "area": "SER",
       "seq": 1,
       "file": "13-persistence-plugins-observability.md",
-      "line": 60,
+      "line": 77,
       "section": "14.1.1",
       "statement": "Snapshots MUST be serialized as JSON conforming to `avui.snapshot/v1` (Schema 14.1); YAML snapshot serializations MUST NOT be accepted or produced.",
       "verification": {
@@ -15014,7 +15014,7 @@
       "area": "SER",
       "seq": 2,
       "file": "13-persistence-plugins-observability.md",
-      "line": 61,
+      "line": 78,
       "section": "14.1.1",
       "statement": "Only fields explicitly declared under `persistence:` MUST be serialized into a snapshot; undeclared runtime state MUST NOT appear in snapshot output.",
       "verification": {
@@ -15043,7 +15043,7 @@
       "area": "SER",
       "seq": 3,
       "file": "13-persistence-plugins-observability.md",
-      "line": 62,
+      "line": 79,
       "section": "14.1.1",
       "statement": "Snapshot entries MUST address persisted objects by stable IDs; selectors MUST be resolved to stable IDs at capture time, and structural paths MUST NOT be persisted (AVUI-DOM-007).",
       "verification": {
@@ -15072,7 +15072,7 @@
       "area": "SER",
       "seq": 4,
       "file": "13-persistence-plugins-observability.md",
-      "line": 63,
+      "line": 80,
       "section": "14.1.1",
       "statement": "Every declared persistence field MUST carry a sensitivity class from Table 14.1; `sensitive` fields MUST pass configured redaction filters before write, and `secret`-classified values MUST NOT be persisted in any form.",
       "verification": {
@@ -15101,7 +15101,7 @@
       "area": "SER",
       "seq": 5,
       "file": "13-persistence-plugins-observability.md",
-      "line": 64,
+      "line": 81,
       "section": "14.1.1",
       "statement": "A loader MUST validate a snapshot against Schema 14.1, including `app` binding and `integrity.digest`, before applying any value; a failed validation MUST reject the snapshot without partial restore.",
       "verification": {
@@ -15130,7 +15130,7 @@
       "area": "SER",
       "seq": 6,
       "file": "13-persistence-plugins-observability.md",
-      "line": 65,
+      "line": 82,
       "section": "14.1.1",
       "statement": "Section schemas MUST be versioned with monotonic integer versions and registered migration chains; loading MUST apply migrations in order and re-validate the migrated section; a section with a newer unsupported version MUST be skipped with a diagnostic, never partially applied.",
       "verification": {
@@ -15159,7 +15159,7 @@
       "area": "SER",
       "seq": 7,
       "file": "13-persistence-plugins-observability.md",
-      "line": 66,
+      "line": 83,
       "section": "14.1.1",
       "statement": "Automatic startup restore MUST be two-phase — builder-available values before tree construction, ID-addressed application after mount — and MUST complete before the first interactive frame is presented. Explicit live `snapshot.restore` is governed separately by [file 10, Table 11.5] and MUST use the validated writer-serialized rollback-capable transaction described above.",
       "verification": {
@@ -15188,7 +15188,7 @@
       "area": "SER",
       "seq": 8,
       "file": "13-persistence-plugins-observability.md",
-      "line": 67,
+      "line": 84,
       "section": "14.1.1",
       "statement": "Snapshot entries addressing absent stable IDs MUST be ignored with a diagnostic naming the stale ID and section, MUST be counted and listed through inspection tooling, and MUST NOT fail or block restore; missing declared fields MUST receive their declared defaults.",
       "verification": {
@@ -15217,7 +15217,7 @@
       "area": "SER",
       "seq": 9,
       "file": "13-persistence-plugins-observability.md",
-      "line": 91,
+      "line": 120,
       "section": "14.1.2",
       "statement": "Snapshot storage MUST default to the platform-appropriate user state location of Table 14.3 and MUST be overridable by explicit application configuration and `--state`.",
       "verification": {
@@ -15246,7 +15246,7 @@
       "area": "SER",
       "seq": 10,
       "file": "13-persistence-plugins-observability.md",
-      "line": 92,
+      "line": 121,
       "section": "14.1.2",
       "statement": "Snapshot writes MUST be atomic: temporary file, flush/fsync, rename, directory fsync; a reader MUST never observe a partially written snapshot.",
       "verification": {
@@ -15270,7 +15270,7 @@
       "area": "SER",
       "seq": 11,
       "file": "13-persistence-plugins-observability.md",
-      "line": 93,
+      "line": 122,
       "section": "14.1.2",
       "statement": "A last-known-good backup MUST be maintained; on primary validation failure the loader MUST attempt the backup, emit a fallback diagnostic, and treat failure of both as first-run defaults rather than a startup crash.",
       "verification": {
@@ -15299,7 +15299,7 @@
       "area": "SER",
       "seq": 12,
       "file": "13-persistence-plugins-observability.md",
-      "line": 94,
+      "line": 123,
       "section": "14.1.2",
       "statement": "Concurrent instances MUST be serialized by an advisory lock, and a second instance MUST NOT write to a locked shared snapshot file, using either disabled persistence or a per-instance file per declared policy.",
       "verification": {
@@ -15328,7 +15328,7 @@
       "area": "SER",
       "seq": 13,
       "file": "13-persistence-plugins-observability.md",
-      "line": 95,
+      "line": 124,
       "section": "14.1.2",
       "statement": "Where POSIX-style permissions are supported, snapshot files MUST be created mode `0600` and state directories mode `0700`; platforms without an equivalent MUST record the gap in the capability profile.",
       "verification": {
@@ -15357,7 +15357,7 @@
       "area": "SER",
       "seq": 14,
       "file": "13-persistence-plugins-observability.md",
-      "line": 120,
+      "line": 149,
       "section": "14.1.3",
       "statement": "Export MUST be a mechanism distinct from snapshot persistence: explicit invocation, explicit destination, no automatic load or restore semantics.",
       "verification": {
@@ -15386,7 +15386,7 @@
       "area": "SER",
       "seq": 15,
       "file": "13-persistence-plugins-observability.md",
-      "line": 121,
+      "line": 150,
       "section": "14.1.3",
       "statement": "Table/list models MUST be exportable to CSV, TSV, JSON, JSONL, Markdown, and plain text with the per-format rules of Table 14.5.",
       "verification": {
@@ -15415,7 +15415,7 @@
       "area": "SER",
       "seq": 16,
       "file": "13-persistence-plugins-observability.md",
-      "line": 122,
+      "line": 151,
       "section": "14.1.3",
       "statement": "CSV/TSV export MUST apply formula-injection sanitization per Table 14.5 to every cell.",
       "verification": {
@@ -15444,7 +15444,7 @@
       "area": "SER",
       "seq": 17,
       "file": "13-persistence-plugins-observability.md",
-      "line": 123,
+      "line": 152,
       "section": "14.1.3",
       "statement": "Export writes MUST be atomic, and overwriting an existing destination MUST require explicit confirmation or an explicit force flag.",
       "verification": {
@@ -15473,7 +15473,7 @@
       "area": "SER",
       "seq": 18,
       "file": "13-persistence-plugins-observability.md",
-      "line": 124,
+      "line": 153,
       "section": "14.1.3",
       "statement": "Every export MUST produce an operator audit-log record per §14.4.4, and `secret`-typed values MUST NOT appear in exported output.",
       "verification": {
@@ -15502,7 +15502,7 @@
       "area": "SER",
       "seq": 19,
       "file": "13-persistence-plugins-observability.md",
-      "line": 137,
+      "line": 166,
       "section": "14.1.4",
       "statement": "Agent/REPL session persistence MUST carry the `avui.session/v1` profile as a section of the Schema 14.1 envelope and MUST use the storage, atomicity, backup, and permission mechanics of §14.1.2.",
       "verification": {
@@ -15531,7 +15531,7 @@
       "area": "SER",
       "seq": 20,
       "file": "13-persistence-plugins-observability.md",
-      "line": 138,
+      "line": 167,
       "section": "14.1.4",
       "statement": "Resumable session IDs MUST be stable across restarts and regenerated only on explicit `session.new`; enabling transcript-content persistence MUST be recorded in the operator audit log.",
       "verification": {
@@ -15560,7 +15560,7 @@
       "area": "SER",
       "seq": 21,
       "file": "13-persistence-plugins-observability.md",
-      "line": 162,
+      "line": 220,
       "section": "14.2.2",
       "statement": "Recording MUST capture input events, provider samples, resolved capabilities, clock tick values, and the display-list stream in one `avui.record/v1` envelope with a metadata header (implementation, configuration digest, application identity, schema version).",
       "verification": {
@@ -15589,7 +15589,7 @@
       "area": "SER",
       "seq": 22,
       "file": "13-persistence-plugins-observability.md",
-      "line": 163,
+      "line": 221,
       "section": "14.2.2",
       "statement": "Recording MUST apply the §14.1.1 redaction filters to every captured stream before write; a recording MUST NOT contain recoverable secrets, and redacted captures MUST be marked.",
       "verification": {
@@ -15613,9 +15613,9 @@
       "area": "SER",
       "seq": 23,
       "file": "13-persistence-plugins-observability.md",
-      "line": 164,
+      "line": 222,
       "section": "14.2.2",
-      "statement": "Verification replay on the headless deterministic runtime MUST feed recorded inputs, provider samples, and clock values at recorded sequence positions and MUST reproduce the recorded display lists exactly (rendering determinism per AVUI-RUN-002); any divergence MUST be reported as a conformance failure naming the first divergent frame.",
+      "statement": "Verification replay on the headless deterministic runtime MUST feed recorded inputs, provider samples, and clock values at recorded sequence positions and MUST reproduce the recorded display lists exactly (rendering determinism per AVUI-RUN-002); any divergence MUST be reported as a conformance failure naming the first divergent frame. A reconstruction-based replay satisfying this clause is a full verification; when reconstruction is unavailable or refused, stored-frame verification (§14.2.1) is the defined fallback outcome and is reported as such — never presented as a full verification.",
       "verification": {
         "raw": "Headless golden display-list test (replay corpus); Acceptance scenario run",
         "phrases": [
@@ -15642,7 +15642,7 @@
       "area": "SER",
       "seq": 24,
       "file": "13-persistence-plugins-observability.md",
-      "line": 165,
+      "line": 223,
       "section": "14.2.2",
       "statement": "Recordings MUST be size-bounded with a default ceiling, and reaching the ceiling MUST finalize the file cleanly with a truncation marker; record and replay metadata MUST be available in `--format json`.",
       "verification": {
@@ -15671,7 +15671,7 @@
       "area": "SER",
       "seq": 25,
       "file": "13-persistence-plugins-observability.md",
-      "line": 166,
+      "line": 224,
       "section": "14.2.2",
       "statement": "Protocol-traffic recording MUST store the capture set of [file 10, §11.8.2] as a per-session `protocol` section of the recording envelope, MUST share the redaction pipeline of §14.2.1, and MUST preserve `payloadDigest` integrity commitments.",
       "verification": {
@@ -15700,7 +15700,7 @@
       "area": "SER",
       "seq": 26,
       "file": "13-persistence-plugins-observability.md",
-      "line": 167,
+      "line": 225,
       "section": "14.2.2",
       "statement": "Protocol replay MUST preserve ordering exactly, MUST resolve approvals from the recording without prompting, and MUST replay destructive side effects as verified stubs by default, with live re-execution only behind an explicit opt-in flag recorded in the replay metadata.",
       "verification": {
@@ -15729,7 +15729,7 @@
       "area": "SER",
       "seq": 27,
       "file": "13-persistence-plugins-observability.md",
-      "line": 96,
+      "line": 125,
       "section": "14.1.2",
       "statement": "Snapshot persistence MUST be bounded: a configurable size ceiling (default 16 MiB) MUST refuse oversize writes with a diagnostic while leaving the previous primary and backup intact, and saves outside the clean-exit write MUST be frequency-limited with trailing-edge coalescing under a configurable minimum interval (default 5 s).",
       "verification": {
@@ -15758,7 +15758,7 @@
       "area": "SER",
       "seq": 28,
       "file": "13-persistence-plugins-observability.md",
-      "line": 125,
+      "line": 154,
       "section": "14.1.3",
       "statement": "Export MUST offer an explicit scope choice — export-what-I-see (the visible projection: applied filters, sort order, column selection) or export-all (the full model) — recorded in the export's audit record; export execution MUST run worker-side and MUST NOT block the UI writer; CSV export MUST conform to RFC 4180.",
       "verification": {
@@ -15779,6 +15779,35 @@
       "release_applicability": "core-1.0",
       "provenance": {
         "raw": "retained item 122; [SRC-A §23.8]; DS:CMP-134"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-SER-029",
+      "area": "SER",
+      "seq": 29,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 226,
+      "section": "14.2.2",
+      "statement": "A recording of a declarative application MUST embed the canonical redacted normalized application document bound by the configuration digest (§14.2.1), and verification replay MUST reconstruct the application through the ordinary loader and reproduce recorded display lists from newly produced frames, or report a defined non-reconstructable outcome (`reconstruction-unavailable` / stored-frame fallback). Reconstruction MUST be offline (no package resolution, secret providers, snapshots, or ambient discovery) and MUST NOT load or execute plugins, custom serializers, custom YAML tags beyond the closed `!append` set, command/process executions, network access, or secret-provider resolution.",
+      "verification": {
+        "raw": "Headless golden display-list test (replay corpus); Schema validation test",
+        "phrases": [
+          {
+            "phrase": "Headless golden display-list test (replay corpus)",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Schema validation test",
+            "base": "Schema validation test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "staged-1.0",
+      "provenance": {
+        "raw": "[SRC-C N-35]; DS:CFG-040"
       },
       "tombstone": null
     },
@@ -16858,7 +16887,7 @@
       "area": "TEST",
       "seq": 1,
       "file": "14-quality-security-portability.md",
-      "line": 353,
+      "line": 354,
       "section": "15.5.1",
       "statement": "A headless backend MUST drive real Applications deterministically (fake clock, scripted input, failure injection), and tests MUST assert on display lists against golden files as the primary assertion, with cell-matrix screenshots secondary.",
       "verification": {
@@ -16887,7 +16916,7 @@
       "area": "TEST",
       "seq": 2,
       "file": "14-quality-security-portability.md",
-      "line": 354,
+      "line": 355,
       "section": "15.5.1",
       "statement": "Golden files MUST regenerate only through an explicit update flow with reviewed diffs; CI MUST fail on unintentional golden changes.",
       "verification": {
@@ -16916,7 +16945,7 @@
       "area": "TEST",
       "seq": 3,
       "file": "14-quality-security-portability.md",
-      "line": 355,
+      "line": 356,
       "section": "15.5.1",
       "statement": "Property tests MUST cover text layout, layout solving, damage coalescing, buffers, and parsers with the invariants of Table 15.19.",
       "verification": {
@@ -16940,7 +16969,7 @@
       "area": "TEST",
       "seq": 4,
       "file": "14-quality-security-portability.md",
-      "line": 356,
+      "line": 357,
       "section": "15.5.1",
       "statement": "All shipped backends MUST pass one backend conformance suite against the normalized behavior contract, with deviations declared as capability differences.",
       "verification": {
@@ -16969,7 +16998,7 @@
       "area": "TEST",
       "seq": 5,
       "file": "14-quality-security-portability.md",
-      "line": 357,
+      "line": 358,
       "section": "15.5.1",
       "statement": "Pseudo-terminal tests with a VT parser MUST cover cursor/wide-character/color/flush fidelity and the §15.1.3 restoration exit paths.",
       "verification": {
@@ -16993,7 +17022,7 @@
       "area": "TEST",
       "seq": 6,
       "file": "14-quality-security-portability.md",
-      "line": 358,
+      "line": 359,
       "section": "15.5.1",
       "statement": "Fuzz corpora MUST cover the config loader (never executes, raises only typed config errors), parsers (totality, bounded memory), envelope decoders, and Unicode stress text.",
       "verification": {
@@ -17017,7 +17046,7 @@
       "area": "TEST",
       "seq": 7,
       "file": "14-quality-security-portability.md",
-      "line": 359,
+      "line": 360,
       "section": "15.5.1",
       "statement": "Soak runs MUST assert RSS ceiling, file-descriptor stability, absence of zombie processes, and input responsiveness under sustained multi-provider load.",
       "verification": {
@@ -17041,7 +17070,7 @@
       "area": "TEST",
       "seq": 8,
       "file": "14-quality-security-portability.md",
-      "line": 360,
+      "line": 361,
       "section": "15.5.1",
       "statement": "Failure injection MUST cover worker crash and hang, provider faults, signal storms, and backend loss, asserting containment per Table 15.1 and restoration per §15.1.3.",
       "verification": {
@@ -17065,7 +17094,7 @@
       "area": "TEST",
       "seq": 9,
       "file": "14-quality-security-portability.md",
-      "line": 361,
+      "line": 362,
       "section": "15.5.1",
       "statement": "The release qualification checklist MUST be executed for every release candidate in both implementations, with results recorded against requirement IDs.",
       "verification": {
@@ -17094,7 +17123,7 @@
       "area": "TEST",
       "seq": 10,
       "file": "14-quality-security-portability.md",
-      "line": 385,
+      "line": 386,
       "section": "15.5.2",
       "statement": "CI MUST include `TERM=dumb` and `LC_ALL=C` entries exercising the degradation paths of Table 15.17.",
       "verification": {
@@ -17123,7 +17152,7 @@
       "area": "TEST",
       "seq": 11,
       "file": "14-quality-security-portability.md",
-      "line": 386,
+      "line": 387,
       "section": "15.5.2",
       "statement": "CI MUST cover the axis values of Table 15.21 for both implementations, including Windows first-class entries and mono-color profiles.",
       "verification": {
@@ -17152,7 +17181,7 @@
       "area": "TEST",
       "seq": 12,
       "file": "14-quality-security-portability.md",
-      "line": 387,
+      "line": 388,
       "section": "15.5.2",
       "statement": "C++ and Python MUST run the same implementation-neutral corpus — headless scenarios, config files, golden display lists, Unicode and parser corpora, acceptance tests — with differences only as capability-profile declarations.",
       "verification": {
@@ -17181,7 +17210,7 @@
       "area": "TEST",
       "seq": 13,
       "file": "14-quality-security-portability.md",
-      "line": 388,
+      "line": 389,
       "section": "15.5.2",
       "statement": "Shared-corpus expected outputs MUST be implementation-neutral artifacts; neither implementation MAY own the golden source of truth.",
       "verification": {
@@ -17210,7 +17239,7 @@
       "area": "TEST",
       "seq": 14,
       "file": "14-quality-security-portability.md",
-      "line": 398,
+      "line": 399,
       "section": "15.5.3",
       "statement": "Every requirement row in this chapter MUST trace to approved provenance per [file 00, §1.3.1] and MUST appear in the [file 15] traceability matrix with at least one verification artifact.",
       "verification": {
@@ -17234,7 +17263,7 @@
       "area": "TEST",
       "seq": 15,
       "file": "14-quality-security-portability.md",
-      "line": 399,
+      "line": 400,
       "section": "15.5.3",
       "statement": "Changes reopening decisions applied by this chapter MUST follow the ADR process of [file 00, §1.2.3], including same-change-set matrix updates and deprecation of affected IDs.",
       "verification": {
@@ -17263,7 +17292,7 @@
       "area": "TEST",
       "seq": 16,
       "file": "14-quality-security-portability.md",
-      "line": 400,
+      "line": 401,
       "section": "15.5.3",
       "statement": "Release checklists MUST reference requirement IDs per item and MUST NOT introduce normative content beyond the chapters they collect.",
       "verification": {
@@ -17287,7 +17316,7 @@
       "area": "TEST",
       "seq": 17,
       "file": "14-quality-security-portability.md",
-      "line": 429,
+      "line": 430,
       "section": "15.5.4",
       "statement": "The risk register MUST be maintained as a living artifact covering security, portability, parity, and schedule risks with likelihood, impact, mitigation, and residual disposition, and MUST be reviewed at every release gate.",
       "verification": {
@@ -17316,7 +17345,7 @@
       "area": "TEST",
       "seq": 18,
       "file": "14-quality-security-portability.md",
-      "line": 430,
+      "line": 431,
       "section": "15.5.4",
       "statement": "Each mitigation claimed in Table 15.24 MUST resolve to requirement IDs or chapter mechanisms; aspirational mitigations without a normative anchor MUST NOT be claimed.",
       "verification": {
@@ -17345,7 +17374,7 @@
       "area": "TEST",
       "seq": 19,
       "file": "14-quality-security-portability.md",
-      "line": 362,
+      "line": 363,
       "section": "15.5.1",
       "statement": "CI MUST run static gates for both implementations on every change — typing, lint, architecture (dependency-layering and import/include rules), coverage against declared thresholds, and schema validation of shipped schemas, goldens, and corpus artifacts — and a gate failure MUST fail the pipeline.",
       "verification": {
@@ -17533,7 +17562,7 @@
       "area": "TEST",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 754,
+      "line": 755,
       "section": "16.1.2",
       "statement": "Every `core-1.0` and `staged-1.0` requirement MUST satisfy the definition-of-done checklist of Table 16.4 for its requirement class before stable 1.0: implemented in both language realizations or declared absent in the machine-readable capability profile, its conformance verification present and passing in CI, and its documentation updated.",
       "verification": {
@@ -17562,7 +17591,7 @@
       "area": "TEST",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 755,
+      "line": 756,
       "section": "16.1.2",
       "statement": "Every `optional-capability` requirement MUST be verified in every build and capability profile that enables the capability, and the capability profile MUST list optional requirements declared unimplemented so that absence is machine-distinguishable from failure.",
       "verification": {
@@ -17586,7 +17615,7 @@
       "area": "TEST",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 756,
+      "line": 757,
       "section": "16.1.2",
       "statement": "A `deferred` requirement MUST NOT accumulate a partial implementation without an ADR that changes its release applicability, per [file 00, §1.2.3]; deferred design boundaries MUST be re-confirmed at each roadmap phase gate from phase 7 onward.",
       "verification": {
@@ -17610,7 +17639,7 @@
       "area": "TEST",
       "seq": 29,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 821,
+      "line": 822,
       "section": "16.2.1",
       "statement": "Every scenario of Table 16.7 MUST be implemented as a headless, replayable scenario with recorded inputs, deterministic virtual time, and golden display-list or machine-readable outputs, and MUST run unattended in CI for both language realizations.",
       "verification": {
@@ -17639,7 +17668,7 @@
       "area": "TEST",
       "seq": 30,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 822,
+      "line": 823,
       "section": "16.2.1",
       "statement": "Scenario AC-01 MUST exercise the full exit-path matrix — normal exit, cancellation chord, unhandled exception, `SIGTERM`, `SIGHUP`, worker crash, `kill -9` of a worker, and partial backend-initialization failure — asserting complete terminal restoration on every path.",
       "verification": {
@@ -17668,7 +17697,7 @@
       "area": "TEST",
       "seq": 31,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 823,
+      "line": 824,
       "section": "16.2.1",
       "statement": "Scenario AC-02 golden display lists MUST be byte-stable across repeated runs and across implementations within a declared capability profile, and MUST be shared corpus artifacts per [file 14, §15.5.2].",
       "verification": {
@@ -17692,7 +17721,7 @@
       "area": "TEST",
       "seq": 32,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 824,
+      "line": 825,
       "section": "16.2.1",
       "statement": "Every scenario run MUST emit a machine-readable (JSON) result record naming the scenario ID, the requirement IDs it evidences, the environment or profile, and pass/fail with diffs on failure; results MUST be recorded against requirement IDs in the traceability matrix.",
       "verification": {
@@ -17716,7 +17745,7 @@
       "area": "TEST",
       "seq": 33,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 825,
+      "line": 826,
       "section": "16.2.1",
       "statement": "A new acceptance scenario introduced by any chapter MUST be registered in the Table 16.7 catalog — with family, fixture, steps, and expected observable outcomes — in the same change set as the requirement rows that cite it.",
       "verification": {
@@ -17740,7 +17769,7 @@
       "area": "TEST",
       "seq": 34,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 826,
+      "line": 827,
       "section": "16.2.1",
       "statement": "A scenario that fails nondeterministically MUST be quarantined with a tracked defect and MUST NOT be retried silently to green; quarantine beyond one milestone MUST be dispositioned at a phase gate.",
       "verification": {
@@ -17764,7 +17793,7 @@
       "area": "TEST",
       "seq": 35,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 836,
+      "line": 837,
       "section": "16.2.2",
       "statement": "No stable 1.0 release MUST be declared until AVUI/C++ and AVUI/Python both pass the same shared conformance corpus — golden display lists, event and command names, configuration and snapshot schemas, control-plane schemas and capability IDs, and error codes — with differences present only as machine-readably declared capability-profile entries.",
       "verification": {
@@ -17793,7 +17822,7 @@
       "area": "TEST",
       "seq": 36,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 837,
+      "line": 838,
       "section": "16.2.2",
       "statement": "Every declared parity difference MUST name the affected requirement IDs, a cause class (platform, backend, capability, or deferred feature), and a remediation horizon; undocumented divergence MUST fail the parity gate.",
       "verification": {
@@ -17817,7 +17846,7 @@
       "area": "TEST",
       "seq": 37,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 838,
+      "line": 839,
       "section": "16.2.2",
       "statement": "The parity corpus MUST execute as scenario AC-20 on every release candidate and on a scheduled trunk cadence, in the reference environments of Table 16.10, for both build configurations of each implementation.",
       "verification": {
@@ -17846,7 +17875,7 @@
       "area": "TEST",
       "seq": 38,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 865,
+      "line": 866,
       "section": "16.2.3",
       "statement": "The reference environments and terminal profiles of Table 16.10 MUST be recorded — hardware, OS, terminal or multiplexer, implementation build configuration, and measurement-harness version — before any ceiling of [file 14, Table 15.15] becomes a release gate.",
       "verification": {
@@ -17875,7 +17904,7 @@
       "area": "TEST",
       "seq": 39,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 866,
+      "line": 867,
       "section": "16.2.3",
       "statement": "Performance gate runs (AC-18) MUST publish per-metric p50/p95 values, the environment and terminal-profile IDs, and the commit under test, and regressions beyond configured thresholds MUST fail or flag CI per AVUI-PERF-005.",
       "verification": {
@@ -17899,7 +17928,7 @@
       "area": "TEST",
       "seq": 40,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 867,
+      "line": 868,
       "section": "16.2.3",
       "statement": "Source-draft microbenchmark baselines (for example the <2 ms five-widget 80×24 Python frame and <150 ms worker spawn of [SRC-B §4.6]) MUST remain labeled provisional in all published materials until reproduced in a recorded Table 16.10 environment.",
       "verification": {
@@ -19134,7 +19163,7 @@
   "matrix": {
     "file": "15-acceptance-roadmap-migration.md",
     "table": "Table 16.3",
-    "rows": 669,
+    "rows": 670,
     "missing_ids": [],
     "unknown_ids": [],
     "mismatched": [
@@ -19162,9 +19191,9 @@
     ]
   },
   "keyword_binding": {
-    "units": 23483,
-    "rows": 1098,
-    "cross_reference": 3,
+    "units": 23829,
+    "rows": 1100,
+    "cross_reference": 7,
     "unbound": [
       {
         "file": "00-governance.md",
@@ -19211,8 +19240,8 @@
     ]
   },
   "table_references": {
-    "captions": 259,
-    "references_checked": 629,
+    "captions": 261,
+    "references_checked": 646,
     "affected_id_tokens_checked": 392,
     "unresolved": [
       {
@@ -20543,7 +20572,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "07-declarative-cli.md",
-      "line": 483,
+      "line": 492,
       "id": "AVUI-CLI-009",
       "quote": null,
       "area": null,
@@ -20651,7 +20680,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 895,
+      "line": 896,
       "id": "AVUI-MAINT-016",
       "quote": null,
       "area": null,
@@ -20663,7 +20692,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 896,
+      "line": 897,
       "id": "AVUI-MAINT-017",
       "quote": null,
       "area": null,
@@ -20675,7 +20704,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 898,
+      "line": 899,
       "id": "AVUI-MAINT-019",
       "quote": null,
       "area": null,
@@ -20687,7 +20716,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 992,
+      "line": 993,
       "id": "AVUI-MAINT-027",
       "quote": null,
       "area": null,
@@ -20855,9 +20884,9 @@
   ],
   "summary": {
     "master_files": 17,
-    "requirements": 669,
-    "unique_ids": 669,
-    "matrix_rows": 669,
+    "requirements": 670,
+    "unique_ids": 670,
+    "matrix_rows": 670,
     "checks_total": 26,
     "checks_failed": [],
     "findings_total": 54,
