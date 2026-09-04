@@ -6,13 +6,15 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 import math
-from typing import TypeAlias, cast
+from typing import NoReturn, TypeAlias, cast
 
 from avui.data import ModelError, StableKey
+from avui.errors import ArgumentError
 
 
 MAX_ROW_COUNT = (1 << 32) - 1
 MAX_SELECTIONS = 4096
+_SOURCE = "avui.widgets.virtualization"
 
 KeyAt: TypeAlias = Callable[[int], StableKey]
 FindKey: TypeAlias = Callable[[StableKey], int | None]
@@ -20,19 +22,36 @@ ContainsKey: TypeAlias = Callable[[StableKey], bool]
 KeyToken: TypeAlias = tuple[str, bool | int | float | str]
 
 
+def _argument_failure(
+    message: str,
+    *,
+    parameter: str,
+    context: dict[str, object] | None = None,
+) -> NoReturn:
+    raise ArgumentError(message, parameter=parameter, source=_SOURCE, context=context)
+
+
 def _integer(value: object, *, name: str, minimum: int | None = None) -> int:
     if type(value) is not int:
-        raise TypeError(f"{name} must be an integer")
+        _argument_failure(f"{name} must be an integer", parameter=name)
     result = value
     if minimum is not None and result < minimum:
-        raise ValueError(f"{name} must be at least {minimum}")
+        _argument_failure(
+            f"{name} must be at least {minimum}",
+            parameter=name,
+            context={"minimum": minimum},
+        )
     return result
 
 
 def _row_count(value: object) -> int:
     count = _integer(value, name="row count", minimum=0)
     if count > MAX_ROW_COUNT:
-        raise ValueError("row count exceeds the 32-bit virtualization domain")
+        _argument_failure(
+            "row count exceeds the 32-bit virtualization domain",
+            parameter="row count",
+            context={"maximum": MAX_ROW_COUNT},
+        )
     return count
 
 
@@ -73,9 +92,16 @@ class VisibleRange:
         for name in ("first", "count", "overscan_first", "overscan_count"):
             value = _integer(getattr(self, name), name=name, minimum=0)
             if value > MAX_ROW_COUNT:
-                raise ValueError(f"{name} exceeds the 32-bit row domain")
+                _argument_failure(
+                    f"{name} exceeds the 32-bit row domain",
+                    parameter=name,
+                    context={"maximum": MAX_ROW_COUNT},
+                )
         if self.end > 1 << 32 or self.overscan_end > 1 << 32:
-            raise ValueError("visible range end exceeds the 32-bit row domain")
+            _argument_failure(
+                "visible range end exceeds the 32-bit row domain",
+                parameter="visible range",
+            )
 
     @property
     def end(self) -> int:
@@ -99,7 +125,11 @@ def compute_visible_range(
     viewport = _integer(viewport_rows, name="viewport rows")
     margin = _integer(overscan, name="overscan", minimum=0)
     if margin > MAX_ROW_COUNT:
-        raise ValueError("overscan exceeds the 32-bit row domain")
+        _argument_failure(
+            "overscan exceeds the 32-bit row domain",
+            parameter="overscan",
+            context={"maximum": MAX_ROW_COUNT},
+        )
     if count == 0 or viewport <= 0:
         return VisibleRange()
     first = min(max(scroll, 0), count - 1)
@@ -118,7 +148,7 @@ def visible_rows(visible: VisibleRange, row_count: int) -> range:
     """Return exactly the bounded overscan row domain, without materializing it."""
 
     if not isinstance(visible, VisibleRange):
-        raise TypeError("visible rows requires a VisibleRange")
+        _argument_failure("visible rows requires a VisibleRange", parameter="visible")
     count = _row_count(row_count)
     first = min(visible.overscan_first, count)
     last = min(visible.overscan_end, count)
@@ -144,7 +174,7 @@ class KeyedScrollAnchor:
         target = _integer(row, name="scroll row")
         count = _row_count(row_count)
         if key_at is not None and not callable(key_at):
-            raise TypeError("key_at must be callable or None")
+            _argument_failure("key_at must be callable or None", parameter="key_at")
         if count == 0:
             self._row = 0
             self._key = None
@@ -167,9 +197,9 @@ class KeyedScrollAnchor:
     ) -> None:
         count = _row_count(row_count)
         if key_at is not None and not callable(key_at):
-            raise TypeError("key_at must be callable or None")
+            _argument_failure("key_at must be callable or None", parameter="key_at")
         if find_key is not None and not callable(find_key):
-            raise TypeError("find_key must be callable or None")
+            _argument_failure("find_key must be callable or None", parameter="find_key")
         if count == 0:
             self._row = 0
             self._key = None
@@ -179,7 +209,11 @@ class KeyedScrollAnchor:
             if found is not None:
                 position = _integer(found, name="resolved key row", minimum=0)
                 if position >= count:
-                    raise ValueError("resolved key row lies outside the model")
+                    _argument_failure(
+                        "resolved key row lies outside the model",
+                        parameter="resolved key row",
+                        context={"row_count": count},
+                    )
                 self._row = position
                 return
         self._row = min(self._row, count - 1)
@@ -246,7 +280,10 @@ class SelectionSet:
 
     def prune(self, contains_key: ContainsKey) -> int:
         if not callable(contains_key):
-            raise TypeError("selection prune predicate must be callable")
+            _argument_failure(
+                "selection prune predicate must be callable",
+                parameter="contains_key",
+            )
         discarded = [
             token
             for token, key in self._keys.items()

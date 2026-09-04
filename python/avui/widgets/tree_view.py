@@ -22,6 +22,7 @@ from avui.commands import (
 from avui.core import Point, Rect, Size
 from avui.core.persistence import JsonValue
 from avui.data import ModelError, StableKey, TreeModel
+from avui.errors import ArgumentError
 from avui.events import EventContext, EventRouter
 from avui.layout import EllipsisPlacement, LayoutContext
 from avui.render import Attr, Painter
@@ -105,7 +106,11 @@ def _bounded_text_bytes(value: str, maximum: int) -> str:
 
 def _safe_line(value: str, maximum: int) -> str:
     if not isinstance(value, str):
-        raise TypeError("tree-view text must be a string")
+        raise ArgumentError(
+            "tree-view text must be a string",
+            parameter="value",
+            source="avui.widgets.tree_view._safe_line",
+        )
     return _bounded_text_bytes(sanitize(value).replace("\n", " "), maximum)
 
 
@@ -171,7 +176,11 @@ def _normalize_indent(value: int) -> int:
 
 def _tree_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
-        raise TypeError("TreeView requires a WidgetConfig")
+        raise ArgumentError(
+            "TreeView requires a WidgetConfig",
+            parameter="config",
+            source="avui.widgets.TreeView.__init__",
+        )
     return replace(
         config,
         type_name="TreeView" if config.type_name == "Widget" else config.type_name,
@@ -219,11 +228,19 @@ class TreeView(DataWidget):
     ) -> None:
         if isinstance(model, str):
             if node_key != "id":
-                raise TypeError("tree-view node key cannot be supplied twice")
+                raise ArgumentError(
+                    "tree-view node key cannot be supplied twice",
+                    parameter="node_key",
+                    source="avui.widgets.TreeView.__init__",
+                )
             node_key = model
             model = None
         if model is not None and not isinstance(model, TreeModel):
-            raise TypeError("tree-view.model must be a TreeModel")
+            raise ArgumentError(
+                "tree-view.model must be a TreeModel",
+                parameter="model",
+                source="avui.widgets.TreeView.__init__",
+            )
         super().__init__(_tree_config(config))
         self._owned_model = model is None
         self._model = (
@@ -618,7 +635,9 @@ class TreeView(DataWidget):
 
     def move_cursor(self, delta: int) -> bool:
         if type(delta) is not int:
-            raise TypeError("tree cursor delta must be an integer")
+            raise self._public_argument_failure(
+                "move_cursor", "delta", "tree cursor delta must be an integer"
+            )
         if not self._projection or delta == 0:
             return False
         before = self._cursor.row
@@ -629,13 +648,17 @@ class TreeView(DataWidget):
 
     def move_cursor_page(self, pages: int) -> bool:
         if type(pages) is not int:
-            raise TypeError("tree cursor page delta must be an integer")
+            raise self._public_argument_failure(
+                "move_cursor_page", "pages", "tree cursor page delta must be an integer"
+            )
         page = max(1, self.content_rect.size.height - 1)
         return self.move_cursor(pages * page)
 
     def move_cursor_edge(self, end: bool) -> bool:
         if type(end) is not bool:
-            raise TypeError("tree cursor edge flag must be a boolean")
+            raise self._public_argument_failure(
+                "move_cursor_edge", "end", "tree cursor edge flag must be a boolean"
+            )
         if not self._projection:
             return False
         before = self._cursor.row
@@ -711,7 +734,11 @@ class TreeView(DataWidget):
 
     def replace_selection(self, keys: Sequence[object]) -> bool:
         if isinstance(keys, (str, bytes)) or not isinstance(keys, Sequence):
-            raise TypeError("tree selection replacement must be a sequence")
+            raise self._public_argument_failure(
+                "replace_selection",
+                "keys",
+                "tree selection replacement must be a sequence",
+            )
         if len(keys) > SelectionSet.MAX_SELECTIONS:
             raise WidgetError("tree-view.selection: selection bound exceeded")
         selected = SelectionSet()
@@ -730,7 +757,9 @@ class TreeView(DataWidget):
 
     def scroll_to(self, row: int) -> None:
         if type(row) is not int or row < 0:
-            raise TypeError("tree scroll row must be a non-negative integer")
+            raise self._public_argument_failure(
+                "scroll_to", "row", "tree scroll row must be a non-negative integer"
+            )
         self._scroll.scroll_to(row, len(self._projection), self._key_at)
         self.mark_invalidated(InvalidationClass.PAINT)
 
@@ -743,7 +772,9 @@ class TreeView(DataWidget):
 
     def scroll_rows(self, delta: int) -> bool:
         if type(delta) is not int:
-            raise TypeError("tree scroll delta must be an integer")
+            raise self._public_argument_failure(
+                "scroll_rows", "delta", "tree scroll delta must be an integer"
+            )
         if not self._projection or delta == 0:
             return False
         before = self._scroll.row
@@ -752,8 +783,14 @@ class TreeView(DataWidget):
         return before != self._scroll.row
 
     def click_row(self, row: int, content_x: int) -> bool:
-        if type(row) is not int or type(content_x) is not int:
-            raise TypeError("tree click coordinates must be integers")
+        if type(row) is not int:
+            raise self._public_argument_failure(
+                "click_row", "row", "tree click coordinates must be integers"
+            )
+        if type(content_x) is not int:
+            raise self._public_argument_failure(
+                "click_row", "content_x", "tree click coordinates must be integers"
+            )
         if not 0 <= row < len(self._projection):
             return False
         node = self._projection[row]

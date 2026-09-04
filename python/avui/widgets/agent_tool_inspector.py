@@ -31,6 +31,7 @@ from avui.data import (
     TableModel,
     is_gap_marker,
 )
+from avui.errors import ArgumentError
 from avui.layout import LayoutContext
 from avui.render import Painter
 from avui.runtime import Scheduler
@@ -76,8 +77,11 @@ class AgentToolInspectorConfig:
         )
         for name, value, minimum, maximum in values:
             if type(value) is not int or not minimum <= value <= maximum:
-                raise ValueError(
-                    f"agent-tool-inspector {name} must be in [{minimum}, {maximum}]"
+                raise ArgumentError(
+                    f"agent-tool-inspector {name} must be in [{minimum}, {maximum}]",
+                    parameter=name,
+                    source="avui.widgets.AgentToolInspectorConfig",
+                    context={"minimum": minimum, "maximum": maximum},
                 )
 
 
@@ -145,7 +149,11 @@ class AgentToolInspectorModel:
     ) -> None:
         self._config = config or AgentToolInspectorConfig()
         if not isinstance(self._config, AgentToolInspectorConfig):
-            raise TypeError("agent tool inspector config must be typed")
+            raise ArgumentError(
+                "agent tool inspector config must be typed",
+                parameter="config",
+                source="avui.widgets.AgentToolInspectorModel.__init__",
+            )
         self._redactor = Redactor(redaction)
         self._calls: deque[ToolCallRecord] = deque()
         self._retained_bytes = 0
@@ -457,7 +465,11 @@ class AgentToolInspectorStream:
         sequencer: StreamSequencerConfig | None = None,
     ) -> None:
         if not isinstance(model, AgentToolInspectorModel):
-            raise TypeError("tool inspector stream requires its typed model")
+            raise ArgumentError(
+                "tool inspector stream requires its typed model",
+                parameter="model",
+                source="avui.widgets.AgentToolInspectorStream.__init__",
+            )
         self.model = model
         self.adapter = EventStreamAdapter(
             RecordBuffer(capacity, EvictionPolicy.DROP_OLDEST),
