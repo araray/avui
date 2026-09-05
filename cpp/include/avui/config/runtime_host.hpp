@@ -112,6 +112,14 @@ struct RuntimeHostConfig {
     // Sensitive fields pass through this callback before capture. When empty,
     // the host uses the safe default of excluding every sensitive value.
     persistence::Redactor persistence_redactor;
+    // Application-level persistence.widget_state switch (ADR-0004 §3).
+    // Nullopt derives from persistence.widget_state (default off). Capture
+    // writes registration-declared widget state into the `widget-state`
+    // section (AVUI-WID-033).
+    std::optional<bool> persistence_widget_state;
+    // Per-entry widget-state byte ceiling (persistence.max_widget_state_bytes;
+    // default 65536, minimum 1024).
+    std::optional<std::uint64_t> persistence_max_widget_state_bytes;
     // Optional deterministic seam for tests/embedders. The returned value
     // must be non-empty UTF-8 text bounded to 256 characters.
     std::function<std::string()> agent_session_id_factory;

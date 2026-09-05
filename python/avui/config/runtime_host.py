@@ -60,6 +60,8 @@ from avui.persistence import (
     AuditSegmentStore,
     AuditStorageConfig,
     AuditStorageError,
+    DEFAULT_MAX_WIDGET_STATE_BYTES,
+    MINIMUM_MAX_WIDGET_STATE_BYTES,
     MultiInstancePolicy,
     ExportService,
     PersistenceObject,
@@ -73,9 +75,11 @@ from avui.persistence import (
     SnapshotSection,
     SnapshotStorageConfig,
     SnapshotStore,
+    WidgetStateCaptureObject,
     WriteResult,
     capture_snapshot_section,
     capture_declared_fields,
+    capture_widget_state_section,
 )
 from avui.render import DisplayList, FramePipeline, PipelineConfig
 from avui.runtime import (
@@ -144,6 +148,7 @@ from .plain_render import (
 )
 from .persistence_runtime import (
     RuntimeRestoreState,
+    WidgetStateRestorePolicy,
     prepare_agent_session_restore,
     prepare_runtime_restore,
 )
@@ -241,6 +246,8 @@ class RuntimeHostConfig:
     state_path: Path | None = None
     persistence_instance_id: str | None = None
     persistence_redactor: Redactor | None = None
+    persistence_widget_state: bool | None = None
+    persistence_max_widget_state_bytes: int | None = None
     agent_session_id_factory: Callable[[], str] | None = None
     confirmation_service: ModalConfirmationService | None = None
     interrupt_status_hint: Callable[[str], None] | None = None
@@ -347,6 +354,22 @@ class RuntimeHostConfig:
         ):
             raise TypeError(
                 "runtime host persistence redactor must be callable or None"
+            )
+        if (
+            self.persistence_widget_state is not None
+            and type(self.persistence_widget_state) is not bool
+        ):
+            raise TypeError(
+                "runtime host widget-state capture switch must be boolean or None"
+            )
+        if self.persistence_max_widget_state_bytes is not None and (
+            type(self.persistence_max_widget_state_bytes) is not int
+            or self.persistence_max_widget_state_bytes
+            < MINIMUM_MAX_WIDGET_STATE_BYTES
+        ):
+            raise ValueError(
+                "runtime host widget-state byte ceiling must be an integer of "
+                f"at least {MINIMUM_MAX_WIDGET_STATE_BYTES}"
             )
         if self.agent_session_id_factory is not None and not callable(
             self.agent_session_id_factory
@@ -816,6 +839,43 @@ def _persistence_write_interval_ms(plan: ConstructionPlan) -> int:
     return int(milliseconds)
 
 
+def _widget_state_policy(
+    plan: ConstructionPlan, config: RuntimeHostConfig
+) -> WidgetStateRestorePolicy:
+    """Resolve the ``persistence.widget_state`` application switch."""
+
+    declared = plan.value.get("persistence", {})
+    if not isinstance(declared, dict):
+        _fail("/persistence", "expected an object")
+    spelling = declared.get("widget_state")
+    if spelling is not None and spelling not in {"off", "capture"}:
+        _fail("/persistence/widget_state", "expected 'off' or 'capture'")
+    enabled = spelling == "capture" if spelling is not None else False
+    if config.persistence_widget_state is not None:
+        enabled = config.persistence_widget_state
+    declared_ceiling = declared.get("max_widget_state_bytes")
+    if declared_ceiling is not None:
+        if type(declared_ceiling) is not int:
+            _fail("/persistence/max_widget_state_bytes", "expected an integer")
+        if declared_ceiling < MINIMUM_MAX_WIDGET_STATE_BYTES:
+            _fail(
+                "/persistence/max_widget_state_bytes",
+                f"must be at least {MINIMUM_MAX_WIDGET_STATE_BYTES}",
+            )
+    maximum = (
+        declared_ceiling
+        if declared_ceiling is not None
+        else DEFAULT_MAX_WIDGET_STATE_BYTES
+    )
+    if config.persistence_max_widget_state_bytes is not None:
+        maximum = config.persistence_max_widget_state_bytes
+    try:
+        return WidgetStateRestorePolicy(enabled, maximum)
+    except (TypeError, ValueError) as error:
+        _fail("/persistence/widget_state", str(error))
+        raise AssertionError("unreachable") from error
+
+
 def _application_version(plan: ConstructionPlan) -> str:
     application = plan.value.get("application")
     if not isinstance(application, dict):
@@ -970,8 +1030,19 @@ class DeclarativeRuntimeHost:
         self._agent_session_created_ms = 0
         self._agent_model_default = _declared_agent_model_settings(plan)
         self._agent_model_settings = deepcopy(self._agent_model_default)
+        self.widget_registry = (
+            core_widget_registry()
+            if self.config.widget_registry is None
+            else self.config.widget_registry
+        )
+        self._widget_state_policy = _widget_state_policy(plan, self.config)
+        self._widget_state_section: SnapshotSection | None = None
+        self._last_widget_state_fields: dict[str, object] | None = None
         self.persistence_state: RuntimeRestoreState = prepare_runtime_restore(
-            plan, None
+            plan,
+            None,
+            registry=self.widget_registry,
+            widget_state=self._widget_state_policy,
         )
         self._initialize_persistence()
         self._initialize_agent_session()
@@ -1036,11 +1107,6 @@ class DeclarativeRuntimeHost:
         )
 
         self.models: RuntimeModelGraph = instantiate_model_graph(plan, self.application)
-        self.widget_registry = (
-            core_widget_registry()
-            if self.config.widget_registry is None
-            else self.config.widget_registry
-        )
         self.forest: RuntimeWidgetForest = instantiate_widget_forest(
             plan,
             registry=self.widget_registry,
@@ -1651,6 +1717,7 @@ class DeclarativeRuntimeHost:
             self.persistence_state.declarations.empty
             and not approval_policy
             and not agent_profile
+            and not self._widget_state_policy.enabled
         ):
             return
         if not _persistence_enabled(self.plan, self.config.persistence_enabled):
@@ -1700,7 +1767,12 @@ class DeclarativeRuntimeHost:
             session = selected_snapshot.sections.get("agent-session")
             if session is not None:
                 self._retained_agent_session_fields = dict(session.fields)
-        self.persistence_state = prepare_runtime_restore(self.plan, selected_snapshot)
+        self.persistence_state = prepare_runtime_restore(
+            self.plan,
+            selected_snapshot,
+            registry=self.widget_registry,
+            widget_state=self._widget_state_policy,
+        )
         if agent_session.migration_diagnostics:
             self.persistence_state = replace(
                 self.persistence_state,
@@ -1714,6 +1786,7 @@ class DeclarativeRuntimeHost:
                 f"persistence migration [{migration_diagnostic.code.value}]: "
                 f"{migration_diagnostic.message}"
             )
+        self._diagnose_widget_state(self.persistence_state)
         for restore_diagnostic in self.persistence_state.plan.diagnostics:
             self.diagnose(
                 f"persistence restore [{restore_diagnostic.code.value}]: "
@@ -2197,17 +2270,92 @@ class DeclarativeRuntimeHost:
             redactor=redactor,
         )
 
+    def _capture_widget_state_section(
+        self, view_scope: str | None = None
+    ) -> SnapshotSection | None:
+        """Capture registration-declared state (AVUI-WID-033; ADR-0004 §3)."""
+
+        if not self._widget_state_policy.enabled:
+            return None
+        forest = getattr(self, "forest", None)
+        if forest is None:
+            return None
+        selected = self._selected_view_widget_ids() if view_scope is not None else None
+        entries: list[WidgetStateCaptureObject] = []
+        for stable_id in forest.widget_ids:
+            if selected is not None and stable_id not in selected:
+                continue
+            widget = self.forest.find(stable_id)
+            if widget is None:
+                continue
+            registration = self.widget_registry.lookup_by_type_name(
+                widget.type_name
+            )
+            if registration is None or not registration.persisted_fields:
+                continue
+            values: dict[str, object] = {}
+            for item in registration.persisted_fields:
+                if item.sensitivity is Sensitivity.SECRET:
+                    continue
+                try:
+                    values[item.key] = widget.capture_persistence_field(item.key)
+                except (TypeError, ValueError, RuntimeError) as error:
+                    self.diagnose(
+                        "widget-state capture excluded field "
+                        f"{stable_id}.{item.key}: {error}"
+                    )
+            entries.append(
+                WidgetStateCaptureObject(
+                    stable_id,
+                    registration.name,
+                    registration.state_version,
+                    tuple(registration.persisted_fields),
+                    values,
+                )
+            )
+        try:
+            result = capture_widget_state_section(
+                entries,
+                max_state_bytes=self._widget_state_policy.max_state_bytes,
+                redactor=self.config.persistence_redactor or _exclude_sensitive,
+            )
+        except Exception as error:
+            self.diagnose(f"widget-state capture failed: {error}")
+            return None
+        for diagnostic in result.diagnostics:
+            self.diagnose(
+                f"widget-state capture [{diagnostic.code.value}]: "
+                f"{diagnostic.message}"
+            )
+        return result.section
+
+    def _diagnose_widget_state(self, state: RuntimeRestoreState) -> None:
+        for diagnostic in state.widget_state_diagnostics:
+            self.diagnose(
+                f"persistence widget-state [{diagnostic.code.value}]: "
+                f"{diagnostic.message}"
+            )
+        outcomes = state.widget_state_outcomes
+        if outcomes is not None:
+            self.diagnose(
+                "persistence widget-state restore outcomes: "
+                f"{outcomes.applied} applied, {outcomes.defaulted} defaulted, "
+                f"{outcomes.ignored} ignored"
+            )
+
     def _capture_control_snapshot(self, target: str) -> SnapshotEnvelope:
         store = self.persistence_store
         if store is None or not store.active:
             raise RuntimeError("snapshot persistence is unavailable")
         if target == self._application_address():
             section = self._capture_persistence_section()
+            widget_state = self._capture_widget_state_section()
         elif target == self._selected_view_address():
             section = self._capture_persistence_section(self.view.id)
+            widget_state = self._capture_widget_state_section(self.view.id)
         else:
             raise ValueError("snapshot target is not the active app or view")
-        return self._make_persistence_snapshot(section)
+        return self._make_persistence_snapshot(section, widget_state)
 
     def _resolve_control_snapshot(
         self, target: str, address: str
@@ -2227,7 +2375,12 @@ class DeclarativeRuntimeHost:
         address: str,
         snapshot: SnapshotEnvelope,
     ) -> SnapshotRestoreResult:
-        restored = prepare_runtime_restore(self.plan, snapshot)
+        restored = prepare_runtime_restore(
+            self.plan,
+            snapshot,
+            registry=self.widget_registry,
+            widget_state=self._widget_state_policy,
+        )
         view_only = target == self._selected_view_address()
         if not view_only and target != self._application_address():
             raise ValueError("snapshot target is not the active app or view")
@@ -2279,6 +2432,7 @@ class DeclarativeRuntimeHost:
                 f"persistence restore [{restore_diagnostic.code.value}]: "
                 f"{restore_diagnostic.message}"
             )
+        self._diagnose_widget_state(restored)
         self._last_persistence_fields = dict(current.fields)
         if self.persistence_coalescer is not None:
             try:
@@ -2292,9 +2446,17 @@ class DeclarativeRuntimeHost:
         self._restore_generation += 1
         return SnapshotRestoreResult(address, self._restore_generation)
 
-    def _make_persistence_snapshot(self, section: SnapshotSection) -> SnapshotEnvelope:
+    def _make_persistence_snapshot(
+        self,
+        section: SnapshotSection,
+        widget_state: SnapshotSection | None = None,
+    ) -> SnapshotEnvelope:
         created_ms = time.time_ns() // 1_000_000
         sections = {"widgets": section}
+        if widget_state is None:
+            widget_state = self._capture_widget_state_section()
+        if widget_state is not None:
+            sections["widget-state"] = widget_state
         remembered = getattr(self, "remembered_policy", None)
         if isinstance(remembered, RememberedPolicyRegistry):
             sections["agent-session"] = remembered.snapshot_section(
@@ -2416,6 +2578,7 @@ class DeclarativeRuntimeHost:
                     not self.persistence_state.declarations.empty
                     or _approval_policy_configured(self.plan, self.config)
                     or _application_value(self.plan, "profile") == "agent-repl"
+                    or self._widget_state_policy.enabled
                 )
                 and _persistence_enabled(self.plan, self.config.persistence_enabled)
             ),
@@ -2440,6 +2603,22 @@ class DeclarativeRuntimeHost:
                 "trusted": self.config.approval_trusted,
             },
             "restore": self.persistence_state.plan.inspect(),
+            "widget_state": {
+                "mode": (
+                    "capture" if self._widget_state_policy.enabled else "off"
+                ),
+                "max_state_bytes": self._widget_state_policy.max_state_bytes,
+                "outcomes": (
+                    {
+                        "applied": outcomes.applied,
+                        "defaulted": outcomes.defaulted,
+                        "ignored": outcomes.ignored,
+                    }
+                    if (outcomes := self.persistence_state.widget_state_outcomes)
+                    is not None
+                    else None
+                ),
+            },
             "migration_diagnostics": [
                 {
                     "code": diagnostic.code.value,
@@ -2502,16 +2681,22 @@ class DeclarativeRuntimeHost:
         try:
             section = self._capture_persistence_section()
             fields = dict(section.fields)
+            widget_state = self._capture_widget_state_section()
+            widget_fields = (
+                dict(widget_state.fields) if widget_state is not None else {}
+            )
             profile_fields = self._agent_profile_fields_for_snapshot()
             if (
                 self._last_persistence_fields == fields
+                and self._last_widget_state_fields == widget_fields
                 and self._last_agent_profile_fields == profile_fields
             ):
                 return
             self._last_persistence_fields = fields
+            self._last_widget_state_fields = widget_fields
             self._last_agent_profile_fields = profile_fields
             coalescer.notify(
-                self._make_persistence_snapshot(section),
+                self._make_persistence_snapshot(section, widget_state),
                 now_ms=self.application.clock.now_ms,
             )
             self._schedule_persistence_poll()
@@ -2537,6 +2722,10 @@ class DeclarativeRuntimeHost:
         try:
             self._last_persistence_fields = dict(
                 self._capture_persistence_section().fields
+            )
+            widget_state = self._capture_widget_state_section()
+            self._last_widget_state_fields = (
+                dict(widget_state.fields) if widget_state is not None else {}
             )
             self._last_agent_profile_fields = self._agent_profile_fields_for_snapshot()
             self._persistence_tracking = True

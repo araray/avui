@@ -25,6 +25,9 @@
 #include <avui/events/channels.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/persistence/snapshot.hpp>
+#include <avui/persistence/widget_state.hpp>
+#include <avui/widget/registry.hpp>
+#include <avui/widgets/builtins.hpp>
 #include <avui/style/engine.hpp>
 #include <avui/tags/selection.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -2454,6 +2457,330 @@ TEST(ConfigRuntimeHost, FailedFirstFrameRestoresBackendAndTerminates) {
     EXPECT_EQ(host.application().state(), AppState::TERMINATED);
     EXPECT_FALSE(host.providers().started());
     EXPECT_EQ(host.tree().mounted_count(), 0u);
+}
+
+// --- custom-widget persisted state (AVUI-WID-033; ADR-0004) ------------------
+
+class SparklineStateWidget final : public Widget {
+  public:
+    explicit SparklineStateWidget(WidgetConfig config)
+        : Widget(std::move(config)),
+          last_value_(&properties(), "last_value",
+                      PropertyDeclaration<double>{}),
+          show_last_(&properties(), "show_last",
+                     PropertyDeclaration<bool>{true}) {
+        declare_persistence_field(PersistenceField{
+            "last_value", "float", nlohmann::json(0.0), Sensitivity::Public,
+            ""});
+        declare_persistence_field(PersistenceField{
+            "show_last", "boolean", nlohmann::json(true), Sensitivity::Public,
+            ""});
+    }
+
+    Property<double> last_value_;
+    Property<bool> show_last_;
+};
+
+WidgetRegistration sparkline_state_registration() {
+    WidgetRegistration registration;
+    registration.name = "acme-sparkline";
+    registration.config_schema = "avui.widget/acme-sparkline.config/v1";
+    registration.config_schema_document = {
+        {"$id", "avui.widget/acme-sparkline.config/v1"},
+        {"type", "object"},
+        {"required", nlohmann::json::array({"type", "id"})},
+        {"additionalProperties", false},
+        {"properties",
+         {{"type", {{"const", "acme-sparkline"}}},
+          {"id", {{"type", "string"}}}}}};
+    registration.state_version = 2;
+    registration.minimum_state_version = 0;
+    registration.origin = "app";
+    registration.persisted_fields = {
+        {"last_value", "float", nlohmann::json(0.0), Sensitivity::Public,
+         WidgetStatePhase::Mounted},
+        {"show_last", "boolean", nlohmann::json(true), Sensitivity::Public,
+         WidgetStatePhase::Builder},
+    };
+    registration.state_migrations = {
+        {0,
+         [](const nlohmann::json& state) {
+             nlohmann::json migrated = nlohmann::json::object();
+             for (const auto& [key, value] : state.items()) {
+                 if (key != "window") {
+                     migrated[key] = value;
+                 }
+             }
+             return migrated;
+         }},
+        {1,
+         [](const nlohmann::json& state) {
+             nlohmann::json migrated = state;
+             if (!migrated.contains("show_last")) {
+                 migrated["show_last"] = true;
+             }
+             return migrated;
+         }},
+    };
+    registration.configured_factory = [](WidgetConfig config) {
+        return std::unique_ptr<Widget>(
+            std::make_unique<SparklineStateWidget>(std::move(config)));
+    };
+    return registration;
+}
+
+std::shared_ptr<WidgetRegistry> sparkline_host_registry() {
+    auto registry = std::make_shared<WidgetRegistry>();
+    const RegistrationResult builtins =
+        widgets::register_builtin_widgets(*registry);
+    (void)builtins;
+    (void)registry->add(sparkline_state_registration());
+    return registry;
+}
+
+ConstructionPlan sparkline_state_plan(const WidgetRegistry& registry) {
+    SourceResult parsed = parse_app_source(
+        R"yaml(
+schema: avui.app/v1
+application: {name: Widget State, id: com.example.widget-state, profile: core, version: 1.0.0}
+views:
+  main:
+    children:
+      - {type: acme-sparkline, id: metrics-spark}
+)yaml",
+        "widget-state-host-test.yaml");
+    if (!parsed.document.has_value()) {
+        throw std::runtime_error("widget-state test source did not parse");
+    }
+    ConstructionPlanOptions options;
+    options.catalog = declarative_catalog(registry);
+    ConstructionResult built = build_app_construction_plan(
+        std::move(*parsed.document), options);
+    if (!built.ok()) {
+        throw std::runtime_error(
+            "widget-state test source did not produce a clean plan: " +
+            (built.source.diagnostics.empty()
+                 ? std::string("no diagnostics")
+                 : built.source.diagnostics.front().message));
+    }
+    return std::move(*built.plan);
+}
+
+ConstructionPlan widget_state_off_plan(const WidgetRegistry& registry) {
+    SourceResult parsed = parse_app_source(
+        R"yaml(
+schema: avui.app/v1
+application: {name: Widget State, id: com.example.widget-state, profile: core, version: 1.0.0}
+models:
+  rows:
+    type: table
+    key: id
+    values: [{id: a}]
+    columns: [{key: id, name: ID, type: string}]
+persistence:
+  fields:
+    - {key: rows-table.columns, type: column-widths, default: auto, sensitivity: public}
+views:
+  main:
+    children:
+      - type: stack
+        id: panel
+        children:
+          - {type: acme-sparkline, id: metrics-spark}
+          - {type: table, id: rows-table, model: model:rows, row_key: id}
+)yaml",
+        "widget-state-off-test.yaml");
+    if (!parsed.document.has_value()) {
+        throw std::runtime_error("widget-state off test source did not parse");
+    }
+    ConstructionPlanOptions options;
+    options.catalog = declarative_catalog(registry);
+    ConstructionResult built =
+        build_app_construction_plan(std::move(*parsed.document), options);
+    if (!built.ok()) {
+        throw std::runtime_error(
+            "widget-state off test did not produce a clean plan");
+    }
+    return std::move(*built.plan);
+}
+
+nlohmann::json widget_state_fixture(const std::string& name) {
+#ifndef AVUI_PERSISTENCE_DATA_DIR
+#define AVUI_PERSISTENCE_DATA_DIR "./"
+#endif
+    std::ifstream stream(std::filesystem::path(AVUI_PERSISTENCE_DATA_DIR) /
+                         name);
+    EXPECT_TRUE(stream.good());
+    nlohmann::json document = nlohmann::json::parse(stream);
+    return document.at("fields");
+}
+
+persistence::SnapshotEnvelope
+widget_state_snapshot_envelope(nlohmann::json fields) {
+    persistence::SnapshotEnvelope envelope;
+    envelope.snapshot_id = "snap-widget-state";
+    envelope.app = "com.example.widget-state";
+    envelope.created_ms = 1;
+    envelope.app_version = "1.0.0";
+    envelope.sections.emplace(
+        "widget-state",
+        persistence::SnapshotSection{"avui.widget-state/v1", 1,
+                                     std::move(fields)});
+    return envelope;
+}
+
+TEST(ConfigRuntimeHost, RestoresMigratedCustomWidgetState) {
+    const auto registry = sparkline_host_registry();
+    RuntimeStateDirectory state;
+    state.write(widget_state_snapshot_envelope(
+        widget_state_fixture("widget_state_v0.json")));
+
+    RuntimeHostConfig config;
+    config.activate_providers = false;
+    config.state_path = state.path();
+    config.persistence_instance_id = "widget-state-restore";
+    config.persistence_widget_state = true;
+    config.widget_registry = registry.get();
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{40, 8}, "1.0", 16});
+    DeclarativeRuntimeHost host(
+        sparkline_state_plan(*registry), backend, clock, std::move(config));
+    host.start();
+
+    auto* widget = dynamic_cast<SparklineStateWidget*>(
+        host.widgets().find("metrics-spark"));
+    ASSERT_NE(widget, nullptr);
+    // The stored v0 entry migrated in memory: `window` dropped, `show_last`
+    // added by the 1->2 step, `last_value` applied to the mounted property.
+    EXPECT_EQ(widget->capture_persistence_field("last_value"), 1.5);
+    EXPECT_EQ(widget->show_last_.get(), true);
+    const nlohmann::json inspection = host.persistence_inspection();
+    EXPECT_EQ(inspection.at("widget_state").at("mode"), "capture");
+    EXPECT_EQ(inspection.at("widget_state").at("outcomes"),
+              nlohmann::json({{"applied", 1},
+                              {"defaulted", 0},
+                              {"ignored", 0}}));
+    EXPECT_EQ(inspection.at("widget_state").at("max_state_bytes"), 65536);
+    ASSERT_NE(host.request_shutdown("widget-state restore test"),
+              PostResult::Rejected);
+    while (host.application().state() == AppState::RUNNING) {
+        (void)host.run_cycle();
+    }
+}
+
+TEST(ConfigRuntimeHost, HigherStoredVersionResetsOnlyTheAffectedWidget) {
+    const auto registry = sparkline_host_registry();
+    nlohmann::json fields = widget_state_fixture("widget_state_v2.json");
+    fields["metrics-spark"]["state_version"] = 3;
+    RuntimeStateDirectory state;
+    state.write(widget_state_snapshot_envelope(std::move(fields)));
+
+    RuntimeHostConfig config;
+    config.activate_providers = false;
+    config.state_path = state.path();
+    config.persistence_instance_id = "widget-state-future";
+    config.persistence_widget_state = true;
+    config.widget_registry = registry.get();
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{40, 8}, "1.0", 16});
+    DeclarativeRuntimeHost host(
+        sparkline_state_plan(*registry), backend, clock, std::move(config));
+    host.start();
+
+    auto* widget = dynamic_cast<SparklineStateWidget*>(
+        host.widgets().find("metrics-spark"));
+    ASSERT_NE(widget, nullptr);
+    EXPECT_EQ(widget->capture_persistence_field("last_value"), 0.0);
+    EXPECT_EQ(widget->show_last_.get(), true);
+    const nlohmann::json inspection = host.persistence_inspection();
+    EXPECT_EQ(inspection.at("widget_state").at("outcomes"),
+              nlohmann::json({{"applied", 0},
+                              {"defaulted", 1},
+                              {"ignored", 0}}));
+    // The WID-033 rejection is a named log entry, not a crash.
+    bool named = false;
+    for (const auto& message : host.diagnostics()) {
+        if (message.find("unsupported-newer-version") != std::string::npos &&
+            message.find("newer than supported 0..2") != std::string::npos) {
+            named = true;
+        }
+    }
+    EXPECT_TRUE(named);
+    ASSERT_NE(host.request_shutdown("widget-state future test"),
+              PostResult::Rejected);
+    while (host.application().state() == AppState::RUNNING) {
+        (void)host.run_cycle();
+    }
+}
+
+TEST(ConfigRuntimeHost, CaptureWritesWidgetStateAtCurrentVersion) {
+    const auto registry = sparkline_host_registry();
+    RuntimeStateDirectory state;
+    RuntimeHostConfig config;
+    config.activate_providers = false;
+    config.state_path = state.path();
+    config.persistence_instance_id = "widget-state-capture";
+    config.persistence_widget_state = true;
+    config.widget_registry = registry.get();
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{40, 8}, "1.0", 16});
+    {
+        DeclarativeRuntimeHost host(
+            sparkline_state_plan(*registry), backend, clock, config);
+        host.start();
+        auto* widget = dynamic_cast<SparklineStateWidget*>(
+            host.widgets().find("metrics-spark"));
+        ASSERT_NE(widget, nullptr);
+        ASSERT_TRUE(widget->last_value_.set(1.5));
+        (void)host.run_cycle();
+        ASSERT_NE(host.request_shutdown("widget-state capture test"),
+                  PostResult::Rejected);
+        while (host.application().state() == AppState::RUNNING) {
+            (void)host.run_cycle();
+        }
+    }
+    const persistence::SnapshotEnvelope saved = state.read(
+        "com.example.widget-state");
+    ASSERT_EQ(saved.sections.count("widget-state"), 1u);
+    const persistence::SnapshotSection& section =
+        saved.sections.at("widget-state");
+    EXPECT_EQ(section.schema, "avui.widget-state/v1");
+    ASSERT_EQ(section.fields.size(), 1u);
+    EXPECT_EQ(section.fields.at("metrics-spark"),
+              nlohmann::json({
+                  {"type", "acme-sparkline"},
+                  {"state_version", 2},
+                  {"state",
+                   {{"last_value", 1.5}, {"show_last", true}}},
+              }));
+    // Byte-stable with the shared cross-runtime v2 fixture (ADR-0004 §9a).
+    EXPECT_EQ(section.fields, widget_state_fixture("widget_state_v2.json"));
+}
+
+TEST(ConfigRuntimeHost, CaptureModeOffWritesNoWidgetStateSection) {
+    const auto registry = sparkline_host_registry();
+    RuntimeStateDirectory state;
+    RuntimeHostConfig config;
+    config.activate_providers = false;
+    config.state_path = state.path();
+    config.persistence_instance_id = "widget-state-off";
+    config.persistence_widget_state = false;
+    config.widget_registry = registry.get();
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{40, 8}, "1.0", 16});
+    {
+        DeclarativeRuntimeHost host(
+            widget_state_off_plan(*registry), backend, clock, config);
+        host.start();
+        ASSERT_NE(host.request_shutdown("widget-state off test"),
+                  PostResult::Rejected);
+        while (host.application().state() == AppState::RUNNING) {
+            (void)host.run_cycle();
+        }
+    }
+    const persistence::SnapshotEnvelope saved =
+        state.read("com.example.widget-state");
+    EXPECT_EQ(saved.sections.count("widget-state"), 0u);
 }
 
 } // namespace

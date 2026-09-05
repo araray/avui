@@ -10,8 +10,13 @@
 #include <avui/config/validation.hpp>
 #include <avui/persistence/migration.hpp>
 #include <avui/persistence/restore.hpp>
+#include <avui/persistence/widget_state.hpp>
 
-namespace avui::config {
+namespace avui {
+
+class WidgetRegistry;
+
+namespace config {
 
 class RuntimePersistenceError : public std::runtime_error {
   public:
@@ -60,6 +65,19 @@ struct RuntimeRestoreState {
     RuntimePersistenceDeclarations declarations;
     persistence::RestorePlan plan;
     std::vector<persistence::MigrationDiagnostic> migration_diagnostics;
+    // Bounded per-widget widget-state diagnostics and outcome counts
+    // (AVUI-WID-033; ADR-0004 §5/§7). Empty/nullopt when no widget-state
+    // section was present.
+    std::vector<persistence::WidgetStateDiagnostic> widget_state_diagnostics;
+    std::optional<persistence::WidgetStateOutcomes> widget_state_outcomes;
+};
+
+// Application-level persistence.widget_state switch (ADR-0004 §3). Default
+// off: byte-identical behavior, no new serialization surface.
+struct WidgetStateRestorePolicy {
+    bool enabled = false;
+    std::uint64_t max_state_bytes =
+        persistence::kDefaultMaxWidgetStateBytes;
 };
 
 struct AgentSessionRestore {
@@ -79,6 +97,9 @@ AgentSessionRestore prepare_agent_session_restore(
 // defaults while retaining their typed diagnostics.
 RuntimeRestoreState prepare_runtime_restore(
     const ConstructionPlan& plan,
-    const std::optional<persistence::SnapshotEnvelope>& snapshot);
+    const std::optional<persistence::SnapshotEnvelope>& snapshot,
+    const WidgetRegistry* registry = nullptr,
+    WidgetStateRestorePolicy widget_state = {});
 
-} // namespace avui::config
+} // namespace config
+} // namespace avui

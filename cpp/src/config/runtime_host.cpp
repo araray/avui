@@ -40,6 +40,7 @@
 #include <avui/persistence/capture.hpp>
 #include <avui/persistence/audit_storage.hpp>
 #include <avui/persistence/storage.hpp>
+#include <avui/persistence/widget_state.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/style/engine.hpp>
 #include <avui/tags/index.hpp>
@@ -285,6 +286,46 @@ persistence_storage_config(const ConstructionPlan& plan,
         selected.state_path = config.state_path;
     }
     return selected;
+}
+
+WidgetStateRestorePolicy
+widget_state_policy(const ConstructionPlan& plan,
+                    const RuntimeHostConfig& config) {
+    WidgetStateRestorePolicy policy;
+    const auto declared = plan.value.find("persistence");
+    if (declared != plan.value.end()) {
+        if (!declared->is_object()) {
+            fail("/persistence", "must be an object");
+        }
+        const auto spelling = declared->find("widget_state");
+        if (spelling != declared->end()) {
+            if (!spelling->is_string() ||
+                (spelling->get_ref<const std::string&>() != "off" &&
+                 spelling->get_ref<const std::string&>() != "capture")) {
+                fail("/persistence/widget_state",
+                     "must be 'off' or 'capture'");
+            }
+            policy.enabled = spelling->get_ref<const std::string&>() ==
+                             "capture";
+        }
+        const auto ceiling = declared->find("max_widget_state_bytes");
+        if (ceiling != declared->end()) {
+            if (!ceiling->is_number_unsigned() ||
+                ceiling->get<std::uint64_t>() <
+                    persistence::kMinimumMaxWidgetStateBytes) {
+                fail("/persistence/max_widget_state_bytes",
+                     "must be an integer of at least 1024");
+            }
+            policy.max_state_bytes = ceiling->get<std::uint64_t>();
+        }
+    }
+    if (config.persistence_widget_state.has_value()) {
+        policy.enabled = *config.persistence_widget_state;
+    }
+    if (config.persistence_max_widget_state_bytes.has_value()) {
+        policy.max_state_bytes = *config.persistence_max_widget_state_bytes;
+    }
+    return policy;
 }
 
 std::uint64_t persistence_write_interval_ms(const ConstructionPlan& plan) {
@@ -724,9 +765,12 @@ class DeclarativeRuntimeHost::Impl {
         }
         agent_model_default_ = declared_agent_model_settings();
         agent_model_settings_ = agent_model_default_;
+        // Registration metadata is consulted by persistence restore planning
+        // (AVUI-WID-033); the registry must exist before the snapshot is
+        // planned. Metadata only — no factory runs here (ADR-0004 §8).
+        initialize_registry();
         initialize_persistence();
         initialize_agent_session();
-        initialize_registry();
         initialize_graph();
         initialize_runtime();
     }
@@ -868,10 +912,13 @@ class DeclarativeRuntimeHost::Impl {
     }
 
     void initialize_persistence() {
-        persistence_state_ = prepare_runtime_restore(plan_, std::nullopt);
+        widget_state_policy_ =
+            widget_state_policy(plan_, config_);
+        persistence_state_ = prepare_runtime_restore(
+            plan_, std::nullopt, widget_registry_, widget_state_policy_);
         const bool approval_policy = approval_policy_configured(plan_, config_);
         if (persistence_state_.declarations.empty() && !approval_policy &&
-            !agent_repl_profile(plan_)) {
+            !agent_repl_profile(plan_) && !widget_state_policy_.enabled) {
             return;
         }
         if (!persistence_enabled(plan_, config_)) {
@@ -917,7 +964,9 @@ class DeclarativeRuntimeHost::Impl {
                 retained_agent_session_fields_ = session->second.fields;
             }
         }
-        persistence_state_ = prepare_runtime_restore(plan_, selected_snapshot);
+        persistence_state_ = prepare_runtime_restore(
+            plan_, selected_snapshot, widget_registry_,
+            widget_state_policy_);
         persistence_state_.migration_diagnostics.insert(
             persistence_state_.migration_diagnostics.end(),
             agent_session.migration_diagnostics.begin(),
@@ -933,6 +982,7 @@ class DeclarativeRuntimeHost::Impl {
                      std::string(persistence::to_string(diagnostic.code)) +
                      "] " + diagnostic.message);
         }
+        diagnose_widget_state(persistence_state_);
         if (persistence_store_->active()) {
             persistence_coalescer_ =
                 std::make_unique<persistence::SnapshotSaveCoalescer>(
@@ -1655,8 +1705,88 @@ class DeclarativeRuntimeHost::Impl {
             "avui.widgets/v1", 1, objects, persistence_redactor());
     }
 
+    std::optional<persistence::SnapshotSection> capture_widget_state_section(
+        std::optional<std::string_view> view_scope = std::nullopt) {
+        // Registration-declared widget state (AVUI-WID-033; ADR-0004 §3).
+        if (!widget_state_policy_.enabled || forest_ == nullptr) {
+            return std::nullopt;
+        }
+        const std::set<std::string> selected =
+            view_scope ? selected_view_widget_ids() : std::set<std::string>{};
+        std::vector<persistence::WidgetStateCaptureObject> entries;
+        for (const std::string& stable_id : forest_->widget_ids()) {
+            if (view_scope && selected.count(stable_id) == 0) {
+                continue;
+            }
+            const Widget* widget = forest_->find(stable_id);
+            if (widget == nullptr) {
+                continue;
+            }
+            const WidgetRegistration* registration =
+                widget_registry_->lookup_by_type_name(widget->type_name());
+            if (registration == nullptr ||
+                registration->persisted_fields.empty()) {
+                continue;
+            }
+            persistence::WidgetStateCaptureObject entry;
+            entry.stable_id = stable_id;
+            entry.widget_type = registration->name;
+            entry.state_version = registration->state_version;
+            entry.fields = registration->persisted_fields;
+            for (const WidgetPersistedField& field :
+                 registration->persisted_fields) {
+                if (field.sensitivity == Sensitivity::Secret) {
+                    continue;
+                }
+                try {
+                    entry.values[field.key] =
+                        widget->capture_persistence_field(field.key);
+                } catch (const std::exception& error) {
+                    diagnose("widget-state capture excluded field " +
+                             stable_id + "." + field.key + ": " +
+                             error.what());
+                }
+            }
+            entries.push_back(std::move(entry));
+        }
+        try {
+            persistence::WidgetStateCaptureResult result =
+                persistence::capture_widget_state_section(
+                    entries, widget_state_policy_.max_state_bytes,
+                    persistence_redactor());
+            for (const auto& diagnostic : result.diagnostics) {
+                diagnose(std::string("widget-state capture [") +
+                         persistence::to_string(diagnostic.code) +
+                         "]: " + diagnostic.message);
+            }
+            return result.section;
+        } catch (const std::exception& error) {
+            diagnose(std::string("widget-state capture failed: ") +
+                     error.what());
+            return std::nullopt;
+        }
+    }
+
+    void diagnose_widget_state(const RuntimeRestoreState& state) {
+        for (const auto& diagnostic : state.widget_state_diagnostics) {
+            diagnose(std::string("persistence widget-state [") +
+                     persistence::to_string(diagnostic.code) +
+                     "]: " + diagnostic.message);
+        }
+        if (state.widget_state_outcomes.has_value()) {
+            diagnose(
+                "persistence widget-state restore outcomes: " +
+                std::to_string(state.widget_state_outcomes->applied) +
+                " applied, " +
+                std::to_string(state.widget_state_outcomes->defaulted) +
+                " defaulted, " +
+                std::to_string(state.widget_state_outcomes->ignored) +
+                " ignored");
+        }
+    }
+
     persistence::SnapshotEnvelope
-    capture_control_snapshot(std::string_view target) const {
+    capture_control_snapshot(std::string_view target) {
         if (persistence_store_ == nullptr || !persistence_store_->active()) {
             throw std::runtime_error("snapshot persistence is unavailable");
         }
@@ -1689,7 +1819,8 @@ class DeclarativeRuntimeHost::Impl {
     control::SnapshotRestoreResult restore_control_snapshot(
         std::string_view target, std::string_view address,
         const persistence::SnapshotEnvelope& snapshot) {
-        RuntimeRestoreState restored = prepare_runtime_restore(plan_, snapshot);
+        RuntimeRestoreState restored = prepare_runtime_restore(
+            plan_, snapshot, widget_registry_, widget_state_policy_);
         const bool view_only = target == selected_view_address();
         if (!view_only && target != application_address()) {
             throw std::invalid_argument(
@@ -1769,6 +1900,7 @@ class DeclarativeRuntimeHost::Impl {
                      std::string(persistence::to_string(diagnostic.code)) +
                      "] " + diagnostic.message);
         }
+        diagnose_widget_state(persistence_state_);
         if (persistence_coalescer_ != nullptr) {
             try {
                 persistence_coalescer_->notify(
@@ -1784,13 +1916,23 @@ class DeclarativeRuntimeHost::Impl {
     }
 
     persistence::SnapshotEnvelope
-    make_persistence_snapshot(persistence::SnapshotSection section) const {
+    make_persistence_snapshot(
+        persistence::SnapshotSection section,
+        std::optional<persistence::SnapshotSection> widget_state =
+            std::nullopt) {
         persistence::SnapshotEnvelope snapshot;
         snapshot.snapshot_id = snapshot_id();
         snapshot.app = std::string(app_.app_id());
         snapshot.created_ms = wall_time_ms();
         snapshot.app_version = application_version(plan_);
         snapshot.sections.emplace("widgets", std::move(section));
+        if (!widget_state.has_value()) {
+            widget_state = capture_widget_state_section();
+        }
+        if (widget_state.has_value()) {
+            snapshot.sections.emplace("widget-state",
+                                      std::move(*widget_state));
+        }
         if (remembered_policy_ != nullptr) {
             snapshot.sections.emplace(
                 "agent-session",
@@ -1894,6 +2036,19 @@ class DeclarativeRuntimeHost::Impl {
     }
 
     nlohmann::json persistence_inspection() const {
+        nlohmann::json widget_state_outcomes = nlohmann::json(nullptr);
+        if (persistence_state_.widget_state_outcomes.has_value()) {
+            widget_state_outcomes = {
+                {"applied", persistence_state_.widget_state_outcomes->applied},
+                {"defaulted",
+                 persistence_state_.widget_state_outcomes->defaulted},
+                {"ignored", persistence_state_.widget_state_outcomes->ignored}};
+        }
+        nlohmann::json widget_state_inspection = {
+            {"mode", widget_state_policy_.enabled ? std::string("capture")
+                                                  : std::string("off")},
+            {"max_state_bytes", widget_state_policy_.max_state_bytes},
+            {"outcomes", std::move(widget_state_outcomes)}};
         const auto declared = plan_.value.find("persistence");
         const nlohmann::json empty = nlohmann::json::object();
         const nlohmann::json& policy =
@@ -1966,6 +2121,7 @@ class DeclarativeRuntimeHost::Impl {
                    : 0},
               {"trusted", config_.approval_trusted}}},
             {"restore", persistence_state_.plan.inspect()},
+            {"widget_state", std::move(widget_state_inspection)},
             {"migration_diagnostics", std::move(migration_diagnostics)},
             {"storage_diagnostics", std::move(storage_diagnostics)},
         };
@@ -2010,18 +2166,27 @@ class DeclarativeRuntimeHost::Impl {
         }
         try {
             auto section = capture_persistence_section();
+            std::optional<persistence::SnapshotSection> widget_state =
+                capture_widget_state_section();
+            nlohmann::json widget_state_fields = nlohmann::json::object();
+            if (widget_state.has_value()) {
+                widget_state_fields = widget_state->fields;
+            }
             const nlohmann::json profile_fields =
                 agent_profile_fields_for_snapshot();
             if (last_persistence_fields_.has_value() &&
                 *last_persistence_fields_ == section.fields &&
+                last_widget_state_fields_ == widget_state_fields &&
                 last_agent_profile_fields_.has_value() &&
                 *last_agent_profile_fields_ == profile_fields) {
                 return;
             }
             last_persistence_fields_ = section.fields;
+            last_widget_state_fields_ = std::move(widget_state_fields);
             last_agent_profile_fields_ = profile_fields;
             persistence_coalescer_->notify(
-                make_persistence_snapshot(std::move(section)),
+                make_persistence_snapshot(std::move(section),
+                                          std::move(widget_state)),
                 persistence_now_ms());
             schedule_persistence_poll();
         } catch (const std::exception& error) {
@@ -2051,6 +2216,12 @@ class DeclarativeRuntimeHost::Impl {
         }
         try {
             last_persistence_fields_ = capture_persistence_section().fields;
+            if (auto widget_state = capture_widget_state_section();
+                widget_state.has_value()) {
+                last_widget_state_fields_ = widget_state->fields;
+            } else {
+                last_widget_state_fields_ = nlohmann::json::object();
+            }
             last_agent_profile_fields_ = agent_profile_fields_for_snapshot();
             persistence_tracking_ = true;
         } catch (const std::exception& error) {
@@ -2915,6 +3086,8 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<persistence::SnapshotSaveCoalescer> persistence_coalescer_;
     Scheduler::TimerId persistence_timer_ = 0;
     std::optional<nlohmann::json> last_persistence_fields_;
+    nlohmann::json last_widget_state_fields_ = nlohmann::json::object();
+    WidgetStateRestorePolicy widget_state_policy_;
     std::optional<nlohmann::json> last_agent_profile_fields_;
     std::optional<persistence::SnapshotEnvelope> shutdown_snapshot_;
     bool persistence_tracking_ = false;

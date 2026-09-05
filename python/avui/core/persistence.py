@@ -123,10 +123,73 @@ class PersistenceField:
         object.__setattr__(self, "default", deepcopy(selected))
 
 
+WIDGET_STATE_PHASES = ("builder", "mounted")
+
+_PYTHON_TYPE_DOMAINS: dict[type, str] = {
+    str: "string",
+    int: "integer",
+    float: "float",
+    bool: "boolean",
+    dict: "object",
+    list: "array",
+}
+
+
+def normalize_persistence_type(type_spelling: object) -> str:
+    """Map the §6.5.2 registration spellings onto PersistenceField domains."""
+
+    if isinstance(type_spelling, type):
+        selected = _PYTHON_TYPE_DOMAINS.get(type_spelling)
+        if selected is None:
+            raise ValueError("persistence field type is not a supported domain")
+        return selected
+    if not isinstance(type_spelling, str):
+        raise TypeError("persistence field type must be a string")
+    return type_spelling
+
+
+@dataclass(frozen=True, slots=True)
+class WidgetPersistedField:
+    """One registration-declared persisted field (file 05 §6.5.1 item 7).
+
+    ``key`` is widget-local; ``phase`` selects the two-phase restore slot
+    (``builder`` or ``mounted``). The declaration carries the value domain
+    and sensitivity class consumed verbatim by snapshot capture/restore.
+    """
+
+    key: str
+    type: str
+    default: JsonValue
+    sensitivity: Sensitivity = Sensitivity.PUBLIC
+    phase: str = "mounted"
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.key, str)
+            or not self.key
+            or "\x00" in self.key
+            or len(self.key.encode("utf-8")) > 256
+        ):
+            raise ValueError("persistence field key must be non-empty bounded text")
+        selected_type = normalize_persistence_type(self.type)
+        if self.phase not in WIDGET_STATE_PHASES:
+            raise ValueError("persistence field phase must be builder or mounted")
+        object.__setattr__(self, "type", selected_type)
+        if not isinstance(self.sensitivity, Sensitivity):
+            raise TypeError("persistence sensitivity must be a Sensitivity")
+        object.__setattr__(
+            self,
+            "sensitivity",
+            Sensitivity(self.sensitivity),
+        )
+
+
 __all__ = [
     "JsonScalar",
     "JsonValue",
     "PersistenceField",
     "Sensitivity",
+    "WidgetPersistedField",
     "exact_json_value",
+    "normalize_persistence_type",
 ]

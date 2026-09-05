@@ -44,13 +44,24 @@ struct WidgetRegistration {
     // object. Null retains source compatibility for in-code-only registrations;
     // declarative stage 10 rejects a missing document (AVUI-WID-001/032).
     nlohmann::json config_schema_document;
-    // Integer state version for avui.snapshot/v1 persistence
-    // (§6.5.1 item 3; mechanics TODO(spec file 13)).
+    // Integer state version for avui.snapshot/v1 persistence (§6.5.1 item 3).
+    // Version 0 declares "no persisted state"; per-widget payload versioning
+    // and migration are governed by AVUI-WID-033 (ADR-0004).
     std::uint32_t state_version = 0;
     // Capability declarations (§6.5.1 item 5): name → "required" /
     // "preferred"; a preferred capability may name a fallback via a
     // "<name>_fallback" entry (e.g. {"unicode_fallback", "ascii"}).
     std::map<std::string, std::string> capabilities;
+    // Persisted-state metadata (§6.5.1 item 7, ADR-0004): declared field
+    // entries, the lowest supported payload version (default 1; 0 accepts the
+    // pre-envelope legacy spelling via a registered migration step), and the
+    // adjacent version-to-version migration chain. The chain is validated for
+    // adjacency and completeness at registration — never at restore time.
+    std::vector<WidgetPersistedField> persisted_fields;
+    std::uint32_t minimum_state_version = 1;
+    std::map<std::uint32_t,
+             std::function<nlohmann::json(const nlohmann::json&)>>
+        state_migrations;
     // Declarative tree metadata. These flags let an inert catalog snapshot
     // validate a custom type exactly as it validates a built-in without
     // invoking the factory (AVUI-WID-032/035).
@@ -91,6 +102,11 @@ class WidgetRegistry {
     bool is_registered(std::string_view name) const {
         return lookup(name) != nullptr;
     }
+    // Registration owning a tag/type-registry spelling; nullptr when no
+    // registration declares that spelling (used by the widget-state capture
+    // path to resolve the registered metadata of a mounted widget).
+    const WidgetRegistration* lookup_by_type_name(
+        std::string_view type_name) const;
     // Factory access for the future declarative loader (M4); nullptr when
     // the name is unregistered (the AVUI-WID-002 validation error case is
     // the loader's diagnostic).
@@ -105,6 +121,7 @@ class WidgetRegistry {
 
   private:
     std::map<std::string, WidgetRegistration> by_name_; // sorted = deterministic
+    std::map<std::string, WidgetRegistration> by_type_name_;
 };
 
 // The §6.5.2 sketch shape: `avui::registry::register_widget<T>(reg)`.
