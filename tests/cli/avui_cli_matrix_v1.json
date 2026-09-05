@@ -1,0 +1,177 @@
+{
+  "schema": "avui.cli-matrix/v1",
+  "title": "Shared C1/C2 CLI command matrix (Table 8.10 stable-1.0, headless rows)",
+  "description": [
+    "One executable command matrix for the native dispatcher (B01/C1,",
+    "cpp/apps/cli, avui::cli::dispatch) and the Python CLI (B01/C2,",
+    "python/avui/cli.py main). Every case is run by both executors with the",
+    "same argv spellings and the same inline documents; each executor writes",
+    "the placeholder fixtures itself (config, logfile, missing-dir,",
+    "world-writable plugin root) in its own temporary directory.",
+    "Exit classes are the AVUI-CLI-003 contract: 0 success, 1 content",
+    "failures, 2 usage/environment faults. Log-file content is deliberately",
+    "not asserted here: Table 8.11 fixes only the target and level spellings,",
+    "not a wire format, and each runtime mirrors its own diagnostic stream.",
+    "The record/replay/config-migrate rows are excluded: the Python runtime",
+    "implements them (AVUI-CLI-010 native-Python recording) while the native",
+    "dispatcher fails them closed at this stage, so they have no shared exit",
+    "row yet. reload stays absent until B02 and is asserted absent below."
+  ],
+  "documents": {
+    "valid": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews:\n  main:\n    children:\n      - type: stack\n        id: root\n        children:\n          - {type: label, id: title, text: Hello}\n          - {type: button, id: action, text: Go}\n",
+    "invalid": "schema: avui.app/v1\nviews: {}\n",
+    "warnable": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\n"
+  },
+  "cases": [
+    {
+      "id": "validate-valid-json-exit-zero",
+      "argv": ["validate", "{config}", "--format", "json"],
+      "document": "valid",
+      "exit": 0,
+      "stdout": {"kind": "json", "schema": "avui.validation/v1", "ok": true},
+      "stderr": "empty"
+    },
+    {
+      "id": "validate-valid-text-exit-zero",
+      "argv": ["validate", "{config}"],
+      "document": "valid",
+      "exit": 0,
+      "stdout": {"kind": "text", "contains": ["valid: "]},
+      "stderr": "empty"
+    },
+    {
+      "id": "check-alias-json-exit-zero",
+      "argv": ["check", "{config}", "--format", "json"],
+      "document": "valid",
+      "exit": 0,
+      "stdout": {"kind": "json", "schema": "avui.validation/v1", "ok": true},
+      "stderr": "empty"
+    },
+    {
+      "id": "validate-invalid-exit-one",
+      "argv": ["validate", "{config}", "--format", "json"],
+      "document": "invalid",
+      "exit": 1,
+      "stdout": {"kind": "json", "schema": "avui.validation/v1", "ok": false},
+      "stderr": "empty"
+    },
+    {
+      "id": "config-normalize-default-json-exit-zero",
+      "argv": ["config", "normalize", "{config}"],
+      "document": "valid",
+      "exit": 0,
+      "stdout": {"kind": "json", "schema": "avui.app/v1"},
+      "stderr": "empty"
+    },
+    {
+      "id": "inspect-required-json-exit-zero",
+      "argv": ["inspect", "{config}", "--format", "json"],
+      "document": "valid",
+      "exit": 0,
+      "stdout": {"kind": "json", "schema": "avui.inspect/v1"},
+      "stderr": "empty"
+    },
+    {
+      "id": "explain-layout-required-json-exit-zero",
+      "argv": ["explain-layout", "{config}", "--format", "json"],
+      "document": "valid",
+      "exit": 0,
+      "stdout": {"kind": "json", "schema": "avui.layout-explanation/v1"},
+      "stderr": "any",
+      "stderrNote": "the native runner prints a one-line trust/classification notice on stderr for delegated commands; the Python tooling path is silent"
+    },
+    {
+      "id": "doctor-text-exit-zero",
+      "argv": ["doctor"],
+      "exit": 0,
+      "stdout": {"kind": "text", "nonempty": true},
+      "stderr": "empty"
+    },
+    {
+      "id": "version-json-exit-zero",
+      "argv": ["version", "--format", "json"],
+      "exit": 0,
+      "stdout": {"kind": "json", "schema": "avui.version/v1"},
+      "stderr": "empty"
+    },
+    {
+      "id": "schema-app-exit-zero",
+      "argv": ["schema", "--kind", "app"],
+      "exit": 0,
+      "stdout": {"kind": "text", "contains": ["avui.app/v1"]},
+      "stderr": "empty"
+    },
+    {
+      "id": "log-accepted-exit-zero",
+      "argv": ["validate", "{config}", "--log", "{logfile}", "--log-level", "info", "--format", "json"],
+      "document": "valid",
+      "exit": 0,
+      "stdout": {"kind": "json", "schema": "avui.validation/v1", "ok": true},
+      "stderr": "empty",
+      "logfile": "created"
+    },
+    {
+      "id": "malformed-log-level-exit-two",
+      "argv": ["validate", "{config}", "--log-level", "verbose"],
+      "document": "valid",
+      "exit": 2,
+      "stdout": "empty",
+      "stderr": "nonempty"
+    },
+    {
+      "id": "unopenable-log-exit-two",
+      "argv": ["validate", "{config}", "--log", "{missing-dir}/avui.log"],
+      "document": "valid",
+      "exit": 2,
+      "stdout": "empty",
+      "stderr": "nonempty"
+    },
+    {
+      "id": "plugin-path-hygiene-exit-two",
+      "argv": ["validate", "{config}", "--plugin-path", "{world-writable}"],
+      "document": "valid",
+      "exit": 2,
+      "platform": "posix",
+      "stdout": "empty",
+      "stderr": {"contains": "plugin-path"}
+    },
+    {
+      "id": "reload-stays-absent-exit-two",
+      "argv": ["reload", "{config}"],
+      "document": "valid",
+      "exit": 2,
+      "stdout": "empty",
+      "stderr": "nonempty"
+    },
+    {
+      "id": "optional-theme-absent-exit-two",
+      "argv": ["theme", "preview", "default"],
+      "exit": 2,
+      "stdout": "empty",
+      "stderr": "nonempty"
+    },
+    {
+      "id": "unknown-command-exit-two",
+      "argv": ["frobnicate"],
+      "exit": 2,
+      "stdout": "empty",
+      "stderr": "nonempty"
+    },
+    {
+      "id": "unknown-option-exit-two",
+      "argv": ["validate", "{config}", "--invented"],
+      "document": "valid",
+      "exit": 2,
+      "stdout": "empty",
+      "stderr": {"contains": "usage"}
+    },
+    {
+      "id": "run-safe-mode-exit-zero",
+      "argv": ["run", "{config}", "--safe-mode"],
+      "document": "valid",
+      "exit": 0,
+      "stdout": {"kind": "text", "contains": ["AVUI safe mode"]},
+      "stderr": "any"
+    }
+  ]
+}
