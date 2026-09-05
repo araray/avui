@@ -1,0 +1,736 @@
+{
+  "schema": "avui.observability/v1",
+  "purpose": "Cross-runtime conformance corpus for the AVUI observability signal core (Table 14.20; AVUI-OBS-001..004, OBS-008, RUN-041/042 foundations). Consumed byte-identically by python/tests/test_observability_contract.py and cpp/tests/observability/test_observability.cpp.",
+  "logCategories": [
+    "avui.lifecycle",
+    "avui.input",
+    "avui.event",
+    "avui.command",
+    "avui.focus",
+    "avui.layout",
+    "avui.render",
+    "avui.backend",
+    "avui.provider",
+    "avui.binding",
+    "avui.config",
+    "avui.persistence",
+    "avui.plugin",
+    "avui.performance"
+  ],
+  "samplingCategories": [
+    "avui.render",
+    "avui.input"
+  ],
+  "logLevels": [
+    "debug",
+    "info",
+    "warning",
+    "error"
+  ],
+  "defaults": {
+    "logLevel": "info",
+    "logRingCapacity": 4096,
+    "logRingCapacityMin": 1,
+    "logRingCapacityMax": 65536,
+    "logMessageMaxBytes": 512,
+    "logFieldCountMax": 16,
+    "logFieldKeyMaxBytes": 64,
+    "logFieldValueMaxBytes": 256,
+    "traceBufferCapacity": 1024,
+    "traceIdMaxBytes": 256,
+    "frameWindowCapacity": 240,
+    "frameWindowCapacityMin": 1,
+    "frameWindowCapacityMax": 65536,
+    "metricWindowMs": 60000,
+    "metricWindowMsMin": 1000,
+    "metricWindowMsMax": 3600000,
+    "metricDimensionValuesMax": 64,
+    "samplingRateDefault": 1,
+    "samplingRateMax": 10000,
+    "counterMax": 18446744073709551615
+  },
+  "histogramProfiles": {
+    "duration_ms": [
+      0,
+      1,
+      2,
+      5,
+      10,
+      20,
+      50,
+      100,
+      200,
+      500,
+      1000,
+      2000,
+      5000,
+      10000
+    ],
+    "count": [
+      0,
+      1,
+      10,
+      100,
+      1000,
+      10000,
+      100000
+    ]
+  },
+  "stages": [
+    "raw_input",
+    "normalized_event",
+    "target_path",
+    "command",
+    "state_change",
+    "invalidation",
+    "layout",
+    "paint",
+    "backend_commit"
+  ],
+  "dimensionValueSets": {
+    "lane": [
+      "lifecycle",
+      "input",
+      "provider",
+      "timer",
+      "internal"
+    ],
+    "class": [
+      "semantics",
+      "paint",
+      "style",
+      "arrange",
+      "measure",
+      "tree",
+      "full"
+    ],
+    "outcome": [
+      "applied",
+      "rolled_back",
+      "failed"
+    ],
+    "delta_class": [
+      "live_safe",
+      "provider_restart",
+      "view_rebuild",
+      "restart_required"
+    ]
+  },
+  "metrics": [
+    {
+      "name": "avui.queue.depth",
+      "kind": "gauge",
+      "dimensions": [
+        "lane"
+      ]
+    },
+    {
+      "name": "avui.queue.max",
+      "kind": "gauge",
+      "dimensions": [
+        "lane"
+      ]
+    },
+    {
+      "name": "avui.queue.accepted",
+      "kind": "counter",
+      "dimensions": [
+        "lane"
+      ]
+    },
+    {
+      "name": "avui.queue.coalesced",
+      "kind": "counter",
+      "dimensions": [
+        "lane"
+      ]
+    },
+    {
+      "name": "avui.queue.dropped",
+      "kind": "counter",
+      "dimensions": [
+        "lane"
+      ]
+    },
+    {
+      "name": "avui.queue.missed",
+      "kind": "counter",
+      "dimensions": [
+        "lane"
+      ]
+    },
+    {
+      "name": "avui.queue.overflow_collapsed",
+      "kind": "counter",
+      "dimensions": [
+        "lane"
+      ]
+    },
+    {
+      "name": "avui.events.count",
+      "kind": "counter",
+      "dimensions": [
+        "event"
+      ]
+    },
+    {
+      "name": "avui.frames.count",
+      "kind": "counter",
+      "dimensions": []
+    },
+    {
+      "name": "avui.frames.full_frame",
+      "kind": "counter",
+      "dimensions": []
+    },
+    {
+      "name": "avui.frames.duration",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.frames.stage.style",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.frames.stage.layout",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.frames.stage.paint",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.frames.stage.diff",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.frames.stage.commit",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.frames.changed_cells",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "count"
+    },
+    {
+      "name": "avui.frames.damage_regions",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "count"
+    },
+    {
+      "name": "avui.invalidation.count",
+      "kind": "counter",
+      "dimensions": [
+        "class",
+        "source"
+      ]
+    },
+    {
+      "name": "avui.provider.latency",
+      "kind": "histogram",
+      "dimensions": [
+        "provider"
+      ],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.provider.errors",
+      "kind": "counter",
+      "dimensions": [
+        "provider"
+      ]
+    },
+    {
+      "name": "avui.provider.stale_ms",
+      "kind": "gauge",
+      "dimensions": [
+        "provider"
+      ]
+    },
+    {
+      "name": "avui.provider.retries",
+      "kind": "counter",
+      "dimensions": [
+        "provider"
+      ]
+    },
+    {
+      "name": "avui.command.count",
+      "kind": "counter",
+      "dimensions": [
+        "command"
+      ]
+    },
+    {
+      "name": "avui.command.duration",
+      "kind": "histogram",
+      "dimensions": [
+        "command"
+      ],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.command.failures",
+      "kind": "counter",
+      "dimensions": [
+        "command"
+      ]
+    },
+    {
+      "name": "avui.tasks.count",
+      "kind": "gauge",
+      "dimensions": []
+    },
+    {
+      "name": "avui.tasks.cancellation_ms",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.widgets.count",
+      "kind": "gauge",
+      "dimensions": []
+    },
+    {
+      "name": "avui.widgets.mounted_depth",
+      "kind": "gauge",
+      "dimensions": []
+    },
+    {
+      "name": "avui.widgets.virtualized_items",
+      "kind": "gauge",
+      "dimensions": []
+    },
+    {
+      "name": "avui.config.reload.count",
+      "kind": "counter",
+      "dimensions": [
+        "outcome",
+        "delta_class"
+      ]
+    },
+    {
+      "name": "avui.config.reload.apply_ms",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.config.reload.rollback_ms",
+      "kind": "histogram",
+      "dimensions": [],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.config.generation",
+      "kind": "gauge",
+      "dimensions": []
+    },
+    {
+      "name": "avui.telemetry.frame_paint_ms",
+      "kind": "histogram",
+      "dimensions": [
+        "query"
+      ],
+      "profile": "duration_ms"
+    },
+    {
+      "name": "avui.telemetry.provider_errors",
+      "kind": "counter",
+      "dimensions": [
+        "query"
+      ]
+    },
+    {
+      "name": "avui.telemetry.invalidations",
+      "kind": "counter",
+      "dimensions": [
+        "query"
+      ]
+    },
+    {
+      "name": "avui.telemetry.events",
+      "kind": "counter",
+      "dimensions": [
+        "query"
+      ]
+    }
+  ],
+  "snapshotCases": [
+    {
+      "name": "log-ring-sampling-and-bounds",
+      "steps": [
+        {
+          "op": "emit",
+          "category": "avui.command",
+          "level": "info",
+          "message": "command dispatched",
+          "fields": {
+            "command": "refresh",
+            "attempt": 2
+          }
+        },
+        {
+          "op": "emit",
+          "category": "avui.render",
+          "level": "info",
+          "message": "frame painted",
+          "fields": {
+            "stage": "commit"
+          }
+        },
+        {
+          "op": "emit",
+          "category": "avui.render",
+          "level": "info",
+          "message": "frame painted",
+          "fields": {
+            "stage": "commit"
+          }
+        },
+        {
+          "op": "emit",
+          "category": "avui.render",
+          "level": "info",
+          "message": "frame painted",
+          "fields": {
+            "stage": "commit"
+          }
+        },
+        {
+          "op": "emit",
+          "category": "avui.input",
+          "level": "debug",
+          "message": "key normalized",
+          "fields": {
+            "key": "enter"
+          }
+        },
+        {
+          "op": "emit",
+          "category": "avui.render",
+          "level": "warning",
+          "message": "frame skipped",
+          "fields": {}
+        },
+        {
+          "op": "configureSampling",
+          "category": "avui.render",
+          "rate": 1
+        },
+        {
+          "op": "emit",
+          "category": "avui.render",
+          "level": "info",
+          "message": "frame painted",
+          "fields": {
+            "stage": "commit"
+          }
+        }
+      ],
+      "config": {
+        "logSampling": {
+          "avui.render": 3,
+          "avui.input": 1
+        }
+      },
+      "expected": "{\"clockMs\":0,\"closed\":false,\"config\":{\"frameWindowCapacity\":240,\"logDefaultLevel\":\"info\",\"logLevels\":{\"avui.backend\":\"info\",\"avui.binding\":\"info\",\"avui.command\":\"info\",\"avui.config\":\"info\",\"avui.event\":\"info\",\"avui.focus\":\"info\",\"avui.input\":\"info\",\"avui.layout\":\"info\",\"avui.lifecycle\":\"info\",\"avui.performance\":\"info\",\"avui.persistence\":\"info\",\"avui.plugin\":\"info\",\"avui.provider\":\"info\",\"avui.render\":\"info\"},\"logRingCapacity\":4096,\"logSampling\":{\"avui.input\":1,\"avui.render\":1},\"metricDimensionValuesMax\":64,\"metricWindowMs\":60000,\"metricsEnabled\":true,\"traceBufferCapacity\":1024,\"traceSampleRate\":1},\"counters\":{\"sinkFailures\":0},\"frameStats\":{\"capacity\":240,\"frames\":[],\"framesCount\":0,\"fullFrameCount\":0,\"stages\":{}},\"kind\":\"session\",\"logs\":{\"categories\":{\"avui.backend\":[],\"avui.binding\":[],\"avui.command\":[{\"category\":\"avui.command\",\"fields\":{\"attempt\":2,\"command\":\"refresh\"},\"level\":\"info\",\"message\":\"command dispatched\",\"sequence\":1,\"timestampMs\":0}],\"avui.config\":[],\"avui.event\":[],\"avui.focus\":[],\"avui.input\":[],\"avui.layout\":[],\"avui.lifecycle\":[],\"avui.performance\":[],\"avui.persistence\":[],\"avui.plugin\":[],\"avui.provider\":[],\"avui.render\":[{\"category\":\"avui.render\",\"fields\":{\"stage\":\"commit\"},\"level\":\"info\",\"message\":\"frame painted\",\"sequence\":1,\"timestampMs\":0},{\"category\":\"avui.render\",\"fields\":{},\"level\":\"warning\",\"message\":\"frame skipped\",\"sequence\":4,\"timestampMs\":0},{\"category\":\"avui.render\",\"fields\":{\"stage\":\"commit\"},\"level\":\"info\",\"message\":\"frame painted\",\"sequence\":5,\"timestampMs\":0}]},\"evicted\":{},\"levelSuppressed\":{\"avui.input\":1},\"sampledOut\":{\"avui.render\":2}},\"metrics\":{\"enabled\":true,\"entries\":{},\"windowMs\":60000},\"schema\":\"avui.observability/v1\",\"traces\":{\"capacity\":1024,\"entries\":[],\"evicted\":0,\"sampleRate\":1,\"sampledOut\":0}}"
+    },
+    {
+      "name": "log-field-sanitization-and-bounds",
+      "steps": [
+        {
+          "op": "emit",
+          "category": "avui.provider",
+          "level": "error",
+          "message": "provider failed \u001b]0;pwned\u0007bad",
+          "fields": {
+            "secret": "hunter2",
+            "note": "ok",
+            "token": "abc123"
+          }
+        },
+        {
+          "op": "emit",
+          "category": "avui.lifecycle",
+          "level": "info",
+          "message": "started",
+          "fields": {
+            "extra1": 1,
+            "extra2": 2,
+            "extra3": 3,
+            "extra4": 4,
+            "extra5": 5,
+            "extra6": 6,
+            "extra7": 7,
+            "extra8": 8,
+            "extra9": 9,
+            "extra10": 10,
+            "extra11": 11,
+            "extra12": 12,
+            "extra13": 13,
+            "extra14": 14,
+            "extra15": 15,
+            "extra16": 16,
+            "extra17": 17
+          }
+        }
+      ],
+      "config": {},
+      "expected": "{\"clockMs\":0,\"closed\":false,\"config\":{\"frameWindowCapacity\":240,\"logDefaultLevel\":\"info\",\"logLevels\":{\"avui.backend\":\"info\",\"avui.binding\":\"info\",\"avui.command\":\"info\",\"avui.config\":\"info\",\"avui.event\":\"info\",\"avui.focus\":\"info\",\"avui.input\":\"info\",\"avui.layout\":\"info\",\"avui.lifecycle\":\"info\",\"avui.performance\":\"info\",\"avui.persistence\":\"info\",\"avui.plugin\":\"info\",\"avui.provider\":\"info\",\"avui.render\":\"info\"},\"logRingCapacity\":4096,\"logSampling\":{},\"metricDimensionValuesMax\":64,\"metricWindowMs\":60000,\"metricsEnabled\":true,\"traceBufferCapacity\":1024,\"traceSampleRate\":1},\"counters\":{\"sinkFailures\":0},\"frameStats\":{\"capacity\":240,\"frames\":[],\"framesCount\":0,\"fullFrameCount\":0,\"stages\":{}},\"kind\":\"session\",\"logs\":{\"categories\":{\"avui.backend\":[],\"avui.binding\":[],\"avui.command\":[],\"avui.config\":[],\"avui.event\":[],\"avui.focus\":[],\"avui.input\":[],\"avui.layout\":[],\"avui.lifecycle\":[{\"category\":\"avui.lifecycle\",\"fields\":{\"extra1\":1,\"extra10\":10,\"extra11\":11,\"extra12\":12,\"extra13\":13,\"extra14\":14,\"extra15\":15,\"extra16\":16,\"extra17\":17,\"extra2\":2,\"extra3\":3,\"extra4\":4,\"extra5\":5,\"extra6\":6,\"extra7\":7,\"extra8\":8},\"fieldsOverflow\":1,\"level\":\"info\",\"message\":\"started\",\"sequence\":1,\"timestampMs\":0}],\"avui.performance\":[],\"avui.persistence\":[],\"avui.plugin\":[],\"avui.provider\":[{\"category\":\"avui.provider\",\"fields\":{\"note\":\"ok\",\"secret\":\"***REDACTED***\",\"token\":\"***REDACTED***\"},\"level\":\"error\",\"message\":\"provider failed bad\",\"sequence\":1,\"timestampMs\":0}],\"avui.render\":[]},\"evicted\":{},\"levelSuppressed\":{},\"sampledOut\":{}},\"metrics\":{\"enabled\":true,\"entries\":{},\"windowMs\":60000},\"schema\":\"avui.observability/v1\",\"traces\":{\"capacity\":1024,\"entries\":[],\"evicted\":0,\"sampleRate\":1,\"sampledOut\":0}}"
+    },
+    {
+      "name": "metric-window-rollover",
+      "steps": [
+        {
+          "op": "advance",
+          "ms": 1000
+        },
+        {
+          "op": "recordCounter",
+          "metric": "avui.queue.accepted",
+          "dimensions": {
+            "lane": "input"
+          },
+          "value": 5
+        },
+        {
+          "op": "recordCounter",
+          "metric": "avui.queue.dropped",
+          "dimensions": {
+            "lane": "input"
+          },
+          "value": 1
+        },
+        {
+          "op": "advance",
+          "ms": 60000
+        },
+        {
+          "op": "recordCounter",
+          "metric": "avui.queue.accepted",
+          "dimensions": {
+            "lane": "input"
+          },
+          "value": 3
+        }
+      ],
+      "config": {
+        "metricWindowMs": 60000
+      },
+      "expected": "{\"clockMs\":61000,\"closed\":false,\"config\":{\"frameWindowCapacity\":240,\"logDefaultLevel\":\"info\",\"logLevels\":{\"avui.backend\":\"info\",\"avui.binding\":\"info\",\"avui.command\":\"info\",\"avui.config\":\"info\",\"avui.event\":\"info\",\"avui.focus\":\"info\",\"avui.input\":\"info\",\"avui.layout\":\"info\",\"avui.lifecycle\":\"info\",\"avui.performance\":\"info\",\"avui.persistence\":\"info\",\"avui.plugin\":\"info\",\"avui.provider\":\"info\",\"avui.render\":\"info\"},\"logRingCapacity\":4096,\"logSampling\":{},\"metricDimensionValuesMax\":64,\"metricWindowMs\":60000,\"metricsEnabled\":true,\"traceBufferCapacity\":1024,\"traceSampleRate\":1},\"counters\":{\"sinkFailures\":0},\"frameStats\":{\"capacity\":240,\"frames\":[],\"framesCount\":0,\"fullFrameCount\":0,\"stages\":{}},\"kind\":\"session\",\"logs\":{\"categories\":{\"avui.backend\":[],\"avui.binding\":[],\"avui.command\":[],\"avui.config\":[],\"avui.event\":[],\"avui.focus\":[],\"avui.input\":[],\"avui.layout\":[],\"avui.lifecycle\":[],\"avui.performance\":[],\"avui.persistence\":[],\"avui.plugin\":[],\"avui.provider\":[],\"avui.render\":[]},\"evicted\":{},\"levelSuppressed\":{},\"sampledOut\":{}},\"metrics\":{\"enabled\":true,\"entries\":{\"avui.queue.accepted\":{\"kind\":\"counter\",\"series\":[{\"dimensions\":{\"lane\":\"input\"},\"previous\":5,\"total\":8,\"window\":3}]},\"avui.queue.dropped\":{\"kind\":\"counter\",\"series\":[{\"dimensions\":{\"lane\":\"input\"},\"previous\":1,\"total\":1,\"window\":0}]}},\"windowMs\":60000},\"schema\":\"avui.observability/v1\",\"traces\":{\"capacity\":1024,\"entries\":[],\"evicted\":0,\"sampleRate\":1,\"sampledOut\":0}}"
+    },
+    {
+      "name": "metric-histogram-and-gauge",
+      "steps": [
+        {
+          "op": "recordHistogram",
+          "metric": "avui.frames.duration",
+          "value": 3
+        },
+        {
+          "op": "recordHistogram",
+          "metric": "avui.frames.duration",
+          "value": 750
+        },
+        {
+          "op": "recordHistogram",
+          "metric": "avui.frames.duration",
+          "value": 20000
+        },
+        {
+          "op": "recordGauge",
+          "metric": "avui.queue.depth",
+          "dimensions": {
+            "lane": "provider"
+          },
+          "value": 12
+        },
+        {
+          "op": "recordGauge",
+          "metric": "avui.queue.depth",
+          "dimensions": {
+            "lane": "provider"
+          },
+          "value": 7
+        },
+        {
+          "op": "recordCounter",
+          "metric": "avui.invalidation.count",
+          "dimensions": {
+            "class": "paint",
+            "source": "property"
+          },
+          "value": 2
+        }
+      ],
+      "config": {},
+      "expected": "{\"clockMs\":0,\"closed\":false,\"config\":{\"frameWindowCapacity\":240,\"logDefaultLevel\":\"info\",\"logLevels\":{\"avui.backend\":\"info\",\"avui.binding\":\"info\",\"avui.command\":\"info\",\"avui.config\":\"info\",\"avui.event\":\"info\",\"avui.focus\":\"info\",\"avui.input\":\"info\",\"avui.layout\":\"info\",\"avui.lifecycle\":\"info\",\"avui.performance\":\"info\",\"avui.persistence\":\"info\",\"avui.plugin\":\"info\",\"avui.provider\":\"info\",\"avui.render\":\"info\"},\"logRingCapacity\":4096,\"logSampling\":{},\"metricDimensionValuesMax\":64,\"metricWindowMs\":60000,\"metricsEnabled\":true,\"traceBufferCapacity\":1024,\"traceSampleRate\":1},\"counters\":{\"sinkFailures\":0},\"frameStats\":{\"capacity\":240,\"frames\":[],\"framesCount\":0,\"fullFrameCount\":0,\"stages\":{}},\"kind\":\"session\",\"logs\":{\"categories\":{\"avui.backend\":[],\"avui.binding\":[],\"avui.command\":[],\"avui.config\":[],\"avui.event\":[],\"avui.focus\":[],\"avui.input\":[],\"avui.layout\":[],\"avui.lifecycle\":[],\"avui.performance\":[],\"avui.persistence\":[],\"avui.plugin\":[],\"avui.provider\":[],\"avui.render\":[]},\"evicted\":{},\"levelSuppressed\":{},\"sampledOut\":{}},\"metrics\":{\"enabled\":true,\"entries\":{\"avui.frames.duration\":{\"kind\":\"histogram\",\"series\":[{\"bounds\":[0,1,2,5,10,20,50,100,200,500,1000,2000,5000,10000],\"buckets\":[0,0,0,1,0,0,0,0,0,0,1,0,0,0,1],\"count\":3,\"dimensions\":{},\"maximum\":20000,\"minimum\":3,\"previous\":{\"buckets\":[],\"count\":0,\"maximum\":-1,\"minimum\":-1,\"total\":0},\"total\":20753}]},\"avui.invalidation.count\":{\"kind\":\"counter\",\"series\":[{\"dimensions\":{\"class\":\"paint\",\"source\":\"property\"},\"previous\":0,\"total\":2,\"window\":2}]},\"avui.queue.depth\":{\"kind\":\"gauge\",\"series\":[{\"dimensions\":{\"lane\":\"provider\"},\"previous\":0,\"value\":7}]}},\"windowMs\":60000},\"schema\":\"avui.observability/v1\",\"traces\":{\"capacity\":1024,\"entries\":[],\"evicted\":0,\"sampleRate\":1,\"sampledOut\":0}}"
+    },
+    {
+      "name": "metric-dimension-cardinality-overflow",
+      "steps": [
+        {
+          "op": "recordCounter",
+          "metric": "avui.events.count",
+          "dimensions": {
+            "event": "key"
+          },
+          "value": 1
+        },
+        {
+          "op": "recordCounter",
+          "metric": "avui.events.count",
+          "dimensions": {
+            "event": "mouse"
+          },
+          "value": 1
+        },
+        {
+          "op": "recordCounter",
+          "metric": "avui.events.count",
+          "dimensions": {
+            "event": "focus"
+          },
+          "value": 1
+        },
+        {
+          "op": "recordCounter",
+          "metric": "avui.events.count",
+          "dimensions": {
+            "event": "tick"
+          },
+          "value": 1
+        }
+      ],
+      "config": {
+        "metricDimensionValuesMax": 2
+      },
+      "expected": "{\"clockMs\":0,\"closed\":false,\"config\":{\"frameWindowCapacity\":240,\"logDefaultLevel\":\"info\",\"logLevels\":{\"avui.backend\":\"info\",\"avui.binding\":\"info\",\"avui.command\":\"info\",\"avui.config\":\"info\",\"avui.event\":\"info\",\"avui.focus\":\"info\",\"avui.input\":\"info\",\"avui.layout\":\"info\",\"avui.lifecycle\":\"info\",\"avui.performance\":\"info\",\"avui.persistence\":\"info\",\"avui.plugin\":\"info\",\"avui.provider\":\"info\",\"avui.render\":\"info\"},\"logRingCapacity\":4096,\"logSampling\":{},\"metricDimensionValuesMax\":2,\"metricWindowMs\":60000,\"metricsEnabled\":true,\"traceBufferCapacity\":1024,\"traceSampleRate\":1},\"counters\":{\"sinkFailures\":0},\"frameStats\":{\"capacity\":240,\"frames\":[],\"framesCount\":0,\"fullFrameCount\":0,\"stages\":{}},\"kind\":\"session\",\"logs\":{\"categories\":{\"avui.backend\":[],\"avui.binding\":[],\"avui.command\":[],\"avui.config\":[],\"avui.event\":[],\"avui.focus\":[],\"avui.input\":[],\"avui.layout\":[],\"avui.lifecycle\":[],\"avui.performance\":[],\"avui.persistence\":[],\"avui.plugin\":[],\"avui.provider\":[],\"avui.render\":[]},\"evicted\":{},\"levelSuppressed\":{},\"sampledOut\":{}},\"metrics\":{\"enabled\":true,\"entries\":{\"avui.events.count\":{\"dimensionOverflow\":2,\"kind\":\"counter\",\"series\":[{\"dimensions\":{\"event\":\"*\"},\"previous\":0,\"total\":2,\"window\":2},{\"dimensions\":{\"event\":\"key\"},\"previous\":0,\"total\":1,\"window\":1},{\"dimensions\":{\"event\":\"mouse\"},\"previous\":0,\"total\":1,\"window\":1}]}},\"windowMs\":60000},\"schema\":\"avui.observability/v1\",\"traces\":{\"capacity\":1024,\"entries\":[],\"evicted\":0,\"sampleRate\":1,\"sampledOut\":0}}"
+    },
+    {
+      "name": "frame-stats-window",
+      "steps": [
+        {
+          "op": "advance",
+          "ms": 16
+        },
+        {
+          "op": "frame",
+          "stages": {
+            "style": 1,
+            "layout": 2,
+            "paint": 3,
+            "diff": 1,
+            "commit": 2
+          },
+          "changedCells": 120,
+          "damageRegions": 2,
+          "fullFrame": false
+        },
+        {
+          "op": "advance",
+          "ms": 20
+        },
+        {
+          "op": "frame",
+          "stages": {
+            "style": 1,
+            "layout": 1,
+            "paint": 5,
+            "diff": 1,
+            "commit": 2
+          },
+          "changedCells": 900,
+          "damageRegions": 1,
+          "fullFrame": true
+        },
+        {
+          "op": "advance",
+          "ms": 8
+        },
+        {
+          "op": "frame",
+          "stages": {
+            "style": 2,
+            "layout": 3,
+            "paint": 4,
+            "diff": 2,
+            "commit": 3
+          },
+          "changedCells": 60,
+          "damageRegions": 4,
+          "fullFrame": false
+        }
+      ],
+      "config": {
+        "frameWindowCapacity": 240
+      },
+      "expected": "{\"clockMs\":44,\"closed\":false,\"config\":{\"frameWindowCapacity\":240,\"logDefaultLevel\":\"info\",\"logLevels\":{\"avui.backend\":\"info\",\"avui.binding\":\"info\",\"avui.command\":\"info\",\"avui.config\":\"info\",\"avui.event\":\"info\",\"avui.focus\":\"info\",\"avui.input\":\"info\",\"avui.layout\":\"info\",\"avui.lifecycle\":\"info\",\"avui.performance\":\"info\",\"avui.persistence\":\"info\",\"avui.plugin\":\"info\",\"avui.provider\":\"info\",\"avui.render\":\"info\"},\"logRingCapacity\":4096,\"logSampling\":{},\"metricDimensionValuesMax\":64,\"metricWindowMs\":60000,\"metricsEnabled\":true,\"traceBufferCapacity\":1024,\"traceSampleRate\":1},\"counters\":{\"sinkFailures\":0},\"frameStats\":{\"capacity\":240,\"changedCells\":{\"maximum\":900,\"minimum\":60,\"sum\":1080},\"damageRegions\":{\"maximum\":4,\"minimum\":1,\"sum\":7},\"frames\":[{\"changedCells\":120,\"damageRegions\":2,\"durationMs\":9,\"durations\":{\"commit\":2,\"diff\":1,\"layout\":2,\"paint\":3,\"style\":1},\"fullFrame\":false,\"timestampMs\":16},{\"changedCells\":900,\"damageRegions\":1,\"durationMs\":10,\"durations\":{\"commit\":2,\"diff\":1,\"layout\":1,\"paint\":5,\"style\":1},\"fullFrame\":true,\"timestampMs\":36},{\"changedCells\":60,\"damageRegions\":4,\"durationMs\":14,\"durations\":{\"commit\":3,\"diff\":2,\"layout\":3,\"paint\":4,\"style\":2},\"fullFrame\":false,\"timestampMs\":44}],\"framesCount\":3,\"fullFrameCount\":1,\"stages\":{\"commit\":{\"count\":3,\"maximum\":3,\"minimum\":2,\"sum\":7},\"diff\":{\"count\":3,\"maximum\":2,\"minimum\":1,\"sum\":4},\"layout\":{\"count\":3,\"maximum\":3,\"minimum\":1,\"sum\":6},\"paint\":{\"count\":3,\"maximum\":5,\"minimum\":3,\"sum\":12},\"style\":{\"count\":3,\"maximum\":2,\"minimum\":1,\"sum\":4}}},\"kind\":\"session\",\"logs\":{\"categories\":{\"avui.backend\":[],\"avui.binding\":[],\"avui.command\":[],\"avui.config\":[],\"avui.event\":[],\"avui.focus\":[],\"avui.input\":[],\"avui.layout\":[],\"avui.lifecycle\":[],\"avui.performance\":[],\"avui.persistence\":[],\"avui.plugin\":[],\"avui.provider\":[],\"avui.render\":[]},\"evicted\":{},\"levelSuppressed\":{},\"sampledOut\":{}},\"metrics\":{\"enabled\":true,\"entries\":{},\"windowMs\":60000},\"schema\":\"avui.observability/v1\",\"traces\":{\"capacity\":1024,\"entries\":[],\"evicted\":0,\"sampleRate\":1,\"sampledOut\":0}}"
+    },
+    {
+      "name": "trace-correlation",
+      "steps": [
+        {
+          "op": "beginTrace",
+          "traceId": null
+        },
+        {
+          "op": "traceStage",
+          "stage": "raw_input",
+          "fields": {
+            "key": "enter"
+          }
+        },
+        {
+          "op": "traceStage",
+          "stage": "normalized_event",
+          "fields": {
+            "event": "submit"
+          }
+        },
+        {
+          "op": "traceStage",
+          "stage": "command",
+          "fields": {
+            "command": "refresh"
+          }
+        },
+        {
+          "op": "endTrace"
+        },
+        {
+          "op": "beginTrace",
+          "traceId": "trc_custom_01"
+        },
+        {
+          "op": "traceStage",
+          "stage": "paint",
+          "fields": {
+            "widget": "table"
+          }
+        },
+        {
+          "op": "endTrace"
+        }
+      ],
+      "config": {},
+      "expected": "{\"clockMs\":0,\"closed\":false,\"config\":{\"frameWindowCapacity\":240,\"logDefaultLevel\":\"info\",\"logLevels\":{\"avui.backend\":\"info\",\"avui.binding\":\"info\",\"avui.command\":\"info\",\"avui.config\":\"info\",\"avui.event\":\"info\",\"avui.focus\":\"info\",\"avui.input\":\"info\",\"avui.layout\":\"info\",\"avui.lifecycle\":\"info\",\"avui.performance\":\"info\",\"avui.persistence\":\"info\",\"avui.plugin\":\"info\",\"avui.provider\":\"info\",\"avui.render\":\"info\"},\"logRingCapacity\":4096,\"logSampling\":{},\"metricDimensionValuesMax\":64,\"metricWindowMs\":60000,\"metricsEnabled\":true,\"traceBufferCapacity\":1024,\"traceSampleRate\":1},\"counters\":{\"sinkFailures\":0},\"frameStats\":{\"capacity\":240,\"frames\":[],\"framesCount\":0,\"fullFrameCount\":0,\"stages\":{}},\"kind\":\"session\",\"logs\":{\"categories\":{\"avui.backend\":[],\"avui.binding\":[],\"avui.command\":[],\"avui.config\":[],\"avui.event\":[],\"avui.focus\":[],\"avui.input\":[],\"avui.layout\":[],\"avui.lifecycle\":[],\"avui.performance\":[],\"avui.persistence\":[],\"avui.plugin\":[],\"avui.provider\":[],\"avui.render\":[]},\"evicted\":{},\"levelSuppressed\":{},\"sampledOut\":{}},\"metrics\":{\"enabled\":true,\"entries\":{},\"windowMs\":60000},\"schema\":\"avui.observability/v1\",\"traces\":{\"capacity\":1024,\"entries\":[{\"fields\":{\"key\":\"enter\"},\"sequence\":1,\"stage\":\"raw_input\",\"timestampMs\":0,\"traceId\":\"trc_000000000001\"},{\"fields\":{\"event\":\"submit\"},\"sequence\":2,\"stage\":\"normalized_event\",\"timestampMs\":0,\"traceId\":\"trc_000000000001\"},{\"fields\":{\"command\":\"refresh\"},\"sequence\":3,\"stage\":\"command\",\"timestampMs\":0,\"traceId\":\"trc_000000000001\"},{\"fields\":{\"widget\":\"table\"},\"sequence\":4,\"stage\":\"paint\",\"timestampMs\":0,\"traceId\":\"trc_custom_01\"}],\"evicted\":0,\"sampleRate\":1,\"sampledOut\":0}}"
+    }
+  ]
+}
