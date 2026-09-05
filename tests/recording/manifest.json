@@ -1,0 +1,215 @@
+{
+ "$schema": "avui.record-corpus/v1",
+ "artifacts": [
+  {
+   "expected_metadata": {
+    "$schema": "avui.record-metadata/v1",
+    "application": {
+     "id": "com.example.avui-hello",
+     "version": "1.0.0"
+    },
+    "configuration_digest": "sha256:e73da5d4a39b7eb48d942e6de8bf530a305ef08f06c4537c2e3aecefebd8ceb8",
+    "implementation": {
+     "name": "avui-cpp",
+     "version": "0.0.0"
+    },
+    "recording_schema": "avui.record/v1",
+    "redaction_applied": false,
+    "size_bytes": 5315,
+    "streams": {
+     "capabilities": 1,
+     "clock": 3,
+     "display": 3,
+     "inputs": 2,
+     "providers": 2
+    },
+    "truncated": false
+   },
+   "expected_replay": {
+    "mode": "reconstruct",
+    "outcome": "verified"
+   },
+   "file": "declarative.json",
+   "provenance": "avui-cpp recorder (R1); reconstruction.document is the normalized avui.app/v1 document of examples/hello.yaml as produced by the ordinary Python declarative loader (canonical bytes cross-checked identical between runtimes)",
+   "reconstruction": "declarative",
+   "requirement_ids": [
+    "AVUI-SER-021",
+    "AVUI-SER-022",
+    "AVUI-SER-024",
+    "AVUI-SER-029"
+   ]
+  },
+  {
+   "expected_metadata": {
+    "$schema": "avui.record-metadata/v1",
+    "application": {
+     "id": "com.example.avui-hello",
+     "version": "1.0.0"
+    },
+    "configuration_digest": "sha256:2e5475a5992711299122e5eb909dc99c97581bfba1a4c125bf3884713567a572",
+    "implementation": {
+     "name": "avui-cpp",
+     "version": "0.0.0"
+    },
+    "recording_schema": "avui.record/v1",
+    "redaction_applied": true,
+    "size_bytes": 2921,
+    "streams": {
+     "capabilities": 0,
+     "clock": 1,
+     "display": 1,
+     "inputs": 1,
+     "providers": 1
+    },
+    "truncated": false
+   },
+   "expected_replay": {
+    "mode": "reconstruct",
+    "outcome": "verified",
+    "redacted": true
+   },
+   "file": "declarative-redacted.json",
+   "provenance": "avui-cpp recorder (R1); secret-bearing static provider value, event payload, sample metadata, and frame title are redacted before retention",
+   "reconstruction": "declarative",
+   "requirement_ids": [
+    "AVUI-SER-022",
+    "AVUI-SER-029"
+   ]
+  },
+  {
+   "expected_metadata": {
+    "$schema": "avui.record-metadata/v1",
+    "application": {
+     "id": "com.example.avui-hello",
+     "version": "1.0.0"
+    },
+    "configuration_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "implementation": {
+     "name": "avui-cpp",
+     "version": "0.0.0"
+    },
+    "recording_schema": "avui.record/v1",
+    "redaction_applied": false,
+    "size_bytes": 4077,
+    "streams": {
+     "capabilities": 1,
+     "clock": 3,
+     "display": 3,
+     "inputs": 2,
+     "providers": 2
+    },
+    "truncated": false
+   },
+   "expected_replay": {
+    "mode": "stored",
+    "outcome": "verified-stored"
+   },
+   "file": "embedded-none.json",
+   "provenance": "avui-cpp recorder (R1); embedded/library recording with no document (capability truth)",
+   "reconstruction": "none",
+   "requirement_ids": [
+    "AVUI-SER-021",
+    "AVUI-SER-029"
+   ]
+  },
+  {
+   "expected_metadata": {
+    "$schema": "avui.record-metadata/v1",
+    "application": {
+     "id": "com.example.avui-hello",
+     "version": "1.0.0"
+    },
+    "configuration_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "implementation": {
+     "name": "avui-cpp",
+     "version": "0.0.0"
+    },
+    "recording_schema": "avui.record/v1",
+    "redaction_applied": false,
+    "size_bytes": 4044,
+    "streams": {
+     "capabilities": 1,
+     "clock": 3,
+     "display": 3,
+     "inputs": 2,
+     "providers": 2
+    },
+    "truncated": false
+   },
+   "expected_replay": {
+    "mode": "stored",
+    "outcome": "verified-stored"
+   },
+   "file": "stored-frame.json",
+   "provenance": "avui-cpp recorder (R1); legacy envelope without a reconstruction member",
+   "reconstruction": "absent",
+   "requirement_ids": [
+    "AVUI-SER-021",
+    "AVUI-SER-023",
+    "AVUI-SER-024"
+   ]
+  },
+  {
+   "expected_metadata": {
+    "$schema": "avui.record-metadata/v1",
+    "application": {
+     "id": "com.example.avui-hello",
+     "version": "1.0.0"
+    },
+    "configuration_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "implementation": {
+     "name": "avui-cpp",
+     "version": "0.0.0"
+    },
+    "recording_schema": "avui.record/v1",
+    "redaction_applied": false,
+    "size_bytes": 9805,
+    "streams": {
+     "capabilities": 0,
+     "clock": 0,
+     "display": 0,
+     "inputs": 0,
+     "providers": 1
+    },
+    "truncated": true
+   },
+   "expected_replay": {
+    "mode": "stored",
+    "outcome": "verified-stored",
+    "truncated": true
+   },
+   "file": "truncated.json",
+   "provenance": "avui-cpp recorder (R1); 16 KiB ceiling reached mid-stream, clean truncation marker",
+   "reconstruction": "absent",
+   "requirement_ids": [
+    "AVUI-SER-024"
+   ]
+  },
+  {
+   "expected_replay": {
+    "first_divergent_frame": 1,
+    "mode": "reconstruct",
+    "outcome": "diverged"
+   },
+   "file": "divergent.json",
+   "provenance": "declarative.json with exactly one altered stored display frame (index 1), integrity resealed",
+   "reconstruction": "declarative",
+   "requirement_ids": [
+    "AVUI-SER-023"
+   ]
+  },
+  {
+   "expected_error_code": "IntegrityMismatch",
+   "expected_replay": {
+    "outcome": "invalid-recording"
+   },
+   "file": "malformed-digest.json",
+   "provenance": "declarative.json with a corrupted integrity digest",
+   "reconstruction": "declarative",
+   "requirement_ids": [
+    "AVUI-SER-021"
+   ]
+  }
+ ],
+ "description": "Shared cross-runtime avui.record/v1 recording corpus (AVUI-TEST-035 parity; ADR-0003 §7). Deterministic canonical bytes; regenerated only by the documented generator."
+}
