@@ -1,0 +1,484 @@
+{
+  "schema": "avui.migration-mapping/v1",
+  "title": "AVUI legacy-to-v1 migration mapping tables",
+  "description": [
+    "Implementation-neutral freeze of the normative migration mapping.",
+    "Encodes docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.16",
+    "(legacy concept map) and Table 16.17 (unsafe legacy patterns), and",
+    "docs/specs/08-tags-selectors.md §9.6.2 Table 9.10 (legacy tag operations),",
+    "which the normative chapter consolidates. Per Table 16.16, this file and",
+    "docs/specs/08-tags-selectors.md agree by construction; any future change",
+    "must update both in one change set (AVUI-MAINT-021).",
+    "Every migrator (Python M1, native M2) must implement exactly the behavior,",
+    "confidence, and manual-action semantics recorded here; no runtime may grow",
+    "private mapping extensions."
+  ],
+  "normative_sources": [
+    "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.16 (AVUI-MAINT-021)",
+    "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.17 (AVUI-MAINT-026)",
+    "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.18 (AVUI-MAINT-022..027)",
+    "docs/specs/08-tags-selectors.md §9.6.2 Table 9.10 (AVUI-TAG-025)",
+    "docs/specs/07-declarative-cli.md §8.2.4 (AVUI-CFG-012/014)",
+    "docs/specs/07-declarative-cli.md §8.6.1 Table 8.10 (AVUI-CLI-005)",
+    "docs/specs/15-acceptance-roadmap-migration.md §16.4 Table 16.7 (AC-21)",
+    "docs/decisions/ADR-0005 §1 rows 23-24 (schema-ID and schema-file naming)"
+  ],
+  "confidence_contract": {
+    "high": "The mapping is a mechanical, total rewrite of a documented legacy form; the migrated result is complete without human input except where an explicit manual action is separately listed.",
+    "medium": "The mapping is deterministic but lossy or inference-based (geometry, state, index-based selections, argv conversion); a manual review action is always emitted.",
+    "low": "No safe automatic replacement exists; the legacy form is retained as inert extension data and a manual action is required. Nothing unsafe is ever carried forward automatically."
+  },
+  "dialects": [
+    {
+      "id": "avui2-window-layout",
+      "status": "normative",
+      "recognition": "Top-level `components` sequence whose entries carry `class` (serialized window-layout form: `class`, monolithic `state`, named color enums).",
+      "normative_source": "docs/specs/15-acceptance-roadmap-migration.md §16.5.1"
+    },
+    {
+      "id": "avui2-system-monitor",
+      "status": "normative",
+      "recognition": "Top-level `windows` sequence whose components carry `type` and optional nested `command` objects with raw color-pair numbers (runnable system-monitor form).",
+      "normative_source": "docs/specs/15-acceptance-roadmap-migration.md §16.5.1"
+    },
+    {
+      "id": "avui1-legacy",
+      "status": "reserved",
+      "recognition": "Original AVUI 1.x sources are code surfaces plus `save_layout` serialized layouts; no self-identifying schema string exists. Migrators must identify the form structurally and must never heuristic-migrate a document that declares a `schema:` identifier.",
+      "normative_source": "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.16 rows 1-10, 13-25"
+    }
+  ],
+  "source_identification_contract": {
+    "summary": "A document that declares a `schema:` identifier is a versioned document, not a legacy document.",
+    "rule": "Detection of a legacy dialect is admissible only for documents without a `schema:` key. A declared identifier is matched exactly (AVUI-CFG-004): `avui.app/v1` is current (no identity migration), any other declared identifier is a structured rejection naming the declared version. Shape heuristics must never override an explicit version declaration (AVUI-CFG-012).",
+    "rejection_code": "config.migration_source_invalid",
+    "rejection_context": {
+      "declared_schema": "the exact declared identifier string"
+    }
+  },
+  "action_codes": [
+    { "code": "legacy.dialect.detected", "manual": false, "confidence": "high", "description": "The recognized legacy dialect (automatic; always the first action of a successful migration report)." },
+    { "code": "legacy.widget.mapped", "manual": false, "confidence": "high", "description": "An archived legacy component class was mapped to its stable v1 widget type name." },
+    { "code": "legacy.command.argv", "manual": false, "confidence": "medium", "description": "A legacy command string was tokenized into an argv-based provider with shell execution absent; emitted together with the derived binding." },
+    { "code": "legacy.window.responsive", "manual": true, "confidence": "medium", "description": "Legacy window geometry was retained as extension metadata and mapped to a responsive view; parent layout ownership must be reviewed." },
+    { "code": "legacy.geometry.responsive", "manual": true, "confidence": "medium", "description": "Absolute component geometry was retained as extension metadata; the widget participates in responsive layout and placement must be reviewed." },
+    { "code": "legacy.style.manual", "manual": true, "confidence": "medium", "description": "Legacy enum or raw color-pair values were retained as extension metadata and need semantic theme-token mapping." },
+    { "code": "legacy.state.manual", "manual": true, "confidence": "medium", "description": "Monolithic legacy state/visibility was retained as extension metadata for orthogonal-state (lifecycle/visibility/enablement/availability/focus) review." },
+    { "code": "legacy.behavior.manual", "manual": true, "confidence": "low", "description": "A callback, unresolved behavior, broadcast-routing, or serialized-handler form was reported as manual work and never serialized as executable v1 behavior. Individual instances may raise confidence when the unresolved form is certain (for example an AVUI2 button action that was never serialized)." },
+    { "code": "legacy.field.manual", "manual": true, "confidence": "low", "description": "Unmapped legacy fields were preserved as disabled extension data and enumerated for manual review." },
+    { "code": "legacy.list-state.manual", "manual": true, "confidence": "medium", "description": "Legacy index-based list cursor/selection was retained as extension data; restore by stable item key after review." },
+    { "code": "legacy.table-state.manual", "manual": true, "confidence": "medium", "description": "Legacy index-based table cursor/selection was retained as extension data; restore by stable row key after review." },
+    { "code": "legacy.table-column.manual", "manual": true, "confidence": "low", "description": "Unmapped table-column fields were preserved as extension data." },
+    { "code": "legacy.table-row.manual", "manual": true, "confidence": "low", "description": "Row cells without a declared legacy column were retained in the row as extension data." },
+    { "code": "legacy.text-editing.manual", "manual": true, "confidence": "medium", "description": "Legacy editable TextBox content was preserved in a read-only TextView; an application-owned TextArea buffer must be chosen before re-enabling edits." },
+    { "code": "legacy.command.quarantined", "manual": true, "confidence": "high", "description": "A shell-requiring or otherwise unsafe command was quarantined as disabled extension data (AVUI-MAINT-023); manual security review is mandatory." },
+    { "code": "legacy.command.manual", "manual": true, "confidence": "low", "description": "A legacy command has no safe automatic v1 target; manual reconstruction is required." },
+    { "code": "legacy.command.field.manual", "manual": true, "confidence": "low", "description": "Unmapped legacy command fields were preserved as provider extension data." },
+    { "code": "legacy.widget.manual", "manual": true, "confidence": "low", "description": "A component entry could not be migrated as a widget and was flagged rather than replaced by a placeholder." }
+  ],
+  "component_classes": [
+    { "legacy_class": "LabelComponent", "target_type": "label", "confidence": "high", "action_code": "legacy.widget.mapped" },
+    { "legacy_class": "ButtonComponent", "target_type": "button", "confidence": "high", "action_code": "legacy.widget.mapped" },
+    { "legacy_class": "ListComponent", "target_type": "list-view", "confidence": "high", "action_code": "legacy.widget.mapped" },
+    { "legacy_class": "ProgressBarComponent", "target_type": "progress-bar", "confidence": "high", "action_code": "legacy.widget.mapped" },
+    { "legacy_class": "TableComponent", "target_type": "table", "confidence": "high", "action_code": "legacy.widget.mapped" },
+    { "legacy_class": "TextBoxComponent", "target_type": "text-view", "confidence": "high", "action_code": "legacy.widget.mapped" }
+  ],
+  "component_class_rules": {
+    "unknown_class": "An unknown AVUI2 component class is a structured rejection (config.migration_widget_unsupported) naming the class and object path; no placeholder widget is ever emitted. Unknown serialized class names inside original-AVUI save_layout state are flagged as manual actions (see concept_map save_layout row).",
+    "normative_source": "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.16 rows `Component` base and `save_layout`; docs/config_migration.md"
+  },
+  "concept_map": [
+    {
+      "id": "avui1-app-constructor",
+      "legacy_surface": "`Avui()`",
+      "legacy_forms": ["Avui()"],
+      "replacement": "`Application()`; initialization no longer changes terminal state until `run`/context entry",
+      "tooling_behavior": "Mechanical rename; lifecycle note emitted.",
+      "confidence": "high",
+      "manual": false,
+      "normative_source": "Table 16.16 row 1"
+    },
+    {
+      "id": "avui1-screen-manager",
+      "legacy_surface": "`ScreenManager` singleton",
+      "legacy_forms": ["ScreenManager"],
+      "replacement": "`Application` plus internal runtime; multiple headless/test applications possible",
+      "tooling_behavior": "Flag singleton usage; suggest explicit Application instances.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.behavior.manual"],
+      "normative_source": "Table 16.16 row 2"
+    },
+    {
+      "id": "avui1-window",
+      "legacy_surface": "`Window`",
+      "legacy_forms": ["Window"],
+      "replacement": "`View` / `Frame` / `Overlay` by role",
+      "tooling_behavior": "Role inferred from usage where possible; manual action otherwise.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.behavior.manual"],
+      "normative_source": "Table 16.16 row 3"
+    },
+    {
+      "id": "avui1-component-base",
+      "legacy_surface": "`Component` base",
+      "legacy_forms": ["Component", "Component subclasses"],
+      "replacement": "`Widget` contract of docs/specs/05-widget-catalog.md; no curses subwindow, thread, or generic buffer in the base class",
+      "tooling_behavior": "Subclass audit; custom-component manual action (or structured rejection for unknown archived AVUI2 classes).",
+      "confidence": "low",
+      "manual": true,
+      "action_codes": ["legacy.widget.manual"],
+      "normative_source": "Table 16.16 row 4"
+    },
+    {
+      "id": "avui1-add-window",
+      "legacy_surface": "`add_window(dim_y, dim_x, pos_y, pos_x, *tags)`",
+      "legacy_forms": ["add_window(dim_y, dim_x, pos_y, pos_x, *tags)"],
+      "replacement": "`View`, `Frame`, or positioned `Overlay`; geometry as `Point{x,y}`/`Size{width,height}` (C-04)",
+      "tooling_behavior": "Coordinates converted to absolute layout wrappers or responsive replacements recommended.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.window.responsive"],
+      "normative_source": "Table 16.16 row 5"
+    },
+    {
+      "id": "avui1-get-win-by-tag",
+      "legacy_surface": "`get_win_by_tag(tag)`",
+      "legacy_forms": ["get_win_by_tag(tag)"],
+      "replacement": "`app.query(tag-query)` or a named selection set (docs/specs/08-tags-selectors.md §9.4)",
+      "tooling_behavior": "Served by the live index; IDs recommended for unique references (AVUI-DOM-007).",
+      "confidence": "high",
+      "manual": false,
+      "normative_source": "Table 16.16 row 6; Table 9.10 row 1"
+    },
+    {
+      "id": "avui1-wprint",
+      "legacy_surface": "`wprint(y, x, text, *tags)`",
+      "legacy_forms": ["wprint(y, x, text, *tags)"],
+      "replacement": "Model update or content property of target Label/TextView; batch property set for groups",
+      "tooling_behavior": "Direct coordinate printing is not an application API; manual action with target-widget suggestion.",
+      "confidence": "low",
+      "manual": true,
+      "action_codes": ["legacy.behavior.manual"],
+      "normative_source": "Table 16.16 row 7; Table 9.10 row 2"
+    },
+    {
+      "id": "avui1-show-hide-win",
+      "legacy_surface": "`show_win(tag)` / `hide_win(tag)`",
+      "legacy_forms": ["show_win(tag)", "hide_win(tag)"],
+      "replacement": "Group visibility operation or reactive visibility property",
+      "tooling_behavior": "Focus-safe note: hiding the focused widget triggers deterministic relocation (docs/specs/04-rendering-layout-input.md §5.6.2).",
+      "confidence": "high",
+      "manual": false,
+      "normative_source": "Table 16.16 row 8; Table 9.10 row 3"
+    },
+    {
+      "id": "avui1-move-win",
+      "legacy_surface": "`move_win(tag, y, x)`",
+      "legacy_forms": ["move_win(tag, y, x)"],
+      "replacement": "Layout property or Overlay placement",
+      "tooling_behavior": "Parent layout owns ordinary positioning; absolute placement recorded as escape hatch.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.geometry.responsive"],
+      "normative_source": "Table 16.16 row 9; Table 9.10 row 4"
+    },
+    {
+      "id": "avui1-window-title",
+      "legacy_surface": "`window_title(tag, title)`",
+      "legacy_forms": ["window_title(tag, title)"],
+      "replacement": "`Frame.title` property or view metadata",
+      "tooling_behavior": "Decoration rendering is theme-controlled (docs/specs/04-rendering-layout-input.md §5.5).",
+      "confidence": "high",
+      "manual": false,
+      "normative_source": "Table 16.16 row 10; Table 9.10 row 5"
+    },
+    {
+      "id": "avui2-yaml-tag-lists",
+      "legacy_surface": "Tag lists in AVUI2 YAML state files",
+      "legacy_forms": ["tags:", "component tag lists", "window tag lists"],
+      "replacement": "`tags:` key in `avui.app/v1`; snapshots carry declared fields only",
+      "tooling_behavior": "Config/snapshot separation per docs/specs/13-persistence-plugins-observability.md; assignments carry `config` provenance.",
+      "confidence": "high",
+      "manual": false,
+      "normative_source": "Table 16.16 row 11; Table 9.10 row 6"
+    },
+    {
+      "id": "curses-panel-stacking",
+      "legacy_surface": "Curses panel stacking",
+      "legacy_forms": ["curses panel", "panel stacking"],
+      "replacement": "Overlay stack and z-order composed in the virtual canvas",
+      "tooling_behavior": "Backend-independent; no action beyond stacking-order review.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.state.manual"],
+      "normative_source": "Table 16.16 row 12"
+    },
+    {
+      "id": "avui1-finalize",
+      "legacy_surface": "`finalize()`",
+      "legacy_forms": ["finalize()"],
+      "replacement": "Context-managed, idempotent, exception-safe shutdown",
+      "tooling_behavior": "Mechanical; verify restoration behavior via AC-01.",
+      "confidence": "high",
+      "manual": false,
+      "normative_source": "Table 16.16 row 13"
+    },
+    {
+      "id": "avui1-component-state",
+      "legacy_surface": "`ComponentState` monolith",
+      "legacy_forms": ["ComponentState", "component state objects"],
+      "replacement": "Orthogonal state dimensions: lifecycle, visibility, enablement, availability, focus",
+      "tooling_behavior": "State reads mapped per dimension; ambiguous states flagged.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.state.manual"],
+      "normative_source": "Table 16.16 row 14"
+    },
+    {
+      "id": "avui1-event-eventtype",
+      "legacy_surface": "`Event` / `EventType`",
+      "legacy_forms": ["Event", "EventType"],
+      "replacement": "Immutable normalized event hierarchy with phases, sequence, source, commands",
+      "tooling_behavior": "Handler signatures migrated; unknown event types flagged.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.behavior.manual"],
+      "normative_source": "Table 16.16 row 15"
+    },
+    {
+      "id": "avui1-channel-broadcast",
+      "legacy_surface": "`Channel` broadcast as routing",
+      "legacy_forms": ["Channel", "Channel.emit", "channel broadcast"],
+      "replacement": "Typed lifecycle-scoped pub/sub; targeted dispatch and the focus manager own routing",
+      "tooling_behavior": "Broadcast usage reviewed; focus-routing substitutions are manual actions.",
+      "confidence": "low",
+      "manual": true,
+      "action_codes": ["legacy.behavior.manual"],
+      "normative_source": "Table 16.16 row 16"
+    },
+    {
+      "id": "avui1-data-sources",
+      "legacy_surface": "`DataSource` / `CommandDataSource`",
+      "legacy_forms": ["DataSource", "CommandDataSource"],
+      "replacement": "`Provider` / process provider with lifecycle, cancellation, freshness, typed output; `shell` off by default (D-14)",
+      "tooling_behavior": "Commands converted to argv form; `shell: true` quarantined per AVUI-MAINT-023.",
+      "confidence": "medium",
+      "manual": false,
+      "action_codes": ["legacy.command.argv"],
+      "normative_source": "Table 16.16 row 17"
+    },
+    {
+      "id": "component-data-thread",
+      "legacy_surface": "Component-owned data thread",
+      "legacy_forms": ["component data thread", "background render calls"],
+      "replacement": "Provider task plus runtime queue plus binding; no background render calls (C-03)",
+      "tooling_behavior": "Thread usage is a manual action; render-call sites rejected.",
+      "confidence": "low",
+      "manual": true,
+      "action_codes": ["legacy.behavior.manual"],
+      "normative_source": "Table 16.16 row 18"
+    },
+    {
+      "id": "default-theme-color-pairs",
+      "legacy_surface": "`DefaultTheme` color pairs",
+      "legacy_forms": ["DefaultTheme", "raw color-pair numbers", "foreground_color", "background_color"],
+      "replacement": "Semantic theme tokens; backend allocates pairs and capability fallbacks",
+      "tooling_behavior": "Raw color-pair numbers mapped to semantic or literal style values.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.style.manual"],
+      "normative_source": "Table 16.16 row 19"
+    },
+    {
+      "id": "fixed-position-size",
+      "legacy_surface": "Fixed `(position, size)`",
+      "legacy_forms": ["position", "size"],
+      "replacement": "Layout constraints; absolute placement as documented escape hatch",
+      "tooling_behavior": "Responsive replacement recommended per widget role.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.geometry.responsive"],
+      "normative_source": "Table 16.16 row 20"
+    },
+    {
+      "id": "save-layout-serialized-classes",
+      "legacy_surface": "`save_layout` serialized class names",
+      "legacy_forms": ["save_layout"],
+      "replacement": "`avui.app/v1` configuration plus `avui.snapshot/v1` state; registered stable type names",
+      "tooling_behavior": "Classes mapped to stable widget type names; unknown classes flagged (manual action, not a silent placeholder and not a crash).",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.widget.mapped", "legacy.widget.manual"],
+      "normative_source": "Table 16.16 row 21"
+    },
+    {
+      "id": "hardcoded-component-class-lookup",
+      "legacy_surface": "Hard-coded `_get_component_class`",
+      "legacy_forms": ["_get_component_class"],
+      "replacement": "Widget registry; plugin-extensible and schema-aware",
+      "tooling_behavior": "Custom classes become registered plugins or manual actions.",
+      "confidence": "low",
+      "manual": true,
+      "action_codes": ["legacy.widget.manual"],
+      "normative_source": "Table 16.16 row 22"
+    },
+    {
+      "id": "example-managed-focus-list",
+      "legacy_surface": "Example-managed focus list",
+      "legacy_forms": ["focus list", "focus_order"],
+      "replacement": "Centralized focus manager",
+      "tooling_behavior": "Removed; traversal order reviewed via AC-05 fixtures.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.state.manual"],
+      "normative_source": "Table 16.16 row 23"
+    },
+    {
+      "id": "runner-setattr-binding",
+      "legacy_surface": "Runner `setattr` binding",
+      "legacy_forms": ["setattr binding"],
+      "replacement": "Typed binding engine with validated paths, transforms, and errors",
+      "tooling_behavior": "Bindings rewritten; invalid paths are manual actions.",
+      "confidence": "medium",
+      "manual": true,
+      "action_codes": ["legacy.field.manual"],
+      "normative_source": "Table 16.16 row 24"
+    },
+    {
+      "id": "serialized-callables",
+      "legacy_surface": "Serialized callables (pickle/IPC, arbitrary `module:function` imports)",
+      "legacy_forms": ["pickle over IPC", "module:function handler strings", "serialized handler references"],
+      "replacement": "Registered handler names resolved through typed registries with allowlists; serialized callables forbidden (retained item 152)",
+      "tooling_behavior": "Rejected with manual action; never rewritten automatically (AVUI-MAINT-024).",
+      "confidence": "low",
+      "manual": true,
+      "action_codes": ["legacy.behavior.manual"],
+      "normative_source": "Table 16.16 row 25"
+    }
+  ],
+  "tag_operations": [
+    {
+      "legacy_operation": "get_win_by_tag(tag)",
+      "legacy_semantics": "Linear scan returning windows by tag",
+      "replacement_api": "app.query(tag-query) or a named selection set (§9.4)",
+      "migration_notes": "Served by the live index; use IDs for unique references per AVUI-DOM-007."
+    },
+    {
+      "legacy_operation": "wprint(y, x, text, *tags)",
+      "legacy_semantics": "Immediate coordinate printing into tagged windows",
+      "replacement_api": "Update the bound Model or set the content property of the target Label/TextView; batch property set (§9.5.1) for groups",
+      "migration_notes": "Direct coordinate printing is not an application API; content flows through models and bindings per docs/specs/06-data-command-sources.md."
+    },
+    {
+      "legacy_operation": "show_win(tag) / hide_win(tag)",
+      "legacy_semantics": "Panel visibility toggle",
+      "replacement_api": "Group visibility operation show/hide, or the reactive visibility property for single widgets",
+      "migration_notes": "Focus-safe: hiding the focused widget triggers deterministic relocation per docs/specs/04-rendering-layout-input.md §5.6.2."
+    },
+    {
+      "legacy_operation": "move_win(tag, y, x)",
+      "legacy_semantics": "Panel repositioning",
+      "replacement_api": "Layout property or Overlay placement; absolute placement remains the documented escape hatch",
+      "migration_notes": "Parent layout owns ordinary positioning per docs/specs/04-rendering-layout-input.md §5.4."
+    },
+    {
+      "legacy_operation": "window_title(tag, title)",
+      "legacy_semantics": "Border title mutation",
+      "replacement_api": "Frame.title property or view metadata; batch property set for groups",
+      "migration_notes": "Decoration rendering is theme-controlled per docs/specs/04-rendering-layout-input.md §5.5."
+    },
+    {
+      "legacy_operation": "Tag lists in AVUI2 YAML state files",
+      "legacy_semantics": "Tags persisted as serialized component state",
+      "replacement_api": "tags: key in avui.app/v1 configuration; snapshots carry only declared fields",
+      "migration_notes": "Config and snapshot are separate schemas per docs/specs/13-persistence-plugins-observability.md; tag assignments from config carry `config` provenance."
+    }
+  ],
+  "unsafe_patterns": [
+    {
+      "pattern": "widget-owned rendering threads",
+      "legacy_form": "Component data threads calling render from the background",
+      "replacement": "One UI writer plus runtime queue plus scoped tasks/workers (C-03)",
+      "enforcement": "Writer-identity assertions in debug/test builds; AC-05 fixtures",
+      "migration_rule": "Never carried into a migrated document; flagged as manual work."
+    },
+    {
+      "pattern": "broadcast events as routing substitute",
+      "legacy_form": "Channel emit fan-out used instead of focus routing",
+      "replacement": "Targeted dispatch, focus manager, typed pub/sub with stated delivery guarantees",
+      "enforcement": "Specification review; routing-corpus tests",
+      "migration_rule": "Reported as a manual action; never serialized as v1 routing."
+    },
+    {
+      "pattern": "serialized callables",
+      "legacy_form": "Pickle over IPC; YAML names resolved by arbitrary import",
+      "replacement": "Registered names in typed registries; controlled plugin discovery; allowlists",
+      "enforcement": "AVUI-MAINT-024; plugin trust corpus (AC-21)",
+      "migration_rule": "Reported as manual actions; never serialized as callables; never imported at migration time."
+    },
+    {
+      "pattern": "shell-by-default execution",
+      "legacy_form": "String commands through a shell",
+      "replacement": "argv default; shell: true warned and rejected from unsafe paths (AVUI-CFG-001, AVUI-CFG-002)",
+      "enforcement": "AC-08 hostile-manifest corpus; migration quarantine (AVUI-MAINT-023)",
+      "migration_rule": "Quarantined as disabled extension data with a mandatory manual security review; never carried forward silently."
+    },
+    {
+      "pattern": "direct curses coupling",
+      "legacy_form": "Curses subwindows and panel stacking in the object model",
+      "replacement": "Backend-neutral core with headless/ANSI/Windows backends (C-07)",
+      "enforcement": "Backend conformance suite; API surface inspection",
+      "migration_rule": "Not representable in avui.app/v1; curses-coupled forms are manual work."
+    }
+  ],
+  "quarantine_contract": {
+    "summary": "Command strings are converted to argv providers only when tokenization without a shell succeeds and no shell interpreter or shell wrapper is involved (AVUI-MAINT-023).",
+    "quarantined_forms": [
+      "commands containing shell syntax (pipes, redirection, command substitution, expansions, newlines)",
+      "commands whose executable is a shell interpreter (sh, bash, dash, zsh, ksh, csh, tcsh, fish, cmd, cmd.exe, powershell, powershell.exe, pwsh, pwsh.exe and full-path spellings of these basenames)",
+      "commands routed through shell wrappers (env, nice, nohup, setsid, sudo, doas, command, timeout, busybox, start) that reach a shell interpreter",
+      "commands that cannot be tokenized safely without a shell",
+      "empty or non-textual commands"
+    ],
+    "retention": "Quarantined source text is retained only as disabled `x-avui2-quarantined-command` extension data with the reason; it is never enabled automatically and never becomes a provider or command.",
+    "manual_review_record": "docs/migration_security_review.md records the reviewed commands of this corpus; any new command requires a new review of its exact argv, input sources, filesystem/network access, inherited environment, output bounds, and cancellation behavior."
+  },
+  "extension_retention_contract": {
+    "summary": "Nothing is silently dropped. Unmapped legacy data is retained under explicit `x-avui2-*` extension keys and enumerated as manual actions (AVUI-MAINT-024, AVUI-CFG-015).",
+    "extension_keys": [
+      "x-avui2-position",
+      "x-avui2-size",
+      "x-avui2-state",
+      "x-avui2-visible",
+      "x-avui2-foreground-color",
+      "x-avui2-background-color",
+      "x-avui2-frame",
+      "x-avui2-enabled",
+      "x-avui2-action-unresolved",
+      "x-avui2-current-index",
+      "x-avui2-selection",
+      "x-avui2-current-row",
+      "x-avui2-selected-row",
+      "x-avui2-editable",
+      "x-avui2-filters",
+      "x-avui2-sort-key",
+      "x-avui2-unmapped",
+      "x-avui2-quarantined-command",
+      "x-avui2-extra-cells"
+    ],
+    "rule": "Keys beginning with `x-` are the extension namespace (AVUI-CFG-015): never rejected as unknown, ignored by the framework beyond redaction-aware normalization, and preserved verbatim by `config normalize`. Quarantined command text and callback references inside extension data are inert data, never executable content."
+  },
+  "purity_contract": {
+    "summary": "Migrations are pure, versioned, total transformations (AVUI-CFG-012).",
+    "rules": [
+      "A migration never runs silently inside `run`.",
+      "A migration never mutates its input document or file; failure preserves the original byte-for-byte.",
+      "`config migrate` writes a new file and refuses to overwrite its input or an existing destination (AVUI-CLI-005).",
+      "Migration output passes the current v1 validation pipeline before publication; publication is atomic.",
+      "Migrated documents must not reintroduce the unsafe patterns of Table 16.17 (AVUI-MAINT-026)."
+    ]
+  }
+}

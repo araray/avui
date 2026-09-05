@@ -1,0 +1,42 @@
+{
+  "format": "avui1-save-layout",
+  "version": 1,
+  "application": "Operations Console",
+  "focus_order": ["status", "actions"],
+  "windows": [
+    {
+      "class": "Window",
+      "title": "Operations",
+      "dim": [24, 80],
+      "pos": [0, 0],
+      "tags": ["ops", "main"],
+      "components": [
+        {
+          "class": "StatusLine",
+          "id": "status",
+          "pos": [0, 0],
+          "dim": [1, 80],
+          "tags": ["status"],
+          "text": "Operations ready",
+          "state": {"visible": true, "enabled": true, "focused": false}
+        },
+        {
+          "class": "ActionPanel",
+          "id": "actions",
+          "pos": [0, 2],
+          "dim": [10, 40],
+          "tags": ["actions"],
+          "state": {"visible": true, "enabled": false, "focused": true}
+        },
+        {
+          "class": "TrendChart",
+          "id": "trend",
+          "pos": [0, 13],
+          "dim": [10, 80],
+          "tags": ["trend"],
+          "state": {"visible": true, "enabled": true, "focused": false}
+        }
+      ]
+    }
+  ]
+}

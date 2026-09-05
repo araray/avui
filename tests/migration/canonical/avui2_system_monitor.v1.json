@@ -1,0 +1,162 @@
+{
+  "application": {
+    "id": "local.avui2-migration",
+    "metadata": {
+      "legacy_dialect": "avui2-system-monitor",
+      "legacy_source": "avui2_system_monitor.yaml"
+    },
+    "name": "System Monitor",
+    "profile": "dashboard"
+  },
+  "models": {
+    "process_table-model": {
+      "columns": [
+        {
+          "filterable": false,
+          "hidden": true,
+          "key": "legacy_row_id",
+          "name": "Legacy row",
+          "sortable": false
+        },
+        {
+          "key": "pid",
+          "name": "PID",
+          "width": 8
+        },
+        {
+          "key": "command",
+          "name": "Command",
+          "width": 48
+        }
+      ],
+      "key": "legacy_row_id",
+      "type": "table",
+      "values": []
+    }
+  },
+  "schema": "avui.app/v1",
+  "settings": {
+    "target_fps": 30,
+    "unknown_keys": "error"
+  },
+  "views": {
+    "main_window": {
+      "children": [
+        {
+          "children": [
+            {
+              "axis": "vertical",
+              "children": [
+                {
+                  "align": "left",
+                  "ellipsis": "end",
+                  "id": "cpu_label",
+                  "marquee": false,
+                  "marquee_gap": 2,
+                  "marquee_mode": "loop",
+                  "marquee_speed": 5.0,
+                  "max_length": 0,
+                  "selectable": false,
+                  "text": "CPU Usage:",
+                  "type": "label",
+                  "x-avui2-foreground-color": 1,
+                  "x-avui2-position": [
+                    2,
+                    1
+                  ],
+                  "x-avui2-size": [
+                    12,
+                    1
+                  ]
+                },
+                {
+                  "clamp_policy": "clamp",
+                  "formatter": "",
+                  "id": "cpu_progress",
+                  "indeterminate": false,
+                  "label": "",
+                  "max": 100,
+                  "min": 0,
+                  "orientation": "horizontal",
+                  "type": "progress-bar",
+                  "value": 0,
+                  "x-avui2-foreground-color": 2,
+                  "x-avui2-position": [
+                    18,
+                    1
+                  ],
+                  "x-avui2-quarantined-command": {
+                    "cmd": "bash -c 'mpstat 1 1 | awk \"/Average/ {print 100-$NF}\"'\n",
+                    "enabled": false,
+                    "reason": "contains shell syntax",
+                    "type": "current_value"
+                  },
+                  "x-avui2-size": [
+                    50,
+                    1
+                  ]
+                },
+                {
+                  "columns": [],
+                  "extra_cells": "ignore",
+                  "filter_mode": "substring",
+                  "grid": false,
+                  "header": true,
+                  "id": "process_table",
+                  "model": "model:process_table-model",
+                  "pin_columns": 0,
+                  "renderers": {},
+                  "row_renderer": "",
+                  "selection": "row",
+                  "show_counts": false,
+                  "sort": [],
+                  "type": "table",
+                  "x-avui2-position": [
+                    2,
+                    5
+                  ],
+                  "x-avui2-quarantined-command": {
+                    "cmd": "ps aux | head -20",
+                    "enabled": false,
+                    "reason": "contains shell syntax",
+                    "type": "rows"
+                  },
+                  "x-avui2-selected-row": 0,
+                  "x-avui2-size": [
+                    76,
+                    16
+                  ],
+                  "zebra": false
+                }
+              ],
+              "cross_fill": true,
+              "gap": 1,
+              "id": "main_window-content",
+              "tracks": [
+                "cells(1)",
+                "cells(1)",
+                "cells(16)"
+              ],
+              "type": "stack"
+            }
+          ],
+          "footer": "",
+          "id": "main_window-frame",
+          "padding": 0,
+          "title": "System Monitor",
+          "type": "frame"
+        }
+      ],
+      "focus": "process_table",
+      "id": "main_window",
+      "x-avui2-position": [
+        0,
+        0
+      ],
+      "x-avui2-size": [
+        80,
+        24
+      ]
+    }
+  }
+}
