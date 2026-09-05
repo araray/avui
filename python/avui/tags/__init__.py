@@ -1,5 +1,17 @@
 """Shared tag algebra, predicate compiler, and live index."""
 
+from .group_authority import (
+    GRANT_COMMAND_INVOKE,
+    GRANT_PROVIDER_EXEC,
+    MAX_GROUP_COMMAND_TARGETS,
+    CallableGroupAuthority,
+    GroupAuthorityVerdict,
+    GroupAuthorizationDecision,
+    GroupCommandAuthority,
+    LocalGroupAuthority,
+    ScopedGroupAuthority,
+    required_group_grant,
+)
 from .group_operations import (
     GroupOperationError,
     GroupOperations,
@@ -58,6 +70,9 @@ from .selection import (
 )
 
 __all__ = [
+    "GRANT_COMMAND_INVOKE",
+    "GRANT_PROVIDER_EXEC",
+    "MAX_GROUP_COMMAND_TARGETS",
     "MAX_OR_ALTERNATIVES",
     "MAX_QUERY_ATOMS",
     "MAX_QUERY_DEPTH",
@@ -67,6 +82,7 @@ __all__ = [
     "PSEUDO_STATES",
     "Atom",
     "AtomKind",
+    "CallableGroupAuthority",
     "CombinedResult",
     "CombinedSelector",
     "CompileResult",
@@ -76,16 +92,21 @@ __all__ = [
     "EventPatternKind",
     "Expr",
     "ExprKind",
+    "GroupAuthorityVerdict",
+    "GroupAuthorizationDecision",
+    "GroupCommandAuthority",
     "GroupOperationError",
     "GroupOperations",
     "GroupResult",
     "GroupTarget",
     "GroupTargetRecord",
     "GroupTargetStatus",
+    "LocalGroupAuthority",
     "Matcher",
     "Provenance",
     "QueryPlan",
     "QueryResult",
+    "ScopedGroupAuthority",
     "SelectionAddressResolver",
     "SelectionError",
     "SelectionManager",
@@ -107,5 +128,6 @@ __all__ = [
     "is_framework_namespace",
     "is_reserved_namespace",
     "normalize_tag",
+    "required_group_grant",
     "validate_assignment",
 ]

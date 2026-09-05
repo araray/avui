@@ -17,6 +17,7 @@
 #include <avui/data/providers.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/runtime/application.hpp>
+#include <avui/runtime/scope.hpp>
 #include <avui/runtime/queue.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/style/engine.hpp>
@@ -956,6 +957,325 @@ TEST(GroupOperations, QueryRequiresTheTreesTransactionalTagIndex) {
     GroupOperations groups{tree};
 
     EXPECT_THROW(groups.show("prod"), GroupOperationError);
+}
+
+// --- AVUI-TAG-022: externally initiated group command authority ---
+
+using avui::tags::GroupAuthorityVerdict;
+using avui::tags::GroupAuthorizationDecision;
+using avui::tags::GroupCommandAuthority;
+using avui::tags::GroupTargetRecord;
+using avui::tags::ScopedGroupAuthority;
+using avui::tags::kGrantCommandInvoke;
+using avui::tags::kGrantProviderExec;
+using avui::tags::kMaxGroupCommandTargets;
+using avui::tags::required_group_grant;
+
+std::function<std::uint64_t()> sequence_source(Application& app) {
+    return [&app] { return app.next_sequence(); };
+}
+
+WidgetTree::Config
+command_tree_config(Application& app, TagIndex& index,
+                    avui::commands::CommandRegistry& commands) {
+    WidgetTree::Config config;
+    config.queue = &app.queue();
+    config.tag_index = &index;
+    config.commands = &commands;
+    config.address_prefix = "avui://app/fleet/view/main/widget/";
+    return config;
+}
+
+struct CommandHarness {
+    VirtualClock clock;
+    Application app{"fleet", clock};
+    avui::EventEmitter emitter{sequence_source(app), clock, "fleet"};
+    avui::commands::CommandRegistry commands{emitter};
+    TagIndex index;
+    WidgetTree tree{command_tree_config(app, index, commands)};
+    GroupOperations groups{tree};
+    Widget* first = nullptr;
+    Widget* second = nullptr;
+    std::vector<avui::commands::CommandContext> received;
+    std::uint64_t default_registration = 0;
+
+    explicit CommandHarness(
+        avui::commands::CommandExposure exposure =
+            avui::commands::CommandExposure::local_only(),
+        std::size_t extra_members = 0)
+        : emitter(sequence_source(app), clock, "fleet"), commands{emitter},
+          tree{command_tree_config(app, index, commands)}, groups{tree} {
+        commands.register_command(
+            "group.run", "Run group action",
+            {ArgField{"value", ArgKind::Integer}}, exposure);
+        default_registration = commands.add_handler(
+            "group.run", HandlerTier::Application, "", nullptr,
+            [this](const avui::commands::CommandContext& context) {
+                received.push_back(context);
+                return CommandResult::completed();
+            });
+        auto root = make_widget("root");
+        first = &root->add_child(make_batch_widget("first"));
+        second = &root->add_child(make_batch_widget("second"));
+        for (std::size_t i = 0; i < extra_members; ++i) {
+            root->add_child(make_batch_widget("w" + std::to_string(i)));
+        }
+        tree.mount_root(std::move(root));
+    }
+
+    void
+    replace_handler(avui::commands::CommandHandler handler) {
+        EXPECT_TRUE(commands.remove_handler(default_registration));
+        commands.add_handler("group.run", HandlerTier::Application, "",
+                             nullptr, std::move(handler));
+    }
+};
+
+TEST(GroupOperations, ScopedAuthorityAllowsAndDeniesPerTargetInOrder) {
+    CommandHarness harness{avui::commands::CommandExposure::safe()};
+    ScopedGroupAuthority scoped{
+        "agent-1", {{kGrantCommandInvoke, harness.first->address()}}};
+    GroupCommandAuthority authority{scoped};
+
+    GroupResult result = harness.groups.invoke_command(
+        "*@batch", "group.run", {{"value", 1}}, authority);
+
+    EXPECT_EQ(result.requested, 2u);
+    EXPECT_EQ(result.applied, 1u);
+    EXPECT_EQ(result.skipped, 0u);
+    EXPECT_EQ(result.failed, 1u);
+    EXPECT_TRUE(result.fully_accounted());
+    ASSERT_EQ(result.records.size(), 2u);
+    EXPECT_EQ(result.records[0].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(result.records[0].address, harness.first->address());
+    EXPECT_EQ(result.records[1].status, GroupTargetStatus::Failed);
+    EXPECT_EQ(result.records[1].code, "tag.group.capability_denied");
+    EXPECT_EQ(result.records[1].address, harness.second->address());
+    ASSERT_EQ(harness.received.size(), 1u);
+    EXPECT_EQ(harness.received[0].target->id(), "first");
+    ASSERT_TRUE(harness.received[0].group_member.has_value());
+    EXPECT_EQ(harness.received[0].group_member->target_address,
+              harness.first->address());
+}
+
+TEST(GroupOperations, LocalExposureRejectsExternalRequestBeforeExecution) {
+    CommandHarness harness;
+    ScopedGroupAuthority scoped{"agent-1", {{kGrantCommandInvoke, "*"}}};
+
+    EXPECT_THROW(harness.groups.invoke_command("*@batch", "group.run",
+                                               {{"value", 1}},
+                                               GroupCommandAuthority{scoped}),
+                 GroupOperationError);
+    EXPECT_TRUE(harness.received.empty());
+}
+
+TEST(GroupOperations, DefaultAuthorityKeepsLocalApplicationBehavior) {
+    CommandHarness harness;
+
+    GroupResult result =
+        harness.groups.invoke_command("*@batch", "group.run", {{"value", 1}});
+
+    expect_all_applied(result, 2u);
+    EXPECT_EQ(harness.received.size(), 2u);
+
+    GroupResult local_authority_result = harness.groups.invoke_command(
+        "*@batch", "group.run", {{"value", 2}}, GroupCommandAuthority{});
+    expect_all_applied(local_authority_result, 2u);
+    EXPECT_EQ(harness.received.size(), 4u);
+}
+
+TEST(GroupOperations, ProviderExposureDerivesTheProviderExecGrant) {
+    CommandHarness harness{avui::commands::CommandExposure::provider("fleet-p")};
+    EXPECT_EQ(required_group_grant(harness.commands, "group.run"),
+              std::string{kGrantProviderExec});
+
+    ScopedGroupAuthority invoke_only{"agent-1",
+                                     {{kGrantCommandInvoke, "*"}}};
+    GroupResult denied = harness.groups.invoke_command(
+        "#first", "group.run", nlohmann::json::object(),
+        GroupCommandAuthority{invoke_only});
+    ASSERT_EQ(denied.records.size(), 1u);
+    EXPECT_EQ(denied.records[0].code, "tag.group.capability_denied");
+    EXPECT_TRUE(harness.received.empty());
+
+    ScopedGroupAuthority provider_granted{"agent-2",
+                                          {{kGrantProviderExec, "*"}}};
+    GroupResult allowed = harness.groups.invoke_command(
+        "#first", "group.run", nlohmann::json::object(),
+        GroupCommandAuthority{provider_granted});
+    expect_all_applied(allowed, 1u);
+    EXPECT_EQ(harness.received.size(), 1u);
+}
+
+TEST(GroupOperations, ConsentRequiredTargetsAreRecordedAndNeverExecute) {
+    CommandHarness harness{avui::commands::CommandExposure::safe()};
+    ScopedGroupAuthority scoped{"agent-1",
+                                {{kGrantCommandInvoke, "*"}},
+                                {kGrantCommandInvoke}};
+
+    GroupResult result = harness.groups.invoke_command(
+        "*@batch", "group.run", {{"value", 3}}, GroupCommandAuthority{scoped});
+
+    EXPECT_EQ(result.requested, 2u);
+    EXPECT_EQ(result.applied, 0u);
+    EXPECT_EQ(result.failed, 2u);
+    EXPECT_TRUE(result.fully_accounted());
+    for (const GroupTargetRecord& record : result.records) {
+        EXPECT_EQ(record.code, "tag.group.consent_required");
+        EXPECT_FALSE(record.message.empty());
+    }
+    EXPECT_TRUE(harness.received.empty());
+}
+
+TEST(GroupOperations, RevocationBetweenPlanAndMutationDeniesLaterTargets) {
+    CommandHarness harness{avui::commands::CommandExposure::safe()};
+    ScopedGroupAuthority scoped{"agent-1", {{kGrantCommandInvoke, "*"}}};
+    const std::string first_address = harness.first->address();
+    const std::string second_address = harness.second->address();
+
+    harness.replace_handler([&scoped, &harness](const CommandContext&) {
+        scoped.revoke_all();
+        return CommandResult::completed();
+    });
+
+    GroupResult result = harness.groups.invoke_command(
+        "*@batch", "group.run", {{"value", 4}}, GroupCommandAuthority{scoped});
+
+    EXPECT_EQ(result.applied, 1u);
+    EXPECT_EQ(result.failed, 1u);
+    EXPECT_TRUE(result.fully_accounted());
+    EXPECT_EQ(result.records[0].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(result.records[0].address, first_address);
+    EXPECT_EQ(result.records[1].code, "tag.group.capability_denied");
+    EXPECT_EQ(result.records[1].address, second_address);
+    EXPECT_NE(result.records[1].message.find("revoked"), std::string::npos);
+}
+
+TEST(GroupOperations, MidBatchWideningNeverResurrectsADeniedPlan) {
+    CommandHarness harness{avui::commands::CommandExposure::safe()};
+    ScopedGroupAuthority scoped{
+        "agent-1", {{kGrantCommandInvoke, harness.first->address()}}};
+    const std::string second_address = harness.second->address();
+
+    harness.replace_handler([&scoped](const CommandContext&) {
+        scoped.grant(kGrantCommandInvoke, "*");
+        return CommandResult::completed();
+    });
+
+    GroupResult result = harness.groups.invoke_command(
+        "*@batch", "group.run", {{"value", 5}}, GroupCommandAuthority{scoped});
+
+    EXPECT_EQ(result.applied, 1u);
+    EXPECT_EQ(result.failed, 1u);
+    EXPECT_TRUE(result.fully_accounted());
+    EXPECT_EQ(result.records[0].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(result.records[1].code, "tag.group.capability_denied");
+    EXPECT_EQ(result.records[1].address, second_address);
+}
+
+TEST(GroupOperations, BoundedGroupSizeRejectsTheRequestBeforeMutation) {
+    {
+        CommandHarness bounded{
+            avui::commands::CommandExposure::safe(),
+            kMaxGroupCommandTargets - 2};
+        ScopedGroupAuthority scoped{"agent-1", {{kGrantCommandInvoke, "*"}}};
+
+        GroupResult result = bounded.groups.invoke_command(
+            "*@batch", "group.run", {{"value", 6}},
+            GroupCommandAuthority{scoped});
+        EXPECT_EQ(result.applied, kMaxGroupCommandTargets);
+        EXPECT_TRUE(result.fully_accounted());
+        EXPECT_EQ(bounded.received.size(), kMaxGroupCommandTargets);
+    }
+
+    CommandHarness over{avui::commands::CommandExposure::safe(),
+                        kMaxGroupCommandTargets - 1};
+    ScopedGroupAuthority scoped{"agent-1", {{kGrantCommandInvoke, "*"}}};
+
+    EXPECT_THROW(over.groups.invoke_command("*@batch", "group.run",
+                                            {{"value", 7}},
+                                            GroupCommandAuthority{scoped}),
+                 GroupOperationError);
+    EXPECT_TRUE(over.received.empty());
+}
+
+TEST(GroupOperations, GrantQualifierScopesMembersByViewVisibility) {
+    CommandHarness harness{avui::commands::CommandExposure::safe()};
+    avui::Scope other_view(avui::ScopeKind::View, "other");
+    auto other_root = make_widget("other-root");
+    other_root->add_child(make_batch_widget("other-member"));
+    harness.tree.mount_view_root(std::move(other_root), other_view,
+                                 "avui://app/fleet/view/other/widget/",
+                                 false);
+
+    // The grant is scoped to the main view; members of other views are out
+    // of scope for this session (file 10 §11.7.1 address patterns).
+    ScopedGroupAuthority scoped{
+        "agent-1", {{kGrantCommandInvoke, "avui://app/fleet/view/main/*"}}};
+
+    GroupResult result = harness.groups.invoke_command(
+        "*@batch", "group.run", {{"value", 8}}, GroupCommandAuthority{scoped});
+
+    EXPECT_EQ(result.requested, 3u);
+    EXPECT_EQ(result.applied, 2u);
+    EXPECT_EQ(result.skipped, 0u);
+    EXPECT_EQ(result.failed, 1u);
+    EXPECT_TRUE(result.fully_accounted());
+    ASSERT_EQ(result.records.size(), 3u);
+    EXPECT_EQ(result.records[0].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(result.records[0].address,
+              "avui://app/fleet/view/main/widget/first");
+    EXPECT_EQ(result.records[1].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(result.records[1].address,
+              "avui://app/fleet/view/main/widget/second");
+    EXPECT_EQ(result.records[2].status, GroupTargetStatus::Failed);
+    EXPECT_EQ(result.records[2].code, "tag.group.capability_denied");
+    EXPECT_EQ(result.records[2].address,
+              "avui://app/fleet/view/other/widget/other-member");
+    ASSERT_EQ(harness.received.size(), 2u);
+    EXPECT_EQ(harness.received[0].target->id(), "first");
+    EXPECT_EQ(harness.received[1].target->id(), "second");
+}
+
+TEST(GroupOperations, ScopedAuthorityMatchingRevocationAndValidation) {
+    EXPECT_THROW(ScopedGroupAuthority("internal", {{kGrantCommandInvoke, "*"}}),
+                 GroupOperationError);
+    EXPECT_THROW(ScopedGroupAuthority("agent-1", {{kGrantCommandInvoke, ""}}),
+                 GroupOperationError);
+
+    ScopedGroupAuthority scoped{
+        "agent-1", {{kGrantCommandInvoke, "avui://app/fleet/*"}}};
+    EXPECT_EQ(scoped
+                  .authorize(kGrantCommandInvoke,
+                             "avui://app/fleet/view/main/widget/first")
+                  .verdict,
+              GroupAuthorityVerdict::Granted);
+    EXPECT_EQ(
+        scoped.authorize(kGrantCommandInvoke, "avui://app/other/x").verdict,
+        GroupAuthorityVerdict::Denied);
+    EXPECT_EQ(scoped.authorize("fs.write", "avui://app/fleet/x").verdict,
+              GroupAuthorityVerdict::Denied);
+
+    EXPECT_FALSE(scoped.revoke("provider.exec"));
+    EXPECT_TRUE(scoped.revoke(kGrantCommandInvoke));
+    EXPECT_EQ(
+        scoped.authorize(kGrantCommandInvoke, "avui://app/fleet/x").verdict,
+        GroupAuthorityVerdict::Denied);
+    EXPECT_TRUE(scoped.grant(kGrantCommandInvoke, "*"));
+    EXPECT_EQ(scoped.authorize(kGrantCommandInvoke, "anywhere").verdict,
+              GroupAuthorityVerdict::Granted);
+    scoped.revoke_all();
+    EXPECT_EQ(scoped.authorize(kGrantCommandInvoke, "anywhere").verdict,
+              GroupAuthorityVerdict::Denied);
+    EXPECT_FALSE(scoped.grant(kGrantCommandInvoke, "*"));
+
+    ScopedGroupAuthority consented{"agent-2",
+                                   {{kGrantCommandInvoke, "*"}},
+                                   {kGrantCommandInvoke}};
+    const GroupAuthorizationDecision decision =
+        consented.authorize(kGrantCommandInvoke, "target");
+    EXPECT_EQ(decision.verdict, GroupAuthorityVerdict::ConsentRequired);
+    EXPECT_FALSE(decision.reason.empty());
 }
 
 } // namespace
