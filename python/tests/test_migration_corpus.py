@@ -544,19 +544,38 @@ def test_live_dialect_detection_agrees_with_the_mapping(
         assert migrated.report.dialect is expected
 
 
-def test_reserved_fixtures_declare_what_the_migrators_owe(
+def test_migrate_fixtures_declare_their_python_artifact_freeze(
     manifest: dict[str, Any],
 ) -> None:
-    reserved = [
+    migrated = [
         entry
         for entry in manifest["fixtures"]
-        if entry["current_capability"]["python"] == "reserved"
-        and entry["expected"]["outcome"] == "migrate"
+        if entry["expected"]["outcome"] == "migrate"
     ]
-    assert reserved, "original-AVUI fixtures must be declared as reserved work"
-    for entry in reserved:
-        assert entry["expected"]["canonical_output"] is None
-        assert entry["expected"]["report"] is None
-        assert entry["expected"]["dialect"] == "avui1-legacy"
-        assert entry["expected"]["invariants"]
+    assert migrated, "the corpus must declare migrate expectations"
+    reserved = [
+        entry
+        for entry in migrated
+        if entry["current_capability"]["python"] == "reserved"
+    ]
+    assert not reserved, (
+        "every migrate fixture has a Python implementation since B02-M1; "
+        "a new reserved fixture must freeze its artifacts before support"
+    )
+    for entry in migrated:
+        if entry["current_capability"]["python"] == "reserved":
+            assert entry["expected"]["canonical_output"] is None
+            assert entry["expected"]["report"] is None
+            assert entry["expected"]["dialect"] == "avui1-legacy"
+            continue
+        assert entry["expected"]["canonical_output"] is not None
+        assert entry["expected"]["report"] is not None
+    avui1_supported = [
+        entry
+        for entry in migrated
+        if entry["expected"]["dialect"] == "avui1-legacy"
+        and entry["current_capability"]["python"] == "supported"
+    ]
+    assert avui1_supported, "original-AVUI coverage must stay frozen for Python"
+    for entry in avui1_supported:
         assert {"AVUI-MAINT-021", "AVUI-MAINT-024"} & set(entry["requirements"])

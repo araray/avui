@@ -253,9 +253,9 @@
         ]
       },
       "current_capability": {
-        "python": "divergent",
+        "python": "rejected",
         "native": "reserved",
-        "note": "Recorded discrepancy: the current Python migrator detects the legacy shape and migrates this document despite its declared schema identifier. The normative expectation above is the fix target for M1/M2; the corpus validation does not bless the divergent behavior."
+        "note": "Implemented by B02-M1: detect_legacy_dialect rejects every declared non-current schema identifier with config.migration_source_invalid and declared_schema context; the declared current identifier avui.app/v1 is not identity-migrated (config.migration_dialect_unknown)."
       },
       "safety": "Static data only."
     },
@@ -296,8 +296,8 @@
       "expected": {
         "outcome": "migrate",
         "dialect": "avui1-legacy",
-        "canonical_output": null,
-        "report": null,
+        "canonical_output": "canonical/avui1_save_layout.v1.json",
+        "report": "reports/avui1_save_layout.report.json",
         "action_code_expectations": {
           "must_include": [
             "legacy.dialect.detected",
@@ -313,10 +313,10 @@
           "the monolithic ComponentState fields map to orthogonal state dimensions; ambiguous states are flagged",
           "the example-managed focus list is removed and traversal order is reported for AC-05 review",
           "window tags are preserved into the `tags:` key",
-          "canonical artifact and frozen report are produced and frozen by M1/M2 through the batch integrator"
+          "canonical artifact and frozen report frozen by B02-M1 for Python; native M2 must reproduce them byte-for-byte"
         ]
       },
-      "current_capability": { "python": "reserved", "native": "reserved" },
+      "current_capability": { "python": "supported", "native": "reserved" },
       "safety": "Static data only; class names are inert strings, never imported."
     },
     {
@@ -334,8 +334,8 @@
       "expected": {
         "outcome": "migrate",
         "dialect": "avui1-legacy",
-        "canonical_output": null,
-        "report": null,
+        "canonical_output": "canonical/avui1_serialized_callables.v1.json",
+        "report": "reports/avui1_serialized_callables.report.json",
         "action_code_expectations": {
           "must_include": ["legacy.dialect.detected", "legacy.behavior.manual"],
           "must_exclude": ["legacy.command.argv"]
@@ -346,7 +346,7 @@
           "handler references are retained only as inert extension data or manual-action report entries naming the registered-handler allowlist requirement"
         ]
       },
-      "current_capability": { "python": "reserved", "native": "reserved" },
+      "current_capability": { "python": "supported", "native": "reserved" },
       "safety": "Static data only; handler strings are inert, never imported or executed."
     }
   ],
