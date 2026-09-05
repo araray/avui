@@ -6,6 +6,7 @@ import asyncio
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -238,9 +239,59 @@ def test_validate_result_reports_closed_shape_failures() -> None:
     assert any("checks" in failure for failure in validate_result(missing))
 
 
-def test_packaged_schema_matches_the_generated_schema() -> None:
-    from pathlib import Path
+def test_validate_result_accepts_the_max_retained_sample_bound() -> None:
+    base = {
+        "schema": SCHEMA_ID,
+        "mode": "normative",
+        "verdict": "pass",
+        "duration_s": 1.0,
+        "environment": {},
+        "config": {},
+        "events": [],
+        "sample_overflow": 0,
+        "accounting": {},
+        "input": {},
+        "shutdown": None,
+        "teardown_resources": {},
+        "checks": [
+            {
+                "id": "C",
+                "description": "d",
+                "threshold": "t",
+                "observed": 1,
+                "passed": True,
+            }
+        ],
+        "verdict_failures": [],
+    }
+    full = dict(base, samples=[{"rss_kib": index} for index in range(4096)])
+    assert validate_result(full) == []
+    over = dict(base, samples=[{"rss_kib": index} for index in range(4097)])
+    failures = validate_result(over)
+    assert any("evidence bound" in failure for failure in failures)
 
+
+def test_config_sample_bound_stays_inside_the_result_evidence_bound() -> None:
+    # A retained-sample count above the closed document's 4096-item list
+    # bound would produce a document that fails its own validator; longer
+    # runs must be represented by counted sample overflow instead.
+    with pytest.raises(ArgumentError):
+        SoakConfig(max_samples=4097)
+    assert SoakConfig(max_samples=4096).max_samples == 4096
+
+
+def test_committed_result_fixtures_are_valid_closed_documents() -> None:
+    fixtures = sorted((Path(__file__).parent / "fixtures" / "soak").glob("*.json"))
+    assert fixtures, "committed soak evidence fixtures are missing"
+    for fixture in fixtures:
+        document = json.loads(fixture.read_text(encoding="utf-8"))
+        assert validate_result(document) == [], fixture.name
+        assert document["schema"] == SCHEMA_ID
+        assert document["mode"] in ("normative", "developer")
+        assert document["verdict"] in ("pass", "fail")
+
+
+def test_packaged_schema_matches_the_generated_schema() -> None:
     packaged = Path(schema_json.__globals__["__file__"]).parent / "schema.json"
     assert packaged.name == "schema.json"
     assert packaged.read_text(encoding="utf-8") == schema_json()
@@ -337,3 +388,29 @@ def test_micro_soak_result_carries_environment_evidence() -> None:
     assert "time_source" in environment
     assert environment["capabilities"]["rss"] is True
     assert document["mode"] == "developer"
+
+
+def test_cli_writes_the_captured_run_before_judging_the_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A closed-shape failure is a harness bug; the CLI must still preserve
+    # the exact captured evidence on disk and exit with the usage category.
+    from avui.testing.soak import __main__ as soak_main
+
+    invalid = {"schema": SCHEMA_ID, "verdict": "pass"}
+    result_path = tmp_path / "soak-result.json"
+
+    class _StubRun:
+        def __init__(self, config: object) -> None:
+            pass
+
+        async def run(self) -> dict[str, object]:
+            return dict(invalid)
+
+    monkeypatch.setattr(soak_main, "SoakRun", _StubRun)
+    exit_code = soak_main.main(
+        ["--mode", "developer", "--quiet", "--result", str(result_path)]
+    )
+    assert exit_code == soak_main.EXIT_USAGE
+    written = json.loads(result_path.read_text(encoding="utf-8"))
+    assert written == invalid

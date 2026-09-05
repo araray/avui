@@ -93,10 +93,9 @@ def main(argv: list[str] | None = None) -> int:
     import asyncio
 
     document = asyncio.run(run.run())
-    failures = validate_result(document)
-    if failures:
-        note(f"result document failed schema validation: {failures}")
-        return EXIT_USAGE
+    # The captured run is written to disk before the document is judged: a
+    # closed-shape validation failure means a harness bug, and the exact
+    # evidence of the real run must survive it for diagnosis.
     if args.result is not None:
         try:
             written = write_result(document, args.result)
@@ -104,6 +103,10 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"avui: cannot write soak result: {error}\n")
             return EXIT_USAGE
         note(f"result written to {written}")
+    failures = validate_result(document)
+    if failures:
+        note(f"result document failed schema validation: {failures}")
+        return EXIT_USAGE
     verdict = document["verdict"]
     failed_checks = document["verdict_failures"]
     note(

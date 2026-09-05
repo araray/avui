@@ -39,6 +39,10 @@ _CHECK_FIELDS = ("description", "id", "observed", "passed", "threshold")
 
 _MAX_STRING_LENGTH = 1024
 _MAX_DOCUMENT_DEPTH = 12
+# Every list in a result document is evidence, and evidence is bounded: this
+# covers the samples array (whose retained length is config-bounded to the
+# same value) plus every nested list in accounting/checks/environment.
+_MAX_LIST_LENGTH = 4096
 
 
 def canonical_result_json(document: dict[str, Any]) -> str:
@@ -86,11 +90,11 @@ def _validate_depth(
                 return
             _validate_depth(item, f"{where}.{key}", failures, depth + 1)
     elif isinstance(value, list):
-        for index, item in enumerate(value[:256]):
+        for index, item in enumerate(value[:_MAX_LIST_LENGTH]):
             _validate_depth(item, f"{where}[{index}]", failures, depth + 1)
-        if len(value) > 256:
+        if len(value) > _MAX_LIST_LENGTH:
             failures.append(
-                f"{where}: list exceeds the 256-item evidence preview bound"
+                f"{where}: list exceeds the {_MAX_LIST_LENGTH}-item evidence bound"
             )
 
 

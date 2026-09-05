@@ -29,7 +29,11 @@ _MAX_FPS = 120
 _MIN_SAMPLE_INTERVAL_S = 0.05
 _MAX_SAMPLE_INTERVAL_S = 60.0
 _MIN_MAX_SAMPLES = 4
-_MAX_MAX_SAMPLES = 65536
+# The retained-sample bound must keep every result document inside the
+# closed ``avui.soak-result/v1`` evidence shape, whose lists are bounded at
+# 4096 items; longer runs keep going and are represented by the counted
+# ``sample_overflow`` field instead of unbounded evidence retention.
+_MAX_MAX_SAMPLES = 4096
 _MIN_RSS_CEILING_MIB = 32.0
 _MAX_RSS_CEILING_MIB = 8192.0
 _MIN_PROVIDERS = 1
