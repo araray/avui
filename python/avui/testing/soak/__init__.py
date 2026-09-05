@@ -11,8 +11,10 @@ from .result import (
     validate_result,
     write_result,
 )
+from .supervision import DeadlineWatchdog
 
 __all__ = [
+    "DeadlineWatchdog",
     "SoakConfig",
     "SoakRun",
     "canonical_result_json",

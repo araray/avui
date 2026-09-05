@@ -21,6 +21,7 @@ _TOP_LEVEL_FIELDS = (
     "accounting",
     "checks",
     "config",
+    "deadline_watchdog",
     "duration_s",
     "environment",
     "events",
@@ -33,6 +34,12 @@ _TOP_LEVEL_FIELDS = (
     "teardown_resources",
     "verdict",
     "verdict_failures",
+)
+# Fields every document must carry; ``deadline_watchdog`` is additive-optional
+# so committed evidence recorded before independent deadline supervision
+# stays byte-valid (the same additive-minor rule the record envelope uses).
+_REQUIRED_TOP_LEVEL_FIELDS = tuple(
+    field for field in _TOP_LEVEL_FIELDS if field != "deadline_watchdog"
 )
 
 _CHECK_FIELDS = ("description", "id", "observed", "passed", "threshold")
@@ -110,7 +117,7 @@ def validate_result(document: Any) -> list[str]:
     unknown = sorted(set(document) - set(_TOP_LEVEL_FIELDS))
     if unknown:
         failures.append(f"document: unknown top-level fields {unknown}")
-    missing = sorted(set(_TOP_LEVEL_FIELDS) - set(document))
+    missing = sorted(set(_REQUIRED_TOP_LEVEL_FIELDS) - set(document))
     if missing:
         failures.append(f"document: missing top-level fields {missing}")
     if document.get("verdict") not in ("pass", "fail"):
@@ -152,7 +159,7 @@ def schema_document() -> dict[str, Any]:
         "title": "AVUI local soak acceptance result",
         "type": "object",
         "additionalProperties": False,
-        "required": list(_TOP_LEVEL_FIELDS),
+        "required": list(_REQUIRED_TOP_LEVEL_FIELDS),
         "properties": {
             "schema": {"const": SCHEMA_ID},
             "mode": {"enum": ["normative", "developer"]},
@@ -170,6 +177,21 @@ def schema_document() -> dict[str, Any]:
             "accounting": {"type": "object"},
             "input": {"type": "object"},
             "shutdown": {"type": ["object", "null"]},
+            "deadline_watchdog": {
+                "type": "object",
+                "description": (
+                    "Independent-thread deadline supervision evidence; the "
+                    "watchdog cannot be starved by the supervised writer loop."
+                ),
+                "properties": {
+                    "independent": {"type": "boolean"},
+                    "fired": {"type": "boolean"},
+                    "stop_requested": {"type": "boolean"},
+                    "hook_error": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+                "required": ["fired", "hook_error", "independent", "stop_requested"],
+            },
             "teardown_resources": {"type": "object"},
             "checks": {
                 "type": "array",
