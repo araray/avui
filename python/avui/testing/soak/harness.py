@@ -67,8 +67,13 @@ STREAM_VIEW_ID = "soak-view"
 RECORDS_MODEL_ID = STREAM_MODEL_ID
 VIEW_STREAM_MODEL_ID = "soak-view-stream"
 
-SAFETY_WINDOW_FACTOR = 2.0
-SAFETY_MARGIN_S = 120.0
+# The run deadline bounds a broken run, it must not truncate the scenario:
+# the normative mode has to actually process the declared 500 MiB even on a
+# host whose writer loop sustains the volume slower than the soak window
+# (bounded buffers and counted drops degrade the chain; they never abort
+# it). The emergency stop still records a `deadline_exceeded` event.
+SAFETY_WINDOW_FACTOR = 4.0
+SAFETY_MARGIN_S = 600.0
 FIRST_FRAME_TIMEOUT_S = 10.0
 SHUTDOWN_STREAM_START_TIMEOUT_S = 5.0
 SHUTDOWN_STREAM_MIN_RECORDS = 64
@@ -133,6 +138,10 @@ class SoakRun:
         self._bindings: dict[str, Binding] = {}
         self._plan_by_id: dict[str, _ProviderPlan] = {}
         self._pre_shutdown_buffers: dict[str, tuple[int, int, int]] = {}
+        # Same-instant model snapshots for exact reconciliation: provider
+        # buffers are cleared (without drop accounting) by stop, so only the
+        # pre-shutdown instant pairs provider delivery with model intake.
+        self._pre_shutdown_models: dict[str, tuple[int, int, int]] = {}
         self._started_monotonic: float | None = None
         self._teardown_errors: list[str] = []
 
@@ -206,10 +215,16 @@ class SoakRun:
             # timeout; the run deadline is the declared time bound.
             timeout_ms=2**63 - 1,
         )
+        expected_bytes = plan.lines * LINE_WIDTH
+        # The parse-byte window must cover the full declared stream volume:
+        # a command stream never checkpoints its parser byte budget mid-run
+        # (only file sources checkpoint), so the default 8 MiB lifetime cap
+        # would silently restart every fixture provider every ~8 MiB.
         spec = CommandSpec(
             argv=self._firehose_argv(plan),
             parser=ParserSpec("jsonl"),
-            max_output=plan.lines * LINE_WIDTH + LINE_WIDTH,
+            max_output=expected_bytes + LINE_WIDTH,
+            max_parse_bytes=expected_bytes + LINE_WIDTH,
         )
         return CommandStreamProvider(
             config,
@@ -448,9 +463,7 @@ class SoakRun:
             # wait so the evidence cannot overstate responsiveness. The wait
             # is already reflected by CHECK-INPUT-P95/MAX; admission stays a
             # queue-admission truth.
-            self._input_latencies_ms.append(
-                (self._monotonic() - posted) * 1000.0
-            )
+            self._input_latencies_ms.append((self._monotonic() - posted) * 1000.0)
 
     async def _resolve_pending_probe_wait(self, *, grace_s: float) -> None:
         pending = self._pending_probe
@@ -467,9 +480,7 @@ class SoakRun:
             # The writer never dispatched an admitted input-lane probe within
             # the grace window: charge the observed wait into the latency
             # stats, never more.
-            self._input_latencies_ms.append(
-                (self._monotonic() - posted) * 1000.0
-            )
+            self._input_latencies_ms.append((self._monotonic() - posted) * 1000.0)
 
     # ------------------------------------------------------------------
     # Execution
@@ -562,7 +573,9 @@ class SoakRun:
             # Provider stop clears each stream buffer without counting the
             # cleared records as drops, so the exact closure evidence is the
             # pre-shutdown state captured here.
-            self._capture_pre_shutdown_buffers(providers, application)
+            self._capture_pre_shutdown_buffers(
+                providers, application, records, view_stream
+            )
             await self._resolve_pending_probe_wait(
                 grace_s=max(config.sample_interval_s, 0.5)
             )
@@ -594,7 +607,9 @@ class SoakRun:
                     "duration_ms": _round((self._monotonic() - stop_requested) * 1000),
                     "exit_code": exit_code,
                 }
-            self._capture_pre_shutdown_buffers(providers, application)
+            self._capture_pre_shutdown_buffers(
+                providers, application, records, view_stream
+            )
         finally:
             self._resolve_pending_probe(final=True)
             self._close_owned(engine, models)
@@ -681,6 +696,8 @@ class SoakRun:
         self,
         providers: dict[str, CommandStreamProvider],
         application: Application | None = None,
+        records: StreamModel | None = None,
+        view_stream: StreamModel | None = None,
     ) -> None:
         for provider_id, provider in providers.items():
             snapshot = provider.buffer
@@ -688,6 +705,18 @@ class SoakRun:
                 snapshot.ingested,
                 snapshot.dropped,
                 len(snapshot.records),
+            )
+        if records is not None:
+            self._pre_shutdown_models[RECORDS_MODEL_ID] = (
+                records.buffer.ingested,
+                records.buffer.dropped,
+                records.buffer.size,
+            )
+        if view_stream is not None:
+            self._pre_shutdown_models[VIEW_STREAM_MODEL_ID] = (
+                view_stream.buffer.ingested,
+                view_stream.buffer.dropped,
+                view_stream.buffer.size,
             )
         if application is not None:
             counters = application._runtime.queue.counters(Lane.PROVIDER)
@@ -783,7 +812,10 @@ class SoakRun:
         }
         self._record_event("shutdown_requested", under_stream=bool(streaming))
         requested = self._monotonic()
-        self._capture_pre_shutdown_buffers(providers)
+        # One same-instant evidence snapshot at the shutdown-request point:
+        # provider buffers and both models together, so reconciliation pairs
+        # numbers that were observed at the same moment.
+        self._capture_pre_shutdown_buffers(providers, None, records, view_stream)
         application.stop(reason="soak shutdown-under-load")
         exit_code = await task
         duration_ms = (self._monotonic() - requested) * 1000.0
@@ -867,6 +899,19 @@ class SoakRun:
         stream_ingested = records.buffer.ingested
         stream_retained = records.buffer.size
         stream_dropped = records.buffer.dropped
+        # Reconciliation pairs the pre-shutdown provider delivery with the
+        # pre-shutdown model intake: provider stop clears retained records
+        # without drop accounting and the shutdown burst keeps flowing after
+        # the snapshot, so only same-instant numbers close exactly.
+        pre_models = self._pre_shutdown_models.get(RECORDS_MODEL_ID)
+        if pre_models is not None:
+            model_ingested_pre, model_dropped_pre, model_retained_pre = pre_models
+        else:
+            model_ingested_pre, model_dropped_pre, model_retained_pre = (
+                stream_ingested,
+                stream_dropped,
+                stream_retained,
+            )
         delivered_records = total_ingested - total_dropped - total_retained
         binding_rows = {
             identifier: {
@@ -903,7 +948,7 @@ class SoakRun:
                 row["pause_requests"] for row in binding_rows.values()
             ),
         }
-        mid_chain_record_loss = delivered_records - stream_ingested
+        mid_chain_record_loss = delivered_records - model_ingested_pre
         return {
             "line_width": LINE_WIDTH,
             "buffer_capacity": self._config.buffer_capacity,
@@ -917,7 +962,9 @@ class SoakRun:
                 "provider_dropped": total_dropped,
                 "provider_retained": total_retained,
                 "delivered_records": delivered_records,
-                "model_ingested": stream_ingested,
+                "model_ingested": model_ingested_pre,
+                "model_dropped": model_dropped_pre,
+                "model_retained": model_retained_pre,
                 "mid_chain_record_loss": mid_chain_record_loss,
                 "mid_chain_drop_events": mid_chain_drops,
                 "loss_explained": (
@@ -926,6 +973,7 @@ class SoakRun:
                         mid_chain_record_loss == 0
                         or any(count > 0 for count in mid_chain_drops.values())
                     )
+                    and model_retained_pre + model_dropped_pre <= model_ingested_pre
                 ),
             },
             "records_model": {
