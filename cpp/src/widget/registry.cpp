@@ -1,8 +1,13 @@
 // Widget registry implementation (AVUI-WID-002, file 05 §6.5.1).
 #include <avui/widget/registry.hpp>
 
+#include <avui/persistence/capture.hpp>
+
 #include <cctype>
-#include <optional>
+#include <exception>
+#include <set>
+#include <stdexcept>
+
 
 namespace avui {
 namespace {
@@ -192,6 +197,95 @@ RegistrationResult WidgetRegistry::add(WidgetRegistration registration) {
                                registration.config_schema + "'"};
         }
     }
+    // Persisted-state metadata (AVUI-WID-033, ADR-0004 §4): state version 0
+    // declares "no persisted state" and forbids both metadata forms;
+    // otherwise declared metadata must carry a minimum at or below the
+    // current version and an adjacent, complete migration chain over
+    // [minimum_state_version, state_version). Registrations with neither
+    // fields nor migrations keep their historical meaning and are not held
+    // to the widget-state chain contract (opt-in, ADR-0004 §3).
+    if (registration.state_version == 0) {
+        if (!registration.persisted_fields.empty() ||
+            !registration.state_migrations.empty()) {
+            return {false, "widget.registry.state: '" + registration.name +
+                               "' declares state version 0 (no persisted "
+                               "state) and cannot declare persisted fields or "
+                               "migrations (AVUI-WID-033)"};
+        }
+    } else if (!registration.persisted_fields.empty() ||
+               !registration.state_migrations.empty()) {
+        if (registration.minimum_state_version >
+            registration.state_version) {
+            return {false,
+                    "widget.registry.state: '" + registration.name +
+                        "' minimum state version " +
+                        std::to_string(registration.minimum_state_version) +
+                        " exceeds current state version " +
+                        std::to_string(registration.state_version) +
+                        " (AVUI-WID-033)"};
+        }
+        if (registration.persisted_fields.size() > 64) {
+            return {false, "widget.registry.state: '" + registration.name +
+                               "' declares more than 64 persisted fields"};
+        }
+        std::set<std::string> field_keys;
+        for (const WidgetPersistedField& field : registration.persisted_fields) {
+            if (field.key.empty() || field.key.size() > 256 ||
+                field.key.find('\0') != std::string::npos ||
+                !field_keys.insert(field.key).second) {
+                return {false, "widget.registry.state: '" + registration.name +
+                                   "' declares an invalid or duplicate "
+                                   "persisted field key"};
+            }
+            if (field.type.empty() || field.type.size() > 128 ||
+                field.type.find('\0') != std::string::npos) {
+                return {false, "widget.registry.state: '" + registration.name +
+                                   "' persisted field has an invalid type"};
+            }
+            if (field.sensitivity != Sensitivity::Public &&
+                field.sensitivity != Sensitivity::Internal &&
+                field.sensitivity != Sensitivity::Sensitive &&
+                field.sensitivity != Sensitivity::Secret) {
+                return {false, "widget.registry.state: '" + registration.name +
+                                   "' persisted field has an invalid "
+                                   "sensitivity class"};
+            }
+            try {
+                (void)persistence::validate_declared_value(
+                    PersistenceField{field.key, field.type, field.default_value,
+                                     field.sensitivity},
+                    field.default_value);
+            } catch (const std::exception&) {
+                return {false, "widget.registry.state: '" + registration.name +
+                                   "' persisted field '" + field.key +
+                                   "' has an invalid default for type '" +
+                                   field.type + "'"};
+            }
+        }
+        for (const auto& [version, migrator] : registration.state_migrations) {
+            (void)migrator;
+            if (version < registration.minimum_state_version ||
+                version >= registration.state_version) {
+                return {false, "widget.registry.state: '" + registration.name +
+                                   "' migration chain declares a step outside "
+                                   "the supported range " +
+                                   std::to_string(
+                                       registration.minimum_state_version) +
+                                   ".." +
+                                   std::to_string(registration.state_version)};
+            }
+        }
+        for (std::uint32_t version = registration.minimum_state_version;
+             version < registration.state_version; ++version) {
+            if (registration.state_migrations.count(version) == 0) {
+                return {false, "widget.registry.state: '" + registration.name +
+                                   "' migration chain has no step from version " +
+                                   std::to_string(version) + " to " +
+                                   std::to_string(version + 1) +
+                                   " (AVUI-WID-033)"};
+            }
+        }
+    }
     const auto it = by_name_.find(registration.name);
     if (it != by_name_.end()) {
         // Duplicate registration fails unless an explicit override is
@@ -208,9 +302,12 @@ RegistrationResult WidgetRegistry::add(WidgetRegistration registration) {
                                            registration.name +
                                            "' registration replaced (" + both +
                                            ")"};
-        it->second = std::move(registration);
+        by_type_name_.erase(it->second.type_name);
+        it->second = registration;
+        by_type_name_[it->second.type_name] = it->second;
         return result;
     }
+    by_type_name_[registration.type_name] = registration;
     by_name_.emplace(registration.name, std::move(registration));
     return {true, {}};
 }
@@ -218,6 +315,12 @@ RegistrationResult WidgetRegistry::add(WidgetRegistration registration) {
 const WidgetRegistration* WidgetRegistry::lookup(std::string_view name) const {
     const auto it = by_name_.find(std::string(name));
     return it == by_name_.end() ? nullptr : &it->second;
+}
+
+const WidgetRegistration* WidgetRegistry::lookup_by_type_name(
+    std::string_view type_name) const {
+    const auto it = by_type_name_.find(std::string(type_name));
+    return it == by_type_name_.end() ? nullptr : &it->second;
 }
 
 std::unique_ptr<Widget> WidgetRegistry::create(std::string_view name) const {

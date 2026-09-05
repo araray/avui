@@ -599,6 +599,7 @@ ProviderRefreshResult Provider::execute_poll() {
         result = PollResult::failure("unknown poll exception");
     }
     result.duration_ms = now_ms() - last_poll_start_ms_;
+    last_poll_duration_ms_ = result.duration_ms;
     const bool ok = result.ok;
     const bool degraded = result.degraded;
     const bool no_sample = result.no_sample;

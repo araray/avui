@@ -144,6 +144,18 @@ add_executable(avui_tests
     golden/test_golden_m3d.cpp
     golden/test_golden_m3e.cpp
     golden/test_golden_overlays.cpp
+    observability/test_observability.cpp
+    observability/test_o3_producers.cpp
+    runtime/test_runtime_diagnostics.cpp
+    widget/test_widget_conformance.cpp
+    cli/test_cli_dispatcher.cpp
+    cli/test_cli_matrix.cpp
+    ../apps/cli/dispatcher.cpp
+    ../apps/cli/tooling.cpp
+    ../apps/cli/normalize.cpp
+    ../apps/cli/inspection.cpp
+    ../apps/avui_doctor.cpp
+    ../apps/avui_run.cpp
 )
 add_executable(avui_exec_test_helper data/exec_test_helper.cpp)
 avui_set_warnings(avui_exec_test_helper)
@@ -180,6 +192,19 @@ add_dependencies(avui_tests avui_exec_test_helper)
 add_dependencies(avui_tests avui_repl_adapter_test_plugin)
 target_link_libraries(avui_tests PRIVATE avui_config GTest::gtest_main)
 avui_set_warnings(avui_tests)
+target_include_directories(avui_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../apps
+    ${CMAKE_CURRENT_SOURCE_DIR}/../apps/cli)
+# Native CLI published-artifact parity (AVUI-CLI-013) and observability
+# cross-runtime corpora (AVUI-OBS-001; O3 tag telemetry; O2 runtime
+# diagnostics; W2 widget conformance catalog).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    AVUI_RUN_HAS_ANSI_VT=0
+    AVUI_OBSERVABILITY_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/observability"
+    AVUI_TELEMETRY_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/telemetry"
+    AVUI_RUNTIME_DIAGNOSTICS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/observability"
+    AVUI_CONFORMANCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/widget")
 # Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
 # with AVUI_UPDATE_GOLDEN=1).
 target_compile_definitions(avui_tests

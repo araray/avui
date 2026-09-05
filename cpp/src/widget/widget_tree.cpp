@@ -1219,6 +1219,9 @@ void WidgetTree::mark_invalidated(Widget& widget, InvalidationClass ic) {
     if (config_.state_change_sink) {
         config_.state_change_sink();
     }
+    if (config_.invalidation_sink) {
+        config_.invalidation_sink(to_string(ic), widget);
+    }
     switch (ic) {
     case InvalidationClass::Semantics:
         break; // the inspector pulls; nothing visual
@@ -1249,6 +1252,9 @@ void WidgetTree::mark_invalidated(Widget& widget, InvalidationClass ic) {
 void WidgetTree::mark_paint_invalidated(Widget& widget, Rect rect) {
     // Content-rect-only damage for scheduler-driven animation ticks
     // (AVUI-WID-012, C-11): marks, never draws (AVUI-STA-003).
+    if (config_.invalidation_sink) {
+        config_.invalidation_sink("paint", widget);
+    }
     if (config_.pipeline != nullptr && widget.mounted()) {
         config_.pipeline->invalidate(rect);
     }

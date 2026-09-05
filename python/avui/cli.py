@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -51,6 +52,9 @@ from .config import (
 )
 from .control import current_implementation_capability_profile
 from .doctor import build_doctor_report, write_doctor_report
+from .errors import AvuiError, ErrorCategory
+from .observability import LogCategory, LogLevel, ObservabilityConfig, ObservabilitySession
+from .observability.logs import LogRecord
 from .persistence.crash_report import (
     build_crash_report,
     load_crash_report,
@@ -85,6 +89,207 @@ _CLI_TEXT_OPTIONS = SanitizeOptions(control=ControlPolicy.DROP)
 
 def _safe_cli_text(value: object) -> str:
     return sanitize(str(value), _CLI_TEXT_OPTIONS).replace("\n", " ").strip()
+
+
+class CliEnvironmentError(AvuiError):
+    """A CLI environment fault that stops the command before any action."""
+
+    default_code = "cli.environment"
+    default_category = ErrorCategory.IO
+    default_remediation = (
+        "Correct the environment fault (path, permissions, terminal) and retry."
+    )
+
+
+_LOG_LINE_MAX_BYTES = 512
+_LOG_LINE_MAX_COUNT = 4096
+_LOG_TRUNCATION_MARKER = (
+    f"[avui log truncated after {_LOG_LINE_MAX_COUNT} lines]"
+)
+_LOG_LEVEL_CHOICES = tuple(item.value for item in LogLevel)
+_DEFAULT_LOG_LEVEL = "info"
+_LOG_LEVELS_BY_SEVERITY = {
+    "info": LogLevel.INFO,
+    "warning": LogLevel.WARNING,
+    "error": LogLevel.ERROR,
+}
+
+
+class _LogFileSink:
+    """Bounded, sanitized, append-only ``--log`` file sink (C1 parity).
+
+    Every line is control-sanitized and truncated to 512 bytes; the file is
+    capped at 4096 lines with one visible truncation marker. The sink never
+    writes stdout/stderr, so routing stays terminal-safe while a backend
+    owns the screen.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._handle = path.open("a", encoding="utf-8")
+        self._lines = 0
+        self._overflowed = False
+
+    def __call__(self, record: LogRecord) -> None:
+        self.write_line(f"{record.level.value} {record.message}")
+
+    def write_line(self, line: str) -> None:
+        if self._handle.closed:
+            return
+        if self._lines >= _LOG_LINE_MAX_COUNT:
+            if not self._overflowed:
+                self._overflowed = True
+                self._handle.write(_LOG_TRUNCATION_MARKER + "\n")
+            return
+        self._handle.write(_safe_cli_text(line[:_LOG_LINE_MAX_BYTES]) + "\n")
+        self._lines += 1
+
+    def close(self) -> None:
+        self._handle.close()
+
+
+class _CliLogRouter:
+    """Routes CLI diagnostics through the O1 observability session.
+
+    Records flow through one bounded ``ObservabilitySession`` whose only
+    sink is the injected ``--log`` file: publication is writer-owned, sink
+    failures are contained by the session, and no record ever touches
+    stdout/stderr — there is no global handler anywhere on this path.
+    """
+
+    def __init__(self, path: Path, level: str) -> None:
+        self._threshold = LogLevel(level)
+        self._sink = _LogFileSink(path)
+        self._session = ObservabilitySession(
+            ObservabilityConfig(log_default_level=LogLevel.DEBUG),
+            sinks=(self._sink,),
+        )
+
+    @property
+    def threshold(self) -> LogLevel:
+        return self._threshold
+
+    def command_started(self, command: str) -> None:
+        self._emit(
+            LogLevel.INFO,
+            LogCategory.LIFECYCLE,
+            f"command {command} started",
+            {"command": command},
+        )
+
+    def command_finished(self, command: str, exit_code: int) -> None:
+        self._emit(
+            LogLevel.INFO if exit_code == 0 else LogLevel.ERROR,
+            LogCategory.LIFECYCLE,
+            f"command {command} finished",
+            {"command": command, "exit": exit_code},
+        )
+
+    def diagnostic(
+        self,
+        *,
+        severity: str,
+        code: str,
+        message: str,
+        object_path: str,
+        file: str,
+        line: int,
+        column: int,
+    ) -> None:
+        level = _LOG_LEVELS_BY_SEVERITY.get(severity, LogLevel.INFO)
+        if level.rank < self._threshold.rank:
+            return
+        composed = f"{code}: {message}"
+        if object_path:
+            composed += f" [{object_path}]"
+        composed += f" ({file}:{line}:{column})"
+        fields: dict[str, Any] = {"code": code, "file": file, "line": line, "column": column}
+        if object_path:
+            fields["objectPath"] = object_path
+        self._emit(level, LogCategory.CONFIG, composed, fields)
+
+    def fault(self, message: str) -> None:
+        # C1 LogSink parity: mirrored human-facing diagnostics are
+        # warning-class and suppressed only at `--log-level error`.
+        if self._threshold is LogLevel.ERROR:
+            return
+        self._emit(LogLevel.WARNING, LogCategory.LIFECYCLE, f"avui: {message}")
+
+    def close(self) -> None:
+        self._session.close()
+
+    def _emit(
+        self,
+        level: LogLevel,
+        category: LogCategory,
+        message: str,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
+        if level.rank < self._threshold.rank:
+            return
+        self._session.emit_log(category, level, message, fields)
+        self._session.publish()
+
+
+def _open_log_router(args: argparse.Namespace) -> _CliLogRouter | None:
+    """Open the injected ``--log`` sink, or return None when logging is off.
+
+    Runs before any handler so an unopenable log target is an environment
+    fault (exit 2) before terminal acquisition, and ``--log-level`` is
+    validated even without a ``--log`` target.
+    """
+
+    level = getattr(args, "log_level", None) or _DEFAULT_LOG_LEVEL
+    if level not in _LOG_LEVEL_CHOICES:
+        raise CliEnvironmentError(
+            "--log-level must be debug, info, warning, or error",
+            context={"flag": "--log-level"},
+        )
+    path = getattr(args, "log", None)
+    if path is None:
+        return None
+    try:
+        return _CliLogRouter(Path(path), level)
+    except OSError:
+        raise CliEnvironmentError(
+            f"--log '{_safe_cli_text(str(path))}' cannot be opened for append",
+            context={"flag": "--log"},
+        ) from None
+
+
+def _stderr_fault(router: _CliLogRouter | None, message: str) -> None:
+    """Write one human-facing fault line to stderr and mirror it into the log."""
+
+    sys.stderr.write(f"avui: {message}\n")
+    if router is not None:
+        router.fault(message)
+
+
+def _plugin_path_hygiene_fault(paths: Sequence[Path]) -> str | None:
+    """Return the first AVUI-SEC-007 plugin-path hygiene violation, if any."""
+
+    for spelling in paths:
+        path = Path(spelling)
+        rendered = _safe_cli_text(str(path))
+        if not path.is_dir():
+            return f"--plugin-path '{rendered}' is not a directory"
+        if os.name != "posix":
+            continue
+        details = path.stat()
+        if details.st_uid != os.getuid():
+            return f"--plugin-path '{rendered}' is not owned by the invoking user"
+        if details.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return f"--plugin-path '{rendered}' is group- or world-writable"
+    return None
+
+
+def _require_plugin_path_hygiene(
+    router: _CliLogRouter | None, paths: Sequence[Path]
+) -> int:
+    fault = _plugin_path_hygiene_fault(paths)
+    if fault is None:
+        return 0
+    _stderr_fault(router, fault)
+    return 2
 
 
 class _Parser(argparse.ArgumentParser):
@@ -310,9 +515,12 @@ def _validation_json(
 
 
 def _write_validation_text(
-    result: ConstructionResult, config: Path, stream: TextIO
+    result: ConstructionResult,
+    config: Path,
+    stream: TextIO,
+    router: _CliLogRouter | None = None,
 ) -> None:
-    _write_diagnostics(result, config, stream)
+    _write_diagnostics(result, config, stream, router)
     classification = _classification(result)
     artifact = "executable" if classification["executable_artifact"] else "inert"
     required = cast(list[str], classification["required_capabilities"])
@@ -328,7 +536,10 @@ def _write_validation_text(
 
 
 def _write_diagnostics(
-    result: ConstructionResult, config: Path, stream: TextIO
+    result: ConstructionResult,
+    config: Path,
+    stream: TextIO,
+    router: _CliLogRouter | None = None,
 ) -> None:
     for diagnostic in result.source.diagnostics:
         location = diagnostic.location
@@ -342,25 +553,45 @@ def _write_diagnostics(
         stream.write("\n")
         if diagnostic.suggestion:
             stream.write(f"  suggestion: {diagnostic.suggestion}\n")
+        if router is not None:
+            router.diagnostic(
+                severity=diagnostic.severity.value,
+                code=diagnostic.code,
+                message=diagnostic.message,
+                object_path=diagnostic.object_path,
+                file=file_name,
+                line=location.line,
+                column=location.column,
+            )
 
 
 def _validate(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
+    usage = _require_plugin_path_hygiene(router, args.plugin_paths)
+    if usage:
+        return usage
     try:
         result = _load(args)
     except ValueError as error:
-        sys.stderr.write(f"avui: {error}\n")
+        _stderr_fault(router, str(error))
         return 2
-    if args.output_format == "json":
-        json.dump(
-            _validation_json(result, args.config, args.trust),
-            sys.stdout,
-            ensure_ascii=False,
-            indent=2,
-            sort_keys=True,
+    try:
+        if args.output_format == "json":
+            json.dump(
+                _validation_json(result, args.config, args.trust),
+                sys.stdout,
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+            sys.stdout.write("\n")
+        else:
+            _write_validation_text(result, args.config, sys.stdout, router)
+    except (OSError, UnicodeError) as error:
+        _stderr_fault(
+            router, f"cannot write validation report: {_safe_cli_text(error)}"
         )
-        sys.stdout.write("\n")
-    else:
-        _write_validation_text(result, args.config, sys.stdout)
+        return 2
     return _exit_code(result)
 
 
@@ -406,19 +637,29 @@ def _write_inspection_text(report: dict[str, Any], stream: TextIO) -> None:
 
 
 def _inspect(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
+    usage = _require_plugin_path_hygiene(router, args.plugin_paths)
+    if usage:
+        return usage
     try:
         result = _load(args)
     except ValueError as error:
-        sys.stderr.write(f"avui: {error}\n")
+        _stderr_fault(router, str(error))
         return 2
     report = build_app_inspection(result, args.config, TrustStance.INSPECT_ONLY)
     report["capability_profile"] = current_implementation_capability_profile().to_json()
-    if args.output_format == "json":
-        json.dump(report, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
-        sys.stdout.write("\n")
-    else:
-        _write_inspection_text(report, sys.stdout)
-        _write_diagnostics(result, args.config, sys.stdout)
+    try:
+        if args.output_format == "json":
+            json.dump(report, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
+            sys.stdout.write("\n")
+        else:
+            _write_inspection_text(report, sys.stdout)
+            _write_diagnostics(result, args.config, sys.stdout, router)
+    except (OSError, UnicodeError) as error:
+        _stderr_fault(
+            router, f"cannot write inspection report: {_safe_cli_text(error)}"
+        )
+        return 2
     return _exit_code(result)
 
 
@@ -445,25 +686,30 @@ def _artifact_identifier(kind: str, artifact: dict[str, Any]) -> str:
 
 
 def _schema(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
     loaders = {
         "app": app_schema,
         "profiles": profile_matrix,
         "lints": lint_catalog,
     }
-    artifact = loaders[args.kind]()
-    if args.output_format == "json":
-        sys.stdout.write(published_schema_text(args.kind))
-        return 0
-    identifier = _artifact_identifier(args.kind, artifact)
-    sys.stdout.write(f"kind: {args.kind}\nschema: {identifier}\n")
-    if args.kind == "profiles":
-        profiles = artifact.get("profiles")
-        count = len(profiles) if isinstance(profiles, dict) else 0
-        sys.stdout.write(f"profiles: {count}\n")
-    elif args.kind == "lints":
-        lints = artifact.get("lints")
-        count = len(lints) if isinstance(lints, list) else 0
-        sys.stdout.write(f"lints: {count}\n")
+    try:
+        artifact = loaders[args.kind]()
+        if args.output_format == "json":
+            sys.stdout.write(published_schema_text(args.kind))
+            return 0
+        identifier = _artifact_identifier(args.kind, artifact)
+        sys.stdout.write(f"kind: {args.kind}\nschema: {identifier}\n")
+        if args.kind == "profiles":
+            profiles = artifact.get("profiles")
+            count = len(profiles) if isinstance(profiles, dict) else 0
+            sys.stdout.write(f"profiles: {count}\n")
+        elif args.kind == "lints":
+            lints = artifact.get("lints")
+            count = len(lints) if isinstance(lints, list) else 0
+            sys.stdout.write(f"lints: {count}\n")
+    except (OSError, UnicodeError) as error:
+        _stderr_fault(router, f"cannot write schema artifact: {_safe_cli_text(error)}")
+        return 2
     return 0
 
 
@@ -484,18 +730,23 @@ def _version_report() -> dict[str, Any]:
 
 
 def _version(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
     report = _version_report()
-    if args.output_format == "json":
-        json.dump(report, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
-        sys.stdout.write("\n")
-        return 0
-    artifacts = report["artifacts"]
-    abi = report["abi"]
-    sys.stdout.write(f"avui {report['tool']['version']}\n")
-    sys.stdout.write(f"application schema: {artifacts['app']}\n")
-    sys.stdout.write(f"profile matrix: {artifacts['profiles']}\n")
-    sys.stdout.write(f"lint catalog: {artifacts['lints']}\n")
-    sys.stdout.write(f"ABI: {abi['status']}\n")
+    try:
+        if args.output_format == "json":
+            json.dump(report, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
+            sys.stdout.write("\n")
+            return 0
+        artifacts = report["artifacts"]
+        abi = report["abi"]
+        sys.stdout.write(f"avui {report['tool']['version']}\n")
+        sys.stdout.write(f"application schema: {artifacts['app']}\n")
+        sys.stdout.write(f"profile matrix: {artifacts['profiles']}\n")
+        sys.stdout.write(f"lint catalog: {artifacts['lints']}\n")
+        sys.stdout.write(f"ABI: {abi['status']}\n")
+    except (OSError, UnicodeError) as error:
+        _stderr_fault(router, f"cannot write version report: {_safe_cli_text(error)}")
+        return 2
     return 0
 
 
@@ -549,10 +800,11 @@ def _atomic_write_new(path: Path, contents: str) -> None:
 
 
 def _normalize(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
     if args.out is not None and args.out.resolve(strict=False) == args.config.resolve(
         strict=False
     ):
-        sys.stderr.write("avui: config normalize refuses to overwrite its input\n")
+        _stderr_fault(router, "config normalize refuses to overwrite its input")
         return 2
     load_args = argparse.Namespace(
         config=args.config,
@@ -574,7 +826,7 @@ def _normalize(args: argparse.Namespace) -> int:
             )
             sys.stderr.write("\n")
         else:
-            _write_validation_text(result, args.config, sys.stderr)
+            _write_validation_text(result, args.config, sys.stderr, router)
         return _exit_code(result)
     try:
         contents = _canonical_text(normalize_app_document(result), args.output_format)
@@ -583,7 +835,9 @@ def _normalize(args: argparse.Namespace) -> int:
         else:
             _atomic_write(args.out, contents)
     except (OSError, UnicodeError, ValueError) as error:
-        sys.stderr.write(f"avui: cannot write normalized configuration: {error}\n")
+        _stderr_fault(
+            router, f"cannot write normalized configuration: {_safe_cli_text(error)}"
+        )
         return 2
     for diagnostic in result.source.diagnostics:
         if diagnostic.severity.value != "error":
@@ -593,6 +847,16 @@ def _normalize(args: argparse.Namespace) -> int:
                 f"{diagnostic.severity.value} {diagnostic.code}: "
                 f"{diagnostic.message}\n"
             )
+            if router is not None:
+                router.diagnostic(
+                    severity=diagnostic.severity.value,
+                    code=diagnostic.code,
+                    message=diagnostic.message,
+                    object_path=diagnostic.object_path,
+                    file=location.file or str(args.config),
+                    line=location.line,
+                    column=location.column,
+                )
     return 0
 
 
@@ -627,13 +891,15 @@ def _write_migration_report(
 
 
 def _migrate(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
     destination = _migration_output(args.config, args.out)
     if destination.resolve(strict=False) == args.config.resolve(strict=False):
-        sys.stderr.write("avui: config migrate refuses to overwrite its input\n")
+        _stderr_fault(router, "config migrate refuses to overwrite its input")
         return 2
     if destination.exists():
-        sys.stderr.write(
-            f"avui: config migrate refuses to overwrite existing output: {destination}\n"
+        _stderr_fault(
+            router,
+            f"config migrate refuses to overwrite existing output: {destination}",
         )
         return 2
     source_result = load_data_source(args.config)
@@ -644,6 +910,16 @@ def _migrate(args: argparse.Namespace) -> int:
                 f"{location.file}:{location.line}:{location.column}: "
                 f"{diagnostic.severity.value} {diagnostic.code}: {diagnostic.message}\n"
             )
+            if router is not None:
+                router.diagnostic(
+                    severity=diagnostic.severity.value,
+                    code=diagnostic.code,
+                    message=diagnostic.message,
+                    object_path=diagnostic.object_path,
+                    file=location.file or str(args.config),
+                    line=location.line,
+                    column=location.column,
+                )
         return 2 if source_result.environment_error else 1
     try:
         migrated = migrate_legacy_document(
@@ -684,8 +960,8 @@ def _migrate(args: argparse.Namespace) -> int:
         finally:
             validation_path.unlink(missing_ok=True)
         if not validation.ok:
-            sys.stderr.write("avui: migrated output failed current v1 validation\n")
-            _write_validation_text(validation, destination, sys.stderr)
+            _stderr_fault(router, "migrated output failed current v1 validation")
+            _write_validation_text(validation, destination, sys.stderr, router)
             return 1
         contents = _canonical_text(
             normalize_app_document(validation), serialization_format
@@ -708,12 +984,12 @@ def _migrate(args: argparse.Namespace) -> int:
             )
             sys.stderr.write("\n")
         else:
-            sys.stderr.write(f"avui: {error}\n")
+            _stderr_fault(router, str(error))
             sys.stderr.write(f"  remediation: {error.remediation}\n")
         return 1
     except (OSError, UnicodeError, ValueError) as error:
-        sys.stderr.write(
-            f"avui: cannot migrate configuration: {_safe_cli_text(error)}\n"
+        _stderr_fault(
+            router, f"cannot migrate configuration: {_safe_cli_text(error)}"
         )
         return 2
     report = migrated.report.to_json(output=str(destination))
@@ -731,6 +1007,7 @@ def _declared_count(value: Any, key: str) -> int:
 
 
 def _run_safe_mode(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
     values = vars(args).copy()
     values.update(
         trust=TrustStance.INSPECT_ONLY.value,
@@ -741,17 +1018,17 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
     try:
         result = _load(load_args)
     except ValueError as error:
-        sys.stderr.write(f"avui: {error}\n")
+        _stderr_fault(router, str(error))
         return 2
     if not result.ok or result.plan is None:
-        _write_diagnostics(result, args.config, sys.stderr)
+        _write_diagnostics(result, args.config, sys.stderr, router)
         return _exit_code(result)
 
     plan = result.plan.to_json()
     application = plan.get("application")
     declarations = plan.get("declarations")
     if not isinstance(application, dict):
-        sys.stderr.write("avui: construction plan has no application metadata\n")
+        _stderr_fault(router, "construction plan has no application metadata")
         return 2
     classification = _classification(result)
     artifact = "executable" if classification["executable_artifact"] else "inert"
@@ -793,8 +1070,8 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
             )
             diagnostics_line = f"diagnostics export: {_safe_cli_text(exported)}"
         except (OSError, UnicodeError, ValueError) as error:
-            sys.stderr.write(
-                f"avui: cannot export diagnostics: {_safe_cli_text(error)}\n"
+            _stderr_fault(
+                router, f"cannot export diagnostics: {_safe_cli_text(error)}"
             )
             return 2
     try:
@@ -819,7 +1096,9 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
             f"{diagnostics_line}\n"
         )
     except (OSError, UnicodeError) as error:
-        sys.stderr.write(f"avui: cannot write safe-mode report: {error}\n")
+        _stderr_fault(
+            router, f"cannot write safe-mode report: {_safe_cli_text(error)}"
+        )
         return 2
     return 0
 
@@ -859,14 +1138,15 @@ def _write_recording_metadata(metadata: RecordingMetadata, output_format: str) -
 
 
 def _replay(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
     try:
         recording = load_recording(args.replay)
         result = verify_recording(recording)
     except RecordingIOError as error:
-        sys.stderr.write(f"avui: cannot read recording: {error}\n")
+        _stderr_fault(router, f"cannot read recording: {error}")
         return 2
     except RecordingError as error:
-        sys.stderr.write(f"avui: invalid recording: {error}\n")
+        _stderr_fault(router, f"invalid recording: {error}")
         return 1
     try:
         if args.output_format == "json":
@@ -890,7 +1170,9 @@ def _replay(args: argparse.Namespace) -> int:
             if result.reason is not None:
                 sys.stdout.write(f"reason: {_safe_cli_text(result.reason)}\n")
     except (OSError, UnicodeError) as error:
-        sys.stderr.write(f"avui: cannot write replay report: {error}\n")
+        _stderr_fault(
+            router, f"cannot write replay report: {_safe_cli_text(error)}"
+        )
         return 2
     return 0 if result.ok else 1
 
@@ -902,12 +1184,14 @@ def _record(args: argparse.Namespace) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
     replay_path = getattr(args, "replay", None)
     recording_path = getattr(args, "record", None)
     if replay_path is not None:
         if args.config is not None or recording_path is not None:
-            sys.stderr.write(
-                "avui: replay cannot be combined with a configuration or --record\n"
+            _stderr_fault(
+                router,
+                "replay cannot be combined with a configuration or --record",
             )
             return 2
         replay_incompatible = (
@@ -929,32 +1213,34 @@ def _run(args: argparse.Namespace) -> int:
             or args.export_diagnostics is not None
         )
         if replay_incompatible:
-            sys.stderr.write(
-                "avui: run --replay accepts only replay PATH, --ascii, "
-                "--colors, and --format\n"
+            _stderr_fault(
+                router,
+                "run --replay accepts only replay PATH, --ascii, "
+                "--colors, and --format",
             )
             return 2
         return _replay(args)
     if args.config is None:
-        sys.stderr.write("avui: run requires CONFIG unless --replay is used\n")
+        _stderr_fault(router, "run requires CONFIG unless --replay is used")
         return 2
     if recording_path is not None and (args.render_once or args.safe_mode):
-        sys.stderr.write(
-            "avui: recording cannot be combined with --render-once or --safe-mode\n"
+        _stderr_fault(
+            router,
+            "recording cannot be combined with --render-once or --safe-mode",
         )
         return 2
     if (args.crash_report is not None or args.export_diagnostics is not None) and not (
         args.safe_mode
     ):
-        sys.stderr.write(
-            "avui: --crash-report and --export-diagnostics require --safe-mode\n"
+        _stderr_fault(
+            router, "--crash-report and --export-diagnostics require --safe-mode"
         )
         return 2
     if args.safe_mode:
         return _run_safe_mode(args)
     dumb_terminal = os.environ.get("TERM") == "dumb"
     if recording_path is not None and dumb_terminal:
-        sys.stderr.write("avui: recording requires an interactive terminal\n")
+        _stderr_fault(router, "recording requires an interactive terminal")
         return 2
     if args.render_once or dumb_terminal:
         explicit_trust = args.trust is not None
@@ -973,19 +1259,27 @@ def _run(args: argparse.Namespace) -> int:
                 f"avui: --profile {args.profile!r} requires explicit --trust; "
                 "using restricted\n"
             )
+            if router is not None:
+                router.fault(
+                    f"--profile {args.profile!r} requires explicit --trust; "
+                    "using restricted"
+                )
         try:
             result = _load(argparse.Namespace(**values))
         except ValueError as error:
-            sys.stderr.write(f"avui: {error}\n")
+            _stderr_fault(router, str(error))
             return 2
         if not result.ok or result.plan is None or result.source.document is None:
-            _write_diagnostics(result, args.config, sys.stderr)
+            _write_diagnostics(result, args.config, sys.stderr, router)
             return _exit_code(result)
-        _write_diagnostics(result, args.config, sys.stderr)
-        sys.stderr.write(
-            f"avui: {'TERM=dumb; ' if dumb_terminal else ''}"
-            "using render-once/plain-text mode\n"
+        _write_diagnostics(result, args.config, sys.stderr, router)
+        render_notice = (
+            f"{'TERM=dumb; ' if dumb_terminal else ''}"
+            "using render-once/plain-text mode"
         )
+        sys.stderr.write(f"avui: {render_notice}\n")
+        if router is not None:
+            router.fault(render_notice)
         try:
             frame = render_plain_frame(
                 result.plan,
@@ -998,10 +1292,10 @@ def _run(args: argparse.Namespace) -> int:
             sys.stdout.write(frame + "\n")
             return 0
         except PlainRenderError as error:
-            sys.stderr.write(f"avui: cannot render application: {error}\n")
+            _stderr_fault(router, f"cannot render application: {error}")
             return 2 if error.environment_error else 1
         except (OSError, UnicodeError) as error:
-            sys.stderr.write(f"avui: cannot write plain-text frame: {error}\n")
+            _stderr_fault(router, f"cannot write plain-text frame: {_safe_cli_text(error)}")
             return 2
     explicit_trust = args.trust is not None
     values = vars(args).copy()
@@ -1011,28 +1305,31 @@ def _run(args: argparse.Namespace) -> int:
         allow_optional_plugin_declarations=True,
     )
     if not explicit_trust and args.profile is not None and args.profile != "restricted":
-        sys.stderr.write(
-            f"avui: --profile {args.profile!r} requires explicit --trust; "
-            "using restricted\n"
+        message = (
+            f"--profile {args.profile!r} requires explicit --trust; using restricted"
         )
+        sys.stderr.write(f"avui: {message}\n")
+        if router is not None:
+            router.fault(message)
     load_args = argparse.Namespace(**values)
     try:
         result = _load(load_args)
     except ValueError as error:
-        sys.stderr.write(f"avui: {error}\n")
+        _stderr_fault(router, str(error))
         return 2
     if not result.ok or result.plan is None or result.source.document is None:
-        _write_diagnostics(result, args.config, sys.stderr)
+        _write_diagnostics(result, args.config, sys.stderr, router)
         return _exit_code(result)
-    _write_diagnostics(result, args.config, sys.stderr)
+    _write_diagnostics(result, args.config, sys.stderr, router)
     repl_adapters, agent_completions, adapter_diagnostics = _load_repl_adapter_plugins(
         load_args, result.source.document
     )
     for diagnostic in adapter_diagnostics:
         path = f" [{diagnostic.path}]" if diagnostic.path else ""
-        sys.stderr.write(
-            f"avui: optional adapter disabled: {diagnostic.message}{path}\n"
-        )
+        message = f"optional adapter disabled: {diagnostic.message}{path}"
+        sys.stderr.write(f"avui: {message}\n")
+        if router is not None:
+            router.fault(message)
     recording: ApplicationRecorder | None = None
     if recording_path is not None:
         application = result.plan.to_json().get("application")
@@ -1044,7 +1341,7 @@ def _run(args: argparse.Namespace) -> int:
                 configuration=normalize_app_document(result),
             )
         except (TypeError, ValueError) as error:
-            sys.stderr.write(f"avui: cannot initialize recording: {error}\n")
+            _stderr_fault(router, f"cannot initialize recording: {error}")
             return 1
 
     def finish(exit_code: int) -> int:
@@ -1054,10 +1351,10 @@ def _run(args: argparse.Namespace) -> int:
             metadata = recording.finalize(recording_path)
             _write_recording_metadata(metadata, args.output_format)
         except RecordingIOError as error:
-            sys.stderr.write(f"avui: cannot write recording: {error}\n")
+            _stderr_fault(router, f"cannot write recording: {error}")
             return 2
         except (RecordingError, OSError, UnicodeError) as error:
-            sys.stderr.write(f"avui: cannot finalize recording: {error}\n")
+            _stderr_fault(router, f"cannot finalize recording: {error}")
             return 1
         return exit_code
 
@@ -1093,7 +1390,7 @@ def _run(args: argparse.Namespace) -> int:
         return finish(0)
     except RuntimeHostError as error:
         if host is None:
-            sys.stderr.write(f"avui: cannot run application: {error}\n")
+            _stderr_fault(router, f"cannot run application: {error}")
             return finish(2 if error.environment_error else 1)
         return finish(
             _write_fatal_crash_report(
@@ -1107,7 +1404,7 @@ def _run(args: argparse.Namespace) -> int:
         )
     except BackendError as error:
         if host is None:
-            sys.stderr.write(f"avui: terminal environment failure: {error}\n")
+            _stderr_fault(router, f"terminal environment failure: {error}")
             return finish(2)
         return finish(
             _write_fatal_crash_report(
@@ -1121,7 +1418,7 @@ def _run(args: argparse.Namespace) -> int:
         )
     except (OSError, UnicodeError) as error:
         if host is None:
-            sys.stderr.write(f"avui: terminal environment failure: {error}\n")
+            _stderr_fault(router, f"terminal environment failure: {error}")
             return finish(2)
         return finish(
             _write_fatal_crash_report(
@@ -1135,7 +1432,7 @@ def _run(args: argparse.Namespace) -> int:
         )
     except (TypeError, ValueError, RuntimeError) as error:
         if host is None:
-            sys.stderr.write(f"avui: runtime failure: {error}\n")
+            _stderr_fault(router, f"runtime failure: {error}")
             return finish(1)
         return finish(
             _write_fatal_crash_report(
@@ -1149,7 +1446,7 @@ def _run(args: argparse.Namespace) -> int:
         )
     except Exception as error:
         if host is None:
-            sys.stderr.write(f"avui: runtime failure: {error}\n")
+            _stderr_fault(router, f"runtime failure: {error}")
             return finish(1)
         return finish(
             _write_fatal_crash_report(
@@ -1176,6 +1473,7 @@ def _write_fatal_crash_report(
     metadata = application if isinstance(application, dict) else {}
     application_id = str(metadata.get("id", "avui"))
     application_version = str(metadata.get("version", "0.0.0"))
+    router = getattr(args, "log_router", None)
     try:
         path = resolve_crash_report_path(application_id, state_path=args.state)
         report = build_crash_report(
@@ -1188,15 +1486,16 @@ def _write_fatal_crash_report(
         )
         written = write_crash_report(path, report)
     except BaseException:
-        sys.stderr.write("avui: fatal error; crash report unavailable\n")
+        _stderr_fault(router, "fatal error; crash report unavailable")
     else:
-        sys.stderr.write(
-            f"avui: fatal error; crash report: {_safe_cli_text(written)}\n"
+        _stderr_fault(
+            router, f"fatal error; crash report: {_safe_cli_text(written)}"
         )
     return exit_code
 
 
 def _explain_layout(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
     try:
         result = _load(
             argparse.Namespace(
@@ -1209,10 +1508,10 @@ def _explain_layout(args: argparse.Namespace) -> int:
             )
         )
     except ValueError as error:
-        sys.stderr.write(f"avui: {error}\n")
+        _stderr_fault(router, str(error))
         return 2
     if not result.ok or result.plan is None:
-        _write_diagnostics(result, args.config, sys.stderr)
+        _write_diagnostics(result, args.config, sys.stderr, router)
         return _exit_code(result)
     try:
         report = build_layout_explanation(result.plan, args.config, args.widget)
@@ -1222,18 +1521,21 @@ def _explain_layout(args: argparse.Namespace) -> int:
         else:
             sys.stdout.write(layout_explanation_text(report))
     except LayoutSelectorError as error:
-        sys.stderr.write(f"avui: {error}\n")
+        _stderr_fault(router, str(error))
         return 2
     except (LayoutContentError, LayoutExplanationError) as error:
-        sys.stderr.write(f"avui: {error}\n")
+        _stderr_fault(router, str(error))
         return 1
     except (OSError, UnicodeError) as error:
-        sys.stderr.write(f"avui: cannot write layout explanation: {error}\n")
+        _stderr_fault(
+            router, f"cannot write layout explanation: {_safe_cli_text(error)}"
+        )
         return 2
     return 0
 
 
 def _doctor(args: argparse.Namespace) -> int:
+    router = getattr(args, "log_router", None)
     try:
         report = build_doctor_report(args.plugin_paths)
         write_doctor_report(
@@ -1243,8 +1545,33 @@ def _doctor(args: argparse.Namespace) -> int:
         )
         return 0
     except (OSError, UnicodeError, ValueError) as error:
-        sys.stderr.write(f"avui: cannot inspect runtime environment: {error}\n")
+        _stderr_fault(
+            router, f"cannot inspect runtime environment: {_safe_cli_text(error)}"
+        )
         return 2
+
+
+def _add_plugin_path_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--plugin-path",
+        dest="plugin_paths",
+        type=Path,
+        action="append",
+        default=[],
+        metavar="PATH",
+    )
+
+
+def _add_log_flags(parser: argparse.ArgumentParser) -> None:
+    """Add the Table 8.11 global diagnostic flags (applies to every command)."""
+
+    parser.add_argument("--log", type=Path, default=None, metavar="PATH")
+    parser.add_argument(
+        "--log-level",
+        choices=_LOG_LEVEL_CHOICES,
+        default=None,
+        metavar="LEVEL",
+    )
 
 
 def _add_loading_flags(parser: argparse.ArgumentParser) -> None:
@@ -1264,6 +1591,7 @@ def _add_loading_flags(parser: argparse.ArgumentParser) -> None:
         default=TrustStance.INSPECT_ONLY.value,
     )
     parser.add_argument("--strict", action="store_true")
+    _add_plugin_path_flags(parser)
     parser.add_argument(
         "--format", dest="output_format", choices=("text", "json"), default="text"
     )
@@ -1279,6 +1607,7 @@ def _add_inspection_flags(parser: argparse.ArgumentParser) -> None:
         default=[],
     )
     parser.add_argument("--no-shell", action="store_true")
+    _add_plugin_path_flags(parser)
     parser.add_argument(
         "--format", dest="output_format", choices=("text", "json"), default="text"
     )
@@ -1374,6 +1703,7 @@ def _build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     schema = commands.add_parser("schema")
+    _add_log_flags(schema)
     schema.add_argument("--kind", choices=("app", "profiles", "lints"), default="app")
     schema.add_argument(
         "--format", dest="output_format", choices=("text", "json"), default="json"
@@ -1381,33 +1711,40 @@ def _build_parser() -> argparse.ArgumentParser:
     schema.set_defaults(handler=_schema)
 
     version = commands.add_parser("version")
+    _add_log_flags(version)
     version.add_argument(
         "--format", dest="output_format", choices=("text", "json"), default="text"
     )
     version.set_defaults(handler=_version)
 
     inspect = commands.add_parser("inspect")
+    _add_log_flags(inspect)
     _add_inspection_flags(inspect)
     inspect.set_defaults(handler=_inspect)
 
     explain_layout = commands.add_parser("explain-layout")
+    _add_log_flags(explain_layout)
     _add_explain_layout_flags(explain_layout)
     explain_layout.set_defaults(handler=_explain_layout)
 
     doctor = commands.add_parser("doctor")
+    _add_log_flags(doctor)
     _add_doctor_flags(doctor)
     doctor.set_defaults(handler=_doctor)
 
     run = commands.add_parser("run")
+    _add_log_flags(run)
     _add_run_flags(run, config_optional=True)
     run.set_defaults(handler=_run)
 
     record = commands.add_parser("record")
+    _add_log_flags(record)
     _add_run_flags(record, recording_flags=False)
     record.add_argument("record_path", type=Path, metavar="PATH")
     record.set_defaults(handler=_record)
 
     replay = commands.add_parser("replay")
+    _add_log_flags(replay)
     replay.add_argument("replay", type=Path, metavar="PATH")
     replay.add_argument("--ascii", action="store_true")
     replay.add_argument(
@@ -1421,12 +1758,14 @@ def _build_parser() -> argparse.ArgumentParser:
     replay.set_defaults(handler=_replay)
 
     validate = commands.add_parser("validate", aliases=["check"])
+    _add_log_flags(validate)
     _add_loading_flags(validate)
     validate.set_defaults(handler=_validate)
 
     config = commands.add_parser("config")
     config_commands = config.add_subparsers(dest="config_command", required=True)
     normalize = config_commands.add_parser("normalize")
+    _add_log_flags(normalize)
     normalize.add_argument("config", type=Path)
     normalize.add_argument("--out", type=Path)
     normalize.add_argument(
@@ -1434,6 +1773,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     normalize.set_defaults(handler=_normalize)
     migrate = config_commands.add_parser("migrate")
+    _add_log_flags(migrate)
     migrate.add_argument("config", type=Path)
     migrate.add_argument("--to", dest="target", required=True)
     migrate.add_argument("--out", type=Path)
@@ -1444,10 +1784,41 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _command_label(args: argparse.Namespace) -> str:
+    command = str(getattr(args, "command", ""))
+    subcommand = getattr(args, "config_command", None)
+    if subcommand:
+        return f"{command} {subcommand}"
+    return command
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the CLI and return its stable AVUI-CLI-003 exit status."""
+    """Run the CLI and return its stable AVUI-CLI-003 exit status.
+
+    The global ``--log``/``--log-level`` flags open the injected O1
+    observability sink before any handler runs, so an unopenable log target
+    is a usage/environment fault (exit 2) before terminal acquisition and
+    every command's diagnostics are routed through the bounded session
+    rather than global log handlers.
+    """
 
     parser = _build_parser()
     args = parser.parse_args(argv)
-    handler = args.handler
-    return int(handler(args))
+    try:
+        router = _open_log_router(args)
+    except CliEnvironmentError as error:
+        sys.stderr.write(f"avui: {error}\n")
+        return 2
+    args.log_router = router
+    command = _command_label(args)
+    if router is None:
+        return int(args.handler(args))
+    router.command_started(command)
+    try:
+        exit_code = int(args.handler(args))
+    except BaseException:
+        router.close()
+        raise
+    router.command_finished(command, exit_code)
+    router.close()
+    return exit_code

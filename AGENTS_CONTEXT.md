@@ -17699,3 +17699,85 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   (B02); consolidated Markdown/DOCX deliverables; CI remains explicitly out of
   scope at the owner's instruction.
 - Next action: launch **B01**.
+
+### R117 — B01 batch integration (observability core, data/tag gaps, custom-widget conformance, stable CLI dispatcher)
+
+- Integrated the complete B01 batch on this tree (worktree `B01/int-wave1`,
+  branch `swarm/b01-int-wave1`) as one revision, merging all eleven leaf
+  branches from frozen bases `37558da` (wave 1) and the wave-1 integrated
+  head `4b40921` (wave 2), in dependency order O1 → T1 → T2 → V1 → V2 → W1 →
+  C1 → O2 → O3 → W2 → C2.
+- **O1 observability signal core** (AVUI-OBS-001…004/008 foundations,
+  RUN-041/042 foundations): one cross-runtime API — named log categories with
+  per-category levels and sampling, the closed Table 14.20 metric registry
+  (39 identities; counter/gauge/histogram; fixed bounds/windows; disableable
+  with zero-retention disabled path; 64-bit saturation; cardinality
+  fold-to-`*`), bounded frame-stat sliding windows, the correlation/trace
+  carrier, injected sinks and fake clock, thread-safe ingestion with
+  writer-owned publication, contained sink failures, saturation/overflow/drop
+  accounting, and idempotent close. Parity frozen by the shared
+  `avui.observability/v1` corpus (`tests/observability/`).
+- **O2 runtime diagnostics** (`avui.runtime.diagnostics/v1`, byte-identical
+  C++/Python fixture): per-lane admission/rejection/eviction/recovery
+  counters, scope task/timer census, worker health, provider
+  state/latency/errors/staleness/retries, per-frame stage-duration and
+  damage-size sliding windows, debug invalidation class/call-site history,
+  lifecycle state, and shutdown reason; `Application(observability=…)` wires
+  the sinks end to end; zero instrumentation-induced writer violation.
+- **O3 model/tag producers**: `ModelMetricsAdapter` surfaces the DAT-025
+  buffer identities through the one OBS-002 registry (catalog 39→45), and
+  `TagTelemetryEngine` provides the four TAG-026 series with ≤32 active
+  queries, membership-at-emission attribution, and the protocol-neutral
+  `avui.telemetry/v1` snapshot.
+- **T1 group command capability enforcement** (TAG-022 → Done): grant
+  derivation, per-target recheck, consent outcomes, revocation between plan
+  and mutation, isolated per-member results; local path byte-compatible.
+- **T2 group export/snapshot** (TAG-023 → Done): eligibility, atomic vs
+  per-member semantics, provenance-safe class changes, bounded
+  materialization, explicit scopes, snapshot stable-ID resolution, audit
+  correlation; T1/T2 merged on the shared group-operations seam with union
+  conflict resolution.
+- **V1 eviction-under-scroll marker** (DAT-026 → Done): deterministic
+  `↑ older data evicted` marker in both runtimes, byte-stable parity via the
+  shared golden corpus `tests/data/eviction_under_scroll.json`.
+- **V2 sustained-load soak harness** (DAT-027): local normative
+  `avui.soak-result/v1` evidence harness (500 MiB / 600 s) — not a CI job;
+  16/17 checks pass, input-p95 remains an honest recorded fail (parser-cost
+  performance finding, not absorbed).
+- **W1 custom-widget persisted-state migration** (WID-033 → Done, ADR-0004):
+  per-widget state-version encoding, migration chains, higher-version
+  handling, opt-in metadata semantics, redaction, two-phase restore, host
+  policy keys; byte-stable shared fixtures `tests/persistence/`.
+- **W2 conformance kit** (WID-035 → Done): one command per runtime emits the
+  canonical `avui.widget-conformance/v1` result over the shared 15-check
+  catalog; plugin-only clauses remain tracked for B03.
+- **C1 native stable CLI dispatcher** (CLI-001/002 native half): new
+  `cpp/apps/cli/` with `avui::cli::dispatch` + `install_runner_entry`; the
+  runner entry is renamed `avui_runner_entry` and `apps/cli/main.cpp`
+  installs the hook; example ctests migrated to the stable
+  `avui-run explain-layout <config> --format json` form.
+- **C2 Python CLI parity** (CLI-007…008 Python half): global `--log`/
+  `--log-level` through injected O1 sinks, `--plugin-path` coverage/hygiene,
+  precedence rules, exit-2 output-failure mapping, and the shared C1/C2
+  command matrix (`tests/cli/avui_cli_matrix_v1.json`) executed on both
+  runtimes.
+- Integrator central edits: observability + diagnostics + O3 sources in
+  `avui_core`; new conformance/diagnostics/telemetry/CLI-matrix tests in
+  `avui_tests` with their data-dir definitions; CLI app sources in
+  `avui_cli`/`avui-run-core-only`; `api_surface.json` regenerated (single
+  new `Application(observability=…)` parameter); progress matrix rows split
+  and updated honestly (DAT-025/026/027 split out of the grouped row;
+  TAG-022/023, WID-033/035 → Done; RUN-041…042, CLI, OBS rows re-evidenced).
+- Verification for this revision: native suite **1775/1775**; Python suite
+  **2265+ passed / 28 skipped** (final integrated numbers recorded in the
+  integration worklog); governance audit **PASS (670 requirements)**;
+  `ruff` **0.12.5** clean; `mypy` **1.16.1** strict **26 pre-existing errors
+  unchanged**; `generate_config_schema.py --check` and
+  `generate_python_api_surface.py --check` green.
+- Deferred, deliberately: visual inspector/overlay and exporters (B03),
+  plugin discovery/trust (B03), native CLI `doctor` projection of the
+  diagnostics snapshot (follow-up), `config.reload`/native
+  migrate/record/replay (B02), DAT-027 sustained acceptance promotion pending
+  an idle-host soak re-run; CI remains out of scope at the owner's
+  instruction.
+- Next action: B01 batch report, then launch **B02**.

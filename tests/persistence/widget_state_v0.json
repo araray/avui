@@ -1,0 +1,1 @@
+{"fields":{"metrics-spark":{"state":{"last_value":1.5,"window":30},"state_version":0,"type":"acme-sparkline"}},"schema":"avui.widget-state/v1","version":1}

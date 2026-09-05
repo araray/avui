@@ -68,6 +68,11 @@ class Scope:
     def child_count(self) -> int:
         return len(self._children)
 
+    @property
+    def children(self) -> tuple["Scope", ...]:
+        """The live child scopes, in creation order (read-only view)."""
+        return tuple(self._children)
+
     def create_child(self, kind: ScopeKind, name: str) -> Scope:
         if self._tearing_down or self._torn_down:
             raise RuntimeError("cannot create a child under a closing scope")

@@ -113,6 +113,12 @@
             "default": null,
             "kind": "keyword-only",
             "name": "stdio_diagnostic_sink"
+          },
+          {
+            "annotation": "'ObservabilitySession | None'",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "observability"
           }
         ],
         "return": "None"

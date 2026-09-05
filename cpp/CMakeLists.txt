@@ -139,6 +139,15 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/tags/index.cpp
     src/tags/selection.cpp
     src/tags/group_operations.cpp
+    src/observability/fields.cpp
+    src/observability/frame_stats.cpp
+    src/observability/logs.cpp
+    src/observability/metrics.cpp
+    src/observability/model_metrics.cpp
+    src/observability/session.cpp
+    src/observability/telemetry.cpp
+    src/observability/traces.cpp
+    src/runtime/diagnostics.cpp
     src/events/node.cpp
     src/events/router.cpp
     src/events/channels.cpp
@@ -341,12 +350,15 @@ endif()
 # The declarative runner contains no private copy of library code and can be
 # omitted entirely for embedded builds.
 if(AVUI_BUILD_CLI)
-    add_executable(avui_cli apps/avui_run.cpp apps/avui_doctor.cpp)
+    add_executable(avui_cli apps/avui_run.cpp apps/avui_doctor.cpp
+        apps/cli/main.cpp apps/cli/dispatcher.cpp apps/cli/tooling.cpp
+        apps/cli/normalize.cpp apps/cli/inspection.cpp)
     add_executable(avui-run ALIAS avui_cli)
     add_executable(AVUI::cli ALIAS avui_cli)
     set_target_properties(avui_cli PROPERTIES
         EXPORT_NAME cli
         OUTPUT_NAME avui-run)
+    target_include_directories(avui_cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/apps)
     if(TARGET avui_terminal)
         target_link_libraries(avui_cli PRIVATE avui_config avui_terminal)
         target_compile_definitions(avui_cli PRIVATE AVUI_RUN_HAS_ANSI_VT=1)
@@ -359,7 +371,11 @@ endif()
 
 if(AVUI_BUILD_TESTS AND AVUI_BUILD_CLI AND TARGET avui_terminal)
     add_executable(avui-run-core-only
-        apps/avui_run.cpp apps/avui_doctor.cpp)
+        apps/avui_run.cpp apps/avui_doctor.cpp
+        apps/cli/main.cpp apps/cli/dispatcher.cpp apps/cli/tooling.cpp
+        apps/cli/normalize.cpp apps/cli/inspection.cpp)
+    target_include_directories(avui-run-core-only PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/apps)
     target_link_libraries(avui-run-core-only PRIVATE avui_config)
     target_compile_definitions(avui-run-core-only
         PRIVATE AVUI_RUN_HAS_ANSI_VT=0)
@@ -528,8 +544,8 @@ if(AVUI_BUILD_TESTS)
                 add_test(
                     NAME example_declarative_${example_name}
                     COMMAND avui-run
+                        explain-layout
                         "${CMAKE_CURRENT_SOURCE_DIR}/../examples/declarative/${example_name}.yaml"
-                        --explain-layout
                         --format json)
             endforeach()
         endif()

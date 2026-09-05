@@ -69,8 +69,10 @@ from avui.widget import (
 from ._bounded_regex import BoundedRegex, RegexCompileError
 from .text import ellipsize
 from .virtualization import (
+    EVICTION_MARKER_TEXT,
     MAX_ROW_COUNT,
     MAX_SELECTIONS,
+    EvictionMarker,
     VisibleRange,
     compute_visible_range,
 )
@@ -724,6 +726,9 @@ class Table(DataWidget):
         self._cursor = _RowAnchor()
         self._hidden_cursor_identity: _RowIdentity | None = None
         self._scroll = _RowAnchor()
+        self._eviction_marker = EvictionMarker()
+        self._seen_dropped = self._model.buffer.dropped
+        self._pre_update_at_tail = False
         self._row_selection = _IdentitySet()
         self._cell_selection: dict[tuple[_IdentityToken, str], _RowIdentity] = {}
         self._cursor_column = ""
@@ -1289,6 +1294,7 @@ class Table(DataWidget):
             "zebra",
             "sort-badge",
             "cell-error",
+            "eviction",
         )
 
     def set_auto_sample_bound(self, value: int) -> None:
@@ -2104,6 +2110,10 @@ class Table(DataWidget):
         self.mark_invalidated(InvalidationClass.MEASURE)
 
     def _reconcile_identity(self) -> None:
+        previous_anchor = self._scroll.identity
+        seen_dropped = self._seen_dropped
+        dropped = self._model.buffer.dropped
+        self._seen_dropped = dropped
         self._row_selection.prune(self._contains_row_identity)
         for key, identity in tuple(self._cell_selection.items()):
             if (
@@ -2151,6 +2161,32 @@ class Table(DataWidget):
             len(self._indices),
             self._identity_at,
         )
+        evicted_anchor: _RowIdentity | None = None
+        if (
+            previous_anchor is not None
+            and self._indices
+            and not self._contains_row_identity(previous_anchor)
+            and dropped > seen_dropped
+        ):
+            evicted_anchor = previous_anchor
+        if self._eviction_marker.active:
+            anchor = self._eviction_marker.anchor_key
+            if anchor is not None:
+                restored: _RowIdentity
+                if isinstance(anchor, dict):
+                    restored = _SequenceKey(cast(int, anchor["$seq"]))
+                else:
+                    restored = anchor
+                if self._contains_row_identity(restored):
+                    self._eviction_marker.clear()
+        self._eviction_marker.observe_update(
+            evicted_anchor=None
+            if evicted_anchor is None
+            else _identity_json(evicted_anchor),
+            dropped_delta=dropped - seen_dropped,
+            at_tail=self._pre_update_at_tail or self._at_tail(),
+            model_empty=not self._indices,
+        )
         visible = self._visible_column_indices()
         if self._find_visible_column(self._cursor_column) is None:
             self._cursor_column = "" if not visible else self._columns[visible[0]].key
@@ -2179,26 +2215,43 @@ class Table(DataWidget):
             - (1 if self._show_counts.get() else 0),
         )
 
+    def _marker_rows(self) -> int:
+        return 1 if self._eviction_marker.active else 0
+
+    def _at_tail(self) -> bool:
+        if not self._indices:
+            return True
+        viewport = max(1, self._rows_height())
+        return self._scroll.row + viewport >= len(self._indices)
+
+    def _note_scrolled(self) -> None:
+        self._eviction_marker.observe_scroll(at_tail=self._at_tail())
+
     @property
     def visible_range(self) -> VisibleRange:
         return compute_visible_range(
-            len(self._indices), self._scroll.row, self._rows_height()
+            len(self._indices),
+            self._scroll.row,
+            max(0, self._rows_height() - self._marker_rows()),
         )
 
     def _keep_cursor_visible(self) -> None:
         if not self._indices or self._cursor.identity is None:
             return
-        viewport = max(1, self._rows_height())
-        if self._cursor.row < self._scroll.row:
+        viewport = max(1, self._rows_height() - self._marker_rows())
+        before = self._scroll.row
+        if self._cursor.row < before:
             self._scroll.scroll_to(
                 self._cursor.row, len(self._indices), self._identity_at
             )
-        elif self._cursor.row >= self._scroll.row + viewport:
+        elif self._cursor.row >= before + viewport:
             self._scroll.scroll_to(
                 self._cursor.row - viewport + 1,
                 len(self._indices),
                 self._identity_at,
             )
+        if self._scroll.row != before:
+            self._note_scrolled()
 
         visible = self._visible_column_indices()
         cursor_position = self._find_visible_column(self._cursor_column)
@@ -2509,6 +2562,7 @@ class Table(DataWidget):
                 "table scroll position must contain non-negative integers",
             )
         self._scroll.scroll_to(row, len(self._indices), self._identity_at)
+        self._note_scrolled()
         self.scroll_columns(column - self._horizontal_scroll)
         self._note_visible_overflow()
         self.mark_invalidated(InvalidationClass.PAINT)
@@ -2543,6 +2597,7 @@ class Table(DataWidget):
             return False
         before = self._scroll.row
         self._scroll.scroll_by(delta, len(self._indices), self._identity_at)
+        self._note_scrolled()
         self._note_visible_overflow()
         self.mark_invalidated(InvalidationClass.PAINT)
         return before != self._scroll.row
@@ -3032,8 +3087,19 @@ class Table(DataWidget):
                 painter.absorb_dropped(clipped.dropped_writes)
 
         visible_range = self.visible_range
+        marker_offset = self._marker_rows()
+        if marker_offset:
+            marker_style = self.resolved_part_style("eviction")
+            marker_style = replace(marker_style, attrs=marker_style.attrs | Attr.DIM)
+            painter.write_text(
+                Point(content.origin.x, self._rows_origin_y()),
+                ellipsize(
+                    EVICTION_MARKER_TEXT, content.size.width, EllipsisPlacement.END
+                ),
+                marker_style,
+            )
         for row in range(visible_range.first, visible_range.end):
-            y = self._rows_origin_y() + row - visible_range.first
+            y = self._rows_origin_y() + marker_offset + row - visible_range.first
             record = self._record_at(row)
             identity = self._identity_at(row)
             row_style = self.resolved_style()
@@ -3175,6 +3241,10 @@ class Table(DataWidget):
             )
 
     def _note_model_change(self) -> None:
+        # Tail-pinning is judged against the pre-update view (a viewport at
+        # the newest record stays pinned across the eviction), with the
+        # post-update view as the fallback.
+        self._pre_update_at_tail = self._at_tail()
         self._rebuild_index()
         self._note_visible_overflow()
 
@@ -3896,6 +3966,13 @@ class Table(DataWidget):
                 else _identity_json(self._scroll.identity)
             ),
             "scroll_row": self._scroll.row,
+            "eviction_marker": {
+                "active": self._eviction_marker.active,
+                "text": EVICTION_MARKER_TEXT,
+                "anchor_key": self._eviction_marker.anchor_key,
+                "events": self._eviction_marker.events,
+                "under_scroll": self._eviction_marker.under_scroll,
+            },
             "horizontal_scroll": self._horizontal_scroll,
             "auto_sample_bound": self._auto_sample_bound,
             "sampled_rows": self._sampled_row_count,

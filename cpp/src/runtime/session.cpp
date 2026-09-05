@@ -57,6 +57,9 @@ RuntimeSession::RuntimeSession(Application& application,
                     throw RuntimeSessionError(
                         "avui::RuntimeSession: first frame did not commit");
                 }
+                if (frame_metrics_sink_) {
+                    frame_metrics_sink_(*first);
+                }
                 app.views().end_frame();
                 app.confirm_first_frame_committed();
             });
@@ -130,10 +133,13 @@ void RuntimeSession::prepare_suspend_frame() {
         }
         return;
     }
-    if (const auto frame = pipeline_.render_frame_now();
-        frame.has_value() && !frame->commit_succeeded) {
+    const auto frame = pipeline_.render_frame_now();
+    if (frame.has_value() && !frame->commit_succeeded) {
         throw RuntimeSessionError(
             "avui::RuntimeSession: pending suspend frame did not commit");
+    }
+    if (frame.has_value() && frame_metrics_sink_) {
+        frame_metrics_sink_(*frame);
     }
 }
 
@@ -159,6 +165,9 @@ void RuntimeSession::resume_from_suspension() {
     if (!repaired.has_value() || !repaired->commit_succeeded) {
         throw RuntimeSessionError(
             "avui::RuntimeSession: resume full repair did not commit");
+    }
+    if (frame_metrics_sink_) {
+        frame_metrics_sink_(*repaired);
     }
     app_.views().end_frame();
     app_.transition(AppState::RUNNING, "managed suspension resumed");
@@ -308,6 +317,9 @@ RuntimeCycle RuntimeSession::run_cycle_impl() {
         if (frame.has_value()) {
             cycle.frame_attempted = true;
             cycle.frame_committed = frame->commit_succeeded;
+            if (frame_metrics_sink_) {
+                frame_metrics_sink_(*frame);
+            }
             if (cycle.frame_committed) {
                 app_.views().end_frame();
             }

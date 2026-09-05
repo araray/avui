@@ -105,7 +105,11 @@ public:
     void transition(AppState to, std::string reason);
 
     using LifecycleObserver = std::function<void(const LifecycleNotification&)>;
-    void add_lifecycle_observer(LifecycleObserver observer);
+    // Observer registration is teardown-owned: diagnostics collectors remove
+    // their observer when they are destroyed.
+    using LifecycleObserverId = std::uint64_t;
+    LifecycleObserverId add_lifecycle_observer(LifecycleObserver observer);
+    bool remove_lifecycle_observer(LifecycleObserverId id);
 
     // --- Startup / shutdown orderings (AVUI-RUN-029/030) ---
 
@@ -171,7 +175,8 @@ private:
     WidgetWorkerFacility widget_workers_;
     ViewRegistry views_;
 
-    std::vector<LifecycleObserver> observers_;
+    std::vector<std::pair<LifecycleObserverId, LifecycleObserver>> observers_;
+    LifecycleObserverId next_lifecycle_observer_id_ = 0;
     struct StepHookEntry {
         StepHookId id = 0;
         StepHook hook;

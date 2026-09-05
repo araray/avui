@@ -13,6 +13,8 @@
 #include <vector>
 
 #include <avui/widget/registry.hpp>
+
+#include <avui/core/persistence.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/table.hpp>
@@ -423,6 +425,129 @@ TEST(RegistryDefault, FreeFunctionSketchShapeWorks) {
     EXPECT_TRUE(
         registry::default_widget_registry().is_registered(
             "sparkline-default-test"));
+}
+
+// Persisted-state registration metadata (AVUI-WID-033; ADR-0004 §4).
+TEST_F(RegistryFixture, ChainMustBeAdjacentAndComplete) {
+    WidgetRegistration valid = make_registration("sparkline-chain");
+    valid.factory = [] { return std::make_unique<Sparkline>(); };
+    valid.state_version = 2;
+    valid.minimum_state_version = 0;
+    valid.persisted_fields = {
+        WidgetPersistedField{"last_value", "float", nlohmann::json(0.0),
+                             Sensitivity::Public, WidgetStatePhase::Mounted}};
+    valid.state_migrations = {
+        {0, [](const nlohmann::json& state) {
+             nlohmann::json migrated = nlohmann::json::object();
+             for (const auto& [key, value] : state.items()) {
+                 if (key != "window") {
+                     migrated[key] = value;
+                 }
+             }
+             return migrated;
+         }},
+        {1, [](const nlohmann::json& state) {
+             nlohmann::json migrated = state;
+             if (!migrated.contains("show_last")) {
+                 migrated["show_last"] = true;
+             }
+             return migrated;
+         }},
+    };
+    EXPECT_TRUE(registry.add(valid).ok);
+
+    WidgetRegistration hole = valid;
+    hole.state_migrations.erase(0);
+    const RegistrationResult hole_result = registry.add(hole);
+    EXPECT_FALSE(hole_result.ok);
+    EXPECT_NE(hole_result.diagnostic.find("no step from version 0 to 1"),
+              std::string::npos);
+
+    WidgetRegistration missing_step = valid;
+    missing_step.state_migrations.erase(1);
+    const RegistrationResult missing_result = registry.add(missing_step);
+    EXPECT_FALSE(missing_result.ok);
+    EXPECT_NE(missing_result.diagnostic.find("no step from version 1 to 2"),
+              std::string::npos);
+
+    WidgetRegistration outside = valid;
+    outside.state_migrations = {
+        {2, [](const nlohmann::json& state) { return state; }}};
+    const RegistrationResult outside_result = registry.add(outside);
+    EXPECT_FALSE(outside_result.ok);
+    EXPECT_NE(outside_result.diagnostic.find("outside the supported range"),
+              std::string::npos);
+}
+
+TEST_F(RegistryFixture, StateVersionZeroForbidsStateMetadata) {
+    WidgetRegistration inert = make_registration("sparkline-inert");
+    inert.factory = [] { return std::make_unique<Sparkline>(); };
+    inert.state_version = 0;
+    inert.minimum_state_version = 0;
+    EXPECT_TRUE(registry.add(inert).ok);
+
+    WidgetRegistration with_state = inert;
+    with_state.persisted_fields.push_back(WidgetPersistedField{
+        "last_value", "float", nlohmann::json(0.0), Sensitivity::Public,
+        WidgetStatePhase::Mounted});
+    const RegistrationResult result = registry.add(with_state);
+    EXPECT_FALSE(result.ok);
+    EXPECT_NE(result.diagnostic.find("no persisted state"),
+              std::string::npos);
+}
+
+// Persisted-state metadata is opt-in (ADR-0004 §3): a registration with
+// neither declared fields nor migrations keeps its historical meaning and is
+// not held to the widget-state chain contract.
+TEST_F(RegistryFixture, RegistrationsWithoutStateMetadataAreNotHeldToTheChain) {
+    WidgetRegistration inert = make_registration("sparkline-legacy");
+    inert.factory = [] { return std::make_unique<Sparkline>(); };
+    inert.state_version = 1;
+    inert.minimum_state_version = 5;
+    EXPECT_TRUE(registry.add(inert).ok);
+
+    WidgetRegistration legacy_zero = make_registration("sparkline-legacy-zero");
+    legacy_zero.factory = [] { return std::make_unique<Sparkline>(); };
+    legacy_zero.state_version = 0;
+    EXPECT_TRUE(registry.add(legacy_zero).ok);
+}
+
+TEST_F(RegistryFixture, PersistedFieldsRequireUniqueKeysAndValidDefaults) {
+    WidgetRegistration base = make_registration("sparkline-fields");
+    base.factory = [] { return std::make_unique<Sparkline>(); };
+    base.state_version = 1;
+    base.minimum_state_version = 0;
+    base.state_migrations = {{0, [](const nlohmann::json& state) {
+                                  return nlohmann::json(state);
+                              }}};
+    WidgetRegistration duplicate = base;
+    duplicate.persisted_fields = {
+        WidgetPersistedField{"last_value", "float", nlohmann::json(0.0),
+                             Sensitivity::Public, WidgetStatePhase::Mounted},
+        WidgetPersistedField{"last_value", "float", nlohmann::json(0.0),
+                             Sensitivity::Public, WidgetStatePhase::Mounted}};
+    EXPECT_FALSE(registry.add(duplicate).ok);
+
+    WidgetRegistration invalid_default = base;
+    invalid_default.persisted_fields = {
+        WidgetPersistedField{"last_value", "float", nlohmann::json("bad"),
+                             Sensitivity::Public, WidgetStatePhase::Mounted}};
+    EXPECT_FALSE(registry.add(invalid_default).ok);
+
+    WidgetRegistration valid = base;
+    valid.persisted_fields = {
+        WidgetPersistedField{"last_value", "float", nlohmann::json(0.0),
+                             Sensitivity::Public, WidgetStatePhase::Mounted}};
+    EXPECT_TRUE(registry.add(valid).ok);
+}
+
+TEST_F(RegistryFixture, ExposesTypeNameLookup) {
+    WidgetRegistration valid = make_registration("sparkline-lookup");
+    valid.factory = [] { return std::make_unique<Sparkline>(); };
+    const RegistrationResult result = registry.add(valid);
+    ASSERT_TRUE(result.ok) << result.diagnostic;
+    EXPECT_NE(registry.lookup_by_type_name("Sparkline-lookup"), nullptr);
+    EXPECT_EQ(registry.lookup_by_type_name("Missing"), nullptr);
 }
 
 } // namespace

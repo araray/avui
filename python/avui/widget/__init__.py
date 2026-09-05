@@ -25,13 +25,16 @@ from .property import (
     PropertyError,
     PropertyTransaction,
 )
+from avui.core import WidgetPersistedField
 from .registry import (
     MAX_CAPABILITY_DECLARATIONS,
+    MAX_PERSISTED_FIELDS,
     MAX_REGISTRATION_TEXT,
     MAX_SLOT_NAME,
     RegistrationResult,
     WidgetRegistration,
     WidgetRegistry,
+    WidgetStateMigration,
     default_widget_registry,
     register,
     register_widget,
@@ -69,6 +72,7 @@ __all__ = [
     "ERROR_MARKER",
     "LOADING_PLACEHOLDER",
     "MAX_CAPABILITY_DECLARATIONS",
+    "MAX_PERSISTED_FIELDS",
     "MAX_OBSERVER_CHAIN_DEPTH",
     "MAX_REGISTRATION_TEXT",
     "MAX_SLOT_NAME",
@@ -99,6 +103,8 @@ __all__ = [
     "SemanticTree",
     "Widget",
     "WidgetConfig",
+    "WidgetPersistedField",
+    "WidgetStateMigration",
     "WidgetError",
     "WidgetRegistration",
     "WidgetRegistry",
