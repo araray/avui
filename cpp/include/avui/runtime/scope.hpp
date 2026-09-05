@@ -53,6 +53,10 @@ public:
     // and never outlives it.
     Scope& create_child(ScopeKind kind, std::string name);
 
+    // Read-only view of the live child scopes, in creation order. The
+    // diagnostics census (AVUI-RUN-042) walks this tree with fixed bounds.
+    std::vector<Scope*> children() const;
+
     // Cooperative cancellation request: marks this scope and, recursively,
     // every descendant. Never propagates upward (AVUI-RUN-036). Does not
     // run cleanup — that is teardown's job.

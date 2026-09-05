@@ -27,6 +27,15 @@ Scope& Scope::create_child(ScopeKind kind, std::string name) {
     return *children_.back();
 }
 
+std::vector<Scope*> Scope::children() const {
+    std::vector<Scope*> result;
+    result.reserve(children_.size());
+    for (const auto& child : children_) {
+        result.push_back(child.get());
+    }
+    return result;
+}
+
 void Scope::cancel() {
     cancel_requested_ = true;
     // Cancellation propagates deterministically to everything the scope

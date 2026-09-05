@@ -86,6 +86,14 @@ public:
         suspension_hooks_ = std::move(hooks);
     }
 
+    // Observability frame-stat consumer (AVUI-OBS-008): invoked on the UI
+    // writer after each attempted frame. The sink must never mutate runtime
+    // or widget state.
+    using FrameMetricsSink = std::function<void(const render::FrameMetrics&)>;
+    void set_frame_metrics_sink(FrameMetricsSink sink) {
+        frame_metrics_sink_ = std::move(sink);
+    }
+
     // Execute ordered startup through the first successful frame. On any
     // failure after backend acquisition, ordered shutdown/restoration runs
     // before the exception propagates.
@@ -134,6 +142,7 @@ private:
     RuntimeSessionConfig config_;
     EventHandler event_handler_;
     RuntimeSuspensionHooks suspension_hooks_;
+    FrameMetricsSink frame_metrics_sink_;
     std::deque<Event> deferred_events_;
     const backend::CapabilityProfile* capabilities_ = nullptr;
     backend::InputModes effective_input_modes_;
