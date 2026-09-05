@@ -38,6 +38,34 @@
     "config": {
       "type": "object"
     },
+    "deadline_watchdog": {
+      "additionalProperties": false,
+      "description": "Independent-thread deadline supervision evidence; the watchdog cannot be starved by the supervised writer loop.",
+      "properties": {
+        "fired": {
+          "type": "boolean"
+        },
+        "hook_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "independent": {
+          "type": "boolean"
+        },
+        "stop_requested": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fired",
+        "hook_error",
+        "independent",
+        "stop_requested"
+      ],
+      "type": "object"
+    },
     "duration_s": {
       "minimum": 0,
       "type": "number"
