@@ -55,6 +55,7 @@ def _metric(
 
 
 _LANE_DIM = ("lane",)
+_MODEL_DIM = ("model",)
 METRIC_CATALOG: tuple[MetricDescriptor, ...] = (
     _metric("avui.queue.depth", MetricKind.GAUGE, _LANE_DIM),
     _metric("avui.queue.max", MetricKind.GAUGE, _LANE_DIM),
@@ -99,6 +100,12 @@ METRIC_CATALOG: tuple[MetricDescriptor, ...] = (
     _metric("avui.config.reload.apply_ms", MetricKind.HISTOGRAM, (), "duration_ms"),
     _metric("avui.config.reload.rollback_ms", MetricKind.HISTOGRAM, (), "duration_ms"),
     _metric("avui.config.generation", MetricKind.GAUGE),
+    _metric("avui.model.buffer.capacity", MetricKind.GAUGE, _MODEL_DIM),
+    _metric("avui.model.buffer.ingested", MetricKind.COUNTER, _MODEL_DIM),
+    _metric("avui.model.buffer.dropped", MetricKind.COUNTER, _MODEL_DIM),
+    _metric("avui.model.buffer.summarized", MetricKind.COUNTER, _MODEL_DIM),
+    _metric("avui.model.malformed", MetricKind.COUNTER, _MODEL_DIM),
+    _metric("avui.model.key_collisions", MetricKind.COUNTER, _MODEL_DIM),
     _metric(
         "avui.telemetry.frame_paint_ms",
         MetricKind.HISTOGRAM,
@@ -116,7 +123,7 @@ METRIC_DESCRIPTORS: dict[str, MetricDescriptor] = {
 
 # Closed dimension value sets. Values outside these sets are rejected for the
 # dimensions that own a closed taxonomy; open dimensions (``event``,
-# ``source``, ``provider``, ``command``, ``query``) are bounded by
+# ``source``, ``provider``, ``command``, ``model``, ``query``) are bounded by
 # cardinality instead.
 CLOSED_DIMENSION_VALUES: dict[str, tuple[str, ...]] = {
     "lane": ("lifecycle", "input", "provider", "timer", "internal"),

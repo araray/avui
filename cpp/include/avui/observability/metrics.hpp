@@ -63,7 +63,8 @@ const MetricDescriptor *find_metric(std::string_view name);
 
 // Closed dimension value sets. Values outside these sets are rejected for
 // the dimensions that own a closed taxonomy; open dimensions (`event`,
-// `source`, `provider`, `command`, `query`) are bounded by cardinality.
+// `source`, `provider`, `command`, `model`, `query`) are bounded by
+// cardinality.
 const std::map<std::string, std::vector<std::string>> &
 closed_dimension_values();
 
