@@ -143,8 +143,11 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/observability/frame_stats.cpp
     src/observability/logs.cpp
     src/observability/metrics.cpp
+    src/observability/model_metrics.cpp
     src/observability/session.cpp
+    src/observability/telemetry.cpp
     src/observability/traces.cpp
+    src/runtime/diagnostics.cpp
     src/events/node.cpp
     src/events/router.cpp
     src/events/channels.cpp
