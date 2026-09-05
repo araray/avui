@@ -1,0 +1,118 @@
+{
+  "$id": "avui.soak-result/v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "accounting": {
+      "type": "object"
+    },
+    "checks": {
+      "items": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "observed": {},
+          "passed": {
+            "type": "boolean"
+          },
+          "threshold": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "id",
+          "observed",
+          "passed",
+          "threshold"
+        ],
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "config": {
+      "type": "object"
+    },
+    "duration_s": {
+      "minimum": 0,
+      "type": "number"
+    },
+    "environment": {
+      "type": "object"
+    },
+    "events": {
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "input": {
+      "type": "object"
+    },
+    "mode": {
+      "enum": [
+        "normative",
+        "developer"
+      ]
+    },
+    "sample_overflow": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "samples": {
+      "description": "Bounded resource/counter samples; overflow is counted.",
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "avui.soak-result/v1"
+    },
+    "shutdown": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "teardown_resources": {
+      "type": "object"
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail"
+      ]
+    },
+    "verdict_failures": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "accounting",
+    "checks",
+    "config",
+    "duration_s",
+    "environment",
+    "events",
+    "input",
+    "mode",
+    "sample_overflow",
+    "samples",
+    "schema",
+    "shutdown",
+    "teardown_resources",
+    "verdict",
+    "verdict_failures"
+  ],
+  "title": "AVUI local soak acceptance result",
+  "type": "object"
+}

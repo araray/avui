@@ -1,0 +1,172 @@
+"""Resource samplers for the soak harness (AVUI-TEST-007 evidence).
+
+Each sampler reports what the current platform can actually observe. A field
+that cannot be measured is ``None`` and :func:`sampling_capabilities` records
+that fact in the result document, so the evidence never claims an unobserved
+resource. No sampler retains data beyond one bounded sample.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import resource
+import sys
+import threading
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceSample:
+    """One bounded point-in-time resource observation."""
+
+    rss_kib: int | None
+    ru_maxrss_kib: int | None
+    fd_count: int | None
+    os_thread_count: int | None
+    python_thread_count: int
+    asyncio_task_count: int | None
+    child_processes: int | None
+    child_zombies: int | None
+
+
+def _proc_status_kib(path: str, field: bytes) -> int | None:
+    try:
+        with open(path, "rb") as handle:
+            for line in handle:
+                if line.startswith(field):
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].isdigit():
+                        return int(parts[1])
+                    return None
+    except OSError:
+        return None
+    return None
+
+
+def _rss_kib() -> int | None:
+    return _proc_status_kib("/proc/self/status", b"VmRSS:")
+
+
+def _os_thread_count() -> int | None:
+    return _proc_status_kib("/proc/self/status", b"Threads:")
+
+
+def _fd_count() -> int | None:
+    try:
+        return len(os.listdir("/proc/self/fd"))
+    except OSError:
+        return None
+
+
+def _child_processes() -> tuple[int, int] | None:
+    """Return (live, zombie) direct child counts, or None off Linux."""
+
+    try:
+        self_pid = os.getpid()
+        live = 0
+        zombies = 0
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            try:
+                with open(f"/proc/{entry}/stat", "rb") as handle:
+                    stat = handle.read()
+            except OSError:
+                continue
+            close = stat.rfind(b")")
+            if close < 0:
+                continue
+            fields = stat[close + 2 :].split()
+            if len(fields) < 3:
+                continue
+            if fields[1] != str(self_pid).encode():
+                continue
+            state = fields[0]
+            if state == b"Z":
+                zombies += 1
+            else:
+                live += 1
+        return live, zombies
+    except OSError:
+        return None
+
+
+def _ru_maxrss_kib() -> int | None:
+    try:
+        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    except (OSError, ValueError):  # pragma: no cover - platform dependent
+        return None
+
+
+def sampling_capabilities() -> dict[str, bool]:
+    """Report which resource samplers work on this platform."""
+
+    probe = sample_resources(None)
+    return {
+        "rss": probe.rss_kib is not None,
+        "ru_maxrss": probe.ru_maxrss_kib is not None,
+        "fd_count": probe.fd_count is not None,
+        "os_thread_count": probe.os_thread_count is not None,
+        "asyncio_task_count": probe.asyncio_task_count is not None,
+        "child_processes": probe.child_processes is not None,
+    }
+
+
+def sample_resources(loop: asyncio.AbstractEventLoop | None) -> ResourceSample:
+    """Take one bounded resource sample of the current process."""
+
+    children = _child_processes()
+    task_count: int | None = None
+    if loop is not None and not loop.is_closed():
+        try:
+            task_count = len(asyncio.all_tasks(loop))
+        except RuntimeError:  # pragma: no cover - loop shutting down
+            task_count = None
+    live_children: int | None = None
+    zombie_children: int | None = None
+    if children is not None:
+        live_children, zombie_children = children
+    return ResourceSample(
+        rss_kib=_rss_kib(),
+        ru_maxrss_kib=_ru_maxrss_kib(),
+        fd_count=_fd_count(),
+        os_thread_count=_os_thread_count(),
+        python_thread_count=threading.active_count(),
+        asyncio_task_count=task_count,
+        child_processes=live_children,
+        child_zombies=zombie_children,
+    )
+
+
+def process_environment() -> dict[str, object]:
+    """Bounded environment description recorded with every result."""
+
+    sample = sample_resources(None)
+    environment: dict[str, object] = {
+        "platform": os.name,
+        "pid": os.getpid(),
+        "cpu_count": os.cpu_count(),
+        "capabilities": sampling_capabilities(),
+        "python_thread_count_baseline": sample.python_thread_count,
+    }
+    uname = os.uname() if hasattr(os, "uname") else None
+    if uname is not None:
+        environment["os_sysname"] = uname.sysname
+        environment["os_release"] = uname.release
+        environment["machine"] = uname.machine
+    return environment
+
+
+def executable_path() -> str:
+    """Return the current interpreter path for subprocess fixtures."""
+
+    return sys.executable
+
+
+__all__ = [
+    "ResourceSample",
+    "process_environment",
+    "sample_resources",
+    "sampling_capabilities",
+]
