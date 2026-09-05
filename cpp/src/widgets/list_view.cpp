@@ -450,6 +450,7 @@ ListView::ListView(WidgetConfig config, data::KeyedListModel& model)
         [this](const bool&, const bool&) { keep_cursor_visible(); });
     model_subscription_ = model_.subscribe(
         [this](data::Model& changed) { note_model_change(changed); });
+    seen_dropped_ = model_.buffer().dropped();
     DataWidget::set_empty_text(empty_text_.get());
     rebuild_index();
 }
@@ -632,6 +633,9 @@ bool ListView::record_matches(std::string_view value,
 }
 
 void ListView::reconcile_identity() {
+    const std::optional<nlohmann::json> previous_anchor = scroll_.key();
+    const std::uint64_t seen_dropped = seen_dropped_;
+    seen_dropped_ = model_.buffer().dropped();
     selection_.prune(
         [this](const nlohmann::json& key) { return model_.contains_key(key); });
     const auto key_at_row = [this](RowIndex row) { return key_at(row); };
@@ -663,9 +667,38 @@ void ListView::reconcile_identity() {
     if (!indices_.empty() && !scroll_.key().has_value()) {
         scroll_.scroll_to(0, indices_.size(), key_at_row);
     }
+    nlohmann::json evicted_anchor = nlohmann::json();
+    if (previous_anchor.has_value() && !indices_.empty() &&
+        !model_.contains_key(*previous_anchor) &&
+        seen_dropped_ > seen_dropped) {
+        evicted_anchor = *previous_anchor;
+    }
+    if (eviction_marker_.active() && !eviction_marker_.anchor_key().is_null() &&
+        model_.contains_key(eviction_marker_.anchor_key())) {
+        eviction_marker_.clear();
+    }
+    eviction_marker_.observe_update(
+        evicted_anchor, seen_dropped_ - seen_dropped,
+        pre_update_at_tail_ || at_tail(), indices_.empty());
     set_interaction("cursor", cursor_.key().has_value() ? "present" : "none");
     set_interaction("selected", selection_.empty() ? "none" : "some");
     keep_cursor_visible();
+}
+
+bool ListView::at_tail() const {
+    if (indices_.empty()) {
+        return true;
+    }
+    const std::int64_t viewport =
+        std::max<std::int64_t>(
+            1, static_cast<std::int64_t>(content_rect().size.height) -
+                   (show_count_.get() ? 1 : 0));
+    return static_cast<std::int64_t>(scroll_.row()) + viewport >=
+           static_cast<std::int64_t>(indices_.size());
+}
+
+void ListView::note_scrolled() {
+    eviction_marker_.observe_scroll(at_tail());
 }
 
 void ListView::rebuild_index(bool announce_filter_change) {
@@ -781,8 +814,10 @@ void ListView::rebuild_index(bool announce_filter_change) {
 }
 
 VisibleRange ListView::visible_range() const {
-    const std::int64_t rows = std::max<std::int64_t>(
-        0, content_rect().size.height - (show_count_.get() ? 1 : 0));
+    const std::int64_t rows =
+        std::max<std::int64_t>(0, content_rect().size.height -
+                                      (show_count_.get() ? 1 : 0) -
+                                      (eviction_marker_.active() ? 1 : 0));
     return compute_visible_range(indices_.size(), scroll_.row(), rows);
 }
 
@@ -841,16 +876,22 @@ void ListView::keep_cursor_visible() {
     if (indices_.empty() || !cursor_.key().has_value()) {
         return;
     }
-    const std::int64_t viewport = std::max<std::int64_t>(
-        1, content_rect().size.height - (show_count_.get() ? 1 : 0));
+    const std::int64_t viewport =
+        std::max<std::int64_t>(1, content_rect().size.height -
+                                      (show_count_.get() ? 1 : 0) -
+                                      (eviction_marker_.active() ? 1 : 0));
+    const RowIndex before = scroll_.row();
     const RowIndex cursor_row = cursor_.row();
-    if (cursor_row < scroll_.row()) {
+    if (cursor_row < before) {
         scroll_.scroll_to(cursor_row, indices_.size(),
                           [this](RowIndex row) { return key_at(row); });
-    } else if (cursor_row >= scroll_.row() + viewport) {
+    } else if (cursor_row >= before + viewport) {
         scroll_.scroll_to(static_cast<std::int64_t>(cursor_row) - viewport + 1,
                           indices_.size(),
                           [this](RowIndex row) { return key_at(row); });
+    }
+    if (scroll_.row() != before) {
+        note_scrolled();
     }
 }
 
@@ -1016,6 +1057,7 @@ bool ListView::click_row(RowIndex row) {
 void ListView::scroll_to(RowIndex row) {
     scroll_.scroll_to(row, indices_.size(),
                       [this](RowIndex at) { return key_at(at); });
+    note_scrolled();
     mark_invalidated(InvalidationClass::Paint);
 }
 
@@ -1036,6 +1078,7 @@ bool ListView::scroll_rows(std::int64_t delta) {
     scroll_.scroll_to(saturating_row_delta(scroll_.row(), delta),
                       indices_.size(),
                       [this](RowIndex row) { return key_at(row); });
+    note_scrolled();
     mark_invalidated(InvalidationClass::Paint);
     return before != scroll_.row();
 }
@@ -1105,7 +1148,13 @@ void ListView::announce_filter() {
     }
 }
 
-void ListView::note_model_change(data::Model&) { rebuild_index(); }
+void ListView::note_model_change(data::Model&) {
+    // Tail-pinning is judged against the pre-update view (a viewport at the
+    // newest record stays pinned across the eviction), with the post-update
+    // view as the fallback.
+    pre_update_at_tail_ = at_tail();
+    rebuild_index();
+}
 
 void ListView::paint_content(Painter& painter) const {
     const Rect content = content_rect();
@@ -1114,9 +1163,19 @@ void ListView::paint_content(Painter& painter) const {
     }
     painter.fill(content, resolved_style());
     const VisibleRange range = visible_range();
+    const std::int32_t marker_offset = eviction_marker_.active() ? 1 : 0;
+    if (marker_offset != 0) {
+        Style marker_style = resolved_part_style("eviction");
+        marker_style.attrs = marker_style.attrs.with(Attr::Dim);
+        painter.write_text(
+            Point{content.origin.x, content.origin.y},
+            ellipsize(kEvictionMarkerText, content.size.width,
+                      layout::EllipsisPlacement::End),
+            marker_style);
+    }
     for (RowIndex row = range.first; row < range.end(); ++row) {
-        const std::int32_t y =
-            content.origin.y + static_cast<std::int32_t>(row - range.first);
+        const std::int32_t y = content.origin.y + marker_offset +
+                               static_cast<std::int32_t>(row - range.first);
         std::string error;
         const std::string full = render_record(record_at(row), &error);
         const std::string visible =
@@ -1606,6 +1665,15 @@ nlohmann::json ListView::inspect() const {
         {"scroll_key",
          scroll_.key().has_value() ? *scroll_.key() : nlohmann::json(nullptr)},
         {"scroll_row", scroll_.row()},
+        {"eviction_marker",
+         {{"active", eviction_marker_.active()},
+          {"text", kEvictionMarkerText},
+          {"anchor_key",
+           eviction_marker_.anchor_key().is_null()
+               ? nlohmann::json(nullptr)
+               : eviction_marker_.anchor_key()},
+          {"events", eviction_marker_.events()},
+          {"under_scroll", eviction_marker_.under_scroll()}}},
         {"visible_range",
          {{"first", range.first},
           {"count", range.count},

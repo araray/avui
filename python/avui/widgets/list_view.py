@@ -47,6 +47,8 @@ from avui.widget import (
 from ._bounded_regex import BoundedRegex, RegexCompileError
 from .text import ellipsize
 from .virtualization import (
+    EVICTION_MARKER_TEXT,
+    EvictionMarker,
     KeyedCursor,
     KeyedScrollAnchor,
     SelectionSet,
@@ -329,6 +331,9 @@ class ListView(DataWidget):
         self._cursor = KeyedCursor()
         self._hidden_cursor_key: StableKey | None = None
         self._scroll = KeyedScrollAnchor()
+        self._eviction_marker = EvictionMarker()
+        self._seen_dropped = self._model.buffer.dropped
+        self._pre_update_at_tail = False
         self._selection = SelectionSet()
         self._selection_mode_value = ListSelectionMode.SINGLE
         self._sort_value = ListSortMode.NONE
@@ -488,7 +493,7 @@ class ListView(DataWidget):
         def model_changed(_model: object) -> None:
             selected = owner()
             if selected is not None:
-                selected._rebuild_index()
+                selected._note_model_change()
 
         self._model_subscription = self._model.subscribe(model_changed)
         self._model_finalizer = weakref.finalize(
@@ -749,7 +754,7 @@ class ListView(DataWidget):
 
     @property
     def style_parts(self) -> Sequence[str]:
-        return ("cursor", "selected", "match", "count")
+        return ("cursor", "selected", "match", "count", "eviction")
 
     def _selection_mode_changed(self, _old: str, value: str) -> None:
         self._selection_mode_value = ListSelectionMode(value)
@@ -904,7 +909,30 @@ class ListView(DataWidget):
                 self._truncated_diagnostics
             )
 
+    def _at_tail(self) -> bool:
+        if not self._indices:
+            return True
+        viewport = max(
+            1,
+            self.content_rect.size.height - (1 if self.show_count else 0),
+        )
+        return self._scroll.row + viewport >= len(self._indices)
+
+    def _note_scrolled(self) -> None:
+        self._eviction_marker.observe_scroll(at_tail=self._at_tail())
+
+    def _note_model_change(self) -> None:
+        # Tail-pinning is judged against the pre-update view (a viewport at
+        # the newest record stays pinned across the eviction), with the
+        # post-update view as the fallback.
+        self._pre_update_at_tail = self._at_tail()
+        self._rebuild_index()
+
     def _reconcile_identity(self) -> None:
+        previous_anchor = self._scroll.key
+        seen_dropped = self._seen_dropped
+        dropped = self._model.buffer.dropped
+        self._seen_dropped = dropped
         self._selection.prune(self._model.contains_key)
         desired_cursor = (
             self._hidden_cursor_key
@@ -931,6 +959,24 @@ class ListView(DataWidget):
             self._cursor.scroll_to(0, len(self._indices), self._key_at)
         if self._indices and self._scroll.key is None:
             self._scroll.scroll_to(0, len(self._indices), self._key_at)
+        evicted_anchor: StableKey | None = None
+        if (
+            previous_anchor is not None
+            and self._indices
+            and not self._model.contains_key(previous_anchor)
+            and dropped > seen_dropped
+        ):
+            evicted_anchor = previous_anchor
+        if self._eviction_marker.active:
+            anchor = self._eviction_marker.anchor_key
+            if anchor is not None and self._model.contains_key(anchor):
+                self._eviction_marker.clear()
+        self._eviction_marker.observe_update(
+            evicted_anchor=evicted_anchor,
+            dropped_delta=dropped - seen_dropped,
+            at_tail=self._pre_update_at_tail or self._at_tail(),
+            model_empty=not self._indices,
+        )
         self.set_interaction(
             "cursor", "present" if self._cursor.key is not None else "none"
         )
@@ -1048,7 +1094,9 @@ class ListView(DataWidget):
     def visible_range(self) -> VisibleRange:
         rows = max(
             0,
-            self.content_rect.size.height - (1 if self.show_count else 0),
+            self.content_rect.size.height
+            - (1 if self.show_count else 0)
+            - (1 if self._eviction_marker.active else 0),
         )
         return compute_visible_range(len(self._indices), self._scroll.row, rows)
 
@@ -1057,17 +1105,22 @@ class ListView(DataWidget):
             return
         viewport = max(
             1,
-            self.content_rect.size.height - (1 if self.show_count else 0),
+            self.content_rect.size.height
+            - (1 if self.show_count else 0)
+            - (1 if self._eviction_marker.active else 0),
         )
+        before = self._scroll.row
         cursor_row = self._cursor.row
-        if cursor_row < self._scroll.row:
+        if cursor_row < before:
             self._scroll.scroll_to(cursor_row, len(self._indices), self._key_at)
-        elif cursor_row >= self._scroll.row + viewport:
+        elif cursor_row >= before + viewport:
             self._scroll.scroll_to(
                 cursor_row - viewport + 1,
                 len(self._indices),
                 self._key_at,
             )
+        if self._scroll.row != before:
+            self._note_scrolled()
 
     def move_cursor(self, delta: int) -> bool:
         if type(delta) is not int:
@@ -1259,6 +1312,7 @@ class ListView(DataWidget):
                 "list scroll row must be a non-negative integer",
             )
         self._scroll.scroll_to(row, len(self._indices), self._key_at)
+        self._note_scrolled()
         self.mark_invalidated(InvalidationClass.PAINT)
 
     def scroll_to_anchor(self, anchor: StableKey) -> bool:
@@ -1279,6 +1333,7 @@ class ListView(DataWidget):
             return False
         before = self._scroll.row
         self._scroll.scroll_by(delta, len(self._indices), self._key_at)
+        self._note_scrolled()
         self.mark_invalidated(InvalidationClass.PAINT)
         return self._scroll.row != before
 
@@ -1353,8 +1408,19 @@ class ListView(DataWidget):
             return
         painter.fill(content, self.resolved_style())
         visible = self.visible_range
+        marker_offset = 1 if self._eviction_marker.active else 0
+        if marker_offset:
+            marker_style = self.resolved_part_style("eviction")
+            marker_style = replace(marker_style, attrs=marker_style.attrs | Attr.DIM)
+            painter.write_text(
+                Point(content.origin.x, content.origin.y),
+                ellipsize(
+                    EVICTION_MARKER_TEXT, content.size.width, EllipsisPlacement.END
+                ),
+                marker_style,
+            )
         for row in range(visible.first, visible.end):
-            y = content.origin.y + row - visible.first
+            y = content.origin.y + marker_offset + row - visible.first
             full, _error = self._render_record(self._record_at(row))
             fitted = ellipsize(full, content.size.width, EllipsisPlacement.END)
             style = self.resolved_style()
@@ -1898,6 +1964,13 @@ class ListView(DataWidget):
             "selection_keys": list(self._selection.keys),
             "scroll_key": self._scroll.key,
             "scroll_row": self._scroll.row,
+            "eviction_marker": {
+                "active": self._eviction_marker.active,
+                "text": EVICTION_MARKER_TEXT,
+                "anchor_key": self._eviction_marker.anchor_key,
+                "events": self._eviction_marker.events,
+                "under_scroll": self._eviction_marker.under_scroll,
+            },
             "visible_range": {
                 "first": visible.first,
                 "count": visible.count,

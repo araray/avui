@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
+#include <avui/widget/widget.hpp>
 #include <avui/widgets/virtualization.hpp>
 
 namespace avui::widgets::test {
@@ -95,6 +97,79 @@ TEST(Virtualization, SelectionUsesStableKeysAndEnforcesItsBound) {
     }
     EXPECT_FALSE(selected.select(SelectionSet::kMaxSelections));
     EXPECT_EQ(selected.size(), SelectionSet::kMaxSelections);
+}
+
+TEST(Virtualization, EvictionMarkerRaisesHoldsAndClearsDeterministically) {
+    EvictionMarker marker;
+    EXPECT_FALSE(marker.active());
+    EXPECT_EQ(marker.events(), 0u);
+    EXPECT_EQ(marker.under_scroll(), 0u);
+
+    marker.observe_update(nlohmann::json("a"), 3, false, false);
+    EXPECT_TRUE(marker.active());
+    EXPECT_EQ(marker.anchor_key(), "a");
+    EXPECT_EQ(marker.events(), 1u);
+    EXPECT_EQ(marker.under_scroll(), 3u);
+
+    // Off-tail loss without anchor loss grows only the loss counter.
+    marker.observe_update(nlohmann::json(), 2, false, false);
+    EXPECT_TRUE(marker.active());
+    EXPECT_EQ(marker.events(), 1u);
+    EXPECT_EQ(marker.under_scroll(), 5u);
+
+    // Buffer-neutral rebuilds (filter/sort/replace) change nothing.
+    marker.observe_update(nlohmann::json(), 0, false, false);
+    EXPECT_EQ(marker.events(), 1u);
+    EXPECT_EQ(marker.under_scroll(), 5u);
+
+    // Reaching the tail clears the marker; counters remain truthful.
+    marker.observe_scroll(true);
+    EXPECT_FALSE(marker.active());
+    EXPECT_TRUE(marker.anchor_key().is_null());
+    EXPECT_EQ(marker.events(), 1u);
+    EXPECT_EQ(marker.under_scroll(), 5u);
+
+    // Tail-pinned evictions neither raise the marker nor count as losses.
+    marker.observe_update(nlohmann::json("b"), 4, true, false);
+    EXPECT_FALSE(marker.active());
+    EXPECT_EQ(marker.events(), 1u);
+    EXPECT_EQ(marker.under_scroll(), 5u);
+
+    // An emptied model clears the marker; the loss history is retained.
+    marker.observe_update(nlohmann::json("c"), 1, false, false);
+    EXPECT_TRUE(marker.active());
+    marker.observe_update(nlohmann::json(), 0, false, true);
+    EXPECT_FALSE(marker.active());
+    EXPECT_TRUE(marker.anchor_key().is_null());
+    EXPECT_EQ(marker.events(), 2u);
+    EXPECT_EQ(marker.under_scroll(), 6u);
+
+    // Surrogate buffer identity is accepted and isolated from the caller.
+    marker.observe_update(nlohmann::json{{"$seq", 7}}, 1, false, false);
+    EXPECT_TRUE(marker.active());
+    EXPECT_EQ(marker.anchor_key(), (nlohmann::json{{"$seq", 7}}));
+    nlohmann::json surrogate = marker.anchor_key();
+    surrogate["$seq"] = 99;
+    EXPECT_EQ(marker.anchor_key(), (nlohmann::json{{"$seq", 7}}));
+
+    // Rejects non-scalar identities with the structured widget error.
+    EXPECT_THROW(
+        marker.observe_update(nlohmann::json{{"seq", {1, 2}}}, 1, false, false),
+        WidgetError);
+    EXPECT_THROW(
+        marker.observe_update(nlohmann::json{{"seq", nullptr}}, 1, false,
+                              false),
+        WidgetError);
+}
+
+TEST(Virtualization, EvictionMarkerCountersSaturateWithoutOverflow) {
+    EvictionMarker marker;
+    const std::uint64_t saturation = std::numeric_limits<std::uint64_t>::max();
+    marker.observe_update(nlohmann::json("x"), saturation, false, false);
+    EXPECT_EQ(marker.under_scroll(), saturation);
+    marker.observe_update(nlohmann::json("y"), saturation, false, false);
+    EXPECT_EQ(marker.events(), 2u);
+    EXPECT_EQ(marker.under_scroll(), saturation);
 }
 
 } // namespace

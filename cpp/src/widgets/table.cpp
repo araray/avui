@@ -425,6 +425,7 @@ Table::Table(WidgetConfig config, data::TableModel& model)
 
     model_subscription_ = model_.subscribe(
         [this](data::Model& changed) { note_model_change(changed); });
+    seen_dropped_ = model_.buffer().dropped();
     rebuild_index();
 }
 
@@ -1400,6 +1401,9 @@ void Table::rebuild_index(bool announce_filter_change,
 }
 
 void Table::reconcile_identity() {
+    const std::optional<nlohmann::json> previous_anchor = scroll_.key();
+    const std::uint64_t seen_dropped = seen_dropped_;
+    seen_dropped_ = model_.buffer().dropped();
     row_selection_.prune(
         [this](const nlohmann::json& key) { return contains_row_key(key); });
     for (auto it = cell_selection_.begin(); it != cell_selection_.end();) {
@@ -1438,6 +1442,18 @@ void Table::reconcile_identity() {
     if (!indices_.empty() && !scroll_.key().has_value()) {
         scroll_.scroll_to(0, indices_.size(), key_at_row);
     }
+    nlohmann::json evicted_anchor = nlohmann::json();
+    if (previous_anchor.has_value() && !indices_.empty() &&
+        !contains_row_key(*previous_anchor) && seen_dropped_ > seen_dropped) {
+        evicted_anchor = *previous_anchor;
+    }
+    if (eviction_marker_.active() && !eviction_marker_.anchor_key().is_null() &&
+        contains_row_key(eviction_marker_.anchor_key())) {
+        eviction_marker_.clear();
+    }
+    eviction_marker_.observe_update(
+        evicted_anchor, seen_dropped_ - seen_dropped,
+        pre_update_at_tail_ || at_tail(), indices_.empty());
     const auto visible = visible_column_indices();
     if (!find_visible_column(cursor_column_).has_value()) {
         cursor_column_ =
@@ -1463,22 +1479,44 @@ std::int32_t Table::rows_height() const {
                                          (show_counts_.get() ? 1 : 0));
 }
 
+bool Table::at_tail() const {
+    if (indices_.empty()) {
+        return true;
+    }
+    const std::int64_t viewport = std::max<std::int64_t>(1, rows_height());
+    return static_cast<std::int64_t>(scroll_.row()) + viewport >=
+           static_cast<std::int64_t>(indices_.size());
+}
+
+void Table::note_scrolled() {
+    eviction_marker_.observe_scroll(at_tail());
+}
+
 VisibleRange Table::visible_range() const {
-    return compute_visible_range(indices_.size(), scroll_.row(), rows_height());
+    const std::int32_t marker_rows = eviction_marker_.active() ? 1 : 0;
+    return compute_visible_range(
+        indices_.size(), scroll_.row(),
+        std::max<std::int32_t>(0, rows_height() - marker_rows));
 }
 
 void Table::keep_cursor_visible() {
     if (indices_.empty() || !cursor_.key().has_value()) {
         return;
     }
-    const std::int64_t viewport = std::max<std::int64_t>(1, rows_height());
-    if (cursor_.row() < scroll_.row()) {
+    const std::int64_t viewport =
+        std::max<std::int64_t>(1, static_cast<std::int64_t>(rows_height()) -
+                                      (eviction_marker_.active() ? 1 : 0));
+    const RowIndex before = scroll_.row();
+    if (cursor_.row() < before) {
         scroll_.scroll_to(cursor_.row(), indices_.size(),
                           [this](RowIndex row) { return key_at(row); });
-    } else if (cursor_.row() >= scroll_.row() + viewport) {
+    } else if (cursor_.row() >= before + viewport) {
         scroll_.scroll_to(
             static_cast<std::int64_t>(cursor_.row()) - viewport + 1,
             indices_.size(), [this](RowIndex row) { return key_at(row); });
+    }
+    if (scroll_.row() != before) {
+        note_scrolled();
     }
 
     const auto visible = visible_column_indices();
@@ -1768,6 +1806,7 @@ bool Table::click_cell(RowIndex row, std::string_view column) {
 void Table::scroll_to(RowIndex row, std::int32_t column) {
     scroll_.scroll_to(row, indices_.size(),
                       [this](RowIndex at) { return key_at(at); });
+    note_scrolled();
     scroll_columns(static_cast<std::int64_t>(column) - horizontal_scroll_);
     note_visible_overflow();
     mark_invalidated(InvalidationClass::Paint);
@@ -1790,6 +1829,7 @@ bool Table::scroll_rows(std::int64_t delta) {
     const RowIndex before = scroll_.row();
     scroll_.scroll_by(delta, indices_.size(),
                       [this](RowIndex row) { return key_at(row); });
+    note_scrolled();
     note_visible_overflow();
     mark_invalidated(InvalidationClass::Paint);
     return before != scroll_.row();
@@ -2360,9 +2400,19 @@ void Table::paint_content(Painter& painter) const {
     }
 
     const VisibleRange range = visible_range();
+    const std::int32_t marker_offset = eviction_marker_.active() ? 1 : 0;
+    if (marker_offset != 0) {
+        Style marker_style = resolved_part_style("eviction");
+        marker_style.attrs = marker_style.attrs.with(Attr::Dim);
+        painter.write_text(
+            Point{content.origin.x, rows_origin_y()},
+            ellipsize(kEvictionMarkerText, content.size.width,
+                      layout::EllipsisPlacement::End),
+            marker_style);
+    }
     for (RowIndex row = range.first; row < range.end(); ++row) {
-        const std::int32_t y =
-            rows_origin_y() + static_cast<std::int32_t>(row - range.first);
+        const std::int32_t y = rows_origin_y() + marker_offset +
+                               static_cast<std::int32_t>(row - range.first);
         const nlohmann::json& record = record_at(row);
         const nlohmann::json row_key = key_at(row);
         Style row_style = resolved_style();
@@ -2512,6 +2562,10 @@ void Table::announce_sort() {
 }
 
 void Table::note_model_change(data::Model&) {
+    // Tail-pinning is judged against the pre-update view (a viewport at the
+    // newest record stays pinned across the eviction), with the post-update
+    // view as the fallback.
+    pre_update_at_tail_ = at_tail();
     rebuild_index();
     note_visible_overflow();
 }
@@ -3139,6 +3193,15 @@ nlohmann::json Table::inspect() const {
         {"scroll_key",
          scroll_.key().has_value() ? *scroll_.key() : nlohmann::json(nullptr)},
         {"scroll_row", scroll_.row()},
+        {"eviction_marker",
+         {{"active", eviction_marker_.active()},
+          {"text", kEvictionMarkerText},
+          {"anchor_key",
+           eviction_marker_.anchor_key().is_null()
+               ? nlohmann::json(nullptr)
+               : eviction_marker_.anchor_key()},
+          {"events", eviction_marker_.events()},
+          {"under_scroll", eviction_marker_.under_scroll()}}},
         {"horizontal_scroll", horizontal_scroll_},
         {"auto_sample_bound", auto_sample_bound_},
         {"sampled_rows", sampled_row_count_},

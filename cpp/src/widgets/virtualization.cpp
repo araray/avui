@@ -3,8 +3,27 @@
 #include <avui/widgets/virtualization.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include <avui/widget/widget.hpp>
 
 namespace avui::widgets {
+namespace {
+
+std::uint64_t saturating_add(std::uint64_t value, std::uint64_t delta) noexcept {
+    const std::uint64_t room =
+        std::numeric_limits<std::uint64_t>::max() - value;
+    return delta > room ? std::numeric_limits<std::uint64_t>::max()
+                        : value + delta;
+}
+
+bool is_scalar_json(const nlohmann::json& value) noexcept {
+    return value.is_boolean() || value.is_number_integer() ||
+           value.is_number_float() || value.is_string();
+}
+
+} // namespace
 
 VisibleRange compute_visible_range(std::uint64_t row_count,
                                    std::int64_t scroll_row,
@@ -125,6 +144,66 @@ std::size_t SelectionSet::prune(
         }
     }
     return pruned;
+}
+
+void EvictionMarker::observe_update(const AnchorToken& evicted_anchor,
+                                    std::uint64_t dropped_delta, bool at_tail,
+                                    bool model_empty) {
+    if (!evicted_anchor.is_null()) {
+        const bool scalar = is_scalar_json(evicted_anchor);
+        bool flat_object = false;
+        if (evicted_anchor.is_object() && !evicted_anchor.empty()) {
+            flat_object = true;
+            for (auto it = evicted_anchor.begin();
+                 it != evicted_anchor.end(); ++it) {
+                if (!is_scalar_json(it.value())) {
+                    flat_object = false;
+                    break;
+                }
+            }
+        }
+        if (!scalar && !flat_object) {
+            throw WidgetError(
+                "eviction marker anchor identity must be a JSON scalar or a "
+                "flat object of scalars");
+        }
+        if (evicted_anchor.is_number_float() &&
+            !std::isfinite(evicted_anchor.get<double>())) {
+            throw WidgetError(
+                "eviction marker anchor identity must be finite JSON");
+        }
+    }
+    if (model_empty) {
+        active_ = false;
+        anchor_key_ = nlohmann::json();
+        return;
+    }
+    if (dropped_delta == 0) {
+        return;
+    }
+    if (at_tail) {
+        active_ = false;
+        anchor_key_ = nlohmann::json();
+        return;
+    }
+    under_scroll_ = saturating_add(under_scroll_, dropped_delta);
+    if (!evicted_anchor.is_null()) {
+        events_ = saturating_add(events_, 1);
+        active_ = true;
+        anchor_key_ = evicted_anchor;
+    }
+}
+
+void EvictionMarker::observe_scroll(bool at_tail) {
+    if (at_tail) {
+        active_ = false;
+        anchor_key_ = nlohmann::json();
+    }
+}
+
+void EvictionMarker::clear() noexcept {
+    active_ = false;
+    anchor_key_ = nlohmann::json();
 }
 
 } // namespace avui::widgets

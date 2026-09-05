@@ -15,6 +15,8 @@ from avui.errors import ArgumentError
 MAX_ROW_COUNT = (1 << 32) - 1
 MAX_SELECTIONS = 4096
 _SOURCE = "avui.widgets.virtualization"
+EVICTION_MARKER_TEXT = "↑ older data evicted"
+_COUNTER_SATURATION = (1 << 64) - 1
 
 KeyAt: TypeAlias = Callable[[int], StableKey]
 FindKey: TypeAlias = Callable[[StableKey], int | None]
@@ -221,6 +223,134 @@ class KeyedScrollAnchor:
 
 
 KeyedCursor = KeyedScrollAnchor
+
+
+def _saturating(value: int) -> int:
+    return min(_COUNTER_SATURATION, value)
+
+
+AnchorToken: TypeAlias = StableKey | dict[str, StableKey]
+
+
+def _anchor_token(value: object) -> AnchorToken:
+    """Validate an anchor identity: a JSON scalar or flat scalar object."""
+
+    if type(value) is dict:
+        if not value:
+            raise ModelError("anchor identity object must not be empty")
+        for name, item in value.items():
+            if type(name) is not str:
+                raise ModelError("anchor identity object keys must be strings")
+            _key(item)
+        return cast(AnchorToken, deepcopy(value))
+    return _key(value)
+
+
+class EvictionMarker:
+    """Eviction-under-scroll marker state (AVUI-DAT-026, DS:CMP-022).
+
+    When the viewport is scrolled away from the tail (the newest record is
+    not visible) and the anchored record is evicted by a bounded-buffer
+    policy, the widget clamps the view and pins a single marker row reading
+    :data:`EVICTION_MARKER_TEXT` above the data rows. This class owns the
+    deterministic marker state; the widget owns rendering.
+
+    Lifetime: raised when a model update both increases the buffer's
+    cumulative ``dropped`` counter and removes the scroll-anchor record
+    while the view is not at the tail; cleared when the view returns to the
+    tail, when the model empties, or when the evicted anchor record is
+    restored (for example by a replacement batch). A viewport pinned at the
+    tail never raises the marker — tail evictions stay visible through the
+    buffer's ``dropped`` footer counters. Index-vector rebuilds without
+    buffer loss (filtering, sorting, replacement) never raise or clear the
+    marker. Counter values saturate; nothing is unbounded.
+    """
+
+    __slots__ = ("_active", "_anchor_key", "_events", "_under_scroll")
+
+    def __init__(self) -> None:
+        self._active = False
+        self._anchor_key: AnchorToken | None = None
+        self._events = 0
+        self._under_scroll = 0
+
+    @property
+    def active(self) -> bool:
+        return self._active
+
+    @property
+    def anchor_key(self) -> AnchorToken | None:
+        return deepcopy(self._anchor_key)
+
+    @property
+    def events(self) -> int:
+        """Saturating count of anchor-eviction events observed off-tail."""
+
+        return self._events
+
+    @property
+    def under_scroll(self) -> int:
+        """Saturating count of records lost while the view was off-tail."""
+
+        return self._under_scroll
+
+    def observe_update(
+        self,
+        *,
+        evicted_anchor: object = None,
+        dropped_delta: int,
+        at_tail: bool,
+        model_empty: bool,
+    ) -> None:
+        """Fold one model update into the marker state.
+
+        ``evicted_anchor`` accepts the calling widget's anchor identity
+        domain: a JSON scalar, a flat JSON object of scalars (the
+        ``{"$seq": n}`` buffer-identity surrogate), or ``None``. It is
+        validated and isolated on assignment.
+        """
+
+        if type(at_tail) is not bool or type(model_empty) is not bool:
+            _argument_failure(
+                "eviction marker update flags must be boolean",
+                parameter="at_tail/model_empty",
+            )
+        if type(dropped_delta) is not int or dropped_delta < 0:
+            _argument_failure(
+                "eviction marker dropped delta must be a non-negative integer",
+                parameter="dropped_delta",
+            )
+        if model_empty:
+            self.clear()
+            return
+        if dropped_delta == 0:
+            return
+        if at_tail:
+            self.clear()
+            return
+        self._under_scroll = _saturating(self._under_scroll + dropped_delta)
+        if evicted_anchor is not None:
+            self._events = _saturating(self._events + 1)
+            self._active = True
+            self._anchor_key = _anchor_token(evicted_anchor)
+
+    def observe_scroll(self, *, at_tail: bool) -> None:
+        """Fold a scroll movement into the marker state."""
+
+        if type(at_tail) is not bool:
+            _argument_failure(
+                "eviction marker tail flag must be boolean",
+                parameter="at_tail",
+            )
+        if at_tail:
+            self._active = False
+            self._anchor_key = None
+
+    def clear(self) -> None:
+        """Clear the marker; saturation counters are retained."""
+
+        self._active = False
+        self._anchor_key = None
 
 
 class SelectionSet:

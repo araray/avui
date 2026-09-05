@@ -124,7 +124,7 @@ class ListView final : public DataWidget {
                                    const nlohmann::json& value) override;
 
     std::vector<std::string> style_parts() const override {
-        return {"cursor", "selected", "match", "count"};
+        return {"cursor", "selected", "match", "count", "eviction"};
     }
     nlohmann::json inspect() const override;
     Size on_measure(layout::LayoutContext& context, Size available) override;
@@ -157,6 +157,8 @@ class ListView final : public DataWidget {
                         std::string* error = nullptr) const;
     void rebuild_index(bool announce_filter = false);
     void reconcile_identity();
+    bool at_tail() const;
+    void note_scrolled();
     void keep_cursor_visible();
     void announce_selection();
     void announce_filter();
@@ -175,6 +177,9 @@ class ListView final : public DataWidget {
     KeyedCursor cursor_;
     std::optional<nlohmann::json> hidden_cursor_key_;
     KeyedScrollAnchor scroll_;
+    EvictionMarker eviction_marker_;
+    std::uint64_t seen_dropped_ = 0;
+    bool pre_update_at_tail_ = false;
     SelectionSet selection_;
 
     Property<std::string> selection_mode_;

@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "eviction_corpus.hpp"
+
 #include <avui/control/audit.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/render/canvas.hpp>
@@ -604,6 +606,43 @@ TEST_F(ListViewFixture, EmptyAndLoadingPresentationStatesAreDistinct) {
     EXPECT_EQ(mounted.presentation_state(), PresentationState::Empty);
     EXPECT_EQ(paint_rows(mounted, 10, 1)[0], "(empty)   ");
     EXPECT_TRUE(mounted.selection().empty());
+}
+
+TEST(ListViewEviction, CorpusScenariosStayByteStable) {
+    const nlohmann::json corpus = load_eviction_corpus();
+    for (const nlohmann::json& scenario : corpus["scenarios"]) {
+        if (scenario["kind"] == "list") {
+            run_list_scenario(scenario);
+        }
+    }
+}
+
+TEST(ListViewEviction, MarkerInspectSurfaceIsTruthful) {
+    data::KeyedListModel model("items", "id", 5);
+    model.replace_all({record("a", "row-a"), record("b", "row-b"),
+                       record("c", "row-c"), record("d", "row-d"),
+                       record("e", "row-e")});
+    ListView view(config("inspect-list"), model);
+    layout::LayoutContext layout;
+    view.measure(layout, Size{24, 3});
+    view.arrange(layout, Rect{0, 0, 24, 3});
+
+    view.scroll_to(1);
+    // Off-tail: viewport rows 1..2 of [a..e]; the next eviction passes above
+    // the anchor without reaching it, the one after evicts the anchor.
+    ASSERT_TRUE(model.upsert(record("f", "row-f")));
+    EXPECT_EQ(view.inspect()["list_view"]["eviction_marker"]["active"], false);
+
+    ASSERT_TRUE(model.upsert(record("g", "row-g")));
+    const nlohmann::json marker = view.inspect()["list_view"]["eviction_marker"];
+    EXPECT_EQ(marker["active"], true);
+    EXPECT_EQ(marker["text"], kEvictionMarkerText);
+    EXPECT_EQ(marker["anchor_key"], "b");
+    EXPECT_EQ(marker["events"], 1u);
+    EXPECT_EQ(marker["under_scroll"], 2u);
+    const std::vector<std::string> rows = paint_rows(view, 24, 3);
+    ASSERT_EQ(rows.size(), 3u);
+    EXPECT_EQ(rows[0], "↑ older data evicted    ");
 }
 
 } // namespace
