@@ -123,6 +123,57 @@ class KeyedScrollAnchor {
 // scroll anchor, hence the alias.
 using KeyedCursor = KeyedScrollAnchor;
 
+// The exact eviction-under-scroll marker text of file 06 §7.5 (DS:CMP-022,
+// AVUI-DAT-026); UTF-8 for the upward arrow.
+inline constexpr const char* kEvictionMarkerText =
+    "\xE2\x86\x91 older data evicted";
+
+// Eviction-under-scroll marker state (AVUI-DAT-026, DS:CMP-022). The
+// widgets own rendering; this class owns the deterministic state machine.
+//
+// Raised when a model update both increases the buffer's cumulative
+// `dropped` counter and removes the scroll-anchor record while the viewport
+// is scrolled away from the tail (the newest record is not visible); the
+// widget then clamps the view and pins one marker row above the data rows.
+// Cleared when the view returns to the tail, when the model empties, or
+// when the evicted anchor record is restored (e.g. by a replacement batch).
+// A viewport pinned at the tail never raises the marker — tail evictions
+// remain visible through the buffer's `dropped` footer counters.
+// Index-vector rebuilds without buffer loss (filtering, sorting,
+// replacement) never raise or clear the marker. Counters saturate at the
+// 64-bit domain; nothing is unbounded.
+class EvictionMarker {
+  public:
+    // The evicted-anchor identity domain: a JSON scalar or a flat JSON
+    // object of scalars (the buffer-identity surrogate).
+    using AnchorToken = nlohmann::json;
+
+    bool active() const noexcept { return active_; }
+    const AnchorToken& anchor_key() const noexcept { return anchor_key_; }
+    std::uint64_t events() const noexcept { return events_; }
+    std::uint64_t under_scroll() const noexcept { return under_scroll_; }
+
+    // Fold one model update in. `evicted_anchor` is null or the identity of
+    // the scroll-anchor record this update evicted (validated JSON scalar
+    // or flat scalar object); `dropped_delta` the non-negative increase of
+    // the buffer's cumulative dropped counter; `at_tail` whether the view
+    // is pinned to the newest record after the update; `model_empty` where
+    // the update left no rows.
+    void observe_update(const AnchorToken& evicted_anchor,
+                        std::uint64_t dropped_delta, bool at_tail,
+                        bool model_empty);
+    // Fold a scroll movement in; reaching the tail clears the marker.
+    void observe_scroll(bool at_tail);
+    // Clear the marker; the saturating counters are retained.
+    void clear() noexcept;
+
+  private:
+    bool active_ = false;
+    AnchorToken anchor_key_ = nlohmann::json();
+    std::uint64_t events_ = 0;
+    std::uint64_t under_scroll_ = 0;
+};
+
 // Stable-key selection set (AVUI-WID-029): selection is logical model state
 // — a set of record keys, never row indices — preserved verbatim across
 // sorting, filtering, model replacement, and provider updates. Bounded

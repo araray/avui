@@ -219,8 +219,8 @@ class Table final : public DataWidget {
                                    const nlohmann::json& value) override;
 
     std::vector<std::string> style_parts() const override {
-        return {"header", "cursor-row", "selected",
-                "zebra",  "sort-badge", "cell-error"};
+        return {"header",  "cursor-row", "selected", "zebra",
+                "sort-badge", "cell-error", "eviction"};
     }
     nlohmann::json inspect() const override;
     Size on_measure(layout::LayoutContext& context, Size available) override;
@@ -284,6 +284,8 @@ class Table final : public DataWidget {
                              bool announce_sort, std::string error = {});
     void on_sort_timeout(std::uint64_t generation);
     void reconcile_identity();
+    bool at_tail() const;
+    void note_scrolled();
     void keep_cursor_visible();
 
     void resolve_widths(bool force_sample);
@@ -322,6 +324,9 @@ class Table final : public DataWidget {
     KeyedCursor cursor_;
     std::optional<nlohmann::json> hidden_cursor_key_;
     KeyedScrollAnchor scroll_;
+    EvictionMarker eviction_marker_;
+    std::uint64_t seen_dropped_ = 0;
+    bool pre_update_at_tail_ = false;
     SelectionSet row_selection_;
     std::set<TableCellKey> cell_selection_;
     std::string cursor_column_;

@@ -25,6 +25,8 @@
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/table.hpp>
 
+#include "eviction_corpus.hpp"
+
 namespace avui::widgets::test {
 namespace {
 
@@ -1042,6 +1044,15 @@ TEST(Table, CursorIdentitySurvivesFilteringIncludingFalseyKey) {
     ASSERT_TRUE(table.cursor_key().has_value());
     EXPECT_EQ(*table.cursor_key(), 0);
     EXPECT_EQ(table.cursor_identity(), table.cursor_key());
+}
+
+TEST(TableEviction, CorpusScenariosStayByteStable) {
+    const nlohmann::json corpus = load_eviction_corpus();
+    for (const nlohmann::json& scenario : corpus["scenarios"]) {
+        if (scenario["kind"] == "table") {
+            run_table_scenario(scenario);
+        }
+    }
 }
 
 } // namespace
