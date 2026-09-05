@@ -279,6 +279,9 @@ class Provider {
     std::int64_t last_good_timestamp_ms() const {
         return last_good_ ? last_good_->timestamp_ms : 0;
     }
+    std::optional<std::int64_t> last_poll_duration_ms() const {
+        return last_poll_duration_ms_;
+    }
 
     // Envelope sequence domain (Table 7.5): strictly monotonic per provider
     // instance; assigned by the manager when wrapping a sample.
@@ -441,6 +444,9 @@ class Provider {
     ProviderContext ctx_{};
     bool has_context_ = false;
     std::int64_t last_poll_start_ms_ = 0;
+    // Duration of the most recent completed poll (diagnostics feed of
+    // AVUI-OBS-009); nullopt before the first completed poll.
+    std::optional<std::int64_t> last_poll_duration_ms_;
 
     Scheduler::TimerId poll_timer_ = 0;   // next scheduled poll/retry/probe
     Scheduler::TimerId stale_timer_ = 0;  // stale_after evaluation

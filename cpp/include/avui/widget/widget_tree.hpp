@@ -160,6 +160,10 @@ class WidgetTree {
         // callback is intentionally value-free: persistence re-captures only
         // its declared fields and compares them against the previous snapshot.
         std::function<void()> state_change_sink;
+        // Runtime diagnostics seam (AVUI-OBS-010): invoked on the writer with
+        // the lowercase invalidation class and the mounted widget identifier.
+        // Diagnostic-only; the callback must never mutate widget state.
+        std::function<void(const char*, const Widget&)> invalidation_sink;
         // Widget scopes (file 03 §4.4.2) hang off this scope; when null the
         // tree's own view scope is the parent.
         Scope* parent_scope = nullptr;

@@ -16,7 +16,7 @@ from avui.backend.base import Backend, InputModes
 from avui.backend.capabilities import CapabilityProfile, MouseMode
 from avui.core import Point, Rect
 from avui.errors import LifecycleError as StructuredLifecycleError
-from avui.render.pipeline import FramePipeline
+from avui.render.pipeline import FrameMetrics, FramePipeline
 from avui.render.style import Style
 
 from .application import SHUTDOWN_GRACE_MS, AppState, Application, LifecycleError
@@ -129,6 +129,7 @@ class RuntimeSession:
         self._pipeline = pipeline
         self._config = config or RuntimeSessionConfig()
         self._event_handler: EventHandler | None = None
+        self._frame_metrics_sink: Callable[[FrameMetrics], None] | None = None
         self._suspension_hooks = RuntimeSuspensionHooks()
         self._deferred_events: deque[Event] = deque()
         self._capabilities: CapabilityProfile | None = None
@@ -242,6 +243,24 @@ class RuntimeSession:
             raise TypeError("event handler must be callable or None")
         self._event_handler = handler
 
+    def set_frame_metrics_sink(
+        self, sink: Callable[[FrameMetrics], None] | None
+    ) -> None:
+        """Attach the observability frame-stat consumer (AVUI-OBS-008).
+
+        The sink runs on the UI writer after each attempted frame and must
+        never mutate runtime or widget state.
+        """
+
+        if sink is not None and not callable(sink):
+            raise TypeError("frame metrics sink must be callable or None")
+        self._frame_metrics_sink = sink
+
+    def _notify_frame_metrics(self, frame: FrameMetrics) -> None:
+        sink = self._frame_metrics_sink
+        if sink is not None:
+            sink(frame)
+
     def set_suspension_hooks(self, hooks: RuntimeSuspensionHooks) -> None:
         if not isinstance(hooks, RuntimeSuspensionHooks):
             raise TypeError("suspension hooks must be RuntimeSuspensionHooks")
@@ -325,6 +344,7 @@ class RuntimeSession:
         first = self._pipeline.render_frame()
         if first is None or not first.commit_succeeded:
             raise RuntimeSessionError("first frame did not commit")
+        self._notify_frame_metrics(first)
         application.views.end_frame()
         application.confirm_first_frame_committed()
 
@@ -450,6 +470,8 @@ class RuntimeSession:
         frame = self._pipeline.render_frame_now()
         if frame is not None and not frame.commit_succeeded:
             raise RuntimeSessionError("pending suspend frame did not commit")
+        if frame is not None:
+            self._notify_frame_metrics(frame)
 
     def _resume_from_suspension(self) -> None:
         self._backend_touched = True
@@ -472,6 +494,7 @@ class RuntimeSession:
         repaired = self._pipeline.render_frame_now()
         if repaired is None or not repaired.commit_succeeded:
             raise RuntimeSessionError("resume full repair did not commit")
+        self._notify_frame_metrics(repaired)
         self._app.views.end_frame()
         self._app.transition(AppState.RUNNING, "managed suspension resumed")
 
@@ -656,6 +679,7 @@ class RuntimeSession:
             if frame is not None:
                 frame_attempted = True
                 frame_committed = frame.commit_succeeded
+                self._notify_frame_metrics(frame)
                 if frame_committed:
                     self._app.views.end_frame()
         return RuntimeCycle(
@@ -859,6 +883,7 @@ class RuntimeSession:
         except BaseException as error:
             errors.append(error)
         self._event_handler = None
+        self._frame_metrics_sink = None
         self._suspension_hooks = RuntimeSuspensionHooks()
         self._pending_stdio_failure = None
         self._deferred_events.clear()

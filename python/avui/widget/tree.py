@@ -65,6 +65,7 @@ FocusReevaluator = Callable[[str], None]
 RouterRootsSink = Callable[[tuple[Widget, ...]], None]
 DiagnosticSink = Callable[[str], None]
 StateChangeSink = Callable[[], None]
+InvalidationSink = Callable[[str, str], None]
 WriterGuard = Callable[[str], None]
 WIDGET_HOOK_RECOVERY_MS = 50
 _WIDGET_HOOK_RECOVERY_BACKLOG = 512
@@ -93,6 +94,10 @@ class WidgetTreeConfig:
     event_factory: WidgetEventFactory | None = None
     event_sink: WidgetEventSink | None = None
     state_change_sink: StateChangeSink | None = None
+    # Runtime diagnostics seam (AVUI-OBS-010): invoked on the writer with the
+    # lowercase invalidation class and the mounted widget identifier. The
+    # callback is diagnostic-only and must never mutate widget state.
+    invalidation_sink: InvalidationSink | None = None
     focus_state: FocusStateProvider | None = None
     focused_widget: FocusedWidgetProvider | None = None
     focus_reevaluate: FocusReevaluator | None = None
@@ -298,6 +303,7 @@ class WidgetTreeConfig:
             "event_factory",
             "event_sink",
             "state_change_sink",
+            "invalidation_sink",
             "focus_state",
             "focused_widget",
             "focus_reevaluate",
@@ -1615,6 +1621,10 @@ class WidgetTree:
             return
         if self._config.state_change_sink is not None:
             self._config.state_change_sink()
+        if self._config.invalidation_sink is not None:
+            self._config.invalidation_sink(
+                invalidation.value.lower(), widget.identifier
+            )
         if invalidation is InvalidationClass.SEMANTICS:
             return
         if invalidation is InvalidationClass.STYLE:
@@ -1632,7 +1642,11 @@ class WidgetTree:
 
     def mark_paint_invalidated(self, widget: Widget, rect: Rect) -> None:
         self._assert_writer("invalidate mounted widget paint")
-        if widget.tree is self and widget.mounted and self.pipeline is not None:
+        if widget.tree is not self:
+            return
+        if self._config.invalidation_sink is not None:
+            self._config.invalidation_sink("paint", widget.identifier)
+        if widget.mounted and self.pipeline is not None:
             self.pipeline.invalidate(rect)
 
     def emit_widget_event(self, widget: Widget, type: str, payload: JsonValue) -> bool:

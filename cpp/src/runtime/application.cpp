@@ -114,17 +114,30 @@ void Application::transition(AppState to, std::string reason) {
     const LifecycleNotification note{from, to, std::move(reason),
                                      next_sequence()};
     const auto observers = observers_;
-    for (const auto& observer : observers) {
-        observer(note);
+    for (const auto& entry : observers) {
+        entry.second(note);
     }
 }
 
-void Application::add_lifecycle_observer(LifecycleObserver observer) {
+Application::LifecycleObserverId
+Application::add_lifecycle_observer(LifecycleObserver observer) {
     if (!observer) {
         throw std::invalid_argument(
             "lifecycle observer must be callable");
     }
-    observers_.push_back(std::move(observer));
+    const LifecycleObserverId id = ++next_lifecycle_observer_id_;
+    observers_.emplace_back(id, std::move(observer));
+    return id;
+}
+
+bool Application::remove_lifecycle_observer(LifecycleObserverId id) {
+    for (auto it = observers_.begin(); it != observers_.end(); ++it) {
+        if (it->first == id) {
+            observers_.erase(it);
+            return true;
+        }
+    }
+    return false;
 }
 
 const std::vector<std::string>& Application::startup_step_names() {

@@ -96,6 +96,8 @@ class ProviderManager {
     std::vector<std::string> provider_ids() const;
     std::size_t size() const { return providers_.size(); }
     const ProviderManagerCounters& counters() const { return counters_; }
+    // Diagnostics liveness (AVUI-RUN-042): false after shutdown/close.
+    bool closed() const { return !alive_; }
 
     // One acquisition per provider (AVUI-DAT-004): start() runs the
     // provider's acquisition exactly once per start/stop cycle regardless
