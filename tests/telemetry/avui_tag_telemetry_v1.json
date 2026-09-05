@@ -1,0 +1,233 @@
+{
+  "schema": "avui.telemetry/v1",
+  "purpose": "Cross-runtime conformance corpus for model-buffer metric producers (AVUI-DAT-025) and the four tag-scoped telemetry series (AVUI-TAG-026 / AVUI-OBS-017). Consumed byte-identically by python/tests/test_observability_producers.py and cpp/tests/observability/test_o3_producers.cpp; the frozen canonical snapshots replay to identical bytes in both runtimes.",
+  "maxQueries": 32,
+  "series": [
+    {
+      "name": "avui.telemetry.frame_paint_ms",
+      "kind": "histogram"
+    },
+    {
+      "name": "avui.telemetry.provider_errors",
+      "kind": "counter"
+    },
+    {
+      "name": "avui.telemetry.invalidations",
+      "kind": "counter"
+    },
+    {
+      "name": "avui.telemetry.events",
+      "kind": "counter"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "panel-a",
+      "type": "Panel",
+      "tags": [
+        "prod",
+        "agent:planner"
+      ]
+    },
+    {
+      "id": "panel-b",
+      "type": "Panel",
+      "tags": [
+        "prod"
+      ]
+    },
+    {
+      "id": "chip-c",
+      "type": "Chip",
+      "tags": [
+        "agent:planner"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "name": "attribution-overlap-and-rollover",
+      "kind": "tag-telemetry",
+      "steps": [
+        {
+          "op": "advance",
+          "ms": 1000
+        },
+        {
+          "op": "activate",
+          "queryId": "planner",
+          "text": "agent:planner"
+        },
+        {
+          "op": "activate",
+          "queryId": "prod",
+          "text": "prod"
+        },
+        {
+          "op": "emitEvent",
+          "node": "panel-a",
+          "count": 3
+        },
+        {
+          "op": "emitEvent",
+          "node": "panel-b",
+          "count": 2
+        },
+        {
+          "op": "emitProviderError",
+          "node": "panel-a"
+        },
+        {
+          "op": "emitInvalidation",
+          "node": "panel-b"
+        },
+        {
+          "op": "emitFramePaintMs",
+          "node": "panel-a",
+          "value": 25
+        },
+        {
+          "op": "emitFramePaintMs",
+          "node": "chip-c",
+          "value": 90
+        },
+        {
+          "op": "advance",
+          "ms": 60000
+        },
+        {
+          "op": "emitFramePaintMs",
+          "node": "panel-a",
+          "value": 75
+        },
+        {
+          "op": "deactivate",
+          "queryId": "prod"
+        },
+        {
+          "op": "emitEvent",
+          "node": "panel-b",
+          "count": 1
+        }
+      ],
+      "activationError": {
+        "queryId": "broken",
+        "text": "((( handle",
+        "code": "tag.query.parse",
+        "position": 10
+      },
+      "expected": "{\"activeQueries\":[{\"normalizedText\":\"agent:planner\",\"queryId\":\"planner\",\"text\":\"agent:planner\"}],\"closed\":false,\"errors\":[],\"errorsOverflow\":0,\"maxQueries\":32,\"metrics\":{\"avui.telemetry.events\":{\"kind\":\"counter\",\"series\":[{\"dimensions\":{\"query\":\"planner\"},\"previous\":3,\"total\":3,\"window\":0},{\"dimensions\":{\"query\":\"prod\"},\"previous\":5,\"total\":5,\"window\":0}]},\"avui.telemetry.frame_paint_ms\":{\"kind\":\"histogram\",\"series\":[{\"bounds\":[0,1,2,5,10,20,50,100,200,500,1000,2000,5000,10000],\"buckets\":[0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],\"count\":1,\"dimensions\":{\"query\":\"planner\"},\"maximum\":75,\"minimum\":75,\"previous\":{\"buckets\":[0,0,0,0,0,0,1,1,0,0,0,0,0,0,0],\"count\":2,\"maximum\":90,\"minimum\":25,\"total\":115},\"total\":75},{\"bounds\":[0,1,2,5,10,20,50,100,200,500,1000,2000,5000,10000],\"buckets\":[0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],\"count\":1,\"dimensions\":{\"query\":\"prod\"},\"maximum\":75,\"minimum\":75,\"previous\":{\"buckets\":[0,0,0,0,0,0,1,0,0,0,0,0,0,0,0],\"count\":1,\"maximum\":25,\"minimum\":25,\"total\":25},\"total\":75}]},\"avui.telemetry.invalidations\":{\"kind\":\"counter\",\"series\":[{\"dimensions\":{\"query\":\"prod\"},\"previous\":1,\"total\":1,\"window\":0}]},\"avui.telemetry.provider_errors\":{\"kind\":\"counter\",\"series\":[{\"dimensions\":{\"query\":\"planner\"},\"previous\":1,\"total\":1,\"window\":0},{\"dimensions\":{\"query\":\"prod\"},\"previous\":1,\"total\":1,\"window\":0}]}},\"schema\":\"avui.telemetry/v1\"}"
+    },
+    {
+      "name": "model-buffer-delta-projection",
+      "kind": "model-metrics",
+      "steps": [
+        {
+          "op": "keyedList",
+          "model": "containers",
+          "capacity": 4,
+          "eviction": "drop-oldest"
+        },
+        {
+          "op": "upsert",
+          "model": "containers",
+          "record": {
+            "container": "c0",
+            "cpu": 0
+          }
+        },
+        {
+          "op": "upsert",
+          "model": "containers",
+          "record": {
+            "container": "c1",
+            "cpu": 1
+          }
+        },
+        {
+          "op": "upsert",
+          "model": "containers",
+          "record": {
+            "container": "c2",
+            "cpu": 2
+          }
+        },
+        {
+          "op": "upsert",
+          "model": "containers",
+          "record": {
+            "container": "c3",
+            "cpu": 3
+          }
+        },
+        {
+          "op": "upsert",
+          "model": "containers",
+          "record": {
+            "container": "c4",
+            "cpu": 4
+          }
+        },
+        {
+          "op": "upsert",
+          "model": "containers",
+          "record": {
+            "container": "c5",
+            "cpu": 5
+          }
+        },
+        {
+          "op": "project",
+          "model": "containers"
+        },
+        {
+          "op": "upsert",
+          "model": "containers",
+          "record": {
+            "container": "late",
+            "cpu": 9
+          }
+        },
+        {
+          "op": "project",
+          "model": "containers"
+        },
+        {
+          "op": "merge",
+          "model": "containers",
+          "policy": "upsert",
+          "records": [
+            {
+              "container": "c1",
+              "cpu": 5
+            },
+            {
+              "container": "c1",
+              "cpu": 6
+            }
+          ]
+        },
+        {
+          "op": "project",
+          "model": "containers"
+        },
+        {
+          "op": "project",
+          "model": "containers"
+        },
+        {
+          "op": "forget",
+          "model": "containers"
+        },
+        {
+          "op": "forget",
+          "model": "containers"
+        },
+        {
+          "op": "reset"
+        }
+      ],
+      "expected": "{\"metrics\":{\"avui.model.buffer.capacity\":{\"kind\":\"gauge\",\"series\":[{\"dimensions\":{\"model\":\"containers\"},\"previous\":0,\"value\":4}]},\"avui.model.buffer.dropped\":{\"kind\":\"counter\",\"series\":[{\"dimensions\":{\"model\":\"containers\"},\"previous\":0,\"total\":2,\"window\":2}]},\"avui.model.buffer.ingested\":{\"kind\":\"counter\",\"series\":[{\"dimensions\":{\"model\":\"containers\"},\"previous\":0,\"total\":2,\"window\":2}]},\"avui.model.key_collisions\":{\"kind\":\"counter\",\"series\":[{\"dimensions\":{\"model\":\"containers\"},\"previous\":0,\"total\":1,\"window\":1}]}},\"schema\":\"avui.model-metrics/v1\"}"
+    }
+  ]
+}

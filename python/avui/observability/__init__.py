@@ -15,7 +15,7 @@ ones.
 
 from __future__ import annotations
 
-from . import frame_stats, logs, metrics, traces
+from . import frame_stats, logs, metrics, model_metrics, telemetry, traces
 from ._fields import JsonScalar, sanitize_single_line, truncate_utf8
 from .frame_stats import (
     DEFAULT_FRAME_WINDOW_CAPACITY,
@@ -50,11 +50,20 @@ from .metrics import (
     MetricKind,
     MetricRegistry,
 )
+from .model_metrics import ModelMetricsAdapter
 from .session import (
     OBSERVABILITY_SCHEMA,
     LogSink,
     ObservabilityConfig,
     ObservabilitySession,
+)
+from .telemetry import (
+    MAX_TELEMETRY_QUERIES,
+    TELEMETRY_METRICS,
+    TELEMETRY_SCHEMA,
+    TagTelemetryEngine,
+    TelemetryQuery,
+    TelemetryQueryError,
 )
 from .traces import (
     DEFAULT_TRACE_BUFFER_CAPACITY,
@@ -90,6 +99,8 @@ __all__ = [
     "METRIC_DESCRIPTORS",
     "OBSERVABILITY_SCHEMA",
     "SAMPLING_CATEGORIES",
+    "TELEMETRY_METRICS",
+    "TELEMETRY_SCHEMA",
     "TRACE_ID_MAX_BYTES",
     "JsonScalar",
     "LogCategory",
@@ -97,13 +108,18 @@ __all__ = [
     "LogRecord",
     "LogRing",
     "LogSink",
+    "MAX_TELEMETRY_QUERIES",
     "MetricDescriptor",
     "MetricKind",
     "MetricRegistry",
+    "ModelMetricsAdapter",
     "ObservabilityConfig",
     "ObservabilitySession",
     "FrameRecord",
     "FrameStatsWindow",
+    "TagTelemetryEngine",
+    "TelemetryQuery",
+    "TelemetryQueryError",
     "TraceBuffer",
     "TraceContext",
     "TraceEntry",
@@ -112,8 +128,10 @@ __all__ = [
     "logs",
     "make_sequenced_trace_id_source",
     "metrics",
+    "model_metrics",
     "prepare_trace_id",
     "sanitize_single_line",
+    "telemetry",
     "truncate_utf8",
     "traces",
 ]
