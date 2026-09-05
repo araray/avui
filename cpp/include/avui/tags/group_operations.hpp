@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -28,6 +29,9 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/core/state.hpp>
+#include <avui/persistence/capture.hpp>
+#include <avui/persistence/export.hpp>
+#include <avui/persistence/snapshot.hpp>
 
 namespace avui {
 
@@ -42,6 +46,16 @@ namespace tags {
 
 class SelectionSet;
 class Tag;
+
+// The group export row routes through each member's registered
+// `model.export` command, so worker-side streaming, overwrite policy, and
+// per-export audit records stay owned by the canonical export machinery.
+inline constexpr std::string_view kGroupExportCommand = "model.export";
+// Group snapshot fragments serialize through the same section schema the
+// runtime persistence host uses for declared widget fields (AVUI-SER-002/003).
+inline constexpr std::string_view kGroupSnapshotSectionSchema =
+    "avui.widgets/v1";
+inline constexpr std::uint64_t kGroupSnapshotSectionVersion = 1;
 
 enum class GroupTargetStatus : std::uint8_t { Applied, Skipped, Failed };
 const char* to_string(GroupTargetStatus status) noexcept;
@@ -66,6 +80,13 @@ struct GroupResult {
         return requested == applied + skipped + failed &&
                requested == records.size();
     }
+    nlohmann::json to_json() const;
+};
+
+struct GroupSnapshotResult {
+    GroupResult accounting;
+    persistence::SnapshotSection section;
+
     nlohmann::json to_json() const;
 };
 
@@ -207,6 +228,36 @@ public:
     GroupResult refresh_providers(SelectionSet& selection);
     GroupResult refresh_providers(std::string_view query);
 
+    // Exports every member's bound model through its registered
+    // `model.export` command (Table 9.8, AVUI-TAG-023, AVUI-SER-014…018/028).
+    // A single-member group uses the request destination verbatim; a
+    // multi-member group requires explicit per-member destinations keyed by
+    // stable widget ID, and every destination must be distinct. All member
+    // audit records share `trace_id` (generated when empty). Members that do
+    // not register the export command are skipped.
+    GroupResult
+    export_models(SelectionSet& selection,
+                  const persistence::ExportRequest& request,
+                  const std::map<std::string, std::filesystem::path>*
+                      destinations = nullptr,
+                  std::string_view trace_id = {});
+    GroupResult
+    export_models(std::string_view query,
+                  const persistence::ExportRequest& request,
+                  const std::map<std::string, std::filesystem::path>*
+                      destinations = nullptr,
+                  std::string_view trace_id = {});
+
+    // Captures only the declared opt-in persistence fields of the members
+    // (Table 9.8, AVUI-TAG-023, AVUI-SER-002…004). The fragment is keyed by
+    // resolved stable widget IDs — the selector itself is never persisted.
+    // Secret-classified values that reach capture fail their target without
+    // being retained; sensitive values require a redactor.
+    GroupSnapshotResult snapshot_selected_state(
+        SelectionSet& selection, const persistence::Redactor& redactor = {});
+    GroupSnapshotResult snapshot_selected_state(
+        std::string_view query, const persistence::Redactor& redactor = {});
+
 private:
     struct Target {
         std::string id;
@@ -239,6 +290,19 @@ private:
                                nlohmann::json args,
                                const GroupCommandAuthority& authority);
     GroupResult refresh_providers(std::vector<Target> targets);
+    GroupResult
+    export_models(std::vector<Target> targets,
+                  const persistence::ExportRequest& request,
+                  const std::map<std::string, std::filesystem::path>*
+                      destinations,
+                  std::string trace_id);
+    std::map<std::string, persistence::ExportRequest> export_member_requests(
+        const persistence::ExportRequest& request,
+        const std::vector<Target>& targets,
+        const std::map<std::string, std::filesystem::path>* destinations) const;
+    GroupSnapshotResult snapshot_selected_state(std::vector<Target> targets,
+                                                const persistence::Redactor&
+                                                    redactor);
 
     WidgetTree* tree_ = nullptr;
 };
