@@ -1,0 +1,20 @@
+id: main_window
+name: Main Window
+tags: []
+position: [0, 0]
+size: [80, 24]
+components:
+  - class: LabelComponent
+    id: welcome_label
+    position: [1, 1]
+    size: [50, 1]
+    visible: true
+    state: ACTIVE
+    tags: [welcome]
+    foreground_color: DEFAULT
+    background_color: DEFAULT
+    frame: {}
+    text: Welcome to AVUI2!
+    max_length: null
+    marquee: false
+    alignment: CENTER

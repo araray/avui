@@ -1,0 +1,8 @@
+schema: avui.app/v2
+windows:
+  - id: main
+    name: Versioned but legacy-shaped
+    components:
+      - id: hello
+        type: LabelComponent
+        text: Mixed

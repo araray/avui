@@ -1,0 +1,10 @@
+{
+  "format": "avui1-handler-map",
+  "version": 1,
+  "application": "Operations Console",
+  "handlers": {
+    "refresh": "app.actions:refresh_view",
+    "shutdown": "app.actions:shutdown",
+    "export": "pickle:v1:archive-export"
+  }
+}

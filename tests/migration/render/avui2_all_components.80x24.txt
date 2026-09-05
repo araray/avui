@@ -1,0 +1,24 @@
++ AVUI2 component gallery -----------------------------------------------------+
+|                           Archived AVUI2 dashboard                           |
+|                                                                              |
+|[! Refresh data]                                                              |
+|                                                                              |
+|api                                                                           |
+|scheduler                                                                     |
+|worker                                                                        |
+|                                                                              |
+|                                                                              |
+|#####################################125########------------------------------|
+|                                                                              |
+|Name                    │State       │                                        |
+|backup                  │running     │                                        |
+|index                   │waiting     │                                        |
+|                        │            │                                        |
+|                        │            │                                        |
+|                        │            │                                        |
+|                                                                              |
+|Migration keeps this text.                                                    |
+|Editing requires an application-owned buffer.                                 |
+|                                                                              |
+|                                                                              |
++------------------------------------------------------------------------------+

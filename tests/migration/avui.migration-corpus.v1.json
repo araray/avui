@@ -1,0 +1,433 @@
+{
+  "schema": "avui.migration-corpus/v1",
+  "title": "AVUI legacy migration fixture corpus",
+  "description": [
+    "Implementation-neutral freeze of the legacy migration mapping corpus for",
+    "AC-21 (docs/specs/15-acceptance-roadmap-migration.md Table 16.7) and",
+    "AVUI-MAINT-021..027, AVUI-CFG-012, AVUI-CLI-005.",
+    "This corpus is data only: it contains no executable input. Migration",
+    "tooling (Python M1, native M2) and the CLI adapters (M3) are validated",
+    "against the expectations recorded here; neither migrator is part of the",
+    "corpus. The mapping tables (avui.migration-mapping.v1.json) carry the",
+    "normative Table 16.16 / Table 9.10 / Table 16.17 encoding; the result",
+    "schema (avui.migration-report.v1.schema.json) carries the frozen",
+    "avui.migration-report/v1 contract."
+  ],
+  "normative_sources": [
+    "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Tables 16.16-16.18 (AVUI-MAINT-021..027)",
+    "docs/specs/15-acceptance-roadmap-migration.md §16.4 Table 16.7 AC-21",
+    "docs/specs/15-acceptance-roadmap-migration.md §16.1 (AVUI-TEST-029/032 replayable scenarios)",
+    "docs/specs/08-tags-selectors.md §9.6.2 Table 9.10 (AVUI-TAG-025)",
+    "docs/specs/07-declarative-cli.md §8.2.4 (AVUI-CFG-012/014), §8.6.1 Table 8.10 (AVUI-CLI-005)",
+    "docs/specs/13-persistence-plugins-observability.md (config/snapshot separation, AVUI-CFG-032)",
+    "docs/decisions/ADR-0005 §1 rows 23-24 (schema-ID and schema-file naming)",
+    "docs/config_migration.md (shipped migration capability notes)",
+    "docs/migration_security_review.md (mandatory manual shell/process review record)"
+  ],
+  "requirement_ids": {
+    "AVUI-MAINT-021": "Table 16.16 mapping is normative; preserves intent and data, never implementation accidents.",
+    "AVUI-MAINT-022": "Both documented AVUI2 YAML dialects recognized; dialect identified; avui.app/v1 output plus report with confidence ratings and enumerated manual actions.",
+    "AVUI-MAINT-023": "Shell-requiring commands quarantined for manual security review; never carried forward silently.",
+    "AVUI-MAINT-024": "Non-serializable callbacks and unresolved behaviors reported as manual actions; never dropped or serialized as callables.",
+    "AVUI-MAINT-025": "Optional compatibility shim clauses (deprecation warnings, delegation, removal horizon). No shim is provided, so this optional-capability requirement is recorded N/A; the corpus deliberately contains no shim fixture.",
+    "AVUI-MAINT-026": "The Table 16.17 unsafe patterns must not be reintroduced by migration tooling or migrated documents.",
+    "AVUI-MAINT-027": "Migrated applications validated through the AC-21 set: normalized widget-tree comparison, headless visual snapshots, action/command behavior, provider output fixtures, focus/navigation scenarios, terminal-size matrix, manual shell/process review.",
+    "AVUI-CFG-012": "Migrations are pure, total, explicitly invoked transformations that never mutate the input and whose failure preserves the original byte-for-byte.",
+    "AVUI-CLI-005": "config migrate writes a new file rather than mutating its input and reports the applied migration chain.",
+    "AC-21": "Migration fixture run over legacy AVUI and AVUI2 fixtures: both YAML dialects, legacy tag operations, unsafe-pattern samples."
+  },
+  "expected_failure_codes": [
+    "config.migration_failed",
+    "config.migration_target_unsupported",
+    "config.migration_source_invalid",
+    "config.migration_dialect_unknown",
+    "config.migration_widget_unsupported"
+  ],
+  "safety_contract": {
+    "summary": "The corpus contains data only; no fixture input is executable and no corpus validation executes fixture content.",
+    "rules": [
+      "YAML fixtures parse exclusively with the safe YAML 1.2 core-schema loader; no custom tags other than the registered `!append` are admissible (AVUI-CFG-005/020).",
+      "Command strings inside fixtures are inert data subject to the quarantine contract of the mapping table; validation tests never execute them.",
+      "Fixture files are never marked executable and never contain loader-instantiated types.",
+      "Quarantined text, callback references, and serialized-handler strings are retained only as disabled extension data or manual-action report entries."
+    ]
+  },
+  "fixtures": [
+    {
+      "id": "avui2-window-layout",
+      "path": "fixtures/avui2_window_layout.yaml",
+      "media": "yaml",
+      "form": "avui2-window-layout",
+      "provenance": [
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1: serialized window-layout dialect (`class`, `state`, color enum names)",
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.16 rows 11, 19, 20",
+        "byte-identical copy of python/tests/fixtures/migration/avui2_window_layout.yaml (shipped AVUI2 fixture)"
+      ],
+      "requirements": ["AVUI-MAINT-021", "AVUI-MAINT-022", "AVUI-MAINT-026", "AVUI-CFG-012", "AVUI-CLI-005", "AC-21"],
+      "expected": {
+        "outcome": "migrate",
+        "dialect": "avui2-window-layout",
+        "canonical_output": "canonical/avui2_window_layout.v1.json",
+        "report": "reports/avui2_window_layout.report.json",
+        "action_code_expectations": {
+          "must_include": [
+            "legacy.dialect.detected",
+            "legacy.widget.mapped",
+            "legacy.geometry.responsive",
+            "legacy.style.manual",
+            "legacy.state.manual"
+          ],
+          "must_exclude": ["legacy.command.quarantined", "legacy.command.argv"]
+        },
+        "invariants": [
+          "source document is not mutated by the transformation (AVUI-CFG-012)",
+          "tags are preserved into the `tags:` key with config provenance",
+          "legacy geometry/state/color data is retained under `x-avui2-*` extension keys and reported",
+          "migrated document passes the current v1 validation pipeline",
+          "no provider, command, or callable is emitted"
+        ]
+      },
+      "current_capability": { "python": "supported", "native": "reserved" },
+      "safety": "Static data only; no commands, no callables."
+    },
+    {
+      "id": "avui2-system-monitor",
+      "path": "fixtures/avui2_system_monitor.yaml",
+      "media": "yaml",
+      "form": "avui2-system-monitor",
+      "provenance": [
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1: runnable system-monitor dialect (`type`, nested `command`, raw color-pair numbers)",
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.16 rows 17, 19; Table 16.17 shell-by-default row",
+        "byte-identical copy of python/tests/fixtures/migration/avui2_system_monitor.yaml (shipped AVUI2 fixture)",
+        "commands reviewed in docs/migration_security_review.md (quarantined)"
+      ],
+      "requirements": ["AVUI-MAINT-021", "AVUI-MAINT-022", "AVUI-MAINT-023", "AVUI-MAINT-026", "AVUI-CFG-012", "AC-21"],
+      "expected": {
+        "outcome": "migrate",
+        "dialect": "avui2-system-monitor",
+        "canonical_output": "canonical/avui2_system_monitor.v1.json",
+        "report": "reports/avui2_system_monitor.report.json",
+        "action_code_expectations": {
+          "must_include": [
+            "legacy.dialect.detected",
+            "legacy.widget.mapped",
+            "legacy.command.quarantined",
+            "legacy.style.manual"
+          ],
+          "must_exclude": ["legacy.command.argv"]
+        },
+        "invariants": [
+          "shell-requiring commands (`bash -c ...`, `ps aux | head -20`) are quarantined as disabled `x-avui2-quarantined-command` extension data with the reason (AVUI-MAINT-023)",
+          "no `providers` and no `bindings` sections are emitted",
+          "quarantined command text is never enabled automatically",
+          "raw color-pair numbers are retained as extension data pending semantic theme mapping",
+          "migrated document passes the current v1 validation pipeline"
+        ]
+      },
+      "current_capability": { "python": "supported", "native": "reserved" },
+      "safety": "Contains shell command text as inert data; validation tests never execute it."
+    },
+    {
+      "id": "avui2-all-components",
+      "path": "fixtures/avui2_all_components.yaml",
+      "media": "yaml",
+      "form": "avui2-window-layout",
+      "provenance": [
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.16 rows 4, 11, 14, 19, 20",
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1: all six archived component classes (LabelComponent, ButtonComponent, ListComponent, ProgressBarComponent, TableComponent, TextBoxComponent)",
+        "byte-identical copy of python/tests/fixtures/migration/avui2_all_components.yaml (shipped AVUI2 fixture)"
+      ],
+      "requirements": ["AVUI-MAINT-021", "AVUI-MAINT-022", "AVUI-MAINT-024", "AVUI-MAINT-026", "AVUI-MAINT-027", "AVUI-CFG-012", "AC-21"],
+      "expected": {
+        "outcome": "migrate",
+        "dialect": "avui2-window-layout",
+        "canonical_output": "canonical/avui2_all_components.v1.json",
+        "report": "reports/avui2_all_components.report.json",
+        "action_code_expectations": {
+          "must_include": [
+            "legacy.dialect.detected",
+            "legacy.widget.mapped",
+            "legacy.behavior.manual",
+            "legacy.list-state.manual",
+            "legacy.table-state.manual",
+            "legacy.text-editing.manual",
+            "legacy.geometry.responsive",
+            "legacy.style.manual",
+            "legacy.state.manual"
+          ],
+          "must_exclude": ["legacy.command.quarantined", "legacy.command.argv"]
+        },
+        "component_type_expectation": ["label", "button", "list-view", "progress-bar", "table", "text-view"],
+        "invariants": [
+          "all six archived component classes map to their stable v1 widget type names without placeholders",
+          "the AVUI2 Button action was never serialized; the migrated button is disabled and reported (legacy.behavior.manual)",
+          "index-based list/table cursor and selection are retained as inert extension data for stable-key restoration",
+          "editable TextBox content is preserved visibly in a read-only TextView and reported",
+          "migrated document passes the current v1 validation pipeline"
+        ],
+        "render_expectations": {
+          "terminal_size_matrix": [[40, 12], [80, 24], [96, 32], [120, 40]],
+          "golden": "render/avui2_all_components.80x24.txt",
+          "golden_viewport": [80, 24],
+          "content_anchors": [
+            "AVUI2 component gallery",
+            "api",
+            "backup",
+            "Migration keeps this text."
+          ]
+        },
+        "semantic_expectations": {
+          "normalized_widget_tree": "the canonical output's normalized `views` section is the tree-comparison baseline for AVUI-MAINT-027",
+          "focus_navigation": "declared focus starts on the first focusable widget; list navigation moves the cursor by stable item key (services-item-N), not by index; traversal cycles services → jobs → notes → services",
+          "provider_output": "no provider is declared by this fixture; provider-output behavior fixtures are runtime-specific and owned by the migrator test suites, not by this corpus",
+          "manual_review": "docs/migration_security_review.md records the mandatory manual shell/process review"
+        }
+      },
+      "current_capability": { "python": "supported", "native": "reserved" },
+      "safety": "Static data only; no commands, no callables."
+    },
+    {
+      "id": "avui2-unknown-fields",
+      "path": "fixtures/avui2_unknown_fields.yaml",
+      "media": "yaml",
+      "form": "avui2-system-monitor",
+      "provenance": [
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.16 rows 7, 17, 19, 20; Table 16.17 rows 3-4",
+        "docs/specs/07-declarative-cli.md §8.2.4 (unknown keys and `x-` extension namespace, AVUI-CFG-014/015)",
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 (AVUI-MAINT-024)",
+        "authored for this corpus; the unknown-field/callback/extra-cell forms follow the documented legacy field set of docs/config_migration.md"
+      ],
+      "requirements": ["AVUI-MAINT-021", "AVUI-MAINT-023", "AVUI-MAINT-024", "AVUI-MAINT-026", "AVUI-CFG-012", "AVUI-CLI-005", "AC-21"],
+      "expected": {
+        "outcome": "migrate",
+        "dialect": "avui2-system-monitor",
+        "canonical_output": "canonical/avui2_unknown_fields.v1.json",
+        "report": "reports/avui2_unknown_fields.report.json",
+        "action_code_expectations": {
+          "must_include": [
+            "legacy.dialect.detected",
+            "legacy.widget.mapped",
+            "legacy.field.manual",
+            "legacy.behavior.manual",
+            "legacy.command.argv",
+            "legacy.command.field.manual",
+            "legacy.table-row.manual",
+            "legacy.geometry.responsive",
+            "legacy.style.manual",
+            "legacy.window.responsive"
+          ],
+          "must_exclude": ["legacy.command.quarantined"]
+        },
+        "invariants": [
+          "unknown component/window fields (`blink`, `theme`) are preserved under `x-avui2-unmapped` and reported, never dropped (AVUI-MAINT-024)",
+          "unknown command fields (`retry_policy`) are preserved as provider extension data",
+          "callback references (`on_click`, `on_change`) are reported as manual actions and never serialized as executable v1 behavior",
+          "the safe command `printf 42` becomes an argv provider with shell mode absent; exact argv [\"printf\", \"42\"]",
+          "table cells without a declared column are retained as `x-avui2-extra-cells` extension data",
+          "`filters` and `sort_key` behaviors are retained as inert extension data and reported",
+          "the migrated document passes the current v1 validation pipeline with unknown keys rejected in strict mode"
+        ]
+      },
+      "current_capability": { "python": "supported", "native": "reserved" },
+      "safety": "Contains one safe argv command string (`printf 42`) as inert data; validation tests never execute it."
+    },
+    {
+      "id": "avui2-mixed-versions",
+      "path": "fixtures/avui2_mixed_versions.yaml",
+      "media": "yaml",
+      "form": "versioned document with legacy shape",
+      "provenance": [
+        "docs/specs/07-declarative-cli.md §8.2.4 (schema identifier matched exactly; never heuristic guessing, AVUI-CFG-004/012)",
+        "docs/specs/07-declarative-cli.md §8.6.1 Table 8.10 (config migrate applies versioned migrations only)",
+        "authored for this corpus"
+      ],
+      "requirements": ["AVUI-CFG-012", "AVUI-MAINT-021", "AVUI-CLI-005", "AC-21"],
+      "expected": {
+        "outcome": "reject",
+        "error_code": "config.migration_source_invalid",
+        "context_expectations": { "declared_schema": "avui.app/v2" },
+        "invariants": [
+          "a document that declares a `schema:` identifier is never migrated by shape heuristics (source_identification_contract of the mapping table)",
+          "no output file is published and the input is preserved byte-for-byte",
+          "the rejection is a structured error with bounded context, not arbitrary exception text"
+        ]
+      },
+      "current_capability": {
+        "python": "divergent",
+        "native": "reserved",
+        "note": "Recorded discrepancy: the current Python migrator detects the legacy shape and migrates this document despite its declared schema identifier. The normative expectation above is the fix target for M1/M2; the corpus validation does not bless the divergent behavior."
+      },
+      "safety": "Static data only."
+    },
+    {
+      "id": "invalid-non-mapping",
+      "path": "fixtures/invalid_non_mapping.yaml",
+      "media": "yaml",
+      "form": "malformed legacy input",
+      "provenance": [
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 (migration tooling recognizes documented dialects; everything else is rejected)",
+        "docs/specs/07-declarative-cli.md §8.2.4 (AVUI-CFG-012 failure preserves the original)",
+        "authored for this corpus"
+      ],
+      "requirements": ["AVUI-CFG-012", "AVUI-MAINT-021", "AVUI-CLI-005", "AC-21"],
+      "expected": {
+        "outcome": "reject",
+        "error_code": "config.migration_source_invalid",
+        "context_expectations": { "actual_type": "list" },
+        "invariants": [
+          "non-mapping legacy input is a structured rejection, not a crash and not a silent success",
+          "no output file is published and the input is preserved byte-for-byte"
+        ]
+      },
+      "current_capability": { "python": "rejected", "native": "reserved" },
+      "safety": "Static data only."
+    },
+    {
+      "id": "avui1-save-layout",
+      "path": "fixtures/avui1_save_layout.json",
+      "media": "json",
+      "form": "avui1-legacy",
+      "provenance": [
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.16 rows 1-10, 13-14, 21, 23 (`save_layout` serialized class names; `Window`; `Component` base; `add_window` geometry; `ComponentState` monolith; example-managed focus list)",
+        "docs/specs/08-tags-selectors.md §9.6.2 Table 9.10 (legacy tag operations over tagged windows)",
+        "reconstructed exemplar: the original AVUI 1.x codebase is not archived in this repository; the serialized-layout form is reconstructed from the documented Table 16.16 rows, and class names that are not archived v1 types are deliberately included to exercise unknown-class flagging"
+      ],
+      "requirements": ["AVUI-MAINT-021", "AVUI-MAINT-022", "AVUI-MAINT-026", "AVUI-MAINT-027", "AVUI-CFG-012", "AC-21"],
+      "expected": {
+        "outcome": "migrate",
+        "dialect": "avui1-legacy",
+        "canonical_output": null,
+        "report": null,
+        "action_code_expectations": {
+          "must_include": [
+            "legacy.dialect.detected",
+            "legacy.window.responsive",
+            "legacy.state.manual",
+            "legacy.widget.manual"
+          ],
+          "must_exclude": ["legacy.command.argv", "legacy.command.quarantined"]
+        },
+        "invariants": [
+          "unknown serialized class names (StatusLine, ActionPanel, TrendChart) are flagged as manual actions, never emitted as placeholders and never silently dropped (Table 16.16 `save_layout` row)",
+          "window geometry converts to absolute layout wrappers or a responsive replacement; geometry is retained as extension metadata and reported",
+          "the monolithic ComponentState fields map to orthogonal state dimensions; ambiguous states are flagged",
+          "the example-managed focus list is removed and traversal order is reported for AC-05 review",
+          "window tags are preserved into the `tags:` key",
+          "canonical artifact and frozen report are produced and frozen by M1/M2 through the batch integrator"
+        ]
+      },
+      "current_capability": { "python": "reserved", "native": "reserved" },
+      "safety": "Static data only; class names are inert strings, never imported."
+    },
+    {
+      "id": "avui1-serialized-callables",
+      "path": "fixtures/avui1_serialized_callables.json",
+      "media": "json",
+      "form": "avui1-legacy",
+      "provenance": [
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.16 row 25 (serialized callables: pickle/IPC, arbitrary `module:function` imports)",
+        "docs/specs/15-acceptance-roadmap-migration.md §16.5.1 Table 16.17 row 3 (serialized callables)",
+        "docs/specs/07-declarative-cli.md §8.2.4 (AVUI-CFG-011: no serialized callables, code strings evaluated at load time, or embedded scripts)",
+        "reconstructed exemplar: the handler-map form is reconstructed from the documented Table 16.16/16.17 rows; the original AVUI 1.x codebase is not archived in this repository"
+      ],
+      "requirements": ["AVUI-MAINT-024", "AVUI-MAINT-026", "AVUI-CFG-012", "AC-21"],
+      "expected": {
+        "outcome": "migrate",
+        "dialect": "avui1-legacy",
+        "canonical_output": null,
+        "report": null,
+        "action_code_expectations": {
+          "must_include": ["legacy.dialect.detected", "legacy.behavior.manual"],
+          "must_exclude": ["legacy.command.argv"]
+        },
+        "invariants": [
+          "handler strings (`module:function` imports, pickle/IPC markers) are rejected with manual actions and never rewritten automatically (AVUI-MAINT-024)",
+          "no handler string is serialized as executable v1 behavior, imported, or evaluated at migration time",
+          "handler references are retained only as inert extension data or manual-action report entries naming the registered-handler allowlist requirement"
+        ]
+      },
+      "current_capability": { "python": "reserved", "native": "reserved" },
+      "safety": "Static data only; handler strings are inert, never imported or executed."
+    }
+  ],
+  "no_clobber_cases": [
+    {
+      "id": "nc1-default-output-collision",
+      "title": "Default destination already exists",
+      "requirements": ["AVUI-CLI-005", "AVUI-CFG-012", "AC-21"],
+      "steps": "Create `<source-stem>.avui.yaml` beside an unmodified corpus fixture, run `config migrate <fixture> --to v1`, then remove the pre-existing destination.",
+      "expected": {
+        "exit": 2,
+        "observable": [
+          "the command refuses to overwrite the existing destination with a stable structured message",
+          "the pre-existing destination file is unchanged",
+          "the source fixture is unchanged byte-for-byte",
+          "no temporary or validation artifacts remain beside the destination"
+        ]
+      }
+    },
+    {
+      "id": "nc2-output-equals-input",
+      "title": "Selected destination is the input file",
+      "requirements": ["AVUI-CLI-005", "AVUI-CFG-012", "AC-21"],
+      "steps": "Run `config migrate <fixture> --to v1 --out <fixture>`.",
+      "expected": {
+        "exit": 2,
+        "observable": [
+          "the command refuses to overwrite its input with a stable structured message",
+          "the source fixture is unchanged byte-for-byte"
+        ]
+      }
+    },
+    {
+      "id": "nc3-explicit-output-collision",
+      "title": "Explicit --out destination already exists",
+      "requirements": ["AVUI-CLI-005", "AVUI-CFG-012", "AC-21"],
+      "steps": "Create an unrelated file and pass it as `--out`.",
+      "expected": {
+        "exit": 2,
+        "observable": [
+          "the command refuses to overwrite the existing destination",
+          "the pre-existing file is unchanged",
+          "the source fixture is unchanged byte-for-byte"
+        ]
+      }
+    },
+    {
+      "id": "nc4-failure-preserves-input",
+      "title": "Rejected migration preserves the input byte-for-byte",
+      "requirements": ["AVUI-CFG-012", "AVUI-CLI-005", "AC-21"],
+      "steps": "Run the migration over a fixture whose expected outcome is `reject` (or over a source containing an unsupported component class) with a fresh destination path.",
+      "expected": {
+        "exit": 1,
+        "observable": [
+          "the failure is a structured error with the expected stable code and bounded context",
+          "no destination file is created",
+          "the source fixture is unchanged byte-for-byte"
+        ]
+      }
+    },
+    {
+      "id": "nc5-atomic-publication",
+      "title": "Successful migration publishes atomically",
+      "requirements": ["AVUI-CLI-005", "AVUI-CFG-012", "AVUI-MAINT-022", "AC-21"],
+      "steps": "Run the migration over a supported fixture into a fresh directory and inspect the directory afterwards.",
+      "expected": {
+        "exit": 0,
+        "observable": [
+          "the destination contains fully validated v1 content only after the whole pipeline succeeds",
+          "no temporary, partial, or validation artifacts remain beside the destination",
+          "the published output equals the frozen canonical artifact of the fixture (modulo serialization format)",
+          "the source fixture is unchanged byte-for-byte"
+        ]
+      }
+    }
+  ],
+  "consumers": {
+    "corpus_validation": "python/tests/test_migration_corpus.py validates the corpus structure, the result schema, the mapping-table coverage, fixture safety, frozen-artifact determinism, and the current-capability cross-checks.",
+    "M1": "Python original-AVUI/AVUI2 migrator work consumes `expected` outcomes, freezes canonical artifacts for reserved fixtures, and updates `current_capability.python` through the batch integrator.",
+    "M2": "Native migrator consumes the same corpus; byte-equivalent canonical outputs/reports with Python are required for every supported fixture.",
+    "M3": "CLI adapters execute the `no_clobber_cases` verbatim.",
+    "I02": "registers the corpus with native tests and reconciles the duplicated fixture copies under python/tests/fixtures/migration/."
+  }
+}
