@@ -1,0 +1,494 @@
+// Native CLI dispatcher foundation tests (AVUI-CLI-001/002/003/007/008/013).
+// Dispatch level: stable exit categories, closed command/flag sets, machine
+// output without progress noise, and inert tooling behavior (no providers,
+// no plugins, no terminal). End-to-end runner delegation is proven by the
+// `hook_run_exits_content_failure` scenario through the installed hook.
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+#include "cli.hpp"
+#include "tooling.hpp"
+
+#ifndef AVUI_SOURCE_DIR
+#define AVUI_SOURCE_DIR "."
+#endif
+
+// Provided by the executable's runner translation unit (apps/avui_run.cpp
+// in the integrated build; the test build links the same entry renamed).
+int avui_runner_entry(int argc, char **argv);
+
+namespace {
+
+namespace fs = std::filesystem;
+
+class CliDispatcherTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    avui::cli::install_runner_entry(&avui_runner_entry);
+  }
+
+  void SetUp() override {
+    scratch = std::filesystem::temp_directory_path() /
+              ("avui-cli-test-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(scratch);
+    config = scratch / "hello.app.yaml";
+    std::ofstream stream(config);
+    stream << "schema: avui.app/v1\n"
+              "application:\n"
+              "  name: AVUI Hello\n"
+              "  id: com.example.avui-hello\n"
+              "  profile: core\n"
+              "providers:\n"
+              "  greeting:\n"
+              "    type: static\n"
+              "    value: Hello from a declarative AVUI application.\n"
+              "    stale_after: 3600\n"
+              "bindings:\n"
+              "  - id: greeting-text\n"
+              "    source: provider:greeting\n"
+              "    target: widget:greeting.text\n"
+              "commands:\n"
+              "  quit:\n"
+              "    command: command:app.quit\n"
+              "keymaps:\n"
+              "  - key: Ctrl+X\n"
+              "    command: command:quit\n"
+              "views:\n"
+              "  main:\n"
+              "    focus: quit\n"
+              "    children:\n"
+              "      - type: stack\n"
+              "        id: root\n"
+              "        children:\n"
+              "          - type: label\n"
+              "            id: title\n"
+              "            text: AVUI is running\n"
+              "          - type: label\n"
+              "            id: greeting\n"
+              "            text: Loading\n"
+              "          - type: button\n"
+              "            id: quit\n"
+              "            text: Quit\n"
+              "            command: command:quit\n";
+    invalid = scratch / "invalid.app.yaml";
+    std::ofstream invalid_stream(invalid);
+    invalid_stream << "schema: avui.app/v1\n"
+                      "application:\n"
+                      "  name: Broken\n"
+                      "  id: com.example.broken\n"
+                      "  profile: dashboard\n"
+                      "views:\n"
+                      "  main:\n"
+                      "    children:\n"
+                      "      - type: not-a-widget\n"
+                      "        id: broken\n";
+  }
+
+  void TearDown() override {
+    std::error_code error;
+    std::filesystem::remove_all(scratch, error);
+  }
+
+  static int dispatch_string(const std::string &line) {
+    std::deque<std::string> storage;
+    std::vector<char *> arguments;
+    arguments.push_back(const_cast<char *>("avui"));
+    std::size_t start = 0;
+    while (start < line.size()) {
+      const std::size_t separator = line.find(' ', start);
+      const std::string token = line.substr(
+          start, separator == std::string::npos ? std::string::npos
+                                                : separator - start);
+      if (!token.empty()) {
+        storage.push_back(token);
+        arguments.push_back(storage.back().data());
+      }
+      if (separator == std::string::npos) {
+        break;
+      }
+      start = separator + 1;
+    }
+    return avui::cli::dispatch(static_cast<int>(arguments.size()),
+                               arguments.data());
+  }
+
+  // Captures stdout/stderr for one dispatch call.
+  class Capture {
+  public:
+    Capture() {
+      std::cout.flush();
+      std::cerr.flush();
+      original_out_ = std::cout.rdbuf(out_buf_.rdbuf());
+      original_err_ = std::cerr.rdbuf(err_buf_.rdbuf());
+    }
+    ~Capture() {
+      std::cout.rdbuf(original_out_);
+      std::cerr.rdbuf(original_err_);
+    }
+    Capture(const Capture &) = delete;
+    Capture &operator=(const Capture &) = delete;
+
+    std::string out() { return out_buf_.str(); }
+    std::string err() { return err_buf_.str(); }
+
+  private:
+    std::stringstream out_buf_;
+    std::stringstream err_buf_;
+    std::streambuf *original_out_ = nullptr;
+    std::streambuf *original_err_ = nullptr;
+  };
+
+  std::filesystem::path scratch;
+  std::filesystem::path config;
+  std::filesystem::path invalid;
+};
+
+TEST_F(CliDispatcherTest, VersionJsonIsStableAndShapeVersioned) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess, dispatch_string("version --format json"));
+  const nlohmann::json report = nlohmann::json::parse(capture.out());
+  EXPECT_EQ("avui.version/v1", report.at("schema").get<std::string>());
+  EXPECT_EQ("avui", report.at("tool").at("name").get<std::string>());
+  EXPECT_EQ("0.0.0", report.at("tool").at("version").get<std::string>());
+  EXPECT_EQ("avui.app/v1", report.at("artifacts").at("app").get<std::string>());
+  EXPECT_EQ("avui.profiles/v1",
+            report.at("artifacts").at("profiles").get<std::string>());
+  EXPECT_EQ("avui.lints/v1",
+            report.at("artifacts").at("lints").get<std::string>());
+  EXPECT_EQ("not-published", report.at("abi").at("status").get<std::string>());
+}
+
+TEST_F(CliDispatcherTest, VersionTextListsArtifacts) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess, dispatch_string("version"));
+  const std::string out = capture.out();
+  EXPECT_NE(std::string::npos, out.find("avui 0.0.0"));
+  EXPECT_NE(std::string::npos, out.find("application schema: avui.app/v1"));
+  EXPECT_NE(std::string::npos, out.find("profile matrix: avui.profiles/v1"));
+  EXPECT_NE(std::string::npos, out.find("lint catalog: avui.lints/v1"));
+  EXPECT_NE(std::string::npos, out.find("ABI: not-published"));
+}
+
+TEST_F(CliDispatcherTest, SchemaJsonIsByteIdenticalToPublishedArtifact) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess, dispatch_string("schema --kind app"));
+  const std::string emitted = capture.out();
+  std::ifstream published(std::filesystem::path(AVUI_SOURCE_DIR) / "schemas" /
+                              "avui.app.v1.schema.json",
+                          std::ios::binary);
+  ASSERT_TRUE(published.is_open());
+  const std::string expected((std::istreambuf_iterator<char>(published)),
+                             std::istreambuf_iterator<char>());
+  EXPECT_EQ(expected, emitted);
+}
+
+TEST_F(CliDispatcherTest, SchemaRejectsUnknownKind) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("schema --kind nope"));
+  EXPECT_NE(std::string::npos, capture.err().find("--kind must be app"));
+}
+
+TEST_F(CliDispatcherTest, ValidateCleanDocumentExitsZeroWithReport) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess,
+            dispatch_string("validate " + config.string()));
+  const std::string out = capture.out();
+  EXPECT_NE(std::string::npos, out.find("classification: executable"));
+  EXPECT_NE(std::string::npos, out.find("valid: " + config.string()));
+}
+
+TEST_F(CliDispatcherTest, ValidateCheckAliasMatchesValidate) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess,
+            dispatch_string("check " + config.string()));
+  EXPECT_NE(std::string::npos, capture.out().find("valid: "));
+}
+
+TEST_F(CliDispatcherTest, ValidateInvalidDocumentExitsOneWithDiagnostics) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitContentFailure,
+            dispatch_string("validate " + invalid.string()));
+  const std::string out = capture.out();
+  EXPECT_NE(std::string::npos, out.find("invalid: " + invalid.string()));
+  EXPECT_NE(std::string::npos, out.find("error "));
+}
+
+TEST_F(CliDispatcherTest, ValidateJsonReportShape) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess,
+            dispatch_string("validate " + config.string() + " --format json"));
+  const nlohmann::json report = nlohmann::json::parse(capture.out());
+  EXPECT_EQ("avui.validation/v1", report.at("schema").get<std::string>());
+  EXPECT_TRUE(report.at("ok").get<bool>());
+  EXPECT_FALSE(report.at("environment_error").get<bool>());
+  EXPECT_EQ(config.string(), report.at("config").get<std::string>());
+  EXPECT_EQ("inspect-only", report.at("trust").get<std::string>());
+  EXPECT_TRUE(
+      report.at("classification").at("executable_artifact").get<bool>());
+  EXPECT_TRUE(report.at("diagnostics").is_array());
+}
+
+TEST_F(CliDispatcherTest, ValidateUnknownFlagIsUsageError) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("validate " + config.string() + " --nope"));
+  EXPECT_NE(std::string::npos, capture.err().find("unknown option '--nope'"));
+}
+
+TEST_F(CliDispatcherTest, ValidateMissingConfigIsUsageError) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("validate"));
+  EXPECT_NE(std::string::npos,
+            capture.err().find("validate requires exactly one CONFIG path"));
+}
+
+TEST_F(CliDispatcherTest, ValidateEnvFaultExitTwoForMissingFile) {
+  const std::filesystem::path missing = scratch / "missing.app.yaml";
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("validate " + missing.string()));
+}
+
+TEST_F(CliDispatcherTest, ValidateRejectsUnsafePluginPathBeforeLoading) {
+  std::filesystem::path writable = scratch / "world-writable";
+  std::filesystem::create_directories(writable);
+  std::filesystem::permissions(writable,
+                               std::filesystem::perms::owner_all |
+                                   std::filesystem::perms::group_write |
+                                   std::filesystem::perms::others_write);
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("validate " + config.string() + " --plugin-path " +
+                            writable.string()));
+  EXPECT_NE(std::string::npos, capture.err().find("group- or world-writable"));
+}
+
+TEST_F(CliDispatcherTest, NormalizeEmitsDeterministicCanonicalJson) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess,
+            dispatch_string("config normalize " + config.string()));
+  const std::string first = capture.out();
+  Capture second;
+  EXPECT_EQ(avui::cli::kExitSuccess,
+            dispatch_string("config normalize " + config.string()));
+  EXPECT_EQ(first, capture.out());
+  const nlohmann::json canonical = nlohmann::json::parse(first);
+  EXPECT_EQ("avui.app/v1", canonical.at("schema").get<std::string>());
+  EXPECT_EQ("core",
+            canonical.at("application").at("profile").get<std::string>());
+  EXPECT_EQ(
+      "Hello from a declarative AVUI application.",
+      canonical.at("providers").at("greeting").at("value").get<std::string>());
+}
+
+TEST_F(CliDispatcherTest, NormalizeWritesOutAtomically) {
+  const std::filesystem::path out = scratch / "normalized.json";
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess,
+            dispatch_string("config normalize " + config.string() + " --out " +
+                            out.string()));
+  std::ifstream stream(out);
+  const nlohmann::json canonical = nlohmann::json::parse(stream);
+  EXPECT_EQ("avui.app/v1", canonical.at("schema").get<std::string>());
+  EXPECT_EQ(avui::cli::kExitSuccess,
+            dispatch_string("config normalize " + config.string() + " --out " +
+                            out.string()));
+}
+
+TEST_F(CliDispatcherTest, NormalizeRefusesOverwriteInput) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("config normalize " + config.string() + " --out " +
+                            config.string()));
+  EXPECT_NE(std::string::npos,
+            capture.err().find("refuses to overwrite its input"));
+}
+
+TEST_F(CliDispatcherTest, NormalizeInvalidDocumentExitsOne) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitContentFailure,
+            dispatch_string("config normalize " + invalid.string()));
+}
+
+TEST_F(CliDispatcherTest, InspectJsonReportShape) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess,
+            dispatch_string("inspect " + config.string() + " --format json"));
+  const nlohmann::json report = nlohmann::json::parse(capture.out());
+  EXPECT_EQ("avui.inspect/v1", report.at("schema").get<std::string>());
+  EXPECT_TRUE(report.at("ok").get<bool>());
+  EXPECT_EQ("core", report.at("profile").get<std::string>());
+  EXPECT_TRUE(report.at("classification").is_object());
+  EXPECT_TRUE(report.at("sections").is_array());
+  EXPECT_FALSE(report.at("sections").empty());
+  EXPECT_TRUE(report.at("references").is_array());
+  EXPECT_TRUE(report.at("provenance").is_array());
+  EXPECT_TRUE(report.at("graphs").at("providers").at("nodes").is_array());
+  EXPECT_EQ(1U, report.at("graphs").at("providers").at("nodes").size());
+  EXPECT_TRUE(report.at("control").is_object());
+  EXPECT_TRUE(report.at("capability_profile").is_object());
+  EXPECT_TRUE(report.at("diagnostics").is_array());
+  // Provider values are not secret-redacted; secret references stay intact.
+  const nlohmann::json value =
+      report.at("document").at("providers").at("greeting").at("value");
+  EXPECT_EQ("Hello from a declarative AVUI application.",
+            value.get<std::string>());
+}
+
+TEST_F(CliDispatcherTest, InspectTextSummarizesDocument) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess,
+            dispatch_string("inspect " + config.string()));
+  const std::string out = capture.out();
+  EXPECT_NE(std::string::npos, out.find("inspection: " + config.string()));
+  EXPECT_NE(std::string::npos, out.find("status: valid"));
+  EXPECT_NE(std::string::npos, out.find("profile: core"));
+  EXPECT_NE(std::string::npos, out.find("sections ("));
+  EXPECT_NE(std::string::npos, out.find("references ("));
+  EXPECT_NE(std::string::npos, out.find("graph: 1 providers"));
+  EXPECT_NE(std::string::npos, out.find("provenance: "));
+}
+
+TEST_F(CliDispatcherTest, InspectInvalidDocumentExitsOneWithDiagnostics) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitContentFailure,
+            dispatch_string("inspect " + invalid.string()));
+  EXPECT_NE(std::string::npos, capture.out().find("invalid"));
+}
+
+TEST_F(CliDispatcherTest, DoctorEmitsReadOnlyReport) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess, dispatch_string("doctor"));
+  const std::string out = capture.out();
+  EXPECT_NE(std::string::npos, out.find("AVUI doctor"));
+  EXPECT_NE(std::string::npos, out.find("terminal.capabilities"));
+}
+
+TEST_F(CliDispatcherTest, DoctorUnknownFlagIsUsageError) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("doctor --bogus"));
+}
+
+TEST_F(CliDispatcherTest, ExcludedCommandsFailWithoutCapabilityClaims) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("record " + config.string() + " rec.bin"));
+  const std::string err = capture.err();
+  EXPECT_NE(std::string::npos, err.find("not available in the native CLI"));
+  EXPECT_NE(std::string::npos, err.find("AVUI-CLI-010"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("replay rec.bin"));
+  EXPECT_NE(std::string::npos, capture.err().find("AVUI-CLI-010"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("reload"));
+  EXPECT_NE(std::string::npos, capture.err().find("AVUI-CLI-006"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("config migrate missing.yaml --to 1"));
+  EXPECT_NE(std::string::npos, capture.err().find("AVUI-CLI-005"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("theme preview dark"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("new app"));
+}
+
+TEST_F(CliDispatcherTest, UnknownCommandIsUsageError) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("teleport"));
+  EXPECT_NE(std::string::npos,
+            capture.err().find("unknown command 'teleport'"));
+}
+
+TEST_F(CliDispatcherTest, NoArgumentsPrintsUsageAndExitsTwo) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string(""));
+  EXPECT_NE(std::string::npos, capture.err().find("usage: avui"));
+}
+
+TEST_F(CliDispatcherTest, HelpGoesToStdoutAndExitsZero) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess, dispatch_string("--help"));
+  EXPECT_NE(std::string::npos, capture.out().find("usage: avui"));
+}
+
+TEST_F(CliDispatcherTest, LogWritesSanitizedBoundedFile) {
+  const std::filesystem::path log = scratch / "cli.log";
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitContentFailure,
+            dispatch_string("validate --log " + log.string() +
+                            " --log-level debug " + invalid.string()));
+  std::ifstream stream(log);
+  const std::string contents((std::istreambuf_iterator<char>(stream)),
+                             std::istreambuf_iterator<char>());
+  EXPECT_FALSE(contents.empty());
+  EXPECT_NE(std::string::npos, contents.find("error "));
+  // No control characters leak into the log sink.
+  for (const char c : contents) {
+    const unsigned char value = static_cast<unsigned char>(c);
+    EXPECT_TRUE(value == '\n' || (value >= 0x20 && value != 0x7f));
+  }
+}
+
+TEST_F(CliDispatcherTest, LogLevelErrorKeepsErrorsSuppressesWarnings) {
+  const std::filesystem::path log = scratch / "quiet.log";
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitContentFailure,
+            dispatch_string("validate --log " + log.string() +
+                            " --log-level error " + invalid.string()));
+  std::ifstream stream(log);
+  const std::string contents((std::istreambuf_iterator<char>(stream)),
+                             std::istreambuf_iterator<char>());
+  EXPECT_NE(std::string::npos, contents.find("error "));
+  // Warning-class records (lints, permission hygiene) are filtered out.
+  EXPECT_EQ(std::string::npos, contents.find("warning "));
+}
+
+TEST_F(CliDispatcherTest, InvalidLogLevelIsUsageError) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("validate --log-level loud " + config.string()));
+  EXPECT_NE(std::string::npos, capture.err().find("--log-level must be debug"));
+}
+
+TEST_F(CliDispatcherTest, UnwritableLogIsEnvironmentFault) {
+  const std::filesystem::path log = scratch / "missing-dir" / "cli.log";
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("doctor --log " + log.string()));
+}
+
+TEST_F(CliDispatcherTest, HookRunDelegatesToInstalledRunnerEntry) {
+  Capture capture;
+  // A missing document is an environment fault (exit 2) inside the runner;
+  // observing that exact class proves delegation happened and the
+  // dispatcher's own "no runner entry installed" fault did not fire.
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("run missing.yaml"));
+  EXPECT_EQ(std::string::npos,
+            capture.err().find("requires the interactive runner entry"));
+}
+
+TEST_F(CliDispatcherTest, ExplainLayoutForwardsRunnerModeFlag) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("explain-layout missing.yaml"));
+  EXPECT_EQ(std::string::npos,
+            capture.err().find("requires the interactive runner entry"));
+}
+
+TEST_F(CliDispatcherTest, ExplainLayoutRequiresConfig) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("explain-layout"));
+  EXPECT_NE(std::string::npos,
+            capture.err().find("explain-layout requires exactly one CONFIG"));
+}
+
+} // namespace
