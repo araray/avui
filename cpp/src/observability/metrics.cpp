@@ -30,6 +30,7 @@ const std::vector<MetricDescriptor> &build_catalog() {
     const std::vector<std::string> provider_dim{"provider"};
     const std::vector<std::string> command_dim{"command"};
     const std::vector<std::string> query_dim{"query"};
+    const std::vector<std::string> model_dim{"model"};
     const std::vector<std::string> class_source{"class", "source"};
     const std::vector<std::string> reload_dims{"outcome", "delta_class"};
     const std::string duration = "duration_ms";
@@ -70,6 +71,12 @@ const std::vector<MetricDescriptor> &build_catalog() {
     add("avui.config.reload.apply_ms", K::Histogram, {}, duration);
     add("avui.config.reload.rollback_ms", K::Histogram, {}, duration);
     add("avui.config.generation", K::Gauge);
+    add("avui.model.buffer.capacity", K::Gauge, model_dim);
+    add("avui.model.buffer.ingested", K::Counter, model_dim);
+    add("avui.model.buffer.dropped", K::Counter, model_dim);
+    add("avui.model.buffer.summarized", K::Counter, model_dim);
+    add("avui.model.malformed", K::Counter, model_dim);
+    add("avui.model.key_collisions", K::Counter, model_dim);
     add("avui.telemetry.frame_paint_ms", K::Histogram, query_dim, duration);
     add("avui.telemetry.provider_errors", K::Counter, query_dim);
     add("avui.telemetry.invalidations", K::Counter, query_dim);
