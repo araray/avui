@@ -496,6 +496,22 @@ TEST_F(RegistryFixture, StateVersionZeroForbidsStateMetadata) {
               std::string::npos);
 }
 
+// Persisted-state metadata is opt-in (ADR-0004 §3): a registration with
+// neither declared fields nor migrations keeps its historical meaning and is
+// not held to the widget-state chain contract.
+TEST_F(RegistryFixture, RegistrationsWithoutStateMetadataAreNotHeldToTheChain) {
+    WidgetRegistration inert = make_registration("sparkline-legacy");
+    inert.factory = [] { return std::make_unique<Sparkline>(); };
+    inert.state_version = 1;
+    inert.minimum_state_version = 5;
+    EXPECT_TRUE(registry.add(inert).ok);
+
+    WidgetRegistration legacy_zero = make_registration("sparkline-legacy-zero");
+    legacy_zero.factory = [] { return std::make_unique<Sparkline>(); };
+    legacy_zero.state_version = 0;
+    EXPECT_TRUE(registry.add(legacy_zero).ok);
+}
+
 TEST_F(RegistryFixture, PersistedFieldsRequireUniqueKeysAndValidDefaults) {
     WidgetRegistration base = make_registration("sparkline-fields");
     base.factory = [] { return std::make_unique<Sparkline>(); };

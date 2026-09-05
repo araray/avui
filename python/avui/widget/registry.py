@@ -308,17 +308,18 @@ def _validate(registration: WidgetRegistration) -> RegistrationResult:
             f"must equal registered id {registration.config_schema!r}",
         )
     if registration.state_version == 0:
-        if (
-            registration.persisted_fields
-            or registration.state_migrations
-            or registration.minimum_state_version != 0
-        ):
+        if registration.persisted_fields or registration.state_migrations:
             return RegistrationResult(
                 False,
                 f"widget.registry.state: {registration.name!r} declares state "
                 "version 0 (no persisted state) and cannot declare persisted "
                 "fields or migrations (AVUI-WID-033)",
             )
+        return RegistrationResult(True)
+    if not registration.persisted_fields and not registration.state_migrations:
+        # Persisted-state metadata is opt-in (ADR-0004 §3): a registration
+        # with neither declared fields nor migrations keeps its historical
+        # meaning and is not held to the widget-state chain contract.
         return RegistrationResult(True)
     if registration.minimum_state_version > registration.state_version:
         return RegistrationResult(

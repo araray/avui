@@ -271,6 +271,21 @@ def test_registration_rejects_state_version_zero_with_state_metadata() -> None:
     assert not _accepted(replace(_sparkline_registration(), state_version=0))
 
 
+def test_registration_without_state_metadata_keeps_historical_meaning() -> None:
+    # Persisted-state metadata is opt-in (ADR-0004 §3): a registration with
+    # neither declared fields nor migrations is not held to the widget-state
+    # chain contract, matching the native registry.
+    inert = replace(
+        _sparkline_registration(),
+        state_version=1,
+        persisted_fields=[],
+        state_migrations={},
+    )
+    assert _accepted(inert)
+    assert _accepted(replace(inert, minimum_state_version=5))
+    assert _accepted(replace(inert, state_version=0, minimum_state_version=0))
+
+
 def test_registration_rejects_duplicate_persisted_field_keys() -> None:
     base = _sparkline_registration()
     assert not _accepted(
