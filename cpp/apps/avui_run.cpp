@@ -1158,7 +1158,7 @@ int run(const Options &options) {
 
 } // namespace
 
-int main(int argc, char **argv) {
+int avui_runner_entry(int argc, char **argv) {
   try {
     const Options options = parse_options(argc, argv);
     if (options.help) {
