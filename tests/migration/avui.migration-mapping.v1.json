@@ -438,7 +438,7 @@
     "summary": "Command strings are converted to argv providers only when tokenization without a shell succeeds and no shell interpreter or shell wrapper is involved (AVUI-MAINT-023).",
     "quarantined_forms": [
       "commands containing shell syntax (pipes, redirection, command substitution, expansions, newlines)",
-      "commands whose executable is a shell interpreter (sh, bash, dash, ash, zsh, ksh, csh, tcsh, fish, cmd, cmd.exe, powershell, pwsh and full-path spellings)",
+      "commands whose executable is a shell interpreter (sh, bash, dash, zsh, ksh, csh, tcsh, fish, cmd, cmd.exe, powershell, powershell.exe, pwsh, pwsh.exe and full-path spellings of these basenames)",
       "commands routed through shell wrappers (env, nice, nohup, setsid, sudo, doas, command, timeout, busybox, start) that reach a shell interpreter",
       "commands that cannot be tokenized safely without a shell",
       "empty or non-textual commands"
