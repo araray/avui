@@ -33,9 +33,11 @@ if TYPE_CHECKING:
     from avui.events.router import EventRouter
     from avui.focus.manager import FocusManager
     from avui.layout.engine import LayoutEngine
+    from avui.observability.session import ObservabilitySession
     from avui.render.pipeline import FramePipeline
     from avui.runtime.application import AppState, Application as RuntimeApplication
     from avui.runtime.clock import Clock
+    from avui.runtime.diagnostics import RuntimeDiagnostics
     from avui.runtime.event import Event
     from avui.runtime.queue import PostResult
     from avui.runtime.session import RuntimeSession
@@ -110,6 +112,7 @@ class Application:
         cpu_payload_limit: int = 16 * 1024 * 1024,
         strict_stdio: bool = False,
         stdio_diagnostic_sink: Callable[[str], None] | None = None,
+        observability: "ObservabilitySession | None" = None,
     ) -> None:
         if not isinstance(title, str):
             raise ArgumentError(
@@ -175,6 +178,16 @@ class Application:
             raise ArgumentError(
                 "Application stdio diagnostic sink must be callable or None",
                 parameter="stdio_diagnostic_sink",
+                source="avui.Application",
+            )
+        from avui.observability.session import ObservabilitySession as _Session
+
+        if observability is not None and not isinstance(
+            observability, _Session
+        ):
+            raise ArgumentError(
+                "Application observability must be an ObservabilitySession or None",
+                parameter="observability",
                 source="avui.Application",
             )
 
@@ -243,6 +256,18 @@ class Application:
         )
         self.commands: CommandRegistry = CommandRegistry(emitter)
         self.providers: ProviderManager = ProviderManager(self._runtime)
+        from avui.runtime.diagnostics import (
+            InvalidationDiagnostics,
+            RuntimeDiagnostics,
+        )
+
+        self._observability = observability
+        self._diagnostics = RuntimeDiagnostics(
+            self._runtime,
+            provider_manager=self.providers,
+            observability=observability,
+            invalidations=InvalidationDiagnostics(),
+        )
 
         async def run_provider_blocking(work: Callable[[], object]) -> object:
             return await self.workers.run_blocking(work)
@@ -332,6 +357,17 @@ class Application:
         """Return bounded terminal-active standard-stream diagnostics."""
 
         return tuple(self._stdio_diagnostics)
+
+    @property
+    def runtime_diagnostics(self) -> "RuntimeDiagnostics":
+        """The schema-versioned runtime diagnostics collector (RUN-041/042)."""
+
+        return self._diagnostics
+
+    def _note_widget_invalidation(
+        self, invalidation_class: str, widget_id: str
+    ) -> None:
+        self._diagnostics.note_widget_invalidation(invalidation_class, widget_id)
 
     def _application_address(self) -> str:
         return f"avui://app/{quote(self._id, safe='-._~')}"
@@ -782,9 +818,17 @@ class Application:
                     widget_workers=self._runtime.widget_workers,
                     provider_manager=self.providers,
                     binding_engine=self._binding_engine,
+                    invalidation_sink=self._note_widget_invalidation,
                 )
             )
             tree_reference = tree
+            pipeline.set_frame_observer(
+                lambda _frame: tree_reference.note_frame_committed()
+            )
+            if self._observability is not None:
+                session_frame_sink = self._diagnostics.collect_frame_metrics
+            else:
+                session_frame_sink = None
             pipeline.set_frame_observer(
                 lambda _frame: tree_reference.note_frame_committed()
             )
@@ -804,6 +848,8 @@ class Application:
                     stdio_diagnostic_sink=record_stdio_diagnostic,
                 ),
             )
+            if session_frame_sink is not None:
+                session.set_frame_metrics_sink(session_frame_sink)
 
             def dispatch_event(event: Event) -> None:
                 router.dispatch_input(event)

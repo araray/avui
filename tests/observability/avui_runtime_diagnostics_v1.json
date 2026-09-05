@@ -1,0 +1,288 @@
+{
+  "schema": "avui.runtime.diagnostics/v1",
+  "purpose": "Cross-runtime conformance corpus for the AVUI runtime diagnostics feed (AVUI-RUN-041/042; AVUI-OBS-006/008/009/010). Consumed byte-identically by python/tests/test_runtime_diagnostics.py and cpp/tests/runtime/test_runtime_diagnostics.cpp: the same driver operations run against each runtime's real Application, queue, scheduler, ViewRegistry, and invalidation collector, and the canonical JSON snapshots must be byte-identical. Provider and worker sections are driven by real objects per runtime; their entry key spellings are frozen in sectionKeys and asserted against live sections in both suites.",
+  "lanes": [
+    "lifecycle",
+    "input",
+    "provider",
+    "timer",
+    "internal"
+  ],
+  "scopeKinds": [
+    "application",
+    "binding",
+    "command",
+    "provider",
+    "view",
+    "widget"
+  ],
+  "invalidationClasses": [
+    "semantics",
+    "paint",
+    "style",
+    "arrange",
+    "measure",
+    "tree",
+    "full"
+  ],
+  "defaults": {
+    "lifecycleHistoryCapacity": 64,
+    "invalidationHistoryCapacity": 1024,
+    "callSiteMaxBytes": 128,
+    "idMaxBytes": 256,
+    "reasonMaxBytes": 256,
+    "scopeWalkMaxNodes": 4096,
+    "scopeWalkMaxDepth": 64,
+    "schedulerNoTimerMs": -1
+  },
+  "sectionKeys": {
+    "providerManager": [
+      "closed",
+      "counters",
+      "providers"
+    ],
+    "providerEntry": [
+      "consecutiveFailures",
+      "dropped",
+      "failures",
+      "id",
+      "latencyMs",
+      "malformed",
+      "restarts",
+      "samples",
+      "staleAfterMs",
+      "staleMs",
+      "state"
+    ],
+    "providerManagerCounters": [
+      "flowDeferred",
+      "flowPauses",
+      "flowResumes",
+      "orderedDropped",
+      "sampleCallbackFailures",
+      "sampleQueueRejected",
+      "sampleRecovered",
+      "stateCallbackFailures",
+      "stateDropped",
+      "stateObserverFailures",
+      "stateQueueRejected",
+      "stateRecovered"
+    ],
+    "workers": [
+      "runId",
+      "shuttingDown",
+      "workers"
+    ],
+    "workerEntry": [
+      "heartbeatAgeMs",
+      "lastFailure",
+      "missedHeartbeats",
+      "nextRestartMs",
+      "restartAttempts",
+      "status",
+      "viewId"
+    ]
+  },
+  "snapshotCases": [
+    {
+      "name": "queue-lanes-counters-and-bounds",
+      "config": {},
+      "steps": [
+        {
+          "op": "post",
+          "lane": "input",
+          "count": 3,
+          "coalesceKey": "resize"
+        },
+        {
+          "op": "post",
+          "lane": "provider",
+          "count": 2
+        },
+        {
+          "op": "postFlood",
+          "lane": "timer",
+          "count": 520
+        },
+        {
+          "op": "postFlood",
+          "lane": "input",
+          "count": 300,
+          "coalesceKey": "resize"
+        },
+        {
+          "op": "postFlood",
+          "lane": "lifecycle",
+          "count": 64
+        },
+        {
+          "op": "missedTicks",
+          "count": 2
+        },
+        {
+          "op": "drain",
+          "budget": 64
+        }
+      ],
+      "expected": "{\"application\":{\"appId\":\"diag-app\",\"lifecycleHistory\":[],\"lifecycleHistoryEvicted\":0,\"shutdownReason\":\"\",\"state\":\"CREATED\"},\"collectionFailures\":0,\"frameStats\":null,\"generatedMs\":0,\"invalidations\":{\"capacity\":1024,\"countsByClass\":{\"arrange\":0,\"full\":0,\"measure\":0,\"paint\":0,\"semantics\":0,\"style\":0,\"tree\":0},\"evicted\":0,\"history\":[]},\"providerManager\":null,\"queue\":{\"lanes\":{\"input\":{\"accepted\":1,\"coalesced\":302,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"internal\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"lifecycle\":{\"accepted\":63,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":1},\"provider\":{\"accepted\":2,\"coalesced\":0,\"depth\":2,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"timer\":{\"accepted\":512,\"coalesced\":0,\"depth\":512,\"dropped\":0,\"missed\":2,\"overflowCollapsed\":0}},\"runtimeSuspended\":false,\"shutdownAdmission\":false,\"totalDepth\":514},\"scheduler\":{\"nextDeadlineMs\":-1,\"timers\":0},\"schema\":\"avui.runtime.diagnostics/v1\",\"scopes\":{\"census\":{\"application\":1,\"binding\":0,\"command\":0,\"provider\":0,\"view\":0,\"widget\":0},\"tasks\":{\"active\":0,\"cancelled\":0,\"completed\":0,\"failed\":0,\"forced\":0,\"timers\":0},\"walkTruncated\":false},\"views\":[],\"workers\":null}"
+    },
+    {
+      "name": "view-lifecycle-and-scheduler",
+      "config": {},
+      "steps": [
+        {
+          "op": "advance",
+          "ms": 10
+        },
+        {
+          "op": "view",
+          "id": "secondary",
+          "action": "add"
+        },
+        {
+          "op": "view",
+          "id": "main",
+          "action": "add"
+        },
+        {
+          "op": "advance",
+          "ms": 5
+        },
+        {
+          "op": "view",
+          "id": "main",
+          "action": "transition",
+          "to": "ACTIVE",
+          "reason": "startup focus"
+        },
+        {
+          "op": "timer",
+          "delayMs": 50
+        },
+        {
+          "op": "timer",
+          "delayMs": 50
+        },
+        {
+          "op": "schedulerRunDue"
+        },
+        {
+          "op": "drain",
+          "budget": 8
+        },
+        {
+          "op": "advance",
+          "ms": 50
+        },
+        {
+          "op": "schedulerRunDue"
+        },
+        {
+          "op": "drain",
+          "budget": 8
+        },
+        {
+          "op": "view",
+          "id": "main",
+          "action": "transition",
+          "to": "INACTIVE",
+          "reason": "switch"
+        },
+        {
+          "op": "view",
+          "id": "secondary",
+          "action": "transition",
+          "to": "ACTIVE",
+          "reason": "switch"
+        }
+      ],
+      "expected": "{\"application\":{\"appId\":\"diag-app\",\"lifecycleHistory\":[],\"lifecycleHistoryEvicted\":0,\"shutdownReason\":\"\",\"state\":\"CREATED\"},\"collectionFailures\":0,\"frameStats\":null,\"generatedMs\":65,\"invalidations\":{\"capacity\":1024,\"countsByClass\":{\"arrange\":0,\"full\":0,\"measure\":0,\"paint\":0,\"semantics\":0,\"style\":0,\"tree\":0},\"evicted\":0,\"history\":[]},\"providerManager\":null,\"queue\":{\"lanes\":{\"input\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"internal\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"lifecycle\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"provider\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"timer\":{\"accepted\":2,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0}},\"runtimeSuspended\":false,\"shutdownAdmission\":false,\"totalDepth\":0},\"scheduler\":{\"nextDeadlineMs\":-1,\"timers\":0},\"schema\":\"avui.runtime.diagnostics/v1\",\"scopes\":{\"census\":{\"application\":1,\"binding\":0,\"command\":0,\"provider\":0,\"view\":2,\"widget\":0},\"tasks\":{\"active\":0,\"cancelled\":0,\"completed\":0,\"failed\":0,\"forced\":0,\"timers\":0},\"walkTruncated\":false},\"views\":[{\"availability\":\"AVAILABLE\",\"history\":[{\"from\":\"INACTIVE\",\"reason\":\"startup focus\",\"sequence\":1,\"to\":\"ACTIVE\",\"tsMs\":15},{\"from\":\"ACTIVE\",\"reason\":\"switch\",\"sequence\":5,\"to\":\"INACTIVE\",\"tsMs\":65}],\"id\":\"main\",\"stale\":false,\"state\":\"INACTIVE\"},{\"availability\":\"AVAILABLE\",\"history\":[{\"from\":\"INACTIVE\",\"reason\":\"switch\",\"sequence\":6,\"to\":\"ACTIVE\",\"tsMs\":65}],\"id\":\"secondary\",\"stale\":false,\"state\":\"ACTIVE\"}],\"workers\":null}"
+    },
+    {
+      "name": "invalidation-history-bounds-and-sanitization",
+      "config": {
+        "invalidationHistoryCapacity": 4
+      },
+      "steps": [
+        {
+          "op": "invalidateFlood",
+          "class": "paint",
+          "count": 6,
+          "widgetId": "flood"
+        },
+        {
+          "op": "invalidate",
+          "class": "style",
+          "widgetId": "alpha",
+          "callSite": "property.py:559"
+        },
+        {
+          "op": "invalidate",
+          "class": "paint",
+          "widgetId": "beta  widget",
+          "callSite": "\trender\tloop.py:88"
+        },
+        {
+          "op": "invalidate",
+          "class": "semantics"
+        },
+        {
+          "op": "invalidate",
+          "class": "tree",
+          "widgetId": "gamma",
+          "callSite": "tree.py:1612"
+        }
+      ],
+      "expected": "{\"application\":{\"appId\":\"diag-app\",\"lifecycleHistory\":[],\"lifecycleHistoryEvicted\":0,\"shutdownReason\":\"\",\"state\":\"CREATED\"},\"collectionFailures\":0,\"frameStats\":null,\"generatedMs\":0,\"invalidations\":{\"capacity\":4,\"countsByClass\":{\"arrange\":0,\"full\":0,\"measure\":0,\"paint\":7,\"semantics\":1,\"style\":1,\"tree\":1},\"evicted\":6,\"history\":[{\"callSite\":\"property.py:559\",\"class\":\"style\",\"sequence\":7,\"widgetId\":\"alpha\"},{\"callSite\":\" render loop.py:88\",\"class\":\"paint\",\"sequence\":8,\"widgetId\":\"beta  widget\"},{\"callSite\":null,\"class\":\"semantics\",\"sequence\":9,\"widgetId\":null},{\"callSite\":\"tree.py:1612\",\"class\":\"tree\",\"sequence\":10,\"widgetId\":\"gamma\"}]},\"providerManager\":null,\"queue\":{\"lanes\":{\"input\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"internal\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"lifecycle\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"provider\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"timer\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0}},\"runtimeSuspended\":false,\"shutdownAdmission\":false,\"totalDepth\":0},\"scheduler\":{\"nextDeadlineMs\":-1,\"timers\":0},\"schema\":\"avui.runtime.diagnostics/v1\",\"scopes\":{\"census\":{\"application\":1,\"binding\":0,\"command\":0,\"provider\":0,\"view\":0,\"widget\":0},\"tasks\":{\"active\":0,\"cancelled\":0,\"completed\":0,\"failed\":0,\"forced\":0,\"timers\":0},\"walkTruncated\":false},\"views\":[],\"workers\":null}"
+    },
+    {
+      "name": "mixed-runtime-snapshot",
+      "config": {},
+      "steps": [
+        {
+          "op": "advance",
+          "ms": 4
+        },
+        {
+          "op": "appTransition",
+          "to": "VALIDATING",
+          "reason": "startup"
+        },
+        {
+          "op": "appTransition",
+          "to": "STARTING",
+          "reason": "validation complete"
+        },
+        {
+          "op": "view",
+          "id": "main",
+          "action": "add"
+        },
+        {
+          "op": "view",
+          "id": "main",
+          "action": "transition",
+          "to": "ACTIVE",
+          "reason": "first frame"
+        },
+        {
+          "op": "post",
+          "lane": "input",
+          "count": 2,
+          "coalesceKey": "key"
+        },
+        {
+          "op": "invalidate",
+          "class": "arrange",
+          "widgetId": "root",
+          "callSite": "layout engine"
+        },
+        {
+          "op": "timer",
+          "delayMs": 100
+        }
+      ],
+      "expected": "{\"application\":{\"appId\":\"diag-app\",\"lifecycleHistory\":[{\"from\":\"CREATED\",\"observedSequence\":1,\"reason\":\"startup\",\"sequence\":1,\"to\":\"VALIDATING\"},{\"from\":\"VALIDATING\",\"observedSequence\":2,\"reason\":\"validation complete\",\"sequence\":2,\"to\":\"STARTING\"}],\"lifecycleHistoryEvicted\":0,\"shutdownReason\":\"\",\"state\":\"STARTING\"},\"collectionFailures\":0,\"frameStats\":null,\"generatedMs\":4,\"invalidations\":{\"capacity\":1024,\"countsByClass\":{\"arrange\":1,\"full\":0,\"measure\":0,\"paint\":0,\"semantics\":0,\"style\":0,\"tree\":0},\"evicted\":0,\"history\":[{\"callSite\":\"layout engine\",\"class\":\"arrange\",\"sequence\":1,\"widgetId\":\"root\"}]},\"providerManager\":null,\"queue\":{\"lanes\":{\"input\":{\"accepted\":1,\"coalesced\":1,\"depth\":1,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"internal\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"lifecycle\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"provider\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0},\"timer\":{\"accepted\":0,\"coalesced\":0,\"depth\":0,\"dropped\":0,\"missed\":0,\"overflowCollapsed\":0}},\"runtimeSuspended\":false,\"shutdownAdmission\":false,\"totalDepth\":1},\"scheduler\":{\"nextDeadlineMs\":104,\"timers\":1},\"schema\":\"avui.runtime.diagnostics/v1\",\"scopes\":{\"census\":{\"application\":1,\"binding\":0,\"command\":0,\"provider\":0,\"view\":1,\"widget\":0},\"tasks\":{\"active\":0,\"cancelled\":0,\"completed\":0,\"failed\":0,\"forced\":0,\"timers\":0},\"walkTruncated\":false},\"views\":[{\"availability\":\"AVAILABLE\",\"history\":[{\"from\":\"INACTIVE\",\"reason\":\"first frame\",\"sequence\":3,\"to\":\"ACTIVE\",\"tsMs\":4}],\"id\":\"main\",\"stale\":false,\"state\":\"ACTIVE\"}],\"workers\":null}"
+    }
+  ]
+}

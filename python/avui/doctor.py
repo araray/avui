@@ -401,8 +401,69 @@ def _secrets_check() -> dict[str, Any]:
     )
 
 
-def build_doctor_report(plugin_paths: Sequence[Path] = ()) -> dict[str, Any]:
-    """Inspect runtime prerequisites without creating or changing any paths."""
+def _runtime_diagnostics_check(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+    """Summarize an injected runtime diagnostics snapshot (AVUI-OBS-006).
+
+    Only a bounded structural summary is retained here; the full snapshot
+    stays queryable through the neutral diagnostics API and the control
+    plane, and the check stays strictly diagnostic-only.
+    """
+
+    application = snapshot.get("application")
+    queue = snapshot.get("queue")
+    provider_manager = snapshot.get("providerManager")
+    workers = snapshot.get("workers")
+    schema = snapshot.get("schema")
+    details: dict[str, Any] = {
+        "schema": schema,
+        "application_state": (
+            application.get("state") if isinstance(application, Mapping) else None
+        ),
+        "queue_total_depth": (
+            queue.get("totalDepth") if isinstance(queue, Mapping) else None
+        ),
+        "provider_count": (
+            len(provider_manager.get("providers", ()))
+            if isinstance(provider_manager, Mapping)
+            else 0
+        ),
+        "worker_count": (
+            len(workers.get("workers", ())) if isinstance(workers, Mapping) else 0
+        ),
+        "collection_failures": snapshot.get("collectionFailures"),
+    }
+    healthy = (
+        schema == "avui.runtime.diagnostics/v1"
+        and details["application_state"] is not None
+        and details["queue_total_depth"] is not None
+    )
+    return _check(
+        "runtime.diagnostics",
+        "ok" if healthy else "warning",
+        "runtime diagnostics snapshot is available"
+        if healthy
+        else "runtime diagnostics snapshot is unavailable or not schema-versioned",
+        details,
+        ()
+        if healthy
+        else (
+            "attach an observability-enabled runtime diagnostics collector to "
+            "the embedding host",
+        ),
+    )
+
+
+def build_doctor_report(
+    plugin_paths: Sequence[Path] = (),
+    *,
+    runtime_diagnostics: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Inspect runtime prerequisites without creating or changing any paths.
+
+    ``runtime_diagnostics`` is an optional schema-versioned runtime snapshot
+    (``avui.runtime.diagnostics/v1``) injected by an embedding host; the
+    standalone CLI passes none and never constructs a runtime (AVUI-CLI-011).
+    """
 
     terminal, interactive = _terminal_check()
     checks = [
@@ -413,6 +474,8 @@ def build_doctor_report(plugin_paths: Sequence[Path] = ()) -> dict[str, Any]:
         _plugins_check(plugin_paths),
         _secrets_check(),
     ]
+    if runtime_diagnostics is not None:
+        checks.append(_runtime_diagnostics_check(runtime_diagnostics))
     status = (
         "error"
         if any(item["status"] == "error" for item in checks)

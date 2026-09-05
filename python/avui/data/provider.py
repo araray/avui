@@ -746,6 +746,7 @@ class Provider(ABC):
         self._has_good_sample = False
         self._context: ProviderContext | None = None
         self._last_poll_start_ms = 0
+        self._last_poll_duration_ms: int | None = None
         self._poll_timer = 0
         self._stale_timer = 0
         self._flow_paused = False
@@ -878,6 +879,11 @@ class Provider(ABC):
     @property
     def last_good_timestamp_ms(self) -> int:
         return self._last_good_timestamp_ms if self._has_good_sample else 0
+
+    @property
+    def last_poll_duration_ms(self) -> int | None:
+        """Duration of the most recent completed poll, or None before one."""
+        return self._last_poll_duration_ms
 
     def _increment_counter(self, name: str, amount: int = 1) -> None:
         if name not in ProviderCounters.__dataclass_fields__:
@@ -1356,6 +1362,7 @@ class Provider(ABC):
         except Exception as error:
             result = PollResult.failure(_safe_failure_digest(error))
         result.duration_ms = self.now_ms - self._last_poll_start_ms
+        self._last_poll_duration_ms = result.duration_ms
         ok = result.ok
         degraded = result.degraded
         no_sample = result.no_sample
