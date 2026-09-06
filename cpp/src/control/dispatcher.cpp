@@ -46,8 +46,8 @@ void require_text(std::string_view value, std::string_view field) {
 
 bool known_category(std::string_view category) {
   static const std::set<std::string> values = {
-      "property", "widget",      "provider", "view",
-      "backend",  "application", "protocol", "capability"};
+      "config",  "property",    "widget",   "provider",  "view",
+      "backend", "application", "protocol", "capability"};
   return values.count(std::string(category)) != 0;
 }
 
@@ -506,6 +506,7 @@ std::optional<GrantId> grant_id_for_capability(std::string_view capability) {
       {"approval.manage", GrantId::ApprovalManage},
       {"process.execute", GrantId::ProviderExec},
       {"process.spawn", GrantId::ProviderExec},
+      {"config.reload", GrantId::ConfigReload},
   };
   const auto found = values.find(capability);
   return found == values.end() ? std::optional<GrantId>{}
@@ -1292,13 +1293,13 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                     "approval capability cannot issue a control grant",
                     nlohmann::json{{"capability", record.request.capability}}));
           }
-          grant = CapabilityGrant{
-              *requested_grant,
-              *scope == ApprovalScope::Session
-                  ? "*"
-                  : (record.request.capability_resource.empty()
-                         ? record.request.target
-                         : record.request.capability_resource)};
+          grant =
+              CapabilityGrant{*requested_grant,
+                              *scope == ApprovalScope::Session
+                                  ? "*"
+                                  : (record.request.capability_resource.empty()
+                                         ? record.request.target
+                                         : record.request.capability_resource)};
           grant->validate();
         }
       }
@@ -1742,11 +1743,10 @@ void ControlDispatcher::State::approval_terminal(const ApprovalRecord &record) {
           ++selected->counters.consent_denied;
         }
         ControlOutcome outcome = ControlOutcome::failure(
-            envelope,
-            error(ControlErrorCode::ConsentDenied, "capability", true,
-                  "remembered capability could not be revalidated",
-                  nlohmann::json{{"approval", record.address},
-                                 {"target", envelope.target}}));
+            envelope, error(ControlErrorCode::ConsentDenied, "capability", true,
+                            "remembered capability could not be revalidated",
+                            nlohmann::json{{"approval", record.address},
+                                           {"target", envelope.target}}));
         selected->deliver(envelope, parked_request.completion,
                           std::move(outcome), record.address);
         return;
@@ -3145,12 +3145,12 @@ ControlDispatcher::ControlDispatcher(
     : queue_(&queue),
       state_(std::make_shared<State>(
           queue, scheduler, std::move(resolver), sessions, approvals, audit,
-          policy ? std::move(policy)
-                 : std::make_shared<CapabilityPolicyEngine>(
-                       CapabilityPolicyEngine::Resolver{},
-                       data::RedactionPolicy{},
-                       approvals != nullptr ? approvals->remembered_policy()
-                                            : nullptr))) {
+          policy
+              ? std::move(policy)
+              : std::make_shared<CapabilityPolicyEngine>(
+                    CapabilityPolicyEngine::Resolver{}, data::RedactionPolicy{},
+                    approvals != nullptr ? approvals->remembered_policy()
+                                         : nullptr))) {
   if (state_->resolver == nullptr) {
     throw std::invalid_argument("control dispatcher resolver must not be null");
   }

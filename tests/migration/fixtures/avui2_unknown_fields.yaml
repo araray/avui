@@ -1,0 +1,45 @@
+windows:
+  - id: probe
+    name: Unknown Field Probe
+    position: [0, 0]
+    size: [80, 24]
+    theme: legacy-dark
+    components:
+      - id: status
+        type: LabelComponent
+        text: Ready
+        position: [1, 1]
+        size: [30, 1]
+        foreground_color: 3
+        blink: true
+        on_click: "app.focus_main"
+      - id: load
+        type: ProgressBarComponent
+        position: [1, 3]
+        size: [40, 1]
+        max_value: 100
+        command:
+          type: current_value
+          cmd: "printf 42"
+          update_interval: 1
+          retry_policy: exponential
+      - id: jobs
+        type: TableComponent
+        position: [1, 5]
+        size: [60, 8]
+        columns:
+          - {name: Job, width: 20}
+          - {name: State, width: 12}
+        rows:
+          - [build, running, worker-1, 2m]
+          - [index, waiting]
+        filters:
+          state: running
+        sort_key: state
+        show_headers: true
+      - id: notes
+        type: TextBoxComponent
+        position: [1, 15]
+        size: [60, 4]
+        content: "Static notes retained verbatim."
+        on_change: "app.notes_changed"

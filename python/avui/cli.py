@@ -8,6 +8,7 @@ import os
 import stat
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Sequence, TextIO, cast
 
@@ -24,14 +25,12 @@ from avui.config_schema import (
 
 from .config import (
     CompositionOptions,
-    ConfigMigrationError,
     ConstructionPlanOptions,
     ConstructionResult,
     DeclarativeRuntimeHost,
     LayoutContentError,
     LayoutExplanationError,
     LayoutSelectorError,
-    MIGRATION_REPORT_SCHEMA,
     PlainRenderError,
     RegistryValidationOptions,
     RuntimeHostConfig,
@@ -44,13 +43,24 @@ from .config import (
     build_layout_explanation,
     classify_app_security,
     load_fully_validated_app,
-    load_data_source,
     layout_explanation_text,
     normalize_app_document,
-    migrate_legacy_document,
     render_plain_frame,
 )
+from .cli_migration import configure_migrate_parser, dispatch_config_migrate_command
+from .cli_recording import (
+    configure_record_parser,
+    configure_replay_parser,
+    handle_replay,
+    install_recording_runner,
+)
 from .control import current_implementation_capability_profile
+from .control.reload_client import (
+    ReloadTransport,
+    prepare_reload_document,
+    send_reload_request,
+)
+from .config.reload import ReloadValidationError
 from .doctor import build_doctor_report, write_doctor_report
 from .errors import AvuiError, ErrorCategory
 from .observability import LogCategory, LogLevel, ObservabilityConfig, ObservabilitySession
@@ -68,8 +78,6 @@ from .persistence.recording import (
     RecordingError,
     RecordingIOError,
     RecordingMetadata,
-    load_recording,
-    verify_recording,
 )
 from .runtime import RuntimeSessionConfig
 from .text import ControlPolicy, SanitizeOptions, sanitize
@@ -860,143 +868,49 @@ def _normalize(args: argparse.Namespace) -> int:
     return 0
 
 
-def _migration_output(source: Path, selected: Path | None) -> Path:
-    if selected is not None:
-        return selected
-    suffix = ".json" if source.suffix.lower() == ".json" else ".yaml"
-    return source.with_name(f"{source.stem}.avui{suffix}")
-
-
-def _write_migration_report(
-    report: dict[str, object], output_format: str, stream: TextIO
-) -> None:
-    if output_format == "json":
-        json.dump(report, stream, ensure_ascii=False, indent=2, sort_keys=True)
-        stream.write("\n")
-        return
-    summary = cast(dict[str, object], report["summary"])
-    stream.write(f"migrated: {report['source']} -> {report['output']}\n")
-    stream.write(f"dialect: {report['dialect']}\n")
-    stream.write(f"target: {report['target']}\n")
-    stream.write("validation: valid\n")
-    stream.write(
-        f"actions: {summary['automatic']} automatic, {summary['manual']} manual\n"
-    )
-    for action in cast(list[dict[str, object]], report["actions"]):
-        if action["manual"]:
-            stream.write(
-                f"manual [{action['confidence']}] {action['object_path'] or '/'}: "
-                f"{action['message']}\n"
-            )
-
-
 def _migrate(args: argparse.Namespace) -> int:
+    """Route ``config migrate`` through the integrated B02-M3 adapter.
+
+    The adapter (``avui.cli_migration``) owns the option model, the
+    no-clobber pipeline, and the stable exit classes; the central CLI owns
+    the stream routing: the document stream always goes to stdout, the
+    report goes to stdout (or stderr when the document occupies stdout),
+    and every failure carries its diagnostic on stderr.
+    """
+
     router = getattr(args, "log_router", None)
-    destination = _migration_output(args.config, args.out)
-    if destination.resolve(strict=False) == args.config.resolve(strict=False):
-        _stderr_fault(router, "config migrate refuses to overwrite its input")
-        return 2
-    if destination.exists():
-        _stderr_fault(
-            router,
-            f"config migrate refuses to overwrite existing output: {destination}",
+    arguments = [
+        "migrate",
+        str(args.config),
+        "--to",
+        str(args.target),
+        *(["--out", str(args.out)] if getattr(args, "out", None) else []),
+        *(["--dry-run"] if getattr(args, "dry_run", False) else []),
+        *(["--report", str(args.report)] if getattr(args, "report", None) else []),
+        *(["--force"] if getattr(args, "force", False) else []),
+        *(["--format", str(args.format)] if getattr(args, "format", None) else []),
+    ]
+    report = dispatch_config_migrate_command(arguments)
+    json_format = getattr(args, "format", "text") == "json"
+    if report.document_text is not None:
+        sys.stdout.write(report.document_text)
+    success = report.exit_code == 0
+    stream = sys.stderr if (not success or report.report_to_stderr) else sys.stdout
+    if json_format and report.machine is not None:
+        json.dump(
+            report.machine,
+            stream,
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
         )
-        return 2
-    source_result = load_data_source(args.config)
-    if source_result.document is None or source_result.has_errors:
-        for diagnostic in source_result.diagnostics:
-            location = diagnostic.location
-            sys.stderr.write(
-                f"{location.file}:{location.line}:{location.column}: "
-                f"{diagnostic.severity.value} {diagnostic.code}: {diagnostic.message}\n"
-            )
-            if router is not None:
-                router.diagnostic(
-                    severity=diagnostic.severity.value,
-                    code=diagnostic.code,
-                    message=diagnostic.message,
-                    object_path=diagnostic.object_path,
-                    file=location.file or str(args.config),
-                    line=location.line,
-                    column=location.column,
-                )
-        return 2 if source_result.environment_error else 1
-    try:
-        migrated = migrate_legacy_document(
-            source_result.document.value,
-            source=str(args.config),
-            target=args.target,
-        )
-        serialization_format = (
-            "json" if destination.suffix.lower() == ".json" else "text"
-        )
-        contents = _canonical_text(migrated.document, serialization_format)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            "w",
-            encoding="utf-8",
-            dir=destination.parent,
-            prefix=f".{destination.name}.validation.",
-            suffix=destination.suffix,
-            delete=False,
-        ) as stream:
-            validation_path = Path(stream.name)
-            stream.write(contents)
-            stream.flush()
-            os.fsync(stream.fileno())
-        try:
-            validation = load_fully_validated_app(
-                validation_path,
-                structural_options=StructuralValidationOptions(
-                    strict_unknown_keys=True
-                ),
-                semantic_options=SemanticValidationOptions(strict=False),
-                security_options=SecurityValidationOptions(
-                    trust=TrustStance.INSPECT_ONLY,
-                    no_shell=True,
-                ),
-                construction_options=ConstructionPlanOptions(strict_unknown_keys=True),
-            )
-        finally:
-            validation_path.unlink(missing_ok=True)
-        if not validation.ok:
-            _stderr_fault(router, "migrated output failed current v1 validation")
-            _write_validation_text(validation, destination, sys.stderr, router)
-            return 1
-        contents = _canonical_text(
-            normalize_app_document(validation), serialization_format
-        )
-        _atomic_write_new(destination, contents)
-    except ConfigMigrationError as error:
-        if args.output_format == "json":
-            json.dump(
-                {
-                    "schema": MIGRATION_REPORT_SCHEMA,
-                    "ok": False,
-                    "source": str(args.config),
-                    "target": args.target,
-                    "error": error.to_record(),
-                },
-                sys.stderr,
-                ensure_ascii=False,
-                indent=2,
-                sort_keys=True,
-            )
-            sys.stderr.write("\n")
-        else:
-            _stderr_fault(router, str(error))
-            sys.stderr.write(f"  remediation: {error.remediation}\n")
-        return 1
-    except (OSError, UnicodeError, ValueError) as error:
-        _stderr_fault(
-            router, f"cannot migrate configuration: {_safe_cli_text(error)}"
-        )
-        return 2
-    report = migrated.report.to_json(output=str(destination))
-    report["ok"] = True
-    report["validation"] = {"schema": migrated.document["schema"], "ok": True}
-    _write_migration_report(report, args.output_format, sys.stdout)
-    return 0
+        stream.write("\n")
+    elif not json_format:
+        stream.write(report.human)
+        stream.flush()
+    if not success and router is not None:
+        router.fault(report.human.splitlines()[0] if report.human else "error")
+    return report.exit_code
 
 
 def _declared_count(value: Any, key: str) -> int:
@@ -1138,49 +1052,212 @@ def _write_recording_metadata(metadata: RecordingMetadata, output_format: str) -
 
 
 def _replay(args: argparse.Namespace) -> int:
+    """Route ``replay``/``run --replay`` through the B02-R4 adapter.
+
+    The adapter owns the real reconstruction engines (``--replay-mode``,
+    ``--trust``, interactive scrub) and the stable AVUI-CLI-003 exits; the
+    central run parser spells ``--format`` as ``output_format``, which the
+    adapter reads as ``format``.
+    """
+
+    if not hasattr(args, "format"):
+        args.format = getattr(args, "output_format", "text")
+    return handle_replay(args)
+
+
+_RELOAD_COMMAND_SCHEMA = "avui.control.config.reload/v1"
+_RELOAD_REQUEST_ID = "reload-1"
+_RELOAD_TRACE_ID = "reload-cli-1"
+
+ReloadTransportFactory = Callable[[str], ReloadTransport]
+
+_RELOAD_TRANSPORT_FACTORY: ReloadTransportFactory | None = None
+
+
+def install_reload_transport_factory(factory: ReloadTransportFactory) -> None:
+    """Install the production reload transport (host wiring, ADR-0002 D6.3).
+
+    Without an installed factory the ``reload`` command fails closed at the
+    connect step after the local validation pass — there is no ambient
+    transport and no ambient discovery.
+    """
+
+    global _RELOAD_TRANSPORT_FACTORY
+    _RELOAD_TRANSPORT_FACTORY = factory
+
+
+def _reload_failure_machine(step: str, diagnostic: str) -> dict[str, object]:
+    return {
+        "schema": _RELOAD_COMMAND_SCHEMA,
+        "failure": {"step": step, "diagnostic": diagnostic},
+    }
+
+
+def _reload(args: argparse.Namespace) -> int:
+    """Route ``reload`` through the integrated L2P reload client.
+
+    The option model mirrors the native ``config reload`` adapter: explicit
+    ``--control`` only (no ambient discovery), full inert local validation
+    before any transmission (D3), and the stable D10 exit classes with the
+    step-named diagnostics.
+    """
+
     router = getattr(args, "log_router", None)
-    try:
-        recording = load_recording(args.replay)
-        result = verify_recording(recording)
-    except RecordingIOError as error:
-        _stderr_fault(router, f"cannot read recording: {error}")
-        return 2
-    except RecordingError as error:
-        _stderr_fault(router, f"invalid recording: {error}")
-        return 1
-    try:
-        if args.output_format == "json":
-            json.dump(
-                result.to_json(),
-                sys.stdout,
-                ensure_ascii=False,
-                indent=2,
-                sort_keys=True,
-            )
-            sys.stdout.write("\n")
-        else:
-            state = "verified" if result.ok else "diverged"
-            sys.stdout.write(
-                f"replay: {state}\n"
-                f"recording: {result.recording.path}\n"
-                f"frames verified: {result.frames_verified}\n"
-            )
-            if result.truncated:
-                sys.stdout.write("recording truncated: yes\n")
-            if result.reason is not None:
-                sys.stdout.write(f"reason: {_safe_cli_text(result.reason)}\n")
-    except (OSError, UnicodeError) as error:
+    endpoint = args.control
+    if "://" in endpoint:
         _stderr_fault(
-            router, f"cannot write replay report: {_safe_cli_text(error)}"
+            router,
+            "reload requires a local endpoint address; scheme URIs are refused",
         )
         return 2
-    return 0 if result.ok else 1
+    if not endpoint:
+        _stderr_fault(
+            router,
+            "no control endpoint was provided; reload requires an explicit "
+            "--control endpoint or a valid avui.instance/v1 instance record",
+        )
+        return 2
+    try:
+        source_text = Path(args.config).read_text(encoding="utf-8")
+        document = yaml.safe_load(source_text)
+    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        _stderr_fault(
+            router,
+            f"the configuration document could not be loaded: "
+            f"{_safe_cli_text(error)}",
+        )
+        return 1
+    try:
+        candidate = prepare_reload_document(document, source_name=str(args.config))
+    except ReloadValidationError as error:
+        _stderr_fault(
+            router,
+            f"the document failed local validation; nothing was sent "
+            f"({_safe_cli_text(error)})",
+        )
+        return 1
+    application = candidate.document.get("application")
+    application_id = (
+        application.get("id") if isinstance(application, dict) else None
+    )
+    if not isinstance(application_id, str) or not application_id:
+        _stderr_fault(
+            router, "the configuration document declares no application id"
+        )
+        return 1
+    factory = _RELOAD_TRANSPORT_FACTORY
+    if factory is None:
+        diagnostic = (
+            "no production reload transport is installed in this executable "
+            "(control endpoint serving is host wiring, ADR-0002 D6.3)"
+        )
+        _stderr_fault(router, f"reload failed at connect: {diagnostic}")
+        return 2
+    result = send_reload_request(
+        factory(endpoint),
+        endpoint,
+        candidate,
+        target=f"avui://app/{application_id}",
+        id=_RELOAD_REQUEST_ID,
+        trace_id=_RELOAD_TRACE_ID,
+        allow_provider_restart=args.allow_provider_restart,
+        allow_view_rebuild=args.allow_view_rebuild,
+    )
+    if result.result is not None:
+        machine: dict[str, object] = {
+            "schema": _RELOAD_COMMAND_SCHEMA,
+            "endpoint": result.endpoint,
+            "traceId": result.trace_id,
+            "result": result.result,
+        }
+        human = _render_reload_result(result.result)
+    else:
+        failure = result.failure
+        assert failure is not None  # exactly one of result/failure (L2P)
+        machine = _reload_failure_machine(failure.step, failure.message)
+        human = f"reload failed at {failure.step}: {failure.message}\n"
+    if result.exit_code == 0:
+        stream = sys.stdout
+    else:
+        stream = sys.stderr
+        if router is not None:
+            router.fault(human.splitlines()[0] if human else "reload failed")
+    if args.format == "json":
+        json.dump(machine, stream, ensure_ascii=False, indent=2, sort_keys=True)
+        stream.write("\n")
+    else:
+        stream.write(human)
+    return int(result.exit_code)
 
 
-def _record(args: argparse.Namespace) -> int:
-    args.record = args.record_path
-    args.replay = None
-    return _run(args)
+def _render_reload_result(result: dict[str, object]) -> str:
+    lines: list[str] = []
+    applied = result.get("applied")
+    if isinstance(applied, list):
+        for entry in applied:
+            if isinstance(entry, dict):
+                lines.append(
+                    f"applied {entry.get('path')} ({entry.get('classification')})"
+                )
+    rejected = result.get("rejected")
+    if isinstance(rejected, list):
+        for entry in rejected:
+            if isinstance(entry, dict):
+                lines.append(
+                    f"rejected {entry.get('path')} ({entry.get('classification')})"
+                )
+    lines.append(
+        f"outcome: {result.get('outcome')} (generation {result.get('generation')})"
+    )
+    return "\n".join(lines) + "\n"
+
+
+def _recording_runner(namespace: argparse.Namespace) -> RecordingMetadata:
+    """Execute ``run`` with recording enabled on behalf of ``record``.
+
+    The recording command is defined as exactly ``run CONFIG --record PATH``
+    (Table 8.10); the capture itself stays the central run path, which owns
+    terminal acquisition and the recorder lifecycle. The finalized metadata
+    is handed back to the adapter's renderer instead of being written twice.
+    """
+
+    values: dict[str, Any] = {**_RECORD_RUN_DEFAULTS, **vars(namespace)}
+    run_args = argparse.Namespace(**values)
+    run_args.record = namespace.record_path
+    run_args.replay = None
+    captured: list[RecordingMetadata] = []
+    run_args.recording_metadata_sink = captured.append
+    exit_code = _run(run_args)
+    if exit_code == 0 and captured:
+        return captured[0]
+    if exit_code != 0:
+        if exit_code == 2:
+            raise RecordingIOError(f"recording run failed (exit {exit_code})")
+        raise RecordingError(f"recording run failed (exit {exit_code})")
+    raise RecordingError("the recording run produced no recording metadata")
+
+
+_RECORD_RUN_DEFAULTS: dict[str, Any] = {
+    "assignments": [],
+    "no_shell": False,
+    "profile": None,
+    "trust": None,
+    "strict": False,
+    "strict_stdio": False,
+    "fps": None,
+    "theme": None,
+    "state": None,
+    "no_persist": False,
+    "plugin_paths": [],
+    "hardened_plugins": False,
+    "ascii": False,
+    "render_once": False,
+    "safe_mode": False,
+    "crash_report": None,
+    "export_diagnostics": None,
+    "colors": "auto",
+    "output_format": "text",
+}
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -1349,7 +1426,13 @@ def _run(args: argparse.Namespace) -> int:
             return exit_code
         try:
             metadata = recording.finalize(recording_path)
-            _write_recording_metadata(metadata, args.output_format)
+            sink = getattr(args, "recording_metadata_sink", None)
+            if sink is not None:
+                # The `record` command's runner receives the finalized
+                # metadata and renders it (single machine report).
+                sink(metadata)
+            else:
+                _write_recording_metadata(metadata, args.output_format)
         except RecordingIOError as error:
             _stderr_fault(router, f"cannot write recording: {error}")
             return 2
@@ -1739,23 +1822,24 @@ def _build_parser() -> argparse.ArgumentParser:
 
     record = commands.add_parser("record")
     _add_log_flags(record)
-    _add_run_flags(record, recording_flags=False)
-    record.add_argument("record_path", type=Path, metavar="PATH")
-    record.set_defaults(handler=_record)
+    configure_record_parser(record)
 
     replay = commands.add_parser("replay")
     _add_log_flags(replay)
-    replay.add_argument("replay", type=Path, metavar="PATH")
-    replay.add_argument("--ascii", action="store_true")
-    replay.add_argument(
-        "--colors",
-        choices=("auto", "truecolor", "256", "16", "8", "mono"),
-        default="auto",
+    configure_replay_parser(replay)
+
+    reload = commands.add_parser("reload")
+    _add_log_flags(reload)
+    reload.add_argument("config", type=Path, metavar="CONFIG")
+    reload.add_argument(
+        "--control", metavar="ENDPOINT", default="", help="explicit control endpoint"
     )
-    replay.add_argument(
-        "--format", dest="output_format", choices=("text", "json"), default="text"
+    reload.add_argument("--allow-provider-restart", action="store_true")
+    reload.add_argument("--allow-view-rebuild", action="store_true")
+    reload.add_argument(
+        "--format", dest="format", choices=("text", "json"), default="text"
     )
-    replay.set_defaults(handler=_replay)
+    reload.set_defaults(handler=_reload)
 
     validate = commands.add_parser("validate", aliases=["check"])
     _add_log_flags(validate)
@@ -1774,12 +1858,7 @@ def _build_parser() -> argparse.ArgumentParser:
     normalize.set_defaults(handler=_normalize)
     migrate = config_commands.add_parser("migrate")
     _add_log_flags(migrate)
-    migrate.add_argument("config", type=Path)
-    migrate.add_argument("--to", dest="target", required=True)
-    migrate.add_argument("--out", type=Path)
-    migrate.add_argument(
-        "--format", dest="output_format", choices=("text", "json"), default="text"
-    )
+    configure_migrate_parser(migrate)
     migrate.set_defaults(handler=_migrate)
     return parser
 
@@ -1804,6 +1883,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = _build_parser()
     args = parser.parse_args(argv)
+    install_recording_runner(_recording_runner)
     try:
         router = _open_log_router(args)
     except CliEnvironmentError as error:

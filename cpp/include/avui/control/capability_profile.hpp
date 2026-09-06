@@ -22,6 +22,13 @@ inline constexpr std::uint32_t kDefaultMaximumTimeoutMs = 300'000;
 const std::vector<std::string> &control_operations();
 const std::vector<std::string> &control_grants();
 
+// Capability-truth seam for the `config.reload` advertisement: a host binds
+// a live reload executor (a `ReloadTarget` implementation behind the L1
+// engine) once it is wired. The advertisement stays off until then, while
+// the operation still resolves in the shared catalog.
+void bind_config_reload_executor();
+bool config_reload_executor_bound();
+
 class CapabilityProfileError : public std::invalid_argument {
 public:
   using std::invalid_argument::invalid_argument;

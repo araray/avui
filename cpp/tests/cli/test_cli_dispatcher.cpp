@@ -385,20 +385,61 @@ TEST_F(CliDispatcherTest, DoctorUnknownFlagIsUsageError) {
 TEST_F(CliDispatcherTest, ExcludedCommandsFailWithoutCapabilityClaims) {
   Capture capture;
   EXPECT_EQ(avui::cli::kExitUsageFailure,
-            dispatch_string("record " + config.string() + " rec.bin"));
-  const std::string err = capture.err();
-  EXPECT_NE(std::string::npos, err.find("not available in the native CLI"));
-  EXPECT_NE(std::string::npos, err.find("AVUI-CLI-010"));
-  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("replay rec.bin"));
-  EXPECT_NE(std::string::npos, capture.err().find("AVUI-CLI-010"));
-  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("reload"));
-  EXPECT_NE(std::string::npos, capture.err().find("AVUI-CLI-006"));
-  EXPECT_EQ(avui::cli::kExitUsageFailure,
-            dispatch_string("config migrate missing.yaml --to 1"));
-  EXPECT_NE(std::string::npos, capture.err().find("AVUI-CLI-005"));
-  EXPECT_EQ(avui::cli::kExitUsageFailure,
             dispatch_string("theme preview dark"));
+  EXPECT_NE(std::string::npos,
+            capture.err().find("not available in the native CLI"));
   EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("new app"));
+  EXPECT_NE(std::string::npos,
+            capture.err().find("not available in the native CLI"));
+}
+
+TEST_F(CliDispatcherTest, RegisteredWaveAdaptersRouteThroughTheDispatcher) {
+  Capture capture;
+  // `record`/`replay` parse their closed option models through the R4
+  // adapter; usage faults and recording faults keep the AVUI-CLI-003
+  // classes without ever reaching the interactive runner.
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("record"));
+  EXPECT_NE(std::string::npos, capture.err().find("record requires"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("record " + config.string()));
+  EXPECT_NE(std::string::npos, capture.err().find("recording PATH"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("record " + config.string() + " -"));
+  EXPECT_NE(std::string::npos,
+            capture.err().find("recordings are filesystem artifacts"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("replay"));
+  EXPECT_NE(std::string::npos, capture.err().find("recording PATH"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("replay --bogus"));
+  EXPECT_NE(std::string::npos, capture.err().find("unknown flag"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("replay missing.rec"));
+
+  // `reload` fails closed at the resolve step without an explicit
+  // `--control` endpoint (ADR-0002 D6, no ambient discovery).
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("reload " + config.string()));
+  EXPECT_NE(std::string::npos,
+            capture.err().find("no control endpoint was provided"));
+
+  // `config migrate` runs the M3 adapter pipeline; a missing input is a
+  // usage/environment fault (exit 2) and an unknown option is a usage fault.
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("config migrate missing.yaml --to v1"));
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("config migrate --bogus"));
+}
+
+TEST_F(CliDispatcherTest, UsageListsRegisteredCommandsAndKeepsThemeNewOut) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess, dispatch_string("--help"));
+  const std::string out = capture.out();
+  EXPECT_NE(std::string::npos, out.find("record CONFIG PATH"));
+  EXPECT_NE(std::string::npos, out.find("replay PATH"));
+  EXPECT_NE(std::string::npos, out.find("reload CONFIG"));
+  EXPECT_NE(std::string::npos, out.find("config migrate CONFIG"));
+  // theme/new stay excluded.
+  EXPECT_NE(std::string::npos, out.find("not available in this native CLI"));
+  EXPECT_EQ(std::string::npos, out.find("record, replay, reload"));
 }
 
 TEST_F(CliDispatcherTest, UnknownCommandIsUsageError) {

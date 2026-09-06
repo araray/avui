@@ -1,4 +1,11 @@
-"""Pure migration of the two documented AVUI2 configuration dialects."""
+"""Pure migration of the documented legacy configuration dialects.
+
+Two AVUI2 YAML dialects (serialized window layout, runnable system monitor)
+and the original-AVUI (``avui1-legacy``) forms are recognized structurally and
+transformed into ``avui.app/v1`` with an ``avui.migration-report/v1`` report.
+Documents that declare a ``schema:`` identifier are versioned documents, never
+legacy documents: they are rejected instead of heuristic-migrated.
+"""
 
 from __future__ import annotations
 
@@ -60,6 +67,7 @@ class LegacyDialect(StrEnum):
 
     WINDOW_LAYOUT = "avui2-window-layout"
     SYSTEM_MONITOR = "avui2-system-monitor"
+    AVUI1_LEGACY = "avui1-legacy"
 
 
 class MigrationConfidence(StrEnum):
@@ -181,7 +189,13 @@ def _canonical_target(value: str) -> str:
 
 
 def detect_legacy_dialect(value: object) -> LegacyDialect:
-    """Identify one of the two documented AVUI2 YAML dialects."""
+    """Identify one of the documented legacy dialects.
+
+    A document that declares a ``schema:`` identifier is a versioned document,
+    never a legacy one (AVUI-CFG-004/012): any declared identifier other than
+    the current ``avui.app/v1`` is a structured rejection naming the declared
+    version, and the current identifier is not identity-migrated.
+    """
 
     root = _mapping(value)
     if root is None:
@@ -190,7 +204,26 @@ def detect_legacy_dialect(value: object) -> LegacyDialect:
             code="config.migration_source_invalid",
             context={"actual_type": type(value).__name__},
         )
+    declared_schema = root.get("schema")
+    if declared_schema is not None and declared_schema != TARGET_SCHEMA:
+        raise ConfigMigrationError(
+            f"declared schema identifier {declared_schema!r} is not a legacy "
+            "document and is never heuristic-migrated",
+            code="config.migration_source_invalid",
+            context={"declared_schema": str(declared_schema)},
+            remediation=(
+                "config migrate applies legacy-dialect and versioned migrations "
+                "only; supply a legacy document without a schema identifier."
+            ),
+        )
+    handlers = root.get("handlers")
+    if isinstance(handlers, Mapping):
+        return LegacyDialect.AVUI1_LEGACY
     windows = _sequence(root.get("windows"))
+    if windows and any(
+        isinstance(window, Mapping) and "class" in window for window in windows
+    ):
+        return LegacyDialect.AVUI1_LEGACY
     if windows and any(
         isinstance(component, Mapping) and "type" in component
         for window in windows
@@ -205,12 +238,18 @@ def detect_legacy_dialect(value: object) -> LegacyDialect:
         for component in components
     ):
         return LegacyDialect.WINDOW_LAYOUT
+    context: dict[str, object] = {
+        "top_level_keys": sorted(str(key) for key in root)[:64]
+    }
+    if declared_schema is not None:
+        context["declared_schema"] = str(declared_schema)
     raise ConfigMigrationError(
-        "configuration does not match a documented AVUI2 legacy dialect",
+        "configuration does not match a documented legacy dialect",
         code="config.migration_dialect_unknown",
-        context={"top_level_keys": sorted(str(key) for key in root)[:64]},
+        context=context,
         remediation=(
-            "Supply an AVUI2 serialized window layout or runnable system-monitor YAML file."
+            "Supply an AVUI2 serialized window layout, a runnable system-monitor "
+            "YAML file, or an original-AVUI save_layout/handler-map document."
         ),
     )
 
@@ -484,6 +523,18 @@ def _migrate_command(
     )
 
 
+# Archived component classes of the migration mapping table
+# (tests/migration/avui.migration-mapping.v1.json, Table 16.16).
+ARCHIVED_WIDGET_TYPES = {
+    "ButtonComponent": "button",
+    "LabelComponent": "label",
+    "ListComponent": "list-view",
+    "ProgressBarComponent": "progress-bar",
+    "TableComponent": "table",
+    "TextBoxComponent": "text-view",
+}
+
+
 def _migrate_component(
     source: Mapping[str, Any],
     *,
@@ -496,15 +547,7 @@ def _migrate_component(
 ) -> tuple[dict[str, Any], bool]:
     legacy_type = _text(source.get("type")) or _text(source.get("class"))
     widget_id = names.allocate(source.get("id"), "legacy-widget")
-    type_map = {
-        "ButtonComponent": "button",
-        "LabelComponent": "label",
-        "ListComponent": "list-view",
-        "ProgressBarComponent": "progress-bar",
-        "TableComponent": "table",
-        "TextBoxComponent": "text-view",
-    }
-    widget_type = type_map.get(legacy_type)
+    widget_type = ARCHIVED_WIDGET_TYPES.get(legacy_type)
     if widget_type is None:
         raise ConfigMigrationError(
             f"unsupported legacy widget class {legacy_type!r}",
@@ -749,7 +792,7 @@ def _migrate_component(
                 )
             )
 
-    if legacy_type in type_map:
+    if legacy_type in ARCHIVED_WIDGET_TYPES:
         actions.append(
             MigrationAction(
                 "legacy.widget.mapped",
@@ -847,18 +890,328 @@ def _migrate_component(
     )
 
 
+def _bounded_text(value: object, limit: int = 160) -> str:
+    text = value if isinstance(value, str) else repr(value)
+    return text if len(text) <= limit else f"{text[: limit - 3]}..."
+
+
+def _avui1_handler_actions(
+    handlers: Mapping[str, Any], actions: list[MigrationAction]
+) -> None:
+    for name in sorted(handlers, key=str):
+        reference = handlers[name]
+        if isinstance(reference, str) and "pickle" in reference.lower():
+            detail = (
+                "serialized pickle/IPC handler reference "
+                f"{_bounded_text(reference)!r} is forbidden in avui.app/v1"
+            )
+        elif isinstance(reference, str):
+            detail = (
+                "serialized handler reference "
+                f"{_bounded_text(reference)!r} requires an arbitrary import"
+            )
+        else:
+            detail = "non-textual serialized handler value cannot be migrated"
+        actions.append(
+            MigrationAction(
+                "legacy.behavior.manual",
+                MigrationConfidence.LOW,
+                f"/handlers/{_bounded_text(name, 64)}",
+                f"{detail}; it was retained as inert extension data, never "
+                "imported or evaluated, and must be replaced by a registered "
+                "allowlisted handler name (AVUI-MAINT-024)",
+                True,
+            )
+        )
+
+
+def _avui1_state_action(
+    state: object, path: str, actions: list[MigrationAction]
+) -> None:
+    if not isinstance(state, Mapping) or not state:
+        return
+    fields = ", ".join(sorted(str(key) for key in state))[:200]
+    actions.append(
+        MigrationAction(
+            "legacy.state.manual",
+            MigrationConfidence.MEDIUM,
+            path,
+            f"monolithic ComponentState fields ({fields}) were retained as "
+            "extension data; map them to orthogonal lifecycle/visibility/"
+            "enablement/availability/focus dimensions after review",
+            True,
+        )
+    )
+
+
+def _migrate_avui1_window(
+    raw_window: object,
+    *,
+    window_index: int,
+    window_path: str,
+    names: _Names,
+    providers: dict[str, Any],
+    models: dict[str, Any],
+    bindings: list[dict[str, Any]],
+    actions: list[MigrationAction],
+) -> tuple[str, dict[str, Any]]:
+    window = _mapping(raw_window)
+    if window is None:
+        raise ConfigMigrationError(
+            "legacy window entry must be a mapping",
+            code="config.migration_source_invalid",
+            context={"window_index": window_index},
+        )
+    view_name = names.allocate(
+        window.get("id") or window.get("title"), f"window-{window_index + 1}"
+    )
+    frame_id = names.allocate(f"{view_name}-frame", "legacy-frame")
+    stack_id = names.allocate(f"{view_name}-content", "legacy-content")
+    children: list[dict[str, Any]] = []
+    child_tracks: list[str] = []
+    focus: str | None = None
+    unmapped: dict[str, Any] = {}
+    if _text(window.get("class")) not in {"", "Window"}:
+        unmapped["class"] = window["class"]
+    for key, value in window.items():
+        if str(key) not in {"class", "components", "dim", "id", "pos", "tags", "title"}:
+            unmapped[str(key)] = value
+    retained_components: list[Any] = []
+    for component_index, raw_component in enumerate(
+        _sequence(window.get("components"))
+    ):
+        component = _mapping(raw_component)
+        component_path = f"{window_path}/components/{component_index}"
+        if component is None:
+            actions.append(
+                MigrationAction(
+                    "legacy.widget.manual",
+                    MigrationConfidence.LOW,
+                    component_path,
+                    "non-mapping serialized component was omitted and requires manual reconstruction",
+                    True,
+                )
+            )
+            continue
+        legacy_class = _text(component.get("class"))
+        if legacy_class in ARCHIVED_WIDGET_TYPES:
+            adapted = {
+                key: value
+                for key, value in component.items()
+                if key not in {"pos", "dim"}
+            }
+            if "pos" in component:
+                adapted["position"] = component["pos"]
+            if "dim" in component:
+                adapted["size"] = component["dim"]
+            widget, focusable = _migrate_component(
+                adapted,
+                path=component_path,
+                names=names,
+                providers=providers,
+                models=models,
+                bindings=bindings,
+                actions=actions,
+            )
+            children.append(widget)
+            legacy_height = _sequence(component.get("dim"))
+            child_tracks.append(
+                f"cells({min(legacy_height[1], 4096)})"
+                if len(legacy_height) > 1
+                and type(legacy_height[1]) is int
+                and legacy_height[1] > 0
+                else "auto"
+            )
+            if focus is None and focusable:
+                focus = widget["id"]
+            continue
+        detail = (
+            f"unknown serialized class {legacy_class!r}"
+            if legacy_class
+            else "serialized component without a class"
+        )
+        actions.append(
+            MigrationAction(
+                "legacy.widget.manual",
+                MigrationConfidence.LOW,
+                component_path,
+                f"{detail} was flagged for manual migration, retained as inert "
+                "extension data, and never emitted as a placeholder "
+                "(Table 16.16 save_layout row)",
+                True,
+            )
+        )
+        _avui1_state_action(component.get("state"), f"{component_path}/state", actions)
+        if "pos" in component or "dim" in component:
+            actions.append(
+                MigrationAction(
+                    "legacy.geometry.responsive",
+                    MigrationConfidence.MEDIUM,
+                    component_path,
+                    "absolute component geometry was retained as extension data; "
+                    "the component requires manual migration and responsive "
+                    "layout review",
+                    True,
+                )
+            )
+        retained_components.append(component)
+    if retained_components:
+        unmapped["components"] = retained_components
+    frame: dict[str, Any] = {
+        "type": "frame",
+        "id": frame_id,
+        "title": _text(window.get("title"), view_name),
+        "children": [
+            {
+                "type": "stack",
+                "id": stack_id,
+                "axis": "vertical",
+                "gap": 1,
+                "tracks": child_tracks,
+                "children": children,
+            }
+        ],
+    }
+    window_tags = _tags(window.get("tags"))
+    if window_tags:
+        frame["tags"] = window_tags
+    view: dict[str, Any] = {
+        "id": view_name,
+        "children": [frame],
+    }
+    if focus is not None:
+        view["focus"] = focus
+    if "pos" in window:
+        view["x-avui2-position"] = window["pos"]
+    if "dim" in window:
+        view["x-avui2-size"] = window["dim"]
+    if "pos" in window or "dim" in window:
+        actions.append(
+            MigrationAction(
+                "legacy.window.responsive",
+                MigrationConfidence.MEDIUM,
+                window_path,
+                "window geometry (pos, dim) was retained as extension metadata "
+                "and mapped to a responsive view",
+                True,
+            )
+        )
+    actions.append(
+        MigrationAction(
+            "legacy.behavior.manual",
+            MigrationConfidence.MEDIUM,
+            window_path,
+            "legacy Window was mapped to a View with a Frame by inferred role; "
+            "review the role assignment (Table 16.16 Window row)",
+            True,
+        )
+    )
+    if unmapped:
+        view["x-avui2-unmapped"] = unmapped
+    return view_name, view
+
+
+def _migrate_avui1_document(
+    root: Mapping[str, Any],
+    *,
+    source: str,
+    canonical_target: str,
+) -> MigrationResult:
+    """Transform an original-AVUI (``avui1-legacy``) document purely to v1."""
+
+    names = _Names()
+    providers: dict[str, Any] = {}
+    models: dict[str, Any] = {}
+    bindings: list[dict[str, Any]] = []
+    actions: list[MigrationAction] = [
+        MigrationAction(
+            "legacy.dialect.detected",
+            MigrationConfidence.HIGH,
+            "",
+            "recognized avui1-legacy",
+        )
+    ]
+    unmapped: dict[str, Any] = {
+        str(key): value
+        for key, value in root.items()
+        if key not in {"application", "handlers", "windows"}
+    }
+    handlers = root.get("handlers")
+    if isinstance(handlers, Mapping):
+        _avui1_handler_actions(handlers, actions)
+        unmapped["handlers"] = handlers
+    if "focus_order" in unmapped:
+        order = ", ".join(
+            _bounded_text(item, 64) for item in _sequence(unmapped["focus_order"])
+        )[:200]
+        actions.append(
+            MigrationAction(
+                "legacy.state.manual",
+                MigrationConfidence.MEDIUM,
+                "/focus_order",
+                f"example-managed focus list ({order}) was removed; the "
+                "centralized focus manager owns traversal and the order "
+                "requires AC-05 review",
+                True,
+            )
+        )
+    views: dict[str, Any] = {}
+    for window_index, raw_window in enumerate(_sequence(root.get("windows"))):
+        view_name, view = _migrate_avui1_window(
+            raw_window,
+            window_index=window_index,
+            window_path=f"/windows/{window_index}",
+            names=names,
+            providers=providers,
+            models=models,
+            bindings=bindings,
+            actions=actions,
+        )
+        views[view_name] = view
+    application: dict[str, Any] = {
+        "name": _text(root.get("application"), "Migrated AVUI1 application"),
+        "id": "local.avui1-migration",
+        "profile": "dashboard",
+        "metadata": {
+            "legacy_dialect": LegacyDialect.AVUI1_LEGACY.value,
+            "legacy_source": source,
+        },
+    }
+    if unmapped:
+        application["x-avui2-unmapped"] = unmapped
+    document: dict[str, Any] = {
+        "schema": canonical_target,
+        "application": application,
+        "views": views,
+    }
+    if providers:
+        document["providers"] = providers
+    if models:
+        document["models"] = models
+    if bindings:
+        document["bindings"] = bindings
+    report = MigrationReport(
+        source, canonical_target, LegacyDialect.AVUI1_LEGACY, tuple(actions)
+    )
+    return MigrationResult(document, report)
+
+
 def migrate_legacy_document(
     value: object,
     *,
     source: str = "<memory>",
     target: str = TARGET_SCHEMA,
 ) -> MigrationResult:
-    """Purely transform a recognized AVUI2 document without mutating it."""
+    """Purely transform a recognized legacy document without mutating it."""
 
     canonical_target = _canonical_target(target)
     dialect = detect_legacy_dialect(value)
     root = _mapping(value)
     assert root is not None
+    if dialect is LegacyDialect.AVUI1_LEGACY:
+        return _migrate_avui1_document(
+            root, source=source, canonical_target=canonical_target
+        )
     legacy_windows = (
         _sequence(root.get("windows"))
         if dialect is LegacyDialect.SYSTEM_MONITOR

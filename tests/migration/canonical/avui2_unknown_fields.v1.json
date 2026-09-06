@@ -1,0 +1,233 @@
+{
+  "application": {
+    "id": "local.avui2-migration",
+    "metadata": {
+      "legacy_dialect": "avui2-system-monitor",
+      "legacy_source": "avui2_unknown_fields.yaml"
+    },
+    "name": "Unknown Field Probe",
+    "profile": "dashboard"
+  },
+  "bindings": [
+    {
+      "id": "load-feed",
+      "source": "provider:load-source",
+      "target": "widget:load.value",
+      "transform": [
+        "value[0].line",
+        "to_number"
+      ],
+      "type": "number"
+    }
+  ],
+  "models": {
+    "jobs-model": {
+      "columns": [
+        {
+          "filterable": false,
+          "hidden": true,
+          "key": "legacy_row_id",
+          "name": "Legacy row",
+          "sortable": false
+        },
+        {
+          "key": "job",
+          "name": "Job",
+          "width": 20
+        },
+        {
+          "key": "state",
+          "name": "State",
+          "width": 12
+        }
+      ],
+      "key": "legacy_row_id",
+      "type": "table",
+      "values": [
+        {
+          "job": "build",
+          "legacy_row_id": "jobs-row-1",
+          "state": "running",
+          "x-avui2-extra-cells": [
+            "worker-1",
+            "2m"
+          ]
+        },
+        {
+          "job": "index",
+          "legacy_row_id": "jobs-row-2",
+          "state": "waiting"
+        }
+      ]
+    },
+    "notes-model": {
+      "buffer": {
+        "capacity": 1,
+        "eviction": "drop-oldest"
+      },
+      "type": "stream",
+      "values": [
+        "Static notes retained verbatim."
+      ]
+    }
+  },
+  "providers": {
+    "load-source": {
+      "argv": [
+        "printf",
+        "42"
+      ],
+      "interval": 1,
+      "parser": {
+        "kind": "raw"
+      },
+      "stale_after": 2.5,
+      "type": "command",
+      "x-avui2-unmapped": {
+        "retry_policy": "exponential"
+      }
+    }
+  },
+  "schema": "avui.app/v1",
+  "settings": {
+    "target_fps": 30,
+    "unknown_keys": "error"
+  },
+  "views": {
+    "probe": {
+      "children": [
+        {
+          "children": [
+            {
+              "axis": "vertical",
+              "children": [
+                {
+                  "align": "left",
+                  "ellipsis": "end",
+                  "id": "status",
+                  "marquee": false,
+                  "marquee_gap": 2,
+                  "marquee_mode": "loop",
+                  "marquee_speed": 5.0,
+                  "max_length": 0,
+                  "selectable": false,
+                  "text": "Ready",
+                  "type": "label",
+                  "x-avui2-foreground-color": 3,
+                  "x-avui2-position": [
+                    1,
+                    1
+                  ],
+                  "x-avui2-size": [
+                    30,
+                    1
+                  ],
+                  "x-avui2-unmapped": {
+                    "blink": true
+                  }
+                },
+                {
+                  "clamp_policy": "clamp",
+                  "formatter": "",
+                  "id": "load",
+                  "indeterminate": false,
+                  "label": "",
+                  "max": 100,
+                  "min": 0,
+                  "orientation": "horizontal",
+                  "type": "progress-bar",
+                  "value": 0,
+                  "x-avui2-position": [
+                    1,
+                    3
+                  ],
+                  "x-avui2-size": [
+                    40,
+                    1
+                  ]
+                },
+                {
+                  "columns": [],
+                  "extra_cells": "ignore",
+                  "filter_mode": "substring",
+                  "grid": false,
+                  "header": true,
+                  "id": "jobs",
+                  "model": "model:jobs-model",
+                  "pin_columns": 0,
+                  "renderers": {},
+                  "row_renderer": "",
+                  "selection": "row",
+                  "show_counts": false,
+                  "sort": [],
+                  "type": "table",
+                  "x-avui2-filters": {
+                    "state": "running"
+                  },
+                  "x-avui2-position": [
+                    1,
+                    5
+                  ],
+                  "x-avui2-size": [
+                    60,
+                    8
+                  ],
+                  "x-avui2-sort-key": "state",
+                  "zebra": false
+                },
+                {
+                  "align": "left",
+                  "follow": false,
+                  "highlight": [],
+                  "id": "notes",
+                  "line_numbers": false,
+                  "model": "model:notes-model",
+                  "parse_ansi": false,
+                  "selectable": true,
+                  "type": "text-view",
+                  "wrap": "word",
+                  "x-avui2-position": [
+                    1,
+                    15
+                  ],
+                  "x-avui2-size": [
+                    60,
+                    4
+                  ]
+                }
+              ],
+              "cross_fill": true,
+              "gap": 1,
+              "id": "probe-content",
+              "tracks": [
+                "cells(1)",
+                "cells(1)",
+                "cells(8)",
+                "cells(4)"
+              ],
+              "type": "stack"
+            }
+          ],
+          "footer": "",
+          "id": "probe-frame",
+          "padding": 0,
+          "title": "Unknown Field Probe",
+          "type": "frame"
+        }
+      ],
+      "focus": "jobs",
+      "id": "probe",
+      "x-avui2-position": [
+        0,
+        0
+      ],
+      "x-avui2-size": [
+        80,
+        24
+      ],
+      "x-avui2-unmapped": {
+        "theme": "legacy-dark"
+      }
+    }
+  }
+}

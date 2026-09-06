@@ -1,0 +1,107 @@
+{
+  "actions": [
+    {
+      "code": "legacy.dialect.detected",
+      "confidence": "high",
+      "manual": false,
+      "message": "recognized avui2-system-monitor",
+      "object_path": ""
+    },
+    {
+      "code": "legacy.widget.mapped",
+      "confidence": "high",
+      "manual": false,
+      "message": "LabelComponent was mapped to v1 widget type label",
+      "object_path": "/windows/0/components/0"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute geometry was retained as extension metadata; the widget now participates in responsive Stack layout",
+      "object_path": "/windows/0/components/0"
+    },
+    {
+      "code": "legacy.style.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy enum/raw color values were retained as extension metadata and need semantic theme mapping",
+      "object_path": "/windows/0/components/0"
+    },
+    {
+      "code": "legacy.widget.mapped",
+      "confidence": "high",
+      "manual": false,
+      "message": "ProgressBarComponent was mapped to v1 widget type progress-bar",
+      "object_path": "/windows/0/components/1"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute geometry was retained as extension metadata; the widget now participates in responsive Stack layout",
+      "object_path": "/windows/0/components/1"
+    },
+    {
+      "code": "legacy.style.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy enum/raw color values were retained as extension metadata and need semantic theme mapping",
+      "object_path": "/windows/0/components/1"
+    },
+    {
+      "code": "legacy.command.quarantined",
+      "confidence": "high",
+      "manual": true,
+      "message": "shell-requiring command was quarantined: contains shell syntax",
+      "object_path": "/windows/0/components/1/command"
+    },
+    {
+      "code": "legacy.table-state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy index-based table cursor and selection were retained as extension data; restore them by stable row key after review",
+      "object_path": "/windows/0/components/2"
+    },
+    {
+      "code": "legacy.widget.mapped",
+      "confidence": "high",
+      "manual": false,
+      "message": "TableComponent was mapped to v1 widget type table",
+      "object_path": "/windows/0/components/2"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute geometry was retained as extension metadata; the widget now participates in responsive Stack layout",
+      "object_path": "/windows/0/components/2"
+    },
+    {
+      "code": "legacy.command.quarantined",
+      "confidence": "high",
+      "manual": true,
+      "message": "shell-requiring command was quarantined: contains shell syntax",
+      "object_path": "/windows/0/components/2/command"
+    },
+    {
+      "code": "legacy.window.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "window geometry was retained as extension metadata and mapped to a responsive view",
+      "object_path": "/windows/0"
+    }
+  ],
+  "applied_migrations": [
+    "avui2-system-monitor->avui.app/v1"
+  ],
+  "dialect": "avui2-system-monitor",
+  "schema": "avui.migration-report/v1",
+  "source": "avui2_system_monitor.yaml",
+  "summary": {
+    "actions": 13,
+    "automatic": 4,
+    "manual": 9
+  },
+  "target": "avui.app/v1"
+}

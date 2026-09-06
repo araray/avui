@@ -66,7 +66,8 @@
             "snapshot.capture",
             "snapshot.restore",
             "approval.decide",
-            "lifecycle.control"
+            "lifecycle.control",
+            "config.reload"
           ],
           "maxEnvelopeBytes": 262144
         },
@@ -97,7 +98,8 @@
           "secret.reveal",
           "data.export",
           "lifecycle.control",
-          "approval.manage"
+          "approval.manage",
+          "config.reload"
         ],
         "limits": {
           "maxSessions": 8,

@@ -1,0 +1,226 @@
+{
+  "actions": [
+    {
+      "code": "legacy.dialect.detected",
+      "confidence": "high",
+      "manual": false,
+      "message": "recognized avui2-window-layout",
+      "object_path": ""
+    },
+    {
+      "code": "legacy.widget.mapped",
+      "confidence": "high",
+      "manual": false,
+      "message": "LabelComponent was mapped to v1 widget type label",
+      "object_path": "/components/0"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute geometry was retained as extension metadata; the widget now participates in responsive Stack layout",
+      "object_path": "/components/0"
+    },
+    {
+      "code": "legacy.style.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy enum/raw color values were retained as extension metadata and need semantic theme mapping",
+      "object_path": "/components/0"
+    },
+    {
+      "code": "legacy.state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "monolithic legacy state/visibility was retained as extension metadata for orthogonal-state review",
+      "object_path": "/components/0"
+    },
+    {
+      "code": "legacy.behavior.manual",
+      "confidence": "high",
+      "manual": true,
+      "message": "AVUI2 omitted the Button action while saving; the migrated button was disabled until a registered command is assigned",
+      "object_path": "/components/1/action"
+    },
+    {
+      "code": "legacy.widget.mapped",
+      "confidence": "high",
+      "manual": false,
+      "message": "ButtonComponent was mapped to v1 widget type button",
+      "object_path": "/components/1"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute geometry was retained as extension metadata; the widget now participates in responsive Stack layout",
+      "object_path": "/components/1"
+    },
+    {
+      "code": "legacy.style.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy enum/raw color values were retained as extension metadata and need semantic theme mapping",
+      "object_path": "/components/1"
+    },
+    {
+      "code": "legacy.state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "monolithic legacy state/visibility was retained as extension metadata for orthogonal-state review",
+      "object_path": "/components/1"
+    },
+    {
+      "code": "legacy.list-state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy index-based cursor and selection were retained as extension data; restore them by stable item key after review",
+      "object_path": "/components/2"
+    },
+    {
+      "code": "legacy.widget.mapped",
+      "confidence": "high",
+      "manual": false,
+      "message": "ListComponent was mapped to v1 widget type list-view",
+      "object_path": "/components/2"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute geometry was retained as extension metadata; the widget now participates in responsive Stack layout",
+      "object_path": "/components/2"
+    },
+    {
+      "code": "legacy.style.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy enum/raw color values were retained as extension metadata and need semantic theme mapping",
+      "object_path": "/components/2"
+    },
+    {
+      "code": "legacy.state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "monolithic legacy state/visibility was retained as extension metadata for orthogonal-state review",
+      "object_path": "/components/2"
+    },
+    {
+      "code": "legacy.widget.mapped",
+      "confidence": "high",
+      "manual": false,
+      "message": "ProgressBarComponent was mapped to v1 widget type progress-bar",
+      "object_path": "/components/3"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute geometry was retained as extension metadata; the widget now participates in responsive Stack layout",
+      "object_path": "/components/3"
+    },
+    {
+      "code": "legacy.style.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy enum/raw color values were retained as extension metadata and need semantic theme mapping",
+      "object_path": "/components/3"
+    },
+    {
+      "code": "legacy.state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "monolithic legacy state/visibility was retained as extension metadata for orthogonal-state review",
+      "object_path": "/components/3"
+    },
+    {
+      "code": "legacy.table-state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy index-based table cursor and selection were retained as extension data; restore them by stable row key after review",
+      "object_path": "/components/4"
+    },
+    {
+      "code": "legacy.widget.mapped",
+      "confidence": "high",
+      "manual": false,
+      "message": "TableComponent was mapped to v1 widget type table",
+      "object_path": "/components/4"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute geometry was retained as extension metadata; the widget now participates in responsive Stack layout",
+      "object_path": "/components/4"
+    },
+    {
+      "code": "legacy.style.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy enum/raw color values were retained as extension metadata and need semantic theme mapping",
+      "object_path": "/components/4"
+    },
+    {
+      "code": "legacy.state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "monolithic legacy state/visibility was retained as extension metadata for orthogonal-state review",
+      "object_path": "/components/4"
+    },
+    {
+      "code": "legacy.text-editing.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy editable TextBox content was preserved in a read-only TextView; choose an application-owned TextArea buffer before re-enabling edits",
+      "object_path": "/components/5"
+    },
+    {
+      "code": "legacy.widget.mapped",
+      "confidence": "high",
+      "manual": false,
+      "message": "TextBoxComponent was mapped to v1 widget type text-view",
+      "object_path": "/components/5"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute geometry was retained as extension metadata; the widget now participates in responsive Stack layout",
+      "object_path": "/components/5"
+    },
+    {
+      "code": "legacy.style.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy enum/raw color values were retained as extension metadata and need semantic theme mapping",
+      "object_path": "/components/5"
+    },
+    {
+      "code": "legacy.state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "monolithic legacy state/visibility was retained as extension metadata for orthogonal-state review",
+      "object_path": "/components/5"
+    },
+    {
+      "code": "legacy.window.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "window geometry was retained as extension metadata and mapped to a responsive view",
+      "object_path": ""
+    }
+  ],
+  "applied_migrations": [
+    "avui2-window-layout->avui.app/v1"
+  ],
+  "dialect": "avui2-window-layout",
+  "schema": "avui.migration-report/v1",
+  "source": "avui2_all_components.yaml",
+  "summary": {
+    "actions": 30,
+    "automatic": 7,
+    "manual": 23
+  },
+  "target": "avui.app/v1"
+}

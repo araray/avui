@@ -244,6 +244,8 @@ const char *to_string(ControlErrorCode value) noexcept {
     return "envelope.unsupported-version";
   case ControlErrorCode::ActionStale:
     return "action.stale";
+  case ControlErrorCode::ConfigReloadFailed:
+    return "config.reload.failed";
   }
   return "validation.failed";
 }

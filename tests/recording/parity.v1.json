@@ -1,0 +1,485 @@
+{
+  "$schema": "avui.record-parity/v1",
+  "description": "Cross-runtime replay parity manifest for the shared avui.record/v1 corpus (AVUI-TEST-035, ADR-0003 \u00a77). For every corpus artifact it freezes the machine results (verification replay outcome fields; bounded runtime-specific prose excluded) of the Python replay engine (B02-R2, python/avui/persistence/recording.py::replay_recording) and of the native replay engine (B02-R3, avui/persistence/replay.cpp) under all three mode selections. Machine-field differences between the runtimes are declared under declared_differences and are never silently normalized; implementation-specific display differences of reconstructed replay are described per artifact under notes. The native gtest suite (cpp/tests/persistence/test_recording_replay.cpp) enforces this manifest.",
+  "machine_fields": [
+    "ok",
+    "outcome",
+    "mode",
+    "strategy",
+    "frames_verified",
+    "first_divergent_frame",
+    "reconstructable",
+    "redacted",
+    "truncated"
+  ],
+  "python_reference": "replay_recording outcomes recorded at base d9d4c1c (B02-R2 merged); python/avui/persistence/recording.py",
+  "native_reference": "replay_recording outcomes recorded on branch swarm/b02-r3; cpp/src/persistence/replay.cpp",
+  "artifacts": [
+    {
+      "file": "declarative.json",
+      "reconstruction": "declarative",
+      "python": {
+        "auto": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        },
+        "stored": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        }
+      },
+      "native": {
+        "auto": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        },
+        "stored": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        }
+      },
+      "declared_differences": [],
+      "notes": "The frozen display stream is R1's synthetic three-frame render ('Hello'/'Frames'/'Hello'), not a frame-pipeline commit of the embedded application (R1 report \u00a77 known limitation). Both runtimes reconstruct the embedded avui.app/v1 document through the ordinary pipeline and diverge at frame 0 against the synthetic frames; each runtime compares its own implementation-specific rendered frames, which is the declared display difference \u2014 neither runtime's frames are normalized toward the other. The corpus manifest's expected_replay 'verified' for this artifact is not achievable by either runtime until the display stream is regenerated from a real recorded host run (recommended I02 action)."
+    },
+    {
+      "file": "declarative-redacted.json",
+      "reconstruction": "declarative",
+      "python": {
+        "auto": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": true,
+          "truncated": false
+        },
+        "stored": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 1,
+          "first_divergent_frame": null,
+          "reconstructable": true,
+          "redacted": true,
+          "truncated": false
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": true,
+          "truncated": false
+        }
+      },
+      "native": {
+        "auto": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": true,
+          "truncated": false
+        },
+        "stored": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 1,
+          "first_divergent_frame": null,
+          "reconstructable": true,
+          "redacted": true,
+          "truncated": false
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": true,
+          "truncated": false
+        }
+      },
+      "declared_differences": [],
+      "notes": "Same synthetic-display-stream situation as declarative.json, with the redacted document; both runtimes report redacted: true and diverge at frame 0 under reconstruction."
+    },
+    {
+      "file": "divergent.json",
+      "reconstruction": "declarative",
+      "python": {
+        "auto": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        },
+        "stored": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        }
+      },
+      "native": {
+        "auto": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        },
+        "stored": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "diverged",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": 0,
+          "reconstructable": true,
+          "redacted": false,
+          "truncated": false
+        }
+      },
+      "declared_differences": [],
+      "notes": "The artifact alters exactly one stored frame (index 1, R1's corpus property). Because the whole display stream is synthetic, both runtimes already diverge at frame 0 under reconstruction \u2014 before the altered frame \u2014 so the reconstructed first_divergent_frame is 0, not the corpus-predicted 1. The altered frame is named 1 only by stored-frame verification paths; the R1 manifest expectation was a prediction, not a measured outcome."
+    },
+    {
+      "file": "embedded-none.json",
+      "reconstruction": "none",
+      "python": {
+        "auto": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        },
+        "stored": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "reconstruction-unavailable",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        }
+      },
+      "native": {
+        "auto": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        },
+        "stored": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "reconstruction-unavailable",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        }
+      },
+      "declared_differences": [],
+      "notes": "kind: none embedded-application recording: stored-frame verification only, per ADR-0003 \u00a71 (capability truth)."
+    },
+    {
+      "file": "stored-frame.json",
+      "reconstruction": "absent",
+      "python": {
+        "auto": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        },
+        "stored": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "reconstruction-unavailable",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        }
+      },
+      "native": {
+        "auto": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        },
+        "stored": {
+          "ok": true,
+          "outcome": "verified-stored",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 3,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "reconstruction-unavailable",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": false
+        }
+      },
+      "declared_differences": [],
+      "notes": "Legacy envelope without a reconstruction member: stored-frame verification in both runtimes."
+    },
+    {
+      "file": "truncated.json",
+      "reconstruction": "absent",
+      "python": {
+        "auto": {
+          "ok": false,
+          "outcome": "no-frames",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 0,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": true
+        },
+        "stored": {
+          "ok": false,
+          "outcome": "no-frames",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 0,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": true
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "reconstruction-unavailable",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": true
+        }
+      },
+      "native": {
+        "auto": {
+          "ok": false,
+          "outcome": "no-frames",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 0,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": true
+        },
+        "stored": {
+          "ok": false,
+          "outcome": "no-frames",
+          "mode": "verification",
+          "strategy": "stored",
+          "frames_verified": 0,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": true
+        },
+        "reconstruct": {
+          "ok": false,
+          "outcome": "reconstruction-unavailable",
+          "mode": "verification",
+          "strategy": "reconstructed",
+          "frames_verified": 0,
+          "first_divergent_frame": null,
+          "reconstructable": false,
+          "redacted": false,
+          "truncated": true
+        }
+      },
+      "declared_differences": [],
+      "notes": "This artifact's capture reached its 16 KiB ceiling before any complete frame was retained (zero display/clock entries), so the stored-frame horizon is empty and both runtimes report no-frames. The R1 manifest expectation 'verified-stored' was a prediction; the shared rule (both runtimes, frozen here) is that a stored verification of an empty horizon reports no-frames with truncated: true. Recordings truncated mid-stream with retained frames verify their final valid horizon (covered by the focused replay tests in both runtimes)."
+    },
+    {
+      "file": "malformed-digest.json",
+      "reconstruction": "declarative",
+      "decode_error": {
+        "python": "RecordingError (recording integrity digest does not match its content)",
+        "native": "IntegrityMismatch"
+      },
+      "declared_differences": [],
+      "notes": "Whole-file rejection at decode in both runtimes; replay is never reached (ADR-0003 \u00a76 invalid-recording)."
+    }
+  ]
+}

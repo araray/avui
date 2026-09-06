@@ -29,7 +29,7 @@
     "grants": {
       "type": "array",
       "uniqueItems": true,
-      "maxItems": 13,
+      "maxItems": 14,
       "items": { "$ref": "#/$defs/grant" }
     },
     "limits": { "$ref": "#/$defs/limits" },
@@ -75,7 +75,8 @@
         "snapshot.capture",
         "snapshot.restore",
         "approval.decide",
-        "lifecycle.control"
+        "lifecycle.control",
+        "config.reload"
       ]
     },
     "controlPlane": {
@@ -92,7 +93,7 @@
         "operations": {
           "type": "array",
           "uniqueItems": true,
-          "maxItems": 17,
+          "maxItems": 18,
           "items": { "$ref": "#/$defs/operation" }
         },
         "maxEnvelopeBytes": {
@@ -204,7 +205,8 @@
         "secret.reveal",
         "data.export",
         "lifecycle.control",
-        "approval.manage"
+        "approval.manage",
+        "config.reload"
       ]
     },
     "limits": {

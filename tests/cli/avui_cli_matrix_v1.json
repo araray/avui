@@ -12,10 +12,12 @@
     "failures, 2 usage/environment faults. Log-file content is deliberately",
     "not asserted here: Table 8.11 fixes only the target and level spellings,",
     "not a wire format, and each runtime mirrors its own diagnostic stream.",
-    "The record/replay/config-migrate rows are excluded: the Python runtime",
-    "implements them (AVUI-CLI-010 native-Python recording) while the native",
-    "dispatcher fails them closed at this stage, so they have no shared exit",
-    "row yet. reload stays absent until B02 and is asserted absent below."
+    "The record/replay/config-migrate rows are excluded (they have their own",
+    "shared matrices, avui.cli-record-replay-matrix/v1 and",
+    "avui.cli-migrate-matrix/v1, executed by their own executors). reload is",
+    "registered since B02 (I02) and still has a shared row here: it fails",
+    "closed at the resolve step without an explicit --control endpoint",
+    "(ADR-0002 D6, no ambient discovery), on both runtimes."
   ],
   "documents": {
     "valid": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews:\n  main:\n    children:\n      - type: stack\n        id: root\n        children:\n          - {type: label, id: title, text: Hello}\n          - {type: button, id: action, text: Go}\n",
@@ -136,7 +138,7 @@
       "stderr": {"contains": "plugin-path"}
     },
     {
-      "id": "reload-stays-absent-exit-two",
+      "id": "reload-without-control-endpoint-exit-two",
       "argv": ["reload", "{config}"],
       "document": "valid",
       "exit": 2,

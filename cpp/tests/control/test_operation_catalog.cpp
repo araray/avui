@@ -26,9 +26,9 @@ TEST(ControlOperationCatalog, EmbeddedCatalogMatchesPublishedArtifactExactly) {
 
 TEST(ControlOperationCatalog, ExposesClosedMetadataAndTimeoutPolicy) {
   const auto &catalog = avui::control::operation_catalog();
-  ASSERT_EQ(catalog.descriptors().size(), 17u);
+  ASSERT_EQ(catalog.descriptors().size(), 18u);
   EXPECT_EQ(catalog.names().front(), "inspect");
-  EXPECT_EQ(catalog.names().back(), "lifecycle.control");
+  EXPECT_EQ(catalog.names().back(), "config.reload");
 
   const auto &inspect = catalog.descriptor("inspect");
   EXPECT_EQ(inspect.side_effect, avui::control::SideEffectLevel::Read);

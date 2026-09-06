@@ -128,6 +128,8 @@ const char *to_string(GrantId value) noexcept {
     return "lifecycle.control";
   case GrantId::ApprovalManage:
     return "approval.manage";
+  case GrantId::ConfigReload:
+    return "config.reload";
   }
   return "?";
 }

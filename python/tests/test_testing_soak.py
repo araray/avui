@@ -6,12 +6,15 @@ import asyncio
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
+from collections.abc import Callable
 
 import pytest
 
 from avui.errors import ArgumentError, LifecycleError
 from avui.testing.soak import (
+    DeadlineWatchdog,
     SoakConfig,
     SoakRun,
     canonical_result_json,
@@ -216,6 +219,12 @@ def test_validate_result_reports_closed_shape_failures() -> None:
         "accounting": {},
         "input": {},
         "shutdown": None,
+        "deadline_watchdog": {
+            "independent": True,
+            "fired": False,
+            "stop_requested": False,
+            "hook_error": None,
+        },
         "teardown_resources": {},
         "checks": [
             {
@@ -252,6 +261,12 @@ def test_validate_result_accepts_the_max_retained_sample_bound() -> None:
         "accounting": {},
         "input": {},
         "shutdown": None,
+        "deadline_watchdog": {
+            "independent": True,
+            "fired": False,
+            "stop_requested": False,
+            "hook_error": None,
+        },
         "teardown_resources": {},
         "checks": [
             {
@@ -414,3 +429,143 @@ def test_cli_writes_the_captured_run_before_judging_the_document(
     assert exit_code == soak_main.EXIT_USAGE
     written = json.loads(result_path.read_text(encoding="utf-8"))
     assert written == invalid
+
+
+# ----------------------------------------------------------------------
+# Independent deadline supervision (B01 finding: supervisor starvation)
+
+
+def _wait_until(predicate: Callable[[], bool], *, timeout_s: float = 5.0) -> None:
+    limit = time.monotonic() + timeout_s
+    while not predicate():
+        if time.monotonic() > limit:
+            raise AssertionError("condition was not reached within the timeout")
+        time.sleep(0.005)
+
+
+def test_deadline_watchdog_fires_once_at_the_deadline() -> None:
+    clock = {"now": 0.0}
+    calls: list[float] = []
+    watchdog = DeadlineWatchdog(
+        monotonic=lambda: clock["now"], poll_interval_s=0.005
+    )
+    watchdog.start(1.0, on_exceeded=lambda: calls.append(clock["now"]))
+    assert not watchdog.fired
+    clock["now"] = 2.0
+    _wait_until(lambda: watchdog.fired)
+    watchdog.stop()
+    assert len(calls) == 1
+    assert watchdog.hook_error is None
+
+
+def test_deadline_watchdog_stays_silent_before_the_deadline() -> None:
+    clock = {"now": 0.0}
+    calls: list[float] = []
+    watchdog = DeadlineWatchdog(
+        monotonic=lambda: clock["now"], poll_interval_s=0.005
+    )
+    watchdog.start(10.0, on_exceeded=lambda: calls.append(clock["now"]))
+    clock["now"] = 9.999
+    time.sleep(0.05)
+    assert not watchdog.fired
+    assert calls == []
+    watchdog.stop()
+    clock["now"] = 10.0
+    time.sleep(0.05)
+    assert not watchdog.fired  # stopped watchdogs never fire
+    watchdog.stop()  # idempotent
+
+
+def test_deadline_watchdog_records_a_hook_failure_without_raising() -> None:
+    clock = {"now": 0.0}
+
+    def broken_hook() -> None:
+        raise ValueError("hook failed")
+
+    watchdog = DeadlineWatchdog(
+        monotonic=lambda: clock["now"], poll_interval_s=0.005
+    )
+    watchdog.start(1.0, on_exceeded=broken_hook)
+    clock["now"] = 2.0
+    _wait_until(lambda: watchdog.fired)
+    watchdog.stop()
+    assert watchdog.hook_error is not None
+    assert "hook failed" in watchdog.hook_error
+
+
+def test_deadline_watchdog_rejects_invalid_construction() -> None:
+    with pytest.raises(TypeError):
+        DeadlineWatchdog(monotonic="nope")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        DeadlineWatchdog(monotonic=time.monotonic, poll_interval_s="fast")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        DeadlineWatchdog(monotonic=time.monotonic, poll_interval_s=0.0)
+    watchdog = DeadlineWatchdog(monotonic=time.monotonic)
+    with pytest.raises(TypeError):
+        watchdog.start(1.0, on_exceeded="nope")  # type: ignore[arg-type]
+    watchdog.start(time.monotonic() + 3600.0, on_exceeded=lambda: None)
+    with pytest.raises(RuntimeError):
+        watchdog.start(time.monotonic() + 3600.0, on_exceeded=lambda: None)
+    watchdog.stop()
+
+
+def test_deadline_exceeded_fires_while_the_writer_loop_is_deliberately_starved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The B01 normative-run failure mode, reproduced and repaired.
+
+    The shared-clock saturation task below blocks the event loop in one
+    synchronous chunk that jumps the monotonic source past the deadline
+    without ever yielding. A supervisor living on that loop cannot run
+    its deadline check during the crossing; only the independent
+    watchdog thread can observe the exceedance and request the stop.
+    """
+
+    from avui.testing.soak import harness as soak_harness
+
+    monkeypatch.setattr(soak_harness, "SAFETY_MARGIN_S", 0.0)
+    clock = {"now": 0.0}
+
+    def monotonic() -> float:
+        return clock["now"]
+
+    config = SoakConfig.from_json({**MICRO_CONFIG, "soak_window_s": 1.0})
+    run = SoakRun(config, monotonic=monotonic)
+
+    async def scenario() -> dict[str, object]:
+        async def starve() -> None:
+            # Wait until the run actually started and committed its first
+            # frame (providers_started_by_application is recorded right
+            # after the first frame), then hold the loop across the whole
+            # deadline crossing.
+            while not run.events:
+                await asyncio.sleep(0.005)
+            while clock["now"] < 6.0:
+                clock["now"] += 0.01
+            await asyncio.sleep(0)
+
+        saturation = asyncio.create_task(starve(), name="test:saturation")
+        try:
+            return await run.run()
+        finally:
+            await asyncio.wait_for(saturation, timeout=10.0)
+
+    document = asyncio.run(scenario())
+    assert validate_result(document) == []
+    exceedances = [
+        entry for entry in document["events"] if entry["event"] == "deadline_exceeded"
+    ]
+    assert len(exceedances) == 1
+    watchdog_evidence = document["deadline_watchdog"]
+    assert watchdog_evidence["independent"] is True
+    assert watchdog_evidence["fired"] is True
+    assert watchdog_evidence["stop_requested"] is True
+    assert watchdog_evidence["hook_error"] is None
+    # The deadline is window * SAFETY_WINDOW_FACTOR with the margin patched
+    # to zero (4.0 fake seconds here); the exceedance was recorded by the
+    # watchdog thread while the sampling loop was still blocked, so it
+    # exists at all.
+    assert exceedances[0]["elapsed_ms"] >= 4000  # deadline in fake ms
+    teardown = document["teardown_resources"]
+    assert teardown["child_processes"] == 0
+    assert teardown["child_zombies"] == 0

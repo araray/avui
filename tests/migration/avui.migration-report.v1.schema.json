@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://avui.dev/schemas/avui.migration-report.v1.schema.json",
+  "title": "AVUI legacy migration report",
+  "description": "Frozen implementation-neutral contract for the `avui.migration-report/v1` result document (AVUI-MAINT-022; AVUI-CLI-005). Covers the library report, the CLI success envelope, and the CLI failure envelope. The closed action-code vocabulary is owned by the migration mapping table (tests/migration/avui.migration-mapping.v1.json); this schema validates the structure and enumerates the same codes. Any future code or dialect addition must update both in one change set.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "avui.migration-report/v1" },
+    "ok": {
+      "type": "boolean",
+      "description": "CLI envelope only: true for a published migration, false for a rejected one."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "Bounded source identifier (path or memory label); never contains document content."
+    },
+    "target": { "const": "avui.app/v1" },
+    "dialect": {
+      "enum": ["avui2-window-layout", "avui2-system-monitor", "avui1-legacy"]
+    },
+    "applied_migrations": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actions", "automatic", "manual"],
+      "properties": {
+        "actions": { "type": "integer", "minimum": 1 },
+        "automatic": { "type": "integer", "minimum": 0 },
+        "manual": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/action" }
+    },
+    "output": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "CLI envelope only: the published output path."
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok"],
+      "properties": {
+        "schema": { "const": "avui.app/v1" },
+        "ok": { "const": true }
+      }
+    },
+    "error": {
+      "type": "object",
+      "description": "CLI failure envelope only: the bounded structured error record of Schema 15.1 (avui.error/v1).",
+      "additionalProperties": false,
+      "required": ["code", "category", "retryable", "message", "context", "remediation"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$" },
+        "category": { "type": "string" },
+        "retryable": { "type": "boolean" },
+        "message": { "type": "string", "maxLength": 512 },
+        "context": { "type": "object" },
+        "remediation": { "type": ["string", "null"] }
+      }
+    }
+  },
+  "$defs": {
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "confidence", "object_path", "message", "manual"],
+      "properties": {
+        "code": {
+          "enum": [
+            "legacy.dialect.detected",
+            "legacy.widget.mapped",
+            "legacy.command.argv",
+            "legacy.window.responsive",
+            "legacy.geometry.responsive",
+            "legacy.style.manual",
+            "legacy.state.manual",
+            "legacy.behavior.manual",
+            "legacy.field.manual",
+            "legacy.list-state.manual",
+            "legacy.table-state.manual",
+            "legacy.table-column.manual",
+            "legacy.table-row.manual",
+            "legacy.text-editing.manual",
+            "legacy.command.quarantined",
+            "legacy.command.manual",
+            "legacy.command.field.manual",
+            "legacy.widget.manual"
+          ]
+        },
+        "confidence": { "enum": ["high", "medium", "low"] },
+        "object_path": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Bounded source location of the mapped form: empty for the document root, otherwise a `/`-separated legacy document path."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "manual": { "type": "boolean" }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "schema",
+        "source",
+        "target",
+        "dialect",
+        "applied_migrations",
+        "summary",
+        "actions"
+      ],
+      "properties": { "ok": { "const": true } }
+    },
+    {
+      "required": ["schema", "ok", "source", "target", "error"],
+      "properties": { "ok": { "const": false } }
+    }
+  ]
+}

@@ -17781,3 +17781,65 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   an idle-host soak re-run; CI remains out of scope at the owner's
   instruction.
 - Next action: B01 batch report, then launch **B02**.
+
+### R118 — B02 batch integration (recording/replay, migration, reload)
+
+- Integrated the complete B02 batch on this tree (worktree `B02/int-wave1`,
+  branch `swarm/b02-int-wave1`): thirteen leaves merged across three waves
+  from frozen bases `018c4dd` (waves 1–2) and the wave-2 integrated head
+  (wave 3), in dependency order R1→R2→M0→L1→S1 → R3→M1→M2→L2C→L2P →
+  M2P→R4→L3→M3, followed by central I02 wiring.
+- **Recording/replay (SER-021…024, SER-029 → Done; CLI-010 → Done):** native
+  `avui.record/v1` codec (R1) and Python reconstruction replay (R2), native
+  deterministic replay (R3) with a machine-enforced cross-runtime parity
+  manifest over the shared seven-artifact corpus; the ADR-0003
+  `reconstruction` member embeds the redacted normalized document with
+  digest binding; the echo-based verifier is removed and mutation tests now
+  fail at the correct frame; `record`/`replay`/`run --record`/`--replay`
+  CLI commands are dispatcher-registered (R4) with a 20-case shared matrix.
+- **Migration (MAINT-021…027, CFG-012, CLI-005 → Done):** the neutral M0
+  corpus (mapping tables, report schema, fixtures, byte-frozen artifacts,
+  render goldens, no-clobber cases) is normative; Python (M1) and native
+  (M2) migrators cover `avui2-window-layout`, `avui2-system-monitor`, and
+  `avui1-legacy` (save-layout + handler-map) with the declared-schema guard
+  and byte-parity reconciled at integration (M2P); `config migrate` is
+  dispatcher-registered with `--dry-run`/`--report`/`--force` (M3) and AC-21
+  qualification is machine-recorded per runtime (`qualified: true`).
+- **Reload (CFG-023, CLI-006 → Done; ADR-0002 implemented):** the L1
+  cross-runtime classification/transaction engine (four closed delta
+  classes, bounded deterministic plan, writer-serialized atomic transaction,
+  exhaustive rollback; all ten acceptance scenarios), the L2C/L2P
+  `config.reload` control operation adapters and explicit-endpoint clients
+  (digest binding, S3 consent routing, audit with trace/digest commitment),
+  and the L3 CLI command with byte-identical cross-runtime request envelopes.
+  Capability truth: no host advertises `config.reload` until a live
+  `ReloadTarget` is wired (B04, with the production socket transport).
+- **S1 (repair):** the soak harness deadline supervisor now runs on an
+  independent watchdog thread with a saturation test proving
+  `deadline_exceeded` fires while the writer loop is deliberately starved
+  (the B01-recorded failure mode). The DAT-027 parser-throughput finding
+  (CHECK-INPUT-P95) remains recorded and untouched.
+- Central I02 wiring: dispatcher `record`/`replay`/`reload`/`config migrate`
+  delegation with usage updates; `cli.py` routed to the adapters; control
+  catalog/grants/error codes/audit event/capability-profile advertisement
+  gate added with generated schema copies refreshed; remaining CMake
+  registrations completed.
+- Known honest gaps carried forward: multi-provider recordings are rejected
+  by both runtimes (per-provider `Sample.sequence` vs the §14.2.2 total-order
+  rule — normative owner decision needed); reload production socket transport
+  and live-host `ReloadTarget` wiring are B04; native `record` capture needs
+  the runtime clock seam; the recording corpus manifest's `expected_replay`
+  rows predate both replay implementations and are superseded by
+  `parity.v1.json` (re-freeze owed by the normative owner).
+- Verification for this revision: native suite **1942/1942**; Python suite
+  **2499 passed / 29 skipped / 0 failed**; governance audit **PASS (670
+  requirements)**; ruff clean; mypy strict at the 26-error baseline;
+  config-schema + API-surface checks green. One coordinator fix during
+  integration: L1's reload tests used a process-global temp-fixture counter
+  that raced under ctest's per-process parallel execution — fixture dirs are
+  now PID-qualified.
+- Deferred, deliberately: protocol-traffic recording (SER-025…026, B04),
+  visual inspector/overlay (B03), plugin system (B03), consolidated
+  Markdown/DOCX deliverables; CI remains out of scope at the owner's
+  instruction.
+- Next action: B02 batch report, then launch **B03**.

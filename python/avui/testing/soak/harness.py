@@ -50,6 +50,7 @@ from .resources import (
     process_environment,
     sample_resources,
 )
+from .supervision import DeadlineWatchdog
 from .wire import LINE_WIDTH
 
 MONOTONIC = Callable[[], float]
@@ -78,6 +79,7 @@ FIRST_FRAME_TIMEOUT_S = 10.0
 SHUTDOWN_STREAM_START_TIMEOUT_S = 5.0
 SHUTDOWN_STREAM_MIN_RECORDS = 64
 MAIN_PROVIDER_KINDS = ("sustained", "flood")
+DEADLINE_STOP_REASON = "soak deadline exceeded"
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +146,10 @@ class SoakRun:
         self._pre_shutdown_models: dict[str, tuple[int, int, int]] = {}
         self._started_monotonic: float | None = None
         self._teardown_errors: list[str] = []
+        self._deadline_watchdog: DeadlineWatchdog | None = None
+        self._deadline_stop_requested = False
+        self._deadline_recorded = False
+        self._deadline_hook_error: str | None = None
 
     # ------------------------------------------------------------------
     # Fixture construction
@@ -330,6 +336,52 @@ class SoakRun:
         providers[plan.provider_id] = provider
         return provider
 
+    def _record_deadline_exceeded(self) -> None:
+        """Record ``deadline_exceeded`` exactly once (loop or watchdog)."""
+
+        if self._deadline_recorded:
+            return
+        self._deadline_recorded = True
+        self._record_event("deadline_exceeded")
+
+    def _deadline_exceeded(self, application: Application) -> None:
+        """Watchdog hook: record the exceedance and request a stop.
+
+        Runs on the watchdog thread while the supervised loop may be
+        blocked inside a saturated callback. Both actions here are
+        thread-safe and take effect without a live loop turn: the event
+        append is atomic, and ``Application.stop`` posts to the bounded
+        lifecycle queue (processed when the loop next runs).
+        """
+
+        self._record_deadline_exceeded()
+        try:
+            application.stop(reason=DEADLINE_STOP_REASON)
+            self._deadline_stop_requested = True
+        except Exception as error:  # noqa: BLE001 - recorded, never hidden
+            # Ordinary failures are recorded; process-fatal BaseException
+            # classes still propagate from the daemon thread.
+            self._teardown_errors.append(
+                f"deadline-stop: {type(error).__name__}: {error}"[:256]
+            )
+
+    def _deadline_watchdog_evidence(self) -> dict[str, Any]:
+        """Honest evidence about the independent deadline supervision."""
+
+        return {
+            "independent": True,
+            "fired": self._deadline_recorded,
+            "stop_requested": self._deadline_stop_requested,
+            "hook_error": self._deadline_hook_error,
+        }
+
+    def _stop_deadline_watchdog(self) -> None:
+        watchdog = self._deadline_watchdog
+        self._deadline_watchdog = None
+        if watchdog is not None:
+            self._deadline_hook_error = watchdog.hook_error
+            watchdog.stop()
+
     # ------------------------------------------------------------------
     # Observation
 
@@ -341,6 +393,12 @@ class SoakRun:
         entry = {"elapsed_ms": elapsed_ms, "event": name}
         entry.update(details)
         self._events.append(entry)
+
+    @property
+    def events(self) -> tuple[dict[str, Any], ...]:
+        """Read-only snapshot of the events recorded so far."""
+
+        return tuple(self._events)
 
     def _queue_snapshot(self, application: Application) -> dict[str, Any]:
         runtime = application._runtime  # same seam the testing harness uses
@@ -536,11 +594,25 @@ class SoakRun:
                 + config.soak_window_s * SAFETY_WINDOW_FACTOR
                 + SAFETY_MARGIN_S
             )
+            # The deadline is supervised from an independent thread: when
+            # the writer loop saturates, the sampling loop below is starved
+            # with it and could never fire `deadline_exceeded` itself (the
+            # B01 normative run stalled past its deadline for exactly this
+            # reason). The watchdog records the event and requests the
+            # application stop; the loop below honors the observed fire as
+            # soon as the loop yields.
+            watchdog = DeadlineWatchdog(monotonic=self._monotonic)
+            self._deadline_watchdog = watchdog
+            watchdog.start(
+                deadline, on_exceeded=lambda: self._deadline_exceeded(application)
+            )
             next_sample = self._monotonic()
             flood_started = config.flood_start_fraction <= 0.0
 
             while True:
                 now = self._monotonic()
+                if watchdog.fired:
+                    break
                 if not flood_started and now >= flood_at:
                     flood_started = True
                     for plan in plans:
@@ -562,7 +634,7 @@ class SoakRun:
                     backend,
                 )
                 if now >= deadline:
-                    self._record_event("deadline_exceeded")
+                    self._record_deadline_exceeded()
                     break
                 if now >= window_end and self._volume_complete(plans, providers):
                     self._record_event("soak_window_complete")
@@ -611,6 +683,7 @@ class SoakRun:
                 providers, application, records, view_stream
             )
         finally:
+            self._stop_deadline_watchdog()
             self._resolve_pending_probe(final=True)
             self._close_owned(engine, models)
 
@@ -677,6 +750,7 @@ class SoakRun:
                 "max_ms": _round(max(self._input_latencies_ms, default=0.0)),
             },
             "shutdown": shutdown,
+            "deadline_watchdog": self._deadline_watchdog_evidence(),
             "teardown_resources": {
                 "rss_kib": final_resources.rss_kib,
                 "fd_count": final_resources.fd_count,

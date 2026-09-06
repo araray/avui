@@ -1,0 +1,126 @@
+{
+  "application": {
+    "id": "local.avui1-migration",
+    "metadata": {
+      "legacy_dialect": "avui1-legacy",
+      "legacy_source": "avui1_save_layout.json"
+    },
+    "name": "Operations Console",
+    "profile": "dashboard",
+    "x-avui2-unmapped": {
+      "focus_order": [
+        "status",
+        "actions"
+      ],
+      "format": "avui1-save-layout",
+      "version": 1
+    }
+  },
+  "schema": "avui.app/v1",
+  "settings": {
+    "target_fps": 30,
+    "unknown_keys": "error"
+  },
+  "views": {
+    "Operations": {
+      "children": [
+        {
+          "children": [
+            {
+              "axis": "vertical",
+              "children": [],
+              "cross_fill": true,
+              "gap": 1,
+              "id": "Operations-content",
+              "tracks": [],
+              "type": "stack"
+            }
+          ],
+          "footer": "",
+          "id": "Operations-frame",
+          "padding": 0,
+          "tags": [
+            "ops",
+            "main"
+          ],
+          "title": "Operations",
+          "type": "frame"
+        }
+      ],
+      "id": "Operations",
+      "x-avui2-position": [
+        0,
+        0
+      ],
+      "x-avui2-size": [
+        24,
+        80
+      ],
+      "x-avui2-unmapped": {
+        "components": [
+          {
+            "class": "StatusLine",
+            "dim": [
+              1,
+              80
+            ],
+            "id": "status",
+            "pos": [
+              0,
+              0
+            ],
+            "state": {
+              "enabled": true,
+              "focused": false,
+              "visible": true
+            },
+            "tags": [
+              "status"
+            ],
+            "text": "Operations ready"
+          },
+          {
+            "class": "ActionPanel",
+            "dim": [
+              10,
+              40
+            ],
+            "id": "actions",
+            "pos": [
+              0,
+              2
+            ],
+            "state": {
+              "enabled": false,
+              "focused": true,
+              "visible": true
+            },
+            "tags": [
+              "actions"
+            ]
+          },
+          {
+            "class": "TrendChart",
+            "dim": [
+              10,
+              80
+            ],
+            "id": "trend",
+            "pos": [
+              0,
+              13
+            ],
+            "state": {
+              "enabled": true,
+              "focused": false,
+              "visible": true
+            },
+            "tags": [
+              "trend"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

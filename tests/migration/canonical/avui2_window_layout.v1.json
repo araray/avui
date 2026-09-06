@@ -1,0 +1,81 @@
+{
+  "application": {
+    "id": "local.avui2-migration",
+    "metadata": {
+      "legacy_dialect": "avui2-window-layout",
+      "legacy_source": "avui2_window_layout.yaml"
+    },
+    "name": "Main Window",
+    "profile": "dashboard"
+  },
+  "schema": "avui.app/v1",
+  "settings": {
+    "target_fps": 30,
+    "unknown_keys": "error"
+  },
+  "views": {
+    "main_window": {
+      "children": [
+        {
+          "children": [
+            {
+              "axis": "vertical",
+              "children": [
+                {
+                  "align": "center",
+                  "ellipsis": "end",
+                  "id": "welcome_label",
+                  "marquee": false,
+                  "marquee_gap": 2,
+                  "marquee_mode": "loop",
+                  "marquee_speed": 5.0,
+                  "max_length": 0,
+                  "selectable": false,
+                  "tags": [
+                    "welcome"
+                  ],
+                  "text": "Welcome to AVUI2!",
+                  "type": "label",
+                  "x-avui2-background-color": "DEFAULT",
+                  "x-avui2-foreground-color": "DEFAULT",
+                  "x-avui2-frame": {},
+                  "x-avui2-position": [
+                    1,
+                    1
+                  ],
+                  "x-avui2-size": [
+                    50,
+                    1
+                  ],
+                  "x-avui2-state": "ACTIVE",
+                  "x-avui2-visible": true
+                }
+              ],
+              "cross_fill": true,
+              "gap": 1,
+              "id": "main_window-content",
+              "tracks": [
+                "cells(1)"
+              ],
+              "type": "stack"
+            }
+          ],
+          "footer": "",
+          "id": "main_window-frame",
+          "padding": 0,
+          "title": "Main Window",
+          "type": "frame"
+        }
+      ],
+      "id": "main_window",
+      "x-avui2-position": [
+        0,
+        0
+      ],
+      "x-avui2-size": [
+        80,
+        24
+      ]
+    }
+  }
+}

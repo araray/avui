@@ -8,7 +8,24 @@
 
 #include <avui/text/utf8.hpp>
 
+#include <avui/control/operation_catalog.hpp>
+#include <avui/control/reload_operation.hpp>
+
 namespace avui::control {
+
+namespace {
+
+bool &config_reload_executor_flag() {
+  static bool bound = false;
+  return bound;
+}
+
+} // namespace
+
+void bind_config_reload_executor() { config_reload_executor_flag() = true; }
+
+bool config_reload_executor_bound() { return config_reload_executor_flag(); }
+
 namespace {
 
 constexpr std::size_t kMaximumTextCharacters = 256;
@@ -254,16 +271,17 @@ const std::vector<std::string> &control_operations() {
                                                   "snapshot.capture",
                                                   "snapshot.restore",
                                                   "approval.decide",
-                                                  "lifecycle.control"};
+                                                  "lifecycle.control",
+                                                  "config.reload"};
   return values;
 }
 
 const std::vector<std::string> &control_grants() {
   static const std::vector<std::string> values = {
-      "tree.read",      "state.read",    "command.invoke", "property.write",
-      "input.inject",   "provider.exec", "fs.read",        "fs.write",
-      "net.access",     "secret.reveal", "data.export",    "lifecycle.control",
-      "approval.manage"};
+      "tree.read",       "state.read",    "command.invoke", "property.write",
+      "input.inject",    "provider.exec", "fs.read",        "fs.write",
+      "net.access",      "secret.reveal", "data.export",    "lifecycle.control",
+      "approval.manage", "config.reload"};
   return values;
 }
 
@@ -444,6 +462,13 @@ ImplementationCapabilityProfile current_implementation_capability_profile() {
                                       "snapshot.restore",
                                       "approval.decide",
                                       "lifecycle.control"};
+  // Capability truth (invariant 7): `config.reload` is advertised only when
+  // it resolves in the shared catalog AND a live reload executor is bound.
+  // Hosts do not wire a `ReloadTarget` yet, so the advertisement stays off.
+  if (config_reload_advertisable(operation_catalog()) &&
+      config_reload_executor_bound()) {
+    profile.control_plane.operations.push_back("config.reload");
+  }
   profile.control_plane.max_envelope_bytes = kDefaultMaxEnvelopeBytes;
   profile.grants = control_grants();
   profile.limits = {8, 64, kDefaultMinimumTimeoutMs, kDefaultMaximumTimeoutMs};

@@ -71,6 +71,7 @@ enum class GrantId : std::uint8_t {
   DataExport,
   LifecycleControl,
   ApprovalManage,
+  ConfigReload,
 };
 
 enum class AuthorizationResult : std::uint8_t {

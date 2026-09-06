@@ -51,7 +51,7 @@
         "approval.timed_out", "approval.withdrawn", "operation.invoke",
         "operation.result", "data.export", "input.inject",
         "snapshot.capture", "snapshot.restore", "lifecycle.control",
-        "replay.marker"
+        "replay.marker", "config.reload"
       ]
     },
     "operation": {"type": ["string", "null"], "maxLength": 128},
