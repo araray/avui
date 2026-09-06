@@ -103,6 +103,8 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/core/persistence.cpp
     src/control/audit.cpp
     src/control/capability_profile.cpp
+    src/control/reload_operation.cpp
+    src/control/reload_client.cpp
     src/control/approval.cpp
     src/control/session.cpp
     src/control/policy.cpp
@@ -232,6 +234,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/persistence/crash_report.cpp
     src/persistence/audit_storage.cpp
     src/persistence/export.cpp
+    src/persistence/recording.cpp
 )
 add_library(avui::core ALIAS avui_core)
 add_library(AVUI::core ALIAS avui_core)
@@ -273,6 +276,9 @@ if(AVUI_BUILD_CONFIG)
         src/config/theme_runtime.cpp
         src/config/runtime_host.cpp
         src/config/repl_adapter_plugins.cpp
+        src/config/migration.cpp
+        src/config/reload.cpp
+        src/persistence/replay.cpp
     )
     add_library(avui::config ALIAS avui_config)
     add_library(AVUI::config ALIAS avui_config)
@@ -352,7 +358,8 @@ endif()
 if(AVUI_BUILD_CLI)
     add_executable(avui_cli apps/avui_run.cpp apps/avui_doctor.cpp
         apps/cli/main.cpp apps/cli/dispatcher.cpp apps/cli/tooling.cpp
-        apps/cli/normalize.cpp apps/cli/inspection.cpp)
+        apps/cli/normalize.cpp apps/cli/inspection.cpp
+        src/cli/recording_adapter.cpp src/cli/reload_command.cpp)
     add_executable(avui-run ALIAS avui_cli)
     add_executable(AVUI::cli ALIAS avui_cli)
     set_target_properties(avui_cli PROPERTIES
@@ -373,7 +380,8 @@ if(AVUI_BUILD_TESTS AND AVUI_BUILD_CLI AND TARGET avui_terminal)
     add_executable(avui-run-core-only
         apps/avui_run.cpp apps/avui_doctor.cpp
         apps/cli/main.cpp apps/cli/dispatcher.cpp apps/cli/tooling.cpp
-        apps/cli/normalize.cpp apps/cli/inspection.cpp)
+        apps/cli/normalize.cpp apps/cli/inspection.cpp
+        src/cli/recording_adapter.cpp src/cli/reload_command.cpp)
     target_include_directories(avui-run-core-only PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/apps)
     target_link_libraries(avui-run-core-only PRIVATE avui_config)

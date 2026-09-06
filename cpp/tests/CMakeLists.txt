@@ -148,8 +148,18 @@ add_executable(avui_tests
     observability/test_o3_producers.cpp
     runtime/test_runtime_diagnostics.cpp
     widget/test_widget_conformance.cpp
+    persistence/test_recording.cpp
+    persistence/test_recording_replay.cpp
+    config/test_config_migration.cpp
+    config/test_reload.cpp
+    control/test_reload_operation.cpp
+    control/test_reload_client.cpp
     cli/test_cli_dispatcher.cpp
     cli/test_cli_matrix.cpp
+    cli/test_cli_recording_adapter.cpp
+    cli/test_reload_command_e2e.cpp
+    ../src/cli/recording_adapter.cpp
+    ../src/cli/reload_command.cpp
     ../apps/cli/dispatcher.cpp
     ../apps/cli/tooling.cpp
     ../apps/cli/normalize.cpp
@@ -204,7 +214,9 @@ target_compile_definitions(avui_tests
     AVUI_OBSERVABILITY_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/observability"
     AVUI_TELEMETRY_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/telemetry"
     AVUI_RUNTIME_DIAGNOSTICS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/observability"
-    AVUI_CONFORMANCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/widget")
+    AVUI_CONFORMANCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/widget"
+    AVUI_RECORDING_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/recording"
+    AVUI_MIGRATION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/migration")
 # Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
 # with AVUI_UPDATE_GOLDEN=1).
 target_compile_definitions(avui_tests

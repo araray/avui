@@ -13,6 +13,10 @@
 #include <utility>
 #include <vector>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include <avui/config/validation.hpp>
 #include <gtest/gtest.h>
 
@@ -23,8 +27,14 @@ class TempConfig {
 public:
   explicit TempConfig(std::string_view source) {
     static std::atomic<std::uint64_t> counter{0};
+#ifdef _WIN32
+    const unsigned long pid = 0;
+#else
+    const unsigned long pid = static_cast<unsigned long>(::getpid());
+#endif
     directory_ = std::filesystem::temp_directory_path() /
-                 ("avui-reload-" + std::to_string(++counter));
+                 ("avui-reload-" + std::to_string(pid) + "-" +
+                  std::to_string(++counter));
     std::filesystem::create_directories(directory_);
     path_ = directory_ / "app.yaml";
     std::ofstream stream(path_, std::ios::binary | std::ios::trunc);
