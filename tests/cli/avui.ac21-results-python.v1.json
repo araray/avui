@@ -1,0 +1,356 @@
+{
+ "schema": "avui.ac21-migration-results/v1",
+ "executor": "python",
+ "corpus": "avui.migration-corpus.v1.json",
+ "fixture_results": [
+  {
+   "fixture": "avui2-window-layout",
+   "expected": {
+    "outcome": "migrate",
+    "dialect": "avui2-window-layout",
+    "exit": 0
+   },
+   "actual": {
+    "exit": 0,
+    "source_preserved": true,
+    "no_temporary_artifacts": true,
+    "exit_ok": true,
+    "dialect": "avui2-window-layout",
+    "action_codes": [
+     "legacy.dialect.detected",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.style.manual",
+     "legacy.state.manual",
+     "legacy.window.responsive"
+    ],
+    "manual_actions": 4,
+    "must_include_ok": true,
+    "must_exclude_ok": true,
+    "published": true,
+    "schema": "avui.app/v1",
+    "schema_ok": true,
+    "canonical_matches_frozen": true,
+    "report_matches_frozen": true,
+    "render": null
+   },
+   "match": true
+  },
+  {
+   "fixture": "avui2-system-monitor",
+   "expected": {
+    "outcome": "migrate",
+    "dialect": "avui2-system-monitor",
+    "exit": 0
+   },
+   "actual": {
+    "exit": 0,
+    "source_preserved": true,
+    "no_temporary_artifacts": true,
+    "exit_ok": true,
+    "dialect": "avui2-system-monitor",
+    "action_codes": [
+     "legacy.dialect.detected",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.style.manual",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.style.manual",
+     "legacy.command.quarantined",
+     "legacy.table-state.manual",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.command.quarantined",
+     "legacy.window.responsive"
+    ],
+    "manual_actions": 9,
+    "must_include_ok": true,
+    "must_exclude_ok": true,
+    "published": true,
+    "schema": "avui.app/v1",
+    "schema_ok": true,
+    "canonical_matches_frozen": true,
+    "report_matches_frozen": true,
+    "render": null
+   },
+   "match": true
+  },
+  {
+   "fixture": "avui2-all-components",
+   "expected": {
+    "outcome": "migrate",
+    "dialect": "avui2-window-layout",
+    "exit": 0
+   },
+   "actual": {
+    "exit": 0,
+    "source_preserved": true,
+    "no_temporary_artifacts": true,
+    "exit_ok": true,
+    "dialect": "avui2-window-layout",
+    "action_codes": [
+     "legacy.dialect.detected",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.style.manual",
+     "legacy.state.manual",
+     "legacy.behavior.manual",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.style.manual",
+     "legacy.state.manual",
+     "legacy.list-state.manual",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.style.manual",
+     "legacy.state.manual",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.style.manual",
+     "legacy.state.manual",
+     "legacy.table-state.manual",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.style.manual",
+     "legacy.state.manual",
+     "legacy.text-editing.manual",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.style.manual",
+     "legacy.state.manual",
+     "legacy.window.responsive"
+    ],
+    "manual_actions": 23,
+    "must_include_ok": true,
+    "must_exclude_ok": true,
+    "published": true,
+    "schema": "avui.app/v1",
+    "schema_ok": true,
+    "canonical_matches_frozen": true,
+    "report_matches_frozen": true,
+    "render": {
+     "golden": "tests/migration/render/avui2_all_components.80x24.txt",
+     "terminal": "80x24",
+     "match": true
+    }
+   },
+   "match": true
+  },
+  {
+   "fixture": "avui2-unknown-fields",
+   "expected": {
+    "outcome": "migrate",
+    "dialect": "avui2-system-monitor",
+    "exit": 0
+   },
+   "actual": {
+    "exit": 0,
+    "source_preserved": true,
+    "no_temporary_artifacts": true,
+    "exit_ok": true,
+    "dialect": "avui2-system-monitor",
+    "action_codes": [
+     "legacy.dialect.detected",
+     "legacy.widget.mapped",
+     "legacy.field.manual",
+     "legacy.geometry.responsive",
+     "legacy.style.manual",
+     "legacy.behavior.manual",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.command.field.manual",
+     "legacy.command.argv",
+     "legacy.table-row.manual",
+     "legacy.behavior.manual",
+     "legacy.behavior.manual",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.widget.mapped",
+     "legacy.geometry.responsive",
+     "legacy.behavior.manual",
+     "legacy.field.manual",
+     "legacy.window.responsive"
+    ],
+    "manual_actions": 14,
+    "must_include_ok": true,
+    "must_exclude_ok": true,
+    "published": true,
+    "schema": "avui.app/v1",
+    "schema_ok": true,
+    "canonical_matches_frozen": true,
+    "report_matches_frozen": true,
+    "render": null
+   },
+   "match": true
+  },
+  {
+   "fixture": "avui2-mixed-versions",
+   "expected": {
+    "outcome": "reject",
+    "dialect": null,
+    "exit": 1
+   },
+   "actual": {
+    "exit": 1,
+    "source_preserved": true,
+    "no_temporary_artifacts": true,
+    "exit_rejected": true,
+    "error_code": "config.migration_source_invalid",
+    "error_code_ok": true,
+    "context_ok": true,
+    "no_output_published": true
+   },
+   "match": true
+  },
+  {
+   "fixture": "invalid-non-mapping",
+   "expected": {
+    "outcome": "reject",
+    "dialect": null,
+    "exit": 1
+   },
+   "actual": {
+    "exit": 1,
+    "source_preserved": true,
+    "no_temporary_artifacts": true,
+    "exit_rejected": true,
+    "error_code": "config.migration_source_invalid",
+    "error_code_ok": true,
+    "context_ok": true,
+    "no_output_published": true
+   },
+   "match": true
+  },
+  {
+   "fixture": "avui1-save-layout",
+   "expected": {
+    "outcome": "migrate",
+    "dialect": "avui1-legacy",
+    "exit": 0
+   },
+   "actual": {
+    "exit": 0,
+    "source_preserved": true,
+    "no_temporary_artifacts": true,
+    "exit_ok": true,
+    "dialect": "avui1-legacy",
+    "action_codes": [
+     "legacy.dialect.detected",
+     "legacy.state.manual",
+     "legacy.widget.manual",
+     "legacy.state.manual",
+     "legacy.geometry.responsive",
+     "legacy.widget.manual",
+     "legacy.state.manual",
+     "legacy.geometry.responsive",
+     "legacy.widget.manual",
+     "legacy.state.manual",
+     "legacy.geometry.responsive",
+     "legacy.window.responsive",
+     "legacy.behavior.manual"
+    ],
+    "manual_actions": 12,
+    "must_include_ok": true,
+    "must_exclude_ok": true,
+    "published": true,
+    "schema": "avui.app/v1",
+    "schema_ok": true,
+    "canonical_matches_frozen": true,
+    "report_matches_frozen": true,
+    "render": null
+   },
+   "match": true
+  },
+  {
+   "fixture": "avui1-serialized-callables",
+   "expected": {
+    "outcome": "migrate",
+    "dialect": "avui1-legacy",
+    "exit": 0
+   },
+   "actual": {
+    "exit": 0,
+    "source_preserved": true,
+    "no_temporary_artifacts": true,
+    "exit_ok": true,
+    "dialect": "avui1-legacy",
+    "action_codes": [
+     "legacy.dialect.detected",
+     "legacy.behavior.manual",
+     "legacy.behavior.manual",
+     "legacy.behavior.manual"
+    ],
+    "manual_actions": 3,
+    "must_include_ok": true,
+    "must_exclude_ok": true,
+    "published": true,
+    "schema": "avui.app/v1",
+    "schema_ok": true,
+    "canonical_matches_frozen": true,
+    "report_matches_frozen": true,
+    "render": null
+   },
+   "match": true
+  }
+ ],
+ "no_clobber_results": [
+  {
+   "id": "nc1-default-output-collision",
+   "expected_exit": 2,
+   "actual_exit": 2,
+   "checks": {
+    "structured_refusal": true,
+    "destination_unchanged": true,
+    "source_preserved": true,
+    "no_artifacts": true
+   },
+   "match": true
+  },
+  {
+   "id": "nc2-output-equals-input",
+   "expected_exit": 2,
+   "actual_exit": 2,
+   "checks": {
+    "structured_refusal": true,
+    "source_preserved": true
+   },
+   "match": true
+  },
+  {
+   "id": "nc3-explicit-output-collision",
+   "expected_exit": 2,
+   "actual_exit": 2,
+   "checks": {
+    "structured_refusal": true,
+    "preexisting_unchanged": true,
+    "source_preserved": true
+   },
+   "match": true
+  },
+  {
+   "id": "nc4-failure-preserves-input",
+   "expected_exit": 1,
+   "actual_exit": 1,
+   "checks": {
+    "structured_error_code": true,
+    "no_destination_created": true,
+    "source_preserved": true
+   },
+   "match": true
+  },
+  {
+   "id": "nc5-atomic-publication",
+   "expected_exit": 0,
+   "actual_exit": 0,
+   "checks": {
+    "published_validated_v1": true,
+    "output_matches_frozen_modulo_serialization": true,
+    "no_artifacts_beside_destination": true,
+    "source_preserved": true
+   },
+   "match": true
+  }
+ ],
+ "qualified": true
+}
