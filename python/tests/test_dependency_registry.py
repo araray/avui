@@ -232,6 +232,67 @@ def test_dependency_registry_accepts_optional_origin(tmp_path: Path) -> None:
     assert registry.dependencies[0].origin_uri is None
 
 
+def test_drift_covers_all_ecosystems_and_both_directions(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    # drift_issues consumes PEP 508-extracted names (the real readers do the
+    # extraction); the fakes feed pre-extracted names directly.
+    monkeypatch.setattr(TOOL, "_pyproject_requirements", lambda: ("jsonschema",))
+    monkeypatch.setattr(TOOL, "_cpp_find_packages", lambda: ("nlohmann_json",))
+
+    registry_path = _write_registry(tmp_path, VALID_DEPENDENCY)
+    joined = "\n".join(TOOL.drift_issues(TOOL.load_registry(registry_path)))
+    # example-pkg (registry) is not declared; jsonschema (pyproject) is not
+    # registered.
+    assert "python runtime dependency 'jsonschema' is declared in" in joined
+    assert "registry python-runtime dependency 'example-pkg' is not declared" in joined
+    assert "C++ find_package dependency 'nlohmann-json' is declared in" in joined
+
+
+def test_drift_covers_python_dev_extras(monkeypatch: Any) -> None:
+    # The real registry's dev entries match the real pyproject dev extras;
+    # dropping one from the fake declaration list must name the missing side.
+    monkeypatch.setattr(
+        TOOL,
+        "_pyproject_dev_requirements",
+        lambda: (
+            "pytest",
+            "ruff",
+            "mypy",
+            "types-jsonschema",
+            "types-PyYAML",
+            "hypothesis",
+        ),
+    )
+    joined = "\n".join(TOOL.drift_issues(TOOL.load_registry(REGISTRY_PATH)))
+    assert (
+        "python dev dependency 'hypothesis' is declared in "
+        "python/pyproject.toml [project.optional-dependencies].dev but absent "
+        "from the dependency registry"
+    ) in joined
+
+
+def test_drift_is_quiet_when_registry_matches_declarations(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        TOOL,
+        "_pyproject_requirements",
+        lambda: ("jsonschema", "PyYAML", "unicodedataplus"),
+    )
+    monkeypatch.setattr(
+        TOOL,
+        "_pyproject_dev_requirements",
+        lambda: ("pytest", "ruff", "mypy", "types-jsonschema", "types-PyYAML"),
+    )
+    monkeypatch.setattr(
+        TOOL,
+        "_cpp_find_packages",
+        lambda: ("nlohmann_json", "yaml-cpp", "Curses", "GTest"),
+    )
+    assert TOOL.drift_issues(TOOL.load_registry(REGISTRY_PATH)) == []
+
+
 # --- SBOM generation (SPDX 2.3 JSON, ADR-0007 D1) ---------------------------
 
 

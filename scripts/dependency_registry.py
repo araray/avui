@@ -9,7 +9,8 @@ metadata-format.md):
   ``avui.dependency-registry/v1``): closed field set, uniqueness, version-range
   and SPDX license-expression grammar, license-review/security-update records,
   plus drift diagnostics against the realized dependency declarations
-  (``python/pyproject.toml`` and ``cpp/CMakeLists.txt``).
+  (``python/pyproject.toml`` runtime dependencies and dev extras, and
+  ``cpp/CMakeLists.txt`` ``find_package`` names).
 - ``sbom`` — emit the deterministic local SPDX 2.3 JSON SBOM for the Python
   distribution or the C++ source package (AVUI-SEC-020 / AVUI-PLG-016).
   Determinism rules are frozen by ADR-0007 D1: fixed creators, fixed default
@@ -413,6 +414,42 @@ def _pyproject_requirements(path: Path = PYPROJECT_PATH) -> tuple[str, ...]:
     return tuple(names)
 
 
+def _pyproject_dev_requirements(path: Path = PYPROJECT_PATH) -> tuple[str, ...]:
+    """Dev-extra requirement names from ``project.optional-dependencies.dev``."""
+
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
+        raise DependencyRegistryError(
+            f"cannot read python project metadata {path}: {error}"
+        ) from error
+    project = _mapping(raw.get("project"), "pyproject project table")
+    extras = _mapping(
+        project.get("optional-dependencies"),
+        "pyproject project.optional-dependencies table",
+    )
+    requirements = extras.get("dev")
+    if requirements is None:
+        return ()
+    if not isinstance(requirements, list):
+        raise DependencyRegistryError(
+            "pyproject project.optional-dependencies.dev must be an array"
+        )
+    names: list[str] = []
+    for requirement in requirements:
+        if not isinstance(requirement, str):
+            raise DependencyRegistryError(
+                "pyproject dev extra entries must be strings"
+            )
+        match = PEP508_NAME_PATTERN.match(requirement)
+        if match is None:
+            raise DependencyRegistryError(
+                f"pyproject requirement is not PEP 508: {requirement!r}"
+            )
+        names.append(match.group(1))
+    return tuple(names)
+
+
 def _cpp_find_packages(path: Path = CPP_CMAKE_PATH) -> tuple[str, ...]:
     try:
         text = path.read_text(encoding="utf-8")
@@ -439,6 +476,22 @@ def drift_issues(registry: Registry) -> list[str]:
         issues.append(
             f"registry python-runtime dependency {extra!r} is not declared in "
             "python/pyproject.toml"
+        )
+    dev = {
+        _normalized(dependency.name)
+        for dependency in registry.by_ecosystems(("python-dev",))
+    }
+    dev_declared = {_normalized(name) for name in _pyproject_dev_requirements()}
+    for missing in sorted(dev_declared - dev):
+        issues.append(
+            f"python dev dependency {missing!r} is declared in "
+            "python/pyproject.toml [project.optional-dependencies].dev but "
+            "absent from the dependency registry"
+        )
+    for extra in sorted(dev - dev_declared):
+        issues.append(
+            f"registry python-dev dependency {extra!r} is not declared in "
+            "python/pyproject.toml [project.optional-dependencies].dev"
         )
     cpp_registered = {
         _normalized(dependency.name)
