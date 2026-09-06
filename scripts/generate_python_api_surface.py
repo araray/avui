@@ -448,14 +448,24 @@ def generate_manifest(policy: Policy | None = None) -> Json:
                 seen_overrides.add(qualified)
             value = getattr(module, name)
             kind = _kind(value)
+            classification = _symbol_classification(
+                selected,
+                module_name,
+                qualified,
+                source,
+                used_rules,
+            )
+            # AVUI-PLG-022: the curated import surface exposes only stable
+            # and provisional APIs. An internal classification inside a
+            # curated facade is a policy defect, not a publishable entry.
+            if classification == "internal":
+                raise SurfaceError(
+                    f"curated surface exposes internal symbol: {qualified} "
+                    "(AVUI-PLG-022: curated facades carry stable and "
+                    "provisional APIs only)"
+                )
             entry: Json = {
-                "classification": _symbol_classification(
-                    selected,
-                    module_name,
-                    qualified,
-                    source,
-                    used_rules,
-                ),
+                "classification": classification,
                 "kind": kind,
                 "name": qualified,
                 "source": source,
@@ -584,6 +594,11 @@ def validate_manifest(document: object) -> list[str]:
             issues.append(f"symbols[{index}].source must be non-empty text")
         if classification not in CLASSIFICATIONS:
             issues.append(f"symbols[{index}] has invalid classification")
+        elif classification == "internal":
+            issues.append(
+                f"symbols[{index}] is internal: curated facades carry stable "
+                "and provisional APIs only (AVUI-PLG-022)"
+            )
         else:
             counts[classification] += 1
         if kind not in KINDS:
