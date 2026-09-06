@@ -577,7 +577,8 @@ TEST(MigrationAvui1, SaveLayoutFlagsUnknownClassesAndPreservesGeometry) {
   EXPECT_EQ(flagged_classes.size(), 3u);
 
   // Window tags are preserved into the tags key; geometry/state data is
-  // retained as extension metadata.
+  // retained as extension metadata, and unknown components are retained
+  // verbatim as an array under x-avui2-unmapped.components.
   const nlohmann::json &views = migrated.document.at("views");
   const nlohmann::json view = views.begin().value();
   const nlohmann::json &frame = view.at("children")[0];
@@ -587,12 +588,21 @@ TEST(MigrationAvui1, SaveLayoutFlagsUnknownClassesAndPreservesGeometry) {
   EXPECT_TRUE(view.contains("x-avui2-size"));
   EXPECT_TRUE(view.contains("x-avui2-unmapped"));
   const nlohmann::json &retained = view.at("x-avui2-unmapped");
+  ASSERT_TRUE(retained.contains("components"));
+  const nlohmann::json &retained_components = retained.at("components");
+  ASSERT_TRUE(retained_components.is_array());
+  ASSERT_EQ(retained_components.size(), 3u);
   for (const std::string id : {"status", "actions", "trend"}) {
-    EXPECT_TRUE(retained.contains(id)) << id << " was silently dropped";
-    EXPECT_EQ(retained.at(id).at("class") == "StatusLine" ||
-                  retained.at(id).at("class") == "ActionPanel" ||
-                  retained.at(id).at("class") == "TrendChart",
-              true);
+    bool found = false;
+    for (const auto &component : retained_components) {
+      if (component.is_object() && component.at("id") == id) {
+        found = true;
+        EXPECT_TRUE(component.at("class") == "StatusLine" ||
+                    component.at("class") == "ActionPanel" ||
+                    component.at("class") == "TrendChart");
+      }
+    }
+    EXPECT_TRUE(found) << id << " was silently dropped";
   }
 }
 
@@ -624,8 +634,10 @@ TEST(MigrationAvui1, SerializedCallablesAreNeverExecutedOrRewritten) {
   EXPECT_FALSE(migrated.document.contains("providers"));
   EXPECT_FALSE(migrated.document.contains("commands"));
   EXPECT_FALSE(migrated.document.contains("bindings"));
-  // The handler references are retained only as inert extension data.
-  const nlohmann::json &unmapped = migrated.document.at("x-avui2-unmapped");
+  // The handler references are retained only as inert extension data on
+  // the application object (Python `_migrate_avui1_document` placement).
+  const nlohmann::json &unmapped =
+      migrated.document.at("application").at("x-avui2-unmapped");
   EXPECT_EQ(unmapped.at("handlers").at("refresh"), "app.actions:refresh_view");
   EXPECT_EQ(unmapped.at("handlers").at("export"), "pickle:v1:archive-export");
   std::size_t manual_actions = 0;
