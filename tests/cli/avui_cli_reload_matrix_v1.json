@@ -1,0 +1,191 @@
+{
+ "schema": "avui.cli-reload-matrix/v1",
+ "title": "B02/L3 config reload CLI command matrix (AVUI-CLI-006, ADR-0002 D10)",
+ "description": [
+  "Executable command matrix for the `config reload` command adapter on",
+  "both runtimes. The native executor is the isolated adapter module",
+  "(cpp/src/cli/reload_command.cpp, avui::cli::run_config_reload_command)",
+  "driven end to end against an in-process ConfigReloadService wired to",
+  "the real L1 reload engine; the Python executor drives the public",
+  "client API (avui.control.reload_client.send_reload_request) through",
+  "the real server-side adapter (avui.control.reload_operation).",
+  "Central `config reload` registration in cpp/apps/cli and",
+  "python/avui/cli.py is the I02 integration delta, so no case runs",
+  "through the central dispatchers yet.",
+  "Exit rows are the ADR-0002 D10 contract: 0 applied; 1 local",
+  "validation failure or rejected delta (instance unmodified); 2",
+  "usage/environment faults with the failing step named.",
+  "The endpoint scenarios are interpreted by each executor: `live` is an",
+  "in-process loopback endpoint, `absent` means no --control flag and no",
+  "instance record (exit 2 at resolve; there is no ambient discovery),",
+  "`remote` is a network spelling refused at resolve, and `dead` is an",
+  "explicit local address that refuses the connection (exit 2 at",
+  "connect).",
+  "Label widget fields are spelled out explicitly in every fixture",
+  "document because the two runtimes' normalization pipelines disagree",
+  "on materialized label defaults (align/ellipsis/marquee*/max_length/",
+  "selectable): the Python pipeline fills them, the native pipeline",
+  "does not, so omitted fields diverge the canonical digest (recorded",
+  "as a spec discrepancy in the B02/L3 report)."
+ ],
+ "documents": {
+  "running": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nsettings: {target_fps: 60}\nviews:\n  main:\n    children:\n      - {type: label, id: title, text: Hello, align: left, ellipsis: end, marquee: false, marquee_gap: 2, marquee_mode: loop, marquee_speed: 5.0, max_length: 0, selectable: false}\n",
+  "applied": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nsettings: {target_fps: 30}\nviews:\n  main:\n    children:\n      - {type: label, id: title, text: Hello, align: left, ellipsis: end, marquee: false, marquee_gap: 2, marquee_mode: loop, marquee_speed: 5.0, max_length: 0, selectable: false}\n",
+  "rejected": "schema: avui.app/v1\napplication: {name: Renamed, id: com.example.demo, profile: core}\nsettings: {target_fps: 60}\nviews:\n  main:\n    children:\n      - {type: label, id: title, text: Hello, align: left, ellipsis: end, marquee: false, marquee_gap: 2, marquee_mode: loop, marquee_speed: 5.0, max_length: 0, selectable: false}\n",
+  "invalid": "schema: avui.app/v1\nviews: {}\n"
+ },
+ "cases": [
+  {
+   "id": "reload-applied-json-exit-zero",
+   "argv": [
+    "reload",
+    "{config}",
+    "--control",
+    "{endpoint}",
+    "--format",
+    "json"
+   ],
+   "document": "applied",
+   "endpoint": "live",
+   "exit": 0,
+   "outcome": "applied",
+   "machine": {
+    "kind": "json",
+    "schema": "avui.control.config.reload/v1",
+    "resultOutcome": "applied"
+   },
+   "changedPath": "settings.target_fps"
+  },
+  {
+   "id": "reload-applied-text-exit-zero",
+   "argv": [
+    "reload",
+    "{config}",
+    "--control",
+    "{endpoint}"
+   ],
+   "document": "applied",
+   "endpoint": "live",
+   "exit": 0,
+   "outcome": "applied",
+   "stdout": {
+    "kind": "text",
+    "contains": [
+     "outcome: applied"
+    ]
+   }
+  },
+  {
+   "id": "reload-allow-flags-parse-exit-zero",
+   "argv": [
+    "reload",
+    "{config}",
+    "--control",
+    "{endpoint}",
+    "--allow-provider-restart",
+    "--allow-view-rebuild"
+   ],
+   "document": "applied",
+   "endpoint": "live",
+   "exit": 0,
+   "outcome": "applied"
+  },
+  {
+   "id": "reload-local-validation-failure-exit-one",
+   "argv": [
+    "reload",
+    "{config}",
+    "--control",
+    "{endpoint}",
+    "--format",
+    "json"
+   ],
+   "document": "invalid",
+   "endpoint": "live",
+   "exit": 1,
+   "transportCalls": 0
+  },
+  {
+   "id": "reload-rejected-delta-exit-one-instance-unmodified",
+   "argv": [
+    "reload",
+    "{config}",
+    "--control",
+    "{endpoint}",
+    "--format",
+    "json"
+   ],
+   "document": "rejected",
+   "endpoint": "live",
+   "exit": 1,
+   "outcome": "rejected",
+   "generationUnchanged": true
+  },
+  {
+   "id": "reload-missing-endpoint-resolve-exit-two",
+   "argv": [
+    "reload",
+    "{config}",
+    "--format",
+    "json"
+   ],
+   "document": "applied",
+   "endpoint": "absent",
+   "exit": 2,
+   "step": "resolve"
+  },
+  {
+   "id": "reload-remote-endpoint-refused-at-resolve-exit-two",
+   "argv": [
+    "reload",
+    "{config}",
+    "--control",
+    "tcp://127.0.0.1:9",
+    "--format",
+    "json"
+   ],
+   "document": "applied",
+   "endpoint": "remote",
+   "exit": 2,
+   "step": "resolve"
+  },
+  {
+   "id": "reload-dead-endpoint-connect-exit-two",
+   "argv": [
+    "reload",
+    "{config}",
+    "--control",
+    "{endpoint}",
+    "--format",
+    "json"
+   ],
+   "document": "applied",
+   "endpoint": "dead",
+   "exit": 2,
+   "step": "connect",
+   "transportCalls": 0
+  },
+  {
+   "id": "reload-unknown-option-usage-exit-two",
+   "argv": [
+    "reload",
+    "{config}",
+    "--turbo"
+   ],
+   "document": "applied",
+   "endpoint": "live",
+   "exit": 2
+  },
+  {
+   "id": "reload-missing-document-argument-exit-two",
+   "argv": [
+    "reload",
+    "--control",
+    "{endpoint}"
+   ],
+   "document": "applied",
+   "endpoint": "live",
+   "exit": 2
+  }
+ ]
+}
