@@ -1484,6 +1484,48 @@ nlohmann::json root_metadata(const std::string &source, LegacyDialect dialect) {
           {"legacy_source", source}};
 }
 
+// Python truthiness of a decoded JSON value (the `or` idiom in
+// _migrate_avui1_window).
+bool python_truthy(const nlohmann::json &value) {
+  if (value.is_null()) {
+    return false;
+  }
+  if (value.is_boolean()) {
+    return value.get<bool>();
+  }
+  if (value.is_number()) {
+    return value.get<double>() != 0.0;
+  }
+  if (value.is_string()) {
+    return !value.get<std::string>().empty();
+  }
+  if (value.is_array() || value.is_object()) {
+    return !value.empty();
+  }
+  return true;
+}
+
+// Python `_bounded_text(value, limit)`: str values pass through, anything
+// else falls back to repr(); overlong text is truncated with an ellipsis.
+std::string py_bounded_text(const std::string &text, std::size_t limit) {
+  if (text.size() > limit) {
+    return text.substr(0, limit - 3) + "...";
+  }
+  return text;
+}
+
+std::string py_bounded_json(const nlohmann::json &value, std::size_t limit) {
+  std::string text;
+  if (value.is_string()) {
+    text = value.get<std::string>();
+  } else if (value.is_null() || value.is_boolean() || value.is_number()) {
+    text = py_str(value);
+  } else {
+    text = py_repr(value.dump());
+  }
+  return py_bounded_text(text, limit);
+}
+
 MigrationResult finish_document(nlohmann::json document, MigrationEngine engine,
                                 std::string source,
                                 const std::string &canonical_target,
@@ -1508,140 +1550,157 @@ MigrationResult finish_document(nlohmann::json document, MigrationEngine engine,
   return result;
 }
 
-// Original-AVUI 1.x: serialized `save_layout` layouts (Table 16.16 rows
-// 1-10/13-14/21/23). Unknown serialized classes are flagged, never
-// replaced by placeholders and never dropped; geometry/state/focus data is
-// retained as extension metadata and reported.
-MigrationResult migrate_avui1_save_layout(const nlohmann::json &root,
-                                          std::string source,
-                                          const std::string &canonical_target) {
-  MigrationEngine engine;
-  engine.actions.push_back(make_action("legacy.dialect.detected",
-                                       MigrationConfidence::High, "",
-                                       "recognized avui1-legacy", false));
-  std::string app_name = text_value(root.value("application", nlohmann::json()),
-                                    "Migrated AVUI1 application");
-
-  nlohmann::json root_unmapped = nlohmann::json::object();
-  for (auto member = root.begin(); member != root.end(); ++member) {
-    if (member.key() != "application" && member.key() != "windows") {
-      root_unmapped[member.key()] = member.value();
-    }
+// Original-AVUI 1.x: serialized `save_layout` layouts and handler maps
+// (Table 16.16 rows 1-10/13-14/21/23, row 25 and Table 16.17 row 3). Both
+// forms share one transformation (Python `_migrate_avui1_document`): handler
+// references are never rewritten, imported, or evaluated; unknown serialized
+// classes are flagged and retained as inert extension data (never replaced
+// by placeholders and never dropped); geometry/state/focus data is retained
+// as extension metadata and reported.
+void avui1_handler_actions(const nlohmann::json &handlers,
+                           std::vector<MigrationAction> &actions) {
+  std::vector<std::string> names;
+  for (auto member = handlers.begin(); member != handlers.end(); ++member) {
+    names.push_back(member.key());
   }
-  if (!root_unmapped.empty()) {
-    std::vector<std::string> names;
-    for (auto member = root_unmapped.begin(); member != root_unmapped.end();
-         ++member) {
-      names.push_back(member.key());
-    }
-    std::sort(names.begin(), names.end());
-    std::string message =
-        "unmapped legacy fields were preserved as disabled extension data: ";
-    for (std::size_t index = 0; index < names.size(); ++index) {
-      if (index != 0) {
-        message += ", ";
+  std::sort(names.begin(), names.end());
+  for (const std::string &name : names) {
+    const nlohmann::json &reference = handlers[name];
+    std::string detail;
+    if (reference.is_string()) {
+      const std::string spelling = reference.get<std::string>();
+      const std::string bounded = py_bounded_text(spelling, 160);
+      if (ascii_lower(spelling).find("pickle") != std::string::npos) {
+        detail = "serialized pickle/IPC handler reference " + py_repr(bounded) +
+                 " is forbidden in avui.app/v1";
+      } else {
+        detail = "serialized handler reference " + py_repr(bounded) +
+                 " requires an arbitrary import";
       }
-      message += names[index];
+    } else {
+      detail = "non-textual serialized handler value cannot be migrated";
     }
-    engine.actions.push_back(make_action("legacy.field.manual",
-                                         MigrationConfidence::Low, "",
-                                         std::move(message), true));
-  }
-  if (root.contains("focus_order")) {
-    engine.actions.push_back(make_action(
-        "legacy.state.manual", MigrationConfidence::Medium, "",
-        "example-managed focus list was removed; traversal order requires "
-        "review via the AC-05 fixtures",
+    actions.push_back(make_action(
+        "legacy.behavior.manual", MigrationConfidence::Low,
+        "/handlers/" + py_bounded_text(name, 64),
+        detail + "; it was retained as inert extension data, never imported "
+                 "or evaluated, and must be replaced by a registered "
+                 "allowlisted handler name (AVUI-MAINT-024)",
         true));
   }
+}
 
-  nlohmann::json views = nlohmann::json::object();
-  const auto windows = root.find("windows");
-  if (windows != root.end() && windows->is_array()) {
-    for (std::size_t window_index = 0; window_index < windows->size();
-         ++window_index) {
-      const nlohmann::json &window = (*windows)[window_index];
-      if (!window.is_object()) {
-        throw ConfigMigrationError(
-            "legacy window entry must be a mapping",
-            "config.migration_source_invalid",
-            nlohmann::json{{"window_index", window_index}});
-      }
-      const std::string window_path =
-          "/windows/" + std::to_string(window_index);
-      if (window.contains("class") && window["class"].is_string()) {
+void avui1_state_action(const nlohmann::json &state, const std::string &path,
+                        std::vector<MigrationAction> &actions) {
+  if (!state.is_object() || state.empty()) {
+    return;
+  }
+  std::vector<std::string> fields;
+  for (auto member = state.begin(); member != state.end(); ++member) {
+    fields.push_back(member.key());
+  }
+  std::sort(fields.begin(), fields.end());
+  std::string joined;
+  for (std::size_t index = 0; index < fields.size(); ++index) {
+    if (index != 0) {
+      joined += ", ";
+    }
+    joined += fields[index];
+  }
+  actions.push_back(make_action(
+      "legacy.state.manual", MigrationConfidence::Medium, path,
+      "monolithic ComponentState fields (" + bound(joined, 200) +
+          ") were retained as extension data; map them to orthogonal "
+          "lifecycle/visibility/enablement/availability/focus dimensions "
+          "after review",
+      true));
+}
+
+void migrate_avui1_window(const nlohmann::json &raw_window,
+                          std::size_t window_index,
+                          const std::string &window_path,
+                          MigrationEngine &engine, nlohmann::json &views) {
+  const nlohmann::json *window = as_mapping(raw_window);
+  if (window == nullptr) {
+    throw ConfigMigrationError(
+        "legacy window entry must be a mapping",
+        "config.migration_source_invalid",
+        nlohmann::json{{"window_index", window_index}});
+  }
+  const nlohmann::json &name_value =
+      window->contains("id") && python_truthy((*window)["id"])
+          ? (*window)["id"]
+          : (window->contains("title") && python_truthy((*window)["title"])
+                 ? (*window)["title"]
+                 : nlohmann::json());
+  const std::string view_name = engine.names.allocate(
+      name_value, "window-" + std::to_string(window_index + 1));
+  const std::string frame_id =
+      engine.names.allocate(view_name + "-frame", "legacy-frame");
+  const std::string stack_id =
+      engine.names.allocate(view_name + "-content", "legacy-content");
+  nlohmann::json children = nlohmann::json::array();
+  nlohmann::json child_tracks = nlohmann::json::array();
+  std::string focus;
+  nlohmann::json unmapped = nlohmann::json::object();
+  const auto window_class = window->find("class");
+  if (window_class != window->end() && window_class->is_string()) {
+    const std::string &spelling = window_class->get_ref<const std::string &>();
+    if (spelling != "" && spelling != "Window") {
+      unmapped["class"] = *window_class;
+    }
+  }
+  static const char *const kMappedWindowKeys[] = {
+      "class", "components", "dim", "id", "pos", "tags", "title"};
+  for (auto member = window->begin(); member != window->end(); ++member) {
+    const std::string &key = member.key();
+    if (std::find(std::begin(kMappedWindowKeys), std::end(kMappedWindowKeys),
+                  key) == std::end(kMappedWindowKeys)) {
+      unmapped[key] = member.value();
+    }
+  }
+  nlohmann::json retained_components = nlohmann::json::array();
+  const auto components = window->find("components");
+  if (components != window->end() && components->is_array()) {
+    for (std::size_t component_index = 0; component_index < components->size();
+         ++component_index) {
+      const nlohmann::json &component = (*components)[component_index];
+      const std::string component_path =
+          window_path + "/components/" + std::to_string(component_index);
+      if (!component.is_object()) {
         engine.actions.push_back(make_action(
-            "legacy.behavior.manual", MigrationConfidence::Medium, window_path,
-            "legacy Window was mapped to a v1 Frame view; role and "
-            "decoration review is required",
+            "legacy.widget.manual", MigrationConfidence::Low, component_path,
+            "non-mapping serialized component was omitted and requires "
+            "manual reconstruction",
             true));
+        continue;
       }
-      nlohmann::json translated_window = window;
-      if (translated_window.contains("pos")) {
-        translated_window["position"] = translated_window["pos"];
-      }
-      if (translated_window.contains("dim")) {
-        translated_window["size"] = translated_window["dim"];
-      }
-      const std::string view_name =
-          engine.names.allocate(translated_window.value("id", nlohmann::json()),
-                                "window-" + std::to_string(window_index + 1));
-      nlohmann::json children = nlohmann::json::array();
-      nlohmann::json child_tracks = nlohmann::json::array();
-      std::string focus;
-      nlohmann::json retained = nlohmann::json::object();
-      const auto components = window.find("components");
-      std::vector<std::pair<std::size_t, nlohmann::json>> indexed;
-      if (components != window.end() && components->is_array()) {
-        for (std::size_t index = 0; index < components->size(); ++index) {
-          const nlohmann::json &component = (*components)[index];
-          nlohmann::json translated = component;
-          if (translated.is_object()) {
-            if (translated.contains("pos")) {
-              translated["position"] = translated["pos"];
-            }
-            if (translated.contains("dim")) {
-              translated["size"] = translated["dim"];
-            }
+      const std::string legacy_class =
+          text_value(component.value("class", nlohmann::json()));
+      if (component_target_type(legacy_class) != nullptr) {
+        // pos/dim are adapted to position/size and removed from the
+        // unmapped remainder, mirroring the Python adaptation step.
+        nlohmann::json adapted = nlohmann::json::object();
+        for (auto member = component.begin(); member != component.end();
+             ++member) {
+          if (member.key() != "pos" && member.key() != "dim") {
+            adapted[member.key()] = member.value();
           }
-          indexed.emplace_back(index, std::move(translated));
         }
-      }
-      std::vector<std::pair<std::size_t, const nlohmann::json *>> view;
-      for (const auto &entry : indexed) {
-        view.emplace_back(entry.first, &entry.second);
-      }
-      std::stable_sort(view.begin(), view.end(), WindowGeometrySort());
-      for (const auto &entry : view) {
-        const std::size_t component_index = entry.first;
-        const nlohmann::json &translated = *entry.second;
-        const std::string component_path =
-            window_path + "/components/" + std::to_string(component_index);
-        if (!translated.is_object()) {
-          engine.actions.push_back(make_action(
-              "legacy.widget.manual", MigrationConfidence::Low, component_path,
-              "non-mapping component was omitted", true));
-          continue;
+        if (component.contains("pos")) {
+          adapted["position"] = component["pos"];
         }
-        std::optional<ComponentOutcome> outcome =
-            migrate_component(translated, component_path, true, engine);
-        if (!outcome.has_value()) {
-          const nlohmann::json &original = (*components)[component_index];
-          std::string key = "component-" + std::to_string(component_index);
-          if (original.is_object() && original.contains("id") &&
-              original["id"].is_string()) {
-            key = original["id"].get<std::string>();
-          }
-          retained[key] = original;
-          continue;
+        if (component.contains("dim")) {
+          adapted["size"] = component["dim"];
         }
-        children.push_back(std::move(outcome->widget));
+        ComponentOutcome outcome =
+            migrate_component(adapted, component_path, false, engine).value();
+        children.push_back(std::move(outcome.widget));
         std::optional<std::int64_t> legacy_height;
-        if (translated.contains("size") && translated["size"].is_array() &&
-            translated["size"].size() > 1 &&
-            translated["size"][1].is_number_integer() &&
-            !translated["size"][1].is_boolean()) {
-          legacy_height = translated["size"][1].get<std::int64_t>();
+        const auto dim = component.find("dim");
+        if (dim != component.end() && dim->is_array() && dim->size() > 1 &&
+            (*dim)[1].is_number_integer() && !(*dim)[1].is_boolean()) {
+          legacy_height = (*dim)[1].get<std::int64_t>();
         }
         if (legacy_height.has_value() && *legacy_height > 0) {
           child_tracks.push_back(
@@ -1651,147 +1710,144 @@ MigrationResult migrate_avui1_save_layout(const nlohmann::json &root,
         } else {
           child_tracks.push_back("auto");
         }
-        if (focus.empty() && outcome->focusable) {
+        if (focus.empty() && outcome.focusable) {
           focus = children.back()["id"].get<std::string>();
         }
+        continue;
       }
-      const std::string stack_id =
-          engine.names.allocate(view_name + "-content", "legacy-content");
-      const std::string frame_id =
-          engine.names.allocate(view_name + "-frame", "legacy-frame");
-      nlohmann::json stack = {{"type", "stack"},        {"id", stack_id},
-                              {"axis", "vertical"},     {"gap", 1},
-                              {"tracks", child_tracks}, {"children", children}};
-      nlohmann::json frame = {
-          {"type", "frame"},
-          {"id", frame_id},
-          {"title",
-           text_value(window.value("title", nlohmann::json()), view_name)},
-          {"children", nlohmann::json::array({std::move(stack)})}};
-      const std::vector<std::string> window_tags =
-          tag_values(window.value("tags", nlohmann::json()));
-      if (!window_tags.empty()) {
-        frame["tags"] = window_tags;
+      const std::string detail =
+          legacy_class.empty()
+              ? std::string("serialized component without a class")
+              : "unknown serialized class " + py_repr(legacy_class);
+      engine.actions.push_back(make_action(
+          "legacy.widget.manual", MigrationConfidence::Low, component_path,
+          detail + " was flagged for manual migration, retained as inert "
+                   "extension data, and never emitted as a placeholder "
+                   "(Table 16.16 save_layout row)",
+          true));
+      const auto state = component.find("state");
+      if (state != component.end()) {
+        avui1_state_action(*state, component_path + "/state", engine.actions);
       }
-      nlohmann::json view_json = {
-          {"id", view_name},
-          {"children", nlohmann::json::array({std::move(frame)})}};
-      if (!focus.empty()) {
-        view_json["focus"] = focus;
-      }
-      const nlohmann::json window_extensions =
-          legacy_extensions(translated_window);
-      for (auto member = window_extensions.begin();
-           member != window_extensions.end(); ++member) {
-        view_json[member.key()] = member.value();
-      }
-      preserve_unmapped(translated_window,
-                        {"class", "components", "dim", "id", "name", "pos",
-                         "position", "size", "tags", "title"},
-                        view_json, window_path, engine.actions);
-      if (!retained.empty()) {
-        if (view_json.contains("x-avui2-unmapped") &&
-            view_json["x-avui2-unmapped"].is_object()) {
-          for (auto member = retained.begin(); member != retained.end();
-               ++member) {
-            view_json["x-avui2-unmapped"][member.key()] = member.value();
-          }
-        } else {
-          view_json["x-avui2-unmapped"] = std::move(retained);
-        }
-      }
-      views[view_name] = std::move(view_json);
-      if (window.contains("pos") || window.contains("dim")) {
+      if (component.contains("pos") || component.contains("dim")) {
         engine.actions.push_back(make_action(
-            "legacy.window.responsive", MigrationConfidence::Medium,
-            window_path,
-            "window geometry was retained as extension metadata and "
-            "mapped to a responsive view",
+            "legacy.geometry.responsive", MigrationConfidence::Medium,
+            component_path,
+            "absolute component geometry was retained as extension data; "
+            "the component requires manual migration and responsive "
+            "layout review",
             true));
       }
+      retained_components.push_back(component);
     }
   }
-
-  nlohmann::json document = {
-      {"schema", canonical_target},
-      {"application",
-       {{"name", app_name},
-        {"id", "local.avui1-migration"},
-        {"profile", "dashboard"},
-        {"metadata", root_metadata(source, LegacyDialect::Avui1Legacy)}}},
-      {"views", std::move(views)}};
-  if (!root_unmapped.empty()) {
-    document["x-avui2-unmapped"] = std::move(root_unmapped);
+  if (!retained_components.empty()) {
+    unmapped["components"] = std::move(retained_components);
   }
-  return finish_document(std::move(document), std::move(engine),
-                         std::move(source), canonical_target,
-                         LegacyDialect::Avui1Legacy);
+  nlohmann::json stack = {{"type", "stack"},        {"id", stack_id},
+                          {"axis", "vertical"},     {"gap", 1},
+                          {"tracks", child_tracks}, {"children", children}};
+  nlohmann::json frame = {
+      {"type", "frame"},
+      {"id", frame_id},
+      {"title",
+       text_value(window->value("title", nlohmann::json()), view_name)},
+      {"children", nlohmann::json::array({std::move(stack)})}};
+  const std::vector<std::string> window_tags =
+      tag_values(window->value("tags", nlohmann::json()));
+  if (!window_tags.empty()) {
+    frame["tags"] = window_tags;
+  }
+  nlohmann::json view = {
+      {"id", view_name},
+      {"children", nlohmann::json::array({std::move(frame)})}};
+  if (!focus.empty()) {
+    view["focus"] = focus;
+  }
+  if (window->contains("pos")) {
+    view["x-avui2-position"] = (*window)["pos"];
+  }
+  if (window->contains("dim")) {
+    view["x-avui2-size"] = (*window)["dim"];
+  }
+  if (window->contains("pos") || window->contains("dim")) {
+    engine.actions.push_back(make_action(
+        "legacy.window.responsive", MigrationConfidence::Medium, window_path,
+        "window geometry (pos, dim) was retained as extension metadata and "
+        "mapped to a responsive view",
+        true));
+  }
+  engine.actions.push_back(make_action(
+      "legacy.behavior.manual", MigrationConfidence::Medium, window_path,
+      "legacy Window was mapped to a View with a Frame by inferred role; "
+      "review the role assignment (Table 16.16 Window row)",
+      true));
+  if (!unmapped.empty()) {
+    view["x-avui2-unmapped"] = std::move(unmapped);
+  }
+  views[view_name] = std::move(view);
 }
 
-// Original-AVUI 1.x: serialized handler maps (Table 16.16 row 25,
-// Table 16.17 row 3). Handler references are never rewritten, imported, or
-// evaluated; they are reported as manual actions and retained as inert
-// extension data.
-MigrationResult migrate_avui1_handler_map(const nlohmann::json &root,
-                                          std::string source,
-                                          const std::string &canonical_target) {
+MigrationResult migrate_avui1_document(const nlohmann::json &root,
+                                       std::string source,
+                                       const std::string &canonical_target) {
   MigrationEngine engine;
   engine.actions.push_back(make_action("legacy.dialect.detected",
                                        MigrationConfidence::High, "",
                                        "recognized avui1-legacy", false));
+  nlohmann::json unmapped = nlohmann::json::object();
+  for (auto member = root.begin(); member != root.end(); ++member) {
+    const std::string &key = member.key();
+    if (key != "application" && key != "handlers" && key != "windows") {
+      unmapped[key] = member.value();
+    }
+  }
   const auto handlers = root.find("handlers");
   if (handlers != root.end() && handlers->is_object()) {
-    std::vector<std::string> keys;
-    for (auto member = handlers->begin(); member != handlers->end(); ++member) {
-      keys.push_back(member.key());
-    }
-    std::sort(keys.begin(), keys.end());
-    for (const std::string &key : keys) {
-      engine.actions.push_back(make_action(
-          "legacy.behavior.manual", MigrationConfidence::Low,
-          "/handlers/" + key,
-          "serialized handler " + py_repr(key) +
-              " was not rewritten automatically; it must resolve through "
-              "a registered handler-name allowlist before re-enabling",
-          true));
-    }
+    avui1_handler_actions(*handlers, engine.actions);
+    unmapped["handlers"] = *handlers;
   }
-  nlohmann::json root_unmapped = nlohmann::json::object();
-  for (auto member = root.begin(); member != root.end(); ++member) {
-    if (member.key() != "application") {
-      root_unmapped[member.key()] = member.value();
-    }
-  }
-  if (!root_unmapped.empty()) {
-    std::vector<std::string> names;
-    for (auto member = root_unmapped.begin(); member != root_unmapped.end();
-         ++member) {
-      names.push_back(member.key());
-    }
-    std::sort(names.begin(), names.end());
-    std::string message =
-        "unmapped legacy fields were preserved as disabled extension data: ";
-    for (std::size_t index = 0; index < names.size(); ++index) {
-      if (index != 0) {
-        message += ", ";
+  const auto focus_order = unmapped.find("focus_order");
+  if (focus_order != unmapped.end()) {
+    std::string order;
+    if (focus_order->is_array()) {
+      for (std::size_t index = 0; index < focus_order->size(); ++index) {
+        if (index != 0) {
+          order += ", ";
+        }
+        order += py_bounded_json((*focus_order)[index], 64);
       }
-      message += names[index];
     }
-    engine.actions.push_back(make_action("legacy.field.manual",
-                                         MigrationConfidence::Low, "",
-                                         std::move(message), true));
+    engine.actions.push_back(make_action(
+        "legacy.state.manual", MigrationConfidence::Medium, "/focus_order",
+        "example-managed focus list (" + bound(order, 200) +
+            ") was removed; the centralized focus manager owns traversal "
+            "and the order requires AC-05 review",
+        true));
+  }
+  nlohmann::json views = nlohmann::json::object();
+  const auto windows = root.find("windows");
+  if (windows != root.end() && windows->is_array()) {
+    for (std::size_t window_index = 0; window_index < windows->size();
+         ++window_index) {
+      migrate_avui1_window((*windows)[window_index], window_index,
+                           "/windows/" + std::to_string(window_index), engine,
+                           views);
+    }
+  }
+  nlohmann::json application = {
+      {"name", text_value(root.value("application", nlohmann::json()),
+                          "Migrated AVUI1 application")},
+      {"id", "local.avui1-migration"},
+      {"profile", "dashboard"},
+      {"metadata", root_metadata(source, LegacyDialect::Avui1Legacy)}};
+  if (!unmapped.empty()) {
+    application["x-avui2-unmapped"] = std::move(unmapped);
   }
   nlohmann::json document = {
       {"schema", canonical_target},
-      {"application",
-       {{"name", text_value(root.value("application", nlohmann::json()),
-                            "Migrated AVUI1 application")},
-        {"id", "local.avui1-migration"},
-        {"profile", "dashboard"},
-        {"metadata", root_metadata(source, LegacyDialect::Avui1Legacy)}}}};
-  if (!root_unmapped.empty()) {
-    document["x-avui2-unmapped"] = std::move(root_unmapped);
-  }
+      {"application", std::move(application)},
+      {"views", std::move(views)}};
   return finish_document(std::move(document), std::move(engine),
                          std::move(source), canonical_target,
                          LegacyDialect::Avui1Legacy);
@@ -1823,13 +1879,10 @@ const nlohmann::json *detect_avui1_form(const nlohmann::json &root) {
       }
     }
   }
+  // Handler maps: any mapping under `handlers` marks the avui1-legacy
+  // dialect (empty mappings included), mirroring the Python detection.
   const auto handlers = root.find("handlers");
-  if (handlers != root.end() && handlers->is_object() && !handlers->empty()) {
-    return &root;
-  }
-  const auto format = root.find("format");
-  if (format != root.end() && format->is_string() &&
-      format->get<std::string>() == "avui1-handler-map") {
+  if (handlers != root.end() && handlers->is_object()) {
     return &root;
   }
   return nullptr;
@@ -2002,13 +2055,7 @@ MigrationResult migrate_legacy_document(const nlohmann::json &value,
   const std::string canonical_target = canonical_target_for(target);
   const LegacyDialect dialect = detect_legacy_dialect(value);
   if (dialect == LegacyDialect::Avui1Legacy) {
-    const nlohmann::json *root = as_mapping(value);
-    if (root != nullptr && root->contains("windows")) {
-      return migrate_avui1_save_layout(value, std::move(source),
-                                       canonical_target);
-    }
-    return migrate_avui1_handler_map(value, std::move(source),
-                                     canonical_target);
+    return migrate_avui1_document(value, std::move(source), canonical_target);
   }
   return assemble_avui2_document(value, std::move(source), canonical_target,
                                  dialect);
