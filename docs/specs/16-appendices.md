@@ -1076,7 +1076,7 @@ The canonical vocabulary is owned by [file 02, §3.1] (AVUI-DOM-001): every norm
 | DamageSet | Bounded set of screen rectangles requiring repaint in the next frame, in post-clipping screen coordinates. |
 | FocusManager | Centralized owner of focus state per scope, eligibility, traversal, relocation, and the effective terminal cursor. |
 | Theme | Reusable, versioned set of semantic style tokens and rules resolved through the documented cascade. |
-| Registry | Typed registry of named factories (widgets, providers, commands, transforms, themes, backends, exporters) with version, schema, capabilities, and origin. |
+| Registry | Typed registry of named factories (the nine kinds of [file 13, §14.3.1]: widgets, providers, commands/actions, transforms, themes, backends, serializers, config extensions, and dev tools) with version, schema, capabilities, and origin. |
 
 **Table 17.18 — Compatibility aliases, documentation and migration only (owned by [file 02, Table 3.3])**
 
