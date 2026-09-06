@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from jsonschema import Draft202012Validator
 
@@ -41,7 +42,7 @@ def _canonical_bytes(value: object) -> str:
     )
 
 
-def _read(relative: str) -> tuple[Path, object]:
+def _read(relative: str) -> tuple[Path, Any]:
     path = CORPUS / relative
     return path, json.loads(path.read_text(encoding="utf-8"))
 
@@ -171,7 +172,7 @@ def test_scenarios_freeze_duplicate_and_override_outcomes() -> None:
         assert scenario["schema"] == "avui.plugin-scenario/v1"
         assert scenario_ref["id"] == scenario["id"]
         assert scenario["steps"], scenario["id"]
-        seen_names: dict[str, object] = {}
+        seen_names: dict[str, Any] = {}
         for step in scenario["steps"]:
             assert step["outcome"] in OUTCOMES
             path, entry = _read(step["case"])
