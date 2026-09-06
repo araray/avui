@@ -589,18 +589,15 @@ ControlOutcome ConfigReloadOutcome::to_control_outcome() const {
     code = ControlErrorCode::AddressUnresolvable;
   } else if (error->code == "envelope.unsupported-version") {
     code = ControlErrorCode::UnsupportedVersion;
+  } else if (error->code == "config.reload.failed") {
+    code = ControlErrorCode::ConfigReloadFailed;
   }
-  // `config.reload.failed` has no central enum member yet (recorded
-  // integration delta); the bridge preserves the true code in the context.
-  nlohmann::json context = error->context.value_or(nlohmann::json::object());
-  context["code"] = error->code;
   StructuredControlError mapped;
   mapped.code = code;
-  mapped.category =
-      error->category == "config" ? "application" : error->category;
+  mapped.category = error->category;
   mapped.retryable = error->retryable;
   mapped.message = error->message;
-  mapped.context = std::move(context);
+  mapped.context = error->context;
   return ControlOutcome::failure(envelope, std::move(mapped));
 }
 
@@ -1524,19 +1521,24 @@ bool config_reload_advertisable(const OperationCatalog &catalog) {
 }
 
 nlohmann::json config_reload_catalog_entry() {
+  // Exactly the shared `avui.control.operations/v1` artifact entry (the
+  // closed descriptor shape both runtimes validate): the 16 MiB envelope
+  // override is enforced by this operation's own decoders, not by the
+  // catalog descriptor shape.
   return {{"name", std::string(kConfigReloadMethod)},
-          {"targetClasses", nlohmann::json::array({"application"})},
+          {"targetClasses", nlohmann::json::array({"app"})},
           {"sideEffect", "S3"},
           {"requiredCapabilities",
            nlohmann::json::array({std::string(kConfigReloadGrant)})},
+          {"capabilityMode", "single"},
+          {"capabilityByTargetClass", nlohmann::json::object()},
           {"idempotent", false},
-          {"timeoutMs",
-           {{"default", kConfigReloadDefaultTimeoutMs},
-            {"min", kConfigReloadMinimumTimeoutMs},
-            {"max", kConfigReloadMaximumTimeoutMs}}},
+          {"timeout",
+           {{"defaultMs", kConfigReloadDefaultTimeoutMs},
+            {"minMs", kConfigReloadMinimumTimeoutMs},
+            {"maxMs", kConfigReloadMaximumTimeoutMs}}},
           {"cancellation", "cooperative"},
-          {"resultSchema", std::string(kConfigReloadResultSchema)},
-          {"maxEnvelopeBytes", kConfigReloadMaxEnvelopeBytes}};
+          {"resultSchema", std::string(kConfigReloadResultSchema)}};
 }
 
 } // namespace avui::control

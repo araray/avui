@@ -46,6 +46,7 @@ _EVENTS: Final = frozenset(
         "snapshot.restore",
         "lifecycle.control",
         "replay.marker",
+        "config.reload",
     }
 )
 _ADAPTERS: Final = frozenset({"mcp", "ahp", "host"})

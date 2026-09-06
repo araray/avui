@@ -35,6 +35,7 @@ class ControlErrorCode(str, Enum):
     VALIDATION_FAILED = "validation.failed"
     UNSUPPORTED_VERSION = "envelope.unsupported-version"
     ACTION_STALE = "action.stale"
+    CONFIG_RELOAD_FAILED = "config.reload.failed"
 
 
 class ControlEnvelopeError(ProtocolError):

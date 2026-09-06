@@ -26,6 +26,7 @@ enum class ControlErrorCode : std::uint8_t {
   ValidationFailed,
   UnsupportedVersion,
   ActionStale,
+  ConfigReloadFailed,
 };
 
 const char *to_string(ControlErrorCode value) noexcept;

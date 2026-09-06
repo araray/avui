@@ -72,6 +72,7 @@ from .session import (
 
 _ERROR_CATEGORIES: Final = frozenset(
     {
+        "config",
         "property",
         "widget",
         "provider",

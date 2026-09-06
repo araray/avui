@@ -591,7 +591,22 @@ def test_replay_and_run_replay_verify_without_loading_config_or_live_sources(
         raise AssertionError("replay must not construct a live runtime host")
 
     monkeypatch.setattr(cli, "DeclarativeRuntimeHost", host_must_not_construct)
-    assert main(["replay", str(recording), "--format", "json"]) == 0
+    # Stored verification (the recording above embeds no valid
+    # reconstruction document, so `auto` reconstruction is unavailable —
+    # the R4 outcome table maps that to exit 1).
+    assert (
+        main(
+            [
+                "replay",
+                str(recording),
+                "--replay-mode",
+                "stored",
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
     report = json.loads(capsys.readouterr().out)
     assert report["$schema"] == "avui.replay-metadata/v1"
     assert report["ok"] is True
@@ -599,10 +614,13 @@ def test_replay_and_run_replay_verify_without_loading_config_or_live_sources(
     assert report["live_sources_activated"] is False
     assert report["network_accessed"] is False
 
-    assert main(["run", "--replay", str(recording)]) == 0
+    # `run --replay` is exactly `replay` (Table 8.10): the same adapter
+    # engines run, here without a stored-mode selector, so the embedded
+    # invalid reconstruction document is reported unavailable (exit 1).
+    assert main(["run", "--replay", str(recording)]) == 1
     text = capsys.readouterr().out
-    assert "replay: verified\n" in text
-    assert "frames verified: 1\n" in text
+    assert "frames verified: 0\n" in text
+    assert "outcome: reconstruction-unavailable\n" in text
 
 
 def test_record_replay_validation_usage_and_environment_exit_codes(

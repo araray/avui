@@ -524,15 +524,16 @@ def test_unknown_option_and_unknown_command_are_usage_faults(
     assert "invalid choice" in capsys.readouterr().err
 
 
-def test_reload_stays_absent_until_b02(
+def test_reload_requires_explicit_endpoint_once_registered(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = tmp_path / "app.yaml"
     write_config(config, minimal_source())
-    with pytest.raises(SystemExit) as usage:
-        main(["reload", str(config)])
-    assert usage.value.code == 2
-    assert "invalid choice" in capsys.readouterr().err
+    # Registered in B02 (I02): no ambient discovery exists (ADR-0002 D6),
+    # so a reload without an explicit `--control` endpoint fails closed at
+    # the resolve step (exit 2).
+    assert main(["reload", str(config)]) == 2
+    assert "no control endpoint was provided" in capsys.readouterr().err
 
 
 def test_replay_and_record_commands_accept_the_log_flags(

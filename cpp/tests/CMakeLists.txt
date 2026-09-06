@@ -158,8 +158,11 @@ add_executable(avui_tests
     cli/test_cli_matrix.cpp
     cli/test_cli_recording_adapter.cpp
     cli/test_reload_command_e2e.cpp
+    cli/test_cli_migrate_adapter.cpp
+    config/test_migration_qualification.cpp
     ../src/cli/recording_adapter.cpp
     ../src/cli/reload_command.cpp
+    ../src/cli/migrate_command.cpp
     ../apps/cli/dispatcher.cpp
     ../apps/cli/tooling.cpp
     ../apps/cli/normalize.cpp

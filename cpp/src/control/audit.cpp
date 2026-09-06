@@ -48,7 +48,7 @@ const std::set<std::string> &events() {
       "approval.timed_out",   "approval.withdrawn",    "operation.invoke",
       "operation.result",     "data.export",           "input.inject",
       "snapshot.capture",     "snapshot.restore",      "lifecycle.control",
-      "replay.marker"};
+      "replay.marker",        "config.reload"};
   return values;
 }
 

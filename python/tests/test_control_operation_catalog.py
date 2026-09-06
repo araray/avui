@@ -29,8 +29,9 @@ def test_published_catalog_is_packaged_identically_and_loads_exactly() -> None:
 
 def test_catalog_exposes_closed_metadata_and_timeout_policy() -> None:
     catalog = operation_catalog()
-    assert len(catalog.descriptors) == 17
+    assert len(catalog.descriptors) == 18
     assert catalog.names[0:4] == ("inspect", "list", "get", "watch")
+    assert catalog.names[-1] == "config.reload"
 
     inspect = catalog.descriptor("inspect")
     assert inspect.side_effect is SideEffectLevel.READ

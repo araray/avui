@@ -37,6 +37,7 @@ CONTROL_OPERATIONS: Final[tuple[str, ...]] = (
     "snapshot.restore",
     "approval.decide",
     "lifecycle.control",
+    "config.reload",
 )
 CONTROL_GRANTS: Final[tuple[str, ...]] = (
     "tree.read",
@@ -52,6 +53,7 @@ CONTROL_GRANTS: Final[tuple[str, ...]] = (
     "data.export",
     "lifecycle.control",
     "approval.manage",
+    "config.reload",
 )
 
 _MCP_TRANSPORTS: Final = frozenset({"stdio", "streamable-http", "websocket"})
@@ -522,6 +524,59 @@ class ImplementationCapabilityProfile:
         return cls.from_json(value)
 
 
+_CONFIG_RELOAD_EXECUTOR_BOUND = False
+
+
+def bind_config_reload_executor() -> None:
+    """Host wiring seam: bind a live ``ReloadTarget`` executor (L1).
+
+    ``config.reload`` is advertised in the capability profile only when a
+    live reload executor is bound (capability truth: hosts do not wire a
+    ``ReloadTarget`` yet, so the advertisement stays off while the
+    operation resolves in the shared catalog).
+    """
+
+    global _CONFIG_RELOAD_EXECUTOR_BOUND
+    _CONFIG_RELOAD_EXECUTOR_BOUND = True
+
+
+def config_reload_executor_bound() -> bool:
+    return _CONFIG_RELOAD_EXECUTOR_BOUND
+
+
+def _advertised_operations() -> tuple[str, ...]:
+    operations = [
+        "inspect",
+        "list",
+        "get",
+        "watch",
+        "command.invoke",
+        "property.set",
+        "focus.set",
+        "selection.apply",
+        "scroll.to",
+        "input.inject",
+        "provider.refresh",
+        "binding.update",
+        "model.export",
+        "snapshot.capture",
+        "snapshot.restore",
+        "approval.decide",
+        "lifecycle.control",
+    ]
+    if _CONFIG_RELOAD_EXECUTOR_BOUND and _catalog_resolves_config_reload():
+        operations.append("config.reload")
+    return tuple(operations)
+
+
+def _catalog_resolves_config_reload() -> bool:
+    # The same gate the native side expresses as
+    # `config_reload_advertisable(operation_catalog())`.
+    from .operation_catalog import operation_catalog
+
+    return "config.reload" in operation_catalog().names
+
+
 def current_implementation_capability_profile() -> ImplementationCapabilityProfile:
     """Describe only facilities compiled into this Python realization."""
 
@@ -548,25 +603,7 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
         ),
         control_plane=ControlPlaneCapabilities(
             envelope_versions=(CONTROL_ENVELOPE,),
-            operations=(
-                "inspect",
-                "list",
-                "get",
-                "watch",
-                "command.invoke",
-                "property.set",
-                "focus.set",
-                "selection.apply",
-                "scroll.to",
-                "input.inject",
-                "provider.refresh",
-                "binding.update",
-                "model.export",
-                "snapshot.capture",
-                "snapshot.restore",
-                "approval.decide",
-                "lifecycle.control",
-            ),
+            operations=_advertised_operations(),
         ),
         mcp=McpCapabilities(),
         ahp=AhpCapabilities(),

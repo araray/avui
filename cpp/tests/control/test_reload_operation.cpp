@@ -498,8 +498,13 @@ TEST_F(ConfigReloadServiceFixture, RollbackFailureEscalatesToReloadFailed) {
   EXPECT_EQ(target->generation(), 7);
   const ControlOutcome bridged = outcome.to_control_outcome();
   ASSERT_TRUE(bridged.error.has_value());
-  EXPECT_EQ(bridged.error->code, ControlErrorCode::ValidationFailed);
-  EXPECT_EQ(bridged.error->context.value()["code"], "config.reload.failed");
+  // I02 added the central `ConfigReloadFailed` member; the bridge passes
+  // the true D9 code and its `config` category through faithfully (the
+  // engine's rollback context is preserved, without a synthetic `code`).
+  EXPECT_EQ(bridged.error->code, ControlErrorCode::ConfigReloadFailed);
+  EXPECT_EQ(bridged.error->category, "config");
+  EXPECT_FALSE(bridged.error->context.value_or(nlohmann::json::object())
+                   .contains("code"));
 }
 
 TEST_F(ConfigReloadServiceFixture, RevokedAuthorityAbortsBeforeMutation) {
@@ -796,20 +801,23 @@ TEST_F(ConfigReloadServiceFixture, AuditRecordsCorrelateByTraceId) {
 
 // --- capability truth (invariant 7) ---
 
-TEST(ConfigReloadCapability, NotAdvertisableUntilCatalogEntryLands) {
-  EXPECT_FALSE(config_reload_advertisable(operation_catalog()));
+TEST(ConfigReloadCapability, AdvertisableOnceCatalogEntryLands) {
+  // I02 appended the shared catalog entry; the gate must now see it.
+  EXPECT_TRUE(config_reload_advertisable(operation_catalog()));
   const nlohmann::json entry = config_reload_catalog_entry();
+  // The producer emits exactly the shared `avui.control.operations/v1`
+  // artifact descriptor (the closed shape both runtimes validate).
+  EXPECT_EQ(entry, operation_catalog().to_json().at("operations").back());
   EXPECT_EQ(entry["name"], "config.reload");
   EXPECT_EQ(entry["sideEffect"], "S3");
   EXPECT_EQ(entry["requiredCapabilities"],
             nlohmann::json::array({"config.reload"}));
   EXPECT_EQ(entry["idempotent"], false);
-  EXPECT_EQ(entry["timeoutMs"]["default"], 60'000);
-  EXPECT_EQ(entry["timeoutMs"]["min"], 5'000);
-  EXPECT_EQ(entry["timeoutMs"]["max"], 300'000);
+  EXPECT_EQ(entry["timeout"]["defaultMs"], 60'000);
+  EXPECT_EQ(entry["timeout"]["minMs"], 5'000);
+  EXPECT_EQ(entry["timeout"]["maxMs"], 300'000);
   EXPECT_EQ(entry["cancellation"], "cooperative");
   EXPECT_EQ(entry["resultSchema"], "ConfigReloadResult");
-  EXPECT_EQ(entry["maxEnvelopeBytes"], 16u * 1024u * 1024u);
 }
 
 // --- outcome shape ---

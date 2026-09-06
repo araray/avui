@@ -17,6 +17,11 @@
 
 #include <avui/text/sanitize.hpp>
 
+#include <avui/cli/migrate_command.hpp>
+#include <avui/cli/recording_adapter.hpp>
+#include <avui/cli/reload_command.hpp>
+#include <avui/control/reload_client.hpp>
+
 #include "cli.hpp"
 #include "tooling.hpp"
 
@@ -29,37 +34,49 @@ CommandEntry &runner_entry() {
 }
 
 void print_usage(std::ostream &stream) {
-  stream << "usage: avui <command> [arguments]\n"
-         << "\n"
-         << "stable commands:\n"
-         << "  run CONFIG [flags]       validate, then build and enter the "
-            "terminal UI\n"
-         << "  validate CONFIG          run the full validation pipeline "
-            "off-terminal\n"
-         << "  check CONFIG             alias of validate\n"
-         << "  config normalize CONFIG [--out PATH]\n"
-         << "                           emit the canonical document form "
-            "(JSON)\n"
-         << "  inspect CONFIG           dump the resolved document "
-            "(sections, references,\n"
-         << "                           provenance, graphs, control "
-            "enablement)\n"
-         << "  explain-layout CONFIG [--widget SELECTOR]\n"
-         << "                           emit the layout derivation\n"
-         << "  doctor                   diagnose the environment "
-            "(read-only)\n"
-         << "  version                  print tool and artifact versions\n"
-         << "  schema [--kind app|profiles|lints]\n"
-         << "                           emit a published generated artifact\n"
-         << "\n"
-         << "not available in this native CLI stage (exit 2):\n"
-         << "  config migrate, reload, record, replay, theme preview, new\n"
-         << "\n"
-         << "common flags: --format {text,json}  --log PATH  --log-level "
-            "{debug,info,warning,error}\n"
-         << "document flags: --set KEY=VALUE  --no-shell  --profile NAME  "
-            "--trust STANCE\n"
-         << "                --plugin-path PATH  --strict\n";
+  stream
+      << "usage: avui <command> [arguments]\n"
+      << "\n"
+      << "stable commands:\n"
+      << "  run CONFIG [flags]       validate, then build and enter the "
+         "terminal UI\n"
+      << "  record CONFIG PATH [--force]\n"
+      << "                           capture a recording of CONFIG (exactly\n"
+      << "                           `run CONFIG --record PATH`)\n"
+      << "  replay PATH [--replay-mode MODE] [--interactive]\n"
+      << "                           verify or scrub a stored recording\n"
+      << "  reload CONFIG [--control ENDPOINT] [--format json|text]\n"
+      << "                           apply a configuration reload through\n"
+      << "                           the control endpoint (AVUI-CLI-006)\n"
+      << "  validate CONFIG          run the full validation pipeline "
+         "off-terminal\n"
+      << "  check CONFIG             alias of validate\n"
+      << "  config normalize CONFIG [--out PATH]\n"
+      << "                           emit the canonical document form "
+         "(JSON)\n"
+      << "  config migrate CONFIG --to VERSION [--out PATH] [--dry-run]\n"
+      << "                           migrate a legacy configuration "
+         "document\n"
+      << "  inspect CONFIG           dump the resolved document "
+         "(sections, references,\n"
+      << "                           provenance, graphs, control "
+         "enablement)\n"
+      << "  explain-layout CONFIG [--widget SELECTOR]\n"
+      << "                           emit the layout derivation\n"
+      << "  doctor                   diagnose the environment "
+         "(read-only)\n"
+      << "  version                  print tool and artifact versions\n"
+      << "  schema [--kind app|profiles|lints]\n"
+      << "                           emit a published generated artifact\n"
+      << "\n"
+      << "not available in this native CLI stage (exit 2):\n"
+      << "  theme preview, new\n"
+      << "\n"
+      << "common flags: --format {text,json}  --log PATH  --log-level "
+         "{debug,info,warning,error}\n"
+      << "document flags: --set KEY=VALUE  --no-shell  --profile NAME  "
+         "--trust STANCE\n"
+      << "                --plugin-path PATH  --strict\n";
 }
 
 std::string take_value(int &index, int argc, char **argv,
@@ -690,6 +707,8 @@ int normalize_command(int argc, char **argv) {
   return run_normalize(options, &log);
 }
 
+int migrate_command(int argc, char **argv);
+
 int config_command(int argc, char **argv) {
   if (argc < 3 || argv[2] == nullptr || argv[2][0] == '\0') {
     throw UsageError("config requires a subcommand (normalize, migrate)");
@@ -699,10 +718,7 @@ int config_command(int argc, char **argv) {
     return normalize_command(argc, argv);
   }
   if (subcommand == "migrate") {
-    std::cerr << "avui: command 'config migrate' is not available in the "
-                 "native CLI at this stage (AVUI-CLI-005 native migration "
-                 "remains; no capability is advertised for it here)\n";
-    return kExitUsageFailure;
+    return migrate_command(argc, argv);
   }
   throw UsageError("unknown config subcommand '" + subcommand +
                    "'; accepted: normalize, migrate");
@@ -713,6 +729,140 @@ void report_not_available(std::string_view command, std::string_view clause) {
             << "' is not available in the native CLI at this stage (" << clause
             << " remains native work; no capability is advertised for it "
                "here)\n";
+}
+
+// ---------------------------------------------------------------------------
+// Registered wave adapters (B02 R4/L3/M3). Each wrapper strips the leading
+// global diagnostic flags the way every other command does, installs the
+// log sink, and delegates to the adapter's own closed option model.
+// ---------------------------------------------------------------------------
+
+std::vector<std::string> forwarded_arguments(int argc, char **argv, int first) {
+  std::vector<std::string> arguments;
+  for (int index = first; index < argc; ++index) {
+    arguments.emplace_back(argv[index]);
+  }
+  return arguments;
+}
+
+// The production reload transport is host wiring (ADR-0002 D6.3): until an
+// executable wires it, transmission fails closed at the connect step with
+// the step-named D10 diagnostic. Local validation and endpoint resolution
+// run before the transport is ever touched (D3/D6).
+class UninstalledReloadTransport final : public control::ConfigReloadTransport {
+public:
+  void connect(const std::string &endpoint) override {
+    (void)endpoint;
+    throw control::ConfigReloadTransportError(
+        control::ConfigReloadClientStep::Connect,
+        "no production reload transport is installed in this executable "
+        "(control endpoint serving is host wiring, ADR-0002 D6.3)");
+  }
+  std::string request(std::string_view framed_request,
+                      std::uint32_t timeout_ms) override {
+    (void)framed_request;
+    (void)timeout_ms;
+    throw control::ConfigReloadTransportError(
+        control::ConfigReloadClientStep::Connect,
+        "no production reload transport is installed in this executable "
+        "(control endpoint serving is host wiring, ADR-0002 D6.3)");
+  }
+  void close() noexcept override {}
+};
+
+bool migrate_json_format(const std::vector<std::string> &arguments) {
+  for (std::size_t index = 0; index + 1 < arguments.size(); ++index) {
+    if (arguments[index] == "--format" && arguments[index + 1] == "json") {
+      return true;
+    }
+  }
+  return false;
+}
+
+int migrate_command(int argc, char **argv) {
+  int index = 3;
+  GlobalOptions global = scan_leading_globals(index, argc, argv);
+  std::vector<std::string> arguments = forwarded_arguments(argc, argv, 3);
+  LogSink log(global);
+  log.install_stderr_mirror();
+  const ConfigMigrateCommandReport report =
+      dispatch_config_migrate_command(arguments);
+  // Mirror avui.cli_migration.surface_report exactly: the document stream
+  // always goes to stdout; the report goes to the caller's report stream
+  // (stderr only for the stdin document routing).
+  std::cout << report.document_text;
+  std::ostream &target = report.report_to_stderr ? std::cerr : std::cout;
+  if (migrate_json_format(arguments) && report.machine.has_value()) {
+    target << report.machine->dump(2) << '\n';
+  } else if (!migrate_json_format(arguments)) {
+    target << report.human;
+  }
+  return report.exit_code;
+}
+
+bool reload_json_format(const std::vector<std::string> &arguments) {
+  for (std::size_t index = 0; index + 1 < arguments.size(); ++index) {
+    if (arguments[index] == "--format" && arguments[index + 1] == "json") {
+      return true;
+    }
+  }
+  return false;
+}
+
+int reload_dispatch(int argc, char **argv) {
+  int index = 2;
+  GlobalOptions global = scan_leading_globals(index, argc, argv);
+  std::vector<std::string> arguments;
+  arguments.emplace_back(argv[1]);
+  for (; index < argc; ++index) {
+    arguments.emplace_back(argv[index]);
+  }
+  LogSink log(global);
+  log.install_stderr_mirror();
+  UninstalledReloadTransport transport;
+  const ConfigReloadCommandReport report =
+      dispatch_config_reload_command(arguments, transport);
+  const bool json_format = reload_json_format(arguments);
+  // D10: the machine report (or human result) goes to stdout; every
+  // failure carries its step-named diagnostic on stderr only.
+  if (report.exit_code == kExitSuccess) {
+    if (json_format) {
+      std::cout << report.machine.dump(2) << '\n';
+    } else {
+      std::cout << report.human;
+    }
+  } else if (json_format) {
+    std::cerr << report.machine.dump(2) << '\n';
+  } else {
+    std::cerr << report.human;
+  }
+  return report.exit_code;
+}
+
+int record_dispatch(int argc, char **argv) {
+  int index = 2;
+  GlobalOptions global = scan_leading_globals(index, argc, argv);
+  std::vector<char *> forwarded{argv[0], argv[1]};
+  for (; index < argc; ++index) {
+    forwarded.push_back(argv[index]);
+  }
+  LogSink log(global);
+  log.install_stderr_mirror();
+  return recording::record_command(static_cast<int>(forwarded.size()),
+                                   forwarded.data());
+}
+
+int replay_dispatch(int argc, char **argv) {
+  int index = 2;
+  GlobalOptions global = scan_leading_globals(index, argc, argv);
+  std::vector<char *> forwarded{argv[0], argv[1]};
+  for (; index < argc; ++index) {
+    forwarded.push_back(argv[index]);
+  }
+  LogSink log(global);
+  log.install_stderr_mirror();
+  return recording::replay_command(static_cast<int>(forwarded.size()),
+                                   forwarded.data());
 }
 
 } // namespace
@@ -755,16 +905,13 @@ int dispatch(int argc, char **argv) {
       return schema_command(argc, argv);
     }
     if (command == "record") {
-      report_not_available(command, "AVUI-CLI-010 native recording");
-      return kExitUsageFailure;
+      return record_dispatch(argc, argv);
     }
     if (command == "replay") {
-      report_not_available(command, "AVUI-CLI-010 native replay");
-      return kExitUsageFailure;
+      return replay_dispatch(argc, argv);
     }
     if (command == "reload") {
-      report_not_available(command, "AVUI-CLI-006 control endpoint (ADR-0002)");
-      return kExitUsageFailure;
+      return reload_dispatch(argc, argv);
     }
     if (command == "theme" || command == "new") {
       report_not_available(command, "optional-capability");

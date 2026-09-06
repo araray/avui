@@ -359,7 +359,8 @@ if(AVUI_BUILD_CLI)
     add_executable(avui_cli apps/avui_run.cpp apps/avui_doctor.cpp
         apps/cli/main.cpp apps/cli/dispatcher.cpp apps/cli/tooling.cpp
         apps/cli/normalize.cpp apps/cli/inspection.cpp
-        src/cli/recording_adapter.cpp src/cli/reload_command.cpp)
+        src/cli/recording_adapter.cpp src/cli/reload_command.cpp
+        src/cli/migrate_command.cpp)
     add_executable(avui-run ALIAS avui_cli)
     add_executable(AVUI::cli ALIAS avui_cli)
     set_target_properties(avui_cli PROPERTIES
@@ -381,7 +382,8 @@ if(AVUI_BUILD_TESTS AND AVUI_BUILD_CLI AND TARGET avui_terminal)
         apps/avui_run.cpp apps/avui_doctor.cpp
         apps/cli/main.cpp apps/cli/dispatcher.cpp apps/cli/tooling.cpp
         apps/cli/normalize.cpp apps/cli/inspection.cpp
-        src/cli/recording_adapter.cpp src/cli/reload_command.cpp)
+        src/cli/recording_adapter.cpp src/cli/reload_command.cpp
+        src/cli/migrate_command.cpp)
     target_include_directories(avui-run-core-only PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/apps)
     target_link_libraries(avui-run-core-only PRIVATE avui_config)
