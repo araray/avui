@@ -446,6 +446,7 @@ TEST_F(OverlayGolden, CombinedIndividualAndDegradationCorpus) {
         render::FramePipeline pipeline(backend, clock);
         pipeline.mount("main", std::make_unique<ContentNode>("ascii"));
         pipeline.invalidate_all();
+        ASSERT_TRUE(pipeline.render_frame().has_value());
 
         OverlayFrame frame;
         std::vector<OverlayNodeIdentity> nodes = {
