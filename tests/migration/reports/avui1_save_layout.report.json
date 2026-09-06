@@ -1,0 +1,107 @@
+{
+  "actions": [
+    {
+      "code": "legacy.dialect.detected",
+      "confidence": "high",
+      "manual": false,
+      "message": "recognized avui1-legacy",
+      "object_path": ""
+    },
+    {
+      "code": "legacy.state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "example-managed focus list (status, actions) was removed; the centralized focus manager owns traversal and the order requires AC-05 review",
+      "object_path": "/focus_order"
+    },
+    {
+      "code": "legacy.widget.manual",
+      "confidence": "low",
+      "manual": true,
+      "message": "unknown serialized class 'StatusLine' was flagged for manual migration, retained as inert extension data, and never emitted as a placeholder (Table 16.16 save_layout row)",
+      "object_path": "/windows/0/components/0"
+    },
+    {
+      "code": "legacy.state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "monolithic ComponentState fields (enabled, focused, visible) were retained as extension data; map them to orthogonal lifecycle/visibility/enablement/availability/focus dimensions after review",
+      "object_path": "/windows/0/components/0/state"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute component geometry was retained as extension data; the component requires manual migration and responsive layout review",
+      "object_path": "/windows/0/components/0"
+    },
+    {
+      "code": "legacy.widget.manual",
+      "confidence": "low",
+      "manual": true,
+      "message": "unknown serialized class 'ActionPanel' was flagged for manual migration, retained as inert extension data, and never emitted as a placeholder (Table 16.16 save_layout row)",
+      "object_path": "/windows/0/components/1"
+    },
+    {
+      "code": "legacy.state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "monolithic ComponentState fields (enabled, focused, visible) were retained as extension data; map them to orthogonal lifecycle/visibility/enablement/availability/focus dimensions after review",
+      "object_path": "/windows/0/components/1/state"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute component geometry was retained as extension data; the component requires manual migration and responsive layout review",
+      "object_path": "/windows/0/components/1"
+    },
+    {
+      "code": "legacy.widget.manual",
+      "confidence": "low",
+      "manual": true,
+      "message": "unknown serialized class 'TrendChart' was flagged for manual migration, retained as inert extension data, and never emitted as a placeholder (Table 16.16 save_layout row)",
+      "object_path": "/windows/0/components/2"
+    },
+    {
+      "code": "legacy.state.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "monolithic ComponentState fields (enabled, focused, visible) were retained as extension data; map them to orthogonal lifecycle/visibility/enablement/availability/focus dimensions after review",
+      "object_path": "/windows/0/components/2/state"
+    },
+    {
+      "code": "legacy.geometry.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "absolute component geometry was retained as extension data; the component requires manual migration and responsive layout review",
+      "object_path": "/windows/0/components/2"
+    },
+    {
+      "code": "legacy.window.responsive",
+      "confidence": "medium",
+      "manual": true,
+      "message": "window geometry (pos, dim) was retained as extension metadata and mapped to a responsive view",
+      "object_path": "/windows/0"
+    },
+    {
+      "code": "legacy.behavior.manual",
+      "confidence": "medium",
+      "manual": true,
+      "message": "legacy Window was mapped to a View with a Frame by inferred role; review the role assignment (Table 16.16 Window row)",
+      "object_path": "/windows/0"
+    }
+  ],
+  "applied_migrations": [
+    "avui1-legacy->avui.app/v1"
+  ],
+  "dialect": "avui1-legacy",
+  "schema": "avui.migration-report/v1",
+  "source": "avui1_save_layout.json",
+  "summary": {
+    "actions": 13,
+    "automatic": 1,
+    "manual": 12
+  },
+  "target": "avui.app/v1"
+}

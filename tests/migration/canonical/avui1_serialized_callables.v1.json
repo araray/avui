@@ -1,0 +1,26 @@
+{
+  "application": {
+    "id": "local.avui1-migration",
+    "metadata": {
+      "legacy_dialect": "avui1-legacy",
+      "legacy_source": "avui1_serialized_callables.json"
+    },
+    "name": "Operations Console",
+    "profile": "dashboard",
+    "x-avui2-unmapped": {
+      "format": "avui1-handler-map",
+      "handlers": {
+        "export": "pickle:v1:archive-export",
+        "refresh": "app.actions:refresh_view",
+        "shutdown": "app.actions:shutdown"
+      },
+      "version": 1
+    }
+  },
+  "schema": "avui.app/v1",
+  "settings": {
+    "target_fps": 30,
+    "unknown_keys": "error"
+  },
+  "views": {}
+}

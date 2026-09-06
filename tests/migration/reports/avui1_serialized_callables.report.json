@@ -1,0 +1,44 @@
+{
+  "actions": [
+    {
+      "code": "legacy.dialect.detected",
+      "confidence": "high",
+      "manual": false,
+      "message": "recognized avui1-legacy",
+      "object_path": ""
+    },
+    {
+      "code": "legacy.behavior.manual",
+      "confidence": "low",
+      "manual": true,
+      "message": "serialized pickle/IPC handler reference 'pickle:v1:archive-export' is forbidden in avui.app/v1; it was retained as inert extension data, never imported or evaluated, and must be replaced by a registered allowlisted handler name (AVUI-MAINT-024)",
+      "object_path": "/handlers/export"
+    },
+    {
+      "code": "legacy.behavior.manual",
+      "confidence": "low",
+      "manual": true,
+      "message": "serialized handler reference 'app.actions:refresh_view' requires an arbitrary import; it was retained as inert extension data, never imported or evaluated, and must be replaced by a registered allowlisted handler name (AVUI-MAINT-024)",
+      "object_path": "/handlers/refresh"
+    },
+    {
+      "code": "legacy.behavior.manual",
+      "confidence": "low",
+      "manual": true,
+      "message": "serialized handler reference 'app.actions:shutdown' requires an arbitrary import; it was retained as inert extension data, never imported or evaluated, and must be replaced by a registered allowlisted handler name (AVUI-MAINT-024)",
+      "object_path": "/handlers/shutdown"
+    }
+  ],
+  "applied_migrations": [
+    "avui1-legacy->avui.app/v1"
+  ],
+  "dialect": "avui1-legacy",
+  "schema": "avui.migration-report/v1",
+  "source": "avui1_serialized_callables.json",
+  "summary": {
+    "actions": 4,
+    "automatic": 1,
+    "manual": 3
+  },
+  "target": "avui.app/v1"
+}
