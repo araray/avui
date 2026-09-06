@@ -1,0 +1,778 @@
+{
+ "schema": "avui.cli-migrate-matrix/v1",
+ "title": "B02/M3 config migrate CLI command matrix (AVUI-CLI-005, AVUI-CFG-012, AC-21)",
+ "description": [
+  "Executable command matrix for the isolated `config migrate` command",
+  "adapters on both runtimes. The native executor is the isolated adapter",
+  "module (cpp/src/cli/migrate_command.cpp,",
+  "avui::cli::run_config_migrate_command); the Python executor is",
+  "python/avui/cli_migration.py",
+  "(avui.cli_migration.dispatch_config_migrate_command). Every case is run",
+  "by both executors with the same argv spellings and the same fixture",
+  "files, written by each executor into its own temporary directory under",
+  "the exact relative names of the `fixtures` entries.",
+  "Central `config migrate` registration in cpp/apps/cli/ and",
+  "python/avui/cli.py is the I02 integration delta, so no case runs",
+  "through the central dispatchers.",
+  "Exit rows are the AVUI-CLI-003 contract: 0 success, 1 content failures",
+  "(migration and validation failures), 2 usage and environment faults",
+  "(unknown options, unreadable input, destination collisions).",
+  "Serialization rule (docs/config_migration.md): a `.json` destination",
+  "selects canonical JSON; every other suffix selects YAML in the Python",
+  "adapter. The native migrator's only canonical text writer emits",
+  "canonical JSON (a YAML 1.2 subset), so native `.yaml` destinations and",
+  "the native stdout document carry JSON bytes that parse to the",
+  "identical model; the matrix therefore pins the *model* of every",
+  "published document and pins byte identity only where both runtimes",
+  "emit canonical JSON (`.json` destinations, report files).",
+  "Every case is additionally checked by the executors themselves:",
+  "each fixture source file is byte-for-byte unchanged after the case,",
+  "and no temporary artifact remains beside any destination.",
+  "No ambient execution: no case content is ever executed, imported, or",
+  "evaluated by either adapter."
+ ],
+ "fixtures": {
+  "legacy.yaml": "name: Probe\ncomponents:\n  - class: LabelComponent\n    id: title\n    text: Hello\n    alignment: center\n    position: [2, 2]\n    size: [20, 1]\n  - class: ProgressBarComponent\n    id: cpu\n    min_value: 0\n    max_value: 100\n    current_value: 10\n    position: [2, 4]\n    size: [20, 1]\n",
+  "legacy.json": "{\"name\": \"Probe JSON\", \"components\": [{\"class\": \"LabelComponent\", \"id\": \"title\", \"text\": \"Hello\"}]}\n",
+  "monitor.yaml": "windows:\n  - id: main\n    name: sys\n    components:\n      - id: load\n        type: LabelComponent\n        text: load\n        command:\n          cmd: ps aux | head -20\n          type: current_value\n          update_interval: 2\n      - id: kernel\n        type: LabelComponent\n        text: kernel\n        command:\n          cmd: uname -r\n          type: current_value\n          update_interval: 5\n",
+  "custom-widget.yaml": "components:\n  - class: WeatherMapComponent\n    id: map\n    payload: {}\n",
+  "versioned.yaml": "schema: avui.app/v2\nviews: {}\n",
+  "unknown-dialect.yaml": "gadget: widget\ncount: 2\n",
+  "non-mapping.yaml": "- just\n- a list\n",
+  "preexisting.out.yaml": "keep me\n",
+  "preexisting.report.json": "{}\n"
+ },
+ "derived_paths": {
+  "{legacy-out}": "legacy.avui.yaml",
+  "{monitor-out}": "monitor.avui.yaml",
+  "{output}": "chosen-output.yaml",
+  "{output-json}": "chosen-output.json",
+  "{report}": "chosen-report.json",
+  "{missing}": "absent.yaml"
+ },
+ "stdin_content": "name: Piped Probe\ncomponents:\n  - class: LabelComponent\n    id: title\n    text: Piped\n",
+ "cases": [
+  {
+   "id": "migrate-default-destination-text-report",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1"
+   ],
+   "exit": 0,
+   "stdout": {
+    "kind": "text",
+    "contains": [
+     "migrated:",
+     "dialect: avui2-window-layout",
+     "validation: valid",
+     "manual ["
+    ]
+   },
+   "stderr": "empty",
+   "files": {
+    "created": [
+     {
+      "path": "{legacy-out}",
+      "schema": "avui.app/v1"
+     }
+    ]
+   }
+  },
+  {
+   "id": "migrate-default-destination-json-report",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--format",
+    "json"
+   ],
+   "exit": 0,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": true,
+     "dialect": "avui2-window-layout",
+     "target": "avui.app/v1"
+    }
+   },
+   "stderr": "empty",
+   "files": {
+    "created": [
+     {
+      "path": "{legacy-out}",
+      "schema": "avui.app/v1"
+     }
+    ]
+   }
+  },
+  {
+   "id": "migrate-explicit-json-destination",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.json}",
+    "--to",
+    "avui.app/v1",
+    "--out",
+    "{output-json}",
+    "--format",
+    "json"
+   ],
+   "exit": 0,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": true,
+     "dialect": "avui2-window-layout"
+    }
+   },
+   "stderr": "empty",
+   "files": {
+    "created": [
+     {
+      "path": "{output-json}",
+      "schema": "avui.app/v1",
+      "canonical_json": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "migrate-dry-run-publishes-nothing",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{output}",
+    "--dry-run",
+    "--format",
+    "json"
+   ],
+   "exit": 0,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": true,
+     "dry_run": true
+    }
+   },
+   "stderr": "empty",
+   "files": {
+    "absent": [
+     "{output}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-dry-run-text-report-no-output-key",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{output}",
+    "--dry-run"
+   ],
+   "exit": 0,
+   "stdout": {
+    "kind": "text",
+    "contains": [
+     "migrated:",
+     "manual ["
+    ]
+   },
+   "stderr": "empty",
+   "files": {
+    "absent": [
+     "{output}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-no-clobber-default-destination",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--format",
+    "json"
+   ],
+   "precreate": [
+    "{legacy-out}"
+   ],
+   "exit": 2,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": false
+    },
+    "error": {
+     "code": "config.migration_failed",
+     "reason": "output-exists"
+    }
+   },
+   "stderr": "any",
+   "files": {
+    "absent": [],
+    "unchanged": [
+     "{legacy-out}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-no-clobber-explicit-out",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{preexisting.out.yaml}"
+   ],
+   "exit": 2,
+   "stdout": {
+    "kind": "text",
+    "contains": [
+     "refuses to overwrite existing output"
+    ]
+   },
+   "stderr": "empty",
+   "files": {
+    "unchanged": [
+     "{preexisting.out.yaml}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-refuses-out-equals-input",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{legacy.yaml}",
+    "--format",
+    "json"
+   ],
+   "exit": 2,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": false
+    },
+    "error": {
+     "code": "config.migration_failed",
+     "reason": "output-equals-input"
+    }
+   },
+   "stderr": "any",
+   "files": {
+    "unchanged": [
+     "{legacy.yaml}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-force-overwrites-existing-destination",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{preexisting.out.yaml}",
+    "--force",
+    "--format",
+    "json"
+   ],
+   "exit": 0,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": true
+    }
+   },
+   "stderr": "empty",
+   "files": {
+    "created": [
+     {
+      "path": "{preexisting.out.yaml}",
+      "schema": "avui.app/v1",
+      "not_equal_to": "keep me\n"
+     }
+    ]
+   }
+  },
+  {
+   "id": "migrate-report-file-written",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{output}",
+    "--report",
+    "{report}",
+    "--format",
+    "json"
+   ],
+   "exit": 0,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": true
+    }
+   },
+   "stderr": "empty",
+   "files": {
+    "created": [
+     {
+      "path": "{report}",
+      "schema": "avui.migration-report/v1"
+     }
+    ]
+   }
+  },
+  {
+   "id": "migrate-report-no-clobber",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{output}",
+    "--report",
+    "{preexisting.report.json}",
+    "--format",
+    "json"
+   ],
+   "exit": 2,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": false
+    },
+    "error": {
+     "code": "config.migration_failed",
+     "reason": "report-exists"
+    }
+   },
+   "stderr": "any",
+   "files": {
+    "unchanged": [
+     "{preexisting.report.json}"
+    ],
+    "absent": [
+     "{output}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-report-force-overwrites",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{output}",
+    "--report",
+    "{preexisting.report.json}",
+    "--force",
+    "--format",
+    "json"
+   ],
+   "exit": 0,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": true
+    }
+   },
+   "stderr": "empty",
+   "files": {
+    "created": [
+     {
+      "path": "{preexisting.report.json}",
+      "schema": "avui.migration-report/v1",
+      "not_equal_to": "{}\n"
+     }
+    ]
+   }
+  },
+  {
+   "id": "migrate-system-monitor-quarantines-shell-and-converts-safe",
+   "argv": [
+    "config",
+    "migrate",
+    "{monitor.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{monitor-out}",
+    "--format",
+    "json"
+   ],
+   "exit": 0,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": true,
+     "dialect": "avui2-system-monitor"
+    },
+    "actions_include": [
+     "legacy.command.quarantined",
+     "legacy.command.argv"
+    ],
+    "actions_exclude": []
+   },
+   "stderr": "empty",
+   "files": {
+    "created": [
+     {
+      "path": "{monitor-out}",
+      "schema": "avui.app/v1"
+     }
+    ]
+   }
+  },
+  {
+   "id": "migrate-unsupported-widget-class-is-content-failure",
+   "argv": [
+    "config",
+    "migrate",
+    "{custom-widget.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{output}",
+    "--format",
+    "json"
+   ],
+   "exit": 1,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": false
+    },
+    "error": {
+     "code": "config.migration_widget_unsupported"
+    }
+   },
+   "stderr": "any",
+   "files": {
+    "absent": [
+     "{output}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-versioned-document-rejected",
+   "argv": [
+    "config",
+    "migrate",
+    "{versioned.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{output}",
+    "--format",
+    "json"
+   ],
+   "exit": 1,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": false
+    },
+    "error": {
+     "code": "config.migration_source_invalid"
+    }
+   },
+   "stderr": "any",
+   "files": {
+    "absent": [
+     "{output}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-unknown-dialect-rejected",
+   "argv": [
+    "config",
+    "migrate",
+    "{unknown-dialect.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{output}",
+    "--format",
+    "json"
+   ],
+   "exit": 1,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": false
+    },
+    "error": {
+     "code": "config.migration_dialect_unknown"
+    }
+   },
+   "stderr": "any",
+   "files": {
+    "absent": [
+     "{output}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-non-mapping-source-rejected",
+   "argv": [
+    "config",
+    "migrate",
+    "{non-mapping.yaml}",
+    "--to",
+    "v1",
+    "--out",
+    "{output}",
+    "--format",
+    "json"
+   ],
+   "exit": 1,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": false
+    },
+    "error": {
+     "code": "config.migration_source_invalid"
+    }
+   },
+   "stderr": "any",
+   "files": {
+    "absent": [
+     "{output}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-unsupported-target-is-content-failure",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v2",
+    "--out",
+    "{output}",
+    "--format",
+    "json"
+   ],
+   "exit": 1,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": false
+    },
+    "error": {
+     "code": "config.migration_target_unsupported"
+    }
+   },
+   "stderr": "any",
+   "files": {
+    "absent": [
+     "{output}"
+    ]
+   }
+  },
+  {
+   "id": "migrate-missing-input-is-environment-fault",
+   "argv": [
+    "config",
+    "migrate",
+    "{missing}",
+    "--to",
+    "v1"
+   ],
+   "exit": 2,
+   "stdout": {
+    "kind": "text",
+    "contains": []
+   },
+   "stderr": "any",
+   "files": {}
+  },
+  {
+   "id": "migrate-stdin-writes-document-to-stdout-and-report-to-stderr",
+   "argv": [
+    "config",
+    "migrate",
+    "-",
+    "--to",
+    "v1"
+   ],
+   "stdin": true,
+   "exit": 0,
+   "stdout": {
+    "kind": "document-model",
+    "schema": "avui.app/v1"
+   },
+   "stderr": {
+    "kind": "text",
+    "contains": [
+     "migrated:",
+     "dialect: avui2-window-layout"
+    ]
+   },
+   "files": {}
+  },
+  {
+   "id": "migrate-stdin-with-out-writes-report-to-stdout",
+   "argv": [
+    "config",
+    "migrate",
+    "-",
+    "--to",
+    "v1",
+    "--out",
+    "{output}",
+    "--format",
+    "json"
+   ],
+   "stdin": true,
+   "exit": 0,
+   "stdout": {
+    "kind": "json",
+    "schema": "avui.migration-report/v1",
+    "fields": {
+     "ok": true
+    }
+   },
+   "stderr": "empty",
+   "files": {
+    "created": [
+     {
+      "path": "{output}",
+      "schema": "avui.app/v1"
+     }
+    ]
+   }
+  },
+  {
+   "id": "migrate-stdin-out-dash-refused",
+   "argv": [
+    "config",
+    "migrate",
+    "-",
+    "--to",
+    "v1",
+    "--out",
+    "-"
+   ],
+   "stdin": true,
+   "exit": 2,
+   "stdout": {
+    "kind": "text",
+    "contains": []
+   },
+   "stderr": "any",
+   "files": {}
+  },
+  {
+   "id": "migrate-unknown-option-is-usage-fault",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "--to",
+    "v1",
+    "--wat"
+   ],
+   "exit": 2,
+   "stdout": {
+    "kind": "text",
+    "contains": [
+     "unknown option",
+     "usage: avui config migrate"
+    ]
+   },
+   "stderr": "empty",
+   "files": {}
+  },
+  {
+   "id": "migrate-missing-to-is-usage-fault",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}"
+   ],
+   "exit": 2,
+   "stdout": {
+    "kind": "text",
+    "contains": [
+     "--to is required"
+    ]
+   },
+   "stderr": "empty",
+   "files": {}
+  },
+  {
+   "id": "migrate-extra-argument-refused",
+   "argv": [
+    "config",
+    "migrate",
+    "{legacy.yaml}",
+    "{monitor.yaml}",
+    "--to",
+    "v1"
+   ],
+   "exit": 2,
+   "stdout": {
+    "kind": "text",
+    "contains": [
+     "unexpected extra argument"
+    ]
+   },
+   "stderr": "empty",
+   "files": {}
+  }
+ ]
+}
