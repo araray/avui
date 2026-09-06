@@ -64,7 +64,8 @@ struct RegistrationResult {
 };
 
 // Audit-intent record for an acknowledged override (AVUI-PLG-006): the
-// replaced and replacing entries, both with version and origin.
+// replaced and replacing entries, both with version and origin spelled as
+// `<package>@<path-or-uri>` so the two sides are always distinguishable.
 struct OverrideRecord {
   std::string name;
   std::string kind;
