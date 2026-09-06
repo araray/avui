@@ -1,0 +1,250 @@
+{
+  "schema": "avui.cli-record-replay-matrix/v1",
+  "title": "Shared R4 record/replay CLI command matrix (Table 8.10 record/replay rows, headless)",
+  "description": [
+    "Executable command matrix for the record/replay CLI adapter modules",
+    "(AVUI-CLI-010, AVUI-CLI-003, ADR-0003 section 6): the native adapter",
+    "(cpp/src/cli/recording_adapter.cpp, avui::cli::recording) and the Python",
+    "adapter (python/avui/cli_recording.py). Every case is run by both",
+    "executors with the same argv spellings; each executor writes the",
+    "placeholder fixtures itself in its own temporary directory.",
+    "{recording} is a real recording captured from a real headless run of",
+    "{config} (declarative, reconstruction embedded); {plain-recording} is a",
+    "real recording of the same probe run made without an embedded document",
+    "(reconstruction kind none). Exit classes are the AVUI-CLI-003 contract:",
+    "0 success, 1 content failures, 2 usage/environment faults. The",
+    "interactive-scrub and trust-elevation surfaces need runtime-specific",
+    "harness hooks and are covered by the focused adapter tests, not here."
+  ],
+  "documents": {
+    "valid": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews:\n  main:\n    children:\n      - type: stack\n        id: root\n        children:\n          - {type: label, id: title, text: Hello}\n          - {type: button, id: action, text: Go}\n"
+  },
+  "cases": [
+    {
+      "id": "replay-verified-json",
+      "argv": ["replay", "{recording}", "--format", "json"],
+      "exit": 0,
+      "stdout": {
+        "kind": "json",
+        "schema": "avui.replay-metadata/v1",
+        "fields": {
+          "outcome": "verified",
+          "live_sources_activated": false,
+          "network_accessed": false
+        }
+      },
+      "stderr": "empty"
+    },
+    {
+      "id": "replay-verified-text",
+      "argv": ["replay", "{recording}"],
+      "exit": 0,
+      "stdout": {
+        "kind": "text",
+        "contains": ["replay: verified"]
+      },
+      "stderr": "empty"
+    },
+    {
+      "id": "replay-stored-mode-reports-stored-outcome",
+      "argv": [
+        "replay",
+        "{recording}",
+        "--replay-mode",
+        "stored",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout": {
+        "kind": "json",
+        "schema": "avui.replay-metadata/v1",
+        "fields": {
+          "outcome": "verified-stored"
+        }
+      },
+      "stderr": "empty"
+    },
+    {
+      "id": "replay-plain-recording-auto-falls-back-to-stored",
+      "argv": ["replay", "{plain-recording}", "--format", "json"],
+      "exit": 0,
+      "stdout": {
+        "kind": "json",
+        "schema": "avui.replay-metadata/v1",
+        "fields": {
+          "outcome": "verified-stored"
+        }
+      },
+      "stderr": "empty"
+    },
+    {
+      "id": "replay-reconstruct-kind-none-is-content-failure",
+      "argv": [
+        "replay",
+        "{plain-recording}",
+        "--replay-mode",
+        "reconstruct"
+      ],
+      "exit": 1,
+      "stdout": {
+        "kind": "text",
+        "contains": []
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "replay-missing-file-is-environment-fault",
+      "argv": ["replay", "{missing-recording}"],
+      "exit": 2,
+      "stdout": {
+        "kind": "text",
+        "contains": []
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "replay-invalid-content-is-content-failure",
+      "argv": ["replay", "{invalid-recording}"],
+      "exit": 1,
+      "stdout": {
+        "kind": "text",
+        "contains": []
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "replay-stdin-placeholder-refused",
+      "argv": ["replay", "-"],
+      "exit": 2,
+      "stdout": {
+        "kind": "text",
+        "contains": []
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "replay-unknown-mode-is-usage-fault",
+      "argv": ["replay", "{recording}", "--replay-mode", "fastest"],
+      "exit": 2,
+      "stdout": {
+        "kind": "text",
+        "contains": []
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "replay-document-argument-refused",
+      "argv": ["replay", "{recording}", "{config}"],
+      "exit": 2,
+      "stdout": {
+        "kind": "text",
+        "contains": []
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "run-replay-flag-spelling-replays",
+      "argv": ["run", "--replay", "{recording}"],
+      "exit": 0,
+      "stdout": {
+        "kind": "text",
+        "contains": ["replay: verified"]
+      },
+      "stderr": "empty"
+    },
+    {
+      "id": "run-replay-json-metadata",
+      "argv": ["run", "--replay", "{recording}", "--format", "json"],
+      "exit": 0,
+      "stdout": {
+        "kind": "json",
+        "schema": "avui.replay-metadata/v1",
+        "fields": {
+          "outcome": "verified"
+        }
+      },
+      "stderr": "empty"
+    },
+    {
+      "id": "run-replay-record-mixing-refused",
+      "argv": ["run", "--replay", "{recording}", "--record", "{output}"],
+      "exit": 2,
+      "stdout": {
+        "kind": "text",
+        "contains": []
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "run-replay-with-document-refused",
+      "argv": ["run", "{config}", "--replay", "{recording}"],
+      "exit": 2,
+      "stdout": {
+        "kind": "text",
+        "contains": []
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "record-requires-explicit-path",
+      "argv": ["record", "{config}"],
+      "exit": 2,
+      "stdout": {
+        "kind": "text",
+        "contains": []
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "record-refuses-existing-output-without-force",
+      "argv": ["record", "{config}", "{preexisting}"],
+      "exit": 2,
+      "stdout": {
+        "kind": "text",
+        "contains": []
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "record-force-overwrites-existing-output",
+      "argv": ["record", "{config}", "{preexisting}", "--force"],
+      "exit": 0,
+      "stdout": {
+        "kind": "text",
+        "contains": ["recording:"]
+      },
+      "stderr": "any"
+    },
+    {
+      "id": "record-round-trip-text-metadata",
+      "argv": ["record", "{config}", "{output}"],
+      "exit": 0,
+      "stdout": {
+        "kind": "text",
+        "contains": ["recording:"]
+      },
+      "stderr": "empty"
+    },
+    {
+      "id": "record-json-metadata",
+      "argv": ["record", "{config}", "{output}", "--format", "json"],
+      "exit": 0,
+      "stdout": {
+        "kind": "json",
+        "schema": "avui.record-metadata/v1"
+      },
+      "stderr": "empty"
+    },
+    {
+      "id": "run-record-flag-spelling-records",
+      "argv": ["run", "{config}", "--record", "{output}"],
+      "exit": 0,
+      "stdout": {
+        "kind": "text",
+        "contains": ["recording:"]
+      },
+      "stderr": "empty"
+    }
+  ]
+}

@@ -1,0 +1,727 @@
+// Focused tests for the native record/replay CLI command adapter module
+// (AVUI-CLI-010, AVUI-CLI-003, ADR-0003 §6) — the native counterpart of
+// python/tests/test_cli_recording_adapter.py and the native executor of the
+// shared record/replay command matrix tests/cli/
+// avui_cli_record_replay_matrix_v1.json (the Python executor lives at
+// python/tests/test_cli_record_replay_matrix.py).
+//
+// This file is NOT CMake-registered (central list is integrator-owned, I02);
+// build and run it with the manual focused-test link, e.g.:
+//   g++ -std=c++17 $(pkg-config --cflags nlohmann_json) -I cpp/include \
+//     cpp/tests/cli/test_cli_recording_adapter.cpp \
+//     cpp/src/cli/recording_adapter.cpp \
+//     build-R4-scratch/libavui_config.a build-R4-scratch/libavui_core.a \
+//     -lyaml-cpp -lgtest -lgtest_main -pthread -o \
+//     build-R4-scratch/recording_adapter_tests
+
+#include <avui/cli/recording_adapter.hpp>
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include <avui/backend/headless.hpp>
+#include <avui/config/runtime_host.hpp>
+#include <avui/config/validation.hpp>
+#include <avui/data/command.hpp>
+#include <avui/persistence/replay.hpp>
+
+#ifndef AVUI_SOURCE_DIR
+#define AVUI_SOURCE_DIR "."
+#endif
+
+namespace {
+
+using namespace avui;
+using avui::persistence::ApplicationRecorder;
+using avui::persistence::ReconstructionSpec;
+using avui::persistence::RecordingMetadata;
+using avui::persistence::RecordingOptions;
+namespace recording = avui::cli::recording;
+
+constexpr const char *kProbeApp = R"yaml(
+schema: avui.app/v1
+application:
+  name: Recording Probe
+  id: com.example.recording-probe
+  profile: core
+views:
+  main:
+    children:
+      - type: stack
+        id: root
+        children:
+          - {type: label, id: status, text: Idle}
+          - {type: text-input, id: entry, placeholder: type here}
+)yaml";
+
+constexpr const char *kMatrixDocument = R"yaml(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - type: stack
+        id: root
+        children:
+          - {type: label, id: title, text: Hello}
+          - {type: button, id: action, text: Go}
+)yaml";
+
+std::filesystem::path unique_temp(const std::string &prefix,
+                                  const std::string &suffix) {
+  static std::atomic<std::uint64_t> sequence{0};
+  return std::filesystem::temp_directory_path() /
+         (prefix + "-" + std::to_string(static_cast<long>(::getpid())) + "-" +
+          std::to_string(++sequence) + suffix);
+}
+
+Event make_paste(std::uint64_t seq, std::int64_t ts_ms,
+                 const std::string &text) {
+  Event event;
+  event.type = "input.paste";
+  event.seq = seq;
+  event.ts_ms = ts_ms;
+  event.source = "backend:headless";
+  event.payload = {{"text", text}};
+  event.phase = EventPhase::Target;
+  event.handled = false;
+  event.default_prevented = false;
+  event.trace_id = "";
+  event.validate();
+  return event;
+}
+
+// Records a real headless session of a probe application (the ordinary
+// pipeline; frames/capabilities through the frame observer, inputs through
+// the backend's public queue, samples through the provider manager) —
+// exactly the shape the integrated record path feeds. `with_document`
+// controls whether the recording embeds the reconstruction document.
+RecordingMetadata record_real_run(const std::filesystem::path &app_path,
+                                  const std::filesystem::path &recording_path,
+                                  bool with_document = true) {
+  const config::ConstructionResult loaded =
+      config::load_fully_validated_app(app_path.string());
+  if (!loaded.ok() || !loaded.source.document.has_value()) {
+    throw std::runtime_error("probe application did not load cleanly");
+  }
+  RecordingOptions options;
+  options.application_id = "com.example.recording-probe";
+  options.application_version = "1.0.0";
+  options.configuration = loaded.source.document->value;
+  options.reconstruction.kind = with_document
+                                    ? ReconstructionSpec::Kind::Declarative
+                                    : ReconstructionSpec::Kind::None;
+  ApplicationRecorder recorder(options);
+
+  VirtualClock clock;
+  backend::HeadlessBackend backend({{40, 8}, "1.0", 64});
+  config::RuntimeHostConfig host_config;
+  host_config.activate_providers = true;
+  host_config.persistence_enabled = false;
+  host_config.watch_theme = false;
+  config::DeclarativeRuntimeHost host(*loaded.plan, backend, clock,
+                                      host_config);
+  host.pipeline().set_frame_observer([&](const DisplayList &frame) {
+    const backend::CapabilityProfile *capabilities =
+        host.session().capabilities();
+    if (capabilities != nullptr) {
+      (void)recorder.capture_capabilities(frame.seq, *capabilities);
+    }
+    (void)recorder.capture_frame(clock.now_ms(), frame);
+  });
+
+  host.start();
+  std::uint64_t sequence = 0;
+  for (const std::string &text : {"x", "y"}) {
+    clock.advance_ms(40);
+    Event event = make_paste(++sequence, clock.now_ms(), text);
+    backend.push_event(event);
+    (void)recorder.capture_input(event);
+    (void)host.run_cycle();
+  }
+  (void)host.request_shutdown("record complete");
+  while (host.application().state() != AppState::TERMINATED) {
+    (void)host.run_cycle();
+  }
+  return recorder.finalize(recording_path);
+}
+
+// The test recording runner: a real headless recorded session of the
+// requested configuration — stand-in for the integrator's interactive
+// runner (terminal acquisition happens in a real runner, never here).
+RecordingMetadata test_runner(const recording::RecordInvocation &invocation) {
+  return record_real_run(invocation.config, invocation.recording_path);
+}
+
+const recording::RecordingRunner kTestRunner = &test_runner;
+
+int run_record(const std::vector<std::string> &arguments,
+               const recording::RecordingRunner *runner = &kTestRunner) {
+  std::vector<char *> argv;
+  argv.push_back(const_cast<char *>("avui"));
+  for (const std::string &argument : arguments) {
+    argv.push_back(const_cast<char *>(argument.c_str()));
+  }
+  return recording::record_command(static_cast<int>(argv.size()), argv.data(),
+                                   runner);
+}
+
+int run_replay(const std::vector<std::string> &arguments,
+               const recording::ScrubHooks *hooks = nullptr) {
+  std::vector<char *> argv;
+  argv.push_back(const_cast<char *>("avui"));
+  for (const std::string &argument : arguments) {
+    argv.push_back(const_cast<char *>(argument.c_str()));
+  }
+  return recording::replay_command(static_cast<int>(argv.size()), argv.data(),
+                                   hooks);
+}
+
+int run_run(const std::vector<std::string> &arguments,
+            const recording::RecordingRunner *runner = &kTestRunner,
+            const recording::ScrubHooks *hooks = nullptr) {
+  std::vector<char *> argv;
+  argv.push_back(const_cast<char *>("avui"));
+  for (const std::string &argument : arguments) {
+    argv.push_back(const_cast<char *>(argument.c_str()));
+  }
+  return recording::run_recording_command(static_cast<int>(argv.size()),
+                                          argv.data(), runner, hooks);
+}
+
+// Redirects std::cout/std::cerr for one command execution.
+struct CapturedOutput {
+  std::string out;
+  std::string err;
+};
+
+template <typename Body> CapturedOutput capture(const Body &body) {
+  CapturedOutput captured;
+  std::ostringstream out_buffer;
+  std::ostringstream err_buffer;
+  std::streambuf *previous_out = std::cout.rdbuf(out_buffer.rdbuf());
+  std::streambuf *previous_err = std::cerr.rdbuf(err_buffer.rdbuf());
+  body();
+  std::cout.rdbuf(previous_out);
+  std::cerr.rdbuf(previous_err);
+  captured.out = out_buffer.str();
+  captured.err = err_buffer.str();
+  return captured;
+}
+
+std::filesystem::path write_text(const std::string &content,
+                                 const std::string &suffix) {
+  const auto path = unique_temp("avui-recording-adapter", suffix);
+  std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+  stream << content;
+  return path;
+}
+
+struct Probe {
+  std::filesystem::path app;
+  std::filesystem::path recording;
+  std::filesystem::path plain;
+};
+
+Probe make_probe() {
+  Probe probe;
+  probe.app = write_text(kProbeApp, ".yaml");
+  probe.recording = unique_temp("avui-recording-adapter", ".record.json");
+  probe.plain = unique_temp("avui-recording-adapter", ".plain.json");
+  record_real_run(probe.app, probe.recording);
+  record_real_run(probe.app, probe.plain, false);
+  return probe;
+}
+
+// ---------------------------------------------------------------------------
+// Verification replay: real reconstruction, stable exits, metadata
+// ---------------------------------------------------------------------------
+
+TEST(RecordingAdapterReplay, AutoModeReconstructsAndVerifiesWithExitZero) {
+  const Probe probe = make_probe();
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.recording.string()}),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(output.out.find("replay: verified"), std::string::npos);
+  EXPECT_NE(output.out.find("outcome: verified"), std::string::npos);
+  EXPECT_TRUE(output.err.empty());
+}
+
+TEST(RecordingAdapterReplay, JsonMetadataIsTheVersionedReplayShape) {
+  const Probe probe = make_probe();
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(
+        run_replay({"replay", probe.recording.string(), "--format", "json"}),
+        recording::kExitSuccess);
+  });
+  const nlohmann::json payload = nlohmann::json::parse(output.out);
+  EXPECT_EQ(payload.at("$schema"), "avui.replay-metadata/v1");
+  EXPECT_EQ(payload.at("outcome"), "verified");
+  EXPECT_EQ(payload.at("live_sources_activated"), false);
+  EXPECT_EQ(payload.at("network_accessed"), false);
+}
+
+TEST(RecordingAdapterReplay, StoredModeReportsStoredOutcome) {
+  const Probe probe = make_probe();
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.recording.string(), "--replay-mode",
+                          "stored"}),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(output.out.find("outcome: verified-stored"), std::string::npos);
+}
+
+TEST(RecordingAdapterReplay,
+     PlainRecordingFallsBackUnderAutoAndFailsReconstruct) {
+  const Probe probe = make_probe();
+  const CapturedOutput stored = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.plain.string(), "--format", "json"}),
+              recording::kExitSuccess);
+  });
+  const nlohmann::json payload = nlohmann::json::parse(stored.out);
+  EXPECT_EQ(payload.at("outcome"), "verified-stored");
+  const CapturedOutput failed = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.plain.string(), "--replay-mode",
+                          "reconstruct"}),
+              recording::kExitContentFailure);
+  });
+  EXPECT_NE(failed.out.find("reconstruction-unavailable"), std::string::npos);
+}
+
+TEST(RecordingAdapterReplay, DivergenceIsAContentFailure) {
+  const Probe probe = make_probe();
+  std::ifstream stream(probe.recording, std::ios::binary);
+  std::ostringstream buffer;
+  buffer << stream.rdbuf();
+  nlohmann::json document = nlohmann::json::parse(buffer.str());
+  document["streams"]["display"][0]["ops"] = nlohmann::json::array();
+  nlohmann::json integrity = document["integrity"];
+  document.erase("integrity");
+  integrity["digest"] =
+      avui::persistence::recording_configuration_digest(document);
+  document["integrity"] = integrity;
+  const auto mutated = write_text(document.dump() + "\n", ".mutated.json");
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_replay({"replay", mutated.string(), "--format", "json"}),
+              recording::kExitContentFailure);
+  });
+  EXPECT_EQ(nlohmann::json::parse(output.out).at("outcome"), "diverged");
+}
+
+TEST(RecordingAdapterReplay, StructuredFailuresKeepStableExits) {
+  const Probe probe = make_probe();
+  const CapturedOutput missing = capture([&] {
+    EXPECT_EQ(run_replay({"replay", (probe.app.string() + ".missing")}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_NE(missing.err.find("cannot read recording"), std::string::npos);
+
+  const auto invalid = write_text("certainly not a recording", ".json");
+  const CapturedOutput broken = capture([&] {
+    EXPECT_EQ(run_replay({"replay", invalid.string()}),
+              recording::kExitContentFailure);
+  });
+  EXPECT_NE(broken.err.find("invalid recording"), std::string::npos);
+
+  const CapturedOutput stdin_target = capture([&] {
+    EXPECT_EQ(run_replay({"replay", "-"}), recording::kExitUsageFailure);
+  });
+  EXPECT_NE(stdin_target.err.find("stdin"), std::string::npos);
+
+  const CapturedOutput unknown_mode = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.recording.string(), "--replay-mode",
+                          "fastest"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_NE(unknown_mode.err.find("--replay-mode"), std::string::npos);
+
+  const CapturedOutput extra = capture([&] {
+    EXPECT_EQ(
+        run_replay({"replay", probe.recording.string(), probe.app.string()}),
+        recording::kExitUsageFailure);
+  });
+  EXPECT_NE(extra.err.find("exactly one recording PATH"), std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
+// The run spellings: one contract, singular forms
+// ---------------------------------------------------------------------------
+
+TEST(RecordingAdapterRun, FlagSpellingsReachTheSameHandlers) {
+  const Probe probe = make_probe();
+  const CapturedOutput replayed = capture([&] {
+    EXPECT_EQ(run_run({"run", "--replay", probe.recording.string()}),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(replayed.out.find("replay: verified"), std::string::npos);
+
+  const auto target = unique_temp("avui-recording-adapter", ".record.json");
+  std::filesystem::remove(target);
+  const CapturedOutput recorded = capture([&] {
+    EXPECT_EQ(run_run({"run", probe.app.string(), "--record", target.string()}),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(recorded.out.find("recording:"), std::string::npos);
+  EXPECT_TRUE(std::filesystem::exists(target));
+}
+
+TEST(RecordingAdapterRun, MixingAndDocumentFaultsAreUsageErrors) {
+  const Probe probe = make_probe();
+  const auto target = unique_temp("avui-recording-adapter", ".record.json");
+  EXPECT_EQ(run_run({"run", "--replay", probe.recording.string(), "--record",
+                     target.string()}),
+            recording::kExitUsageFailure);
+  EXPECT_EQ(run_run({"run", probe.app.string(), "--replay",
+                     probe.recording.string()}),
+            recording::kExitUsageFailure);
+  EXPECT_EQ(run_run({"run", probe.app.string(), "--theme", "dark"}),
+            recording::kExitUsageFailure);
+  EXPECT_EQ(run_run({"run", probe.app.string(), "--record", "-"}),
+            recording::kExitUsageFailure);
+}
+
+// ---------------------------------------------------------------------------
+// record: explicit paths, safe overwrite, fail-closed runner
+// ---------------------------------------------------------------------------
+
+TEST(RecordingAdapterRecord, RequiresExplicitConfigAndPath) {
+  const Probe probe = make_probe();
+  EXPECT_EQ(run_record({"record"}), recording::kExitUsageFailure);
+  EXPECT_EQ(run_record({"record", probe.app.string()}),
+            recording::kExitUsageFailure);
+  EXPECT_EQ(
+      run_record({"record", probe.app.string(), probe.app.string(), "extra"}),
+      recording::kExitUsageFailure);
+  EXPECT_EQ(run_record({"record", probe.app.string(), "-"}),
+            recording::kExitUsageFailure);
+}
+
+TEST(RecordingAdapterRecord,
+     RefusesExistingTargetWithoutForceAndOverwritesWithIt) {
+  const Probe probe = make_probe();
+  const auto target = write_text("keep me\n", ".json");
+  EXPECT_EQ(run_record({"record", probe.app.string(), target.string()}),
+            recording::kExitUsageFailure);
+  {
+    std::ifstream stream(target, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+    EXPECT_EQ(buffer.str(), "keep me\n");
+  }
+  EXPECT_EQ(
+      run_record({"record", probe.app.string(), target.string(), "--force"}),
+      recording::kExitSuccess);
+  std::ifstream stream(target, std::ios::binary);
+  std::ostringstream buffer;
+  buffer << stream.rdbuf();
+  EXPECT_EQ(buffer.str().at(0), '{');
+}
+
+TEST(RecordingAdapterRecord, JsonMetadataAndRealRoundTrip) {
+  const Probe probe = make_probe();
+  const auto target = unique_temp("avui-recording-adapter", ".record.json");
+  std::filesystem::remove(target);
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(), target.string(),
+                          "--format", "json"}),
+              recording::kExitSuccess);
+  });
+  const nlohmann::json payload = nlohmann::json::parse(output.out);
+  EXPECT_EQ(payload.at("$schema"), "avui.record-metadata/v1");
+  EXPECT_TRUE(std::filesystem::exists(target));
+  const CapturedOutput replayed = capture([&] {
+    EXPECT_EQ(run_replay({"replay", target.string()}), recording::kExitSuccess);
+  });
+  EXPECT_NE(replayed.out.find("replay: verified"), std::string::npos);
+}
+
+TEST(RecordingAdapterRecord, FailsClosedWithoutInstalledRunner) {
+  const Probe probe = make_probe();
+  recording::clear_recording_runner();
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(
+        run_record({"record", probe.app.string(),
+                    unique_temp("avui-recording-adapter", ".json").string()},
+                   nullptr),
+        recording::kExitUsageFailure);
+  });
+  EXPECT_NE(output.err.find("no recording runner is installed"),
+            std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
+// Trust posture: classification before execution, attributable elevation
+// ---------------------------------------------------------------------------
+
+TEST(RecordingAdapterTrust, ClassificationDisplayedBeforeExecution) {
+  const Probe probe = make_probe();
+  const CapturedOutput plain = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.recording.string()}),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(plain.out.find("classification: executable"), std::string::npos);
+  EXPECT_NE(plain.out.find("trust stance: restricted (no --trust grant)"),
+            std::string::npos);
+
+  const CapturedOutput elevated = capture([&] {
+    EXPECT_EQ(
+        run_replay({"replay", probe.recording.string(), "--trust", "trusted"}),
+        recording::kExitSuccess);
+  });
+  EXPECT_NE(elevated.out.find("--trust grant attributed to this invocation"),
+            std::string::npos);
+
+  const CapturedOutput stored = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.recording.string(), "--replay-mode",
+                          "stored"}),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(stored.out.find("classification: inert"), std::string::npos);
+
+  EXPECT_EQ(run_replay({"replay", probe.recording.string(), "--trust", "sudo"}),
+            recording::kExitUsageFailure);
+}
+
+// ---------------------------------------------------------------------------
+// Terminal acquisition: only interactive scrub
+// ---------------------------------------------------------------------------
+
+class ScriptedTerminal {
+public:
+  recording::ScrubHooks hooks() {
+    recording::ScrubHooks hooks;
+    hooks.acquire = [this] {
+      entered = true;
+      return true;
+    };
+    hooks.read_key = [this] {
+      keys_read += 1;
+      return index < keys.size() ? keys[index++] : std::string();
+    };
+    hooks.present = [this](std::size_t frame, std::size_t count,
+                           const std::string &) {
+      presented_frames += 1;
+      last_count = count;
+      last_frame = frame;
+    };
+    return hooks;
+  }
+
+  std::vector<std::string> keys{"n", "n", "n"};
+  std::size_t index = 0;
+  bool entered = false;
+  std::size_t presented_frames = 0;
+  std::size_t last_count = 0;
+  std::size_t last_frame = 0;
+  std::size_t keys_read = 0;
+};
+
+TEST(RecordingAdapterScrub, InteractiveScrubAcquiresTerminalAndRenders) {
+  const Probe probe = make_probe();
+  ScriptedTerminal terminal;
+  recording::ScrubHooks hooks = terminal.hooks();
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.recording.string(), "--interactive"},
+                         &hooks),
+              recording::kExitSuccess);
+  });
+  EXPECT_TRUE(terminal.entered);
+  EXPECT_GE(terminal.presented_frames, 2u);
+  EXPECT_GT(terminal.last_count, 0u);
+  EXPECT_NE(output.out.find("scrub ended"), std::string::npos);
+}
+
+TEST(RecordingAdapterScrub, VerificationNeverAcquiresTheTerminal) {
+  const Probe probe = make_probe();
+  recording::ScrubHooks hooks = [] {
+    recording::ScrubHooks hooks;
+    hooks.acquire = [] {
+      ADD_FAILURE() << "verification replay must not acquire the terminal";
+      return false;
+    };
+    hooks.read_key = [] { return std::string(); };
+    hooks.present = [](std::size_t, std::size_t, const std::string &) {};
+    return hooks;
+  }();
+  EXPECT_EQ(run_replay({"replay", probe.recording.string()}, &hooks),
+            recording::kExitSuccess);
+}
+
+TEST(RecordingAdapterScrub, WithoutTerminalInteractiveIsAUsageFault) {
+  const Probe probe = make_probe();
+  recording::ScrubHooks hooks;
+  hooks.acquire = [] { return false; };
+  hooks.read_key = [] { return std::string(); };
+  hooks.present = [](std::size_t, std::size_t, const std::string &) {};
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.recording.string(), "--interactive"},
+                         &hooks),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_NE(output.err.find("live terminal"), std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
+// Shared matrix executor (native side of avui.cli-record-replay-matrix/v1)
+// ---------------------------------------------------------------------------
+
+const nlohmann::json &matrix() {
+  static const nlohmann::json document = [] {
+    std::ifstream stream(std::filesystem::path(AVUI_SOURCE_DIR) / "tests" /
+                         "cli" / "avui_cli_record_replay_matrix_v1.json");
+    if (!stream.is_open()) {
+      throw std::runtime_error(
+          "cannot open avui_cli_record_replay_matrix_v1.json");
+    }
+    nlohmann::json parsed = nlohmann::json::parse(stream);
+    if (parsed.at("schema") != "avui.cli-record-replay-matrix/v1") {
+      throw std::runtime_error("unexpected matrix schema");
+    }
+    return parsed;
+  }();
+  return document;
+}
+
+int dispatch_matrix_case(const std::vector<std::string> &arguments,
+                         const recording::ScrubHooks *hooks = nullptr) {
+  std::vector<char *> argv;
+  argv.push_back(const_cast<char *>("avui"));
+  for (const std::string &argument : arguments) {
+    argv.push_back(const_cast<char *>(argument.c_str()));
+  }
+  const int argc = static_cast<int>(argv.size());
+  char **argv_pointer = argv.data();
+  const std::string &command = arguments[0];
+  if (command == "replay") {
+    return recording::replay_command(argc, argv_pointer, hooks);
+  }
+  if (command == "record") {
+    return recording::record_command(argc, argv_pointer, &kTestRunner);
+  }
+  return recording::run_recording_command(argc, argv_pointer, &kTestRunner,
+                                          hooks);
+}
+
+TEST(CliRecordReplayMatrix, EverySharedCaseAgreesWithThePythonExecutor) {
+  recording::install_recording_runner(kTestRunner);
+  const nlohmann::json &document = matrix();
+  const std::filesystem::path base =
+      std::filesystem::temp_directory_path() /
+      ("avui-record-replay-matrix-" +
+       std::to_string(static_cast<long>(::getpid())));
+  std::filesystem::create_directories(base);
+
+  const auto config = base / "probe.yaml";
+  {
+    std::ofstream stream(config, std::ios::binary | std::ios::trunc);
+    stream << document.at("documents").at("valid").get<std::string>();
+  }
+  const auto recording = base / "probe.recording.json";
+  const auto plain = base / "plain.recording.json";
+  record_real_run(config, recording);
+  record_real_run(config, plain, false);
+  const auto invalid = base / "invalid.recording.json";
+  {
+    std::ofstream stream(invalid, std::ios::binary | std::ios::trunc);
+    stream << "certainly not a recording\n";
+  }
+
+  const std::map<std::string, std::string> fixtures = {
+      {"config", config.string()},
+      {"recording", recording.string()},
+      {"plain-recording", plain.string()},
+      {"missing-recording", (base / "absent.recording.json").string()},
+      {"invalid-recording", invalid.string()},
+      {"output", (base / "out.recording.json").string()},
+      {"preexisting", (base / "preexisting.recording.json").string()},
+  };
+
+  for (const auto &entry : document.at("cases")) {
+    const std::string id = entry.at("id").get<std::string>();
+    SCOPED_TRACE(id);
+    std::vector<std::string> arguments;
+    for (const auto &spelling : entry.at("argv")) {
+      std::string expanded = spelling.get<std::string>();
+      for (const auto &fixture : fixtures) {
+        const std::string placeholder = "{" + fixture.first + "}";
+        const std::size_t position = expanded.find(placeholder);
+        if (position != std::string::npos) {
+          expanded.replace(position, placeholder.size(), fixture.second);
+        }
+      }
+      arguments.push_back(expanded);
+    }
+    // Fresh write-target fixture state per case.
+    std::filesystem::remove(fixtures.at("output"));
+    {
+      std::ofstream stream(fixtures.at("preexisting"),
+                           std::ios::binary | std::ios::trunc);
+      stream << "keep me\n";
+    }
+
+    std::string captured_out;
+    std::string captured_err;
+    int code = 0;
+    {
+      std::ostringstream out_buffer;
+      std::ostringstream err_buffer;
+      std::streambuf *previous_out = std::cout.rdbuf(out_buffer.rdbuf());
+      std::streambuf *previous_err = std::cerr.rdbuf(err_buffer.rdbuf());
+      code = dispatch_matrix_case(arguments);
+      std::cout.rdbuf(previous_out);
+      std::cerr.rdbuf(previous_err);
+      captured_out = out_buffer.str();
+      captured_err = err_buffer.str();
+    }
+
+    EXPECT_EQ(code, entry.at("exit").get<int>()) << captured_err;
+    const nlohmann::json expected_stdout = entry.at("stdout");
+    if (expected_stdout.at("kind") == "json") {
+      nlohmann::json payload;
+      bool parsed = true;
+      try {
+        payload = nlohmann::json::parse(captured_out);
+      } catch (const std::exception &) {
+        parsed = false;
+      }
+      EXPECT_TRUE(parsed) << "stdout is not JSON: '" << captured_out << "'";
+      if (parsed) {
+        if (expected_stdout.contains("schema")) {
+          EXPECT_EQ(payload.value("$schema", ""),
+                    expected_stdout.at("schema").get<std::string>());
+        }
+        if (expected_stdout.contains("fields")) {
+          for (auto field = expected_stdout.at("fields").begin();
+               field != expected_stdout.at("fields").end(); ++field) {
+            EXPECT_EQ(payload.value(field.key(), nlohmann::json()),
+                      field.value())
+                << id << ": field " << field.key();
+          }
+        }
+      }
+    } else {
+      for (const auto &needle :
+           expected_stdout.value("contains", nlohmann::json::array())) {
+        EXPECT_NE(captured_out.find(needle.get<std::string>()),
+                  std::string::npos)
+            << id;
+      }
+    }
+    if (entry.at("stderr") == "empty") {
+      EXPECT_TRUE(captured_err.empty())
+          << id << ": stderr '" << captured_err << "'";
+    }
+  }
+}
+
+} // namespace
