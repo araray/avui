@@ -135,6 +135,14 @@ from .snapshot_service import (
     SnapshotRestoreResult,
     SnapshotStart,
 )
+from .inspector import (
+    INSPECTOR_SCHEMA,
+    INSPECTOR_VIEWS,
+    DevInspectorModel,
+    HitTestSelection,
+    InspectorError,
+    InspectorSnapshot,
+)
 
 __all__ = [
     "AUDIT_SCHEMA",
@@ -178,6 +186,12 @@ __all__ = [
     "ControlObjectResolver",
     "ControlObjectResolverError",
     "ControlOutcome",
+    "INSPECTOR_SCHEMA",
+    "INSPECTOR_VIEWS",
+    "DevInspectorModel",
+    "HitTestSelection",
+    "InspectorError",
+    "InspectorSnapshot",
     "BindingResult",
     "FocusSetResult",
     "InputResult",
