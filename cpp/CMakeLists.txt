@@ -105,6 +105,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/control/capability_profile.cpp
     src/control/reload_operation.cpp
     src/control/reload_client.cpp
+    src/control/inspector.cpp
     src/control/approval.cpp
     src/control/session.cpp
     src/control/policy.cpp
@@ -149,6 +150,9 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/observability/session.cpp
     src/observability/telemetry.cpp
     src/observability/traces.cpp
+    src/observability/overlay.cpp
+    src/observability/overlay_render.cpp
+    src/observability/time_travel.cpp
     src/runtime/diagnostics.cpp
     src/events/node.cpp
     src/events/router.cpp
@@ -199,6 +203,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/widgets/progress_bar.cpp
     src/widgets/status_surfaces.cpp
     src/widgets/canvas_widget.cpp
+    src/widgets/dev_inspector.cpp
     src/widgets/text_input.cpp
     src/widgets/text_buffer.cpp
     src/widgets/text_view.cpp
@@ -235,6 +240,14 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/persistence/audit_storage.cpp
     src/persistence/export.cpp
     src/persistence/recording.cpp
+    src/plugins/entry.cpp
+    src/plugins/semver.cpp
+    src/plugins/registry.cpp
+    src/plugins/manager.cpp
+    src/plugins/plugin_boundary.cpp
+    src/plugins/container.cpp
+    src/plugins/lifecycle.cpp
+    src/runtime/stdio.cpp
 )
 add_library(avui::core ALIAS avui_core)
 add_library(AVUI::core ALIAS avui_core)

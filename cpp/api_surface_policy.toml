@@ -1,0 +1,131 @@
+# AVUI/C++ public-surface classification policy (AVUI-API-003/004, AVUI-PLG-022;
+# ADR-0007 D4). Longest-prefix rule wins; an installed header matching no rule
+# is a missing-classification generation error, so new headers must be
+# classified here deliberately — never silently.
+#
+# Tiers are Table 12.4: stable-c-abi | public-cpp-api | internal |
+# generated-bindings. Classifications are Table 14.17: stable | provisional |
+# internal. Symbols inside a namespace whose segment is listed under
+# internal_namespace_segments are always internal (Table 14.17 "explicitly
+# internal namespaces"), independent of the header rule.
+#
+# Symbol granularity is namespace-scope named declarations; class members ride
+# their class. Symbol overrides exist for stable baseline spellings that share
+# a provisional staged header (mirroring the Python surface policy).
+
+schema = "avui.cpp-api-policy/v1"
+project_file = "cpp/CMakeLists.txt"
+install_roots = ["cpp/include", "cpp/backends/ansi_vt/include"]
+header_namespace = "avui"
+namespace_roots = ["avui"]
+internal_namespace_segments = ["detail"]
+declaration_macros = []
+
+# Symbol granularity is namespace-scope named declarations; class members ride
+# their class. Symbol overrides exist for stable baseline spellings that share
+# a provisional staged header (mirroring the Python surface policy: the
+# baseline Stack/Dock/Overlay/Scroll containers are stable, the other staged
+# containers stay provisional until their stable-1.0 promotion).
+
+[symbol_overrides]
+"avui::widgets::Stack" = "stable"
+"avui::widgets::Dock" = "stable"
+"avui::widgets::Overlay" = "stable"
+"avui::widgets::ScrollView" = "stable"
+
+# Framework core: everything installed under avui/ is public C++ API and
+# stable unless a staged family below says otherwise.
+[[header_rules]]
+path_prefix = "avui/"
+tier = "public-cpp-api"
+classification = "stable"
+
+# File 05 staged widget families and file 09 agent surfaces remain
+# provisional until their stable-1.0 promotion (mirrors the Python policy).
+[[header_rules]]
+path_prefix = "avui/widgets/agent_"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# B03 plugin-system surfaces (registries, plugin manager, stdio guard,
+# inspector, overlays, time travel) are new this batch — provisional until
+# their stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/plugins/"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/runtime/stdio.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/control/inspector.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/widgets/dev_inspector.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/observability/overlay"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/observability/time_travel.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/widgets/builtins.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/widgets/canvas_widget.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/widgets/choice_surfaces.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/widgets/containers.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/widgets/dialog.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/widgets/form_controls.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/widgets/operations_palette.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/widgets/status_surfaces.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/widgets/tree_view.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/layout/containers.hpp"
+tier = "public-cpp-api"
+classification = "provisional"

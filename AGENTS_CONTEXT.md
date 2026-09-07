@@ -17843,3 +17843,58 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   Markdown/DOCX deliverables; CI remains out of scope at the owner's
   instruction.
 - Next action: B02 batch report, then launch **B03**.
+
+### R119 — B03 batch integration (unified plugin system, DI, developer tooling)
+
+- Integrated the complete B03 batch on this tree (worktree `B03/int-wave0`,
+  branch `swarm/b03-int-wave0`): waves merged from frozen bases `abdb229`
+  (wave 0) and the wave-1 integrated head (waves 1–2). Leaves:
+  P0+P1 (wave 0, delivered via P1's contract — the card's nine-kind list was
+  stale against file 13 §14.3.1 and the normative Table 14.9 set was
+  implemented), P2/P3/P6/P7/O1/O2/O4 (wave 1), P4/P5/O3/O5 (wave 2, delivered
+  via the coherent O3 unit after duplicate implementations diverged).
+- **Unified plugin system:** the shared `avui.registry-entry/v1` schema +
+  hostile/canonical corpus (all nine normative kinds) is implemented with
+  exact conformance (canonical byte parity) by both runtimes: Python
+  `avui/plugins/` and native `cpp/src/plugins/` — bounded atomic
+  registration, origin-naming duplicate refusal, audited overrides,
+  controlled discovery with zero ambient import, trust/supply-chain
+  admission, enable/disable/quarantine, atomic bootstrap with rollback,
+  application-scoped close with proven owner release (native dlopen
+  retention/safe-unload against a real shared object).
+- **ADR-0006 accepted (coordinator proxy; owner review at this gate):** the
+  external out-of-process plugin boundary is a truthfully advertised optional
+  absence — out-of-process claims are structured registration errors in 1.0;
+  normative chapters updated.
+- **Dependency injection:** the five Table 14.15 scopes with deterministic
+  construction, exact reverse teardown, cycle-path diagnostics, and the six
+  lifecycle hooks with per-phase failure semantics, rollback, and skip
+  accounting — both runtimes, host-wireable in one place.
+- **Plugin errors and stdio:** structured boundary wrapping (P6) with fatal
+  distinction; terminal-active dual-layer stdio capture with strict mode,
+  nesting-aware guards, and guaranteed restoration.
+- **Artifacts:** deterministic classified C++ API surface manifest,
+  dependency registry + SPDX SBOM (ADR-0007, proposed), registry-inspection
+  projection; B03 headers classified provisional.
+- **Developer tooling:** all eight visual debug overlays with shared
+  cross-runtime headless goldens (O1); the nine-view live inspector with
+  session oversight through the ordinary control envelope (O2); completed
+  doctor with environment/identity/registry/provider diagnostics in both
+  runtimes (O3); bounded time-travel buffer finalizing into valid
+  `avui.record/v1` artifacts with cross-runtime corpus parity (O4); the
+  remaining consequential audit producers with correlation fixture (O5).
+- Central I03 edits: registrations for all new sources/tests (incl. the
+  native dlopen test module), API-surface classification of new headers
+  (provisional), governance-ledger regeneration, and the PLG/OBS matrix rows
+  split into honest per-clause rows (PLG-001…028, OBS-005, OBS-011…016,
+  OBS-018 → Done; OBS-011…014 Partial with precise remainders).
+- Verification for this revision: native suite **2088/2088**; Python suite
+  **2701 passed / 29 skipped** (two known order-sensitive flakes pass in
+  isolation); governance audit **PASS (670 requirements)**; ruff clean;
+  mypy strict at the 26-error baseline (three transient errors in the merged
+  container module fixed by the integrator); config/Python/C++ surface
+  checks green.
+- Deferred, deliberately: out-of-process plugin protocol implementation
+  (ADR-0006), per-frame inspector refresh and sliding-window rate projection
+  (B04 hosts), SBOM release packaging (B05/B07), CI (owner instruction).
+- Next action: B03 batch report, then launch **B04**.

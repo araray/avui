@@ -1,0 +1,143 @@
+# AVUI dependency-metadata registry (AVUI-SEC-022; ADR-0007 D2).
+#
+# Every framework dependency carries purpose/ownership rationale, a supported
+# version range, a license review, and a security-update policy. This file is
+# the reviewable source; realized installation comes from python/pyproject.toml
+# and cpp/CMakeLists.txt, and `python scripts/dependency_registry.py validate`
+# (plus the focused tests) audits both directions for drift.
+#
+# `versionRange` uses the frozen `avui.registry-entry/v1` `framework` comparator
+# grammar (spec file 13, section 14.3.1) — reused, not reinvented.
+
+schema = "avui.dependency-registry/v1"
+
+[[dependency]]
+name = "jsonschema"
+ecosystem = "python-runtime"
+purpose = "JSON Schema (draft 2020-12) validation for declarative documents, the shared registry-entry contract, and the structured-error corpus."
+owner = "avui-config"
+versionRange = ">=4.20"
+license = "MIT"
+licenseReview = { status = "approved", note = "Permissive MIT; vendored-free PyPI consumption; no copyleft obligations transferred into distributions." }
+securityUpdate = { policy = "track-releases", note = "Track upstream releases and security advisories; update within a supported minor unless a CVE demands an out-of-band pin review." }
+origin = { uri = "https://pypi.org/project/jsonschema/" }
+
+[[dependency]]
+name = "PyYAML"
+ecosystem = "python-runtime"
+purpose = "Safe YAML parsing front end for declarative application sources; AVUI owns the closed-tag/core-schema conversion on top of it."
+owner = "avui-config"
+versionRange = ">=6.0"
+license = "MIT"
+licenseReview = { status = "approved", note = "MIT; parser is load-only (safe_load posture enforced by AVUI's own source model); no code execution surface used." }
+securityUpdate = { policy = "track-releases", note = "YAML parsers are CVE-prone: monitor upstream advisories and treat parser CVEs as out-of-band update triggers." }
+origin = { uri = "https://pypi.org/project/PyYAML/" }
+
+[[dependency]]
+name = "unicodedataplus"
+ecosystem = "python-runtime"
+purpose = "Exact shared Unicode Character Database 15.1.0 for text width/grapheme/sanitization, pinned to the same UCD the C++ generated tables embed (D-22, AVUI-TXT-001)."
+owner = "avui-core"
+versionRange = "=15.1.0"
+license = "Apache-2.0"
+licenseReview = { status = "approved", note = "Apache-2.0 data package; exact-pin is deliberate cross-runtime determinism, not a license constraint." }
+securityUpdate = { policy = "pinned-review", note = "Pinned to UCD 15.1.0 by cross-runtime contract; a UCD bump is a coordinated migration of both runtimes and generated tables, never a routine update." }
+origin = { uri = "https://pypi.org/project/unicodedata2/" }
+
+[[dependency]]
+name = "nlohmann_json"
+ecosystem = "cpp-build"
+purpose = "C++ JSON object model for canonical JSON, embedded schema documents, and the structured error/control record plumbing."
+owner = "avui-core"
+versionRange = ">=3.11"
+license = "MIT"
+licenseReview = { status = "approved", note = "Single-header MIT library; consumed via find_package, never vendored, so the toolchain resolves one audited copy." }
+securityUpdate = { policy = "track-releases", note = "Track upstream releases; the JSON model parses only AVUI-controlled documents, but parser CVEs still gate updates." }
+origin = { uri = "https://github.com/nlohmann/json/releases" }
+
+[[dependency]]
+name = "yaml-cpp"
+ecosystem = "cpp-build"
+purpose = "C++ safe YAML syntax front end for the declarative source model; AVUI performs its own closed-tag/core-schema conversion and uses it only for syntax and source marks (spec file 07)."
+owner = "avui-config"
+versionRange = ">=0.7"
+license = "MIT"
+licenseReview = { status = "approved", note = "MIT; syntax-only usage keeps the AVUI document model independent of the parser's value semantics." }
+securityUpdate = { policy = "pinned-review", note = "Upstream release cadence is slow and syntax usage is narrow: update on review, with parser advisories as mandatory triggers." }
+origin = { uri = "https://github.com/jbeder/yaml-cpp/releases" }
+
+[[dependency]]
+name = "Curses"
+ecosystem = "cpp-build"
+purpose = "Optional POSIX terminal capability backend (the ncurses library, consumed through CMake find_package(Curses); build-time optional)."
+owner = "avui-terminal"
+versionRange = ">=6.0"
+license = "X11"
+licenseReview = { status = "approved-with-notes", note = "System library consumed through find_package/Curses; not redistributed by AVUI artifacts, so license obligations ride the platform, with the X11 attribution preserved upstream." }
+securityUpdate = { policy = "pinned-review", note = "Platform-provided; updates ride the OS, and AVUI re-verifies backend behavior against new major curses releases." }
+
+[[dependency]]
+name = "GTest"
+ecosystem = "cpp-test"
+purpose = "Native unit/corpus test framework for the C++ realization (test-only; never linked into shipped libraries)."
+owner = "avui-quality"
+versionRange = ">=1.14"
+license = "BSD-3-Clause"
+licenseReview = { status = "approved", note = "BSD-3-Clause; test-only dependency with a FetchContent fallback pinned by cpp/CMakeLists.txt." }
+securityUpdate = { policy = "pinned-review", note = "Test-only: update on review when the suite is touched; a compromised test framework cannot reach shipped artifacts." }
+origin = { uri = "https://github.com/google/googletest/releases" }
+
+[[dependency]]
+name = "pytest"
+ecosystem = "python-dev"
+purpose = "Python test runner for the focused and full local suites (dev-only)."
+owner = "avui-quality"
+versionRange = ">=8"
+license = "MIT"
+licenseReview = { status = "approved", note = "MIT; development environment only, excluded from distribution SBOM artifacts." }
+securityUpdate = { policy = "track-releases", note = "Track upstream releases; dev-only blast radius." }
+origin = { uri = "https://pypi.org/project/pytest/" }
+
+[[dependency]]
+name = "ruff"
+ecosystem = "python-dev"
+purpose = "Python linter/formatter gate over avui/, tests/, and scripts/ (dev-only; exact version pinned for deterministic formatting)."
+owner = "avui-quality"
+versionRange = ">=0.6"
+license = "MIT"
+licenseReview = { status = "approved", note = "MIT; the local toolchain pins the exact version (0.12.5) so formatting gates stay reproducible." }
+securityUpdate = { policy = "pinned-review", note = "Pinned for gate reproducibility; pin bumps are deliberate toolchain changes, reviewed like any other gate edit." }
+origin = { uri = "https://pypi.org/project/ruff/" }
+
+[[dependency]]
+name = "mypy"
+ecosystem = "python-dev"
+purpose = "Strict typing gate over avui/ production modules and tooling scripts (dev-only)."
+owner = "avui-quality"
+versionRange = ">=1.10"
+license = "MIT"
+licenseReview = { status = "approved", note = "MIT; the local toolchain pins the exact version (1.16.1) alongside the recorded pre-existing error baseline." }
+securityUpdate = { policy = "pinned-review", note = "Pinned for gate reproducibility; version bumps are reviewed because new mypy releases can change strict-mode findings." }
+origin = { uri = "https://pypi.org/project/mypy/" }
+
+[[dependency]]
+name = "types-jsonschema"
+ecosystem = "python-dev"
+purpose = "Type stubs for jsonschema so strict mypy covers the validation paths (dev-only)."
+owner = "avui-quality"
+versionRange = ">=4.20"
+license = "Apache-2.0"
+licenseReview = { status = "approved", note = "Apache-2.0 typeshed stubs; dev-only." }
+securityUpdate = { policy = "track-releases", note = "Stub refreshes ride the jsonschema pin review; no runtime surface." }
+origin = { uri = "https://pypi.org/project/types-jsonschema/" }
+
+[[dependency]]
+name = "types-PyYAML"
+ecosystem = "python-dev"
+purpose = "Type stubs for PyYAML so strict mypy covers the declarative source paths (dev-only)."
+owner = "avui-quality"
+versionRange = ">=6.0"
+license = "Apache-2.0"
+licenseReview = { status = "approved", note = "Apache-2.0 typeshed stubs; dev-only." }
+securityUpdate = { policy = "track-releases", note = "Stub refreshes ride the PyYAML pin review; no runtime surface." }
+origin = { uri = "https://pypi.org/project/types-PyYAML/" }

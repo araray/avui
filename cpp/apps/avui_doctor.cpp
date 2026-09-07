@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <locale>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -12,7 +13,10 @@
 #ifdef _WIN32
 #include <io.h>
 #else
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/utsname.h>
+#include <termios.h>
 #include <unistd.h>
 #endif
 
@@ -70,8 +74,7 @@ NativeTerminalInspection inspect_native_terminal_environment() {
       {"ansi-vt", false, false,
        "interactive ANSI/VT backend was disabled at build time"},
   };
-  inspection.detail =
-      "interactive ANSI/VT backend was disabled at build time";
+  inspection.detail = "interactive ANSI/VT backend was disabled at build time";
   return inspection;
 }
 #endif
@@ -90,6 +93,103 @@ std::optional<std::string> environment(std::string_view name) {
     return std::nullopt;
   }
   return std::string(value);
+}
+
+// Read-only real terminal dimensions: the window-size ioctl on an attached
+// stdout/stderr, then COLUMNS/LINES, then "unknown" — never a resize or an
+// acquisition.
+nlohmann::json terminal_dimensions() {
+  long columns = 0;
+  long rows = 0;
+  std::string source = "unknown";
+#ifndef _WIN32
+  for (int fd : {STDOUT_FILENO, STDERR_FILENO}) {
+    if (::isatty(fd) != 1) {
+      continue;
+    }
+    struct winsize size {};
+    if (::ioctl(fd, TIOCGWINSZ, &size) == 0 && size.ws_col > 0 &&
+        size.ws_row > 0) {
+      columns = size.ws_col;
+      rows = size.ws_row;
+      source = "window-size ioctl";
+      break;
+    }
+  }
+#endif
+  if (columns == 0 || rows == 0) {
+    const auto env_columns = environment("COLUMNS");
+    const auto env_rows = environment("LINES");
+    if (env_columns.has_value() && env_rows.has_value()) {
+      char *end = nullptr;
+      const long parsed_columns = std::strtol(env_columns->c_str(), &end, 10);
+      if (end != nullptr && *end == '\0' && parsed_columns > 0) {
+        char *end_rows = nullptr;
+        const long parsed_rows = std::strtol(env_rows->c_str(), &end_rows, 10);
+        if (end_rows != nullptr && *end_rows == '\0' && parsed_rows > 0) {
+          columns = parsed_columns;
+          rows = parsed_rows;
+          source = "COLUMNS/LINES environment";
+        }
+      }
+    }
+  }
+  nlohmann::json result{
+      {"columns", nullptr},
+      {"rows", nullptr},
+      {"source", source},
+      {"size_env_overridden",
+       environment("COLUMNS").has_value() || environment("LINES").has_value()}};
+  if (columns > 0 && rows > 0) {
+    result["columns"] = columns;
+    result["rows"] = rows;
+  }
+  return result;
+}
+
+// Exact implementation/framework/OS/locale/Unicode identity. Read-only
+// standard facilities only: no environment values beyond the terminal
+// identifiers, no hostname, no user data.
+nlohmann::json environment_section() {
+  std::string system = "unknown";
+  std::string release;
+  std::string machine;
+#ifndef _WIN32
+  struct utsname identity {};
+  if (::uname(&identity) == 0) {
+    system = identity.sysname;
+    release = identity.release;
+    machine = identity.machine;
+  }
+#else
+  system = "Windows";
+#endif
+  std::string preferred_encoding;
+  try {
+    preferred_encoding = std::locale("").name();
+  } catch (...) {
+    preferred_encoding = "";
+  }
+  // The pinned Unicode Character Database version of the width/grapheme
+  // tables (`kUnicodeVersion` in the generated text tables).
+  constexpr char kUnicodeVersion[] = "15.1.0";
+  return {{"schema", "avui.doctor-environment/v1"},
+          {"implementation",
+           {{"name", "AVUI/C++"},
+            {"unicode_version", kUnicodeVersion},
+            {"unicode_data_source", "generated-ucd-tables"}}},
+          {"platform",
+           {{"system", system},
+            {"release", release},
+            {"machine", machine},
+            {"standard", "c++17"}}},
+          {"locale",
+           {{"preferred_encoding", preferred_encoding.empty()
+                                       ? nlohmann::json(nullptr)
+                                       : nlohmann::json(preferred_encoding)}}},
+          {"terminal_environment",
+           {{"term", environment("TERM").value_or("")},
+            {"colorterm", environment("COLORTERM").value_or("")}}}};
 }
 
 std::string path_text(const std::filesystem::path &path) {
@@ -291,6 +391,7 @@ nlohmann::json terminal_check(const NativeTerminalInspection &inspection) {
                {{"input_is_terminal", inspection.input_is_terminal},
                 {"output_is_terminal", inspection.output_is_terminal},
                 {"interactive", inspection.interactive},
+                {"dimensions", terminal_dimensions()},
                 {"capabilities", inspection.capabilities.to_json()}},
                std::move(remediations));
 }
@@ -318,7 +419,36 @@ nlohmann::json backend_check(const NativeTerminalInspection &inspection) {
       interactive_available
           ? "an interactive backend and the headless backend are usable"
           : "only the headless backend is currently usable",
-      {{"backends", std::move(backends)}}, std::move(remediations));
+      {{"backends", std::move(backends)},
+       {"capabilities",
+        {{"headless_deterministic", true},
+         {"render_once", true},
+         {"ansi_vt", AVUI_RUN_HAS_ANSI_VT != 0}}},
+       {"profile_cache", {{"environment_driven", true}}}},
+      std::move(remediations));
+}
+
+// Cache-path writability, projected from the same read-only observation the
+// paths check performs (never created or repaired).
+nlohmann::json cache_writability() {
+#ifdef _WIN32
+  PathTarget target{"cache", std::nullopt, "environment",
+                    "cache locations are host-defined on this platform"};
+  if (const auto local = environment("LOCALAPPDATA")) {
+    target = {"cache", std::filesystem::path(*local) / "avui" / "cache",
+              "LOCALAPPDATA", std::nullopt};
+  }
+#else
+  PathTarget target = posix_target("cache", "XDG_CACHE_HOME", ".cache");
+#endif
+  nlohmann::json observation = path_permissions(target);
+  return {{"path", observation.at("path")},
+          {"writable", observation.at("writable")},
+          {"creatable", observation.at("creatable")},
+          {"healthy", observation.at("healthy")},
+          {"warning", observation.contains("warning")
+                          ? observation.at("warning")
+                          : nlohmann::json(nullptr)}};
 }
 
 nlohmann::json paths_check() {
@@ -351,7 +481,8 @@ nlohmann::json persistence_check() {
       "persistence.policy", private_modes ? "ok" : "warning",
       private_modes
           ? "snapshot bounds and private POSIX storage policy are available"
-          : "snapshot bounds are available but private POSIX modes have no equivalent",
+          : "snapshot bounds are available but private POSIX modes have no "
+            "equivalent",
       {{"schema", persistence::kSnapshotSchema},
        {"default_max_size_bytes", persistence::kDefaultMaxSnapshotBytes},
        {"minimum_max_size_bytes", persistence::kMinimumMaxSnapshotBytes},
@@ -362,16 +493,17 @@ nlohmann::json persistence_check() {
        {"advisory_lock", true},
        {"state_override_flag", "--state"},
        {"disable_flag", "--no-persist"},
-       {"private_file_mode", private_modes ? nlohmann::json("0600")
-                                            : nlohmann::json(nullptr)},
-       {"private_directory_mode", private_modes ? nlohmann::json("0700")
-                                                 : nlohmann::json(nullptr)},
+       {"private_file_mode",
+        private_modes ? nlohmann::json("0600") : nlohmann::json(nullptr)},
+       {"private_directory_mode",
+        private_modes ? nlohmann::json("0700") : nlohmann::json(nullptr)},
        {"permission_equivalent_supported", private_modes},
-       {"permission_gap_recorded", !private_modes}},
+       {"permission_gap_recorded", !private_modes},
+       {"cache_writability", cache_writability()}},
       private_modes
           ? std::vector<std::string>{}
-          : std::vector<std::string>{
-                "treat snapshot permissions as a documented platform capability gap"});
+          : std::vector<std::string>{"treat snapshot permissions as a "
+                                     "documented platform capability gap"});
 }
 
 nlohmann::json plugin_path(const std::filesystem::path &spelling) {
@@ -525,6 +657,197 @@ secrets_check(const std::shared_ptr<secrets::SecretProvider> &provider) {
                std::move(details), std::move(remediations));
 }
 
+// Hostile-sourced JSON fields are read defensively: a null/wrong-typed
+// value falls back instead of throwing (missing/unreadable/hostile inputs).
+std::string safe_string(const nlohmann::json &object, const char *key,
+                        const std::string &fallback = std::string()) {
+  if (!object.is_object() || !object.contains(key)) {
+    return fallback;
+  }
+  const nlohmann::json &value = object.at(key);
+  if (value.is_string()) {
+    return value.get<std::string>();
+  }
+  return fallback;
+}
+
+std::string safe_string_or(const nlohmann::json &object, const char *first,
+                           const char *second, const std::string &fallback) {
+  const std::string value = safe_string(object, first);
+  if (!value.empty()) {
+    return value;
+  }
+  return safe_string(object, second, fallback);
+}
+
+// All registry entries with origins/trust/status (AVUI-PLG-015), consumed
+// from an injected projection. Data only: no plugin import, no factory
+// execution. Third-party names outside the reverse-domain convention and
+// out-of-process-isolated claims are linted as bounded warnings.
+nlohmann::json registry_check(const nlohmann::json &registry_inspection) {
+  if (!registry_inspection.is_object() || registry_inspection.empty()) {
+    return nlohmann::json();
+  }
+  constexpr std::size_t kMaxEntries = 2048;
+  nlohmann::json raw_entries = nlohmann::json::array();
+  if (registry_inspection.contains("entries") &&
+      registry_inspection.at("entries").is_array()) {
+    raw_entries = registry_inspection.at("entries");
+  } else {
+    for (auto it = registry_inspection.begin(); it != registry_inspection.end();
+         ++it) {
+      if (!it.value().is_object()) {
+        continue;
+      }
+      for (auto entry = it.value().begin(); entry != it.value().end();
+           ++entry) {
+        if (entry.value().is_object()) {
+          raw_entries.push_back(entry.value());
+        }
+      }
+    }
+  }
+  nlohmann::json entries = nlohmann::json::array();
+  nlohmann::json warnings = nlohmann::json::array();
+  const std::size_t total = raw_entries.size();
+  for (std::size_t index = 0; index < total && index < kMaxEntries; ++index) {
+    const nlohmann::json &item = raw_entries[index];
+    if (!item.is_object()) {
+      continue;
+    }
+    const std::string name =
+        safe_string_or(item, "name", "id", std::string("unknown"));
+    std::string package;
+    if (item.contains("origin") && item.at("origin").is_object()) {
+      package = safe_string(item.at("origin"), "package");
+    } else if (item.contains("origin") && item.at("origin").is_string()) {
+      package = item.at("origin").get<std::string>();
+    }
+    const std::string trust = safe_string_or(item, "trust_isolation",
+                                             "trustIsolation", std::string());
+    entries.push_back({{"name", name},
+                       {"kind", safe_string(item, "kind")},
+                       {"version", safe_string(item, "version")},
+                       {"origin_package", package},
+                       {"trust", trust},
+                       {"status", safe_string(item, "status")}});
+    const bool third_party = !package.empty() && package != "avui-core";
+    const auto colon = name.find(':');
+    const std::string name_segment =
+        colon == std::string::npos ? name : name.substr(colon + 1);
+    if (third_party && name_segment.find('.') == std::string::npos) {
+      warnings.push_back(name + ": third-party origin '" + package +
+                         "' should use the reverse-domain name convention");
+    }
+    if (trust == "out-of-process-isolated") {
+      warnings.push_back(
+          name + ": out-of-process isolation is an unimplemented optional "
+                 "absence (ADR-0006); loading is refused");
+    }
+  }
+  const bool truncated = total > entries.size();
+  if (truncated) {
+    warnings.push_back(std::to_string(total - entries.size()) +
+                       " registry entries omitted by the report bound");
+  }
+  return check(
+      "plugins.registry", truncated ? "warning" : "ok",
+      truncated ? "registry listing exceeded the report bound"
+                : "registry entries listed with origin, trust, and status",
+      {{"schema", "avui.registry-inspection/v1"},
+       {"entry_count", entries.size()},
+       {"entries", std::move(entries)},
+       {"warnings", std::move(warnings)}},
+      truncated ? std::vector<std::string>{"reduce the number of registered "
+                                           "entries or raise the "
+                                           "bound"}
+                : std::vector<std::string>{});
+}
+
+// Bounded structural summary of an injected runtime diagnostics snapshot
+// (AVUI-OBS-006); the full snapshot stays queryable through the control
+// plane and the check stays strictly diagnostic-only.
+nlohmann::json runtime_diagnostics_check(const nlohmann::json &diagnostics) {
+  const bool healthy =
+      diagnostics.is_object() &&
+      safe_string(diagnostics, "schema") == "avui.runtime.diagnostics/v1" &&
+      diagnostics.contains("application") && diagnostics.contains("queue");
+  return check(
+      "runtime.diagnostics", healthy ? "ok" : "warning",
+      healthy ? "runtime diagnostics snapshot is available"
+              : "runtime diagnostics snapshot is unavailable or not "
+                "schema-versioned",
+      {{"schema", safe_string(diagnostics, "schema")},
+       {"application_state",
+        diagnostics.is_object() && diagnostics.contains("application") &&
+                diagnostics.at("application").is_object()
+            ? safe_string(diagnostics.at("application"), "state")
+            : std::string()},
+       {"provider_count",
+        diagnostics.is_object() && diagnostics.contains("providerManager") &&
+                diagnostics.at("providerManager").is_object() &&
+                diagnostics.at("providerManager").contains("providers") &&
+                diagnostics.at("providerManager").at("providers").is_array()
+            ? diagnostics.at("providerManager").at("providers").size()
+            : 0}},
+      healthy ? std::vector<std::string>{}
+              : std::vector<std::string>{
+                    "attach an observability-enabled runtime diagnostics "
+                    "collector to the embedding host"});
+}
+
+// Live provider health where attached (AVUI-OBS-009): projected from the
+// injected runtime diagnostics snapshot, bounded with visible truncation.
+nlohmann::json provider_health_check(const nlohmann::json &diagnostics) {
+  if (!diagnostics.is_object() || !diagnostics.contains("providerManager")) {
+    return nlohmann::json();
+  }
+  const nlohmann::json &manager = diagnostics.at("providerManager");
+  if (!manager.is_object() || !manager.contains("providers") ||
+      !manager.at("providers").is_array() || manager.at("providers").empty()) {
+    return nlohmann::json();
+  }
+  constexpr std::size_t kMaxProviders = 64;
+  const nlohmann::json &providers = manager.at("providers");
+  nlohmann::json projected = nlohmann::json::array();
+  bool degraded = false;
+  for (std::size_t index = 0; index < providers.size() && index < kMaxProviders;
+       ++index) {
+    const nlohmann::json &provider = providers[index];
+    if (!provider.is_object()) {
+      continue;
+    }
+    const std::string state = safe_string(provider, "state");
+    if (!state.empty() && state != "ready" && state != "ok" &&
+        state != "idle") {
+      degraded = true;
+    }
+    projected.push_back(
+        {{"id", safe_string_or(provider, "id", "name", std::string("unknown"))},
+         {"state", state},
+         {"latency_ms", provider.contains("latencyMs")
+                            ? provider.at("latencyMs")
+                            : nlohmann::json(nullptr)},
+         {"errors", provider.contains("errorCount") ? provider.at("errorCount")
+                                                    : nlohmann::json(nullptr)},
+         {"stale", provider.contains("stale") ? provider.at("stale")
+                                              : nlohmann::json(nullptr)},
+         {"retries", provider.contains("retryCount")
+                         ? provider.at("retryCount")
+                         : nlohmann::json(nullptr)}});
+  }
+  const std::size_t truncated = providers.size() - projected.size();
+  return check(
+      "providers.health", degraded ? "warning" : "ok",
+      truncated > 0 ? "provider health projected with visible truncation"
+                    : "provider health projected from the attached runtime",
+      {{"providers", std::move(projected)}, {"truncated", truncated}},
+      degraded ? std::vector<std::string>{"inspect the degraded providers "
+                                          "through the control "
+                                          "plane"}
+               : std::vector<std::string>{});
+}
+
 std::string overall_status(const nlohmann::json &checks) {
   for (const auto &item : checks) {
     if (item.at("status") == "error") {
@@ -543,7 +866,9 @@ std::string overall_status(const nlohmann::json &checks) {
 
 nlohmann::json
 build_doctor_report(const std::vector<std::filesystem::path> &plugin_paths,
-                    std::shared_ptr<secrets::SecretProvider> secret_provider) {
+                    std::shared_ptr<secrets::SecretProvider> secret_provider,
+                    const nlohmann::json &registry_inspection,
+                    const nlohmann::json &runtime_diagnostics) {
 #if AVUI_RUN_HAS_ANSI_VT
   const NativeTerminalInspection inspection =
       backend::ansi_vt::inspect_native_terminal_environment();
@@ -558,9 +883,21 @@ build_doctor_report(const std::vector<std::filesystem::path> &plugin_paths,
   checks.push_back(persistence_check());
   checks.push_back(plugins_check(plugin_paths));
   checks.push_back(secrets_check(secret_provider));
+  if (nlohmann::json registry = registry_check(registry_inspection);
+      !registry.is_null()) {
+    checks.push_back(std::move(registry));
+  }
+  if (!runtime_diagnostics.is_null()) {
+    checks.push_back(runtime_diagnostics_check(runtime_diagnostics));
+    if (nlohmann::json health = provider_health_check(runtime_diagnostics);
+        !health.is_null()) {
+      checks.push_back(std::move(health));
+    }
+  }
   const std::string status = overall_status(checks);
   return {{"schema", "avui.doctor/v1"},
           {"status", status},
+          {"environment", environment_section()},
           {"capability_profile",
            control::current_implementation_capability_profile().to_json()},
           {"checks", std::move(checks)}};
@@ -573,6 +910,9 @@ void write_doctor_report(std::ostream &stream, const nlohmann::json &report,
     return;
   }
   stream << "AVUI doctor: " << report.at("status").get<std::string>() << '\n';
+  if (report.contains("environment")) {
+    stream << "  environment: " << report.at("environment").dump() << '\n';
+  }
   for (const auto &item : report.at("checks")) {
     stream << '[' << item.at("status").get<std::string>() << "] "
            << item.at("id").get<std::string>() << ": "
