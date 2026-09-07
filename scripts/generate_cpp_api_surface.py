@@ -480,7 +480,7 @@ def _skip_macro_prefix(statement: str, macros: tuple[str, ...]) -> str:
 
 def _strip_template_prefix(statement: str) -> str:
     if not statement.startswith("template"):
-        return statement
+        return _strip_decltype_auto_prefix(statement)
     cursor = statement.index("<")
     depth = 0
     while cursor < len(statement):
@@ -489,9 +489,17 @@ def _strip_template_prefix(statement: str) -> str:
         elif statement[cursor] == ">":
             depth -= 1
             if depth == 0:
-                return statement[cursor + 1 :].lstrip()
+                return _strip_decltype_auto_prefix(statement[cursor + 1 :].lstrip())
         cursor += 1
     raise SurfaceError(f"unterminated template parameter list: {statement!r}")
+
+
+def _strip_decltype_auto_prefix(statement: str) -> str:
+    # `decltype(auto) name(...)` declares a function with a deduced return
+    # type; the decltype token is part of the return type, not the name.
+    if statement.startswith("decltype(auto)"):
+        return statement[len("decltype(auto)") :].lstrip()
+    return statement
 
 
 def extract_declaration(
@@ -505,6 +513,13 @@ def extract_declaration(
 
     statement = _skip_macro_prefix(statement, macros)
     statement = _strip_template_prefix(statement)
+    # Leading attribute specifiers ([[noreturn]], [[deprecated("...")]], …)
+    # decorate the following declaration and are not part of its grammar.
+    while statement.startswith("[["):
+        closing = statement.find("]]")
+        if closing < 0:
+            break
+        statement = statement[closing + 2 :].lstrip()
     if STATIC_ASSERT_PATTERN.match(statement):
         return None, None
     if NAMESPACE_ALIAS_PATTERN.match(statement):

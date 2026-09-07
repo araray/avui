@@ -590,6 +590,61 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/control/inspector.hpp",
+      "symbols": [
+        "avui::Application",
+        "avui::Widget",
+        "avui::WidgetTree",
+        "avui::control::ApprovalRegistry",
+        "avui::control::AuditLog",
+        "avui::control::AuditRecord",
+        "avui::control::BindingViewEntry",
+        "avui::control::ControlDispatcherCounters",
+        "avui::control::DevInspectorModel",
+        "avui::control::DevInspectorSources",
+        "avui::control::EventViewEntry",
+        "avui::control::FocusViewEntry",
+        "avui::control::HitTestSelection",
+        "avui::control::InspectorError",
+        "avui::control::InspectorSnapshot",
+        "avui::control::InvalidationViewEntry",
+        "avui::control::LayoutViewEntry",
+        "avui::control::LayoutWhy",
+        "avui::control::OversightRecord",
+        "avui::control::ProviderViewEntry",
+        "avui::control::SessionOversightEntry",
+        "avui::control::SessionRegistry",
+        "avui::control::StyleViewEntry",
+        "avui::control::StyleWhy",
+        "avui::control::StyleWhyStep",
+        "avui::control::TagViewEntry",
+        "avui::control::TreeNodeEntry",
+        "avui::control::inspector_summary",
+        "avui::control::kInspectorSchema",
+        "avui::control::kMaxInspectorBindingEntries",
+        "avui::control::kMaxInspectorEventEntries",
+        "avui::control::kMaxInspectorFocusNodes",
+        "avui::control::kMaxInspectorInvalidationEntries",
+        "avui::control::kMaxInspectorLayoutRecords",
+        "avui::control::kMaxInspectorOversightRecords",
+        "avui::control::kMaxInspectorPrecedenceSteps",
+        "avui::control::kMaxInspectorProviderEntries",
+        "avui::control::kMaxInspectorQueryLength",
+        "avui::control::kMaxInspectorSessions",
+        "avui::control::kMaxInspectorTagEntries",
+        "avui::control::kMaxInspectorTreeNodes",
+        "avui::data::BindingEngine",
+        "avui::data::ModelRegistry",
+        "avui::data::ProviderManager",
+        "avui::observability::ObservabilitySession",
+        "avui::runtime::RuntimeDiagnostics",
+        "avui::tags::Matcher",
+        "avui::tags::TagIndex"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/control/operation_catalog.hpp",
       "symbols": [
@@ -1483,6 +1538,51 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/observability/overlay.hpp",
+      "symbols": [
+        "avui::Clock",
+        "avui::observability::OverlayFocusEntry",
+        "avui::observability::OverlayFrame",
+        "avui::observability::OverlayHitTarget",
+        "avui::observability::OverlayKind",
+        "avui::observability::OverlayNodeIdentity",
+        "avui::observability::OverlayRegion",
+        "avui::observability::OverlayRepaintWindow",
+        "avui::observability::OverlayWidthAnomaly",
+        "avui::observability::collect_clip_rectangles",
+        "avui::observability::collect_damaged_regions",
+        "avui::observability::collect_focusability",
+        "avui::observability::collect_hit_targets",
+        "avui::observability::collect_layout_boxes",
+        "avui::observability::collect_width_anomalies",
+        "avui::observability::collect_z_order",
+        "avui::observability::kDefaultRepaintWindowCapacity",
+        "avui::observability::kHeatLevelMax",
+        "avui::observability::kMaxAnomalyReportsPerFrame",
+        "avui::observability::kMaxNodesPerFrame",
+        "avui::observability::kMaxOverlayLabelBytes",
+        "avui::observability::kMaxRepaintWindowCapacity",
+        "avui::observability::overlay_frame_to_json",
+        "avui::observability::overlay_kind_from_string",
+        "avui::observability::overlay_repaint_window_to_json",
+        "avui::observability::to_string",
+        "avui::operator<"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/observability/overlay_render.hpp",
+      "symbols": [
+        "avui::observability::OverlayConfig",
+        "avui::observability::OverlayPresentation",
+        "avui::observability::apply_overlays",
+        "avui::observability::overlay_presentation_for"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/observability/session.hpp",
       "symbols": [
@@ -1511,6 +1611,24 @@
         "avui::observability::kQueryIdentityMaxBytes",
         "avui::observability::kTelemetryMetrics",
         "avui::observability::kTelemetrySchema"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/observability/time_travel.hpp",
+      "symbols": [
+        "avui::observability::FrameEvidence",
+        "avui::observability::ScrubState",
+        "avui::observability::TimeTravelBuffer",
+        "avui::observability::TimeTravelError",
+        "avui::observability::TimeTravelErrorCode",
+        "avui::observability::TimeTravelOptions",
+        "avui::observability::kDefaultTimeTravelEventCapacity",
+        "avui::observability::kDefaultTimeTravelFrameCapacity",
+        "avui::observability::kDefaultTimeTravelProviderDeltaCapacity",
+        "avui::observability::kScrubStateSchema",
+        "avui::observability::to_string"
       ],
       "tier": "public-cpp-api"
     },
@@ -1770,6 +1888,144 @@
         "avui::persistence::kWidgetStateSectionVersion",
         "avui::persistence::plan_widget_state_restore",
         "avui::persistence::to_string"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/plugins/entry.hpp",
+      "symbols": [
+        "avui::plugins::ApiStability",
+        "avui::plugins::EntryDeprecation",
+        "avui::plugins::EntryOrigin",
+        "avui::plugins::EntryStatus",
+        "avui::plugins::FactoryStatus",
+        "avui::plugins::RegistryEntry",
+        "avui::plugins::RegistryKind",
+        "avui::plugins::TrustIsolation",
+        "avui::plugins::ViolationClasses",
+        "avui::plugins::api_stability_spelling",
+        "avui::plugins::entry_from_json",
+        "avui::plugins::entry_status_spelling",
+        "avui::plugins::entry_to_json",
+        "avui::plugins::factory_status_spelling",
+        "avui::plugins::kMaxCapabilityBytes",
+        "avui::plugins::kMaxCapabilityItems",
+        "avui::plugins::kMaxConfigSchemaBytes",
+        "avui::plugins::kMaxDeprecationCodeBytes",
+        "avui::plugins::kMaxDocumentBytes",
+        "avui::plugins::kMaxDocumentDepth",
+        "avui::plugins::kMaxFrameworkBytes",
+        "avui::plugins::kMaxNameBytes",
+        "avui::plugins::kMaxOriginPackageBytes",
+        "avui::plugins::kMaxOriginPathBytes",
+        "avui::plugins::kMaxOriginUriBytes",
+        "avui::plugins::kMaxSafeTextBytes",
+        "avui::plugins::kRegistryEntrySchema",
+        "avui::plugins::origin_spelling",
+        "avui::plugins::registry_kind_from_spelling",
+        "avui::plugins::registry_kind_prefix",
+        "avui::plugins::registry_kind_spelling",
+        "avui::plugins::safe_text",
+        "avui::plugins::trust_isolation_spelling",
+        "avui::plugins::valid_capability_name",
+        "avui::plugins::valid_config_schema_id",
+        "avui::plugins::valid_deprecation_code",
+        "avui::plugins::valid_entry_name",
+        "avui::plugins::valid_entry_name_for_kind",
+        "avui::plugins::valid_framework_range",
+        "avui::plugins::valid_semver",
+        "avui::plugins::validate_entry_document"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/plugins/manager.hpp",
+      "symbols": [
+        "avui::plugins::AdmissionPolicy",
+        "avui::plugins::DiscoveredEntries",
+        "avui::plugins::EntryProvider",
+        "avui::plugins::PluginCloseReport",
+        "avui::plugins::PluginDiagnostic",
+        "avui::plugins::PluginDiscoveryOptions",
+        "avui::plugins::PluginDiscoveryReport",
+        "avui::plugins::PluginManager",
+        "avui::plugins::RefusedEntry",
+        "avui::plugins::RegistrationOutcome",
+        "avui::plugins::kMaxDiscoveryDiagnostics",
+        "avui::plugins::kMaxDiscoveryFiles",
+        "avui::plugins::kMaxDiscoveryRoots",
+        "avui::plugins::kMaxEntryFileBytes",
+        "avui::plugins::kMaxOverrideRecords",
+        "avui::plugins::kMaxRefusedEntries",
+        "avui::plugins::kPluginEntryFileSuffix",
+        "avui::plugins::read_single_entry_file",
+        "avui::plugins::require_safe_plugin_root"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/plugins/plugin_boundary.hpp",
+      "symbols": [
+        "avui::plugins::FatalCondition",
+        "avui::plugins::PluginExceptionKind",
+        "avui::plugins::PluginHookSite",
+        "avui::plugins::invoke_plugin_hook",
+        "avui::plugins::is_fatal_condition",
+        "avui::plugins::kClassificationAvuiError",
+        "avui::plugins::kClassificationStdException",
+        "avui::plugins::kClassificationUnknown",
+        "avui::plugins::kFatalConditionCode",
+        "avui::plugins::kFatalConditionRemediation",
+        "avui::plugins::kHookCallback",
+        "avui::plugins::kHookFactory",
+        "avui::plugins::kHookOnAppStart",
+        "avui::plugins::kHookOnAppStop",
+        "avui::plugins::kHookOnCompatCheck",
+        "avui::plugins::kHookOnRegister",
+        "avui::plugins::kHookOnReload",
+        "avui::plugins::kHookOnValidate",
+        "avui::plugins::kMaxHookNameBytes",
+        "avui::plugins::kMaxOriginBytes",
+        "avui::plugins::kMaxPluginNameBytes",
+        "avui::plugins::kPluginErrorCode",
+        "avui::plugins::kPluginErrorRemediation",
+        "avui::plugins::make_hook_site",
+        "avui::plugins::plugin_exception_kind_from_string",
+        "avui::plugins::plugin_exception_kind_name",
+        "avui::plugins::propagate_fatal_condition",
+        "avui::plugins::wrap_plugin_exception"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/plugins/registry.hpp",
+      "symbols": [
+        "avui::plugins::EntryRuntimeState",
+        "avui::plugins::OverrideRecord",
+        "avui::plugins::PluginContribution",
+        "avui::plugins::PluginRegistry",
+        "avui::plugins::PluginRegistrySet",
+        "avui::plugins::RegisteredEntry",
+        "avui::plugins::RegistrationResult",
+        "avui::plugins::entry_runtime_state_spelling",
+        "avui::plugins::kDefaultMaxEntriesPerRegistry",
+        "avui::plugins::release_contribution"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/plugins/semver.hpp",
+      "symbols": [
+        "avui::plugins::Semver",
+        "avui::plugins::compare_semver",
+        "avui::plugins::framework_range_valid",
+        "avui::plugins::framework_version_satisfies",
+        "avui::plugins::try_parse_semver"
       ],
       "tier": "public-cpp-api"
     },
@@ -2052,6 +2308,29 @@
         "avui::RuntimeSessionError",
         "avui::RuntimeSuspensionHooks",
         "avui::SuspendFramePolicy"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/runtime/stdio.hpp",
+      "symbols": [
+        "avui::runtime::StdioCaptureRecord",
+        "avui::runtime::StdioOrigin",
+        "avui::runtime::StdioStream",
+        "avui::runtime::TerminalStdioCapture",
+        "avui::runtime::kDefaultMaxStdioRecords",
+        "avui::runtime::kDefaultMaxStdioViolations",
+        "avui::runtime::kMaxAttributionBytes",
+        "avui::runtime::kMaxStdioRecordBytes",
+        "avui::runtime::kStdioCaptureConflictCode",
+        "avui::runtime::kStdioCaptureFailedCode",
+        "avui::runtime::kStrictStdioWriteCode",
+        "avui::runtime::kUnattributedSource",
+        "avui::runtime::stdio_origin_from_string",
+        "avui::runtime::stdio_origin_name",
+        "avui::runtime::stdio_stream_from_string",
+        "avui::runtime::stdio_stream_name"
       ],
       "tier": "public-cpp-api"
     },
@@ -2756,6 +3035,14 @@
     },
     {
       "apiStability": "provisional",
+      "path": "avui/widgets/dev_inspector.hpp",
+      "symbols": [
+        "avui::widgets::DevInspectorWidget"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
       "path": "avui/widgets/dialog.hpp",
       "symbols": [
         "avui::widgets::Dialog",
@@ -3012,15 +3299,15 @@
   "summary": {
     "apiStability": {
       "internal": 4,
-      "provisional": 218,
+      "provisional": 428,
       "stable": 1608
     },
-    "headers": 168,
-    "symbols": 1830,
+    "headers": 179,
+    "symbols": 2040,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 168,
+      "public-cpp-api": 179,
       "stable-c-abi": 0
     }
   },
@@ -3042,6 +3329,12 @@
       "header": "avui/runtime/application.hpp",
       "kind": "enum",
       "name": "avui::AppState"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::Application"
     },
     {
       "apiStability": "stable",
@@ -3112,6 +3405,12 @@
     {
       "apiStability": "stable",
       "header": "avui/observability/metrics.hpp",
+      "kind": "class",
+      "name": "avui::Clock"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
       "kind": "class",
       "name": "avui::Clock"
     },
@@ -3956,6 +4255,12 @@
       "name": "avui::Visibility"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::Widget"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/data/binding.hpp",
       "kind": "class",
@@ -4048,6 +4353,12 @@
     {
       "apiStability": "stable",
       "header": "avui/config/runtime_host.hpp",
+      "kind": "class",
+      "name": "avui::WidgetTree"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
       "kind": "class",
       "name": "avui::WidgetTree"
     },
@@ -5822,6 +6133,12 @@
       "name": "avui::control::ApprovalRegistry"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::control::ApprovalRegistry"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/reload_operation.hpp",
       "kind": "class",
@@ -5960,6 +6277,12 @@
       "name": "avui::control::AuditLog"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::control::AuditLog"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/reload_operation.hpp",
       "kind": "class",
@@ -6002,6 +6325,12 @@
       "name": "avui::control::AuditRecord"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::AuditRecord"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/audit.hpp",
       "kind": "alias",
@@ -6018,6 +6347,12 @@
       "header": "avui/control/runtime_objects.hpp",
       "kind": "struct",
       "name": "avui::control::BindingResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::BindingViewEntry"
     },
     {
       "apiStability": "stable",
@@ -6236,6 +6571,12 @@
       "name": "avui::control::ControlDispatcherCounters"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::ControlDispatcherCounters"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/envelope.hpp",
       "kind": "struct",
@@ -6284,16 +6625,46 @@
       "name": "avui::control::ControlPlaneCapabilities"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::control::DevInspectorModel"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::DevInspectorSources"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::EventViewEntry"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/runtime_objects.hpp",
       "kind": "struct",
       "name": "avui::control::FocusSetResult"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::FocusViewEntry"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/session.hpp",
       "kind": "enum",
       "name": "avui::control::GrantId"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::HitTestSelection"
     },
     {
       "apiStability": "stable",
@@ -6320,10 +6691,40 @@
       "name": "avui::control::InspectionReport"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::control::InspectorError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::InspectorSnapshot"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::InvalidationViewEntry"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/session.hpp",
       "kind": "struct",
       "name": "avui::control::IssuedCapabilityToken"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::LayoutViewEntry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::LayoutWhy"
     },
     {
       "apiStability": "stable",
@@ -6368,6 +6769,12 @@
       "name": "avui::control::OperationDescriptor"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::OversightRecord"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/runtime_objects.hpp",
       "kind": "struct",
@@ -6378,6 +6785,12 @@
       "header": "avui/control/runtime_objects.hpp",
       "kind": "struct",
       "name": "avui::control::ProviderResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::ProviderViewEntry"
     },
     {
       "apiStability": "stable",
@@ -6470,6 +6883,12 @@
       "name": "avui::control::SessionError"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::SessionOversightEntry"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/session.hpp",
       "kind": "struct",
@@ -6484,6 +6903,12 @@
     {
       "apiStability": "stable",
       "header": "avui/control/dispatcher.hpp",
+      "kind": "class",
+      "name": "avui::control::SessionRegistry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
       "kind": "class",
       "name": "avui::control::SessionRegistry"
     },
@@ -6560,10 +6985,40 @@
       "name": "avui::control::StructuredControlError"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::StyleViewEntry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::StyleWhy"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::StyleWhyStep"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::TagViewEntry"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/operation_catalog.hpp",
       "kind": "struct",
       "name": "avui::control::TimeoutPolicy"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "struct",
+      "name": "avui::control::TreeNodeEntry"
     },
     {
       "apiStability": "stable",
@@ -6660,6 +7115,12 @@
       "header": "avui/control/reload_client.hpp",
       "kind": "function",
       "name": "avui::control::frame_config_reload_request"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "function",
+      "name": "avui::control::inspector_summary"
     },
     {
       "apiStability": "stable",
@@ -6804,6 +7265,84 @@
       "header": "avui/control/session.hpp",
       "kind": "value",
       "name": "avui::control::kDefaultSessionTimeoutMs"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kInspectorSchema"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorBindingEntries"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorEventEntries"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorFocusNodes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorInvalidationEntries"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorLayoutRecords"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorOversightRecords"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorPrecedenceSteps"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorProviderEntries"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorQueryLength"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorSessions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorTagEntries"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorTreeNodes"
     },
     {
       "apiStability": "stable",
@@ -6984,6 +7523,12 @@
       "header": "avui/data/binding.hpp",
       "kind": "enum",
       "name": "avui::data::BindingDirection"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::data::BindingEngine"
     },
     {
       "apiStability": "stable",
@@ -7316,6 +7861,12 @@
       "name": "avui::data::ModelRegistry"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::data::ModelRegistry"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/runtime_objects.hpp",
       "kind": "class",
@@ -7450,6 +8001,12 @@
     {
       "apiStability": "stable",
       "header": "avui/config/binding_runtime.hpp",
+      "kind": "class",
+      "name": "avui::data::ProviderManager"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
       "kind": "class",
       "name": "avui::data::ProviderManager"
     },
@@ -9416,6 +9973,12 @@
       "name": "avui::normalize_modifiers"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "struct",
+      "name": "avui::observability::FrameEvidence"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/observability/frame_stats.hpp",
       "kind": "struct",
@@ -9500,6 +10063,12 @@
       "name": "avui::observability::ObservabilityError"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::observability::ObservabilitySession"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/observability/session.hpp",
       "kind": "class",
@@ -9510,6 +10079,72 @@
       "header": "avui/runtime/diagnostics.hpp",
       "kind": "class",
       "name": "avui::observability::ObservabilitySession"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay_render.hpp",
+      "kind": "struct",
+      "name": "avui::observability::OverlayConfig"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "struct",
+      "name": "avui::observability::OverlayFocusEntry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "struct",
+      "name": "avui::observability::OverlayFrame"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "struct",
+      "name": "avui::observability::OverlayHitTarget"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "enum",
+      "name": "avui::observability::OverlayKind"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "struct",
+      "name": "avui::observability::OverlayNodeIdentity"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay_render.hpp",
+      "kind": "enum",
+      "name": "avui::observability::OverlayPresentation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "struct",
+      "name": "avui::observability::OverlayRegion"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "class",
+      "name": "avui::observability::OverlayRepaintWindow"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "struct",
+      "name": "avui::observability::OverlayWidthAnomaly"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "struct",
+      "name": "avui::observability::ScrubState"
     },
     {
       "apiStability": "stable",
@@ -9528,6 +10163,30 @@
       "header": "avui/observability/telemetry.hpp",
       "kind": "struct",
       "name": "avui::observability::TelemetryQueryError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "class",
+      "name": "avui::observability::TimeTravelBuffer"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "class",
+      "name": "avui::observability::TimeTravelError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "enum",
+      "name": "avui::observability::TimeTravelErrorCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "struct",
+      "name": "avui::observability::TimeTravelOptions"
     },
     {
       "apiStability": "stable",
@@ -9560,6 +10219,12 @@
       "name": "avui::observability::TraceStage"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay_render.hpp",
+      "kind": "function",
+      "name": "avui::observability::apply_overlays"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/observability/metrics.hpp",
       "kind": "function",
@@ -9576,6 +10241,48 @@
       "header": "avui/observability/metrics.hpp",
       "kind": "function",
       "name": "avui::observability::closed_dimension_values"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::collect_clip_rectangles"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::collect_damaged_regions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::collect_focusability"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::collect_hit_targets"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::collect_layout_boxes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::collect_width_anomalies"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::collect_z_order"
     },
     {
       "apiStability": "stable",
@@ -9620,6 +10327,30 @@
       "name": "avui::observability::kDefaultMetricWindowMs"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "value",
+      "name": "avui::observability::kDefaultRepaintWindowCapacity"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "value",
+      "name": "avui::observability::kDefaultTimeTravelEventCapacity"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "value",
+      "name": "avui::observability::kDefaultTimeTravelFrameCapacity"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "value",
+      "name": "avui::observability::kDefaultTimeTravelProviderDeltaCapacity"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/observability/traces.hpp",
       "kind": "value",
@@ -9656,6 +10387,12 @@
       "name": "avui::observability::kFramePaintMsMetric"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "value",
+      "name": "avui::observability::kHeatLevelMax"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/observability/telemetry.hpp",
       "kind": "value",
@@ -9686,6 +10423,12 @@
       "name": "avui::observability::kLogMessageMaxBytes"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "value",
+      "name": "avui::observability::kMaxAnomalyReportsPerFrame"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/observability/metrics.hpp",
       "kind": "value",
@@ -9708,6 +10451,24 @@
       "header": "avui/observability/metrics.hpp",
       "kind": "value",
       "name": "avui::observability::kMaxMetricWindowMs"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "value",
+      "name": "avui::observability::kMaxNodesPerFrame"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "value",
+      "name": "avui::observability::kMaxOverlayLabelBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "value",
+      "name": "avui::observability::kMaxRepaintWindowCapacity"
     },
     {
       "apiStability": "stable",
@@ -9764,6 +10525,12 @@
       "name": "avui::observability::kQueryIdentityMaxBytes"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "value",
+      "name": "avui::observability::kScrubStateSchema"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/observability/telemetry.hpp",
       "kind": "value",
@@ -9818,6 +10585,30 @@
       "name": "avui::observability::metric_catalog"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::overlay_frame_to_json"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::overlay_kind_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay_render.hpp",
+      "kind": "function",
+      "name": "avui::observability::overlay_presentation_for"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::overlay_repaint_window_to_json"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/observability/frame_stats.hpp",
       "kind": "function",
@@ -9866,6 +10657,18 @@
       "name": "avui::observability::to_string"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::observability::to_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/time_travel.hpp",
+      "kind": "function",
+      "name": "avui::observability::to_string"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/observability/traces.hpp",
       "kind": "function",
@@ -9906,6 +10709,12 @@
       "header": "avui/render/style.hpp",
       "kind": "function",
       "name": "avui::operator!="
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/observability/overlay.hpp",
+      "kind": "function",
+      "name": "avui::operator<"
     },
     {
       "apiStability": "stable",
@@ -10898,6 +11707,624 @@
       "name": "avui::persistence::write_diagnostics_export"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::AdmissionPolicy"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "enum",
+      "name": "avui::plugins::ApiStability"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::DiscoveredEntries"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::EntryDeprecation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::EntryOrigin"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "alias",
+      "name": "avui::plugins::EntryProvider"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/registry.hpp",
+      "kind": "enum",
+      "name": "avui::plugins::EntryRuntimeState"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "enum",
+      "name": "avui::plugins::EntryStatus"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "enum",
+      "name": "avui::plugins::FactoryStatus"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "class",
+      "name": "avui::plugins::FatalCondition"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/registry.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::OverrideRecord"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::PluginCloseReport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/registry.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::PluginContribution"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::PluginDiagnostic"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::PluginDiscoveryOptions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::PluginDiscoveryReport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "enum",
+      "name": "avui::plugins::PluginExceptionKind"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::PluginHookSite"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "class",
+      "name": "avui::plugins::PluginManager"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/registry.hpp",
+      "kind": "class",
+      "name": "avui::plugins::PluginRegistry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/registry.hpp",
+      "kind": "class",
+      "name": "avui::plugins::PluginRegistrySet"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::RefusedEntry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/registry.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::RegisteredEntry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::RegistrationOutcome"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/registry.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::RegistrationResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::RegistryEntry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "enum",
+      "name": "avui::plugins::RegistryKind"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/semver.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::Semver"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "enum",
+      "name": "avui::plugins::TrustIsolation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::ViolationClasses"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::api_stability_spelling"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/semver.hpp",
+      "kind": "function",
+      "name": "avui::plugins::compare_semver"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::entry_from_json"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/registry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::entry_runtime_state_spelling"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::entry_status_spelling"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::entry_to_json"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::factory_status_spelling"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/semver.hpp",
+      "kind": "function",
+      "name": "avui::plugins::framework_range_valid"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/semver.hpp",
+      "kind": "function",
+      "name": "avui::plugins::framework_version_satisfies"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "function",
+      "name": "avui::plugins::invoke_plugin_hook"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "function",
+      "name": "avui::plugins::is_fatal_condition"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kClassificationAvuiError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kClassificationStdException"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kClassificationUnknown"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/registry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kDefaultMaxEntriesPerRegistry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kFatalConditionCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kFatalConditionRemediation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookCallback"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookFactory"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookOnAppStart"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookOnAppStop"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookOnCompatCheck"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookOnRegister"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookOnReload"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookOnValidate"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxCapabilityBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxCapabilityItems"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxConfigSchemaBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxDeprecationCodeBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxDiscoveryDiagnostics"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxDiscoveryFiles"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxDiscoveryRoots"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxDocumentBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxDocumentDepth"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxEntryFileBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxFrameworkBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxHookNameBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxNameBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxOriginBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxOriginPackageBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxOriginPathBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxOriginUriBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxOverrideRecords"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxPluginNameBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxRefusedEntries"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxSafeTextBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kPluginEntryFileSuffix"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kPluginErrorCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kPluginErrorRemediation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kRegistryEntrySchema"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "function",
+      "name": "avui::plugins::make_hook_site"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::origin_spelling"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "function",
+      "name": "avui::plugins::plugin_exception_kind_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "function",
+      "name": "avui::plugins::plugin_exception_kind_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "function",
+      "name": "avui::plugins::propagate_fatal_condition"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "function",
+      "name": "avui::plugins::read_single_entry_file"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::registry_kind_from_spelling"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::registry_kind_prefix"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::registry_kind_spelling"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/registry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::release_contribution"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/manager.hpp",
+      "kind": "function",
+      "name": "avui::plugins::require_safe_plugin_root"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::safe_text"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::trust_isolation_spelling"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/semver.hpp",
+      "kind": "function",
+      "name": "avui::plugins::try_parse_semver"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::valid_capability_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::valid_config_schema_id"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::valid_deprecation_code"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::valid_entry_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::valid_entry_name_for_kind"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::valid_framework_range"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::valid_semver"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/entry.hpp",
+      "kind": "function",
+      "name": "avui::plugins::validate_entry_document"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/plugin_boundary.hpp",
+      "kind": "function",
+      "name": "avui::plugins::wrap_plugin_exception"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/widget/presentation.hpp",
       "kind": "function",
@@ -10970,10 +12397,40 @@
       "name": "avui::runtime::InvalidationDiagnostics"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::runtime::RuntimeDiagnostics"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/diagnostics.hpp",
       "kind": "class",
       "name": "avui::runtime::RuntimeDiagnostics"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "struct",
+      "name": "avui::runtime::StdioCaptureRecord"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "enum",
+      "name": "avui::runtime::StdioOrigin"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "enum",
+      "name": "avui::runtime::StdioStream"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "class",
+      "name": "avui::runtime::TerminalStdioCapture"
     },
     {
       "apiStability": "stable",
@@ -10986,6 +12443,24 @@
       "header": "avui/runtime/diagnostics.hpp",
       "kind": "function",
       "name": "avui::runtime::invalidation_classes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kDefaultMaxStdioRecords"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kDefaultMaxStdioViolations"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxAttributionBytes"
     },
     {
       "apiStability": "stable",
@@ -11012,6 +12487,12 @@
       "name": "avui::runtime::kMaxLifecycleHistory"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxStdioRecordBytes"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/diagnostics.hpp",
       "kind": "value",
@@ -11028,6 +12509,54 @@
       "header": "avui/runtime/diagnostics.hpp",
       "kind": "value",
       "name": "avui::runtime::kScopeWalkMaxNodes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kStdioCaptureConflictCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kStdioCaptureFailedCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kStrictStdioWriteCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kUnattributedSource"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "function",
+      "name": "avui::runtime::stdio_origin_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "function",
+      "name": "avui::runtime::stdio_origin_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "function",
+      "name": "avui::runtime::stdio_stream_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/stdio.hpp",
+      "kind": "function",
+      "name": "avui::runtime::stdio_stream_name"
     },
     {
       "apiStability": "stable",
@@ -11480,6 +13009,12 @@
       "name": "avui::tags::GroupTargetStatus"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::tags::Matcher"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/tags/predicate.hpp",
       "kind": "class",
@@ -11598,6 +13133,12 @@
       "header": "avui/tags/tag.hpp",
       "kind": "class",
       "name": "avui::tags::TagError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::tags::TagIndex"
     },
     {
       "apiStability": "stable",
@@ -12576,6 +14117,12 @@
       "header": "avui/widgets/button.hpp",
       "kind": "struct",
       "name": "avui::widgets::ConfirmationRequest"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/dev_inspector.hpp",
+      "kind": "class",
+      "name": "avui::widgets::DevInspectorWidget"
     },
     {
       "apiStability": "provisional",

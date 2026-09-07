@@ -146,12 +146,20 @@ add_executable(avui_tests
     golden/test_golden_overlays.cpp
     observability/test_observability.cpp
     observability/test_o3_producers.cpp
+    observability/test_overlay.cpp
+    observability/test_time_travel.cpp
     runtime/test_runtime_diagnostics.cpp
+    runtime/test_stdio_guard.cpp
+    plugins/test_plugin_boundary.cpp
+    plugins/test_plugin_registry_entry_corpus.cpp
+    plugins/test_plugin_manager.cpp
+    plugins/test_plugin_native_module.cpp
     widget/test_widget_conformance.cpp
     persistence/test_recording.cpp
     persistence/test_recording_replay.cpp
     config/test_config_migration.cpp
     config/test_reload.cpp
+    control/test_inspector.cpp
     control/test_reload_operation.cpp
     control/test_reload_client.cpp
     cli/test_cli_dispatcher.cpp
@@ -219,7 +227,9 @@ target_compile_definitions(avui_tests
     AVUI_RUNTIME_DIAGNOSTICS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/observability"
     AVUI_CONFORMANCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/widget"
     AVUI_RECORDING_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/recording"
-    AVUI_MIGRATION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/migration")
+    AVUI_MIGRATION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/migration"
+    AVUI_PLUGINS_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/plugins"
+    AVUI_TIMETRAVEL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/timetravel")
 # Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
 # with AVUI_UPDATE_GOLDEN=1).
 target_compile_definitions(avui_tests
@@ -258,6 +268,22 @@ target_compile_definitions(avui_tests
     PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
 target_compile_definitions(avui_tests PRIVATE
     AVUI_REPL_ADAPTER_TEST_PLUGIN="$<TARGET_FILE:avui_repl_adapter_test_plugin>")
+# Native plugin-manager test module (AVUI-PLG-008/013 exact-build retention):
+# a real shared object the manager loads, retains, and safely unloads.
+add_library(avui_test_native_entry MODULE plugins/fixtures/test_native_entry.cpp)
+target_include_directories(avui_test_native_entry PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+target_link_libraries(avui_test_native_entry PRIVATE nlohmann_json::nlohmann_json)
+# Default visibility is deliberate: the discovery seam locates the module's
+# extern "C" entrypoint by name (a hidden-visibility build would hide it).
+set_target_properties(avui_test_native_entry PROPERTIES
+    PREFIX "")
+avui_set_warnings(avui_test_native_entry)
+add_dependencies(avui_tests avui_test_native_entry)
+if(UNIX)
+    target_compile_definitions(avui_tests PRIVATE
+        AVUI_NATIVE_TEST_MODULE="$<TARGET_FILE:avui_test_native_entry>")
+endif()
 
 include(GoogleTest)
 gtest_discover_tests(avui_tests)

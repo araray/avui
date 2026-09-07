@@ -143,9 +143,7 @@ avui::Error wrap_plugin_exception(const PluginHookSite &site,
 // error delivered to the injected sink, then the active fatal condition is
 // re-thrown unwrapped (AVUI-REL-006). A throwing sink is contained and never
 // aborts fatal propagation. Called only from within a catch clause.
-[[noreturn]] void propagate_fatal_condition(
-    const PluginHookSite &site,
-    const std::function<void(const avui::Error &)> &on_diagnostic);
+[[noreturn]] void propagate_fatal_condition(const PluginHookSite &site, const std::function<void(const avui::Error &)> &on_diagnostic);
 
 // Invocation adapter: run `fn` at the plugin boundary and contain ordinary
 // failures as the structured wrapped error; reserved fatal conditions and
