@@ -27,6 +27,7 @@ import json
 from typing import Final
 
 from avui.control import (
+    AdapterSessionApi,
     CapabilityGrant,
     ClientIdentity,
     ControlDispatcher,
@@ -34,6 +35,7 @@ from avui.control import (
     ControlErrorCode,
     ControlOutcome,
     SessionAdapter,
+    SessionRecord,
     SessionRegistry,
     SessionState,
 )
@@ -78,6 +80,7 @@ from .projection import (
     tool_result_payload,
 )
 
+ControlCompletion = Callable[[ControlOutcome], None]
 GrantIssuer = Callable[[ClientIdentity, str], Iterable["CapabilityGrant"]]
 Pump = Callable[[], object]
 NotificationSink = Callable[[str, Mapping[str, object]], None]
@@ -142,8 +145,8 @@ class McpServerCore:
     def __init__(
         self,
         *,
-        dispatcher: ControlDispatcher,
-        sessions: SessionRegistry,
+        dispatcher: ControlDispatcher | None = None,
+        sessions: SessionRegistry | None = None,
         exposure: McpServerExposure,
         server_info: Mapping[str, str],
         limits: McpLimits | None = None,
@@ -153,11 +156,25 @@ class McpServerCore:
         command_sources: CommandSourceProvider | None = None,
         pump: Pump | None = None,
         notification_sink: NotificationSink | None = None,
+        session_api: AdapterSessionApi | None = None,
+        cancel: Callable[[str], object] | None = None,
+        reject: Callable[[str, str, str], object] | None = None,
     ) -> None:
-        if not isinstance(dispatcher, ControlDispatcher):
-            raise TypeError("MCP server core requires a ControlDispatcher")
-        if not isinstance(sessions, SessionRegistry):
-            raise TypeError("MCP server core requires a SessionRegistry")
+        if session_api is None:
+            if not isinstance(dispatcher, ControlDispatcher):
+                raise TypeError("MCP server core requires a ControlDispatcher")
+            if not isinstance(sessions, SessionRegistry):
+                raise TypeError("MCP server core requires a SessionRegistry")
+        else:
+            if not isinstance(session_api, AdapterSessionApi):
+                raise TypeError("session api must be an AdapterSessionApi")
+            # Seam mode: the AdapterSessionApi is the only control authority
+            # (C1). cancel/reject are narrow exposures of the neutral
+            # dispatcher/session owners, which the seam explicitly permits.
+            if cancel is not None and not callable(cancel):
+                raise TypeError("cancel must be callable")
+            if reject is not None and not callable(reject):
+                raise TypeError("reject must be callable")
         if not isinstance(exposure, McpServerExposure):
             raise TypeError("MCP server core requires an McpServerExposure")
         if command_sources is not None and not callable(command_sources):
@@ -179,6 +196,9 @@ class McpServerCore:
             raise McpServerError("server info version must be bounded non-empty text")
         self._dispatcher = dispatcher
         self._sessions = sessions
+        self._session_api = session_api
+        self._cancel_fn = cancel
+        self._reject_fn = reject
         self._exposure = exposure
         self._limits = selected
         self._allow_compat = allow_compat
@@ -219,14 +239,19 @@ class McpServerCore:
             raise TypeError("peer identity must be a ClientIdentity")
         if peer_id in self._peers:
             raise McpServerError(f"peer {peer_id!r} already holds a session")
-        record = self._sessions.connect(
-            peer_id,
-            SessionAdapter.MCP,
-            identity,
-            f"mcp-connect-{peer_id}",
-        )
-        self._sessions.authenticate(peer_id, f"mcp-authenticate-{peer_id}")
-        del transport_origin, record
+        if self._session_api is not None:
+            self._session_api.connect(peer_id, identity, f"mcp-connect-{peer_id}")
+            self._session_api.authenticate(peer_id, f"mcp-authenticate-{peer_id}")
+        else:
+            assert self._sessions is not None
+            self._sessions.connect(
+                peer_id,
+                SessionAdapter.MCP,
+                identity,
+                f"mcp-connect-{peer_id}",
+            )
+            self._sessions.authenticate(peer_id, f"mcp-authenticate-{peer_id}")
+        del transport_origin
         self._peers[peer_id] = _Peer(peer_id, identity)
         return peer_id
 
@@ -242,12 +267,27 @@ class McpServerCore:
         if peer is None:
             return
         for token in list(peer.subscriptions.values()):
-            self._dispatcher.cancel(token)
+            self._cancel_token(token)
         peer.subscriptions.clear()
         self._cancel_pending(peer_id)
-        record = self._sessions.find(peer_id)
+        record = self._find_session(peer_id)
         if record is None:
             return
+        if self._session_api is not None:
+            if record.state in {
+                SessionState.ACTIVE,
+                SessionState.PAUSED,
+                SessionState.QUARANTINED,
+            }:
+                self._session_api.disconnect(
+                    peer_id, f"mcp-disconnect-{peer_id}", reason
+                )
+            elif self._reject_fn is not None:
+                # Pre-active sessions have no AdapterSessionApi verb;
+                # rejection is a narrow SessionRegistry exposure.
+                self._reject_fn(peer_id, f"mcp-reject-{peer_id}", reason)
+            return
+        assert self._sessions is not None
         if record.state in {SessionState.ACTIVE, SessionState.PAUSED}:
             self._sessions.disconnect(peer_id, f"mcp-disconnect-{peer_id}", reason)
         else:
@@ -274,7 +314,7 @@ class McpServerCore:
     # -- session state -----------------------------------------------------
 
     def peer_state(self, peer_id: str) -> str | None:
-        record = self._sessions.find(peer_id)
+        record = self._find_session(peer_id)
         return None if record is None else record.state.value
 
     def negotiated_version(self, peer_id: str) -> str | None:
@@ -360,7 +400,7 @@ class McpServerCore:
 
     def _require_active(self, peer_id: str) -> _Peer:
         peer = self._require_peer(peer_id)
-        record = self._sessions.find(peer_id)
+        record = self._find_session(peer_id)
         if record is None or record.state is not SessionState.ACTIVE:
             raise McpProtocolError(
                 JSONRPC_INVALID_REQUEST,
@@ -388,7 +428,7 @@ class McpServerCore:
         call = self._pending.get((peer_id, request_id))
         if call is None:
             return
-        self._dispatcher.cancel(call.cancellation_token)
+        self._cancel_token(call.cancellation_token)
 
     # -- initialize / discovery --------------------------------------------
 
@@ -413,7 +453,7 @@ class McpServerCore:
         self, peer_id: str, request_id: str | int | None, params: Mapping[str, object]
     ) -> dict[str, object]:
         peer = self._require_peer(peer_id)
-        record = self._sessions.find(peer_id)
+        record = self._find_session(peer_id)
         if record is None:
             raise McpServerError("peer session vanished")
         if peer.negotiated_version is not None:
@@ -431,9 +471,15 @@ class McpServerCore:
             if self._grant_issuer is not None
             else ()
         )
-        activation = self._sessions.activate(
-            peer_id, (negotiated,), grants, f"mcp-initialize-{peer_id}"
-        )
+        if self._session_api is not None:
+            activation = self._session_api.activate(
+                peer_id, (negotiated,), grants, f"mcp-initialize-{peer_id}"
+            )
+        else:
+            assert self._sessions is not None
+            activation = self._sessions.activate(
+                peer_id, (negotiated,), grants, f"mcp-initialize-{peer_id}"
+            )
         peer.negotiated_version = negotiated
         peer.token = activation.token.value
         return result_response(
@@ -642,7 +688,7 @@ class McpServerCore:
             )
 
         self._emit_progress(call, 0, "accepted")
-        self._dispatcher.submit(envelope, complete)
+        self._submit(envelope, complete)
         self._pump()
         ready = self.take_ready()
         for index, (ready_peer, response) in enumerate(ready):
@@ -704,9 +750,18 @@ class McpServerCore:
 
     # -- resources ---------------------------------------------------------
 
-    def _registry_addresses(self) -> tuple[str, ...]:
+    def _registry_addresses(self, peer: _Peer | None = None) -> tuple[str, ...]:
         app_scope = self._app_address
         page_size = min(1000, self._limits.max_list_page_items)
+        # Seam mode submits through the per-request rechecked path, which
+        # requires an owned active session on every envelope.
+        session_id: str | None = None
+        capability_token: str | None = None
+        if self._session_api is not None:
+            if peer is None:
+                raise McpServerError("seam registry listing requires a peer")
+            session_id = peer.identifier
+            capability_token = peer.token
         addresses: list[str] = []
         cursor: str | None = None
         for _page in range(1_024):
@@ -721,13 +776,15 @@ class McpServerCore:
                 target=app_scope,
                 arguments=arguments,
                 trace_id=f"mcp-trace-list-{sequence}",
+                session_id=session_id,
+                capability_token=capability_token,
             )
             outcomes: list[ControlOutcome] = []
 
             def complete(outcome: ControlOutcome) -> None:
                 outcomes.append(outcome)
 
-            if not self._dispatcher.submit(envelope, complete):
+            if not self._submit(envelope, complete):
                 raise McpServerError("registry listing hit queue backpressure")
             self._pump()
             if not outcomes:
@@ -752,10 +809,19 @@ class McpServerCore:
                 continue
             catalog.append(address)
             if object_class == "view" and len(catalog) < self._limits.max_list_items:
-                catalog.extend(self._view_widgets(address))
+                catalog.extend(self._view_widgets(address, peer))
         return tuple(catalog[: self._limits.max_list_items])
 
-    def _view_widgets(self, view_address: str) -> tuple[str, ...]:
+    def _view_widgets(
+        self, view_address: str, peer: _Peer | None = None
+    ) -> tuple[str, ...]:
+        session_id: str | None = None
+        capability_token: str | None = None
+        if self._session_api is not None:
+            if peer is None:
+                raise McpServerError("seam registry listing requires a peer")
+            session_id = peer.identifier
+            capability_token = peer.token
         self._next_envelope += 1
         sequence = self._next_envelope
         envelope = ControlEnvelope(
@@ -764,13 +830,15 @@ class McpServerCore:
             target=view_address,
             arguments={"pageSize": min(1000, self._limits.max_list_page_items)},
             trace_id=f"mcp-trace-list-{sequence}",
+            session_id=session_id,
+            capability_token=capability_token,
         )
         outcomes: list[ControlOutcome] = []
 
         def complete(outcome: ControlOutcome) -> None:
             outcomes.append(outcome)
 
-        if not self._dispatcher.submit(envelope, complete):
+        if not self._submit(envelope, complete):
             return ()
         self._pump()
         if not outcomes or not outcome_ok(outcomes[0]) or outcomes[0].result is None:
@@ -788,7 +856,7 @@ class McpServerCore:
         self, peer_id: str, request_id: str | int | None, params: Mapping[str, object]
     ) -> dict[str, object]:
         self._require_active(peer_id)
-        addresses = self._registry_addresses()
+        addresses = self._registry_addresses(self._peers.get(peer_id))
         catalog = tuple(
             resource_descriptor(
                 address,
@@ -844,7 +912,7 @@ class McpServerCore:
         def complete(outcome: ControlOutcome) -> None:
             outcomes.append(outcome)
 
-        if not self._dispatcher.submit(envelope, complete):
+        if not self._submit(envelope, complete):
             raise McpServerError("control submission hit queue backpressure")
         self._pump()
         if not outcomes:
@@ -964,7 +1032,7 @@ class McpServerCore:
                         },
                     )
 
-        if not self._dispatcher.submit(envelope, complete):
+        if not self._submit(envelope, complete):
             raise McpServerError("resource subscription hit queue backpressure")
         self._pump()
         peer.subscriptions[uri] = cancellation_token
@@ -985,7 +1053,7 @@ class McpServerCore:
         if not isinstance(uri, str) or uri not in peer.subscriptions:
             raise McpProtocolError(JSONRPC_INVALID_PARAMS, "unknown subscription")
         token = peer.subscriptions.pop(uri)
-        self._dispatcher.cancel(token)
+        self._cancel_token(token)
         self._pump()
         return result_response(request_id, {})
 
@@ -1051,10 +1119,30 @@ class McpServerCore:
         if self._pump_fn is not None:
             self._pump_fn()
 
+    def _find_session(self, peer_id: str) -> SessionRecord | None:
+        if self._session_api is not None:
+            return self._session_api.find_session(peer_id)
+        assert self._sessions is not None
+        return self._sessions.find(peer_id)
+
+    def _submit(self, envelope: ControlEnvelope, completion: ControlCompletion) -> bool:
+        if self._session_api is not None:
+            return self._session_api.submit(envelope, completion)
+        assert self._dispatcher is not None
+        return self._dispatcher.submit(envelope, completion)
+
+    def _cancel_token(self, token: str) -> None:
+        if self._session_api is not None:
+            if self._cancel_fn is not None:
+                self._cancel_fn(token)
+            return
+        assert self._dispatcher is not None
+        self._dispatcher.cancel(token)
+
     def _cancel_pending(self, peer_id: str) -> None:
         for key in [key for key in self._pending if key[0] == peer_id]:
             call = self._pending.pop(key)
-            self._dispatcher.cancel(call.cancellation_token)
+            self._cancel_token(call.cancellation_token)
 
     def control_error_summary(self, outcome: ControlOutcome) -> dict[str, object]:
         """Expose one structured error loss-free (test/parity helper)."""

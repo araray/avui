@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Final
 
 from avui.control import (
+    AdapterSessionApi,
     ClientIdentity,
     SessionAdapter,
     SessionRegistry,
@@ -240,6 +241,8 @@ class McpClientCore:
         policy: McpImportPolicy | None = None,
         limits: McpLimits | None = None,
         allow_compat: bool = False,
+        session_api: AdapterSessionApi | None = None,
+        reject: Callable[[str, str, str], object] | None = None,
     ) -> None:
         if not callable(transport):
             raise TypeError("MCP client core requires a transport callable")
@@ -247,11 +250,17 @@ class McpClientCore:
             raise TypeError("MCP client core requires an McpServerDescriptor")
         if sessions is not None and not isinstance(sessions, SessionRegistry):
             raise TypeError("client sessions must be a SessionRegistry")
+        if session_api is not None and not isinstance(session_api, AdapterSessionApi):
+            raise TypeError("client session api must be an AdapterSessionApi")
+        if reject is not None and not callable(reject):
+            raise TypeError("reject must be callable")
         if policy is not None and not isinstance(policy, McpImportPolicy):
             raise TypeError("client policy must be an McpImportPolicy")
         self._descriptor = descriptor
         self._transport = transport
         self._sessions = sessions
+        self._session_api = session_api
+        self._reject_fn = reject
         self._policy = policy if policy is not None else McpImportPolicy()
         self._limits = limits if limits is not None else McpLimits()
         self._allow_compat = allow_compat
@@ -260,6 +269,27 @@ class McpClientCore:
         self._next_request = 0
 
     # -- session correlation ----------------------------------------------
+
+    @property
+    def session_api(self) -> AdapterSessionApi | None:
+        return self._session_api
+
+    def attach_session_api(
+        self,
+        api: AdapterSessionApi,
+        *,
+        reject: Callable[[str, str, str], object] | None = None,
+    ) -> None:
+        # Attach the C1 seam handle (called by McpClientAdapter.start).
+        if not isinstance(api, AdapterSessionApi):
+            raise TypeError("client session api must be an AdapterSessionApi")
+        if self._session_api is not None:
+            raise McpClientError("client session api is already attached")
+        if reject is not None and not callable(reject):
+            raise TypeError("reject must be callable")
+        self._session_api = api
+        if reject is not None:
+            self._reject_fn = reject
 
     @property
     def descriptor(self) -> McpServerDescriptor:
@@ -294,7 +324,29 @@ class McpClientCore:
             self.fail("unsupported negotiated version")
             raise
         self._state.negotiated_version = negotiated
-        if self._sessions is not None:
+        if self._session_api is not None:
+            session_id = self.peer_session_id()
+            if self._session_api.find_session(session_id) is None:
+                self._session_api.connect(
+                    session_id,
+                    ClientIdentity(
+                        self._descriptor.name,
+                        self._descriptor.version,
+                        self._descriptor.transport,
+                        self._descriptor.origin,
+                    ),
+                    f"mcp-client-connect-{self._descriptor.identifier}",
+                )
+                self._session_api.authenticate(
+                    session_id, f"mcp-client-authenticate-{self._descriptor.identifier}"
+                )
+                self._session_api.activate(
+                    session_id,
+                    (negotiated,),
+                    (),
+                    f"mcp-client-active-{self._descriptor.identifier}",
+                )
+        elif self._sessions is not None:
             session_id = self.peer_session_id()
             if self._sessions.find(session_id) is None:
                 self._sessions.connect(
@@ -321,7 +373,27 @@ class McpClientCore:
         return negotiated
 
     def close(self, reason: str = "client closed") -> None:
-        if self._state.session_open and self._sessions is not None:
+        if self._state.session_open and self._session_api is not None:
+            session_id = self.peer_session_id()
+            record = self._session_api.find_session(session_id)
+            if record is not None and record.state is not SessionState.DISCONNECTED:
+                if record.state in {
+                    SessionState.ACTIVE,
+                    SessionState.PAUSED,
+                    SessionState.QUARANTINED,
+                }:
+                    self._session_api.disconnect(
+                        session_id,
+                        f"mcp-client-disconnect-{self._descriptor.identifier}",
+                        reason,
+                    )
+                elif self._reject_fn is not None:
+                    self._reject_fn(
+                        session_id,
+                        f"mcp-client-reject-{self._descriptor.identifier}",
+                        reason,
+                    )
+        elif self._state.session_open and self._sessions is not None:
             session_id = self.peer_session_id()
             record = self._sessions.find(session_id)
             if record is not None and record.state is not SessionState.DISCONNECTED:

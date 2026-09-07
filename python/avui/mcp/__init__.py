@@ -16,6 +16,8 @@ from __future__ import annotations
 from importlib import import_module
 
 _EXPORTS: dict[str, tuple[str, str]] = {
+    "McpClientAdapter": ("adapter", "McpClientAdapter"),
+    "McpServerAdapter": ("adapter", "McpServerAdapter"),
     "IMPORT_RISK_CATALOG": ("client", "IMPORT_RISK_CATALOG"),
     "ImportedPrompt": ("client", "ImportedPrompt"),
     "ImportedResource": ("client", "ImportedResource"),
