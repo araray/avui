@@ -1,0 +1,339 @@
+{
+  "schema": "avui.mcp-contract-corpus/v1",
+  "description": "Shared cross-runtime MCP projection-corpus fixtures (AVUI-MCP-015). Both the C++ and Python projection cores diff these shapes byte-for-byte.",
+  "versionCatalog": {
+    "baseline": "2026-07-28",
+    "compat": ["2025-11-25"]
+  },
+  "jsonrpcErrorCodes": {
+    "parseError": -32700,
+    "invalidRequest": -32600,
+    "methodNotFound": -32601,
+    "invalidParams": -32602,
+    "internalError": -32603,
+    "serverError": -32000,
+    "requestCancelled": -32800
+  },
+  "errorMapping": [
+    {
+      "controlCode": "validation.failed",
+      "retryable": false,
+      "jsonrpcCode": -32602
+    },
+    {
+      "controlCode": "envelope.unsupported-version",
+      "retryable": false,
+      "jsonrpcCode": -32600
+    },
+    {
+      "controlCode": "operation.cancelled",
+      "retryable": true,
+      "jsonrpcCode": -32800
+    },
+    {
+      "controlCode": "capability.denied",
+      "retryable": false,
+      "jsonrpcCode": -32000
+    },
+    {
+      "controlCode": "consent.required",
+      "retryable": true,
+      "jsonrpcCode": -32000
+    },
+    {
+      "controlCode": "consent.denied",
+      "retryable": false,
+      "jsonrpcCode": -32000
+    },
+    {
+      "controlCode": "session.not-active",
+      "retryable": true,
+      "jsonrpcCode": -32000
+    },
+    {
+      "controlCode": "operation.timeout",
+      "retryable": true,
+      "jsonrpcCode": -32000
+    },
+    {
+      "controlCode": "address.unresolvable",
+      "retryable": false,
+      "jsonrpcCode": -32000
+    }
+  ],
+  "annotations": [
+    {
+      "name": "inspect",
+      "sideEffect": "S0",
+      "idempotent": true,
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "list",
+      "sideEffect": "S0",
+      "idempotent": true,
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "watch",
+      "sideEffect": "S0",
+      "idempotent": true,
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "command.invoke",
+      "sideEffect": "S3",
+      "idempotent": false,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    {
+      "name": "get",
+      "sideEffect": "S0",
+      "idempotent": true,
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "property.set",
+      "sideEffect": "S2",
+      "idempotent": true,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "focus.set",
+      "sideEffect": "S1",
+      "idempotent": true,
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "selection.apply",
+      "sideEffect": "S1",
+      "idempotent": true,
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "scroll.to",
+      "sideEffect": "S1",
+      "idempotent": true,
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "binding.update",
+      "sideEffect": "S2",
+      "idempotent": true,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "snapshot.capture",
+      "sideEffect": "S2",
+      "idempotent": true,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "approval.decide",
+      "sideEffect": "S2",
+      "idempotent": true,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "input.inject",
+      "sideEffect": "S3",
+      "idempotent": false,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    {
+      "name": "model.export",
+      "sideEffect": "S3",
+      "idempotent": true,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    {
+      "name": "provider.refresh",
+      "sideEffect": "S2",
+      "idempotent": true,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    {
+      "name": "snapshot.restore",
+      "sideEffect": "S3",
+      "idempotent": false,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    {
+      "name": "lifecycle.control",
+      "sideEffect": "S3",
+      "idempotent": false,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    {
+      "name": "config.reload",
+      "sideEffect": "S3",
+      "idempotent": false,
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  ],
+  "resourceClasses": [
+    "binding",
+    "command",
+    "diagnostic",
+    "model",
+    "provider",
+    "selection",
+    "semantree",
+    "snapshot",
+    "tag",
+    "view",
+    "widget"
+  ],
+  "resourceReadOperations": [
+    { "class": "widget", "readOperation": "get", "watchAdmitted": true },
+    { "class": "provider", "readOperation": "get", "watchAdmitted": true },
+    { "class": "model", "readOperation": "get", "watchAdmitted": true },
+    { "class": "binding", "readOperation": "get", "watchAdmitted": false },
+    { "class": "command", "readOperation": "get", "watchAdmitted": false },
+    { "class": "selection", "readOperation": "get", "watchAdmitted": true },
+    { "class": "tag", "readOperation": "inspect", "watchAdmitted": true },
+    { "class": "semantree", "readOperation": "get", "watchAdmitted": true },
+    { "class": "diagnostic", "readOperation": "get", "watchAdmitted": false },
+    { "class": "snapshot", "readOperation": "inspect", "watchAdmitted": false },
+    { "class": "view", "readOperation": "inspect", "watchAdmitted": true }
+  ],
+  "pagination": {
+    "cursorPrefix": "avui-mcp-1",
+    "defaultPageSize": 1000,
+    "maxPageSize": 1000,
+    "cursorExamples": [
+      { "generation": 3, "offset": 0, "cursor": "avui-mcp-1:3:0" },
+      { "generation": 3, "offset": 1000, "cursor": "avui-mcp-1:3:1000" },
+      { "generation": 0, "offset": 42, "cursor": "avui-mcp-1:0:42" }
+    ]
+  },
+  "promptExpansion": {
+    "template": {
+      "name": "triage-provider",
+      "description": "Triage a failing provider",
+      "template": "Inspect provider {provider} and report the last {limit} diagnostics.",
+      "arguments": [
+        { "name": "provider", "description": "provider id", "required": true },
+        { "name": "limit", "description": "diagnostic count", "required": false }
+      ]
+    },
+    "expandedMessages": [
+      {
+        "role": "user",
+        "content": {
+          "type": "text",
+          "text": "Inspect provider ingest and report the last 5 diagnostics."
+        }
+      }
+    ]
+  },
+  "toolResultFallback": {
+    "structured": {
+      "status": "completed",
+      "correlationId": "cmd-9",
+      "value": { "ok": true },
+      "diagnostic": null
+    },
+    "text": "status: completed\ncorrelationId: cmd-9\nvalue: {\"ok\":true}"
+  },
+  "toolAnnotationsAreHints": {
+    "statement": "destructiveHint and openWorldHint never lower capability policy; the annotated tool still requires its catalog grant and consent routing",
+    "forbidden": "any path where annotation presence relaxes a capability.denied or consent routing"
+  },
+  "clientImportRiskLabels": ["low", "moderate", "high"],
+  "clientProvenanceFields": [
+    "server",
+    "serverVersion",
+    "transport",
+    "origin",
+    "protocolVersion"
+  ],
+  "protocolRejections": [
+    {
+      "name": "unknown-version",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": { "protocolVersion": "2025-06-18" }
+      },
+      "jsonrpcCode": -32602
+    },
+    {
+      "name": "compat-not-declared",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "initialize",
+        "params": { "protocolVersion": "2025-11-25" }
+      },
+      "jsonrpcCode": -32602
+    },
+    {
+      "name": "batch-array",
+      "request": [
+        { "jsonrpc": "2.0", "id": 3, "method": "ping", "params": {} }
+      ],
+      "jsonrpcCode": -32600
+    },
+    {
+      "name": "oversize-message",
+      "oversizePad": 300000,
+      "jsonrpcCode": -32700
+    }
+  ]
+}
