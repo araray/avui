@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from copy import deepcopy
+from dataclasses import replace
 import importlib
 import importlib.resources
 import importlib.util
@@ -13,6 +14,8 @@ import subprocess
 import sys
 from types import ModuleType
 from typing import Any
+
+import pytest
 
 import avui
 
@@ -225,3 +228,27 @@ def test_semver_gate_orders_prereleases_and_rejects_leading_zero_identifiers() -
     assert alpha is not None and beta is not None and stable is not None
     assert alpha < beta < stable
     assert GENERATOR._semver("1.0.0-alpha.01") is None
+
+
+def test_curated_surface_rejects_internal_classification() -> None:
+    # AVUI-PLG-022: curated facades carry stable and provisional APIs only.
+    policy = GENERATOR.load_policy(ROOT / "python" / "api_surface_policy.toml")
+    internalized = replace(
+        policy, defaults={**policy.defaults, "avui": "internal"}
+    )
+    with pytest.raises(GENERATOR.SurfaceError, match="internal symbol"):
+        GENERATOR.generate_manifest(internalized)
+
+
+def test_manifest_validation_rejects_internal_symbols() -> None:
+    document = _manifest()
+    assert not GENERATOR.validate_manifest(document)
+    tampered = deepcopy(document)
+    tampered["symbols"][0]["classification"] = "internal"
+    tampered["summary"]["internal"] = 1
+    tampered["summary"]["stable"] -= 1
+    issues = GENERATOR.validate_manifest(tampered)
+    assert any(
+        "curated facades carry stable and provisional APIs only" in issue
+        for issue in issues
+    )
