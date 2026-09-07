@@ -66,6 +66,11 @@ tier = "public-cpp-api"
 classification = "provisional"
 
 [[header_rules]]
+path_prefix = "avui/control/adapter_host.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
 path_prefix = "avui/widgets/dev_inspector.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
