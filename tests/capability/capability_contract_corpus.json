@@ -1,0 +1,5757 @@
+{
+  "schema": "avui.capability-contract-corpus/v1",
+  "contract": "tests/capability/capability_contract.py",
+  "v1Valid": [
+    {
+      "name": "adapters-disabled",
+      "document": {
+        "profile": "avui.capability/v1",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "0.0.0",
+          "runtime": "test"
+        },
+        "controlPlane": {
+          "envelopeVersions": [],
+          "operations": [],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": []
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": []
+          }
+        },
+        "grants": [],
+        "limits": {
+          "maxSessions": 0,
+          "maxSubscriptionsPerSession": 0,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": []
+      }
+    },
+    {
+      "name": "complete-catalog",
+      "document": {
+        "profile": "avui.capability/v1",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control",
+            "config.reload"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ]
+          },
+          "ahp": {
+            "present": true,
+            "versions": [
+              "0.8.0"
+            ],
+            "transports": [
+              "websocket",
+              "message-port"
+            ]
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [
+          {
+            "id": "TEST-001",
+            "statement": "AVUI-AHP-013: message-port is unavailable in this test build",
+            "reason": "build"
+          }
+        ]
+      }
+    }
+  ],
+  "valid": [
+    {
+      "name": "core-minimal-upgraded",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "0.0.0",
+          "runtime": "test"
+        },
+        "controlPlane": {
+          "envelopeVersions": [],
+          "operations": [],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [],
+        "limits": {
+          "maxSessions": 0,
+          "maxSubscriptionsPerSession": 0,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "core-producer-shaped-absent-adapters",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "full-conformant",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance-full"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control",
+            "config.reload"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "stdio",
+                  "origin": "parent-process",
+                  "exposure": "embedded"
+                },
+                {
+                  "transport": "streamable-http",
+                  "origin": "127.0.0.1:8765",
+                  "exposure": "local"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": true,
+            "versions": [
+              "0.8.0"
+            ],
+            "transports": [
+              "websocket"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 0,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "websocket",
+                  "origin": "localhost:9443",
+                  "exposure": "remote"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-ahp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-AHP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ],
+          "mcp": {
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ]
+          },
+          "ahp": {
+            "versions": [
+              "0.8.0"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "full-degraded-transport",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance-full"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control",
+            "config.reload"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "stdio",
+                  "origin": "parent-process",
+                  "exposure": "embedded"
+                },
+                {
+                  "transport": "streamable-http",
+                  "origin": "127.0.0.1:8765",
+                  "exposure": "local"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": true,
+            "versions": [
+              "0.8.0"
+            ],
+            "transports": [
+              "websocket",
+              "ipc"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 1,
+              "degraded": true,
+              "degradedReasons": [
+                "message-port-unavailable"
+              ]
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "websocket",
+                  "origin": "localhost:9443",
+                  "exposure": "remote"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-ahp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-AHP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-013",
+                  "status": "deviation"
+                },
+                {
+                  "requirementId": "AVUI-AHP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [
+          {
+            "id": "TEST-AHP-013",
+            "statement": "AVUI-AHP-013: message-port transport unavailable on this platform; IPC socket used",
+            "reason": "platform",
+            "requirementIds": [
+              "AVUI-AHP-013"
+            ],
+            "causeClass": "platform",
+            "remediationHorizon": "stable-1.0"
+          }
+        ],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ],
+          "mcp": {
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ]
+          },
+          "ahp": {
+            "versions": [
+              "0.8.0"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "partial-built-not-enabled",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [],
+            "transports": [
+              "stdio"
+            ],
+            "extensions": [],
+            "enabled": false,
+            "state": {
+              "listening": false,
+              "connectedSessions": 0,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "v2-unknown-additive-member",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false,
+            "notes": "reserved for future use"
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        },
+        "telemetry": {
+          "digests": true
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "profile-v3-unknown-major",
+      "expectedCode": "profile.major-unknown",
+      "document": {
+        "profile": "avui.capability/v3",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "profile-malformed-identifier",
+      "expectedCode": "profile.identifier",
+      "document": {
+        "profile": "avui.capability",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "v2-missing-unimplemented",
+      "expectedCode": "shape.required",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "enabled-without-present",
+      "expectedCode": "gate.enabled-without-present",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": true
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "present-mcp-without-conformance",
+      "expectedCode": "gate.conformance-evidence",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [],
+            "transports": [
+              "stdio"
+            ],
+            "extensions": [],
+            "enabled": true
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "conformance-coverage-gap",
+      "expectedCode": "gate.conformance-coverage",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "stdio",
+                  "origin": "parent-process",
+                  "exposure": "embedded"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "conformance-evidence-outside-family",
+      "expectedCode": "vocabulary.requirement-id",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "stdio",
+                  "origin": "parent-process",
+                  "exposure": "embedded"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-CTL-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "listening-without-enabled",
+      "expectedCode": "gate.listening-without-enabled",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ],
+            "enabled": false,
+            "state": {
+              "listening": true,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "stdio",
+                  "origin": "parent-process",
+                  "exposure": "embedded"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "connected-without-listening",
+      "expectedCode": "gate.connections-without-listening",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": false,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "stdio",
+                  "origin": "parent-process",
+                  "exposure": "embedded"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "degraded-without-reason",
+      "expectedCode": "gate.degraded-without-reason",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": true,
+            "versions": [
+              "0.8.0"
+            ],
+            "transports": [
+              "websocket"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 0,
+              "degraded": true,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "websocket",
+                  "origin": "localhost:9443",
+                  "exposure": "remote"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-ahp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-AHP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "origin-transport-not-advertised",
+      "expectedCode": "gate.origins-transport",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "websocket",
+                  "origin": "parent-process",
+                  "exposure": "embedded"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "origin-unknown-exposure",
+      "expectedCode": "vocabulary.unknown",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "stdio",
+                  "origin": "parent-process",
+                  "exposure": "broadcast"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "unimplemented-overlaps-present",
+      "expectedCode": "gate.unimplemented-overlap",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "stdio",
+                  "origin": "parent-process",
+                  "exposure": "embedded"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-MCP-001"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "unimplemented-family-incomplete",
+      "expectedCode": "gate.unimplemented-family",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "unimplemented-malformed-id",
+      "expectedCode": "vocabulary.requirement-id",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015",
+          "MCP-001"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "unimplemented-core-row",
+      "expectedCode": "vocabulary.requirement-id",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-CTL-009",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "unimplemented-unsorted",
+      "expectedCode": "array.order",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-MCP-015",
+          "AVUI-MCP-014",
+          "AVUI-MCP-013",
+          "AVUI-MCP-012",
+          "AVUI-MCP-011",
+          "AVUI-MCP-010",
+          "AVUI-MCP-009",
+          "AVUI-MCP-008",
+          "AVUI-MCP-007",
+          "AVUI-MCP-006",
+          "AVUI-MCP-005",
+          "AVUI-MCP-004",
+          "AVUI-MCP-003",
+          "AVUI-MCP-002",
+          "AVUI-MCP-001",
+          "AVUI-AHP-015",
+          "AVUI-AHP-014",
+          "AVUI-AHP-013",
+          "AVUI-AHP-012",
+          "AVUI-AHP-011",
+          "AVUI-AHP-010",
+          "AVUI-AHP-009",
+          "AVUI-AHP-008",
+          "AVUI-AHP-007",
+          "AVUI-AHP-006",
+          "AVUI-AHP-005",
+          "AVUI-AHP-004",
+          "AVUI-AHP-003",
+          "AVUI-AHP-002",
+          "AVUI-AHP-001"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "deviation-parity-fields-incomplete",
+      "expectedCode": "gate.deviation-parity-fields",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [
+          {
+            "id": "TEST-001",
+            "statement": "AVUI-AHP-013: message-port transport unavailable on this platform",
+            "reason": "platform"
+          }
+        ],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "deviation-unknown-cause-class",
+      "expectedCode": "vocabulary.unknown",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [
+          {
+            "id": "TEST-001",
+            "statement": "AVUI-AHP-013: message-port transport unavailable on this platform",
+            "reason": "platform",
+            "requirementIds": [
+              "AVUI-AHP-013"
+            ],
+            "causeClass": "budget",
+            "remediationHorizon": "stable-1.0"
+          }
+        ],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown-operation",
+      "expectedCode": "vocabulary.unknown",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control",
+            "root.shell"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "grant-without-operations",
+      "expectedCode": "gate.grants-without-operations",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [],
+          "operations": [],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "state.read"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "absent-mcp-advertises-transport",
+      "expectedCode": "gate.absent-adapter-advertises",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [
+              "stdio"
+            ],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "extensions-oversized",
+      "expectedCode": "array.bounded",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "ext-00",
+              "ext-01",
+              "ext-02",
+              "ext-03",
+              "ext-04",
+              "ext-05",
+              "ext-06",
+              "ext-07",
+              "ext-08",
+              "ext-09",
+              "ext-10",
+              "ext-11",
+              "ext-12",
+              "ext-13",
+              "ext-14",
+              "ext-15",
+              "ext-16",
+              "ext-17",
+              "ext-18",
+              "ext-19",
+              "ext-20",
+              "ext-21",
+              "ext-22",
+              "ext-23",
+              "ext-24",
+              "ext-25",
+              "ext-26",
+              "ext-27",
+              "ext-28",
+              "ext-29",
+              "ext-30",
+              "ext-31",
+              "ext-32",
+              "ext-33",
+              "ext-34",
+              "ext-35",
+              "ext-36",
+              "ext-37",
+              "ext-38",
+              "ext-39",
+              "ext-40",
+              "ext-41",
+              "ext-42",
+              "ext-43",
+              "ext-44",
+              "ext-45",
+              "ext-46",
+              "ext-47",
+              "ext-48",
+              "ext-49",
+              "ext-50",
+              "ext-51",
+              "ext-52",
+              "ext-53",
+              "ext-54",
+              "ext-55",
+              "ext-56",
+              "ext-57",
+              "ext-58",
+              "ext-59",
+              "ext-60",
+              "ext-61",
+              "ext-62",
+              "ext-63",
+              "ext-64"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "stdio",
+                  "origin": "parent-process",
+                  "exposure": "embedded"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "implementation-name-oversized",
+      "expectedCode": "text.bounded",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "envelope-version-unknown",
+      "expectedCode": "vocabulary.unknown",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v2"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "operations-catalog-order-violated",
+      "expectedCode": "array.order",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "list",
+            "inspect"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "horizon-omits-own-profile",
+      "expectedCode": "gate.compatibility-horizon",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": [],
+            "enabled": false
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": [],
+            "enabled": false
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [
+          "AVUI-AHP-001",
+          "AVUI-AHP-002",
+          "AVUI-AHP-003",
+          "AVUI-AHP-004",
+          "AVUI-AHP-005",
+          "AVUI-AHP-006",
+          "AVUI-AHP-007",
+          "AVUI-AHP-008",
+          "AVUI-AHP-009",
+          "AVUI-AHP-010",
+          "AVUI-AHP-011",
+          "AVUI-AHP-012",
+          "AVUI-AHP-013",
+          "AVUI-AHP-014",
+          "AVUI-AHP-015",
+          "AVUI-MCP-001",
+          "AVUI-MCP-002",
+          "AVUI-MCP-003",
+          "AVUI-MCP-004",
+          "AVUI-MCP-005",
+          "AVUI-MCP-006",
+          "AVUI-MCP-007",
+          "AVUI-MCP-008",
+          "AVUI-MCP-009",
+          "AVUI-MCP-010",
+          "AVUI-MCP-011",
+          "AVUI-MCP-012",
+          "AVUI-MCP-013",
+          "AVUI-MCP-014",
+          "AVUI-MCP-015"
+        ],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "v1-unknown-root-member",
+      "expectedCode": "shape.unknown",
+      "document": {
+        "profile": "avui.capability/v1",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "0.0.0",
+          "runtime": "test"
+        },
+        "controlPlane": {
+          "envelopeVersions": [],
+          "operations": [],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": []
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": []
+          }
+        },
+        "grants": [],
+        "limits": {
+          "maxSessions": 0,
+          "maxSubscriptionsPerSession": 0,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unknown": true
+      }
+    }
+  ],
+  "parity": {
+    "python": {
+      "profile": "avui.capability/v2",
+      "implementation": {
+        "name": "AVUI/Python",
+        "version": "0.0.0",
+        "runtime": "CPython 3.11 (supported CPython 3.11-3.14)"
+      },
+      "controlPlane": {
+        "envelopeVersions": [
+          "avui.control/v1"
+        ],
+        "operations": [
+          "inspect",
+          "list",
+          "get",
+          "watch",
+          "command.invoke",
+          "property.set",
+          "focus.set",
+          "selection.apply",
+          "scroll.to",
+          "input.inject",
+          "provider.refresh",
+          "binding.update",
+          "model.export",
+          "snapshot.capture",
+          "snapshot.restore",
+          "approval.decide",
+          "lifecycle.control"
+        ],
+        "maxEnvelopeBytes": 262144
+      },
+      "protocols": {
+        "mcp": {
+          "present": true,
+          "baseline": "2026-07-28",
+          "compat": [
+            "2025-11-25"
+          ],
+          "transports": [
+            "stdio",
+            "streamable-http"
+          ],
+          "extensions": [
+            "tasks"
+          ],
+          "enabled": true,
+          "state": {
+            "listening": true,
+            "connectedSessions": 2,
+            "degraded": false,
+            "degradedReasons": []
+          },
+          "origins": {
+            "accepted": [
+              {
+                "transport": "stdio",
+                "origin": "parent-process",
+                "exposure": "embedded"
+              }
+            ]
+          },
+          "conformance": {
+            "suite": "avui-mcp-conformance",
+            "suiteVersion": "1.0.0",
+            "evidence": [
+              {
+                "requirementId": "AVUI-MCP-001",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-002",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-003",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-004",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-005",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-006",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-007",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-008",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-009",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-010",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-011",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-012",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-013",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-014",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-015",
+                "status": "pass"
+              }
+            ]
+          }
+        },
+        "ahp": {
+          "present": true,
+          "versions": [
+            "0.8.0"
+          ],
+          "transports": [
+            "websocket"
+          ],
+          "enabled": true,
+          "conformance": {
+            "suite": "avui-ahp-conformance",
+            "suiteVersion": "1.0.0",
+            "evidence": [
+              {
+                "requirementId": "AVUI-AHP-001",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-002",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-003",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-004",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-005",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-006",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-007",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-008",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-009",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-010",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-011",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-012",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-013",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-014",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-015",
+                "status": "pass"
+              }
+            ]
+          }
+        }
+      },
+      "grants": [
+        "tree.read",
+        "state.read",
+        "command.invoke",
+        "property.write",
+        "input.inject",
+        "provider.exec",
+        "fs.read",
+        "fs.write",
+        "net.access",
+        "secret.reveal",
+        "data.export",
+        "lifecycle.control",
+        "approval.manage",
+        "config.reload"
+      ],
+      "limits": {
+        "maxSessions": 8,
+        "maxSubscriptionsPerSession": 64,
+        "timeoutBoundsMs": {
+          "min": 500,
+          "max": 300000
+        }
+      },
+      "deviations": [
+        {
+          "id": "PY-AHP-013",
+          "statement": "AVUI-AHP-013: message-port transport is not offered by this realization; websocket used",
+          "reason": "platform",
+          "requirementIds": [
+            "AVUI-AHP-013"
+          ],
+          "causeClass": "platform",
+          "remediationHorizon": "stable-1.0"
+        },
+        {
+          "id": "PY-MCP-BUILD",
+          "statement": "MCP adapter is not compiled into this build; absence is declared per the file-15 section 16.1.2 rule",
+          "reason": "build",
+          "requirementIds": [
+            "AVUI-MCP-001",
+            "AVUI-MCP-002",
+            "AVUI-MCP-003",
+            "AVUI-MCP-004",
+            "AVUI-MCP-005",
+            "AVUI-MCP-006",
+            "AVUI-MCP-007",
+            "AVUI-MCP-008",
+            "AVUI-MCP-009",
+            "AVUI-MCP-010",
+            "AVUI-MCP-011",
+            "AVUI-MCP-012",
+            "AVUI-MCP-013",
+            "AVUI-MCP-014",
+            "AVUI-MCP-015"
+          ],
+          "causeClass": "capability",
+          "remediationHorizon": "phase-8"
+        }
+      ],
+      "unimplementedRequirements": [],
+      "compatibilityHorizon": {
+        "profileVersions": [
+          "avui.capability/v1",
+          "avui.capability/v2"
+        ],
+        "controlEnvelopes": [
+          "avui.control/v1"
+        ]
+      }
+    },
+    "cpp": {
+      "profile": "avui.capability/v2",
+      "implementation": {
+        "name": "AVUI/C++",
+        "version": "0.0.0",
+        "runtime": "C++17"
+      },
+      "controlPlane": {
+        "envelopeVersions": [
+          "avui.control/v1"
+        ],
+        "operations": [
+          "inspect",
+          "list",
+          "get",
+          "watch",
+          "command.invoke",
+          "property.set",
+          "focus.set",
+          "selection.apply",
+          "scroll.to",
+          "input.inject",
+          "provider.refresh",
+          "binding.update",
+          "model.export",
+          "snapshot.capture",
+          "snapshot.restore",
+          "approval.decide",
+          "lifecycle.control"
+        ],
+        "maxEnvelopeBytes": 262144
+      },
+      "protocols": {
+        "mcp": {
+          "present": true,
+          "baseline": "2026-07-28",
+          "compat": [
+            "2025-11-25"
+          ],
+          "transports": [
+            "stdio",
+            "streamable-http"
+          ],
+          "extensions": [
+            "tasks"
+          ],
+          "enabled": true,
+          "state": {
+            "listening": true,
+            "connectedSessions": 1,
+            "degraded": false,
+            "degradedReasons": []
+          },
+          "origins": {
+            "accepted": [
+              {
+                "transport": "stdio",
+                "origin": "parent-process",
+                "exposure": "embedded"
+              },
+              {
+                "transport": "streamable-http",
+                "origin": "127.0.0.1:8765",
+                "exposure": "local"
+              }
+            ]
+          },
+          "conformance": {
+            "suite": "avui-mcp-conformance",
+            "suiteVersion": "1.0.0",
+            "evidence": [
+              {
+                "requirementId": "AVUI-MCP-001",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-002",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-003",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-004",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-005",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-006",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-007",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-008",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-009",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-010",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-011",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-012",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-013",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-014",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-MCP-015",
+                "status": "pass"
+              }
+            ]
+          }
+        },
+        "ahp": {
+          "present": true,
+          "versions": [
+            "0.8.0"
+          ],
+          "transports": [
+            "websocket",
+            "ipc"
+          ],
+          "enabled": true,
+          "conformance": {
+            "suite": "avui-ahp-conformance",
+            "suiteVersion": "1.0.0",
+            "evidence": [
+              {
+                "requirementId": "AVUI-AHP-001",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-002",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-003",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-004",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-005",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-006",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-007",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-008",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-009",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-010",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-011",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-012",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-013",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-014",
+                "status": "pass"
+              },
+              {
+                "requirementId": "AVUI-AHP-015",
+                "status": "pass"
+              }
+            ]
+          },
+          "state": {
+            "listening": true,
+            "connectedSessions": 0,
+            "degraded": false,
+            "degradedReasons": []
+          }
+        }
+      },
+      "grants": [
+        "tree.read",
+        "state.read",
+        "command.invoke",
+        "property.write",
+        "input.inject",
+        "provider.exec",
+        "fs.read",
+        "fs.write",
+        "net.access",
+        "secret.reveal",
+        "data.export",
+        "lifecycle.control",
+        "approval.manage",
+        "config.reload"
+      ],
+      "limits": {
+        "maxSessions": 8,
+        "maxSubscriptionsPerSession": 64,
+        "timeoutBoundsMs": {
+          "min": 500,
+          "max": 300000
+        }
+      },
+      "deviations": [
+        {
+          "id": "CPP-AHP-013",
+          "statement": "AVUI-AHP-013: message-port transport unavailable; IPC socket used",
+          "reason": "platform",
+          "requirementIds": [
+            "AVUI-AHP-013"
+          ],
+          "causeClass": "platform",
+          "remediationHorizon": "stable-1.0"
+        }
+      ],
+      "unimplementedRequirements": [],
+      "compatibilityHorizon": {
+        "profileVersions": [
+          "avui.capability/v1",
+          "avui.capability/v2"
+        ],
+        "controlEnvelopes": [
+          "avui.control/v1"
+        ]
+      }
+    },
+    "declaredDifferencesClean": true,
+    "undeclaredExample": {
+      "python": {
+        "profile": "avui.capability/v2",
+        "implementation": {
+          "name": "AVUI/Python",
+          "version": "0.0.0",
+          "runtime": "CPython 3.11 (supported CPython 3.11-3.14)"
+        },
+        "controlPlane": {
+          "envelopeVersions": [
+            "avui.control/v1"
+          ],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": [
+              "2025-11-25"
+            ],
+            "transports": [
+              "stdio",
+              "streamable-http"
+            ],
+            "extensions": [
+              "tasks"
+            ],
+            "enabled": true,
+            "state": {
+              "listening": true,
+              "connectedSessions": 2,
+              "degraded": false,
+              "degradedReasons": []
+            },
+            "origins": {
+              "accepted": [
+                {
+                  "transport": "stdio",
+                  "origin": "parent-process",
+                  "exposure": "embedded"
+                }
+              ]
+            },
+            "conformance": {
+              "suite": "avui-mcp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-MCP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-MCP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          },
+          "ahp": {
+            "present": true,
+            "versions": [
+              "0.8.0"
+            ],
+            "transports": [
+              "websocket"
+            ],
+            "enabled": true,
+            "conformance": {
+              "suite": "avui-ahp-conformance",
+              "suiteVersion": "1.0.0",
+              "evidence": [
+                {
+                  "requirementId": "AVUI-AHP-001",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-002",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-003",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-004",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-005",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-006",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-007",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-008",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-009",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-010",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-011",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-012",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-013",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-014",
+                  "status": "pass"
+                },
+                {
+                  "requirementId": "AVUI-AHP-015",
+                  "status": "pass"
+                }
+              ]
+            }
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": {
+            "min": 500,
+            "max": 300000
+          }
+        },
+        "deviations": [],
+        "unimplementedRequirements": [],
+        "compatibilityHorizon": {
+          "profileVersions": [
+            "avui.capability/v1",
+            "avui.capability/v2"
+          ],
+          "controlEnvelopes": [
+            "avui.control/v1"
+          ]
+        }
+      },
+      "expectedDifferenceCountMinimum": 1
+    }
+  }
+}
