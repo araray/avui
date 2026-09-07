@@ -485,6 +485,32 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/control/adapter_host.hpp",
+      "symbols": [
+        "avui::Queue",
+        "avui::Scheduler",
+        "avui::control::AdapterDescriptor",
+        "avui::control::AdapterHost",
+        "avui::control::AdapterHostError",
+        "avui::control::AdapterHostLimits",
+        "avui::control::AdapterHostSnapshot",
+        "avui::control::AdapterLifecycleRecord",
+        "avui::control::AdapterSessionApi",
+        "avui::control::AdapterSessionView",
+        "avui::control::ApprovalRegistry",
+        "avui::control::AuditLog",
+        "avui::control::ControlAdapter",
+        "avui::control::detail::AdapterHostShared",
+        "avui::control::kDefaultAdapterRequestWindowLimit",
+        "avui::control::kDefaultAdapterRequestWindowMs",
+        "avui::control::kDefaultMaxAdapterSessions",
+        "avui::control::kDefaultMaxAdapterSubscriptions",
+        "avui::control::kMaximumAdapterLifecycleRecords"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/control/approval.hpp",
       "symbols": [
@@ -3360,16 +3386,16 @@
   ],
   "summary": {
     "apiStability": {
-      "internal": 4,
-      "provisional": 476,
+      "internal": 5,
+      "provisional": 494,
       "stable": 1608
     },
-    "headers": 181,
-    "symbols": 2088,
+    "headers": 182,
+    "symbols": 2107,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 181,
+      "public-cpp-api": 182,
       "stable-c-abi": 0
     }
   },
@@ -3969,6 +3995,12 @@
       "name": "avui::PropertyTransaction"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::Queue"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/dispatcher.hpp",
       "kind": "class",
@@ -4081,6 +4113,12 @@
       "header": "avui/runtime/session.hpp",
       "kind": "struct",
       "name": "avui::RuntimeSuspensionHooks"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::Scheduler"
     },
     {
       "apiStability": "stable",
@@ -6147,6 +6185,54 @@
       "name": "avui::config::validate_schema_fragment"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::AdapterDescriptor"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::control::AdapterHost"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::control::AdapterHostError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::AdapterHostLimits"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::AdapterHostSnapshot"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::AdapterLifecycleRecord"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::control::AdapterSessionApi"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::AdapterSessionView"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/capability_profile.hpp",
       "kind": "struct",
@@ -6179,6 +6265,12 @@
     {
       "apiStability": "stable",
       "header": "avui/config/runtime_host.hpp",
+      "kind": "class",
+      "name": "avui::control::ApprovalRegistry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
       "kind": "class",
       "name": "avui::control::ApprovalRegistry"
     },
@@ -6317,6 +6409,12 @@
     {
       "apiStability": "stable",
       "header": "avui/config/runtime_host.hpp",
+      "kind": "class",
+      "name": "avui::control::AuditLog"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
       "kind": "class",
       "name": "avui::control::AuditLog"
     },
@@ -6613,6 +6711,12 @@
       "header": "avui/control/reload_client.hpp",
       "kind": "class",
       "name": "avui::control::ConfigReloadTransportError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::control::ControlAdapter"
     },
     {
       "apiStability": "stable",
@@ -7167,6 +7271,12 @@
       "name": "avui::control::default_config_reload_authorizer"
     },
     {
+      "apiStability": "internal",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::detail::AdapterHostShared"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/envelope.hpp",
       "kind": "function",
@@ -7275,6 +7385,18 @@
       "name": "avui::control::kControlEnvelope"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "value",
+      "name": "avui::control::kDefaultAdapterRequestWindowLimit"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "value",
+      "name": "avui::control::kDefaultAdapterRequestWindowMs"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/approval.hpp",
       "kind": "value",
@@ -7285,6 +7407,18 @@
       "header": "avui/control/session.hpp",
       "kind": "value",
       "name": "avui::control::kDefaultCapabilityTokenTtlMs"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "value",
+      "name": "avui::control::kDefaultMaxAdapterSessions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "value",
+      "name": "avui::control::kDefaultMaxAdapterSubscriptions"
     },
     {
       "apiStability": "stable",
@@ -7405,6 +7539,12 @@
       "header": "avui/control/inspector.hpp",
       "kind": "value",
       "name": "avui::control::kMaxInspectorTreeNodes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaximumAdapterLifecycleRecords"
     },
     {
       "apiStability": "stable",

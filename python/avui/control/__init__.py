@@ -1,5 +1,22 @@
 """Protocol-neutral control contracts shared by all adapters."""
 
+from .adapter_host import (
+    DEFAULT_ADAPTER_REQUEST_WINDOW_LIMIT,
+    DEFAULT_ADAPTER_REQUEST_WINDOW_MS,
+    DEFAULT_MAX_ADAPTER_SESSIONS,
+    DEFAULT_MAX_ADAPTER_SUBSCRIPTIONS,
+    MAX_ADAPTER_LIFECYCLE_RECORDS,
+    AdapterDescriptor,
+    AdapterHost,
+    AdapterHostError,
+    AdapterHostLimits,
+    AdapterHostSnapshot,
+    AdapterLifecycleRecord,
+    AdapterSessionApi,
+    AdapterSessionView,
+    ControlAdapter,
+)
+
 from .audit import (
     AUDIT_SCHEMA,
     DEFAULT_MAX_AUDIT_BYTES,
@@ -145,6 +162,20 @@ from .inspector import (
 )
 
 __all__ = [
+    "AdapterDescriptor",
+    "AdapterHost",
+    "AdapterHostError",
+    "AdapterHostLimits",
+    "AdapterHostSnapshot",
+    "AdapterLifecycleRecord",
+    "AdapterSessionApi",
+    "AdapterSessionView",
+    "ControlAdapter",
+    "DEFAULT_ADAPTER_REQUEST_WINDOW_LIMIT",
+    "DEFAULT_ADAPTER_REQUEST_WINDOW_MS",
+    "DEFAULT_MAX_ADAPTER_SESSIONS",
+    "DEFAULT_MAX_ADAPTER_SUBSCRIPTIONS",
+    "MAX_ADAPTER_LIFECYCLE_RECORDS",
     "AUDIT_SCHEMA",
     "AhpCapabilities",
     "ApprovalError",
