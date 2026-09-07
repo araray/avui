@@ -1,15 +1,25 @@
-"""Read-only environment diagnostics for the standalone Python CLI."""
+"""Read-only environment diagnostics for the standalone Python CLI.
+
+``doctor`` is diagnostic-only (AVUI-CLI-011; AVUI-OBS-006): building a
+report never creates, repairs, or rewrites a path, never acquires a
+terminal, never imports a plugin, and never starts a provider. Everything
+the report says about attached runtimes, plugin registries, and secret
+providers is injected by the embedding host — the standalone CLI passes
+none of it and the checks answer "not configured" truthfully.
+"""
 
 from __future__ import annotations
 
 import json
 import os
+import platform
 import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence, TextIO
 
+from avui import __version__
 from avui.backend import ActiveProbeResults, TerminfoHints, discover_profile
 from avui.control import current_implementation_capability_profile
 from avui.core import Size
@@ -20,6 +30,12 @@ from avui.persistence import (
     MINIMUM_WRITE_INTERVAL_MS,
     SNAPSHOT_SCHEMA,
 )
+from avui.text import UNICODE_VERSION
+
+MAX_REGISTRY_ENTRIES: int = 2048
+MAX_PROVIDERS: int = 64
+MAX_SECRET_PROVIDERS: int = 32
+MAX_ENV_TEXT_BYTES: int = 128
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +59,134 @@ def _check(
         "summary": summary,
         "details": dict(details),
         "remediations": list(remediations),
+    }
+
+
+def _bounded_env_text(value: object) -> str | None:
+    """Bounded, sanitized single-line text for a terminal environment value."""
+
+    if not isinstance(value, str) or not value:
+        return None
+    cleaned = "".join(
+        character if character.isprintable() else "\ufffd"
+        for character in value
+    )[:MAX_ENV_TEXT_BYTES]
+    return cleaned or None
+
+
+def _terminal_dimensions() -> dict[str, Any]:
+    """Real terminal dimensions, read-only (never resizes or acquires).
+
+    Uses the window-size ioctl on an attached stdout/stderr, then the
+    COLUMNS/LINES environment, then reports "unknown" truthfully.
+    """
+
+    columns: int | None = None
+    rows: int | None = None
+    source = "unknown"
+    if os.name == "posix":
+        import fcntl
+        import struct
+        import termios
+
+        for stream in (sys.stdout, sys.stderr):
+            if not hasattr(stream, "fileno"):
+                continue
+            try:
+                if not os.isatty(stream.fileno()):
+                    continue
+                packed = fcntl.ioctl(
+                    stream.fileno(), termios.TIOCGWINSZ, b"\0" * 8
+                )
+                rows, columns = struct.unpack("HHHH", packed)[:2]
+                if rows and columns:
+                    source = "window-size ioctl"
+                    break
+                rows = columns = None
+            except (OSError, ValueError):
+                continue
+    if columns is None or rows is None:
+        try:
+            env_columns = int(os.environ.get("COLUMNS", ""))
+            env_rows = int(os.environ.get("LINES", ""))
+        except ValueError:
+            env_columns = env_rows = 0
+        if env_columns > 0 and env_rows > 0:
+            columns, rows = env_columns, env_rows
+            source = "COLUMNS/LINES environment"
+    return {
+        "columns": columns,
+        "rows": rows,
+        "source": source,
+        "size_env_overridden": bool(os.environ.get("COLUMNS"))
+        or bool(os.environ.get("LINES")),
+    }
+
+
+def _environment_section() -> dict[str, Any]:
+    """Exact implementation/framework/OS/locale/Unicode identity.
+
+    Read-only standard-library facts only: no environment variable values
+    beyond the terminal identifiers, no hostname, no user data.
+    """
+
+    profile = current_implementation_capability_profile().to_json()
+    raw_implementation = profile.get("implementation")
+    implementation: Mapping[str, Any] = (
+        raw_implementation if isinstance(raw_implementation, Mapping) else {}
+    )
+    preferred_encoding: str | None = None
+    try:
+        import locale
+
+        preferred_encoding = locale.getpreferredencoding(False)
+    except (ImportError, ValueError, OSError):  # pragma: no cover - exotic
+        preferred_encoding = None
+    from avui.text import _unicode
+
+    ucd = _unicode.ucd
+    unicode_source = "unicodedataplus"
+    selected = getattr(ucd, "__name__", None)
+    if isinstance(selected, str) and selected:
+        unicode_source = selected
+    return {
+        "schema": "avui.doctor-environment/v1",
+        "implementation": {
+            "name": implementation.get("name"),
+            "version": implementation.get("version"),
+            "package_version": __version__,
+            "runtime": implementation.get("runtime"),
+        },
+        "framework": {
+            "unicode_version": UNICODE_VERSION,
+            "unicode_data_source": unicode_source,
+            "unicode_data_version": ucd.unidata_version,
+        },
+        "platform": {
+            "system": platform.system(),
+            "release": platform.release(),
+            "version": platform.version(),
+            "machine": platform.machine(),
+            "platform": platform.platform(terse=True),
+            "python": sys.version.split()[0],
+            "python_implementation": platform.python_implementation(),
+        },
+        "locale": {
+            "preferred_encoding": preferred_encoding,
+            "filesystem_encoding": sys.getfilesystemencoding(),
+            "stdout_encoding": _bounded_env_text(
+                getattr(sys.stdout, "encoding", None)
+            ),
+            "filesystem_encoding_is_ascii": sys.getfilesystemencoding().lower()
+            == "ascii",
+        },
+        "terminal_environment": {
+            "term": _bounded_env_text(os.environ.get("TERM")),
+            "colorterm": _bounded_env_text(os.environ.get("COLORTERM")),
+            "term_program": _bounded_env_text(
+                os.environ.get("TERM_PROGRAM")
+            ),
+        },
     }
 
 
@@ -77,6 +221,7 @@ def _terminal_check() -> tuple[dict[str, Any], bool]:
                 "input_is_terminal": input_is_terminal,
                 "output_is_terminal": output_is_terminal,
                 "interactive": interactive,
+                "dimensions": _terminal_dimensions(),
                 "capabilities": profile.to_json(),
             },
             remediations,
@@ -123,13 +268,37 @@ def _backend_check(interactive: bool) -> dict[str, Any]:
             "backend.availability",
             "ok",
             "an interactive backend and the headless backend are usable",
-            {"backends": backends},
+            {
+                "backends": backends,
+                "capabilities": {
+                    "headless_deterministic": True,
+                    "ansi_vt": os.name == "posix",
+                    "windows_terminal": os.name == "nt",
+                    "render_once": True,
+                },
+                "profile_cache": {
+                    "terminfo_hints": "available",
+                    "environment_driven": True,
+                },
+            },
         )
     return _check(
         "backend.availability",
         "warning",
         "only the headless backend is currently usable",
-        {"backends": backends},
+        {
+            "backends": backends,
+            "capabilities": {
+                "headless_deterministic": True,
+                "ansi_vt": os.name == "posix",
+                "windows_terminal": os.name == "nt",
+                "render_once": True,
+            },
+            "profile_cache": {
+                "terminfo_hints": "available",
+                "environment_driven": True,
+            },
+        },
         (
             "use the headless/render-once backend or attach standard input and "
             "output to a supported terminal",
@@ -302,6 +471,47 @@ def _paths_check() -> dict[str, Any]:
     )
 
 
+def _cache_target() -> _PathTarget:
+    value = os.environ.get("XDG_CACHE_HOME")
+    home = os.environ.get("HOME")
+    if value:
+        root = Path(value)
+        if root.is_absolute():
+            return _PathTarget("cache", root / "avui", "XDG_CACHE_HOME")
+        if home:
+            return _PathTarget(
+                "cache",
+                Path(home) / ".cache" / "avui",
+                "HOME fallback",
+                "XDG_CACHE_HOME is relative and was ignored",
+            )
+        return _PathTarget(
+            "cache",
+            None,
+            "XDG_CACHE_HOME",
+            "XDG_CACHE_HOME is relative and HOME is unavailable",
+        )
+    if home:
+        return _PathTarget("cache", Path(home) / ".cache" / "avui", "HOME fallback")
+    return _PathTarget(
+        "cache",
+        None,
+        "environment",
+        "neither XDG_CACHE_HOME nor HOME is available",
+    )
+
+
+def _cache_writability() -> dict[str, Any]:
+    observation = _permission_observation(_cache_target())
+    return {
+        "path": observation["path"],
+        "writable": observation["writable"],
+        "creatable": observation["creatable"],
+        "healthy": observation["healthy"],
+        "warning": observation.get("warning"),
+    }
+
+
 def _persistence_check() -> dict[str, Any]:
     private_modes = os.name == "posix"
     return _check(
@@ -325,6 +535,7 @@ def _persistence_check() -> dict[str, Any]:
             "private_directory_mode": "0700" if private_modes else None,
             "permission_equivalent_supported": private_modes,
             "permission_gap_recorded": not private_modes,
+            "cache_writability": _cache_writability(),
         },
         ()
         if private_modes
@@ -383,21 +594,203 @@ def _plugins_check(plugin_paths: Sequence[Path]) -> dict[str, Any]:
     )
 
 
-def _secrets_check() -> dict[str, Any]:
+def _secrets_check(
+    secret_providers: Sequence[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Secret-provider reachability, reported from injected status only.
+
+    ``doctor`` never starts a provider and never performs a probe that
+    could have side effects: the host supplies the reachability verdict.
+    """
+
+    if secret_providers is None:
+        return _check(
+            "secrets.reachability",
+            "not-configured",
+            "no process-wide secret provider is configured for the standalone CLI",
+            {
+                "configured": False,
+                "reachable": False,
+                "providers": [],
+                "probe_performed": False,
+            },
+            (
+                "inject and configure a secret provider before running documents that "
+                "contain ${secret:provider/path} references",
+            ),
+        )
+    providers = [
+        {
+            "name": _bounded_env_text(provider.get("name")) or "unknown",
+            "reachable": bool(provider.get("reachable")),
+            "detail": _bounded_env_text(provider.get("detail")),
+        }
+        for provider in list(secret_providers)[:MAX_SECRET_PROVIDERS]
+    ]
+    configured = True
+    reachable = all(bool(provider["reachable"]) for provider in providers)
     return _check(
         "secrets.reachability",
-        "not-configured",
-        "no process-wide secret provider is configured for the standalone CLI",
+        "ok" if reachable else "warning",
+        "every configured secret provider is reachable"
+        if reachable
+        else "one or more configured secret providers are unreachable",
         {
-            "configured": False,
-            "reachable": False,
-            "providers": [],
+            "configured": configured,
+            "reachable": reachable,
+            "providers": providers,
             "probe_performed": False,
+            "providers_truncated": max(
+                0, len(list(secret_providers)) - MAX_SECRET_PROVIDERS
+            ),
         },
-        (
-            "inject and configure a secret provider before running documents that "
-            "contain ${secret:provider/path} references",
+        ()
+        if reachable
+        else (
+            "check the secret provider configuration and its local endpoint; "
+            "doctor never starts providers itself",
         ),
+    )
+
+
+def _registry_check(
+    registry_inspection: Mapping[str, Any] | None,
+) -> dict[str, Any] | None:
+    """All registry entries with origins/trust/status (AVUI-PLG-015).
+
+    Consumes an injected inspection projection — the P7
+    ``avui.registry-inspection/v1`` document, a P2 ``PluginManager``
+    inspection/snapshot, or the P3 ``PluginManager::inspection()`` JSON.
+    The projection is data: ``doctor`` never imports a plugin and never
+    executes a factory. Third-party names outside the reverse-domain
+    convention are linted as bounded misconfiguration warnings.
+    """
+
+    if registry_inspection is None:
+        return None
+    raw_entries: Sequence[Mapping[str, Any]] = ()
+    if isinstance(registry_inspection.get("entries"), Sequence):
+        raw_entries = registry_inspection["entries"]
+    else:
+        # Registry-kind mapping shape ({"widgets": {name: {...}}, ...}).
+        collected: list[Mapping[str, Any]] = []
+        for kind_entries in registry_inspection.values():
+            if not isinstance(kind_entries, Mapping):
+                continue
+            for value in kind_entries.values():
+                if isinstance(value, Mapping):
+                    collected.append(value)
+        raw_entries = collected
+    warnings: list[str] = []
+    entries: list[dict[str, Any]] = []
+    dropped = 0
+    for item in list(raw_entries)[:MAX_REGISTRY_ENTRIES]:
+        name = _bounded_env_text(item.get("name")) or "unknown"
+        origin = item.get("origin")
+        package = ""
+        if isinstance(origin, Mapping):
+            package = _bounded_env_text(origin.get("package")) or ""
+        elif isinstance(origin, str):
+            package = _bounded_env_text(origin) or ""
+        entry: dict[str, Any] = {
+            "name": name,
+            "kind": _bounded_env_text(item.get("kind")) or "",
+            "version": _bounded_env_text(item.get("version")) or "",
+            "origin_package": package,
+            "trust": _bounded_env_text(
+                item.get("trust_isolation") or item.get("trustIsolation")
+            )
+            or "",
+            "status": _bounded_env_text(
+                item.get("status")
+            )
+            or "",
+        }
+        entries.append(entry)
+        # §14.3.1: doctor lints non-conforming third-party names.
+        third_party = package not in ("", "avui-core")
+        name_segment = name.split(":", 1)[-1]
+        if third_party and "." not in name_segment:
+            warnings.append(
+                f"{name}: third-party origin '{package}' should use the "
+                "reverse-domain name convention"
+            )
+        if entry["trust"] == "out-of-process-isolated":
+            warnings.append(
+                f"{name}: out-of-process isolation is an unimplemented "
+                "optional absence (ADR-0006); loading is refused"
+            )
+    warnings = warnings[:MAX_REGISTRY_ENTRIES]
+    dropped = max(0, len(raw_entries) - len(entries))
+    if dropped:
+        warnings.append(f"{dropped} registry entries omitted by the report bound")
+    healthy = dropped == 0
+    return _check(
+        "plugins.registry",
+        "ok" if healthy else "warning",
+        "registry entries listed with origin, trust, and status"
+        if healthy
+        else "registry listing exceeded the report bound",
+        {
+            "schema": "avui.registry-inspection/v1",
+            "entry_count": len(entries),
+            "entries": entries,
+            "warnings": warnings,
+        },
+        ()
+        if healthy
+        else ("reduce the number of registered entries or raise the bound",),
+    )
+
+
+def _provider_health_check(snapshot: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Live provider health where attached (AVUI-OBS-009).
+
+    Projects the provider health of the injected runtime diagnostics
+    snapshot: state, latency, errors, staleness, retries. Bounded with a
+    visible truncation counter; strictly read-only.
+    """
+
+    provider_manager = snapshot.get("providerManager")
+    if not isinstance(provider_manager, Mapping):
+        return None
+    providers = provider_manager.get("providers")
+    if not isinstance(providers, Sequence) or not providers:
+        return None
+    projected = []
+    for provider in list(providers)[:MAX_PROVIDERS]:
+        if not isinstance(provider, Mapping):
+            continue
+        projected.append(
+            {
+                "id": _bounded_env_text(provider.get("id"))
+                or _bounded_env_text(provider.get("name"))
+                or "unknown",
+                "state": _bounded_env_text(provider.get("state")) or "",
+                "latency_ms": provider.get("latencyMs"),
+                "errors": provider.get("errorCount", provider.get("errors")),
+                "stale": provider.get("stale", provider.get("staleness")),
+                "retries": provider.get("retryCount", provider.get("retries")),
+            }
+        )
+    truncated = max(0, len(providers) - len(projected))
+    degraded = any(
+        provider["state"] not in ("ready", "ok", "idle", "", None)
+        for provider in projected
+    )
+    return _check(
+        "providers.health",
+        "warning" if degraded else "ok",
+        "provider health projected from the attached runtime"
+        if not truncated
+        else "provider health projected with visible truncation",
+        {
+            "providers": projected,
+            "truncated": truncated,
+        },
+        ()
+        if not degraded
+        else ("inspect the degraded providers through the control plane",),
     )
 
 
@@ -457,12 +850,19 @@ def build_doctor_report(
     plugin_paths: Sequence[Path] = (),
     *,
     runtime_diagnostics: Mapping[str, Any] | None = None,
+    registry_inspection: Mapping[str, Any] | None = None,
+    secret_providers: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Inspect runtime prerequisites without creating or changing any paths.
 
     ``runtime_diagnostics`` is an optional schema-versioned runtime snapshot
     (``avui.runtime.diagnostics/v1``) injected by an embedding host; the
     standalone CLI passes none and never constructs a runtime (AVUI-CLI-011).
+    ``registry_inspection`` is an injected plugin-registry projection (P2/P3
+    inspection surface or the P7 ``avui.registry-inspection/v1`` document);
+    ``secret_providers`` is the host-reported secret-provider status. Both
+    are data only: this function never imports a plugin, starts a provider,
+    or performs any reachability probe with side effects.
     """
 
     terminal, interactive = _terminal_check()
@@ -472,10 +872,16 @@ def build_doctor_report(
         _paths_check(),
         _persistence_check(),
         _plugins_check(plugin_paths),
-        _secrets_check(),
+        _secrets_check(secret_providers),
     ]
+    registry = _registry_check(registry_inspection)
+    if registry is not None:
+        checks.append(registry)
     if runtime_diagnostics is not None:
         checks.append(_runtime_diagnostics_check(runtime_diagnostics))
+        provider_health = _provider_health_check(runtime_diagnostics)
+        if provider_health is not None:
+            checks.append(provider_health)
     status = (
         "error"
         if any(item["status"] == "error" for item in checks)
@@ -486,6 +892,7 @@ def build_doctor_report(
     return {
         "schema": "avui.doctor/v1",
         "status": status,
+        "environment": _environment_section(),
         "capability_profile": current_implementation_capability_profile().to_json(),
         "checks": checks,
     }
@@ -501,6 +908,18 @@ def write_doctor_report(
         stream.write("\n")
         return
     stream.write(f"AVUI doctor: {report['status']}\n")
+    environment = report.get("environment")
+    if isinstance(environment, Mapping):
+        stream.write(
+            "  environment: "
+            + json.dumps(
+                dict(environment),
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            )
+            + "\n"
+        )
     checks = report.get("checks", ())
     if not isinstance(checks, Sequence):
         return
