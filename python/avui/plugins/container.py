@@ -191,6 +191,8 @@ class ServiceResolver:
 class ServiceContainer:
     """One bounded DI scope in a parent-linked container tree."""
 
+    _closed: bool = False
+
     def __init__(
         self,
         scope: ServiceScope,
@@ -447,7 +449,7 @@ class ServiceContainer:
             raise ServiceError(
                 "service is not registered",
                 code="capability.service.missing",
-                context={"service": key.spelling()},
+                context={"service": key.spelling() if isinstance(key, ServiceKey) else key},
                 remediation="Register the service before resolving it.",
             )
         if registration.scope.rank > self._scope.rank:
@@ -455,7 +457,9 @@ class ServiceContainer:
                 "service lifetime is narrower than the requesting scope",
                 code="capability.service.lifetime",
                 context={
-                    "service": key.spelling(),
+                    "service": (
+                        key.spelling() if isinstance(key, ServiceKey) else key
+                    ),
                     "service_scope": registration.scope.value,
                     "requesting_scope": self._scope.value,
                 },

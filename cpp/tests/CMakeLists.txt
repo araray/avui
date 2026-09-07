@@ -154,6 +154,8 @@ add_executable(avui_tests
     plugins/test_plugin_registry_entry_corpus.cpp
     plugins/test_plugin_manager.cpp
     plugins/test_plugin_native_module.cpp
+    plugins/test_plugin_container.cpp
+    plugins/test_plugin_lifecycle.cpp
     widget/test_widget_conformance.cpp
     persistence/test_recording.cpp
     persistence/test_recording_replay.cpp
@@ -164,6 +166,7 @@ add_executable(avui_tests
     control/test_reload_client.cpp
     cli/test_cli_dispatcher.cpp
     cli/test_cli_matrix.cpp
+    cli/test_doctor.cpp
     cli/test_cli_recording_adapter.cpp
     cli/test_reload_command_e2e.cpp
     cli/test_cli_migrate_adapter.cpp

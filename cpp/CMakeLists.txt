@@ -245,6 +245,8 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/plugins/registry.cpp
     src/plugins/manager.cpp
     src/plugins/plugin_boundary.cpp
+    src/plugins/container.cpp
+    src/plugins/lifecycle.cpp
     src/runtime/stdio.cpp
 )
 add_library(avui::core ALIAS avui_core)

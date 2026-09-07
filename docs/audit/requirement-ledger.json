@@ -4,7 +4,7 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "6b7431107e33f3d9df45c569f0cf32e7a2e5d459a7eee8b367dc24781805f507",
+    "content_sha256": "fab95cb0b03d124fd960ef82fb671588b34eef63d785eddf537c06c2922c3778",
     "files": [
       {
         "file": "00-governance.md",
@@ -88,7 +88,7 @@
         "file": "13-persistence-plugins-observability.md",
         "chapter": 14,
         "chapter_title": "14. Persistence, Plugins, Observability, and Developer Experience",
-        "sha256": "cf95cd7df6aca5e8f9fd852e9b05692563cae43ba1695211d487e3632f37100f"
+        "sha256": "721f53318cf69b781aff69be056a4e6b691e520381ff0bd6f4a84feee486727e"
       },
       {
         "file": "14-quality-security-portability.md",
@@ -106,7 +106,7 @@
         "file": "16-appendices.md",
         "chapter": 17,
         "chapter_title": "17. Appendices",
-        "sha256": "dbb0e806d64c3aa462c32c0665ff70c4b21d37df800c2e03bee973bef91be22b"
+        "sha256": "19cd6cfd296140fb59640a1f421d4e3420c284f7a5456f9a469565eafb0e4dd0"
       }
     ]
   },
@@ -19191,7 +19191,7 @@
     ]
   },
   "keyword_binding": {
-    "units": 23829,
+    "units": 23832,
     "rows": 1100,
     "cross_reference": 7,
     "unbound": [

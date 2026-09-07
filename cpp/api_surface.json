@@ -1893,6 +1893,42 @@
     },
     {
       "apiStability": "provisional",
+      "path": "avui/plugins/container.hpp",
+      "symbols": [
+        "avui::plugins::ServiceCloseReport",
+        "avui::plugins::ServiceContainer",
+        "avui::plugins::ServiceOverrideDiagnostic",
+        "avui::plugins::ServiceRegistration",
+        "avui::plugins::ServiceResolver",
+        "avui::plugins::ServiceScope",
+        "avui::plugins::fail_service",
+        "avui::plugins::kDefaultMaxResolutionDepth",
+        "avui::plugins::kDefaultMaxServicesPerScope",
+        "avui::plugins::kMaxResolutionDepthBound",
+        "avui::plugins::kMaxServiceContextKeys",
+        "avui::plugins::kMaxServiceKeyBytes",
+        "avui::plugins::kMaxServiceSummaryBytes",
+        "avui::plugins::kMaxServicesPerScopeBound",
+        "avui::plugins::kServiceBoundCode",
+        "avui::plugins::kServiceClosedCode",
+        "avui::plugins::kServiceConstructionFailedCode",
+        "avui::plugins::kServiceCycleCode",
+        "avui::plugins::kServiceDepthCode",
+        "avui::plugins::kServiceDisposalCode",
+        "avui::plugins::kServiceDuplicateCode",
+        "avui::plugins::kServiceErrorCode",
+        "avui::plugins::kServiceInvalidInstanceCode",
+        "avui::plugins::kServiceLifetimeCode",
+        "avui::plugins::kServiceMissingCode",
+        "avui::plugins::kServiceScopeMismatchCode",
+        "avui::plugins::make_registration",
+        "avui::plugins::service_scope_name",
+        "avui::plugins::service_scope_rank"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
       "path": "avui/plugins/entry.hpp",
       "symbols": [
         "avui::plugins::ApiStability",
@@ -1936,6 +1972,32 @@
         "avui::plugins::valid_framework_range",
         "avui::plugins::valid_semver",
         "avui::plugins::validate_entry_document"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/plugins/lifecycle.hpp",
+      "symbols": [
+        "avui::plugins::HookOutcome",
+        "avui::plugins::HookTarget",
+        "avui::plugins::LifecycleCoordinator",
+        "avui::plugins::LifecycleRunReport",
+        "avui::plugins::is_lifecycle_hook_name",
+        "avui::plugins::kDefaultHookTimeoutSeconds",
+        "avui::plugins::kDefaultLifecycleMaxTargets",
+        "avui::plugins::kHookBoundCode",
+        "avui::plugins::kHookFailedCode",
+        "avui::plugins::kHookInvalidCode",
+        "avui::plugins::kHookTimeoutCode",
+        "avui::plugins::kLifecycleHookOnAppStart",
+        "avui::plugins::kLifecycleHookOnAppStop",
+        "avui::plugins::kLifecycleHookOnCompatCheck",
+        "avui::plugins::kLifecycleHookOnRegister",
+        "avui::plugins::kLifecycleHookOnReload",
+        "avui::plugins::kLifecycleHookOnValidate",
+        "avui::plugins::kMaxLifecycleTargetBound",
+        "avui::plugins::kStartRolledBackCode"
       ],
       "tier": "public-cpp-api"
     },
@@ -3299,15 +3361,15 @@
   "summary": {
     "apiStability": {
       "internal": 4,
-      "provisional": 428,
+      "provisional": 476,
       "stable": 1608
     },
-    "headers": 179,
-    "symbols": 2040,
+    "headers": 181,
+    "symbols": 2088,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 179,
+      "public-cpp-api": 181,
       "stable-c-abi": 0
     }
   },
@@ -11768,6 +11830,30 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::HookOutcome"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::HookTarget"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "class",
+      "name": "avui::plugins::LifecycleCoordinator"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::LifecycleRunReport"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/plugins/registry.hpp",
       "kind": "struct",
       "name": "avui::plugins::OverrideRecord"
@@ -11876,6 +11962,42 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::ServiceCloseReport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "class",
+      "name": "avui::plugins::ServiceContainer"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::ServiceOverrideDiagnostic"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "struct",
+      "name": "avui::plugins::ServiceRegistration"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "class",
+      "name": "avui::plugins::ServiceResolver"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "enum",
+      "name": "avui::plugins::ServiceScope"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/plugins/entry.hpp",
       "kind": "enum",
       "name": "avui::plugins::TrustIsolation"
@@ -11930,6 +12052,12 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "function",
+      "name": "avui::plugins::fail_service"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/plugins/semver.hpp",
       "kind": "function",
       "name": "avui::plugins::framework_range_valid"
@@ -11954,6 +12082,12 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "function",
+      "name": "avui::plugins::is_lifecycle_hook_name"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/plugins/plugin_boundary.hpp",
       "kind": "value",
       "name": "avui::plugins::kClassificationAvuiError"
@@ -11972,9 +12106,33 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kDefaultHookTimeoutSeconds"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kDefaultLifecycleMaxTargets"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/plugins/registry.hpp",
       "kind": "value",
       "name": "avui::plugins::kDefaultMaxEntriesPerRegistry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kDefaultMaxResolutionDepth"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kDefaultMaxServicesPerScope"
     },
     {
       "apiStability": "provisional",
@@ -11990,6 +12148,12 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookBoundCode"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/plugins/plugin_boundary.hpp",
       "kind": "value",
       "name": "avui::plugins::kHookCallback"
@@ -11999,6 +12163,18 @@
       "header": "avui/plugins/plugin_boundary.hpp",
       "kind": "value",
       "name": "avui::plugins::kHookFactory"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookFailedCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookInvalidCode"
     },
     {
       "apiStability": "provisional",
@@ -12035,6 +12211,48 @@
       "header": "avui/plugins/plugin_boundary.hpp",
       "kind": "value",
       "name": "avui::plugins::kHookOnValidate"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kHookTimeoutCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kLifecycleHookOnAppStart"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kLifecycleHookOnAppStop"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kLifecycleHookOnCompatCheck"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kLifecycleHookOnRegister"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kLifecycleHookOnReload"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kLifecycleHookOnValidate"
     },
     {
       "apiStability": "provisional",
@@ -12110,6 +12328,12 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxLifecycleTargetBound"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/plugins/entry.hpp",
       "kind": "value",
       "name": "avui::plugins::kMaxNameBytes"
@@ -12158,9 +12382,39 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxResolutionDepthBound"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/plugins/entry.hpp",
       "kind": "value",
       "name": "avui::plugins::kMaxSafeTextBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxServiceContextKeys"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxServiceKeyBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxServiceSummaryBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kMaxServicesPerScopeBound"
     },
     {
       "apiStability": "provisional",
@@ -12188,9 +12442,93 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceBoundCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceClosedCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceConstructionFailedCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceCycleCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceDepthCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceDisposalCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceDuplicateCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceErrorCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceInvalidInstanceCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceLifetimeCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceMissingCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kServiceScopeMismatchCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/lifecycle.hpp",
+      "kind": "value",
+      "name": "avui::plugins::kStartRolledBackCode"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/plugins/plugin_boundary.hpp",
       "kind": "function",
       "name": "avui::plugins::make_hook_site"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "function",
+      "name": "avui::plugins::make_registration"
     },
     {
       "apiStability": "provisional",
@@ -12257,6 +12595,18 @@
       "header": "avui/plugins/entry.hpp",
       "kind": "function",
       "name": "avui::plugins::safe_text"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "function",
+      "name": "avui::plugins::service_scope_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/plugins/container.hpp",
+      "kind": "function",
+      "name": "avui::plugins::service_scope_rank"
     },
     {
       "apiStability": "provisional",
