@@ -1,0 +1,170 @@
+{
+  "schema": "avui.ahp-reducer-corpus/v1",
+  "description": "Shared pure-reducer corpus for the canonical transcript channel. Both AVUI/C++ and AVUI/Python AHP cores MUST reduce every case identically (AVUI-AHP-003/015). The transcript state shape is {\"messages\": [...], \"system\": [...]}; the reducer is total (unknown kinds and retracts of missing ids are no-ops) so reconnect replay is always defined.",
+  "cases": [
+    {
+      "name": "append-first-message",
+      "initial": {"messages": [], "system": []},
+      "action": {
+        "origin": {"clientId": "C", "ordinal": 1},
+        "baseSequence": 0,
+        "kind": "message.append",
+        "payload": {"id": "c1", "text": "hello"}
+      },
+      "expected": {
+        "messages": [
+          {"id": "c1", "text": "hello", "origin": {"clientId": "C", "ordinal": 1}}
+        ],
+        "system": []
+      }
+    },
+    {
+      "name": "append-preserves-order",
+      "initial": {
+        "messages": [
+          {"id": "c1", "text": "hello", "origin": {"clientId": "C", "ordinal": 1}}
+        ],
+        "system": []
+      },
+      "action": {
+        "origin": {"clientId": "D", "ordinal": 2},
+        "baseSequence": 1,
+        "kind": "message.append",
+        "payload": {"id": "d2", "text": "second"}
+      },
+      "expected": {
+        "messages": [
+          {"id": "c1", "text": "hello", "origin": {"clientId": "C", "ordinal": 1}},
+          {"id": "d2", "text": "second", "origin": {"clientId": "D", "ordinal": 2}}
+        ],
+        "system": []
+      }
+    },
+    {
+      "name": "retract-existing",
+      "initial": {
+        "messages": [
+          {"id": "m1", "text": "pinned?", "origin": {"clientId": "C", "ordinal": 3}},
+          {"id": "m2", "text": "keep", "origin": {"clientId": "C", "ordinal": 4}}
+        ],
+        "system": []
+      },
+      "action": {
+        "origin": {"clientId": "D", "ordinal": 5},
+        "baseSequence": 4,
+        "kind": "message.retract",
+        "payload": {"id": "m1"}
+      },
+      "expected": {
+        "messages": [
+          {"id": "m2", "text": "keep", "origin": {"clientId": "C", "ordinal": 4}}
+        ],
+        "system": []
+      }
+    },
+    {
+      "name": "retract-missing-is-noop",
+      "initial": {
+        "messages": [
+          {"id": "m2", "text": "keep", "origin": {"clientId": "C", "ordinal": 4}}
+        ],
+        "system": []
+      },
+      "action": {
+        "origin": {"clientId": "D", "ordinal": 6},
+        "baseSequence": 5,
+        "kind": "message.retract",
+        "payload": {"id": "gone"}
+      },
+      "expected": {
+        "messages": [
+          {"id": "m2", "text": "keep", "origin": {"clientId": "C", "ordinal": 4}}
+        ],
+        "system": []
+      }
+    },
+    {
+      "name": "system-note",
+      "initial": {"messages": [], "system": []},
+      "action": {
+        "origin": {"clientId": "host", "ordinal": 1},
+        "baseSequence": 2,
+        "kind": "system.note",
+        "payload": {"text": "action C#10 rejected as stale", "traceId": "trace-reconnect-1"}
+      },
+      "expected": {
+        "messages": [],
+        "system": [
+          {"text": "action C#10 rejected as stale", "traceId": "trace-reconnect-1"}
+        ]
+      }
+    },
+    {
+      "name": "unknown-kind-is-noop",
+      "initial": {"messages": [], "system": []},
+      "action": {
+        "origin": {"clientId": "C", "ordinal": 7},
+        "baseSequence": 3,
+        "kind": "unknown.kind",
+        "payload": {"anything": true}
+      },
+      "expected": {"messages": [], "system": []}
+    }
+  ],
+  "preconditions": [
+    {
+      "name": "retract-unpinned-allowed",
+      "state": {
+        "messages": [
+          {"id": "m1", "text": "draft", "origin": {"clientId": "C", "ordinal": 1}}
+        ],
+        "system": []
+      },
+      "action": {
+        "origin": {"clientId": "C", "ordinal": 2},
+        "baseSequence": 1,
+        "kind": "message.retract",
+        "payload": {"id": "m1"}
+      },
+      "allowed": true
+    },
+    {
+      "name": "retract-pinned-denied",
+      "state": {
+        "messages": [
+          {"id": "p1", "text": "pinned", "pinned": true, "origin": {"clientId": "host", "ordinal": 1}}
+        ],
+        "system": []
+      },
+      "action": {
+        "origin": {"clientId": "C", "ordinal": 3},
+        "baseSequence": 1,
+        "kind": "message.retract",
+        "payload": {"id": "p1"}
+      },
+      "allowed": false
+    },
+    {
+      "name": "retract-missing-denied-by-precondition",
+      "state": {"messages": [], "system": []},
+      "action": {
+        "origin": {"clientId": "C", "ordinal": 4},
+        "baseSequence": 1,
+        "kind": "message.retract",
+        "payload": {"id": "gone"}
+      },
+      "allowed": false
+    },
+    {
+      "name": "append-always-allowed",
+      "state": {"messages": [], "system": []},
+      "action": {
+        "origin": {"clientId": "C", "ordinal": 5},
+        "baseSequence": 1,
+        "kind": "message.append",
+        "payload": {"id": "x", "text": "y"}
+      },
+      "allowed": true
+    }
+  ]
+}

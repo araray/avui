@@ -3,6 +3,82 @@
   "generated_by": "scripts/generate_cpp_api_surface.py",
   "headers": [
     {
+      "apiStability": "provisional",
+      "path": "avui/ahp/channel.hpp",
+      "symbols": [
+        "avui::ahp::AcceptedAction",
+        "avui::ahp::AhpChannelDeclaration",
+        "avui::ahp::ChannelCatchUp",
+        "avui::ahp::ChannelLog",
+        "avui::ahp::ChannelSnapshot",
+        "avui::ahp::PeerMessage",
+        "avui::ahp::kMaxAhpActionAuditRecords",
+        "avui::ahp::stale_action_error"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/ahp/client.hpp",
+      "symbols": [
+        "avui::Queue",
+        "avui::ahp::AhpChannelExpectation",
+        "avui::ahp::AhpChannelStatus",
+        "avui::ahp::AhpClientCore",
+        "avui::ahp::AhpClientOpenResult",
+        "avui::ahp::AhpClientOptions",
+        "avui::ahp::AhpHostHello",
+        "avui::ahp::AhpRejectionRecord"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/ahp/host.hpp",
+      "symbols": [
+        "avui::ahp::AhpActionAuditRecord",
+        "avui::ahp::AhpHostCore",
+        "avui::ahp::AhpHostOptions",
+        "avui::ahp::AhpNegotiationResult",
+        "avui::ahp::AhpPeerHello",
+        "avui::ahp::AhpPeerView"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/ahp/reducer.hpp",
+      "symbols": [
+        "avui::ahp::ActionOrigin",
+        "avui::ahp::ChannelAction",
+        "avui::ahp::ChannelPrecondition",
+        "avui::ahp::ChannelReducer",
+        "avui::ahp::ReducerBounds",
+        "avui::ahp::json_bytes",
+        "avui::ahp::kHostClientId",
+        "avui::ahp::kMaxActionKindChars",
+        "avui::ahp::kMaxActionPayloadBytes",
+        "avui::ahp::kMaxChannelUriChars",
+        "avui::ahp::kMaxClientIdChars",
+        "avui::ahp::kMaxDiagnosticChars",
+        "avui::ahp::sanitize_identifier_component",
+        "avui::ahp::validate_channel_uri"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/ahp/version.hpp",
+      "symbols": [
+        "avui::ahp::AhpError",
+        "avui::ahp::SemanticVersion",
+        "avui::ahp::VersionRange",
+        "avui::ahp::kAhpProtocolVersion",
+        "avui::ahp::negotiate_version"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/backend/ansi_vt.hpp",
       "symbols": [
@@ -3486,15 +3562,15 @@
   "summary": {
     "apiStability": {
       "internal": 5,
-      "provisional": 565,
+      "provisional": 606,
       "stable": 1608
     },
-    "headers": 186,
-    "symbols": 2178,
+    "headers": 191,
+    "symbols": 2219,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 186,
+      "public-cpp-api": 191,
       "stable-c-abi": 0
     }
   },
@@ -4095,6 +4171,12 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "class",
+      "name": "avui::Queue"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/control/adapter_host.hpp",
       "kind": "class",
       "name": "avui::Queue"
@@ -4686,6 +4768,246 @@
       "header": "avui/runtime/worker_process.hpp",
       "kind": "enum",
       "name": "avui::WindowsWorkerReadStatus"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AcceptedAction"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::ActionOrigin"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpActionAuditRecord"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpChannelDeclaration"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpChannelExpectation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpChannelStatus"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpClientCore"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpClientOpenResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpClientOptions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/version.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpHostCore"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpHostHello"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpHostOptions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpNegotiationResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpPeerHello"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpPeerView"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpRejectionRecord"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::ChannelAction"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::ChannelCatchUp"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "class",
+      "name": "avui::ahp::ChannelLog"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "alias",
+      "name": "avui::ahp::ChannelPrecondition"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "alias",
+      "name": "avui::ahp::ChannelReducer"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::ChannelSnapshot"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::PeerMessage"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::ReducerBounds"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/version.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::SemanticVersion"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/version.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::VersionRange"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "function",
+      "name": "avui::ahp::json_bytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/version.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kAhpProtocolVersion"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kHostClientId"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxActionKindChars"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxActionPayloadBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxAhpActionAuditRecords"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxChannelUriChars"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxClientIdChars"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxDiagnosticChars"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/version.hpp",
+      "kind": "function",
+      "name": "avui::ahp::negotiate_version"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "function",
+      "name": "avui::ahp::sanitize_identifier_component"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "function",
+      "name": "avui::ahp::stale_action_error"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "function",
+      "name": "avui::ahp::validate_channel_uri"
     },
     {
       "apiStability": "stable",

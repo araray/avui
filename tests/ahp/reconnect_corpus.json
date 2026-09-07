@@ -1,0 +1,103 @@
+{
+  "schema": "avui.ahp-reconnect-corpus/v1",
+  "description": "The §11.5.3 worked example, machine-readable and shared by both runtimes (AVUI-AHP-005/010/011/015). Client C disconnects at head 128 with two write-ahead optimistic actions; while C is away the host accepts D's actions as 129-131 and compacts; C reconnects, takes snapshot catch-up at 131, rebases and resubmits; C#9 is accepted as 132, C#10 is rejected stale with the current head in the error context.",
+  "channel": "ahp://session/s1/channel/transcript",
+  "stabilityIndex": 1,
+  "clientId": "C",
+  "stateAtDisconnect": {
+    "sequence": 128,
+    "state": {
+      "messages": [
+        {"id": "m1", "text": "draft to retract", "origin": {"clientId": "C", "ordinal": 8}}
+      ],
+      "system": []
+    }
+  },
+  "pendingAtDisconnect": [
+    {
+      "origin": {"clientId": "C", "ordinal": 9},
+      "baseSequence": 128,
+      "kind": "message.append",
+      "payload": {"id": "c9", "text": "hello"}
+    },
+    {
+      "origin": {"clientId": "C", "ordinal": 10},
+      "baseSequence": 128,
+      "kind": "message.retract",
+      "payload": {"id": "m1"}
+    }
+  ],
+  "interimActions": [
+    {
+      "sequence": 129,
+      "action": {
+        "origin": {"clientId": "D", "ordinal": 1},
+        "baseSequence": 128,
+        "kind": "message.append",
+        "payload": {"id": "d1", "text": "hi from D"}
+      }
+    },
+    {
+      "sequence": 130,
+      "action": {
+        "origin": {"clientId": "D", "ordinal": 2},
+        "baseSequence": 129,
+        "kind": "message.append",
+        "payload": {"id": "d2", "text": "second"}
+      }
+    },
+    {
+      "sequence": 131,
+      "action": {
+        "origin": {"clientId": "D", "ordinal": 3},
+        "baseSequence": 130,
+        "kind": "message.retract",
+        "payload": {"id": "m1"}
+      }
+    }
+  ],
+  "snapshot": {
+    "sequence": 131,
+    "state": {
+      "messages": [
+        {"id": "d1", "text": "hi from D", "origin": {"clientId": "D", "ordinal": 1}},
+        {"id": "d2", "text": "second", "origin": {"clientId": "D", "ordinal": 2}}
+      ],
+      "system": []
+    }
+  },
+  "resubmissions": [
+    {
+      "origin": {"clientId": "C", "ordinal": 9},
+      "baseSequence": 131,
+      "kind": "message.append",
+      "payload": {"id": "c9", "text": "hello"},
+      "expect": {"outcome": "accepted", "sequence": 132}
+    },
+    {
+      "origin": {"clientId": "C", "ordinal": 10},
+      "baseSequence": 131,
+      "kind": "message.retract",
+      "payload": {"id": "m1"},
+      "expect": {
+        "outcome": "stale",
+        "code": "action.stale",
+        "retryable": true,
+        "currentHead": 132
+      }
+    }
+  ],
+  "final": {
+    "head": 132,
+    "state": {
+      "messages": [
+        {"id": "d1", "text": "hi from D", "origin": {"clientId": "D", "ordinal": 1}},
+        {"id": "d2", "text": "second", "origin": {"clientId": "D", "ordinal": 2}},
+        {"id": "c9", "text": "hello", "origin": {"clientId": "C", "ordinal": 9}}
+      ],
+      "system": []
+    },
+    "provisionalOrdinals": [],
+    "rejectedOrdinals": [10]
+  }
+}
