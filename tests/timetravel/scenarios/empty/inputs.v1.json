@@ -1,0 +1,1 @@
+{"$schema":"avui.time-travel-inputs/v1","bounds":{},"captures":[],"evidenceCount":0,"recorder":{"application":{"id":"com.example.avui-hello","version":"1.0.0"},"configuration":null,"implementation":{"name":"avui-cpp","version":"0.0.0"},"maxBytes":262144},"redactionPolicy":null,"scenario":"empty","script":[]}
