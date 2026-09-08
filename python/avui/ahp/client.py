@@ -229,6 +229,13 @@ class AhpClientCore:
     def set_frame_observer(self, observer: FrameObserver | None) -> None:
         self._observer = observer
 
+    @property
+    def own_client_id(self) -> str:
+        """Durable client id for action origins; the wire layer declares it
+        as the initialize clientId so host-assigned origins match the
+        client's write-ahead log across reconnects (AVUI-AHP-005/014)."""
+        return self._own_client_id
+
     def attach_channel(self, expectation: AhpChannelExpectation) -> None:
         uri = validate_channel_uri(expectation.uri)
         if not callable(expectation.reducer):
