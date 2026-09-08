@@ -167,6 +167,12 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/layout/containers.cpp
     src/layout/engine.cpp
     src/text/utf8.cpp
+    # B05 U1: Unicode provider selection (guards pick bundled by
+    # default; K1 owns the AVUI_UNICODE option and ICU wiring).
+    src/text/ucd_bundled.cpp
+    src/text/ucd_icu.cpp
+    src/text/unicode_impl_bundled.cpp
+    src/text/unicode_impl_icu.cpp
     src/text/grapheme.cpp
     src/text/width.cpp
     src/text/sanitize.cpp
