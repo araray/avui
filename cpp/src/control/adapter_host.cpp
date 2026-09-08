@@ -505,27 +505,38 @@ bool AdapterSessionApi::submit(ControlEnvelope envelope,
         completion(std::move(outcome));
       };
 
+  // The dispatcher may complete a denied request inline
+  // (complete_before_queue runs the wrapped completion synchronously), and
+  // the wrapped completion re-acquires the seam mutex to release accounting,
+  // so the dispatcher must always be entered with the seam lock released.
+  auto rollback_accounting = [&] {
+    std::lock_guard<std::mutex> guard(state_->mutex);
+    const auto adapter_it = state_->tracks.find(adapter_name_);
+    if (adapter_it == state_->tracks.end()) {
+      return;
+    }
+    const auto session_it = adapter_it->second.find(*session_id);
+    if (session_it == adapter_it->second.end()) {
+      return;
+    }
+    if (is_watch && session_it->second.active_subscriptions > 0) {
+      --session_it->second.active_subscriptions;
+    }
+    if (cancellation) {
+      session_it->second.cancellation_tokens.erase(*cancellation);
+    }
+  };
+  lock.unlock();
   bool accepted = false;
   try {
     accepted =
         host->dispatcher().submit(std::move(envelope), std::move(wrapped));
   } catch (...) {
-    if (is_watch && track->active_subscriptions > 0) {
-      --track->active_subscriptions;
-    }
-    if (cancellation) {
-      track->cancellation_tokens.erase(*cancellation);
-    }
-    lock.unlock();
+    rollback_accounting();
     throw;
   }
   if (!accepted) {
-    if (is_watch && track->active_subscriptions > 0) {
-      --track->active_subscriptions;
-    }
-    if (cancellation) {
-      track->cancellation_tokens.erase(*cancellation);
-    }
+    rollback_accounting();
   }
   return accepted;
 }
