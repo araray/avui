@@ -1,0 +1,264 @@
+{
+  "schema": "avui.ahp-transport-corpus/v1",
+  "description": "Shared cross-runtime wire corpus for the AHP transport matrix (AVUI-AHP-013, AVUI-CTL-019/020). Both the C++ and Python AHP transports consume these cases byte-for-byte: the JSON-RPC document vocabulary carried over wss and IPC, the RFC 6455 frame behavior for the remote row, and the length-prefixed local IPC/message-port framing. Large inputs are synthesized from {fill, count} generators.",
+  "jsonrpc": {
+    "methods": {
+      "clientToHost": [
+        "ahp.initialize",
+        "ahp.subscribe",
+        "ahp.unsubscribe",
+        "ahp.action",
+        "ahp.goodbye"
+      ],
+      "hostToClient": [
+        "ahp.message"
+      ]
+    },
+    "documents": [
+      {
+        "name": "initialize-request",
+        "document": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "ahp.initialize",
+          "params": {
+            "client": {
+              "name": "canvas-host",
+              "version": "1.0",
+              "transport": "wss",
+              "origin": "wss://host.example:9443"
+            },
+            "clientId": "canvas-1",
+            "supported": {
+              "minimum": "0.8.0",
+              "maximum": "0.8.0"
+            },
+            "lastAccepted": {
+              "ahp://session/s1/channel/transcript": 7
+            }
+          }
+        },
+        "expect": "valid"
+      },
+      {
+        "name": "subscribe-request",
+        "document": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "ahp.subscribe",
+          "params": {
+            "channel": "ahp://session/s1/channel/transcript",
+            "lastAccepted": 7
+          }
+        },
+        "expect": "valid"
+      },
+      {
+        "name": "action-request",
+        "document": {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "ahp.action",
+          "params": {
+            "channel": "ahp://session/s1/channel/transcript",
+            "kind": "append",
+            "payload": {
+              "text": "hello"
+            },
+            "ordinal": 8,
+            "baseSequence": 7,
+            "traceId": "trace-1"
+          }
+        },
+        "expect": "valid"
+      },
+      {
+        "name": "host-message-notification",
+        "document": {
+          "jsonrpc": "2.0",
+          "method": "ahp.message",
+          "params": {
+            "type": "ahp.action",
+            "channel": "ahp://session/s1/channel/transcript",
+            "traceId": "trace-1",
+            "action": {
+              "sequence": 8,
+              "action": {
+                "origin": {
+                  "clientId": "canvas-1",
+                  "ordinal": 8
+                },
+                "baseSequence": 7,
+                "kind": "append",
+                "payload": {
+                  "text": "hello"
+                }
+              }
+            }
+          }
+        },
+        "expect": "valid"
+      },
+      {
+        "name": "wrong-jsonrpc-version",
+        "document": {
+          "jsonrpc": "1.0",
+          "id": 1,
+          "method": "ahp.initialize",
+          "params": {}
+        },
+        "expect": "error",
+        "error": "invalid-request"
+      },
+      {
+        "name": "unknown-method",
+        "document": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "ahp.exec",
+          "params": {}
+        },
+        "expect": "error",
+        "error": "method-not-found"
+      },
+      {
+        "name": "batch-rejected",
+        "document": [
+          {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "ahp.initialize",
+            "params": {}
+          }
+        ],
+        "expect": "error",
+        "error": "invalid-request"
+      },
+      {
+        "name": "action-missing-ordinal",
+        "document": {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "ahp.action",
+          "params": {
+            "channel": "ahp://session/s1/channel/transcript",
+            "kind": "append",
+            "payload": {},
+            "baseSequence": 7
+          }
+        },
+        "expect": "error",
+        "error": "invalid-params"
+      }
+    ]
+  },
+  "websocket": {
+    "note": "Frame codec semantics are identical to the MCP row; this section pins the AHP-side role expectations.",
+    "frames": [
+      {
+        "name": "server-accepts-masked-text",
+        "role": "server",
+        "chunks": [
+          "818537fa213d7f9f4d5158"
+        ],
+        "expect": "messages",
+        "messages": [
+          "Hello"
+        ]
+      },
+      {
+        "name": "unmasked-from-client-rejected",
+        "role": "server",
+        "chunks": [
+          "810548656c6c6f"
+        ],
+        "expect": "error",
+        "error": "protocol",
+        "closeCode": 1002
+      },
+      {
+        "name": "oversized-message-rejected",
+        "role": "server",
+        "chunks": [
+          {
+            "hexPrefix": "827e0400",
+            "fill": "B",
+            "count": 1024,
+            "mask": "37fa213d"
+          }
+        ],
+        "limit_bytes": 512,
+        "expect": "error",
+        "error": "too-large",
+        "closeCode": 1009
+      }
+    ]
+  },
+  "ipc": {
+    "framing": "length-prefixed-4be",
+    "cases": [
+      {
+        "name": "valid-frame",
+        "input": {
+          "hexPrefix": "00000028",
+          "text": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"
+        },
+        "expect": "messages",
+        "messages": [
+          "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"
+        ]
+      },
+      {
+        "name": "two-frames-one-read",
+        "input": {
+          "segments": [
+            {
+              "hex": "00000028",
+              "text": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"
+            },
+            {
+              "hex": "00000028",
+              "text": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"
+            }
+          ]
+        },
+        "expect": "messages",
+        "messages": [
+          "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}",
+          "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"
+        ]
+      },
+      {
+        "name": "partial-length-buffered",
+        "input": {
+          "hex": "0000"
+        },
+        "expect": "pending"
+      },
+      {
+        "name": "partial-payload-buffered",
+        "input": {
+          "hex": "000000287b226a736f6e727063"
+        },
+        "expect": "pending"
+      },
+      {
+        "name": "oversized-declared-length",
+        "input": {
+          "hex": "00010000"
+        },
+        "limit_bytes": 1024,
+        "expect": "error",
+        "error": "message-too-large"
+      },
+      {
+        "name": "zero-length-rejected",
+        "input": {
+          "hex": "00000000"
+        },
+        "expect": "error",
+        "error": "malformed-frame"
+      }
+    ]
+  }
+}

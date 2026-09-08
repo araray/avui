@@ -3,6 +3,120 @@
   "generated_by": "scripts/generate_cpp_api_surface.py",
   "headers": [
     {
+      "apiStability": "provisional",
+      "path": "avui/ahp/channel.hpp",
+      "symbols": [
+        "avui::ahp::AcceptedAction",
+        "avui::ahp::AhpChannelDeclaration",
+        "avui::ahp::ChannelCatchUp",
+        "avui::ahp::ChannelLog",
+        "avui::ahp::ChannelSnapshot",
+        "avui::ahp::PeerMessage",
+        "avui::ahp::kMaxAhpActionAuditRecords",
+        "avui::ahp::stale_action_error"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/ahp/client.hpp",
+      "symbols": [
+        "avui::Queue",
+        "avui::ahp::AhpChannelExpectation",
+        "avui::ahp::AhpChannelStatus",
+        "avui::ahp::AhpClientCore",
+        "avui::ahp::AhpClientOpenResult",
+        "avui::ahp::AhpClientOptions",
+        "avui::ahp::AhpHostHello",
+        "avui::ahp::AhpRejectionRecord"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/ahp/host.hpp",
+      "symbols": [
+        "avui::ahp::AhpActionAuditRecord",
+        "avui::ahp::AhpHostCore",
+        "avui::ahp::AhpHostOptions",
+        "avui::ahp::AhpNegotiationResult",
+        "avui::ahp::AhpPeerHello",
+        "avui::ahp::AhpPeerView"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/ahp/reducer.hpp",
+      "symbols": [
+        "avui::ahp::ActionOrigin",
+        "avui::ahp::ChannelAction",
+        "avui::ahp::ChannelPrecondition",
+        "avui::ahp::ChannelReducer",
+        "avui::ahp::ReducerBounds",
+        "avui::ahp::json_bytes",
+        "avui::ahp::kHostClientId",
+        "avui::ahp::kMaxActionKindChars",
+        "avui::ahp::kMaxActionPayloadBytes",
+        "avui::ahp::kMaxChannelUriChars",
+        "avui::ahp::kMaxClientIdChars",
+        "avui::ahp::kMaxDiagnosticChars",
+        "avui::ahp::sanitize_identifier_component",
+        "avui::ahp::validate_channel_uri"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/ahp/transport.hpp",
+      "symbols": [
+        "avui::ahp::AhpByteStream",
+        "avui::ahp::AhpClientCredentials",
+        "avui::ahp::AhpClientWire",
+        "avui::ahp::AhpConnectionView",
+        "avui::ahp::AhpCredentialVerifier",
+        "avui::ahp::AhpGrantIssuer",
+        "avui::ahp::AhpIpcClientTransport",
+        "avui::ahp::AhpIpcFraming",
+        "avui::ahp::AhpIpcHostTransport",
+        "avui::ahp::AhpPeerCredentialCheck",
+        "avui::ahp::AhpStreamConnector",
+        "avui::ahp::AhpStreamListener",
+        "avui::ahp::AhpTlsTerminator",
+        "avui::ahp::AhpTransportError",
+        "avui::ahp::AhpTransportLimits",
+        "avui::ahp::AhpWsCodec",
+        "avui::ahp::AhpWsError",
+        "avui::ahp::AhpWsEvent",
+        "avui::ahp::AhpWsEventKind",
+        "avui::ahp::AhpWsRole",
+        "avui::ahp::AhpWssClientTransport",
+        "avui::ahp::AhpWssHostTransport",
+        "avui::ahp::ahp_ipc_platform_transport",
+        "avui::ahp::ahp_websocket_accept_key",
+        "avui::ahp::detail::AhpHostPeerRouter",
+        "avui::ahp::kAhpRpcAction",
+        "avui::ahp::kAhpRpcGoodbye",
+        "avui::ahp::kAhpRpcInitialize",
+        "avui::ahp::kAhpRpcMessage",
+        "avui::ahp::kAhpRpcSubscribe",
+        "avui::ahp::kAhpRpcUnsubscribe"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/ahp/version.hpp",
+      "symbols": [
+        "avui::ahp::AhpError",
+        "avui::ahp::SemanticVersion",
+        "avui::ahp::VersionRange",
+        "avui::ahp::kAhpProtocolVersion",
+        "avui::ahp::negotiate_version"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/backend/ansi_vt.hpp",
       "symbols": [
@@ -485,6 +599,32 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/control/adapter_host.hpp",
+      "symbols": [
+        "avui::Queue",
+        "avui::Scheduler",
+        "avui::control::AdapterDescriptor",
+        "avui::control::AdapterHost",
+        "avui::control::AdapterHostError",
+        "avui::control::AdapterHostLimits",
+        "avui::control::AdapterHostSnapshot",
+        "avui::control::AdapterLifecycleRecord",
+        "avui::control::AdapterSessionApi",
+        "avui::control::AdapterSessionView",
+        "avui::control::ApprovalRegistry",
+        "avui::control::AuditLog",
+        "avui::control::ControlAdapter",
+        "avui::control::detail::AdapterHostShared",
+        "avui::control::kDefaultAdapterRequestWindowLimit",
+        "avui::control::kDefaultAdapterRequestWindowMs",
+        "avui::control::kDefaultMaxAdapterSessions",
+        "avui::control::kDefaultMaxAdapterSubscriptions",
+        "avui::control::kMaximumAdapterLifecycleRecords"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/control/approval.hpp",
       "symbols": [
@@ -550,6 +690,7 @@
         "avui::control::control_grants",
         "avui::control::control_operations",
         "avui::control::current_implementation_capability_profile",
+        "avui::control::current_implementation_capability_profile_v2",
         "avui::control::kCapabilityProfile",
         "avui::control::kControlEnvelope",
         "avui::control::kDefaultMaxEnvelopeBytes",
@@ -672,6 +813,34 @@
         "avui::control::CapabilityPolicyRequest",
         "avui::control::CapabilityPolicyVerdict",
         "avui::control::to_string"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/control/recording.hpp",
+      "symbols": [
+        "avui::control::AhpRecordEntry",
+        "avui::control::ApprovalRecordEntry",
+        "avui::control::EnvelopeRecord",
+        "avui::control::LoadedProtocolRecording",
+        "avui::control::ProtocolRecordHeader",
+        "avui::control::ProtocolRecorder",
+        "avui::control::ProtocolRecordingError",
+        "avui::control::ProtocolReplayReport",
+        "avui::control::ReplayHooks",
+        "avui::control::decode_protocol_recording",
+        "avui::control::kAbsoluteMaxProtocolRecordBytes",
+        "avui::control::kDefaultMaxProtocolRecordBytes",
+        "avui::control::kMinimumMaxProtocolRecordBytes",
+        "avui::control::kProtocolRecordSchema",
+        "avui::control::kProtocolReplaySchema",
+        "avui::control::kReplayDiverged",
+        "avui::control::kReplayInvalid",
+        "avui::control::kReplayVerified",
+        "avui::control::load_protocol_recording",
+        "avui::control::replay_protocol",
+        "avui::control::replay_protocol_file"
       ],
       "tier": "public-cpp-api"
     },
@@ -1452,6 +1621,137 @@
         "avui::layout::resolve_bound",
         "avui::layout::to_json",
         "avui::layout::to_string"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/mcp/client.hpp",
+      "symbols": [
+        "avui::mcp::ImportedPrompt",
+        "avui::mcp::ImportedResource",
+        "avui::mcp::ImportedTool",
+        "avui::mcp::McpClientAdapter",
+        "avui::mcp::McpClientCore",
+        "avui::mcp::McpClientError",
+        "avui::mcp::McpClientStatus",
+        "avui::mcp::McpImportPolicy",
+        "avui::mcp::McpImportSurface",
+        "avui::mcp::McpServerDescriptor",
+        "avui::mcp::McpTransport",
+        "avui::mcp::kImportRiskCatalog"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/mcp/projection.hpp",
+      "symbols": [
+        "avui::mcp::CommandToolField",
+        "avui::mcp::CommandToolSource",
+        "avui::mcp::McpPageSlice",
+        "avui::mcp::McpProjectionError",
+        "avui::mcp::McpPromptArgument",
+        "avui::mcp::McpPromptTemplate",
+        "avui::mcp::McpRegistryGeneration",
+        "avui::mcp::McpServerExposure",
+        "avui::mcp::annotations_for",
+        "avui::mcp::command_tool_descriptor",
+        "avui::mcp::decode_page_cursor",
+        "avui::mcp::encode_page_cursor",
+        "avui::mcp::expand_prompt",
+        "avui::mcp::kMcpResourceClasses",
+        "avui::mcp::kNonToolOperations",
+        "avui::mcp::kOperationToolPrefix",
+        "avui::mcp::kToolAddressDescription",
+        "avui::mcp::operation_tool_descriptor",
+        "avui::mcp::page_slice",
+        "avui::mcp::prompt_descriptor",
+        "avui::mcp::render_result_text",
+        "avui::mcp::resource_descriptor",
+        "avui::mcp::resource_read_operation",
+        "avui::mcp::resource_watch_admitted",
+        "avui::mcp::tool_result_payload"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/mcp/protocol.hpp",
+      "symbols": [
+        "avui::mcp::McpLimits",
+        "avui::mcp::McpProtocolError",
+        "avui::mcp::control_error_data",
+        "avui::mcp::decode_message",
+        "avui::mcp::decode_message_bytes",
+        "avui::mcp::error_from_control",
+        "avui::mcp::error_from_protocol_failure",
+        "avui::mcp::error_response",
+        "avui::mcp::is_notification",
+        "avui::mcp::kJsonRpcInternalError",
+        "avui::mcp::kJsonRpcInvalidParams",
+        "avui::mcp::kJsonRpcInvalidRequest",
+        "avui::mcp::kJsonRpcMethodNotFound",
+        "avui::mcp::kJsonRpcParseError",
+        "avui::mcp::kJsonRpcRequestCancelled",
+        "avui::mcp::kJsonRpcServerError",
+        "avui::mcp::kMcpBaseline",
+        "avui::mcp::kMcpCompat",
+        "avui::mcp::kMcpJsonRpcVersion",
+        "avui::mcp::negotiate_version",
+        "avui::mcp::request_id",
+        "avui::mcp::request_protocol_version",
+        "avui::mcp::result_response",
+        "avui::mcp::session_metadata"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/mcp/server.hpp",
+      "symbols": [
+        "avui::mcp::CancelRequest",
+        "avui::mcp::CommandSourceProvider",
+        "avui::mcp::GrantIssuer",
+        "avui::mcp::McpServerAdapter",
+        "avui::mcp::McpServerCore",
+        "avui::mcp::McpServerError",
+        "avui::mcp::McpServerInfo",
+        "avui::mcp::NotificationSink",
+        "avui::mcp::PumpFn",
+        "avui::mcp::RejectSession"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/mcp/transport.hpp",
+      "symbols": [
+        "avui::mcp::ClientCredentialProvider",
+        "avui::mcp::HttpRequestHead",
+        "avui::mcp::McpConnectionView",
+        "avui::mcp::McpHttpServerConfig",
+        "avui::mcp::McpServerCore",
+        "avui::mcp::McpStdioServerTransport",
+        "avui::mcp::McpStreamableHttpClientTransport",
+        "avui::mcp::McpStreamableHttpServerTransport",
+        "avui::mcp::McpTransportError",
+        "avui::mcp::McpTransportLimits",
+        "avui::mcp::PeerCredentialVerifier",
+        "avui::mcp::TlsTerminator",
+        "avui::mcp::TransportByteStream",
+        "avui::mcp::TransportConnector",
+        "avui::mcp::TransportListener",
+        "avui::mcp::WebSocketCodec",
+        "avui::mcp::WebSocketError",
+        "avui::mcp::WsEventKind",
+        "avui::mcp::WsInboundEvent",
+        "avui::mcp::WsRole",
+        "avui::mcp::encode_http_response",
+        "avui::mcp::http_content_length",
+        "avui::mcp::parse_http_request_head",
+        "avui::mcp::verify_spawned_server_binary",
+        "avui::mcp::websocket_accept_key"
       ],
       "tier": "public-cpp-api"
     },
@@ -3360,16 +3660,16 @@
   ],
   "summary": {
     "apiStability": {
-      "internal": 4,
-      "provisional": 476,
-      "stable": 1608
+      "internal": 6,
+      "provisional": 682,
+      "stable": 1609
     },
-    "headers": 181,
-    "symbols": 2088,
+    "headers": 194,
+    "symbols": 2297,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 181,
+      "public-cpp-api": 194,
       "stable-c-abi": 0
     }
   },
@@ -3969,6 +4269,18 @@
       "name": "avui::PropertyTransaction"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "class",
+      "name": "avui::Queue"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::Queue"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/dispatcher.hpp",
       "kind": "class",
@@ -4081,6 +4393,12 @@
       "header": "avui/runtime/session.hpp",
       "kind": "struct",
       "name": "avui::RuntimeSuspensionHooks"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::Scheduler"
     },
     {
       "apiStability": "stable",
@@ -4549,6 +4867,432 @@
       "header": "avui/runtime/worker_process.hpp",
       "kind": "enum",
       "name": "avui::WindowsWorkerReadStatus"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AcceptedAction"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::ActionOrigin"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpActionAuditRecord"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpByteStream"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpChannelDeclaration"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpChannelExpectation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpChannelStatus"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpClientCore"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpClientCredentials"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpClientOpenResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpClientOptions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpClientWire"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpConnectionView"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpCredentialVerifier"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/version.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "alias",
+      "name": "avui::ahp::AhpGrantIssuer"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpHostCore"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpHostHello"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpHostOptions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpIpcClientTransport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpIpcFraming"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpIpcHostTransport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpNegotiationResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpPeerCredentialCheck"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpPeerHello"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/host.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpPeerView"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/client.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpRejectionRecord"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpStreamConnector"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpStreamListener"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpTlsTerminator"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpTransportError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpTransportLimits"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpWsCodec"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpWsError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::AhpWsEvent"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "enum",
+      "name": "avui::ahp::AhpWsEventKind"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "enum",
+      "name": "avui::ahp::AhpWsRole"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpWssClientTransport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::AhpWssHostTransport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::ChannelAction"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::ChannelCatchUp"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "class",
+      "name": "avui::ahp::ChannelLog"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "alias",
+      "name": "avui::ahp::ChannelPrecondition"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "alias",
+      "name": "avui::ahp::ChannelReducer"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::ChannelSnapshot"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::PeerMessage"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::ReducerBounds"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/version.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::SemanticVersion"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/version.hpp",
+      "kind": "struct",
+      "name": "avui::ahp::VersionRange"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "function",
+      "name": "avui::ahp::ahp_ipc_platform_transport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "function",
+      "name": "avui::ahp::ahp_websocket_accept_key"
+    },
+    {
+      "apiStability": "internal",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "class",
+      "name": "avui::ahp::detail::AhpHostPeerRouter"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "function",
+      "name": "avui::ahp::json_bytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/version.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kAhpProtocolVersion"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kAhpRpcAction"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kAhpRpcGoodbye"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kAhpRpcInitialize"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kAhpRpcMessage"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kAhpRpcSubscribe"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/transport.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kAhpRpcUnsubscribe"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kHostClientId"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxActionKindChars"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxActionPayloadBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxAhpActionAuditRecords"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxChannelUriChars"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxClientIdChars"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "value",
+      "name": "avui::ahp::kMaxDiagnosticChars"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/version.hpp",
+      "kind": "function",
+      "name": "avui::ahp::negotiate_version"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "function",
+      "name": "avui::ahp::sanitize_identifier_component"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/channel.hpp",
+      "kind": "function",
+      "name": "avui::ahp::stale_action_error"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/ahp/reducer.hpp",
+      "kind": "function",
+      "name": "avui::ahp::validate_channel_uri"
     },
     {
       "apiStability": "stable",
@@ -6147,10 +6891,64 @@
       "name": "avui::config::validate_schema_fragment"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::AdapterDescriptor"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::control::AdapterHost"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::control::AdapterHostError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::AdapterHostLimits"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::AdapterHostSnapshot"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::AdapterLifecycleRecord"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::control::AdapterSessionApi"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::AdapterSessionView"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/capability_profile.hpp",
       "kind": "struct",
       "name": "avui::control::AhpCapabilities"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::AhpRecordEntry"
     },
     {
       "apiStability": "stable",
@@ -6177,8 +6975,20 @@
       "name": "avui::control::ApprovalRecord"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::ApprovalRecordEntry"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/config/runtime_host.hpp",
+      "kind": "class",
+      "name": "avui::control::ApprovalRegistry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
       "kind": "class",
       "name": "avui::control::ApprovalRegistry"
     },
@@ -6317,6 +7127,12 @@
     {
       "apiStability": "stable",
       "header": "avui/config/runtime_host.hpp",
+      "kind": "class",
+      "name": "avui::control::AuditLog"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
       "kind": "class",
       "name": "avui::control::AuditLog"
     },
@@ -6615,6 +7431,12 @@
       "name": "avui::control::ConfigReloadTransportError"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "class",
+      "name": "avui::control::ControlAdapter"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/config/runtime_host.hpp",
       "kind": "class",
@@ -6697,6 +7519,12 @@
       "header": "avui/control/inspector.hpp",
       "kind": "struct",
       "name": "avui::control::DevInspectorSources"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::EnvelopeRecord"
     },
     {
       "apiStability": "provisional",
@@ -6795,6 +7623,12 @@
       "name": "avui::control::LifecycleResult"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::LoadedProtocolRecording"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/capability_profile.hpp",
       "kind": "struct",
@@ -6843,6 +7677,30 @@
       "name": "avui::control::PropertySetResult"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::ProtocolRecordHeader"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "class",
+      "name": "avui::control::ProtocolRecorder"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "class",
+      "name": "avui::control::ProtocolRecordingError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::ProtocolReplayReport"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/runtime_objects.hpp",
       "kind": "struct",
@@ -6883,6 +7741,12 @@
       "header": "avui/control/remembered_policy.hpp",
       "kind": "class",
       "name": "avui::control::RememberedPolicyRegistry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::ReplayHooks"
     },
     {
       "apiStability": "stable",
@@ -7150,6 +8014,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/control/capability_profile.hpp",
+      "kind": "function",
+      "name": "avui::control::current_implementation_capability_profile_v2"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/control/reload_operation.hpp",
       "kind": "function",
       "name": "avui::control::decode_config_reload_envelope"
@@ -7161,10 +8031,22 @@
       "name": "avui::control::decode_control_envelope"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "function",
+      "name": "avui::control::decode_protocol_recording"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/reload_operation.hpp",
       "kind": "function",
       "name": "avui::control::default_config_reload_authorizer"
+    },
+    {
+      "apiStability": "internal",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "struct",
+      "name": "avui::control::detail::AdapterHostShared"
     },
     {
       "apiStability": "stable",
@@ -7189,6 +8071,12 @@
       "header": "avui/control/audit.hpp",
       "kind": "function",
       "name": "avui::control::internal_audit_identity"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kAbsoluteMaxProtocolRecordBytes"
     },
     {
       "apiStability": "stable",
@@ -7275,6 +8163,18 @@
       "name": "avui::control::kControlEnvelope"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "value",
+      "name": "avui::control::kDefaultAdapterRequestWindowLimit"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "value",
+      "name": "avui::control::kDefaultAdapterRequestWindowMs"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/approval.hpp",
       "kind": "value",
@@ -7287,10 +8187,28 @@
       "name": "avui::control::kDefaultCapabilityTokenTtlMs"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "value",
+      "name": "avui::control::kDefaultMaxAdapterSessions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "value",
+      "name": "avui::control::kDefaultMaxAdapterSubscriptions"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/capability_profile.hpp",
       "kind": "value",
       "name": "avui::control::kDefaultMaxEnvelopeBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kDefaultMaxProtocolRecordBytes"
     },
     {
       "apiStability": "stable",
@@ -7407,6 +8325,12 @@
       "name": "avui::control::kMaxInspectorTreeNodes"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/adapter_host.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaximumAdapterLifecycleRecords"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/approval.hpp",
       "kind": "value",
@@ -7461,6 +8385,12 @@
       "name": "avui::control::kMinimumCapabilityTokenTtlMs"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kMinimumMaxProtocolRecordBytes"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/audit.hpp",
       "kind": "value",
@@ -7477,6 +8407,42 @@
       "header": "avui/control/operation_catalog.hpp",
       "kind": "value",
       "name": "avui::control::kOperationCatalogSchema"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kProtocolRecordSchema"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kProtocolReplaySchema"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kReplayDiverged"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kReplayInvalid"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kReplayVerified"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "function",
+      "name": "avui::control::load_protocol_recording"
     },
     {
       "apiStability": "stable",
@@ -7501,6 +8467,18 @@
       "header": "avui/control/remembered_policy.hpp",
       "kind": "function",
       "name": "avui::control::remembered_policy_grant_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "function",
+      "name": "avui::control::replay_protocol"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "function",
+      "name": "avui::control::replay_protocol_file"
     },
     {
       "apiStability": "stable",
@@ -10009,6 +10987,582 @@
       "header": "avui/runtime/worker_process.hpp",
       "kind": "function",
       "name": "avui::make_windows_view_worker_spawner"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/server.hpp",
+      "kind": "alias",
+      "name": "avui::mcp::CancelRequest"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::ClientCredentialProvider"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/server.hpp",
+      "kind": "alias",
+      "name": "avui::mcp::CommandSourceProvider"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::CommandToolField"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::CommandToolSource"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/server.hpp",
+      "kind": "alias",
+      "name": "avui::mcp::GrantIssuer"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::HttpRequestHead"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::ImportedPrompt"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::ImportedResource"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::ImportedTool"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpClientAdapter"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpClientCore"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpClientError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpClientStatus"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::McpConnectionView"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::McpHttpServerConfig"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpImportPolicy"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::McpImportSurface"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::McpLimits"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "alias",
+      "name": "avui::mcp::McpPageSlice"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpProjectionError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::McpPromptArgument"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::McpPromptTemplate"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpProtocolError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpRegistryGeneration"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/server.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpServerAdapter"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/server.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpServerCore"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpServerCore"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::McpServerDescriptor"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/server.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpServerError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::McpServerExposure"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/server.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::McpServerInfo"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpStdioServerTransport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpStreamableHttpClientTransport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpStreamableHttpServerTransport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "alias",
+      "name": "avui::mcp::McpTransport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::McpTransportError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::McpTransportLimits"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/server.hpp",
+      "kind": "alias",
+      "name": "avui::mcp::NotificationSink"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::PeerCredentialVerifier"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/server.hpp",
+      "kind": "alias",
+      "name": "avui::mcp::PumpFn"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/server.hpp",
+      "kind": "alias",
+      "name": "avui::mcp::RejectSession"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::TlsTerminator"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::TransportByteStream"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::TransportConnector"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::TransportListener"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::WebSocketCodec"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "class",
+      "name": "avui::mcp::WebSocketError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "enum",
+      "name": "avui::mcp::WsEventKind"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "struct",
+      "name": "avui::mcp::WsInboundEvent"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "enum",
+      "name": "avui::mcp::WsRole"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::annotations_for"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::command_tool_descriptor"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::control_error_data"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::decode_message"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::decode_message_bytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::decode_page_cursor"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "function",
+      "name": "avui::mcp::encode_http_response"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::encode_page_cursor"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::error_from_control"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::error_from_protocol_failure"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::error_response"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::expand_prompt"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "function",
+      "name": "avui::mcp::http_content_length"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::is_notification"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/client.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kImportRiskCatalog"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kJsonRpcInternalError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kJsonRpcInvalidParams"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kJsonRpcInvalidRequest"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kJsonRpcMethodNotFound"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kJsonRpcParseError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kJsonRpcRequestCancelled"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kJsonRpcServerError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kMcpBaseline"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kMcpCompat"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kMcpJsonRpcVersion"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kMcpResourceClasses"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kNonToolOperations"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kOperationToolPrefix"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "value",
+      "name": "avui::mcp::kToolAddressDescription"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::negotiate_version"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::operation_tool_descriptor"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::page_slice"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "function",
+      "name": "avui::mcp::parse_http_request_head"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::prompt_descriptor"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::render_result_text"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::request_id"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::request_protocol_version"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::resource_descriptor"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::resource_read_operation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::resource_watch_admitted"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::result_response"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/protocol.hpp",
+      "kind": "function",
+      "name": "avui::mcp::session_metadata"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/projection.hpp",
+      "kind": "function",
+      "name": "avui::mcp::tool_result_payload"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "function",
+      "name": "avui::mcp::verify_spawned_server_binary"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/mcp/transport.hpp",
+      "kind": "function",
+      "name": "avui::mcp::websocket_accept_key"
     },
     {
       "apiStability": "stable",

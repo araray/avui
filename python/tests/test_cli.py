@@ -1295,16 +1295,16 @@ def test_native_runner_preserves_usage_environment_and_content_exit_codes(
         [runner, "--help"], check=False, capture_output=True, text=True
     )
     assert help_result.returncode == 0
-    assert help_result.stdout.startswith("usage: avui-run")
+    assert help_result.stdout.startswith("usage: avui")
 
     usage = subprocess.run(
         [runner, "--invented"], check=False, capture_output=True, text=True
     )
     assert usage.returncode == 2
-    assert "unknown option" in usage.stderr
+    assert "unknown command" in usage.stderr
 
     missing = subprocess.run(
-        [runner, tmp_path / "missing.yaml"],
+        [runner, "run", tmp_path / "missing.yaml"],
         check=False,
         capture_output=True,
         text=True,
@@ -1315,7 +1315,7 @@ def test_native_runner_preserves_usage_environment_and_content_exit_codes(
     invalid = tmp_path / "invalid.yaml"
     write_config(invalid, "schema: avui.app/v1\napplication: {id: bad}\n")
     rejected = subprocess.run(
-        [runner, invalid], check=False, capture_output=True, text=True
+        [runner, "run", invalid], check=False, capture_output=True, text=True
     )
     assert rejected.returncode == 1
     assert "AVC-STRUCTURE-REQUIRED" in rejected.stderr
@@ -1323,7 +1323,7 @@ def test_native_runner_preserves_usage_environment_and_content_exit_codes(
     valid = tmp_path / "valid.yaml"
     write_config(valid, minimal_source())
     inspect_only = subprocess.run(
-        [runner, valid, "--trust", "inspect-only"],
+        [runner, "run", valid, "--trust", "inspect-only"],
         check=False,
         capture_output=True,
         text=True,
@@ -1435,6 +1435,7 @@ views:
     process = subprocess.Popen(
         [
             runner,
+            "run",
             config,
             "--trust",
             "trusted",
@@ -1501,7 +1502,7 @@ def test_core_only_runner_retains_every_backend_neutral_mode(tmp_path: Path) -> 
     assert help_result.returncode == 0
 
     safe = subprocess.run(
-        [runner, config, "--safe-mode"],
+        [runner, "run", config, "--safe-mode"],
         check=False,
         capture_output=True,
         text=True,
@@ -1511,7 +1512,7 @@ def test_core_only_runner_retains_every_backend_neutral_mode(tmp_path: Path) -> 
     assert "terminal: not acquired" in safe.stdout
 
     rendered = subprocess.run(
-        [runner, config, "--render-once"],
+        [runner, "run", config, "--render-once"],
         check=False,
         capture_output=True,
         text=True,
@@ -1522,7 +1523,7 @@ def test_core_only_runner_retains_every_backend_neutral_mode(tmp_path: Path) -> 
     assert "\x1b" not in rendered.stdout
 
     explained = subprocess.run(
-        [runner, config, "--explain-layout", "--format", "json"],
+        [runner, "explain-layout", config, "--format", "json"],
         check=False,
         capture_output=True,
         text=True,
@@ -1532,7 +1533,7 @@ def test_core_only_runner_retains_every_backend_neutral_mode(tmp_path: Path) -> 
     assert json.loads(explained.stdout)["schema"] == "avui.layout-explanation/v1"
 
     doctor = subprocess.run(
-        [runner, "--doctor", "--format", "json"],
+        [runner, "doctor", "--format", "json"],
         check=False,
         capture_output=True,
         text=True,
@@ -1548,7 +1549,7 @@ def test_core_only_runner_retains_every_backend_neutral_mode(tmp_path: Path) -> 
     assert backends["ansi-vt"]["compiled"] is False
 
     interactive = subprocess.run(
-        [runner, config],
+        [runner, "run", config],
         check=False,
         capture_output=True,
         text=True,
@@ -1589,6 +1590,7 @@ def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
     explicit = subprocess.run(
         [
             runner,
+            "run",
             config,
             "--profile",
             "dashboard",
@@ -1613,7 +1615,7 @@ def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
     dumb_env["TERM"] = "dumb"
     dumb_env["LC_ALL"] = "C"
     automatic = subprocess.run(
-        [runner, config, "--profile", "dashboard", "--trust", "trusted"],
+        [runner, "run", config, "--profile", "dashboard", "--trust", "trusted"],
         check=False,
         capture_output=True,
         text=True,
@@ -1650,7 +1652,7 @@ def test_native_runner_safe_mode_validates_without_starting_runtime_services(
     )
 
     result = subprocess.run(
-        [runner, config, "--safe-mode"],
+        [runner, "run", config, "--safe-mode"],
         check=False,
         capture_output=True,
         text=True,
@@ -1697,6 +1699,7 @@ def test_native_runner_safe_mode_validates_without_starting_runtime_services(
     inspected = subprocess.run(
         [
             runner,
+            "run",
             config,
             "--safe-mode",
             "--crash-report",
@@ -1721,7 +1724,7 @@ def test_native_runner_safe_mode_validates_without_starting_runtime_services(
     assert exported["runtimeServices"] == "disabled"
 
     incompatible = subprocess.run(
-        [runner, config, "--safe-mode", "--render-once"],
+        [runner, "run", config, "--safe-mode", "--render-once"],
         check=False,
         capture_output=True,
         text=True,
@@ -1746,7 +1749,7 @@ def test_native_runner_runtime_failure_writes_crash_pointer(
     state_root = tmp_path / "state"
 
     result = subprocess.run(
-        [runner, config],
+        [runner, "run", config],
         check=False,
         capture_output=True,
         text=True,
@@ -1795,7 +1798,7 @@ def test_native_runner_selects_named_and_file_themes_with_stable_exit_codes(
     environment = {**os.environ, "TERM": "xterm-256color"}
 
     named = subprocess.run(
-        [runner, config, "--theme", "inline-night", "--render-once"],
+        [runner, "run", config, "--theme", "inline-night", "--render-once"],
         check=False,
         capture_output=True,
         text=True,
@@ -1813,7 +1816,7 @@ def test_native_runner_selects_named_and_file_themes_with_stable_exit_codes(
         "glyphs: {requested: ascii, sets: [ascii]}\n",
     )
     file_selected = subprocess.run(
-        [runner, config, "--theme", "file-night", "--render-once"],
+        [runner, "run", config, "--theme", "file-night", "--render-once"],
         check=False,
         capture_output=True,
         text=True,
@@ -1824,7 +1827,7 @@ def test_native_runner_selects_named_and_file_themes_with_stable_exit_codes(
 
     write_config(external, "schema: wrong/v1\nname: broken\nversion: 1\n")
     invalid = subprocess.run(
-        [runner, config, "--theme", str(external), "--render-once"],
+        [runner, "run", config, "--theme", str(external), "--render-once"],
         check=False,
         capture_output=True,
         text=True,
@@ -1834,7 +1837,7 @@ def test_native_runner_selects_named_and_file_themes_with_stable_exit_codes(
     assert "AVC-THEME-STRUCTURE" in invalid.stderr
 
     missing = subprocess.run(
-        [runner, config, "--theme", str(tmp_path / "missing-theme.yaml")],
+        [runner, "run", config, "--theme", str(tmp_path / "missing-theme.yaml")],
         check=False,
         capture_output=True,
         text=True,
@@ -1872,6 +1875,7 @@ def test_native_runner_resolves_config_state_path_and_honors_cli_overrides(
     )
     common = [
         runner,
+        "run",
         config,
         "--profile",
         "dashboard",
@@ -1945,7 +1949,7 @@ def test_native_explain_layout_is_structured_filtered_and_non_executing(
     )
 
     explained = subprocess.run(
-        [runner, config, "--explain-layout", "--format", "json"],
+        [runner, "explain-layout", config, "--format", "json"],
         check=False,
         capture_output=True,
         text=True,
@@ -1969,7 +1973,7 @@ def test_native_explain_layout_is_structured_filtered_and_non_executing(
     assert greeting["requested"]["arranged_by"] == "stack:vertical"
 
     human = subprocess.run(
-        [runner, config, "--explain-layout"],
+        [runner, "explain-layout", config],
         check=False,
         capture_output=True,
         text=True,
@@ -1988,8 +1992,8 @@ def test_native_explain_layout_is_structured_filtered_and_non_executing(
     filtered = subprocess.run(
         [
             runner,
+            "explain-layout",
             config,
-            "--explain-layout",
             "--format",
             "json",
             "--widget",
@@ -2005,7 +2009,7 @@ def test_native_explain_layout_is_structured_filtered_and_non_executing(
     assert filtered_root["children"][0]["selected"] is True
 
     missing = subprocess.run(
-        [runner, config, "--explain-layout", "--widget", "#missing"],
+        [runner, "explain-layout", config, "--widget", "#missing"],
         check=False,
         capture_output=True,
         text=True,
@@ -2015,7 +2019,7 @@ def test_native_explain_layout_is_structured_filtered_and_non_executing(
     assert not marker.exists()
 
     malformed = subprocess.run(
-        [runner, config, "--explain-layout", "--widget", "???"],
+        [runner, "explain-layout", config, "--widget", "???"],
         check=False,
         capture_output=True,
         text=True,
@@ -2032,7 +2036,7 @@ def test_native_explain_layout_is_structured_filtered_and_non_executing(
         "application: {name: Invalid, id: com.example.invalid, profile: nowhere}\n",
     )
     rejected = subprocess.run(
-        [runner, invalid, "--explain-layout", "--format", "json"],
+        [runner, "explain-layout", invalid, "--format", "json"],
         check=False,
         capture_output=True,
         text=True,
@@ -2042,7 +2046,7 @@ def test_native_explain_layout_is_structured_filtered_and_non_executing(
     assert "AVC-REGISTRY-PROFILE" in rejected.stderr
 
     unavailable = subprocess.run(
-        [runner, tmp_path / "missing.yaml", "--explain-layout"],
+        [runner, "explain-layout", tmp_path / "missing.yaml"],
         check=False,
         capture_output=True,
         text=True,
@@ -2093,7 +2097,7 @@ def test_native_doctor_reports_degradation_without_mutating_environment(
     }
     command = [
         runner,
-        "--doctor",
+        "doctor",
         "--plugin-path",
         unsafe_plugins,
         "--plugin-path",

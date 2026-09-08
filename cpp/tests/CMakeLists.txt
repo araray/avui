@@ -291,6 +291,33 @@ endif()
 include(GoogleTest)
 gtest_discover_tests(avui_tests)
 
+# MCP/AHP adapter conformance + security + recording tests (spec 10/11, B04).
+# Separate binary: the core test target must stay adapter-free.
+if(TARGET avui_adapters)
+    add_executable(avui_adapter_tests
+        control/test_adapter_host.cpp
+        control/test_adapter_security.cpp
+        control/test_protocol_recording.cpp
+        mcp/test_protocol.cpp
+        mcp/test_projection.cpp
+        mcp/test_server.cpp
+        mcp/test_client.cpp
+        mcp/test_transport.cpp
+        ahp/test_ahp_reducer.cpp
+        ahp/test_ahp_adapter.cpp
+        ahp/test_transport.cpp)
+    target_link_libraries(avui_adapter_tests PRIVATE
+        avui_adapters avui_config GTest::gtest_main)
+    target_compile_definitions(avui_adapter_tests
+        PRIVATE AVUI_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../.."
+        AVUI_CONTROL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/control"
+        AVUI_RECORDING_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/recording"
+        AVUI_MCP_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/mcp"
+        AVUI_AHP_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/ahp")
+    avui_set_warnings(avui_adapter_tests)
+    gtest_discover_tests(avui_adapter_tests)
+endif()
+
 if(TARGET avui_backend_ansi_vt)
     set(AVUI_ANSI_VT_TEST_SOURCES
         ../apps/avui_doctor.cpp

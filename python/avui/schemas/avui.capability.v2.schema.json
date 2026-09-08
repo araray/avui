@@ -1,0 +1,349 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "avui.capability/v2",
+  "title": "AVUI implementation capability profile (v2 truth contract)",
+  "description": "Additive evolution of Schema 11.3 avui.capability/v1 ([file 10, section 11.8.3]; [file 16, Schema 17.3]). v2 adds: protocol enablement, runtime state (listening/connected/degraded), connection origins, per-protocol conformance evidence (AVUI-MCP-010, AVUI-MCP-015, AVUI-AHP-015), the AVUI-TEST-027 unimplemented-requirement list, AVUI-TEST-036 deviation parity fields, and the compatibility horizon. Unknown members are accepted (additive open world); structural violations are rejected.",
+  "type": "object",
+  "required": [
+    "profile",
+    "implementation",
+    "controlPlane",
+    "protocols",
+    "grants",
+    "limits",
+    "deviations",
+    "unimplementedRequirements"
+  ],
+  "properties": {
+    "profile": { "const": "avui.capability/v2" },
+    "implementation": { "$ref": "#/$defs/implementation" },
+    "controlPlane": { "$ref": "#/$defs/controlPlane" },
+    "protocols": { "$ref": "#/$defs/protocols" },
+    "grants": { "$ref": "#/$defs/grants" },
+    "limits": { "$ref": "#/$defs/limits" },
+    "deviations": { "$ref": "#/$defs/deviations" },
+    "unimplementedRequirements": { "$ref": "#/$defs/unimplementedRequirements" },
+    "compatibilityHorizon": { "$ref": "#/$defs/compatibilityHorizon" }
+  },
+  "$defs": {
+    "nonEmptyText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000]+$"
+    },
+    "requirementId": {
+      "type": "string",
+      "pattern": "^AVUI-[A-Z0-9]+-[0-9]{3}$"
+    },
+    "implementation": {
+      "type": "object",
+      "required": ["name", "version", "runtime"],
+      "properties": {
+        "name": { "$ref": "#/$defs/nonEmptyText" },
+        "version": { "$ref": "#/$defs/nonEmptyText" },
+        "runtime": { "$ref": "#/$defs/nonEmptyText" }
+      }
+    },
+    "controlPlane": {
+      "type": "object",
+      "required": ["envelopeVersions", "operations", "maxEnvelopeBytes"],
+      "properties": {
+        "envelopeVersions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1,
+          "items": { "const": "avui.control/v1" }
+        },
+        "operations": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 18,
+          "items": {
+            "enum": [
+              "inspect",
+              "list",
+              "get",
+              "watch",
+              "command.invoke",
+              "property.set",
+              "focus.set",
+              "selection.apply",
+              "scroll.to",
+              "input.inject",
+              "provider.refresh",
+              "binding.update",
+              "model.export",
+              "snapshot.capture",
+              "snapshot.restore",
+              "approval.decide",
+              "lifecycle.control",
+              "config.reload"
+            ]
+          }
+        },
+        "maxEnvelopeBytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 16777216
+        }
+      }
+    },
+    "protocolState": {
+      "type": "object",
+      "required": ["listening", "connectedSessions", "degraded", "degradedReasons"],
+      "properties": {
+        "listening": { "type": "boolean" },
+        "connectedSessions": { "type": "integer", "minimum": 0, "maximum": 1024 },
+        "degraded": { "type": "boolean" },
+        "degradedReasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/nonEmptyText" }
+        }
+      }
+    },
+    "originEntry": {
+      "type": "object",
+      "required": ["transport", "origin", "exposure"],
+      "properties": {
+        "transport": { "$ref": "#/$defs/nonEmptyText" },
+        "origin": { "$ref": "#/$defs/nonEmptyText" },
+        "exposure": { "enum": ["embedded", "local", "remote"] }
+      }
+    },
+    "conformanceEvidence": {
+      "type": "object",
+      "required": ["suite", "suiteVersion", "evidence"],
+      "properties": {
+        "suite": { "$ref": "#/$defs/nonEmptyText" },
+        "suiteVersion": { "$ref": "#/$defs/nonEmptyText" },
+        "evidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 15,
+          "items": {
+            "type": "object",
+            "required": ["requirementId", "status"],
+            "properties": {
+              "requirementId": { "$ref": "#/$defs/requirementId" },
+              "status": { "enum": ["pass", "deviation"] }
+            }
+          }
+        }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "required": ["present", "baseline", "compat", "transports", "extensions"],
+      "properties": {
+        "present": { "type": "boolean" },
+        "baseline": { "enum": ["2026-07-28", null] },
+        "compat": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1,
+          "items": { "const": "2025-11-25" }
+        },
+        "transports": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 3,
+          "items": { "enum": ["stdio", "streamable-http", "websocket"] }
+        },
+        "extensions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/nonEmptyText" }
+        },
+        "enabled": { "type": "boolean" },
+        "state": { "$ref": "#/$defs/protocolState" },
+        "origins": {
+          "type": "object",
+          "required": ["accepted"],
+          "properties": {
+            "accepted": {
+              "type": "array",
+              "uniqueItems": true,
+              "maxItems": 16,
+              "items": { "$ref": "#/$defs/originEntry" }
+            }
+          }
+        },
+        "conformance": { "$ref": "#/$defs/conformanceEvidence" }
+      }
+    },
+    "ahp": {
+      "type": "object",
+      "required": ["present", "versions", "transports"],
+      "properties": {
+        "present": { "type": "boolean" },
+        "versions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1,
+          "items": { "const": "0.8.0" }
+        },
+        "transports": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 3,
+          "items": { "enum": ["websocket", "message-port", "ipc"] }
+        },
+        "enabled": { "type": "boolean" },
+        "state": { "$ref": "#/$defs/protocolState" },
+        "origins": {
+          "type": "object",
+          "required": ["accepted"],
+          "properties": {
+            "accepted": {
+              "type": "array",
+              "uniqueItems": true,
+              "maxItems": 16,
+              "items": { "$ref": "#/$defs/originEntry" }
+            }
+          }
+        },
+        "conformance": { "$ref": "#/$defs/conformanceEvidence" }
+      }
+    },
+    "protocols": {
+      "type": "object",
+      "required": ["mcp", "ahp"],
+      "properties": {
+        "mcp": { "$ref": "#/$defs/mcp" },
+        "ahp": { "$ref": "#/$defs/ahp" }
+      }
+    },
+    "grants": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 14,
+      "items": {
+        "enum": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage",
+          "config.reload"
+        ]
+      }
+    },
+    "limits": {
+      "type": "object",
+      "required": ["maxSessions", "maxSubscriptionsPerSession", "timeoutBoundsMs"],
+      "properties": {
+        "maxSessions": { "type": "integer", "minimum": 0, "maximum": 1024 },
+        "maxSubscriptionsPerSession": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "timeoutBoundsMs": {
+          "type": "object",
+          "required": ["min", "max"],
+          "properties": {
+            "min": { "type": "integer", "minimum": 1, "maximum": 300000 },
+            "max": { "type": "integer", "minimum": 1, "maximum": 300000 }
+          }
+        }
+      }
+    },
+    "deviations": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "required": ["id", "statement", "reason"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Z0-9][A-Z0-9._-]*$"
+          },
+          "statement": { "$ref": "#/$defs/nonEmptyText" },
+          "reason": {
+            "enum": ["platform", "runtime", "build", "packaging", "recommended"]
+          },
+          "requirementIds": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 64,
+            "items": { "$ref": "#/$defs/requirementId" }
+          },
+          "causeClass": {
+            "enum": ["platform", "backend", "capability", "deferred-feature"]
+          },
+          "remediationHorizon": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    "unimplementedRequirements": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 30,
+      "items": { "$ref": "#/$defs/requirementId" }
+    },
+    "compatibilityHorizon": {
+      "type": "object",
+      "required": ["profileVersions", "controlEnvelopes"],
+      "properties": {
+        "profileVersions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 2,
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^avui\\.capability/v[0-9]+$" }
+        },
+        "controlEnvelopes": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1,
+          "items": { "const": "avui.control/v1" }
+        },
+        "mcp": {
+          "type": "object",
+          "required": ["baseline", "compat"],
+          "properties": {
+            "baseline": { "type": "string", "minLength": 1, "maxLength": 32 },
+            "compat": {
+              "type": "array",
+              "uniqueItems": true,
+              "maxItems": 1,
+              "items": { "const": "2025-11-25" }
+            }
+          }
+        },
+        "ahp": {
+          "type": "object",
+          "required": ["versions"],
+          "properties": {
+            "versions": {
+              "type": "array",
+              "uniqueItems": true,
+              "maxItems": 1,
+              "items": { "const": "0.8.0" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -29,6 +29,10 @@ dependencies = [
 avui = "avui.cli:main"
 
 [project.optional-dependencies]
+# MCP/AHP control adapters (spec 10/11): stdlib-only, the extras exist so
+# capability truth can declare adapter enablement explicitly.
+mcp = []
+ahp = []
 dev = [
     "pytest>=8",
     "ruff>=0.6",

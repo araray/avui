@@ -92,4 +92,10 @@ struct ImplementationCapabilityProfile {
 // Describes only facilities compiled into the current C++ realization.
 ImplementationCapabilityProfile current_implementation_capability_profile();
 
+// The v2 adapter-truth document for this C++ realization. v1 cannot express
+// adapter enablement or carry conformance evidence, so the v1 producer keeps
+// both protocols absent and liftable; this v2 document is where the B04
+// MCP/AHP adapters are advertised (compiled in, disabled by default).
+nlohmann::json current_implementation_capability_profile_v2();
+
 } // namespace avui::control

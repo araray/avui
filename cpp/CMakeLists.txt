@@ -33,14 +33,7 @@ else()
     set(AVUI_LIBRARY_KIND STATIC)
 endif()
 
-# The protocol-neutral control contract is now defined by specification file
-# 10. Do not expose a link-only target as an AVUI adapter before implementing
-# that contract.
-if(AVUI_ENABLE_MCP)
-    message(FATAL_ERROR
-        "AVUI_ENABLE_MCP is unavailable: the AVUI control adapter is not implemented")
-endif()
-unset(AVUI_ENABLE_MCP CACHE)
+option(AVUI_BUILD_ADAPTERS "Build the MCP/AHP control adapters (spec 10/11)" OFF)
 
 if(AVUI_ENABLE_CONFY)
     message(FATAL_ERROR
@@ -407,6 +400,37 @@ endif()
 
 target_link_libraries(avui_core PUBLIC nlohmann_json::nlohmann_json)
 
+# --- avui_adapters: MCP/AHP control adapters over the neutral host seam ---
+# Independently removable (spec 10/11, B04): minimal core builds contain no
+# adapter code; enabling is explicit and defaults OFF.
+if(AVUI_BUILD_ADAPTERS)
+    add_library(avui_adapters ${AVUI_LIBRARY_KIND}
+        src/control/adapter_host.cpp
+        src/control/recording.cpp
+        src/mcp/protocol.cpp
+        src/mcp/projection.cpp
+        src/mcp/server.cpp
+        src/mcp/client.cpp
+        src/mcp/transport.cpp
+        src/ahp/version.cpp
+        src/ahp/reducer.cpp
+        src/ahp/channel.cpp
+        src/ahp/host.cpp
+        src/ahp/client.cpp
+        src/ahp/transport.cpp
+    )
+    add_library(avui::adapters ALIAS avui_adapters)
+    add_library(AVUI::adapters ALIAS avui_adapters)
+    set_target_properties(avui_adapters PROPERTIES EXPORT_NAME adapters)
+    target_include_directories(avui_adapters
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    )
+    target_link_libraries(avui_adapters PUBLIC avui_core)
+    avui_set_warnings(avui_adapters)
+endif()
+
 # --- Small, compiled consumer examples for the public C++ library API ---
 if(AVUI_BUILD_EXAMPLES)
     add_executable(avui-example-headless
@@ -435,6 +459,14 @@ if(AVUI_INSTALL)
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
     install(TARGETS avui_render EXPORT AVUITargets)
+    if(TARGET avui_adapters)
+        install(TARGETS avui_adapters
+            EXPORT AVUITargets
+            ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+            INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+    endif()
     if(TARGET avui_config)
         install(TARGETS avui_config
             EXPORT AVUITargets
@@ -507,6 +539,15 @@ if(AVUI_INSTALL)
             "${CMAKE_CURRENT_BINARY_DIR}/avui-${component}.pc"
             DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
     endforeach()
+    if(TARGET avui_adapters)
+        configure_file(
+            cmake/pkgconfig/avui-adapters.pc.in
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-adapters.pc"
+            @ONLY)
+        install(FILES
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-adapters.pc"
+            DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+    endif()
     if(TARGET avui_config)
         configure_file(
             cmake/pkgconfig/avui-config.pc.in

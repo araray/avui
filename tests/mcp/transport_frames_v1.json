@@ -1,0 +1,234 @@
+{
+  "schema": "avui.mcp-transport-corpus/v1",
+  "description": "Shared cross-runtime wire corpus for the MCP transport matrix (AVUI-MCP-013, AVUI-CTL-019/020). Both the C++ and Python MCP transports consume these cases byte-for-byte: NDJSON stdio framing, RFC 6455 frame codec behavior, and Streamable HTTP request-head parsing. Large inputs are synthesized from {fill, count} generators so the corpus stays reviewable.",
+  "stdio": {
+    "framing": "ndjson",
+    "cases": [
+      {
+        "name": "valid-request-line",
+        "input": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n",
+        "expect": "messages",
+        "messages": ["{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"]
+      },
+      {
+        "name": "blank-lines-ignored",
+        "input": "\n\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n\n",
+        "expect": "messages",
+        "messages": ["{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}"]
+      },
+      {
+        "name": "two-lines-one-read",
+        "input": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n",
+        "expect": "messages",
+        "messages": [
+          "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}",
+          "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}"
+        ]
+      },
+      {
+        "name": "crlf-tolerated",
+        "input": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n",
+        "expect": "messages",
+        "messages": ["{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"]
+      },
+      {
+        "name": "partial-line-buffered",
+        "input": "{\"jsonrpc\":\"2.0\",\"id\":1,",
+        "expect": "pending"
+      },
+      {
+        "name": "oversized-line",
+        "input": {"prefix": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"padding\":\"", "fill": "A", "count": 4096, "suffix": "\"}\n"},
+        "limit_bytes": 1024,
+        "expect": "error",
+        "error": "message-too-large"
+      },
+      {
+        "name": "oversized-partial-line",
+        "input": {"fill": "A", "count": 4096},
+        "limit_bytes": 1024,
+        "expect": "error",
+        "error": "message-too-large"
+      }
+    ]
+  },
+  "websocket": {
+    "guid": "258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
+    "acceptExamples": [
+      {"key": "dGhlIHNhbXBsZSBub25jZQ==", "accept": "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="},
+      {"key": "x3JJHMbDL1EzLkh9GBhXDw==", "accept": "HSmrc0sMlYUkAGmm5OPpG2HaGWk="}
+    ],
+    "frames": [
+      {
+        "name": "server-accepts-masked-text",
+        "role": "server",
+        "chunks": ["818537fa213d7f9f4d5158"],
+        "expect": "messages",
+        "messages": ["Hello"]
+      },
+      {
+        "name": "client-accepts-unmasked-text",
+        "role": "client",
+        "chunks": ["810548656c6c6f"],
+        "expect": "messages",
+        "messages": ["Hello"]
+      },
+      {
+        "name": "fragmented-text-reassembled",
+        "role": "client",
+        "chunks": ["010348656c", "80026c6f"],
+        "expect": "messages",
+        "messages": ["Hello"]
+      },
+      {
+        "name": "fragmented-across-feeds",
+        "role": "client",
+        "chunks": ["010348", "656c80", "026c6f"],
+        "expect": "messages",
+        "messages": ["Hello"]
+      },
+      {
+        "name": "ping-answered-and-text-delivered",
+        "role": "client",
+        "chunks": ["8900", "810548656c6c6f"],
+        "expect": "messages",
+        "pongs": 1,
+        "messages": ["Hello"]
+      },
+      {
+        "name": "orderly-close",
+        "role": "client",
+        "chunks": ["880203e8"],
+        "expect": "close",
+        "closeCode": 1000
+      },
+      {
+        "name": "partial-frame-buffered",
+        "role": "client",
+        "chunks": ["810548"],
+        "expect": "pending"
+      },
+      {
+        "name": "extended-length-16bit",
+        "role": "client",
+        "chunks": [{"hexPrefix": "817e00c8", "fill": "B", "count": 200}],
+        "expect": "messages",
+        "messages": [{"fill": "B", "count": 200}]
+      },
+      {
+        "name": "unmasked-from-client-rejected",
+        "role": "server",
+        "chunks": ["810548656c6c6f"],
+        "expect": "error",
+        "error": "protocol",
+        "closeCode": 1002
+      },
+      {
+        "name": "masked-from-server-rejected",
+        "role": "client",
+        "chunks": ["818537fa213d7f9f4d5158"],
+        "expect": "error",
+        "error": "protocol",
+        "closeCode": 1002
+      },
+      {
+        "name": "reserved-opcode-rejected",
+        "role": "client",
+        "chunks": ["830548656c6c6f"],
+        "expect": "error",
+        "error": "protocol",
+        "closeCode": 1002
+      },
+      {
+        "name": "fragmented-control-frame-rejected",
+        "role": "client",
+        "chunks": ["0800"],
+        "expect": "error",
+        "error": "protocol",
+        "closeCode": 1002
+      },
+      {
+        "name": "oversized-frame-rejected",
+        "role": "client",
+        "chunks": [{"hexPrefix": "827e0400", "fill": "B", "count": 1024}],
+        "limit_bytes": 512,
+        "expect": "error",
+        "error": "too-large",
+        "closeCode": 1009
+      },
+      {
+        "name": "oversized-reassembled-message-rejected",
+        "role": "client",
+        "chunks": [{"hexPrefix": "027e0200", "fill": "B", "count": 512}, {"hexPrefix": "807e0200", "fill": "42", "count": 512}],
+        "limit_bytes": 768,
+        "expect": "error",
+        "error": "too-large",
+        "closeCode": 1009
+      }
+    ]
+  },
+  "http": {
+    "maxHeaderBytes": 8192,
+    "requests": [
+      {
+        "name": "valid-post",
+        "input": "POST /mcp HTTP/1.1\r\nHost: cpanel.example\r\nAuthorization: Bearer opaque-token\r\nContent-Type: application/json\r\nContent-Length: 39\r\n\r\n",
+        "expect": "head",
+        "method": "POST",
+        "target": "/mcp",
+        "headers": {"host": "cpanel.example", "authorization": "Bearer opaque-token", "content-type": "application/json", "content-length": "39"}
+      },
+      {
+        "name": "valid-get-sse",
+        "input": "GET /mcp HTTP/1.1\r\nHost: cpanel.example\r\nAccept: text/event-stream\r\n\r\n",
+        "expect": "head",
+        "method": "GET",
+        "target": "/mcp"
+      },
+      {
+        "name": "header-name-case-folded",
+        "input": "POST /mcp HTTP/1.1\r\nCONTENT-LENGTH: 39\r\n\r\n",
+        "expect": "head",
+        "method": "POST",
+        "headers": {"content-length": "39"}
+      },
+      {
+        "name": "malformed-request-line",
+        "input": "POST /mcp\r\nHost: cpanel.example\r\n\r\n",
+        "expect": "error",
+        "error": "malformed-request"
+      },
+      {
+        "name": "unsupported-version",
+        "input": "POST /mcp HTTP/2.0\r\nHost: cpanel.example\r\n\r\n",
+        "expect": "error",
+        "error": "malformed-request"
+      },
+      {
+        "name": "chunked-rejected",
+        "input": "POST /mcp HTTP/1.1\r\nHost: cpanel.example\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "expect": "error",
+        "error": "unsupported-encoding"
+      },
+      {
+        "name": "invalid-content-length",
+        "input": "POST /mcp HTTP/1.1\r\nHost: cpanel.example\r\nContent-Length: soon\r\n\r\n",
+        "expect": "error",
+        "error": "malformed-request"
+      },
+      {
+        "name": "oversized-headers",
+        "input": {"prefix": "POST /mcp HTTP/1.1\r\nX-Pad: ", "fill": "A", "count": 4096, "suffix": "\r\n\r\n"},
+        "limit_bytes": 1024,
+        "expect": "error",
+        "error": "headers-too-large"
+      },
+      {
+        "name": "header-without-colon",
+        "input": "POST /mcp HTTP/1.1\r\nBroken header\r\n\r\n",
+        "expect": "error",
+        "error": "malformed-request"
+      }
+    ]
+  }
+}

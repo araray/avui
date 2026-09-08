@@ -17898,3 +17898,66 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   (ADR-0006), per-frame inspector refresh and sliding-window rate projection
   (B04 hosts), SBOM release packaging (B05/B07), CI (owner instruction).
 - Next action: B03 batch report, then launch **B04**.
+
+### R120 — B04 batch integration (control adapters: MCP + AHP)
+
+- Integrated the complete B04 batch on branch `swarm/b04-int` (base
+  `63c2c17`). Leaves: C0 (frozen `avui.capability/v2` truth contract + shared
+  corpus), C1 (neutral adapter-host seam), MC/MP (MCP cores), AC/AP (AHP
+  cores), MT/AT (transports), S1/R1 (adapter security corpus + protocol
+  recording/replay).
+- **C1 seam:** `AdapterHost`/`AdapterSessionApi` in both runtimes —
+  application-scoped adapter register/start/stop, disabled by default,
+  bounded sessions, disconnect/quarantine, per-request
+  enablement/ownership/activity rechecks. The seam wraps — never duplicates —
+  the existing envelope/catalog/resolver/dispatcher/sessions/grants/policy/
+  approval/audit/subscription owners; adapter lifecycle goes to a bounded
+  in-memory log because the Table 5.9/Schema 11.2 vocabularies are closed.
+- **MCP** (`avui/mcp/`, `avui.mcp`): JSON-RPC 2026-07-28 baseline + declared
+  2025-11-25 compat negotiation, tools/resources/prompts
+  projection from the neutral catalog (inspect-only, no orphan tools,
+  digest-bound pagination), one C1 session per peer. Transports:
+  same-user-verified NDJSON stdio, Streamable HTTP (POST+SSE, injected
+  TLS/credential seams, plaintext closed unread), WebSocket only behind a
+  required profile justification.
+- **AHP** (`avui/ahp/`, `avui.ahp`): SemVer negotiation on pinned 0.8.0,
+  bounded channel reducer/log with compaction and idempotent resubmission,
+  reconnect grace/sweep, channel degradation, authority-tier separation;
+  transports wss + length-prefixed IPC. Shared reducer/reconnect/transport
+  corpora execute byte-identically in both runtimes.
+- **S1/R1:** 29-case hostile adapter corpus (grantless denials, scoped
+  grants, cross-app denial, consent scopes, exact argv, hostile resolvers,
+  rate-abuse quarantine, secrets/trace audit absence, forged-`_meta`
+  rejection, operator pause/revoke/disconnect) in both runtimes;
+  `avui.protocol-record/v1` + replay with per-entry pre-redaction digests,
+  whole-document integrity, atomic 0600 finalize, S3-stubbed-unless-opted-in
+  replay semantics. S1 exposed and fixed a real C++ seam self-deadlock
+  (submit→inline-denial re-lock).
+- **I04 central edits:** `avui_adapters` native target behind
+  `AVUI_BUILD_ADAPTERS` (default OFF — core builds stay adapter-free) with
+  install + pkg-config metadata; separate `avui_adapter_tests` binary;
+  Python `mcp`/`ahp` extras (stdlib-only); `avui.control.recording`
+  facade export; packaged schema copies synced (`avui.capability/v2`,
+  `avui.registry-entry/v1`).
+- **Integrator fixes during verification:** adapter code forced to the C++17
+  floor (spaceship/defaulted-`==`/`unordered_map::contains` rewritten — the
+  leaves had compiled with `-std=c++20`); Python adapter error classes
+  re-rooted under `ProtocolError` (structured-errors contract);
+  `LogSink::StderrMirror` newline-eating bug fixed (B02-era, masked by a
+  stale pre-B02 `avui-run` binary in the main checkout); stale `test_cli.py`
+  native-runner invocations updated to the Table 8.10 subcommand grammar
+  (they had only ever passed against that stale binary — a B02 gap).
+- **Capability truth:** v1 producers stay absent-by-design (the frozen
+  v1→v2 lift refuses present-claiming v1 documents); adapter truth is
+  advertised through the new `current_implementation_capability_profile_v2()`
+  in both runtimes — present with baselines/transports, `enabled: false`
+  (C1 default-off), and per-requirement conformance evidence
+  (AVUI-MCP-001…015, AVUI-AHP-001…015, suite `avui-adapter-conformance/1.0`).
+- Verification for this revision: native suite **2218/2218**; Python suite
+  **2924 passed / 19 skipped**; governance audit PASS; ruff clean; mypy at
+  baseline (3 pre-existing/environmental errors: yaml stubs + B02
+  reload_operation); config/Python/C++ surface checks green; clang-format
+  clean. Known flakes (pass in isolation): boundary-testing early-exit,
+  soak micro-run, native `ReplayModes.EmptyReconstructed...` under parallel
+  load.
+- Next action: push, then launch **B05**.

@@ -135,3 +135,57 @@ def test_non_posix_profile_records_the_persistence_permission_gap(
             "reason": "platform",
         }
     ]
+
+
+def test_current_v2_profile_advertises_adapters_with_conformance_evidence() -> None:
+    from avui.control import (
+        CAPABILITY_PROFILE_V2,
+        current_implementation_capability_profile_v2,
+    )
+
+    document = current_implementation_capability_profile_v2()
+    assert document["profile"] == CAPABILITY_PROFILE_V2
+
+    schema = json.loads(
+        (ROOT / "python/avui/schemas/avui.capability.v2.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    Draft202012Validator(schema).validate(document)
+
+    protocols = document["protocols"]
+    assert protocols["mcp"] == {
+        "present": True,
+        "baseline": "2026-07-28",
+        "compat": ["2025-11-25"],
+        "transports": ["stdio", "streamable-http", "websocket"],
+        "extensions": [],
+        "enabled": False,
+        "conformance": {
+            "suite": "avui-adapter-conformance",
+            "suiteVersion": "1.0",
+            "evidence": [
+                {"requirementId": f"AVUI-MCP-{index:03d}", "status": "pass"}
+                for index in range(1, 16)
+            ],
+        },
+    }
+    assert protocols["ahp"] == {
+        "present": True,
+        "versions": ["0.8.0"],
+        "transports": ["websocket", "ipc"],
+        "enabled": False,
+        "conformance": {
+            "suite": "avui-adapter-conformance",
+            "suiteVersion": "1.0",
+            "evidence": [
+                {"requirementId": f"AVUI-AHP-{index:03d}", "status": "pass"}
+                for index in range(1, 16)
+            ],
+        },
+    }
+    assert document["unimplementedRequirements"] == []
+    assert document["compatibilityHorizon"] == {
+        "profileVersions": ["avui.capability/v1", "avui.capability/v2"],
+        "controlEnvelopes": ["avui.control/v1"],
+    }

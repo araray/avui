@@ -1,0 +1,362 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "avui.registry-entry/v1",
+  "title": "AVUI shared registry entry (registry entry schema, Table 14.9)",
+  "description": "Implementation-neutral, serialized metadata projection of one typed-registry entry, shared by all nine registry kinds (AVUI-PLG-001; spec file 13, section 14.3.1, Table 14.9). This document freezes the registry-entry contract that every language realization (AVUI/C++, AVUI/Python) and every conformant loader must validate against before a registration is accepted (registration completes before the backend enters raw/alternate-screen mode, AVUI-PLG-007).\n\nField mapping to Table 14.9: `name`, `version`, `capabilities`, `origin`, `framework`, and `kind` carry the Table 14.9 fields of the same names; `configSchema` carries the Table 14.9 `schema` field (the entry's declarative configuration-fragment schema, referenced by stable ID, or the reserved token `avui:empty` for entries with no configuration); the `schema` member of THIS document is the self-describing discriminator required by AVUI schema-document convention.\n\nFrozen rules: (1) names are stable, namespaced, and independent of implementation class names (AVUI-PLG-002); the name grammar admits short framework names and reverse-domain third-party names per spec file 13, section 14.3.1; (2) factory references are never serialized and declarative documents never spell implementation class or module paths (AVUI-PLG-003) — this document has no factory-reference member and its closed member set rejects any attempt to add one; `factoryStatus` records only whether a callable factory exists in code or the entry is inert metadata; (3) capability requirements are declared per entry and checked against the active trust stance before instantiation (AVUI-PLG-004); (4) duplicate registration fails naming both origins unless the registration passes an explicit override acknowledgement, in which case the override emits a diagnostic naming the replaced and replacing entries and is audit-recorded at runtime (AVUI-PLG-005/006) — `overrideAcknowledged` is that frozen flag, and `priority` never resolves duplicates; (5) supply-chain origin metadata (package, publisher, path-or-URI, optional SHA-256 content hash) is mandatory (AVUI-PLG-015; spec file 14, section 15.2.4 SBOM/origin rule; package names align with the `avui.pkg/v1` semantic names of AVUI-CFG-021); (6) `trustIsolation` classifies the execution posture: `in-process-trusted` entries are trusted code with full application authority (AVUI-PLG-013), and `out-of-process-isolated` is the reserved classification for the deferred external plugin boundary (AVUI-PLG-014; ADR-0006) which conformant 1.0 implementations truthfully advertise as an optional absence — the classification is metadata, never a sandbox guarantee; (7) `apiStability` follows the public-API classification of Table 14.17 (AVUI-PLG-022) and `status`/`deprecation` follow the targeted-deprecation rule of AVUI-MAINT-002; (8) every member is bounded (bounded-everything invariant) and unknown additive members are rejected; (9) `summary` is the safe single-line diagnostic form (no control characters, bounded) — never a traceback or secret-derived value (spec file 14, section 15.1.2 user-safe-summary rules).\n\nCanonical form: a registry entry document is canonical UTF-8 JSON with lexicographically sorted object keys, no insignificant whitespace, and a trailing newline; consumers hash and compare entries in this form (deterministic-serialization invariant).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "kind",
+    "name",
+    "version",
+    "framework",
+    "capabilities",
+    "origin",
+    "configSchema",
+    "factoryStatus",
+    "apiStability",
+    "trustIsolation",
+    "priority",
+    "summary",
+    "status"
+  ],
+  "properties": {
+    "schema": {
+      "description": "Self-describing discriminator; the versioned identifier of this document schema.",
+      "const": "avui.registry-entry/v1"
+    },
+    "kind": {
+      "description": "The registry kind (Table 14.9). The closed nine-kind set of AVUI-PLG-001: widgets, providers, commands/actions, transforms, themes, backends, serializers, config extensions, and dev tools. An entry registered under the wrong kind is a registration error; the per-kind `name` prefix check below enforces the kind/name correspondence.",
+      "enum": [
+        "widgets",
+        "providers",
+        "commands",
+        "transforms",
+        "themes",
+        "backends",
+        "serializers",
+        "config-extensions",
+        "dev-tools"
+      ]
+    },
+    "name": {
+      "description": "Stable registered name, unique within its registry per Application, independent of implementation class names (AVUI-PLG-002). Grammar: `<kind-prefix>:<segment>` where `<kind-prefix>` is the singular form of the kind (frozen mapping: widgets->`widget`, providers->`provider`, commands->`command`, transforms->`transform`, themes->`theme`, backends->`backend`, serializers->`serializer`, config-extensions->`config-extension`, dev-tools->`devtool`) and `<segment>` is either a short framework name (lowercase letters/digits/dashes, no dot; framework built-ins such as `provider:http-json`, origin package `avui-core`) or a reverse-domain qualified name (at least two dot-separated labels, each 1-63 lowercase alnum/dash characters, no leading/trailing dash; third-party entries such as `widget:com.acme.sparkline`). Registries accept any unique name and do not enforce the reverse-domain convention (spec file 13, section 14.3.1); `doctor` lints non-conforming third-party names as warnings.",
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^(?:widget|provider|command|transform|theme|backend|serializer|config-extension|devtool):(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$"
+    },
+    "version": {
+      "description": "Semantic version of the entry itself (Table 14.9), surfaced in diagnostics, `doctor`, and the SBOM (spec file 13, section 14.3.4). SemVer per spec file 00, section 1.3.2.",
+      "$ref": "#/$defs/semver"
+    },
+    "framework": {
+      "description": "Compatible framework version range (Table 14.9), checked at load by `on_compat_check` before terminal mode (AVUI-PLG-012; spec file 13, Table 14.12). Grammar: one or more whitespace-separated comparators, optionally alternated with `||`. A comparator is an optional operator (`^`, `~`, `>=`, `<=`, `>`, `<`, `=`) followed by a partial SemVer (`major[.minor[.patch]]`, each part numeric or `*`/`x`/`X`, optional prerelease). Examples: `>=1.0.0 <2.0.0`, `^1.2.0`, `~1.2 || >=2.0.0 <2.4.0`.",
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^(?:\\^|~|>=|<=|>|<|=)?(?:0|[1-9][0-9]*|\\*|x|X)(?:\\.(?:0|[1-9][0-9]*|\\*|x|X))?(?:\\.(?:0|[1-9][0-9]*|\\*|x|X))?(?:-[0-9A-Za-z.-]+)?(?: +(?:\\^|~|>=|<=|>|<|=)?(?:0|[1-9][0-9]*|\\*|x|X)(?:\\.(?:0|[1-9][0-9]*|\\*|x|X))?(?:\\.(?:0|[1-9][0-9]*|\\*|x|X))?(?:-[0-9A-Za-z.-]+)?)*(?: *\\|\\| *(?:\\^|~|>=|<=|>|<|=)?(?:0|[1-9][0-9]*|\\*|x|X)(?:\\.(?:0|[1-9][0-9]*|\\*|x|X))?(?:\\.(?:0|[1-9][0-9]*|\\*|x|X))?(?:-[0-9A-Za-z.-]+)?(?: +(?:\\^|~|>=|<=|>|<|=)?(?:0|[1-9][0-9]*|\\*|x|X)(?:\\.(?:0|[1-9][0-9]*|\\*|x|X))?(?:\\.(?:0|[1-9][0-9]*|\\*|x|X))?(?:-[0-9A-Za-z.-]+)?)*)*$"
+    },
+    "capabilities": {
+      "description": "Declared capability requirements (Table 14.9), checked against the active trust stance before instantiation (AVUI-PLG-004; spec file 14, section 15.2.3 capability policy engine). May be empty. Capability names are lowercase dotted identifiers (for example `network.http`, `process.execute`); the framework's own scoped-grant vocabulary is the closed set of spec file 10, Table 11.11, while entries may also require application-declared capabilities following the same grammar.",
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 128,
+        "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*){0,7}$"
+      }
+    },
+    "origin": {
+      "description": "Supply-chain metadata (Table 14.9; AVUI-PLG-015): package, publisher, exactly one of path or URI, and an optional SHA-256 content hash. Recorded so duplicate/override diagnostics can name where an entry came from (AVUI-PLG-005/006) and so `doctor` and inspection output can surface provenance. Signature verification is optional and outside core (spec file 13, section 14.3.4): a deployment composes an external verifier that gates the allowlist; the framework grows no PKI and this schema carries no signature member. `package` aligns with the `avui.pkg/v1` semantic package names of AVUI-CFG-021; framework built-ins use `avui-core`.",
+      "$ref": "#/$defs/origin"
+    },
+    "configSchema": {
+      "description": "The Table 14.9 `schema` field: stable identifier of the JSON Schema that validates the entry's declarative configuration fragment at stage 5 (structural/schema validation) of the validation pipeline of spec file 07, section 8.5.1, Table 8.8. Referenced by ID rather than inlined so the serialized entry stays bounded and deterministic; the actual schema documents live in the implementation's schema registry. Entries with no configuration reference the reserved token `avui:empty` (the empty schema).",
+      "type": "string",
+      "maxLength": 256,
+      "anyOf": [
+        {
+          "const": "avui:empty"
+        },
+        {
+          "pattern": "^avui(?:\\.[a-z0-9-]+)+/v[1-9][0-9]*$"
+        }
+      ]
+    },
+    "factoryStatus": {
+      "description": "Whether the entry carries a callable factory in code (`in-process`) or is inert metadata (`inert`). A `in-process` factory is an in-code reference, never serialized and never spelled in declarative documents (AVUI-PLG-003) — this document's closed member set rejects any serialized factory reference. `inert` entries are loadable in safe mode and during `validate`/`check`/`inspect`/`doctor` without factory execution (spec file 13, section 14.1.1; ADR-0004 section 8: factories never run during validation tooling).",
+      "enum": [
+        "in-process",
+        "inert"
+      ]
+    },
+    "apiStability": {
+      "description": "Public API classification of the entry's surface per Table 14.17 (AVUI-PLG-022): `stable` is SemVer-guaranteed, `provisional` may change at a minor version with changelog notice, `internal` carries no guarantee. Never silently reclassified.",
+      "enum": [
+        "stable",
+        "provisional",
+        "internal"
+      ]
+    },
+    "trustIsolation": {
+      "description": "Execution-posture classification. `in-process-trusted`: the entry's factory executes as trusted code with the full authority of the application, exactly like application code (AVUI-PLG-013) — a registry is not a security boundary, and the controls are the front-loaded discovery allowlist, hardened mode, declared capabilities, and version-range gating. `out-of-process-isolated`: the entry is qualified for the deferred external (out-of-process) plugin boundary (AVUI-PLG-014; ADR-0006); conformant 1.0 implementations truthfully advertise loading no such entries as an optional absence. The classification is honest metadata for routing and documentation, never a sandbox guarantee (spec file 14, section 15.2.2: AVUI is a UI framework, not a sandbox).",
+      "enum": [
+        "in-process-trusted",
+        "out-of-process-isolated"
+      ]
+    },
+    "priority": {
+      "description": "Deterministic secondary ordering key (0-65535) used only to stabilize registry listing order in `doctor`, inspection output, and diagnostics (lower sorts first; ties break by lexicographic `name`). It is deliberately NOT a duplicate-resolution or precedence mechanism: duplicate names are always an error or an explicit, diagnosed override (AVUI-PLG-005/006), never silently resolved by priority.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "summary": {
+      "description": "Single-line, user-safe summary of the entry's purpose rendered on diagnostic surfaces (spec file 14, section 15.1.2: user-safe form; no traceback content, no secret-derived values, no control characters).",
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "status": {
+      "description": "Entry lifecycle status. `active` entries register normally; `deprecated` entries register with a required machine-readable deprecation record and are surfaced by `doctor` (AVUI-MAINT-002: targeted deprecation, removal no earlier than the next major version); `withdrawn` entries are refused at registration with the deprecation record naming the replacement guidance.",
+      "enum": [
+        "active",
+        "deprecated",
+        "withdrawn"
+      ]
+    },
+    "overrideAcknowledged": {
+      "description": "Explicit override acknowledgement for this registration (AVUI-PLG-005/006). Absent or false: registering a name already present in the registry fails with an error naming both the existing entry's origin and the new entry's origin. True: the registration proceeds as a deliberate override, which is never silent — it emits a diagnostic identifying the replaced entry (name, version, origin) and the replacing entry, and is recorded in the operator audit log when it occurs at runtime under the standalone runner. Built-in framework entries are ordinary occupants (origin `avui-core`) and are replaceable through the same path. Default false; the flag lives on the incoming entry so the serialized registration intent is auditable.",
+      "type": "boolean",
+      "default": false
+    },
+    "deprecation": {
+      "description": "Required when `status` is `deprecated` or `withdrawn` (AVUI-MAINT-002): machine-readable deprecation code, operator migration note, and the version at or after which the entry is removed (never earlier than the next major version of the declaring package).",
+      "$ref": "#/$defs/deprecation"
+    }
+  },
+  "allOf": [
+    {
+      "description": "Kind/name correspondence: the `name` prefix must be the frozen singular form of `kind`; an entry registered under the wrong kind is a registration error (Table 14.9).",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "widgets"
+            },
+            "name": {
+              "pattern": "^widget:"
+            }
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "providers"
+            },
+            "name": {
+              "pattern": "^provider:"
+            }
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "commands"
+            },
+            "name": {
+              "pattern": "^command:"
+            }
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "transforms"
+            },
+            "name": {
+              "pattern": "^transform:"
+            }
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "themes"
+            },
+            "name": {
+              "pattern": "^theme:"
+            }
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "backends"
+            },
+            "name": {
+              "pattern": "^backend:"
+            }
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "serializers"
+            },
+            "name": {
+              "pattern": "^serializer:"
+            }
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "config-extensions"
+            },
+            "name": {
+              "pattern": "^config-extension:"
+            }
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "dev-tools"
+            },
+            "name": {
+              "pattern": "^devtool:"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "Targeted deprecation: a deprecated or withdrawn entry MUST carry its deprecation record (AVUI-MAINT-002).",
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "deprecated",
+              "withdrawn"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "deprecation"
+        ]
+      }
+    },
+    {
+      "description": "A deprecation record is only meaningful for a deprecated or withdrawn entry; an active entry MUST NOT carry one (closed, deterministic outcomes).",
+      "if": {
+        "properties": {
+          "status": {
+            "const": "active"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "deprecation"
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "safeText": {
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package",
+        "publisher"
+      ],
+      "properties": {
+        "package": {
+          "description": "Distribution package identifier; `avui-core` for framework built-ins; otherwise a semantic package name compatible with the `avui.pkg/v1` naming of AVUI-CFG-021.",
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,255}$"
+        },
+        "publisher": {
+          "$ref": "#/$defs/safeText"
+        },
+        "path": {
+          "description": "Filesystem origin (plugin path under a configured discovery root; AVUI-PLG-008). Exactly one of `path`/`uri` is present.",
+          "type": "string",
+          "maxLength": 1024,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "uri": {
+          "description": "Network/archive origin (package registry URI). Exactly one of `path`/`uri` is present.",
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^[a-z][a-z0-9+.-]*://[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "hash": {
+          "description": "Optional SHA-256 content hash of the artifact (N-39; AVUI-PLG-015: hash optional, verification outside core).",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "required": [
+            "uri"
+          ]
+        }
+      ]
+    },
+    "deprecation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "migrationNote",
+        "removalVersion"
+      ],
+      "properties": {
+        "code": {
+          "description": "Machine-readable deprecation code (AVUI-MAINT-002).",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^AVL-[A-Z0-9-]+$"
+        },
+        "migrationNote": {
+          "description": "Operator-facing migration note (user-safe form).",
+          "$ref": "#/$defs/safeText"
+        },
+        "removalVersion": {
+          "description": "SemVer at or after which the entry is removed; never earlier than the next major version of the declaring package.",
+          "$ref": "#/$defs/semver"
+        }
+      }
+    }
+  }
+}
