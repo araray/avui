@@ -816,6 +816,34 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/control/recording.hpp",
+      "symbols": [
+        "avui::control::AhpRecordEntry",
+        "avui::control::ApprovalRecordEntry",
+        "avui::control::EnvelopeRecord",
+        "avui::control::LoadedProtocolRecording",
+        "avui::control::ProtocolRecordHeader",
+        "avui::control::ProtocolRecorder",
+        "avui::control::ProtocolRecordingError",
+        "avui::control::ProtocolReplayReport",
+        "avui::control::ReplayHooks",
+        "avui::control::decode_protocol_recording",
+        "avui::control::kAbsoluteMaxProtocolRecordBytes",
+        "avui::control::kDefaultMaxProtocolRecordBytes",
+        "avui::control::kMinimumMaxProtocolRecordBytes",
+        "avui::control::kProtocolRecordSchema",
+        "avui::control::kProtocolReplaySchema",
+        "avui::control::kReplayDiverged",
+        "avui::control::kReplayInvalid",
+        "avui::control::kReplayVerified",
+        "avui::control::load_protocol_recording",
+        "avui::control::replay_protocol",
+        "avui::control::replay_protocol_file"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/control/reload_client.hpp",
       "symbols": [
@@ -3632,15 +3660,15 @@
   "summary": {
     "apiStability": {
       "internal": 6,
-      "provisional": 661,
+      "provisional": 682,
       "stable": 1608
     },
-    "headers": 193,
-    "symbols": 2275,
+    "headers": 194,
+    "symbols": 2296,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 193,
+      "public-cpp-api": 194,
       "stable-c-abi": 0
     }
   },
@@ -6916,6 +6944,12 @@
       "name": "avui::control::AhpCapabilities"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::AhpRecordEntry"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/approval.hpp",
       "kind": "class",
@@ -6938,6 +6972,12 @@
       "header": "avui/control/approval.hpp",
       "kind": "struct",
       "name": "avui::control::ApprovalRecord"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::ApprovalRecordEntry"
     },
     {
       "apiStability": "stable",
@@ -7481,6 +7521,12 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::EnvelopeRecord"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/control/inspector.hpp",
       "kind": "struct",
       "name": "avui::control::EventViewEntry"
@@ -7576,6 +7622,12 @@
       "name": "avui::control::LifecycleResult"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::LoadedProtocolRecording"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/capability_profile.hpp",
       "kind": "struct",
@@ -7624,6 +7676,30 @@
       "name": "avui::control::PropertySetResult"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::ProtocolRecordHeader"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "class",
+      "name": "avui::control::ProtocolRecorder"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "class",
+      "name": "avui::control::ProtocolRecordingError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::ProtocolReplayReport"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/runtime_objects.hpp",
       "kind": "struct",
@@ -7664,6 +7740,12 @@
       "header": "avui/control/remembered_policy.hpp",
       "kind": "class",
       "name": "avui::control::RememberedPolicyRegistry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "struct",
+      "name": "avui::control::ReplayHooks"
     },
     {
       "apiStability": "stable",
@@ -7942,6 +8024,12 @@
       "name": "avui::control::decode_control_envelope"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "function",
+      "name": "avui::control::decode_protocol_recording"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/reload_operation.hpp",
       "kind": "function",
@@ -7976,6 +8064,12 @@
       "header": "avui/control/audit.hpp",
       "kind": "function",
       "name": "avui::control::internal_audit_identity"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kAbsoluteMaxProtocolRecordBytes"
     },
     {
       "apiStability": "stable",
@@ -8102,6 +8196,12 @@
       "header": "avui/control/capability_profile.hpp",
       "kind": "value",
       "name": "avui::control::kDefaultMaxEnvelopeBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kDefaultMaxProtocolRecordBytes"
     },
     {
       "apiStability": "stable",
@@ -8278,6 +8378,12 @@
       "name": "avui::control::kMinimumCapabilityTokenTtlMs"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kMinimumMaxProtocolRecordBytes"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/control/audit.hpp",
       "kind": "value",
@@ -8294,6 +8400,42 @@
       "header": "avui/control/operation_catalog.hpp",
       "kind": "value",
       "name": "avui::control::kOperationCatalogSchema"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kProtocolRecordSchema"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kProtocolReplaySchema"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kReplayDiverged"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kReplayInvalid"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "value",
+      "name": "avui::control::kReplayVerified"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "function",
+      "name": "avui::control::load_protocol_recording"
     },
     {
       "apiStability": "stable",
@@ -8318,6 +8460,18 @@
       "header": "avui/control/remembered_policy.hpp",
       "kind": "function",
       "name": "avui::control::remembered_policy_grant_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "function",
+      "name": "avui::control::replay_protocol"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/recording.hpp",
+      "kind": "function",
+      "name": "avui::control::replay_protocol_file"
     },
     {
       "apiStability": "stable",

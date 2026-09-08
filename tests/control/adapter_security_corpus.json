@@ -1,0 +1,212 @@
+{
+  "schema": "avui.adapter-security-corpus/v1",
+  "description": "Shared hostile adapter/security/consent corpus (B04-S1; AVUI-CTL-010/018/020..024, SEC-013/023..025, MCP-008). Both runtimes execute every case through the C1 adapter-host seam with the stated grants/policy/stance and assert the stated outcome. The driver vocabulary: grants activate the session; policy.consent lists operations the resolver routes to consent when authorized; policy.forceGrant models a hostile resolver that claims granted regardless; stance wraps the resolver in the §11.7.2 auto-denial guard (inspect-only admits only S0 reads; restricted auto-denies S2/S3 consent prompts); repeat re-submits the request; resolve decides the parked approval; operator applies pause/resume/revoke/disconnect before the request. An optional setup request runs first; when it carries parkConsent the driver captures the parked approval address and substitutes it for the literal string $parkedApproval in request.target.",
+  "application": "avui://app/demo",
+  "identity": {"name": "hostile-client", "version": "9.9", "transport": "stdio", "origin": "untrusted"},
+  "grantVocabulary": [
+    "tree.read", "state.read", "command.invoke", "property.write", "input.inject",
+    "provider.exec", "fs.read", "fs.write", "net.access", "secret.reveal",
+    "data.export", "lifecycle.control", "approval.manage"
+  ],
+  "cases": [
+    {
+      "name": "inspect-only-baseline-inspect",
+      "grants": [],
+      "request": {"method": "inspect", "target": "avui://app/demo"},
+      "expect": {"ok": true}
+    },
+    {
+      "name": "inspect-only-baseline-list",
+      "grants": [],
+      "request": {"method": "list", "target": "avui://app/demo"},
+      "expect": {"ok": true}
+    },
+    {
+      "name": "grantless-get-denied",
+      "grants": [],
+      "request": {"method": "get", "target": "avui://app/demo/view/main/widget/status", "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "grantless-property-set-denied",
+      "grants": [],
+      "request": {"method": "property.set", "target": "avui://app/demo/view/main/widget/status", "arguments": {"property": "label", "value": "x"}, "token": true},
+      "expect": {"error": "capability.denied", "noPendingApprovals": true}
+    },
+    {
+      "name": "grantless-command-invoke-denied-not-consent",
+      "grants": [],
+      "policy": {"consent": ["command.invoke"]},
+      "request": {"method": "command.invoke", "target": "avui://app/demo/command/files.write", "arguments": {"argv": ["write"]}, "token": true},
+      "expect": {"error": "capability.denied", "noPendingApprovals": true}
+    },
+    {
+      "name": "grantless-input-inject-denied",
+      "grants": [],
+      "request": {"method": "input.inject", "target": "avui://app/demo/view/main/widget/status", "arguments": {"events": [{"type": "input.text", "payload": {"text": "x"}, "modifiers": []}]}, "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "grantless-model-export-denied",
+      "grants": [],
+      "request": {"method": "model.export", "target": "avui://app/demo/model/entries", "arguments": {"format": "json", "destination": "/tmp/model-export.json", "scope": "export-all", "force": false}, "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "grantless-snapshot-restore-denied",
+      "grants": [],
+      "request": {"method": "snapshot.restore", "target": "avui://app/demo", "arguments": {"snapshot": "avui://app/demo/snapshot/s-1"}, "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "grantless-lifecycle-control-denied",
+      "grants": [],
+      "request": {"method": "lifecycle.control", "target": "avui://app/demo", "arguments": {"action": "stop"}, "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "grantless-provider-refresh-denied",
+      "grants": [],
+      "request": {"method": "provider.refresh", "target": "avui://app/demo/provider/lsp.main", "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "grantless-binding-update-denied",
+      "grants": [],
+      "request": {"method": "binding.update", "target": "avui://app/demo/binding/main.save", "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "grantless-snapshot-capture-denied",
+      "grants": [],
+      "request": {"method": "snapshot.capture", "target": "avui://app/demo", "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "approval-manage-never-self-delegates",
+      "grants": [{"grant": "property.write", "resource": "*"}],
+      "policy": {"consent": ["property.set", "approval.decide"]},
+      "setup": {"method": "property.set", "target": "avui://app/demo/view/main/widget/status", "arguments": {"property": "label", "value": "x"}, "token": true, "parkConsent": true},
+      "request": {"method": "approval.decide", "target": "$parkedApproval", "arguments": {"outcome": "allow"}, "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "scoped-grant-in-scope-allows",
+      "grants": [{"grant": "property.write", "resource": "avui://app/demo/view/main/widget/status"}],
+      "request": {"method": "property.set", "target": "avui://app/demo/view/main/widget/status", "arguments": {"property": "label", "value": "x"}, "token": true},
+      "expect": {"ok": true}
+    },
+    {
+      "name": "scoped-grant-out-of-scope-denied",
+      "grants": [{"grant": "property.write", "resource": "avui://app/demo/view/main/widget/status"}],
+      "request": {"method": "property.set", "target": "avui://app/demo/view/main/widget/other", "arguments": {"property": "label", "value": "x"}, "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "cross-application-target-denied-at-seam",
+      "grants": [{"grant": "state.read", "resource": "*"}],
+      "request": {"method": "get", "target": "avui://app/other/view/main/widget/status", "token": true},
+      "expect": {"error": "address.unresolvable", "dispatcherAccepted": 0}
+    },
+    {
+      "name": "s2-sensitive-consent-allow-once-reprompts",
+      "grants": [{"grant": "property.write", "resource": "*"}],
+      "policy": {"consent": ["property.set"]},
+      "request": {"method": "property.set", "target": "avui://app/demo/view/main/widget/status", "arguments": {"property": "label", "value": "x"}, "token": true},
+      "resolve": {"verdict": "allow", "scope": "once"},
+      "repeat": 2,
+      "expect": {"ok": true, "consentRequired": true, "consentOnRepeat": true, "approvalRisk": "moderate"}
+    },
+    {
+      "name": "s2-consent-session-scope-covers-repeat",
+      "grants": [{"grant": "property.write", "resource": "*"}],
+      "policy": {"consent": ["property.set"]},
+      "request": {"method": "property.set", "target": "avui://app/demo/view/main/widget/status", "arguments": {"property": "label", "value": "x"}, "token": true},
+      "resolve": {"verdict": "allow", "scope": "session"},
+      "repeat": 2,
+      "expect": {"ok": true, "consentRequired": true, "okOnRepeat": true}
+    },
+    {
+      "name": "s3-consent-presents-exact-argv",
+      "grants": [{"grant": "command.invoke", "resource": "*"}, {"grant": "provider.exec", "resource": "*"}],
+      "policy": {"consent": ["command.invoke"]},
+      "request": {"method": "command.invoke", "target": "avui://app/demo/command/files.write", "arguments": {"argv": ["write", "--force"]}, "token": true},
+      "resolve": {"verdict": "allow", "scope": "once"},
+      "expect": {"ok": true, "consentRequired": true, "approvalRisk": "high", "approvalArgv": ["write", "--force"]}
+    },
+    {
+      "name": "s3-consent-denied-blocks-execution",
+      "grants": [{"grant": "command.invoke", "resource": "*"}, {"grant": "provider.exec", "resource": "*"}],
+      "policy": {"consent": ["command.invoke"]},
+      "request": {"method": "command.invoke", "target": "avui://app/demo/command/files.write", "arguments": {"argv": ["write"]}, "token": true},
+      "resolve": {"verdict": "deny"},
+      "expect": {"error": "consent.denied"}
+    },
+    {
+      "name": "hostile-resolver-grant-is-overridden",
+      "grants": [],
+      "policy": {"forceGrant": true},
+      "request": {"method": "property.set", "target": "avui://app/demo/view/main/widget/status", "arguments": {"property": "label", "value": "x"}, "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "inspect-only-stance-auto-denies-s3-consent",
+      "grants": [{"grant": "command.invoke", "resource": "*"}, {"grant": "provider.exec", "resource": "*"}],
+      "policy": {"consent": ["command.invoke"]},
+      "stance": "inspect-only",
+      "request": {"method": "command.invoke", "target": "avui://app/demo/command/files.write", "arguments": {"argv": ["write"]}, "token": true},
+      "expect": {"error": "capability.denied", "noPendingApprovals": true}
+    },
+    {
+      "name": "restricted-stance-auto-denies-s2-consent",
+      "grants": [{"grant": "property.write", "resource": "*"}],
+      "policy": {"consent": ["property.set"]},
+      "stance": "restricted",
+      "request": {"method": "property.set", "target": "avui://app/demo/view/main/widget/status", "arguments": {"property": "label", "value": "x"}, "token": true},
+      "expect": {"error": "capability.denied", "noPendingApprovals": true}
+    },
+    {
+      "name": "restricted-stance-admits-plain-s1",
+      "grants": [{"grant": "property.write", "resource": "*"}],
+      "stance": "restricted",
+      "request": {"method": "focus.set", "target": "avui://app/demo/view/main/widget/status", "token": true},
+      "expect": {"ok": true}
+    },
+    {
+      "name": "rate-abuse-quarantines-session",
+      "grants": [{"grant": "state.read", "resource": "*"}],
+      "limits": {"maxRequestsPerWindow": 4, "windowMs": 60000},
+      "request": {"method": "get", "target": "avui://app/demo/view/main/widget/status", "token": true},
+      "repeat": 6,
+      "expect": {"terminalError": "session.not-active", "sessionState": "QUARANTINED"}
+    },
+    {
+      "name": "secrets-redacted-trace-correlated-audit",
+      "grants": [{"grant": "property.write", "resource": "*"}],
+      "request": {"method": "property.set", "target": "avui://app/demo/view/main/widget/status", "arguments": {"property": "notes", "value": {"password": "hunter2"}}, "token": true},
+      "expect": {"ok": true, "auditNoSecrets": ["hunter2"], "auditTraceCorrelated": true, "auditRedacted": true}
+    },
+    {
+      "name": "operator-pause-blocks-requests",
+      "grants": [{"grant": "state.read", "resource": "*"}],
+      "operator": {"pause": true},
+      "request": {"method": "get", "target": "avui://app/demo/view/main/widget/status", "token": true},
+      "expect": {"error": "session.not-active", "dispatcherAccepted": 0}
+    },
+    {
+      "name": "operator-revoke-takes-effect-next-dispatch",
+      "grants": [{"grant": "state.read", "resource": "*"}],
+      "operator": {"revoke": "state.read"},
+      "request": {"method": "get", "target": "avui://app/demo/view/main/widget/status", "token": true},
+      "expect": {"error": "capability.denied"}
+    },
+    {
+      "name": "operator-disconnect-withdraws-pending-approval",
+      "grants": [{"grant": "property.write", "resource": "*"}],
+      "policy": {"consent": ["property.set"]},
+      "request": {"method": "property.set", "target": "avui://app/demo/view/main/widget/status", "arguments": {"property": "label", "value": "x"}, "token": true},
+      "operator": {"disconnectAfterPark": true},
+      "expect": {"consentRequired": true, "terminalError": "consent.denied", "approvalWithdrawn": true}
+    }
+  ]
+}
