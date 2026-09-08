@@ -1,0 +1,1801 @@
+{
+  "description": "Shared cross-runtime protocol record/replay corpus (AVUI-CTL-025, AVUI-SER-025/026). Both runtimes reproduce every scenario document byte-for-byte through their ProtocolRecorder, decode it, drive replay to the stated report, and reject or detect every mutation.",
+  "mutations": [
+    {
+      "expect": "invalid",
+      "name": "reordered-envelope-entries",
+      "op": {
+        "swapEnvelopeEntries": [
+          0,
+          1
+        ]
+      },
+      "recomputeIntegrity": true,
+      "scenario": "mcp-consent-destructive-cancellation"
+    },
+    {
+      "expect": "invalid",
+      "name": "tampered-result-payload",
+      "op": {
+        "setPath": [
+          "streams",
+          "envelopes",
+          1,
+          "payload",
+          "result",
+          "summary"
+        ],
+        "value": "tampered"
+      },
+      "recomputeIntegrity": false,
+      "scenario": "mcp-consent-destructive-cancellation"
+    },
+    {
+      "expect": "diverged",
+      "name": "tampered-result-live-divergence",
+      "op": {
+        "setPath": [
+          "streams",
+          "envelopes",
+          1,
+          "payload",
+          "result",
+          "summary"
+        ],
+        "value": "tampered"
+      },
+      "recomputeIntegrity": true,
+      "scenario": "mcp-consent-destructive-cancellation"
+    },
+    {
+      "expect": "invalid",
+      "name": "corrupt-integrity-digest",
+      "op": {
+        "setPath": [
+          "integrity",
+          "digest"
+        ],
+        "value": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "recomputeIntegrity": false,
+      "scenario": "mcp-consent-destructive-cancellation"
+    },
+    {
+      "expect": "invalid",
+      "name": "unknown-schema-version",
+      "op": {
+        "setPath": [
+          "$schema"
+        ],
+        "value": "avui.protocol-record/v2"
+      },
+      "recomputeIntegrity": false,
+      "scenario": "mcp-consent-destructive-cancellation"
+    },
+    {
+      "expect": "invalid",
+      "name": "missing-approvals-stream",
+      "op": {
+        "deletePath": [
+          "streams",
+          "approvals"
+        ]
+      },
+      "recomputeIntegrity": false,
+      "scenario": "mcp-consent-destructive-cancellation"
+    },
+    {
+      "expect": "invalid",
+      "name": "inconsistent-truncation-flag",
+      "op": {
+        "setPath": [
+          "truncation",
+          "truncated"
+        ],
+        "value": true
+      },
+      "recomputeIntegrity": true,
+      "scenario": "mcp-consent-destructive-cancellation"
+    },
+    {
+      "expect": "invalid",
+      "name": "unknown-top-level-field",
+      "op": {
+        "setPath": [
+          "future"
+        ],
+        "value": {
+          "extension": true
+        }
+      },
+      "recomputeIntegrity": false,
+      "scenario": "mcp-consent-destructive-cancellation"
+    }
+  ],
+  "scenarios": [
+    {
+      "document": {
+        "$schema": "avui.protocol-record/v1",
+        "header": {
+          "adapter": "mcp",
+          "application": "avui://app/demo",
+          "clientIdentity": {
+            "name": "orchestrator-cli",
+            "origin": "same-user",
+            "transport": "stdio",
+            "version": "0.4"
+          },
+          "negotiatedVersions": [
+            "2026-07-28"
+          ],
+          "sessionId": "ses-mcp-1"
+        },
+        "integrity": {
+          "algorithm": "sha256",
+          "digest": "sha256:9742d8230b73d3267d05550ee11ba313d344f6cee89c2623e662c12d8e454814"
+        },
+        "redaction": {
+          "applied": true,
+          "policy": "default-redact"
+        },
+        "streams": {
+          "ahp": [],
+          "approvals": [
+            {
+              "approvalId": "apr-1043",
+              "arguments": {
+                "property": "label",
+                "value": "done"
+              },
+              "operation": "property.set",
+              "payloadDigest": "sha256:10dd1c0a3ff41529fe85187a3b6ff09899b0dfe1a0ec91240b2039d095b9d1dc",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "risk": "moderate",
+              "scope": "session",
+              "sequence": 6,
+              "state": "DECIDED",
+              "target": "avui://app/demo/view/main/widget/status",
+              "verdict": "allow",
+              "via": "operator"
+            },
+            {
+              "approvalId": "apr-1042",
+              "arguments": {
+                "argv": [
+                  "write",
+                  "--force"
+                ],
+                "note": "append entry"
+              },
+              "operation": "command.invoke",
+              "payloadDigest": "sha256:8713360b2b6358362ffaf582260e8ef6d9bb43497ffd5679397f075605c64b3f",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "risk": "high",
+              "scope": "once",
+              "sequence": 9,
+              "state": "DECIDED",
+              "target": "avui://app/demo/command/files.write",
+              "verdict": "allow",
+              "via": "operator"
+            }
+          ],
+          "envelopes": [
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {},
+                "envelope": "avui.control/v1",
+                "id": "req-inspect",
+                "method": "inspect",
+                "target": "avui://app/demo",
+                "traceId": "trc-req-inspect"
+              },
+              "payloadDigest": "sha256:a8c514bd366861750b087f85eb108c29414291c8b631f8ebb41feb67ad051aa0",
+              "protocol": {
+                "mcp": {
+                  "method": "resources/list",
+                  "requestId": "mcp-1"
+                }
+              },
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 1
+            },
+            {
+              "direction": "result",
+              "payload": {
+                "id": "req-inspect",
+                "result": {
+                  "identifier": "demo",
+                  "objectClass": "app",
+                  "summary": "demo application"
+                },
+                "traceId": "trc-req-inspect"
+              },
+              "payloadDigest": "sha256:9999b4eb7dddbce89a26f2dd86fbff5985498fb0d118f61823fc75a1c27b1237",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 2
+            },
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {},
+                "capabilityToken": "***REDACTED***",
+                "envelope": "avui.control/v1",
+                "id": "req-get",
+                "method": "get",
+                "target": "avui://app/demo/view/main/widget/status",
+                "traceId": "trc-req-get"
+              },
+              "payloadDigest": "sha256:bb6ff43effe6be3b9cc6c6b6e09f97996b4883d67403d61f6c1697c1ecf4bb0c",
+              "protocol": {
+                "mcp": {
+                  "method": "resources/read",
+                  "requestId": "mcp-2"
+                }
+              },
+              "redaction": {
+                "applied": true,
+                "fields": [
+                  "envelope.capabilityToken"
+                ]
+              },
+              "sequence": 3
+            },
+            {
+              "direction": "result",
+              "payload": {
+                "id": "req-get",
+                "result": {
+                  "identifier": "status",
+                  "objectClass": "widget",
+                  "state": {
+                    "value": "ok"
+                  }
+                },
+                "traceId": "trc-req-get"
+              },
+              "payloadDigest": "sha256:2b4aa2cd76c67c3f174385f49498cac03a228b855ae46dfc875b061213896887",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 4
+            },
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {
+                  "property": "label",
+                  "value": "done"
+                },
+                "capabilityToken": "***REDACTED***",
+                "envelope": "avui.control/v1",
+                "id": "req-set",
+                "method": "property.set",
+                "target": "avui://app/demo/view/main/widget/status",
+                "traceId": "trc-req-set"
+              },
+              "payloadDigest": "sha256:d163c08a6d3e443a09f9412270b826d1c7225ce22bdd43cc8b4956b92f06236c",
+              "protocol": {
+                "mcp": {
+                  "method": "tools/call",
+                  "toolCallId": "tc-44"
+                }
+              },
+              "redaction": {
+                "applied": true,
+                "fields": [
+                  "envelope.capabilityToken"
+                ]
+              },
+              "sequence": 5
+            },
+            {
+              "direction": "result",
+              "payload": {
+                "id": "req-set",
+                "result": {
+                  "value": "done"
+                },
+                "traceId": "trc-req-set"
+              },
+              "payloadDigest": "sha256:1cd5f9e31480ec131fc963d300af146dc7cab88541933cbab10877166ef45c9b",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 7
+            },
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {
+                  "argv": [
+                    "write",
+                    "--force"
+                  ],
+                  "note": "append entry"
+                },
+                "capabilityToken": "***REDACTED***",
+                "envelope": "avui.control/v1",
+                "id": "req-command",
+                "method": "command.invoke",
+                "target": "avui://app/demo/command/files.write",
+                "traceId": "trc-req-command"
+              },
+              "payloadDigest": "sha256:808d349879cf1964e119dd2f0859c37e16b825b60f1627566822d2b35d3e3956",
+              "protocol": {
+                "mcp": {
+                  "method": "tools/call",
+                  "toolCallId": "tc-45"
+                }
+              },
+              "redaction": {
+                "applied": true,
+                "fields": [
+                  "envelope.capabilityToken"
+                ]
+              },
+              "sequence": 8
+            },
+            {
+              "direction": "result",
+              "payload": {
+                "id": "req-command",
+                "result": {
+                  "correlationId": "corr-1",
+                  "status": "completed"
+                },
+                "traceId": "trc-req-command"
+              },
+              "payloadDigest": "sha256:67da2a73d4cb4bbdbb058fc13dcabcf1ef4987bddf7dcd0dc298c0216840f2a9",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 10
+            },
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {},
+                "cancellationToken": "***REDACTED***",
+                "capabilityToken": "***REDACTED***",
+                "envelope": "avui.control/v1",
+                "id": "req-watch",
+                "method": "watch",
+                "target": "avui://app/demo/view/main/widget/status",
+                "traceId": "trc-req-watch"
+              },
+              "payloadDigest": "sha256:9f7ff16ea55702c00719e49c2ee5d462e36517729784b38703709dabbb7168a2",
+              "redaction": {
+                "applied": true,
+                "fields": [
+                  "envelope.cancellationToken",
+                  "envelope.capabilityToken"
+                ]
+              },
+              "sequence": 11
+            },
+            {
+              "direction": "result",
+              "payload": {
+                "error": {
+                  "category": "protocol",
+                  "code": "operation.cancelled",
+                  "message": "watch cancelled by peer",
+                  "retryable": true
+                },
+                "id": "req-watch",
+                "traceId": "trc-req-watch"
+              },
+              "payloadDigest": "sha256:02985a498ee7252fd76358dda6f4e5e0c38965fe07aed5a2f0ab4eb936e74470",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 12
+            }
+          ]
+        },
+        "truncation": {
+          "reason": null,
+          "sizeLimit": 67108864,
+          "truncated": false
+        }
+      },
+      "header": {
+        "adapter": "mcp",
+        "application": "avui://app/demo",
+        "clientIdentity": {
+          "name": "orchestrator-cli",
+          "origin": "same-user",
+          "transport": "stdio",
+          "version": "0.4"
+        },
+        "negotiatedVersions": [
+          "2026-07-28"
+        ],
+        "sessionId": "ses-mcp-1"
+      },
+      "name": "mcp-consent-destructive-cancellation",
+      "replay": {
+        "ahpActions": 0,
+        "ahpSnapshotsVerified": 0,
+        "ahpStateDigestPresent": false,
+        "approvalsResolved": 1,
+        "cancellations": 1,
+        "outcome": "verified",
+        "requestsReplayed": 4,
+        "stubsVerified": 1
+      },
+      "steps": [
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {},
+            "envelope": "avui.control/v1",
+            "id": "req-inspect",
+            "method": "inspect",
+            "target": "avui://app/demo",
+            "traceId": "trc-req-inspect"
+          },
+          "protocol": {
+            "mcp": {
+              "method": "resources/list",
+              "requestId": "mcp-1"
+            }
+          }
+        },
+        {
+          "capture": "result",
+          "captured": true,
+          "outcome": {
+            "id": "req-inspect",
+            "result": {
+              "identifier": "demo",
+              "objectClass": "app",
+              "summary": "demo application"
+            },
+            "traceId": "trc-req-inspect"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {},
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-get",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-get"
+          },
+          "protocol": {
+            "mcp": {
+              "method": "resources/read",
+              "requestId": "mcp-2"
+            }
+          }
+        },
+        {
+          "capture": "result",
+          "captured": true,
+          "outcome": {
+            "id": "req-get",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-get"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {
+              "property": "label",
+              "value": "done"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-set",
+            "method": "property.set",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-set"
+          },
+          "protocol": {
+            "mcp": {
+              "method": "tools/call",
+              "toolCallId": "tc-44"
+            }
+          }
+        },
+        {
+          "capture": "approval",
+          "captured": true,
+          "record": {
+            "scope": "session",
+            "state": "DECIDED",
+            "verdict": "allow",
+            "via": "operator"
+          },
+          "request": {
+            "arguments": {
+              "property": "label",
+              "value": "done"
+            },
+            "capability": "property.write",
+            "capabilityResource": "avui://app/demo/view/main/widget/status",
+            "consequences": "Sets widget property 'label' to the shown value.",
+            "identifier": "apr-1043",
+            "operation": "property.set",
+            "origin": {
+              "adapter": "mcp",
+              "kind": "external",
+              "name": "orchestrator-cli",
+              "origin": "same-user",
+              "transport": "stdio",
+              "version": "0.4"
+            },
+            "risk": "moderate",
+            "sessionId": "ses-mcp-1",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-set"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": true,
+          "outcome": {
+            "id": "req-set",
+            "result": {
+              "value": "done"
+            },
+            "traceId": "trc-req-set"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {
+              "argv": [
+                "write",
+                "--force"
+              ],
+              "note": "append entry"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-command",
+            "method": "command.invoke",
+            "target": "avui://app/demo/command/files.write",
+            "traceId": "trc-req-command"
+          },
+          "protocol": {
+            "mcp": {
+              "method": "tools/call",
+              "toolCallId": "tc-45"
+            }
+          }
+        },
+        {
+          "capture": "approval",
+          "captured": true,
+          "record": {
+            "scope": "once",
+            "state": "DECIDED",
+            "verdict": "allow",
+            "via": "operator"
+          },
+          "request": {
+            "arguments": {
+              "argv": [
+                "write",
+                "--force"
+              ],
+              "note": "append entry"
+            },
+            "capability": "provider.exec",
+            "capabilityResource": "avui://app/demo/command/files.write",
+            "consequences": "Runs the files.write command with the exact argv shown.",
+            "identifier": "apr-1042",
+            "operation": "command.invoke",
+            "origin": {
+              "adapter": "mcp",
+              "kind": "external",
+              "name": "orchestrator-cli",
+              "origin": "same-user",
+              "transport": "stdio",
+              "version": "0.4"
+            },
+            "risk": "high",
+            "sessionId": "ses-mcp-1",
+            "target": "avui://app/demo/command/files.write",
+            "traceId": "trc-req-command"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": true,
+          "outcome": {
+            "id": "req-command",
+            "result": {
+              "correlationId": "corr-1",
+              "status": "completed"
+            },
+            "traceId": "trc-req-command"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {},
+            "cancellationToken": "cancel-watch-1",
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-watch",
+            "method": "watch",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-watch"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": true,
+          "outcome": {
+            "error": {
+              "category": "protocol",
+              "code": "operation.cancelled",
+              "message": "watch cancelled by peer",
+              "retryable": true
+            },
+            "id": "req-watch",
+            "traceId": "trc-req-watch"
+          }
+        }
+      ],
+      "truncated": false
+    },
+    {
+      "document": {
+        "$schema": "avui.protocol-record/v1",
+        "header": {
+          "adapter": "ahp",
+          "application": "avui://app/demo",
+          "clientIdentity": {
+            "name": "ahp-ui",
+            "origin": "same-user",
+            "transport": "ipc",
+            "version": "1.0"
+          },
+          "negotiatedVersions": [
+            "0.8.0"
+          ],
+          "sessionId": "ses-ahp-1"
+        },
+        "integrity": {
+          "algorithm": "sha256",
+          "digest": "sha256:dd8ca2b9849b212d3484d59f54d5d054ce953fb4c99db2e3e83254a1bcac57a0"
+        },
+        "redaction": {
+          "applied": false,
+          "policy": "default-redact"
+        },
+        "streams": {
+          "ahp": [
+            {
+              "action": null,
+              "channel": "ahp://demo/counter",
+              "channelSequence": 0,
+              "kind": "snapshot",
+              "outcome": null,
+              "payloadDigest": "sha256:92a1f7c02e3879512478d805e6caf7f7749f3f32c9c141bf8ac98638513dab37",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 3,
+              "state": {
+                "count": 0
+              },
+              "traceId": null
+            },
+            {
+              "action": {
+                "baseSequence": 0,
+                "kind": "increment",
+                "origin": {
+                  "clientId": "client-a",
+                  "ordinal": 1
+                },
+                "payload": {
+                  "by": 1
+                }
+              },
+              "channel": "ahp://demo/counter",
+              "channelSequence": 1,
+              "kind": "action",
+              "outcome": null,
+              "payloadDigest": "sha256:69aa02894016507981cbccb1acd9a77ae8521f40d4bd9b0a864fd108aa8fac5e",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 4,
+              "state": null,
+              "traceId": null
+            },
+            {
+              "action": null,
+              "channel": "ahp://demo/counter",
+              "channelSequence": 1,
+              "kind": "reconciliation",
+              "outcome": "accepted",
+              "payloadDigest": "sha256:a82210a80baa314b43a74703ae5a72e5b932b1139539f1d1f23d9f75d2b09500",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 5,
+              "state": null,
+              "traceId": "trc-ahp-1"
+            },
+            {
+              "action": {
+                "baseSequence": 1,
+                "kind": "increment",
+                "origin": {
+                  "clientId": "client-a",
+                  "ordinal": 2
+                },
+                "payload": {
+                  "by": 1
+                }
+              },
+              "channel": "ahp://demo/counter",
+              "channelSequence": 2,
+              "kind": "action",
+              "outcome": null,
+              "payloadDigest": "sha256:fb420b8835943d3f768bdf90532e53ed68b533749218a80c31e2e4601e10c52f",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 6,
+              "state": null,
+              "traceId": null
+            },
+            {
+              "action": null,
+              "channel": "ahp://demo/counter",
+              "channelSequence": 2,
+              "kind": "reconciliation",
+              "outcome": "accepted",
+              "payloadDigest": "sha256:a1c1cb434d22d1c52b1fb468b13c0c1c7f0816b269e8b7e2a5162e83ee250f73",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 7,
+              "state": null,
+              "traceId": "trc-ahp-2"
+            },
+            {
+              "action": null,
+              "channel": "ahp://demo/counter",
+              "channelSequence": 2,
+              "kind": "reconciliation",
+              "outcome": "stale",
+              "payloadDigest": "sha256:93377c750455b2a89feac23997094679fe3d05b7cbfd2dfae0ca6a366bb7b349",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 8,
+              "state": null,
+              "traceId": "trc-ahp-3"
+            },
+            {
+              "action": null,
+              "channel": "ahp://demo/counter",
+              "channelSequence": 2,
+              "kind": "snapshot",
+              "outcome": null,
+              "payloadDigest": "sha256:cb9f3440e00a9a9c0433e82ab88c158d3f7052a3ffe3f86daca0053c6211aa5b",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 9,
+              "state": {
+                "count": 2
+              },
+              "traceId": null
+            }
+          ],
+          "approvals": [],
+          "envelopes": [
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {},
+                "envelope": "avui.control/v1",
+                "id": "req-ahp-inspect",
+                "method": "inspect",
+                "target": "avui://app/demo",
+                "traceId": "trc-req-ahp-inspect"
+              },
+              "payloadDigest": "sha256:d1b5bb75500865ad916192cb9d5e45fd7f7ef05b47e2b4c7e16afe2a34258d75",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 1
+            },
+            {
+              "direction": "result",
+              "payload": {
+                "id": "req-ahp-inspect",
+                "result": {
+                  "identifier": "demo",
+                  "objectClass": "app",
+                  "summary": "demo application"
+                },
+                "traceId": "trc-req-ahp-inspect"
+              },
+              "payloadDigest": "sha256:7e35253e8a46714947c6967fe13d1162e4ab9c1f3fe61c91241fa9bae9c54674",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 2
+            }
+          ]
+        },
+        "truncation": {
+          "reason": null,
+          "sizeLimit": 67108864,
+          "truncated": false
+        }
+      },
+      "header": {
+        "adapter": "ahp",
+        "application": "avui://app/demo",
+        "clientIdentity": {
+          "name": "ahp-ui",
+          "origin": "same-user",
+          "transport": "ipc",
+          "version": "1.0"
+        },
+        "negotiatedVersions": [
+          "0.8.0"
+        ],
+        "sessionId": "ses-ahp-1"
+      },
+      "name": "ahp-reconnect-reconciliation",
+      "replay": {
+        "ahpActions": 2,
+        "ahpSnapshotsVerified": 1,
+        "ahpStateDigestPresent": true,
+        "approvalsResolved": 0,
+        "cancellations": 0,
+        "outcome": "verified",
+        "requestsReplayed": 1,
+        "stubsVerified": 0
+      },
+      "steps": [
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {},
+            "envelope": "avui.control/v1",
+            "id": "req-ahp-inspect",
+            "method": "inspect",
+            "target": "avui://app/demo",
+            "traceId": "trc-req-ahp-inspect"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": true,
+          "outcome": {
+            "id": "req-ahp-inspect",
+            "result": {
+              "identifier": "demo",
+              "objectClass": "app",
+              "summary": "demo application"
+            },
+            "traceId": "trc-req-ahp-inspect"
+          }
+        },
+        {
+          "capture": "ahpSnapshot",
+          "captured": true,
+          "snapshot": {
+            "channel": "ahp://demo/counter",
+            "sequence": 0,
+            "state": {
+              "count": 0
+            }
+          }
+        },
+        {
+          "action": {
+            "action": {
+              "baseSequence": 0,
+              "kind": "increment",
+              "origin": {
+                "clientId": "client-a",
+                "ordinal": 1
+              },
+              "payload": {
+                "by": 1
+              }
+            },
+            "sequence": 1
+          },
+          "capture": "ahpAction",
+          "captured": true,
+          "channel": "ahp://demo/counter"
+        },
+        {
+          "capture": "ahpReconciliation",
+          "captured": true,
+          "channel": "ahp://demo/counter",
+          "channelSequence": 1,
+          "outcome": "accepted",
+          "traceId": "trc-ahp-1"
+        },
+        {
+          "action": {
+            "action": {
+              "baseSequence": 1,
+              "kind": "increment",
+              "origin": {
+                "clientId": "client-a",
+                "ordinal": 2
+              },
+              "payload": {
+                "by": 1
+              }
+            },
+            "sequence": 2
+          },
+          "capture": "ahpAction",
+          "captured": true,
+          "channel": "ahp://demo/counter"
+        },
+        {
+          "capture": "ahpReconciliation",
+          "captured": true,
+          "channel": "ahp://demo/counter",
+          "channelSequence": 2,
+          "outcome": "accepted",
+          "traceId": "trc-ahp-2"
+        },
+        {
+          "capture": "ahpReconciliation",
+          "captured": true,
+          "channel": "ahp://demo/counter",
+          "channelSequence": 2,
+          "outcome": "stale",
+          "traceId": "trc-ahp-3"
+        },
+        {
+          "capture": "ahpSnapshot",
+          "captured": true,
+          "snapshot": {
+            "channel": "ahp://demo/counter",
+            "sequence": 2,
+            "state": {
+              "count": 2
+            }
+          }
+        }
+      ],
+      "truncated": false
+    },
+    {
+      "document": {
+        "$schema": "avui.protocol-record/v1",
+        "header": {
+          "adapter": "mcp",
+          "application": "avui://app/demo",
+          "clientIdentity": {
+            "name": "orchestrator-cli",
+            "origin": "same-user",
+            "transport": "stdio",
+            "version": "0.4"
+          },
+          "negotiatedVersions": [
+            "2026-07-28"
+          ],
+          "sessionId": "ses-mcp-sec"
+        },
+        "integrity": {
+          "algorithm": "sha256",
+          "digest": "sha256:deaa627507c5e79202da28671365494f2ee31d96ec56975714fedb354b18c678"
+        },
+        "redaction": {
+          "applied": true,
+          "policy": "default-redact"
+        },
+        "streams": {
+          "ahp": [],
+          "approvals": [
+            {
+              "approvalId": "apr-2001",
+              "arguments": {
+                "destination": "file:export.json",
+                "passphrase": "***REDACTED***"
+              },
+              "operation": "model.export",
+              "payloadDigest": "sha256:9f98d4ca33fbd92ad8364a2880e24fa4c02c6e841e47e91b548d06ee87c34ef9",
+              "redaction": {
+                "applied": true,
+                "fields": [
+                  "arguments.passphrase"
+                ]
+              },
+              "risk": "high",
+              "scope": null,
+              "sequence": 3,
+              "state": "DECIDED",
+              "target": "avui://app/demo/model/vault",
+              "verdict": "deny",
+              "via": "operator"
+            }
+          ],
+          "envelopes": [
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {
+                  "authorization": "***REDACTED***",
+                  "nested": {
+                    "api_key": "***REDACTED***"
+                  },
+                  "note": "ordinary text",
+                  "password": "***REDACTED***"
+                },
+                "capabilityToken": "***REDACTED***",
+                "envelope": "avui.control/v1",
+                "id": "req-secret",
+                "method": "get",
+                "target": "avui://app/demo/view/main/widget/vault",
+                "traceId": "trc-req-secret"
+              },
+              "payloadDigest": "sha256:7fdc926263679a008ec6883b30311694a1aedebb42bc528c9c4cb2a84b7c6e27",
+              "redaction": {
+                "applied": true,
+                "fields": [
+                  "envelope.arguments.authorization",
+                  "envelope.arguments.nested.api_key",
+                  "envelope.arguments.password",
+                  "envelope.capabilityToken"
+                ]
+              },
+              "sequence": 1
+            },
+            {
+              "direction": "result",
+              "payload": {
+                "id": "req-secret",
+                "result": {
+                  "identifier": "vault",
+                  "objectClass": "widget",
+                  "state": {}
+                },
+                "traceId": "trc-req-secret"
+              },
+              "payloadDigest": "sha256:3bda936c8e5f921fb6bcf3715a26e16969935ec65e1f2108a727ab5947e5d5d4",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 2
+            }
+          ]
+        },
+        "truncation": {
+          "reason": null,
+          "sizeLimit": 67108864,
+          "truncated": false
+        }
+      },
+      "expectRedactionApplied": true,
+      "header": {
+        "adapter": "mcp",
+        "application": "avui://app/demo",
+        "clientIdentity": {
+          "name": "orchestrator-cli",
+          "origin": "same-user",
+          "transport": "stdio",
+          "version": "0.4"
+        },
+        "negotiatedVersions": [
+          "2026-07-28"
+        ],
+        "sessionId": "ses-mcp-sec"
+      },
+      "name": "secrets-redaction",
+      "replay": {
+        "ahpActions": 0,
+        "ahpSnapshotsVerified": 0,
+        "ahpStateDigestPresent": false,
+        "approvalsResolved": 0,
+        "cancellations": 0,
+        "outcome": "verified",
+        "requestsReplayed": 1,
+        "stubsVerified": 0
+      },
+      "secretsAbsent": [
+        "hunter2",
+        "s3cr3t",
+        "k-123",
+        "capt_secret_token_0007"
+      ],
+      "steps": [
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {
+              "authorization": "Bearer s3cr3t",
+              "nested": {
+                "api_key": "k-123"
+              },
+              "note": "ordinary text",
+              "password": "hunter2"
+            },
+            "capabilityToken": "capt_secret_token_0007",
+            "envelope": "avui.control/v1",
+            "id": "req-secret",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/vault",
+            "traceId": "trc-req-secret"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": true,
+          "outcome": {
+            "id": "req-secret",
+            "result": {
+              "identifier": "vault",
+              "objectClass": "widget",
+              "state": {}
+            },
+            "traceId": "trc-req-secret"
+          }
+        },
+        {
+          "capture": "approval",
+          "captured": true,
+          "record": {
+            "state": "DECIDED",
+            "verdict": "deny",
+            "via": "operator"
+          },
+          "request": {
+            "arguments": {
+              "destination": "file:export.json",
+              "passphrase": "hunter2"
+            },
+            "capability": "data.export",
+            "capabilityResource": "avui://app/demo/model/vault",
+            "consequences": "Exports model data to the shown destination.",
+            "dataLeaving": true,
+            "identifier": "apr-2001",
+            "operation": "model.export",
+            "origin": {
+              "adapter": "mcp",
+              "kind": "external",
+              "name": "orchestrator-cli",
+              "origin": "same-user",
+              "transport": "stdio",
+              "version": "0.4"
+            },
+            "risk": "high",
+            "sessionId": "ses-mcp-sec",
+            "target": "avui://app/demo/model/vault",
+            "traceId": "trc-req-export"
+          }
+        }
+      ],
+      "truncated": false
+    },
+    {
+      "document": {
+        "$schema": "avui.protocol-record/v1",
+        "header": {
+          "adapter": "mcp",
+          "application": "avui://app/demo",
+          "clientIdentity": {
+            "name": "orchestrator-cli",
+            "origin": "same-user",
+            "transport": "stdio",
+            "version": "0.4"
+          },
+          "negotiatedVersions": [
+            "2026-07-28"
+          ],
+          "sessionId": "ses-mcp-burst"
+        },
+        "integrity": {
+          "algorithm": "sha256",
+          "digest": "sha256:f8bcb0177a7729cd9d00b013905797b4de1562a17d0ff3ab3368fbfdc5d1886c"
+        },
+        "redaction": {
+          "applied": true,
+          "policy": "default-redact"
+        },
+        "streams": {
+          "ahp": [],
+          "approvals": [],
+          "envelopes": [
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {
+                  "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                },
+                "capabilityToken": "***REDACTED***",
+                "envelope": "avui.control/v1",
+                "id": "req-burst-0",
+                "method": "get",
+                "target": "avui://app/demo/view/main/widget/status",
+                "traceId": "trc-req-burst-0"
+              },
+              "payloadDigest": "sha256:6303ebf9339d0056d0231e8b06c0150a55a7dedf545595e2a8975bdbd76386ae",
+              "redaction": {
+                "applied": true,
+                "fields": [
+                  "envelope.capabilityToken"
+                ]
+              },
+              "sequence": 1
+            },
+            {
+              "direction": "result",
+              "payload": {
+                "id": "req-burst-0",
+                "result": {
+                  "identifier": "status",
+                  "objectClass": "widget",
+                  "state": {
+                    "value": "ok"
+                  }
+                },
+                "traceId": "trc-req-burst-0"
+              },
+              "payloadDigest": "sha256:840f7dc600f10dd31542588a37cbaf787b010b5036fe2792e046a53e487a18c4",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 2
+            },
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {
+                  "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                },
+                "capabilityToken": "***REDACTED***",
+                "envelope": "avui.control/v1",
+                "id": "req-burst-1",
+                "method": "get",
+                "target": "avui://app/demo/view/main/widget/status",
+                "traceId": "trc-req-burst-1"
+              },
+              "payloadDigest": "sha256:a700e2fb35134e912d5456c479ee648c800db7d7ff157bdb0121c8b1bd696e84",
+              "redaction": {
+                "applied": true,
+                "fields": [
+                  "envelope.capabilityToken"
+                ]
+              },
+              "sequence": 3
+            },
+            {
+              "direction": "result",
+              "payload": {
+                "id": "req-burst-1",
+                "result": {
+                  "identifier": "status",
+                  "objectClass": "widget",
+                  "state": {
+                    "value": "ok"
+                  }
+                },
+                "traceId": "trc-req-burst-1"
+              },
+              "payloadDigest": "sha256:d6aba605eb64390ef42337582e5df943e0f97987d2cf01e096caa0212aa1182c",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 4
+            },
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {
+                  "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                },
+                "capabilityToken": "***REDACTED***",
+                "envelope": "avui.control/v1",
+                "id": "req-burst-2",
+                "method": "get",
+                "target": "avui://app/demo/view/main/widget/status",
+                "traceId": "trc-req-burst-2"
+              },
+              "payloadDigest": "sha256:3952b56a71387c99c09bd6fc8c162016a496961e16d5317da7e590b46ab9d95d",
+              "redaction": {
+                "applied": true,
+                "fields": [
+                  "envelope.capabilityToken"
+                ]
+              },
+              "sequence": 5
+            },
+            {
+              "direction": "result",
+              "payload": {
+                "id": "req-burst-2",
+                "result": {
+                  "identifier": "status",
+                  "objectClass": "widget",
+                  "state": {
+                    "value": "ok"
+                  }
+                },
+                "traceId": "trc-req-burst-2"
+              },
+              "payloadDigest": "sha256:6b4fce592ed5d824a0e25ee7ccf2d062499d756dba5a3e66dac014f98fb01594",
+              "redaction": {
+                "applied": false,
+                "fields": []
+              },
+              "sequence": 6
+            },
+            {
+              "direction": "request",
+              "payload": {
+                "arguments": {
+                  "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                },
+                "capabilityToken": "***REDACTED***",
+                "envelope": "avui.control/v1",
+                "id": "req-burst-3",
+                "method": "get",
+                "target": "avui://app/demo/view/main/widget/status",
+                "traceId": "trc-req-burst-3"
+              },
+              "payloadDigest": "sha256:e852068fb8c9ea2fc1b55f80dfd2ef71774f43c2ed233e346c590333ca735e97",
+              "redaction": {
+                "applied": true,
+                "fields": [
+                  "envelope.capabilityToken"
+                ]
+              },
+              "sequence": 7
+            }
+          ]
+        },
+        "truncation": {
+          "reason": "size-limit",
+          "sizeLimit": 4096,
+          "truncated": true
+        }
+      },
+      "header": {
+        "adapter": "mcp",
+        "application": "avui://app/demo",
+        "clientIdentity": {
+          "name": "orchestrator-cli",
+          "origin": "same-user",
+          "transport": "stdio",
+          "version": "0.4"
+        },
+        "negotiatedVersions": [
+          "2026-07-28"
+        ],
+        "sessionId": "ses-mcp-burst"
+      },
+      "maxBytes": 4096,
+      "name": "truncation-size-limit",
+      "replay": {
+        "outcome": "verified",
+        "truncated": true
+      },
+      "steps": [
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-0",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-0"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": true,
+          "outcome": {
+            "id": "req-burst-0",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-0"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-1",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-1"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": true,
+          "outcome": {
+            "id": "req-burst-1",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-1"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-2",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-2"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": true,
+          "outcome": {
+            "id": "req-burst-2",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-2"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": true,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-3",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-3"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": false,
+          "outcome": {
+            "id": "req-burst-3",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-3"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": false,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-4",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-4"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": false,
+          "outcome": {
+            "id": "req-burst-4",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-4"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": false,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-5",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-5"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": false,
+          "outcome": {
+            "id": "req-burst-5",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-5"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": false,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-6",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-6"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": false,
+          "outcome": {
+            "id": "req-burst-6",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-6"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": false,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-7",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-7"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": false,
+          "outcome": {
+            "id": "req-burst-7",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-7"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": false,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-8",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-8"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": false,
+          "outcome": {
+            "id": "req-burst-8",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-8"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": false,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-9",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-9"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": false,
+          "outcome": {
+            "id": "req-burst-9",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-9"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": false,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-10",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-10"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": false,
+          "outcome": {
+            "id": "req-burst-10",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-10"
+          }
+        },
+        {
+          "capture": "request",
+          "captured": false,
+          "envelope": {
+            "arguments": {
+              "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            },
+            "capabilityToken": "capt_live_token_0001",
+            "envelope": "avui.control/v1",
+            "id": "req-burst-11",
+            "method": "get",
+            "target": "avui://app/demo/view/main/widget/status",
+            "traceId": "trc-req-burst-11"
+          }
+        },
+        {
+          "capture": "result",
+          "captured": false,
+          "outcome": {
+            "id": "req-burst-11",
+            "result": {
+              "identifier": "status",
+              "objectClass": "widget",
+              "state": {
+                "value": "ok"
+              }
+            },
+            "traceId": "trc-req-burst-11"
+          }
+        }
+      ],
+      "truncated": true
+    }
+  ],
+  "schema": "avui.protocol-record-corpus/v1"
+}

@@ -70,6 +70,13 @@ path_prefix = "avui/control/adapter_host.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
 
+# B04 protocol session recording/replay surfaces are new this batch —
+# provisional until their stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/control/recording.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
 # B04 MCP adapter cores (protocol, projection, server, client) are new this
 # batch — provisional until their stable-1.0 promotion.
 [[header_rules]]
