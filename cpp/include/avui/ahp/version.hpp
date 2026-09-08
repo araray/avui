@@ -28,8 +28,28 @@ struct SemanticVersion {
   std::uint32_t minor = 0;
   std::uint32_t patch = 0;
 
-  friend auto operator<=>(const SemanticVersion &,
-                          const SemanticVersion &) = default;
+  friend bool operator==(const SemanticVersion &a, const SemanticVersion &b) {
+    return a.major == b.major && a.minor == b.minor && a.patch == b.patch;
+  }
+  friend bool operator!=(const SemanticVersion &a, const SemanticVersion &b) {
+    return !(a == b);
+  }
+  friend bool operator<(const SemanticVersion &a, const SemanticVersion &b) {
+    if (a.major != b.major)
+      return a.major < b.major;
+    if (a.minor != b.minor)
+      return a.minor < b.minor;
+    return a.patch < b.patch;
+  }
+  friend bool operator<=(const SemanticVersion &a, const SemanticVersion &b) {
+    return !(b < a);
+  }
+  friend bool operator>(const SemanticVersion &a, const SemanticVersion &b) {
+    return b < a;
+  }
+  friend bool operator>=(const SemanticVersion &a, const SemanticVersion &b) {
+    return !(a < b);
+  }
 
   std::string to_string() const;
   nlohmann::json to_json() const { return to_string(); }

@@ -23,6 +23,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
+from avui.errors import ProtocolError
 from avui.control import (
     AdapterSessionApi,
     ClientIdentity,
@@ -44,7 +45,7 @@ Transport = Callable[[Mapping[str, object]], Mapping[str, object]]
 IMPORT_RISK_CATALOG: Final = ("low", "moderate", "high")
 
 
-class McpClientError(RuntimeError):
+class McpClientError(ProtocolError):
     """An external MCP server relationship failed or is misdeclared."""
 
 

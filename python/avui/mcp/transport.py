@@ -34,6 +34,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from avui.errors import ProtocolError
+
 from avui.control import ClientIdentity
 
 from .server import McpServerCore
@@ -64,7 +66,7 @@ __all__ = [
 ]
 
 
-class McpTransportError(RuntimeError):
+class McpTransportError(ProtocolError):
     """Transport-level failure (framing, bounds, TLS, authentication)."""
 
 

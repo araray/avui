@@ -21,6 +21,8 @@ from dataclasses import dataclass
 import json
 from typing import Final, Mapping
 
+from avui.errors import ProtocolError
+
 JSONRPC_VERSION: Final = "2.0"
 MCP_BASELINE: Final = "2026-07-28"
 MCP_COMPAT_CATALOG: Final = ("2025-11-25",)
@@ -38,7 +40,7 @@ _DEFAULT_MAX_MESSAGE_BYTES: Final = 256 * 1024
 _DEFAULT_MAX_STRUCTURE_DEPTH: Final = 48
 
 
-class McpProtocolError(ValueError):
+class McpProtocolError(ProtocolError):
     """An MCP message or protocol-version use is malformed or unsupported."""
 
     def __init__(self, code: int, message: str, data: object | None = None) -> None:

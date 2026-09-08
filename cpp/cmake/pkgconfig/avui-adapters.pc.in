@@ -1,0 +1,11 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/@AVUI_PC_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: AVUI adapters
+Description: AVUI MCP/AHP control adapters over the neutral control host seam
+Version: @AVUI_PC_VERSION@
+Requires: avui-core
+Libs: -L${libdir} -lavui_adapters
+Cflags: -I${includedir}

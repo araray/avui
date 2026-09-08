@@ -84,7 +84,7 @@ void AhpClientCore::attach_channel(AhpChannelExpectation expectation) {
   if (expectation.first_ordinal == 0) {
     throw AhpError("first ordinal must be at least 1");
   }
-  if (channels_.contains(expectation.uri)) {
+  if (channels_.find(expectation.uri) != channels_.end()) {
     throw AhpError("channel is already attached");
   }
   if (channels_.size() >= options_.max_channels) {

@@ -33,6 +33,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from avui.errors import ProtocolError
 from avui.control import (
     AdapterHostError,
     CapabilityGrant,
@@ -88,7 +89,7 @@ __all__ = [
 ]
 
 
-class AhpTransportError(RuntimeError):
+class AhpTransportError(ProtocolError):
     """Transport-level failure (framing, bounds, TLS, authentication)."""
 
 

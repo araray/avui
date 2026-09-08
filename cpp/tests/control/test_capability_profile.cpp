@@ -83,3 +83,36 @@ TEST(ControlCapabilityProfile, RejectsMalformedJson) {
       (void)avui::control::ImplementationCapabilityProfile::deserialize("{"),
       avui::control::CapabilityProfileError);
 }
+
+TEST(ControlCapabilityProfile, V2ProfileAdvertisesAdaptersWithConformance) {
+  const nlohmann::json document =
+      avui::control::current_implementation_capability_profile_v2();
+  EXPECT_EQ(document.at("profile"), "avui.capability/v2");
+  const auto &protocols = document.at("protocols");
+  const auto &mcp = protocols.at("mcp");
+  EXPECT_TRUE(mcp.at("present").get<bool>());
+  EXPECT_EQ(mcp.at("baseline"), "2026-07-28");
+  EXPECT_EQ(mcp.at("compat"), nlohmann::json::array({"2025-11-25"}));
+  EXPECT_EQ(mcp.at("transports"),
+            nlohmann::json::array({"stdio", "streamable-http", "websocket"}));
+  EXPECT_TRUE(mcp.at("extensions").empty());
+  EXPECT_FALSE(mcp.at("enabled").get<bool>());
+  EXPECT_EQ(mcp.at("conformance").at("evidence").size(), 15u);
+  EXPECT_EQ(mcp.at("conformance").at("evidence").at(0).at("requirementId"),
+            "AVUI-MCP-001");
+  const auto &ahp = protocols.at("ahp");
+  EXPECT_TRUE(ahp.at("present").get<bool>());
+  EXPECT_EQ(ahp.at("versions"), nlohmann::json::array({"0.8.0"}));
+  EXPECT_EQ(ahp.at("transports"), nlohmann::json::array({"websocket", "ipc"}));
+  EXPECT_FALSE(ahp.at("enabled").get<bool>());
+  EXPECT_EQ(ahp.at("conformance").at("evidence").size(), 15u);
+  EXPECT_EQ(ahp.at("conformance").at("evidence").at(14).at("requirementId"),
+            "AVUI-AHP-015");
+  EXPECT_TRUE(document.at("unimplementedRequirements").empty());
+  EXPECT_EQ(
+      document.at("compatibilityHorizon"),
+      nlohmann::json::object(
+          {{"profileVersions", nlohmann::json::array({"avui.capability/v1",
+                                                      "avui.capability/v2"})},
+           {"controlEnvelopes", nlohmann::json::array({"avui.control/v1"})}}));
+}

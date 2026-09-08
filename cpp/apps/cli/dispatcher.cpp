@@ -211,7 +211,9 @@ class LogSink::StderrMirror final : public std::streambuf {
 public:
   StderrMirror(LogSink *sink, std::streambuf *downstream)
       : sink_(sink), downstream_(downstream) {}
-  ~StderrMirror() override { flush_line(); }
+  // Destructor flushes a partial final line as-is; only newline-terminated
+  // flushes re-emit the newline downstream.
+  ~StderrMirror() override { flush_line(false); }
 
 protected:
   int_type overflow(int_type ch) override {
@@ -219,7 +221,7 @@ protected:
       return traits_type::eof();
     }
     if (traits_type::to_char_type(ch) == '\n') {
-      flush_line();
+      flush_line(true);
     } else {
       buffer_.push_back(traits_type::to_char_type(ch));
     }
@@ -230,7 +232,7 @@ protected:
     for (std::streamsize offset = 0; offset < count; ++offset) {
       const char ch = data[offset];
       if (ch == '\n') {
-        flush_line();
+        flush_line(true);
       } else {
         buffer_.push_back(ch);
       }
@@ -246,13 +248,16 @@ protected:
   }
 
 private:
-  void flush_line() {
+  void flush_line(bool newline) {
     if (buffer_.empty()) {
       return;
     }
     if (downstream_ != nullptr) {
       downstream_->sputn(buffer_.data(),
                          static_cast<std::streamsize>(buffer_.size()));
+      if (newline) {
+        downstream_->sputn("\n", 1);
+      }
     }
     sink_->write_line(buffer_);
     buffer_.clear();

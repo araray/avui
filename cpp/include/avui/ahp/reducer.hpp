@@ -30,7 +30,12 @@ struct ActionOrigin {
   std::string client_id;
   std::uint64_t ordinal = 0;
 
-  friend bool operator==(const ActionOrigin &, const ActionOrigin &) = default;
+  friend bool operator==(const ActionOrigin &a, const ActionOrigin &b) {
+    return a.client_id == b.client_id && a.ordinal == b.ordinal;
+  }
+  friend bool operator!=(const ActionOrigin &a, const ActionOrigin &b) {
+    return !(a == b);
+  }
 
   void validate() const;
   nlohmann::json to_json() const;

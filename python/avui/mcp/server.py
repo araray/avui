@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 import json
 from typing import Final
 
+from avui.errors import ProtocolError
 from avui.control import (
     AdapterSessionApi,
     CapabilityGrant,
@@ -109,7 +110,7 @@ _MAX_TEXT: Final = 256
 _MAX_TRACE: Final = 256
 
 
-class McpServerError(ValueError):
+class McpServerError(ProtocolError):
     """The MCP server core received a request it cannot serve."""
 
 

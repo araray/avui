@@ -690,6 +690,7 @@
         "avui::control::control_grants",
         "avui::control::control_operations",
         "avui::control::current_implementation_capability_profile",
+        "avui::control::current_implementation_capability_profile_v2",
         "avui::control::kCapabilityProfile",
         "avui::control::kControlEnvelope",
         "avui::control::kDefaultMaxEnvelopeBytes",
@@ -3661,10 +3662,10 @@
     "apiStability": {
       "internal": 6,
       "provisional": 682,
-      "stable": 1608
+      "stable": 1609
     },
     "headers": 194,
-    "symbols": 2296,
+    "symbols": 2297,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
@@ -8010,6 +8011,12 @@
       "header": "avui/control/capability_profile.hpp",
       "kind": "function",
       "name": "avui::control::current_implementation_capability_profile"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/control/capability_profile.hpp",
+      "kind": "function",
+      "name": "avui::control::current_implementation_capability_profile_v2"
     },
     {
       "apiStability": "stable",

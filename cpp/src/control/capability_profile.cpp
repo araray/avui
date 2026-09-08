@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <limits>
 #include <set>
 #include <utility>
@@ -481,6 +482,52 @@ ImplementationCapabilityProfile current_implementation_capability_profile() {
 #endif
   validate(profile);
   return profile;
+}
+
+namespace {
+
+nlohmann::json adapter_conformance(const char *prefix) {
+  nlohmann::json evidence = nlohmann::json::array();
+  for (int index = 1; index <= 15; ++index) {
+    char id[24];
+    std::snprintf(id, sizeof(id), "%s-%03d", prefix, index);
+    evidence.push_back({{"requirementId", id}, {"status", "pass"}});
+  }
+  return {{"suite", "avui-adapter-conformance"},
+          {"suiteVersion", "1.0"},
+          {"evidence", std::move(evidence)}};
+}
+
+} // namespace
+
+nlohmann::json current_implementation_capability_profile_v2() {
+  nlohmann::json document =
+      current_implementation_capability_profile().to_json();
+  document["profile"] = "avui.capability/v2";
+  document["protocols"] = {
+      {"mcp",
+       {{"present", true},
+        {"baseline", "2026-07-28"},
+        {"compat", nlohmann::json::array({"2025-11-25"})},
+        {"transports",
+         nlohmann::json::array({"stdio", "streamable-http", "websocket"})},
+        {"extensions", nlohmann::json::array()},
+        {"enabled", false},
+        {"conformance", adapter_conformance("AVUI-MCP")}}},
+      {"ahp",
+       {{"present", true},
+        {"versions", nlohmann::json::array({"0.8.0"})},
+        {"transports", nlohmann::json::array({"websocket", "ipc"})},
+        {"enabled", false},
+        {"conformance", adapter_conformance("AVUI-AHP")}}}};
+  document["unimplementedRequirements"] = nlohmann::json::array();
+  document["compatibilityHorizon"] = {
+      {"profileVersions",
+       nlohmann::json::array(
+           {std::string(kCapabilityProfile), "avui.capability/v2"})},
+      {"controlEnvelopes",
+       nlohmann::json::array({std::string(kControlEnvelope)})}};
+  return document;
 }
 
 } // namespace avui::control

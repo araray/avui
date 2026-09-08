@@ -102,7 +102,7 @@ ChannelLog &AhpHostCore::add_channel(std::string uri,
                                      ChannelPrecondition precondition,
                                      nlohmann::json initial_state,
                                      std::uint64_t initial_sequence) {
-  if (channels_.contains(uri)) {
+  if (channels_.find(uri) != channels_.end()) {
     throw AhpError("channel is already registered");
   }
   if (channels_.size() >= options_.max_channels) {

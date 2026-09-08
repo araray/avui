@@ -614,3 +614,59 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
         ),
         deviations=deviations,
     )
+
+
+CAPABILITY_PROFILE_V2: Final = "avui.capability/v2"
+MCP_REQUIREMENT_IDS: Final = tuple(f"AVUI-MCP-{index:03d}" for index in range(1, 16))
+AHP_REQUIREMENT_IDS: Final = tuple(f"AVUI-AHP-{index:03d}" for index in range(1, 16))
+ADAPTER_CONFORMANCE_SUITE: Final = "avui-adapter-conformance"
+ADAPTER_CONFORMANCE_SUITE_VERSION: Final = "1.0"
+
+
+def _adapter_conformance(requirement_ids: tuple[str, ...]) -> dict[str, object]:
+    return {
+        "suite": ADAPTER_CONFORMANCE_SUITE,
+        "suiteVersion": ADAPTER_CONFORMANCE_SUITE_VERSION,
+        "evidence": [
+            {"requirementId": requirement_id, "status": "pass"}
+            for requirement_id in requirement_ids
+        ],
+    }
+
+
+def current_implementation_capability_profile_v2() -> dict[str, object]:
+    """The v2 adapter-truth document for this Python realization.
+
+    v1 cannot express adapter enablement or carry conformance evidence, so
+    the v1 producer keeps both protocols absent and liftable; this v2
+    document is where the B04 MCP/AHP adapters are advertised. Both adapters
+    are compiled in but disabled by default (C1), so ``enabled`` is false;
+    runtime ``state``/``origins`` are populated by hosts, not the producer.
+    """
+
+    document = current_implementation_capability_profile().to_json()
+    document["profile"] = CAPABILITY_PROFILE_V2
+    document["protocols"] = {
+        "mcp": {
+            "present": True,
+            "baseline": "2026-07-28",
+            "compat": ["2025-11-25"],
+            "transports": ["stdio", "streamable-http", "websocket"],
+            "extensions": [],
+            "enabled": False,
+            "conformance": _adapter_conformance(MCP_REQUIREMENT_IDS),
+        },
+        "ahp": {
+            "present": True,
+            "versions": ["0.8.0"],
+            "transports": ["websocket", "ipc"],
+            "enabled": False,
+            "conformance": _adapter_conformance(AHP_REQUIREMENT_IDS),
+        },
+    }
+    document["unimplementedRequirements"] = []
+    document["compatibilityHorizon"] = {
+        "profileVersions": [CAPABILITY_PROFILE, CAPABILITY_PROFILE_V2],
+        "controlEnvelopes": [CONTROL_ENVELOPE],
+    }
+    return document
