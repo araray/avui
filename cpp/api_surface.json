@@ -2524,21 +2524,6 @@
       "tier": "public-cpp-api"
     },
     {
-      "apiStability": "provisional",
-      "path": "avui/runtime/embedding.hpp",
-      "symbols": [
-        "avui::BackendFactory",
-        "avui::LogSink",
-        "avui::Runtime",
-        "avui::RuntimeOptions",
-        "avui::TerminalSession",
-        "avui::WorkerHandle",
-        "avui::WorkerOutcome",
-        "avui::detail::WorkerState"
-      ],
-      "tier": "public-cpp-api"
-    },
-    {
       "apiStability": "stable",
       "path": "avui/runtime/event.hpp",
       "symbols": [
@@ -2708,15 +2693,6 @@
         "avui::runtime::stdio_origin_name",
         "avui::runtime::stdio_stream_from_string",
         "avui::runtime::stdio_stream_name"
-      ],
-      "tier": "public-cpp-api"
-    },
-    {
-      "apiStability": "provisional",
-      "path": "avui/runtime/terminal_session.hpp",
-      "symbols": [
-        "avui::TerminalOptions",
-        "avui::TerminalSession"
       ],
       "tier": "public-cpp-api"
     },
@@ -3057,6 +3033,18 @@
         "avui::text::StyledText",
         "avui::text::StyledTextSpan",
         "avui::text::sanitize_sgr"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/text/unicode_impl.hpp",
+      "symbols": [
+        "avui::text::UnicodeImplementation",
+        "avui::text::UnicodeImplementationInfo",
+        "avui::text::kPinnedUnicodeVersion",
+        "avui::text::unicode_implementation_info",
+        "avui::text::verify_unicode_runtime"
       ],
       "tier": "public-cpp-api"
     },
@@ -3684,16 +3672,16 @@
   ],
   "summary": {
     "apiStability": {
-      "internal": 7,
-      "provisional": 691,
+      "internal": 6,
+      "provisional": 687,
       "stable": 1609
     },
-    "headers": 196,
-    "symbols": 2307,
+    "headers": 195,
+    "symbols": 2302,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 196,
+      "public-cpp-api": 195,
       "stable-c-abi": 0
     }
   },
@@ -3769,12 +3757,6 @@
       "header": "avui/core/state.hpp",
       "kind": "enum",
       "name": "avui::Availability"
-    },
-    {
-      "apiStability": "provisional",
-      "header": "avui/runtime/embedding.hpp",
-      "kind": "alias",
-      "name": "avui::BackendFactory"
     },
     {
       "apiStability": "stable",
@@ -4197,12 +4179,6 @@
       "name": "avui::LifecycleNotification"
     },
     {
-      "apiStability": "provisional",
-      "header": "avui/runtime/embedding.hpp",
-      "kind": "alias",
-      "name": "avui::LogSink"
-    },
-    {
       "apiStability": "stable",
       "header": "avui/runtime/queue.hpp",
       "kind": "struct",
@@ -4389,22 +4365,10 @@
       "name": "avui::RunOp"
     },
     {
-      "apiStability": "provisional",
-      "header": "avui/runtime/embedding.hpp",
-      "kind": "class",
-      "name": "avui::Runtime"
-    },
-    {
       "apiStability": "stable",
       "header": "avui/runtime/session.hpp",
       "kind": "struct",
       "name": "avui::RuntimeCycle"
-    },
-    {
-      "apiStability": "provisional",
-      "header": "avui/runtime/embedding.hpp",
-      "kind": "struct",
-      "name": "avui::RuntimeOptions"
     },
     {
       "apiStability": "stable",
@@ -4549,24 +4513,6 @@
       "header": "avui/runtime/scheduler.hpp",
       "kind": "class",
       "name": "avui::SystemClock"
-    },
-    {
-      "apiStability": "provisional",
-      "header": "avui/runtime/terminal_session.hpp",
-      "kind": "struct",
-      "name": "avui::TerminalOptions"
-    },
-    {
-      "apiStability": "provisional",
-      "header": "avui/runtime/embedding.hpp",
-      "kind": "class",
-      "name": "avui::TerminalSession"
-    },
-    {
-      "apiStability": "provisional",
-      "header": "avui/runtime/terminal_session.hpp",
-      "kind": "class",
-      "name": "avui::TerminalSession"
     },
     {
       "apiStability": "stable",
@@ -4933,18 +4879,6 @@
       "header": "avui/runtime/worker_process.hpp",
       "kind": "enum",
       "name": "avui::WindowsWorkerReadStatus"
-    },
-    {
-      "apiStability": "provisional",
-      "header": "avui/runtime/embedding.hpp",
-      "kind": "class",
-      "name": "avui::WorkerHandle"
-    },
-    {
-      "apiStability": "provisional",
-      "header": "avui/runtime/embedding.hpp",
-      "kind": "struct",
-      "name": "avui::WorkerOutcome"
     },
     {
       "apiStability": "provisional",
@@ -10003,12 +9937,6 @@
       "header": "avui/render/style.hpp",
       "kind": "function",
       "name": "avui::degrade_style"
-    },
-    {
-      "apiStability": "internal",
-      "header": "avui/runtime/embedding.hpp",
-      "kind": "struct",
-      "name": "avui::detail::WorkerState"
     },
     {
       "apiStability": "stable",
@@ -15447,6 +15375,18 @@
       "name": "avui::text::TextPolicy"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/text/unicode_impl.hpp",
+      "kind": "enum",
+      "name": "avui::text::UnicodeImplementation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/text/unicode_impl.hpp",
+      "kind": "struct",
+      "name": "avui::text::UnicodeImplementationInfo"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/text/utf8.hpp",
       "kind": "class",
@@ -15585,6 +15525,12 @@
       "name": "avui::text::is_valid_utf8"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/text/unicode_impl.hpp",
+      "kind": "value",
+      "name": "avui::text::kPinnedUnicodeVersion"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/text/utf8.hpp",
       "kind": "value",
@@ -15607,6 +15553,18 @@
       "header": "avui/text/width.hpp",
       "kind": "function",
       "name": "avui::text::text_width"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/text/unicode_impl.hpp",
+      "kind": "function",
+      "name": "avui::text::unicode_implementation_info"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/text/unicode_impl.hpp",
+      "kind": "function",
+      "name": "avui::text::verify_unicode_runtime"
     },
     {
       "apiStability": "stable",
