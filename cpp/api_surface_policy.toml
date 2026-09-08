@@ -15,7 +15,7 @@
 
 schema = "avui.cpp-api-policy/v1"
 project_file = "cpp/CMakeLists.txt"
-install_roots = ["cpp/include", "cpp/backends/ansi_vt/include"]
+install_roots = ["cpp/include", "cpp/backends/ansi_vt/include", "cpp/backends/ncurses/include"]
 header_namespace = "avui"
 namespace_roots = ["avui"]
 internal_namespace_segments = ["detail"]
@@ -44,6 +44,13 @@ classification = "stable"
 # provisional until their stable-1.0 promotion (mirrors the Python policy).
 [[header_rules]]
 path_prefix = "avui/widgets/agent_"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# B05 ncurses/terminfo backend (AVUI-CPP-023/025) is new this batch —
+# provisional until its stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/backend/ncurses.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
 
