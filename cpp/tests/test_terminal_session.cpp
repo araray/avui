@@ -1,0 +1,342 @@
+// TerminalSession RAII matrix — acquisition ownership, structured
+// terminal.already_acquired, move semantics, idempotent release, and
+// restoration-before-error ordering on every failure path
+// (AVUI-CPP-018/019, AVUI-REL-011/012).
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <avui/backend/headless.hpp>
+#include <avui/core/error.hpp>
+#include <avui/runtime/embedding.hpp>
+#include <avui/runtime/terminal_session.hpp>
+
+namespace {
+
+using avui::Error;
+using avui::ErrorCategory;
+using avui::ErrorScope;
+
+// Records the order of restoration and diagnostic events.
+struct OrderingLog {
+    std::vector<std::string> events;
+    std::size_t index_of(const std::string& needle) const {
+        for (std::size_t i = 0; i < events.size(); ++i) {
+            if (events[i].find(needle) != std::string::npos) {
+                return i;
+            }
+        }
+        return events.size();
+    }
+};
+
+class ScriptedBackend : public avui::backend::HeadlessBackend {
+public:
+    ScriptedBackend(OrderingLog& log, avui::Size size = {40, 10})
+        : HeadlessBackend(Config{size, "test", 32}), log_(log) {}
+
+    const avui::backend::CapabilityProfile& initialize() override {
+        ++initialize_calls;
+        if (fail_initialize) {
+            log_.events.push_back("initialize:throw");
+            throw avui::backend::BackendError(
+                avui::backend::BackendErrorKind::Fatal, "initialize",
+                "injected acquisition failure");
+        }
+        return HeadlessBackend::initialize();
+    }
+
+    void shutdown() override {
+        ++shutdown_calls;
+        log_.events.push_back("restored");
+        HeadlessBackend::shutdown();
+    }
+
+    bool commit() override {
+        if (fail_fatal_commit) {
+            log_.events.push_back("commit:fatal");
+            throw avui::backend::BackendError(
+                avui::backend::BackendErrorKind::Fatal, "commit",
+                "injected terminal loss");
+        }
+        return HeadlessBackend::commit();
+    }
+
+    int initialize_calls = 0;
+    int shutdown_calls = 0;
+    bool fail_initialize = false;
+    bool fail_fatal_commit = false;
+
+private:
+    OrderingLog& log_;
+};
+
+struct Fixture {
+    OrderingLog log;
+    avui::RuntimeOptions options;
+    ScriptedBackend backend{log};
+
+    Fixture() {
+        options.app_id = "test.terminal";
+        options.log_sink = [&](const avui::observability::LogRecord& record) {
+            log.events.push_back(std::string("diagnostic:") +
+                                 std::string(record.message));
+        };
+    }
+
+    avui::TerminalOptions terminal_options() {
+        avui::TerminalOptions terminal;
+        terminal.external_backend = &backend;
+        return terminal;
+    }
+};
+
+TEST(TerminalSession, AcquisitionNegotiatesThroughFirstFrame) {
+    Fixture fixture;
+    avui::Runtime runtime(fixture.options);
+    {
+        avui::TerminalSession terminal(runtime, fixture.terminal_options());
+        ASSERT_TRUE(terminal.acquired());
+        EXPECT_EQ(terminal.capabilities(), &fixture.backend.capabilities());
+        EXPECT_TRUE(fixture.backend.initialized());
+        EXPECT_TRUE(runtime.writer_bound());
+        EXPECT_TRUE(runtime.is_writer_thread());
+        EXPECT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+        EXPECT_EQ(&terminal.runtime(), &runtime);
+    }
+    // Destruction released and restored the terminal exactly once.
+    EXPECT_EQ(fixture.backend.shutdown_calls, 1);
+    EXPECT_FALSE(runtime.writer_bound());
+}
+
+TEST(TerminalSession, DuplicateAcquisitionIsStructuredError) {
+    Fixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession first(runtime, fixture.terminal_options());
+
+    try {
+        avui::TerminalSession second(runtime, fixture.terminal_options());
+        FAIL() << "second acquisition must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.already_acquired");
+        EXPECT_EQ(error.category(), ErrorCategory::Runtime);
+        EXPECT_TRUE(error.retry_safe());
+        EXPECT_EQ(error.context().at("reason"), "runtime_terminal_acquired");
+    }
+    // The active session is untouched: no abort, no corruption, still usable.
+    EXPECT_TRUE(first.acquired());
+    EXPECT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+    EXPECT_EQ(fixture.backend.shutdown_calls, 0);
+    EXPECT_NO_THROW((void)runtime.run_loop_once());
+
+    // Acquiring again on the same session object is the same error class.
+    try {
+        first.acquire(runtime, fixture.terminal_options());
+        FAIL() << "re-acquire on an active session must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.already_acquired");
+        EXPECT_EQ(error.context().at("reason"), "session_already_acquired");
+    }
+    EXPECT_TRUE(first.acquired());
+}
+
+TEST(TerminalSession, MoveTransfersOwnershipAndMovedFromIsEmpty) {
+    Fixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession source(runtime, fixture.terminal_options());
+
+    avui::TerminalSession moved(std::move(source));
+    EXPECT_FALSE(source.acquired());
+    EXPECT_TRUE(moved.acquired());
+    // The moved-from shell is inert: no release, no restoration yet.
+    EXPECT_EQ(fixture.backend.shutdown_calls, 0);
+    try {
+        (void)source.session();
+        FAIL() << "moved-from session access must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.not_acquired");
+    }
+    // The moved-to session is fully functional.
+    EXPECT_NO_THROW((void)runtime.run_loop_once());
+
+    // Move-assigning over an acquired session releases the current one first.
+    Fixture second_fixture;
+    avui::Runtime second_runtime(second_fixture.options);
+    avui::TerminalSession target(second_runtime,
+                                 second_fixture.terminal_options());
+    target = std::move(moved);
+    EXPECT_EQ(second_fixture.backend.shutdown_calls, 1); // target released
+    EXPECT_FALSE(moved.acquired());
+    EXPECT_TRUE(target.acquired());
+    EXPECT_EQ(&target.runtime(), &runtime);
+}
+
+TEST(TerminalSession, ReleaseIsIdempotentAndReacquisitionWorks) {
+    Fixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal;
+    EXPECT_FALSE(terminal.acquired());
+    terminal.release(); // idempotent on an empty session: no-op
+    EXPECT_EQ(fixture.backend.shutdown_calls, 0);
+
+    terminal.acquire(runtime, fixture.terminal_options());
+    ASSERT_TRUE(terminal.acquired());
+    terminal.release();
+    EXPECT_FALSE(terminal.acquired());
+    EXPECT_EQ(fixture.backend.shutdown_calls, 1);
+    EXPECT_TRUE(fixture.backend.shutdown_called());
+    // Orderly release ends the application TERMINATED, not FAILED.
+    EXPECT_EQ(runtime.application().state(), avui::AppState::TERMINATED);
+    EXPECT_EQ(runtime.application().shutdown_reason(),
+              "terminal session released");
+    terminal.release(); // repeated release stays a no-op
+    EXPECT_EQ(fixture.backend.shutdown_calls, 1);
+
+    // The runtime claim is free, so a same-runtime re-acquisition fails
+    // structurally (application lifecycle is terminal) rather than
+    // corrupting state.
+    try {
+        avui::TerminalSession again(runtime, fixture.terminal_options());
+        FAIL() << "re-acquisition on a terminated runtime must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.acquisition_failed");
+        ASSERT_FALSE(error.causes().empty());
+        EXPECT_EQ(error.causes().front().type, "LifecycleError");
+    }
+
+    // A fresh runtime acquires the released terminal cleanly.
+    avui::Runtime second_runtime(fixture.options);
+    avui::TerminalSession next(second_runtime, fixture.terminal_options());
+    EXPECT_TRUE(next.acquired());
+    EXPECT_EQ(fixture.backend.initialize_calls, 2);
+    next.release();
+    EXPECT_EQ(fixture.backend.shutdown_calls, 2);
+}
+
+TEST(TerminalSession, UnavailableBackendIsStructuredError) {
+    avui::Runtime runtime; // no factory injected anywhere
+    try {
+        avui::TerminalSession terminal(runtime);
+        FAIL() << "acquisition without a backend source must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.unavailable");
+        EXPECT_EQ(error.category(), ErrorCategory::Runtime);
+    }
+
+    avui::RuntimeOptions options;
+    options.backend_factory = [] { return nullptr; };
+    avui::Runtime null_factory_runtime(std::move(options));
+    try {
+        avui::TerminalSession terminal(null_factory_runtime);
+        FAIL() << "null factory result must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.unavailable");
+    }
+    // The failed runtimes stay acquirable once a backend is supplied.
+    Fixture fixture;
+    avui::TerminalSession recovered(null_factory_runtime,
+                                    fixture.terminal_options());
+    EXPECT_TRUE(recovered.acquired());
+}
+
+TEST(TerminalSession, StartupFailureRestoresBeforeErrorAndDiagnostics) {
+    Fixture fixture;
+    fixture.backend.fail_initialize = true;
+    avui::Runtime runtime(fixture.options);
+
+    try {
+        avui::TerminalSession terminal(runtime, fixture.terminal_options());
+        FAIL() << "acquisition must fail";
+    } catch (const Error& error) {
+        // Restoration already happened when the error reached the host.
+        EXPECT_EQ(fixture.backend.shutdown_calls, 1);
+        EXPECT_EQ(error.code(), "terminal.acquisition_failed");
+        EXPECT_EQ(error.category(), ErrorCategory::Runtime);
+        ASSERT_FALSE(error.causes().empty());
+        EXPECT_EQ(error.causes().front().type, "BackendError");
+        EXPECT_NE(error.what(), nullptr);
+    }
+    // Ordering (AVUI-REL-012): restoration precedes the failure diagnostic.
+    const std::size_t restored = fixture.log.index_of("restored");
+    const std::size_t diagnostic =
+        fixture.log.index_of("diagnostic:terminal session acquisition failed");
+    ASSERT_NE(restored, fixture.log.events.size());
+    ASSERT_NE(diagnostic, fixture.log.events.size());
+    EXPECT_LT(restored, diagnostic);
+
+    // The runtime claim was released: a fresh runtime acquires cleanly.
+    fixture.backend.fail_initialize = false;
+    avui::Runtime recovered_runtime(fixture.options);
+    avui::TerminalSession recovered(recovered_runtime,
+                                    fixture.terminal_options());
+    EXPECT_TRUE(recovered.acquired());
+}
+
+TEST(TerminalSession, PartialStartupFailureRestoresTerminal) {
+    Fixture fixture;
+    avui::Runtime runtime(fixture.options);
+    // The backend acquires but the mandatory first frame never commits.
+    fixture.backend.fail_next_commits(1);
+
+    try {
+        avui::TerminalSession terminal(runtime, fixture.terminal_options());
+        FAIL() << "partial startup failure must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.acquisition_failed");
+        EXPECT_EQ(fixture.backend.shutdown_calls, 1);
+        ASSERT_FALSE(error.causes().empty());
+        EXPECT_EQ(error.causes().front().type, "RuntimeSessionError");
+    }
+    EXPECT_EQ(runtime.application().state(), avui::AppState::TERMINATED);
+    // Recovery path stays open for a fresh runtime.
+    avui::Runtime recovered_runtime(fixture.options);
+    avui::TerminalSession recovered(recovered_runtime,
+                                    fixture.terminal_options());
+    EXPECT_TRUE(recovered.acquired());
+}
+
+TEST(TerminalSession, FatalLoopFailureRestoresBeforePropagation) {
+    Fixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+
+    fixture.backend.fail_fatal_commit = true;
+    terminal.pipeline().invalidate_all();
+
+    try {
+        (void)runtime.run_loop();
+        FAIL() << "fatal backend failure must propagate";
+    } catch (const avui::backend::BackendError&) {
+        // Restoration preceded propagation (AVUI-REL-011/012).
+        EXPECT_EQ(fixture.backend.shutdown_calls, 1);
+    }
+    EXPECT_LT(fixture.log.index_of("commit:fatal"),
+              fixture.log.index_of("restored"));
+    EXPECT_NE(runtime.application().state(), avui::AppState::RUNNING);
+
+    // Idempotent release after a fatal path: restoration already ran.
+    terminal.release();
+    EXPECT_EQ(fixture.backend.shutdown_calls, 1);
+}
+
+TEST(TerminalSession, SuspendResumeRoundTripsThroughSession) {
+    Fixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+    ASSERT_EQ(fixture.backend.initialize_calls, 1);
+
+    bool external_ran = false;
+    terminal.suspend_for([&] {
+        external_ran = true;
+        // Terminal ownership is released inside the suspension window.
+        EXPECT_TRUE(fixture.backend.shutdown_called());
+    });
+    EXPECT_TRUE(external_ran);
+    EXPECT_EQ(fixture.backend.initialize_calls, 2); // reacquired
+    EXPECT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+}
+
+} // namespace

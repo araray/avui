@@ -394,7 +394,9 @@ void RuntimeSession::fail_and_shutdown(const std::string& reason) noexcept {
 }
 
 void RuntimeSession::run() {
-    start();
+    if (!writer_bound_) {
+        start();
+    }
     while (app_.state() == AppState::RUNNING) {
         RuntimeCycle cycle = run_cycle();
         if (app_.state() != AppState::RUNNING) {
