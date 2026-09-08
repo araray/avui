@@ -1,9 +1,13 @@
 // UAX #29 extended grapheme cluster segmentation (AVUI-TXT-001).
+// Unicode property data comes from the ucd:: provider seam (AVUI-CPP-015):
+// the reviewed bundled UCD 15.1.0 tables by default, or system ICU property
+// data when AVUI_UNICODE=icu. The segmentation state machine below is
+// identical in both selections.
 #include <avui/text/grapheme.hpp>
 
 #include <avui/text/utf8.hpp>
 
-#include "unicode_tables.hpp"
+#include "ucd.hpp"
 
 namespace avui::text {
 
@@ -25,7 +29,7 @@ std::vector<SegChar> decode_all(std::string_view utf8) {
     while (i < utf8.size()) {
         const DecodeResult r = decode_one(utf8, i);
         if (r.status == DecodeStatus::Ok) {
-            out.push_back({r.code_point, r.length, tables::grapheme_break(r.code_point)});
+            out.push_back({r.code_point, r.length, ucd::grapheme_break(r.code_point)});
             i += r.length;
         } else {
             out.push_back({kReplacementChar, 1, GraphemeBreak::Other});
@@ -82,12 +86,12 @@ bool is_break_between(const SegChar& prev, const SegChar& cur,
     // [Linker Extend]* × InCB=Consonant (`incb_linker_seen` is true iff the
     // current cluster holds Consonant [Linker|Extend]* Linker
     // [Linker|Extend]* immediately before `cur`).
-    if (incb_linker_seen && tables::is_incb_consonant(cur.cp)) {
+    if (incb_linker_seen && ucd::is_incb_consonant(cur.cp)) {
         return false;
     }
     // GB11: ExtPict Extend* ZWJ × ExtPict (`ext_pict_zwj` is true iff the
     // char before `cur` is a ZWJ preceded by ExtPict Extend*).
-    if (ext_pict_zwj && tables::is_extended_pictographic(cur.cp)) {
+    if (ext_pict_zwj && ucd::is_extended_pictographic(cur.cp)) {
         return false;
     }
     // GB12 / GB13: do not break between RIs iff an odd number of RIs
@@ -135,14 +139,14 @@ std::vector<GraphemeCluster> grapheme_clusters(std::string_view utf8) {
         }
 
         // Update the GB9c Indic-conjunct state.
-        if (tables::is_incb_consonant(cur.cp)) {
+        if (ucd::is_incb_consonant(cur.cp)) {
             incb_consonant_seen = true;
             incb_linker_seen = false;
-        } else if (tables::is_incb_linker(cur.cp)) {
+        } else if (ucd::is_incb_linker(cur.cp)) {
             if (incb_consonant_seen) {
                 incb_linker_seen = true;
             }
-        } else if (tables::is_incb_extend(cur.cp)) {
+        } else if (ucd::is_incb_extend(cur.cp)) {
             // InCB=Extend / ZWJ: transparent to the consonant-linker run.
         } else {
             incb_consonant_seen = false;
@@ -157,7 +161,7 @@ std::vector<GraphemeCluster> grapheme_clusters(std::string_view utf8) {
             if (cur.gbp == GraphemeBreak::Extend && ext_pict_seen) {
                 // Extend continues an ExtPict sequence; window stays open.
             } else {
-                ext_pict_seen = tables::is_extended_pictographic(cur.cp);
+                ext_pict_seen = ucd::is_extended_pictographic(cur.cp);
             }
         }
 

@@ -3037,6 +3037,18 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/text/unicode_impl.hpp",
+      "symbols": [
+        "avui::text::UnicodeImplementation",
+        "avui::text::UnicodeImplementationInfo",
+        "avui::text::kPinnedUnicodeVersion",
+        "avui::text::unicode_implementation_info",
+        "avui::text::verify_unicode_runtime"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/text/utf8.hpp",
       "symbols": [
@@ -3661,15 +3673,15 @@
   "summary": {
     "apiStability": {
       "internal": 6,
-      "provisional": 682,
+      "provisional": 687,
       "stable": 1609
     },
-    "headers": 194,
-    "symbols": 2297,
+    "headers": 195,
+    "symbols": 2302,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 194,
+      "public-cpp-api": 195,
       "stable-c-abi": 0
     }
   },
@@ -15363,6 +15375,18 @@
       "name": "avui::text::TextPolicy"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/text/unicode_impl.hpp",
+      "kind": "enum",
+      "name": "avui::text::UnicodeImplementation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/text/unicode_impl.hpp",
+      "kind": "struct",
+      "name": "avui::text::UnicodeImplementationInfo"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/text/utf8.hpp",
       "kind": "class",
@@ -15501,6 +15525,12 @@
       "name": "avui::text::is_valid_utf8"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/text/unicode_impl.hpp",
+      "kind": "value",
+      "name": "avui::text::kPinnedUnicodeVersion"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/text/utf8.hpp",
       "kind": "value",
@@ -15523,6 +15553,18 @@
       "header": "avui/text/width.hpp",
       "kind": "function",
       "name": "avui::text::text_width"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/text/unicode_impl.hpp",
+      "kind": "function",
+      "name": "avui::text::unicode_implementation_info"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/text/unicode_impl.hpp",
+      "kind": "function",
+      "name": "avui::text::verify_unicode_runtime"
     },
     {
       "apiStability": "stable",

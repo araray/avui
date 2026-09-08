@@ -1,0 +1,346 @@
+{
+  "schema": "avui.unicode-deviations/v1",
+  "reference_unicode_version": "15.1.0",
+  "icu": {
+    "14.0.0": {
+      "icu_version": "70.1",
+      "gcb": [
+        {
+          "range": "0x000CF3-0x000CF3",
+          "bundled": "SpacingMark",
+          "icu": "Other"
+        },
+        {
+          "range": "0x000ECE-0x000ECE",
+          "bundled": "Extend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x010EFD-0x010EFF",
+          "bundled": "Extend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011241-0x011241",
+          "bundled": "Extend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011F00-0x011F01",
+          "bundled": "Extend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011F02-0x011F02",
+          "bundled": "Prepend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011F03-0x011F03",
+          "bundled": "SpacingMark",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011F34-0x011F35",
+          "bundled": "SpacingMark",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011F36-0x011F3A",
+          "bundled": "Extend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011F3E-0x011F3F",
+          "bundled": "SpacingMark",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011F40-0x011F40",
+          "bundled": "Extend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011F41-0x011F41",
+          "bundled": "SpacingMark",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011F42-0x011F42",
+          "bundled": "Extend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x013439-0x01343F",
+          "bundled": "Control",
+          "icu": "Other"
+        },
+        {
+          "range": "0x013440-0x013440",
+          "bundled": "Extend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x013447-0x013455",
+          "bundled": "Extend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x01E08F-0x01E08F",
+          "bundled": "Extend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x01E4EC-0x01E4EF",
+          "bundled": "Extend",
+          "icu": "Other"
+        }
+      ],
+      "width": {
+        "width-default": [
+          {
+            "range": "0x000ECE-0x000ECE",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x002FFC-0x002FFF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0031EF-0x0031EF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x010EFD-0x010EFF",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011241-0x011241",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F00-0x011F01",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F36-0x011F3A",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F40-0x011F40",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F42-0x011F42",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x013439-0x013440",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x013447-0x013455",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x01B132-0x01B132",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01B155-0x01B155",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01E08F-0x01E08F",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x01E4EC-0x01E4EF",
+            "bundled": "0",
+            "icu": "1"
+          }
+        ],
+        "width-ambiguous_wide": [
+          {
+            "range": "0x000ECE-0x000ECE",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x002FFC-0x002FFF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0031EF-0x0031EF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x010EFD-0x010EFF",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011241-0x011241",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F00-0x011F01",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F36-0x011F3A",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F40-0x011F40",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F42-0x011F42",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x013439-0x013440",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x013447-0x013455",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x01B132-0x01B132",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01B155-0x01B155",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01E08F-0x01E08F",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x01E4EC-0x01E4EF",
+            "bundled": "0",
+            "icu": "1"
+          }
+        ],
+        "width-emoji_narrow": [
+          {
+            "range": "0x000ECE-0x000ECE",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x002FFC-0x002FFF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0031EF-0x0031EF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x010EFD-0x010EFF",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011241-0x011241",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F00-0x011F01",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F36-0x011F3A",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F40-0x011F40",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011F42-0x011F42",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x013439-0x013440",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x013447-0x013455",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x01B132-0x01B132",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01B155-0x01B155",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01E08F-0x01E08F",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x01E4EC-0x01E4EF",
+            "bundled": "0",
+            "icu": "1"
+          }
+        ]
+      },
+      "grapheme_break_test_lines": [
+        1202,
+        1203,
+        1204,
+        1205,
+        1206,
+        1207,
+        1211
+      ],
+      "sanitize_cases": [
+        11
+      ]
+    }
+  }
+}
