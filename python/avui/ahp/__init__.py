@@ -1,8 +1,8 @@
 """AVUI/Python AHP adapter core (AVUI-AHP-001…012/014): embedded-host and
-client modes over the neutral adapter-host seam. Wire transports
-(AVUI-AHP-013) are a separate layer; this package is transport-agnostic.
-The package is absent from a minimal core install and is never imported by
-core startup.
+client modes over the neutral adapter-host seam. The wire transports
+(AVUI-AHP-013) live in the ``avui.ahp.transport`` submodule; the core
+modules are transport-agnostic. The package is absent from a minimal core
+install and is never imported by core startup.
 """
 
 from __future__ import annotations
@@ -56,6 +56,36 @@ from .reducer import (
     sanitize_identifier_component,
     validate_channel_uri,
 )
+from .transport import (
+    AHP_RPC_ACTION,
+    AHP_RPC_GOODBYE,
+    AHP_RPC_INITIALIZE,
+    AHP_RPC_MESSAGE,
+    AHP_RPC_SUBSCRIBE,
+    AHP_RPC_UNSUBSCRIBE,
+    AhpByteStream,
+    AhpClientCredentials,
+    AhpClientWire,
+    AhpConnectionView,
+    AhpCredentialVerifier,
+    AhpGrantIssuer,
+    AhpIpcClientTransport,
+    AhpIpcFraming,
+    AhpIpcHostTransport,
+    AhpPeerCredentialCheck,
+    AhpStreamConnector,
+    AhpStreamListener,
+    AhpTlsTerminator,
+    AhpTransportError,
+    AhpTransportLimits,
+    AhpWsCodec,
+    AhpWsError,
+    AhpWsEvent,
+    AhpWssClientTransport,
+    AhpWssHostTransport,
+    ahp_ipc_platform_transport,
+    ahp_websocket_accept_key,
+)
 from .version import (
     AHP_PROTOCOL_VERSION,
     AhpError,
@@ -66,6 +96,12 @@ from .version import (
 
 __all__ = [
     "AHP_PROTOCOL_VERSION",
+    "AHP_RPC_ACTION",
+    "AHP_RPC_GOODBYE",
+    "AHP_RPC_INITIALIZE",
+    "AHP_RPC_MESSAGE",
+    "AHP_RPC_SUBSCRIBE",
+    "AHP_RPC_UNSUBSCRIBE",
     "HOST_CLIENT_ID",
     "MAX_ACTION_KIND_CHARS",
     "MAX_ACTION_PAYLOAD_BYTES",
@@ -76,20 +112,40 @@ __all__ = [
     "AcceptedAction",
     "ActionOrigin",
     "AhpActionAuditRecord",
+    "AhpByteStream",
     "AhpChannelDeclaration",
     "AhpChannelExpectation",
     "AhpChannelStatus",
     "AhpClientCore",
+    "AhpClientCredentials",
     "AhpClientOpenResult",
     "AhpClientOptions",
+    "AhpClientWire",
+    "AhpConnectionView",
+    "AhpCredentialVerifier",
     "AhpError",
+    "AhpGrantIssuer",
     "AhpHostCore",
     "AhpHostHello",
     "AhpHostOptions",
+    "AhpIpcClientTransport",
+    "AhpIpcFraming",
+    "AhpIpcHostTransport",
     "AhpNegotiationResult",
+    "AhpPeerCredentialCheck",
     "AhpPeerHello",
     "AhpPeerView",
     "AhpRejectionRecord",
+    "AhpStreamConnector",
+    "AhpStreamListener",
+    "AhpTlsTerminator",
+    "AhpTransportError",
+    "AhpTransportLimits",
+    "AhpWsCodec",
+    "AhpWsError",
+    "AhpWsEvent",
+    "AhpWssClientTransport",
+    "AhpWssHostTransport",
     "ApplyOutcome",
     "ChannelAction",
     "ChannelCatchUp",
@@ -105,6 +161,8 @@ __all__ = [
     "StreamResult",
     "SubmitOutcome",
     "VersionRange",
+    "ahp_ipc_platform_transport",
+    "ahp_websocket_accept_key",
     "json_bytes",
     "json_plain",
     "negotiate_version",

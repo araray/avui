@@ -108,6 +108,11 @@ public:
     observer_ = std::move(observer);
   }
 
+  // The durable client id used for action origins; the wire layer declares
+  // it as the initialize clientId so host-assigned origins match the
+  // client's write-ahead log across reconnects (AVUI-AHP-005/014).
+  const std::string &own_client_id() const noexcept { return own_client_id_; }
+
   void attach_channel(AhpChannelExpectation expectation);
 
   // Session open: SemVer negotiation first (an empty intersection

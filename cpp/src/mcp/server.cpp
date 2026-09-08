@@ -170,7 +170,7 @@ McpServerCore::handle_message(const std::string &peer_id,
                               std::string_view payload) {
   nlohmann::json document;
   try {
-    document = decode_message(payload, limits_);
+    document = decode_message_bytes(payload, limits_);
   } catch (const McpProtocolError &failure) {
     if (closed_) {
       throw McpServerError("MCP server core is closed");

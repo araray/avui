@@ -7,8 +7,9 @@ the protocol-neutral ``avui.control`` plane, so importing it is safe whenever
 ``avui`` itself is installed, and the I04-declared extra only gates whether a
 host wires it up.
 
-Ownership: batch B04-MC/MP. Wire transports (stdio, Streamable HTTP,
-WebSocket) are batch B04-MT and live outside this package.
+Ownership: batch B04-MC/MP (adapter core); the wire transports (stdio,
+Streamable HTTP, justified WebSocket) are batch B04-MT and live in the
+``avui.mcp.transport`` submodule.
 """
 
 from __future__ import annotations
@@ -45,6 +46,34 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "McpServerCore": ("server", "McpServerCore"),
     "CommandToolField": ("projection", "CommandToolField"),
     "CommandToolSource": ("projection", "CommandToolSource"),
+    "ClientCredentialProvider": ("transport", "ClientCredentialProvider"),
+    "HttpRequestHead": ("transport", "HttpRequestHead"),
+    "McpConnectionView": ("transport", "McpConnectionView"),
+    "McpHttpServerConfig": ("transport", "McpHttpServerConfig"),
+    "McpStdioServerTransport": ("transport", "McpStdioServerTransport"),
+    "McpStreamableHttpClientTransport": (
+        "transport",
+        "McpStreamableHttpClientTransport",
+    ),
+    "McpStreamableHttpServerTransport": (
+        "transport",
+        "McpStreamableHttpServerTransport",
+    ),
+    "McpTransportError": ("transport", "McpTransportError"),
+    "McpTransportLimits": ("transport", "McpTransportLimits"),
+    "PeerCredentialVerifier": ("transport", "PeerCredentialVerifier"),
+    "TlsTerminator": ("transport", "TlsTerminator"),
+    "TransportByteStream": ("transport", "TransportByteStream"),
+    "TransportConnector": ("transport", "TransportConnector"),
+    "TransportListener": ("transport", "TransportListener"),
+    "WebSocketCodec": ("transport", "WebSocketCodec"),
+    "WebSocketError": ("transport", "WebSocketError"),
+    "WsInboundEvent": ("transport", "WsInboundEvent"),
+    "encode_http_response": ("transport", "encode_http_response"),
+    "http_content_length": ("transport", "http_content_length"),
+    "parse_http_request_head": ("transport", "parse_http_request_head"),
+    "verify_spawned_server_binary": ("transport", "verify_spawned_server_binary"),
+    "websocket_accept_key": ("transport", "websocket_accept_key"),
 }
 
 __all__ = sorted(_EXPORTS)
