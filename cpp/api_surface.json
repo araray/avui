@@ -2524,6 +2524,21 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/runtime/embedding.hpp",
+      "symbols": [
+        "avui::BackendFactory",
+        "avui::LogSink",
+        "avui::Runtime",
+        "avui::RuntimeOptions",
+        "avui::TerminalSession",
+        "avui::WorkerHandle",
+        "avui::WorkerOutcome",
+        "avui::detail::WorkerState"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/runtime/event.hpp",
       "symbols": [
@@ -2693,6 +2708,15 @@
         "avui::runtime::stdio_origin_name",
         "avui::runtime::stdio_stream_from_string",
         "avui::runtime::stdio_stream_name"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/runtime/terminal_session.hpp",
+      "symbols": [
+        "avui::TerminalOptions",
+        "avui::TerminalSession"
       ],
       "tier": "public-cpp-api"
     },
@@ -3672,16 +3696,16 @@
   ],
   "summary": {
     "apiStability": {
-      "internal": 6,
-      "provisional": 687,
+      "internal": 7,
+      "provisional": 696,
       "stable": 1609
     },
-    "headers": 195,
-    "symbols": 2302,
+    "headers": 197,
+    "symbols": 2312,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 195,
+      "public-cpp-api": 197,
       "stable-c-abi": 0
     }
   },
@@ -3757,6 +3781,12 @@
       "header": "avui/core/state.hpp",
       "kind": "enum",
       "name": "avui::Availability"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/embedding.hpp",
+      "kind": "alias",
+      "name": "avui::BackendFactory"
     },
     {
       "apiStability": "stable",
@@ -4179,6 +4209,12 @@
       "name": "avui::LifecycleNotification"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/embedding.hpp",
+      "kind": "alias",
+      "name": "avui::LogSink"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/queue.hpp",
       "kind": "struct",
@@ -4365,10 +4401,22 @@
       "name": "avui::RunOp"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/embedding.hpp",
+      "kind": "class",
+      "name": "avui::Runtime"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/session.hpp",
       "kind": "struct",
       "name": "avui::RuntimeCycle"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/embedding.hpp",
+      "kind": "struct",
+      "name": "avui::RuntimeOptions"
     },
     {
       "apiStability": "stable",
@@ -4513,6 +4561,24 @@
       "header": "avui/runtime/scheduler.hpp",
       "kind": "class",
       "name": "avui::SystemClock"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/terminal_session.hpp",
+      "kind": "struct",
+      "name": "avui::TerminalOptions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/embedding.hpp",
+      "kind": "class",
+      "name": "avui::TerminalSession"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/terminal_session.hpp",
+      "kind": "class",
+      "name": "avui::TerminalSession"
     },
     {
       "apiStability": "stable",
@@ -4879,6 +4945,18 @@
       "header": "avui/runtime/worker_process.hpp",
       "kind": "enum",
       "name": "avui::WindowsWorkerReadStatus"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/embedding.hpp",
+      "kind": "class",
+      "name": "avui::WorkerHandle"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/embedding.hpp",
+      "kind": "struct",
+      "name": "avui::WorkerOutcome"
     },
     {
       "apiStability": "provisional",
@@ -9937,6 +10015,12 @@
       "header": "avui/render/style.hpp",
       "kind": "function",
       "name": "avui::degrade_style"
+    },
+    {
+      "apiStability": "internal",
+      "header": "avui/runtime/embedding.hpp",
+      "kind": "struct",
+      "name": "avui::detail::WorkerState"
     },
     {
       "apiStability": "stable",
