@@ -1,0 +1,673 @@
+{
+  "$schema": "avui.c-abi-manifest/v1",
+  "abi": {
+    "major": 1,
+    "minor": 0,
+    "packed": 65536,
+    "symbol_prefix": "avui_",
+    "symbol_version_node": "AVUI_ABI_1"
+  },
+  "callbacks": {
+    "avui_event_fn": {
+      "params": [
+        {
+          "name": "user_data",
+          "type": "void*"
+        },
+        {
+          "name": "event_utf8",
+          "type": "const char*"
+        },
+        {
+          "name": "event_len",
+          "type": "size_t"
+        }
+      ],
+      "returns": "void"
+    },
+    "avui_log_fn": {
+      "params": [
+        {
+          "name": "user_data",
+          "type": "void*"
+        },
+        {
+          "name": "level",
+          "type": "int32_t"
+        },
+        {
+          "name": "message",
+          "type": "const char*"
+        },
+        {
+          "name": "message_len",
+          "type": "size_t"
+        }
+      ],
+      "returns": "void"
+    }
+  },
+  "constants": {
+    "AVUI_C_ABI_MAJOR": 1,
+    "AVUI_C_ABI_MINOR": 0,
+    "AVUI_C_SYMBOL_VERSION_NODE": "AVUI_ABI_1",
+    "AVUI_INPUT_MODE_BRACKETED_PASTE": 1,
+    "AVUI_INPUT_MODE_FOCUS_EVENTS": 2,
+    "AVUI_INPUT_MODE_KITTY_KEYBOARD": 8,
+    "AVUI_INPUT_MODE_MOUSE_SGR1006": 4
+  },
+  "enums": {
+    "avui_callback_thread": [
+      {
+        "name": "AVUI_CALLBACK_THREAD_UI",
+        "value": 0
+      },
+      {
+        "name": "AVUI_CALLBACK_THREAD_CALLING",
+        "value": 1
+      }
+    ],
+    "avui_error_category": [
+      {
+        "name": "AVUI_ERROR_CATEGORY_RUNTIME",
+        "value": 0
+      },
+      {
+        "name": "AVUI_ERROR_CATEGORY_CONFIG",
+        "value": 1
+      },
+      {
+        "name": "AVUI_ERROR_CATEGORY_PROTOCOL",
+        "value": 2
+      },
+      {
+        "name": "AVUI_ERROR_CATEGORY_IO",
+        "value": 3
+      },
+      {
+        "name": "AVUI_ERROR_CATEGORY_CAPABILITY",
+        "value": 4
+      }
+    ],
+    "avui_status": [
+      {
+        "name": "AVUI_STATUS_OK",
+        "value": 0
+      },
+      {
+        "name": "AVUI_STATUS_ERROR",
+        "value": 1
+      },
+      {
+        "name": "AVUI_STATUS_INVALID_ARGUMENT",
+        "value": 2
+      },
+      {
+        "name": "AVUI_STATUS_FATAL",
+        "value": 3
+      }
+    ]
+  },
+  "functions": [
+    {
+      "header": "avui/c/version.h",
+      "name": "avui_abi_version",
+      "params": [],
+      "returns": "uint32_t"
+    },
+    {
+      "header": "avui/c/error.h",
+      "name": "avui_alloc",
+      "params": [
+        {
+          "name": "size",
+          "type": "size_t"
+        }
+      ],
+      "returns": "void*"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_app_destroy",
+      "params": [
+        {
+          "name": "app",
+          "type": "avui_app_h"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_app_emit_event",
+      "params": [
+        {
+          "name": "app",
+          "type": "avui_app_h"
+        },
+        {
+          "name": "event_utf8",
+          "type": "const char*"
+        },
+        {
+          "name": "event_len",
+          "type": "size_t"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/error.h",
+      "name": "avui_error_cause",
+      "params": [
+        {
+          "name": "err",
+          "type": "const avui_error_t*"
+        },
+        {
+          "name": "index",
+          "type": "uint32_t"
+        },
+        {
+          "name": "out",
+          "type": "avui_error_cause_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/error.h",
+      "name": "avui_error_cause_count",
+      "params": [
+        {
+          "name": "err",
+          "type": "const avui_error_t*"
+        }
+      ],
+      "returns": "uint32_t"
+    },
+    {
+      "header": "avui/c/error.h",
+      "name": "avui_error_clear",
+      "params": [
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "header": "avui/c/error.h",
+      "name": "avui_error_copy",
+      "params": [
+        {
+          "name": "src",
+          "type": "const avui_error_t*"
+        },
+        {
+          "name": "dst",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/error.h",
+      "name": "avui_error_free_contents",
+      "params": [
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "header": "avui/c/error.h",
+      "name": "avui_free",
+      "params": [
+        {
+          "name": "ptr",
+          "type": "void*"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_off_event",
+      "params": [
+        {
+          "name": "app",
+          "type": "avui_app_h"
+        },
+        {
+          "name": "fn",
+          "type": "avui_event_fn"
+        },
+        {
+          "name": "user_data",
+          "type": "void*"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_on_event",
+      "params": [
+        {
+          "name": "app",
+          "type": "avui_app_h"
+        },
+        {
+          "name": "pattern",
+          "type": "const char*"
+        },
+        {
+          "name": "pattern_len",
+          "type": "size_t"
+        },
+        {
+          "name": "fn",
+          "type": "avui_event_fn"
+        },
+        {
+          "name": "user_data",
+          "type": "void*"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_on_event_ex",
+      "params": [
+        {
+          "name": "app",
+          "type": "avui_app_h"
+        },
+        {
+          "name": "subscription",
+          "type": "const avui_event_subscription_t*"
+        },
+        {
+          "name": "out_id",
+          "type": "uint64_t*"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_runtime_app",
+      "params": [
+        {
+          "name": "rt",
+          "type": "avui_runtime_h"
+        },
+        {
+          "name": "out",
+          "type": "avui_app_h*"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_runtime_app_id_copy",
+      "params": [
+        {
+          "name": "rt",
+          "type": "avui_runtime_h"
+        },
+        {
+          "name": "out_ptr",
+          "type": "char**"
+        },
+        {
+          "name": "out_len",
+          "type": "size_t*"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_runtime_create",
+      "params": [
+        {
+          "name": "opts",
+          "type": "const avui_runtime_options_t*"
+        },
+        {
+          "name": "out",
+          "type": "avui_runtime_h*"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_runtime_destroy",
+      "params": [
+        {
+          "name": "rt",
+          "type": "avui_runtime_h"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_runtime_drain",
+      "params": [
+        {
+          "name": "rt",
+          "type": "avui_runtime_h"
+        },
+        {
+          "name": "max_messages",
+          "type": "uint32_t"
+        },
+        {
+          "name": "out_drained",
+          "type": "uint32_t*"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_runtime_request_shutdown",
+      "params": [
+        {
+          "name": "rt",
+          "type": "avui_runtime_h"
+        },
+        {
+          "name": "reason",
+          "type": "const char*"
+        },
+        {
+          "name": "reason_len",
+          "type": "size_t"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_session_destroy",
+      "params": [
+        {
+          "name": "s",
+          "type": "avui_session_h"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_session_release",
+      "params": [
+        {
+          "name": "s",
+          "type": "avui_session_h"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "header": "avui/c/runtime.h",
+      "name": "avui_terminal_acquire",
+      "params": [
+        {
+          "name": "rt",
+          "type": "avui_runtime_h"
+        },
+        {
+          "name": "opts",
+          "type": "const avui_terminal_options_t*"
+        },
+        {
+          "name": "out",
+          "type": "avui_session_h*"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    }
+  ],
+  "generated_by": "scripts/generate_c_abi_manifest.py",
+  "handles": [
+    "avui_app_h",
+    "avui_runtime_h",
+    "avui_session_h"
+  ],
+  "headers": [
+    "avui/c/avui_c.h",
+    "avui/c/error.h",
+    "avui/c/export.h",
+    "avui/c/runtime.h",
+    "avui/c/version.h"
+  ],
+  "structs": {
+    "avui_error_cause_t": {
+      "fields": [
+        {
+          "name": "size",
+          "type": "uint32_t"
+        },
+        {
+          "name": "type",
+          "type": "const char*"
+        },
+        {
+          "name": "type_len",
+          "type": "size_t"
+        },
+        {
+          "name": "message",
+          "type": "const char*"
+        },
+        {
+          "name": "message_len",
+          "type": "size_t"
+        }
+      ]
+    },
+    "avui_error_t": {
+      "fields": [
+        {
+          "name": "size",
+          "type": "uint32_t"
+        },
+        {
+          "name": "code",
+          "type": "int32_t"
+        },
+        {
+          "name": "category",
+          "type": "int32_t"
+        },
+        {
+          "name": "retryable",
+          "type": "int32_t"
+        },
+        {
+          "name": "message",
+          "type": "const char*"
+        },
+        {
+          "name": "message_len",
+          "type": "size_t"
+        },
+        {
+          "name": "context_json",
+          "type": "const char*"
+        },
+        {
+          "name": "context_json_len",
+          "type": "size_t"
+        },
+        {
+          "name": "fatal",
+          "type": "int32_t"
+        },
+        {
+          "name": "code_string",
+          "type": "const char*"
+        },
+        {
+          "name": "code_string_len",
+          "type": "size_t"
+        },
+        {
+          "name": "internal_store",
+          "type": "void*"
+        }
+      ]
+    },
+    "avui_event_subscription_t": {
+      "fields": [
+        {
+          "name": "size",
+          "type": "uint32_t"
+        },
+        {
+          "name": "pattern",
+          "type": "const char*"
+        },
+        {
+          "name": "pattern_len",
+          "type": "size_t"
+        },
+        {
+          "name": "fn",
+          "type": "avui_event_fn"
+        },
+        {
+          "name": "user_data",
+          "type": "void*"
+        },
+        {
+          "name": "thread",
+          "type": "int32_t"
+        }
+      ]
+    },
+    "avui_runtime_options_t": {
+      "fields": [
+        {
+          "name": "size",
+          "type": "uint32_t"
+        },
+        {
+          "name": "app_id",
+          "type": "const char*"
+        },
+        {
+          "name": "app_id_len",
+          "type": "size_t"
+        },
+        {
+          "name": "worker_threads",
+          "type": "uint32_t"
+        },
+        {
+          "name": "worker_queue_capacity",
+          "type": "uint32_t"
+        },
+        {
+          "name": "max_backend_events_per_cycle",
+          "type": "uint32_t"
+        },
+        {
+          "name": "max_idle_wait_ms",
+          "type": "int64_t"
+        },
+        {
+          "name": "log_sink",
+          "type": "avui_log_fn"
+        },
+        {
+          "name": "log_user_data",
+          "type": "void*"
+        }
+      ]
+    },
+    "avui_terminal_options_t": {
+      "fields": [
+        {
+          "name": "size",
+          "type": "uint32_t"
+        },
+        {
+          "name": "input_mode_flags",
+          "type": "uint32_t"
+        },
+        {
+          "name": "max_backend_events_per_cycle",
+          "type": "uint32_t"
+        },
+        {
+          "name": "max_idle_wait_ms",
+          "type": "int64_t"
+        },
+        {
+          "name": "use_headless_backend",
+          "type": "uint32_t"
+        },
+        {
+          "name": "headless_width",
+          "type": "uint32_t"
+        },
+        {
+          "name": "headless_height",
+          "type": "uint32_t"
+        }
+      ]
+    }
+  }
+}
