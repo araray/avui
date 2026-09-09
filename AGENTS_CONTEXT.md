@@ -17961,3 +17961,52 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   soak micro-run, native `ReplayModes.EmptyReconstructed...` under parallel
   load.
 - Next action: push, then launch **B05**.
+
+### R121 — B05 batch integration (native embedding, C ABI, host, bindings, packaging)
+
+- Integrated B05 waves on branch `swarm/b05-int` (base `accb87d`). Leaves:
+  E1/U1/N1 (wave 0), A1 C ABI (wave 1), H1 host + R1/G1/D1/S1 bindings
+  (wave 2), G2 pure-Go host-mode client (wave 3) — the G2 subagent had to be
+  resumed across two provider quota windows but delivered byte-parity
+  corpora against the C++ reference and real-child loopback tests.
+- **E1:** `RuntimeOptions` explicit DI, side-effect-free load/construction
+  (fork/exec subprocess harness proves empty stdio, no locale/signal/thread
+  side effects), move-only `TerminalSession` RAII with one acquisition owner,
+  structured `terminal.already_acquired`/`unavailable`/`acquisition_failed`,
+  idempotent noexcept release, restoration before errors, public
+  `run_loop`/`run_loop_once`/`post_to_ui`/`spawn_worker` with writer-affinity
+  enforcement. Note: release ends the canonical Application (TERMINATED), so
+  re-acquisition requires a fresh `Runtime`.
+- **U1:** `AVUI_UNICODE=icu|bundled` provider seam over the existing UAX #29
+  machinery (bundled default, zero ICU symbols when bundled); pinned 15.1.0
+  with `unicode_implementation_info()`/`verify_unicode_runtime()`; ICU mode
+  proven against system ICU 70 (UCD 14) with the declared-deviation corpus.
+- **N1:** independent ncurses/terminfo backend (newterm/staging/doupdate
+  transactional flush, exact termios restoration, shared §5.6.5 input
+  normalizer, locale-safe wide output, stub with clean absence); 14/14 PTY
+  tests with real ncursesw.
+- **A1:** canonical `avui_c` C ABI (22 symbols, opaque handles, size-first
+  structs, total exception containment, allocation-failure injection,
+  additive/dual-major evolution) with a deterministic manifest and a
+  version-script symbol audit; `gcc -std=c11` consumer proven.
+- **H1:** out-of-process host over the existing Schema 4.1/11.1 wire (no new
+  protocol), process-tree ownership with PDEATHSIG + EOF death detection,
+  fd-inheritance audit, no zombies; 52 tests incl. real crash/kill/hang.
+- **Bindings:** Rust sys+safe (cargo test/clippy green), Go cgo (tests +
+  `-race` green), C# P/Invoke (dotnet test green), Swift package complete but
+  **not compiler-verified** (no toolchain on this machine — recorded
+  honestly).
+- **K1 (core subset by the integrator):** all wave sources/test binaries
+  wired (embedding, host, `avui_c` C target, C consumer, compile-only header
+  TUs, unicode selection, host child helpers); C language enabled for the
+  pure-C consumer. Remaining K1: version-script generation from the manifest,
+  installed `avui_c` artifacts/pkg-config, `AVUI_UNICODE`/`AVUI_BACKEND_NCURSES`
+  CMake options, vcpkg/Conan recipes, sanitizer presets, shared-build smoke,
+  installed-consumer matrix.
+- Verification at integration: native suite 2325/2328 with the three known
+  order-sensitive replay flakes passing in isolation; build green with all
+  wave sources; C++ API surface regenerated/--check green.
+- Known flakes (pass in isolation): boundary-testing early-exit; soak
+  micro-run; native ReplayReconstruction/ReplaySideEffects replay trio under
+  parallel load.
+- Next action: G2 leaf, K1 remainder, I05 verification, then push.

@@ -1,0 +1,412 @@
+// Stable native embedding API — explicit RuntimeOptions DI, side-effect-free
+// construction, public run_loop/run_loop_once/post_to_ui/spawn_worker
+// semantics, single-writer affinity, and foreign-thread handoff
+// (AVUI-CPP-016/017/020/021/022).
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <avui/backend/headless.hpp>
+#include <avui/core/error.hpp>
+#include <avui/runtime/embedding.hpp>
+#include <avui/runtime/terminal_session.hpp>
+
+namespace {
+
+using avui::Error;
+using avui::ErrorCategory;
+using avui::Lane;
+using avui::PostResult;
+
+struct HeadlessFixture {
+    avui::RuntimeOptions options;
+    avui::backend::HeadlessBackend backend{
+        avui::backend::HeadlessBackend::Config{avui::Size{40, 10}, "test", 32}};
+
+    HeadlessFixture() { options.app_id = "test.embedding"; }
+
+    avui::TerminalOptions terminal_options() {
+        avui::TerminalOptions terminal;
+        terminal.external_backend = &backend;
+        return terminal;
+    }
+};
+
+// Bounded pump of run_loop_once until `done` or the attempt budget ends.
+template <typename Predicate>
+void pump_until(avui::Runtime& runtime, Predicate&& done,
+                int max_attempts = 2000) {
+    for (int attempt = 0; attempt < max_attempts && !done(); ++attempt) {
+        if (runtime.application().state() != avui::AppState::RUNNING) {
+            break;
+        }
+        (void)runtime.run_loop_once();
+        if (!done()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+}
+
+TEST(EmbeddingRuntime, ConstructionIsInert) {
+    avui::Runtime runtime;
+    EXPECT_EQ(runtime.application().state(), avui::AppState::CREATED);
+    EXPECT_FALSE(runtime.writer_bound());
+    EXPECT_FALSE(runtime.is_writer_thread());
+    EXPECT_EQ(runtime.options().app_id, "avui.embedded");
+    // No session exists, so the driving primitives fail structurally.
+    try {
+        (void)runtime.run_loop();
+        FAIL() << "run_loop without a session must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.not_acquired");
+        EXPECT_EQ(error.category(), ErrorCategory::Runtime);
+    }
+}
+
+TEST(EmbeddingRuntime, OptionsValidationRejectsContradictions) {
+    avui::RuntimeOptions empty_id;
+    empty_id.app_id.clear();
+    EXPECT_THROW(avui::Runtime{empty_id}, std::invalid_argument);
+
+    avui::RuntimeOptions conflict;
+    conflict.worker_executor = std::make_shared<avui::ThreadExecutor>(1, 4);
+    conflict.worker_threads = 2;
+    EXPECT_THROW(avui::Runtime{conflict}, std::invalid_argument);
+}
+
+TEST(EmbeddingRuntime, InjectedClockIsUsed) {
+    avui::VirtualClock clock;
+    clock.set_ms(4242);
+    avui::RuntimeOptions options;
+    options.clock = &clock;
+    avui::Runtime runtime(std::move(options));
+    EXPECT_EQ(runtime.clock().now_ms(), 4242);
+    EXPECT_EQ(runtime.application().clock().now_ms(), 4242);
+    clock.advance_ms(7);
+    EXPECT_EQ(runtime.clock().now_ms(), 4249);
+}
+
+TEST(EmbeddingRuntime, PostToUiIsTheForeignThreadHandoff) {
+    HeadlessFixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+
+    std::atomic<bool> delivered{false};
+    std::thread::id posting_thread;
+    std::thread::id handler_thread;
+    std::thread foreign([&] {
+        posting_thread = std::this_thread::get_id();
+        EXPECT_EQ(runtime.post_to_ui([&] {
+                      handler_thread = std::this_thread::get_id();
+                      delivered.store(true);
+                      (void)runtime.request_shutdown("handoff complete");
+                  }),
+                  PostResult::Accepted);
+    });
+    foreign.join();
+    EXPECT_NE(posting_thread, std::this_thread::get_id());
+
+    EXPECT_EQ(runtime.run_loop(), 0);
+    EXPECT_TRUE(delivered.load());
+    // The handler ran on the writer thread, not on the posting thread.
+    EXPECT_EQ(handler_thread, std::this_thread::get_id());
+}
+
+TEST(EmbeddingRuntime, PostToUiOverflowIsBoundedAndExplicit) {
+    avui::Runtime runtime;
+    const std::size_t capacity = avui::lane_capacity(Lane::Provider);
+    std::size_t accepted = 0;
+    std::size_t rejected = 0;
+    for (std::size_t i = 0; i < capacity * 2 + 8; ++i) {
+        const PostResult result = runtime.post_to_ui([] {});
+        if (result == PostResult::Accepted) {
+            ++accepted;
+        } else if (result == PostResult::Rejected) {
+            ++rejected;
+        }
+    }
+    // Bounded: exactly the lane capacity is admitted, the rest is rejected
+    // backpressure — never a block and never unbounded growth.
+    EXPECT_EQ(accepted, capacity);
+    EXPECT_GT(rejected, 0u);
+    EXPECT_EQ(runtime.application().queue().depth(Lane::Provider), capacity);
+    EXPECT_GT(runtime.application().queue().counters(Lane::Provider).accepted,
+              0u);
+}
+
+TEST(EmbeddingRuntime, RunLoopOnceIsBounded) {
+    HeadlessFixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+
+    constexpr std::size_t kPosted = avui::kDrainCycleBudget * 2;
+    std::atomic<std::size_t> handled{0};
+    for (std::size_t i = 0; i < kPosted; ++i) {
+        ASSERT_EQ(runtime.post_to_ui([&] { handled.fetch_add(1); }),
+                  PostResult::Accepted);
+    }
+    const avui::RuntimeCycle cycle = runtime.run_loop_once();
+    // One cycle never exceeds the drain budget; the remainder stays queued.
+    EXPECT_LE(cycle.queue_messages, avui::kDrainCycleBudget);
+    EXPECT_GT(handled.load(), 0u);
+    EXPECT_LT(handled.load(), kPosted);
+    EXPECT_GT(runtime.application().queue().total_depth(), 0u);
+}
+
+TEST(EmbeddingRuntime, NestedRunLoopIsAStructuredError) {
+    HeadlessFixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+
+    std::string nested_loop_code;
+    std::string nested_once_code;
+    ASSERT_EQ(runtime.post_to_ui([&] {
+                  try {
+                      (void)runtime.run_loop();
+                  } catch (const Error& error) {
+                      nested_loop_code = error.code();
+                  }
+                  try {
+                      (void)runtime.run_loop_once();
+                  } catch (const Error& error) {
+                      nested_once_code = error.code();
+                  }
+                  (void)runtime.request_shutdown("nested probe done");
+              }),
+              PostResult::Accepted);
+
+    EXPECT_EQ(runtime.run_loop(), 0);
+    EXPECT_EQ(nested_loop_code, "runtime.nested_run_loop");
+    EXPECT_EQ(nested_once_code, "runtime.nested_run_loop");
+
+    // After the loop closed, duplicate run_loop is rejected structurally.
+    try {
+        (void)runtime.run_loop();
+        FAIL() << "duplicate run_loop must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "runtime.loop_closed");
+    }
+}
+
+TEST(EmbeddingRuntime, WriterAffinityIsEnforcedAcrossThreads) {
+    HeadlessFixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+
+    ASSERT_TRUE(runtime.writer_bound());
+    ASSERT_TRUE(runtime.is_writer_thread());
+
+    std::string foreign_loop_code;
+    std::string foreign_once_code;
+    bool foreign_writer = true;
+    std::thread foreign([&] {
+        foreign_writer = runtime.is_writer_thread();
+        try {
+            (void)runtime.run_loop();
+        } catch (const Error& error) {
+            foreign_loop_code = error.code();
+        }
+        try {
+            (void)runtime.run_loop_once();
+        } catch (const Error& error) {
+            foreign_once_code = error.code();
+        }
+    });
+    foreign.join();
+    EXPECT_FALSE(foreign_writer);
+    EXPECT_EQ(foreign_loop_code, "runtime.writer_affinity");
+    EXPECT_EQ(foreign_once_code, "runtime.writer_affinity");
+
+    // The writer thread itself is unaffected by the violation attempts.
+    EXPECT_NO_THROW((void)runtime.run_loop_once());
+}
+
+TEST(EmbeddingRuntime, ForeignThreadShutdownStopsRunLoop) {
+    HeadlessFixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+
+    std::thread foreign([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        EXPECT_EQ(runtime.request_shutdown("host stop"), PostResult::Accepted);
+    });
+    EXPECT_EQ(runtime.run_loop(), 0);
+    foreign.join();
+    EXPECT_EQ(runtime.application().state(), avui::AppState::TERMINATED);
+    EXPECT_EQ(runtime.application().shutdown_reason(), "host stop");
+}
+
+TEST(EmbeddingRuntime, WorkerCompletionRunsOnWriterThread) {
+    HeadlessFixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+
+    std::atomic<bool> completed{false};
+    std::thread::id worker_thread;
+    std::thread::id completion_thread;
+    const avui::WorkerHandle handle = runtime.spawn_worker(
+        [&] {
+            worker_thread = std::this_thread::get_id();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        },
+        [&](const avui::WorkerOutcome& outcome) {
+            completion_thread = std::this_thread::get_id();
+            EXPECT_TRUE(outcome.ok);
+            EXPECT_TRUE(outcome.error.empty());
+            completed.store(true);
+        });
+    ASSERT_TRUE(handle.valid());
+
+    pump_until(runtime, [&] { return completed.load(); });
+    EXPECT_TRUE(completed.load());
+    EXPECT_NE(worker_thread, std::this_thread::get_id());
+    EXPECT_EQ(completion_thread, std::this_thread::get_id());
+    pump_until(runtime, [&] { return handle.done(); });
+    EXPECT_TRUE(handle.done());
+}
+
+TEST(EmbeddingRuntime, WorkerFailureIsContainedIntoTheOutcome) {
+    HeadlessFixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+
+    std::atomic<bool> completed{false};
+    avui::WorkerOutcome observed;
+    (void)runtime.spawn_worker(
+        [] { throw std::runtime_error("boom from the worker"); },
+        [&](const avui::WorkerOutcome& outcome) {
+            observed = outcome;
+            completed.store(true);
+        });
+
+    pump_until(runtime, [&] { return completed.load(); });
+    ASSERT_TRUE(completed.load());
+    EXPECT_FALSE(observed.ok);
+    EXPECT_NE(observed.error.find("boom"), std::string::npos);
+    // The application survived the worker failure.
+    EXPECT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+}
+
+TEST(EmbeddingRuntime, CancelledWorkerNeverDeliversCompletion) {
+    HeadlessFixture fixture;
+    avui::Runtime runtime(fixture.options);
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+
+    std::mutex gate_mutex;
+    std::condition_variable gate_cv;
+    bool gate_open = false;
+    std::atomic<bool> task_ran{false};
+    std::atomic<bool> completion_called{false};
+
+    const avui::WorkerHandle handle = runtime.spawn_worker(
+        [&] {
+            std::unique_lock<std::mutex> lock(gate_mutex);
+            gate_cv.wait(lock, [&] { return gate_open; });
+            task_ran.store(true);
+        },
+        [&](const avui::WorkerOutcome&) { completion_called.store(true); });
+
+    // Cancel while the task is still parked; the task itself is not
+    // preempted, but its completion is never delivered.
+    EXPECT_TRUE(handle.cancel());
+    {
+        std::lock_guard<std::mutex> lock(gate_mutex);
+        gate_open = true;
+    }
+    gate_cv.notify_all();
+
+    pump_until(runtime, [&] { return handle.done(); });
+    EXPECT_TRUE(handle.done());
+    pump_until(runtime, [&] { return task_ran.load(); });
+    EXPECT_TRUE(task_ran.load());
+    // Drain a handful of cycles: no completion may arrive.
+    for (int i = 0; i < 20; ++i) {
+        (void)runtime.run_loop_once();
+    }
+    EXPECT_FALSE(completion_called.load());
+    EXPECT_FALSE(handle.cancel()); // already finished: cancel reports false
+}
+
+TEST(EmbeddingRuntime, WorkerSaturationIsStructuredAndRetrySafe) {
+    avui::RuntimeOptions options;
+    options.app_id = "test.embedding";
+    options.worker_executor = std::make_shared<avui::ThreadExecutor>(1, 1);
+    avui::Runtime runtime(std::move(options));
+
+    std::mutex gate_mutex;
+    std::condition_variable gate_cv;
+    bool started = false;
+    bool release = false;
+
+    (void)runtime.spawn_worker([&] {
+        {
+            std::lock_guard<std::mutex> lock(gate_mutex);
+            started = true;
+        }
+        gate_cv.notify_all();
+        std::unique_lock<std::mutex> lock(gate_mutex);
+        gate_cv.wait(lock, [&] { return release; });
+    });
+    {
+        std::unique_lock<std::mutex> lock(gate_mutex);
+        ASSERT_TRUE(gate_cv.wait_for(lock, std::chrono::seconds(5),
+                                     [&] { return started; }));
+    }
+    // One running + one queued fills the bounded submission queue.
+    (void)runtime.spawn_worker([] {});
+    try {
+        (void)runtime.spawn_worker([] {});
+        FAIL() << "saturated worker queue must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "runtime.worker_saturated");
+        EXPECT_EQ(error.category(), ErrorCategory::Runtime);
+        EXPECT_TRUE(error.retry_safe());
+    }
+    {
+        std::lock_guard<std::mutex> lock(gate_mutex);
+        release = true;
+    }
+    gate_cv.notify_all();
+}
+
+TEST(EmbeddingRuntime, LogSinkReceivesBoundedRecords) {
+    std::vector<avui::observability::LogRecord> records;
+    HeadlessFixture fixture;
+    fixture.options.log_sink =
+        [&](const avui::observability::LogRecord& record) {
+            records.push_back(record);
+        };
+    avui::Runtime runtime(fixture.options);
+    {
+        avui::TerminalSession terminal(runtime, fixture.terminal_options());
+        runtime.log(avui::observability::LogCategory::Lifecycle,
+                    avui::observability::LogLevel::Info, "host-visible note");
+    }
+    ASSERT_GE(records.size(), 2u); // acquisition + the explicit emission
+    const auto& note = records.back();
+    EXPECT_EQ(note.message, "host-visible note");
+    EXPECT_EQ(note.level, avui::observability::LogLevel::Info);
+    EXPECT_EQ(runtime.log_sink_failures(), 0u);
+}
+
+TEST(EmbeddingRuntime, ThrowingLogSinkIsContainedAndCounted) {
+    HeadlessFixture fixture;
+    fixture.options.log_sink =
+        [](const avui::observability::LogRecord&) -> void {
+        throw std::runtime_error("host sink failure");
+    };
+    avui::Runtime runtime(fixture.options);
+    // Acquisition logging must not fault acquisition through a hostile sink.
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+    EXPECT_TRUE(terminal.acquired());
+    EXPECT_GT(runtime.log_sink_failures(), 0u);
+}
+
+} // namespace

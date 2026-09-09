@@ -141,3 +141,36 @@ license = "Apache-2.0"
 licenseReview = { status = "approved", note = "Apache-2.0 typeshed stubs; dev-only." }
 securityUpdate = { policy = "track-releases", note = "Stub refreshes ride the PyYAML pin review; no runtime surface." }
 origin = { uri = "https://pypi.org/project/types-PyYAML/" }
+
+[[dependency]]
+name = "icu"
+ecosystem = "cpp-build"
+purpose = "Optional system ICU (uc component) backing the AVUI_UNICODE=icu provider selection (B05 U1, AVUI-CPP-015); the bundled UCD 15.1.0 provider remains the default and needs no ICU."
+owner = "avui-core"
+versionRange = ">=63"
+license = "ICU"
+licenseReview = { status = "approved", note = "Permissive ICU license; consumed only as an optional system library behind a compile-time seam — no vendoring, no copyleft transfer." }
+securityUpdate = { policy = "track-releases", note = "Track the system distribution's ICU security updates; the bundled-mode default is unaffected." }
+origin = { uri = "https://icu.unicode.org/" }
+
+[[dependency]]
+name = "pkgconfig"
+ecosystem = "cpp-build"
+purpose = "CMake PkgConfig module used to probe the optional ncursesw dependency of the B05 N1 ncurses backend; absence degrades to the compiled stub backend."
+owner = "avui-core"
+versionRange = ">=0"
+license = "GPL-2.0-or-later"
+licenseReview = { status = "approved", note = "Build-time tooling invoked on the build host only; no pkg-config code or license obligations ship in any AVUI artifact." }
+securityUpdate = { policy = "track-releases", note = "Track the build host distribution's pkg-config updates; no runtime exposure." }
+origin = { uri = "https://www.freedesktop.org/wiki/Software/pkg-config/" }
+
+[[dependency]]
+name = "python3"
+ecosystem = "cpp-build"
+purpose = "Build-time interpreter driving the deterministic generated artifacts (API surface manifest, C ABI version script) during CMake configuration and builds."
+owner = "avui-core"
+versionRange = ">=3.11"
+license = "PSF-2.0"
+licenseReview = { status = "approved", note = "Permissive PSF license; invoked as a build tool only, no interpreter code ships in AVUI artifacts." }
+securityUpdate = { policy = "track-releases", note = "Track the build host distribution's python3 updates; no runtime exposure." }
+origin = { uri = "https://www.python.org/" }

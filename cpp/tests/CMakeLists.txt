@@ -213,6 +213,30 @@ if(UNIX)
         AVUI_VIEW_WORKER_PARENT_HARNESS="$<TARGET_FILE:avui_view_worker_parent_harness>")
 endif()
 add_dependencies(avui_tests avui_exec_test_helper)
+
+# B05 E1 embedding/terminal-session tests; the no-side-effect test runs the
+# helper as a subprocess via AVUI_NO_SIDE_EFFECT_HELPER.
+add_executable(avui_no_side_effect_helper embedding/no_side_effect_main.cpp)
+target_include_directories(avui_no_side_effect_helper PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+target_link_libraries(avui_no_side_effect_helper PRIVATE avui_core)
+add_dependencies(avui_tests avui_no_side_effect_helper)
+target_sources(avui_tests PRIVATE
+    test_embedding_runtime.cpp
+    test_terminal_session.cpp
+    embedding/test_embedding_no_side_effects.cpp)
+# Compile-only public-header TUs: each has its own main, built but not linked
+# into the combined suite.
+add_executable(avui_compile_embedding_header embedding/compile_embedding_header.cpp)
+target_link_libraries(avui_compile_embedding_header PRIVATE avui_core)
+add_executable(avui_compile_terminal_session_header embedding/compile_terminal_session_header.cpp)
+target_link_libraries(avui_compile_terminal_session_header PRIVATE avui_core)
+add_test(NAME embedding_header_compile_command_embedding
+         COMMAND avui_compile_embedding_header)
+add_test(NAME embedding_header_compile_command_terminal
+         COMMAND avui_compile_terminal_session_header)
+# The helper lands next to avui_tests in the build tree; the test's
+# sibling-of-binary fallback locates it without environment plumbing.
 add_dependencies(avui_tests avui_repl_adapter_test_plugin)
 target_link_libraries(avui_tests PRIVATE avui_config GTest::gtest_main)
 avui_set_warnings(avui_tests)
@@ -287,6 +311,36 @@ if(UNIX)
     target_compile_definitions(avui_tests PRIVATE
         AVUI_NATIVE_TEST_MODULE="$<TARGET_FILE:avui_test_native_entry>")
 endif()
+
+# B05 H1 host tests: the process tests spawn a child binary.
+add_executable(avui_host_child_helper host/host_child_main.cpp)
+target_include_directories(avui_host_child_helper PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+target_link_libraries(avui_host_child_helper PRIVATE avui_core)
+add_dependencies(avui_tests avui_host_child_helper)
+target_sources(avui_tests PRIVATE
+    host/test_host_protocol.cpp
+    host/test_host_client.cpp
+    host/test_host_server.cpp
+    host/test_host_process.cpp)
+target_compile_definitions(avui_tests PRIVATE
+    AVUI_HOST_CHILD_PATH="$<TARGET_FILE:avui_host_child_helper>")
+target_include_directories(avui_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR})
+
+# B05 A1 C-ABI tests: the pure-C consumer is compiled as its own executable
+# and executed by test_abi.cpp; the manifest check is script-owned.
+add_executable(avui_c_consumer abi/test_consumer.c)
+target_link_libraries(avui_c_consumer PRIVATE avui_c)
+target_sources(avui_tests PRIVATE abi/test_abi.cpp)
+target_link_libraries(avui_tests PRIVATE avui_c)
+target_compile_definitions(avui_tests PRIVATE
+    AVUI_C_CONSUMER="$<TARGET_FILE:avui_c_consumer>")
+add_dependencies(avui_tests avui_c_consumer)
+
+# B05 U1 Unicode selection tests (bundled mode; ICU is K1's option).
+target_sources(avui_tests PRIVATE text/test_unicode_selection.cpp)
+target_compile_definitions(avui_tests PRIVATE AVUI_UNICODE_BUNDLED=1)
 
 include(GoogleTest)
 gtest_discover_tests(avui_tests)

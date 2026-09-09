@@ -1,0 +1,9 @@
+[package]
+name = "avui-sys"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+license = "MIT OR Apache-2.0"
+description = "Raw FFI bindings to the avui_c stable C ABI (generated from cpp/abi/avui_c_abi.json)"
+links = "avui_c"
+build = "build.rs"

@@ -1,6 +1,8 @@
 // AVUI text engine — display width per UAX #11 + emoji rules (AVUI-TXT-001,
-// AVUI-DOM-005). Widths come from the bundled Unicode 15.1.0 tables
-// (wcwidth-equivalent, [SRC-C D-22]):
+// AVUI-DOM-005). Widths are wcwidth-equivalent ([SRC-C D-22]) over the
+// Unicode data provider selected by AVUI_UNICODE (AVUI-CPP-015; see
+// unicode_impl.hpp): the reviewed bundled Unicode 15.1.0 tables by default,
+// or system ICU property data with AVUI_UNICODE=icu:
 //   * East_Asian_Width W/F                -> 2 cells
 //   * East_Asian_Width A                  -> TextPolicy::ambiguous_wide ? 2 : 1
 //   * Extended_Pictographic / Emoji_Presentation

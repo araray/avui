@@ -104,9 +104,15 @@ public:
     // one frame is attempted afterward. Exceptions trigger restoration.
     RuntimeCycle run_cycle();
 
-    // Explicit blocking host loop. Waiting is delegated to Backend under a
-    // runtime-computed bound; no polling sleep or terminal call leaks out.
+    // Explicit blocking host loop. Starts the session when it has not been
+    // started yet, so hosts driving run_cycle() directly can switch to the
+    // blocking loop without a duplicate-start error. Waiting is delegated to
+    // Backend under a runtime-computed bound; no polling sleep or terminal
+    // call leaks out.
     void run();
+
+    // True once start() has bound the UI-writer thread.
+    bool started() const { return writer_bound_; }
 
     // Thread-safe host stop request. It enters lane 0 and therefore preempts
     // ordinary work without making the calling thread a terminal writer.

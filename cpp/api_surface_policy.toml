@@ -15,7 +15,7 @@
 
 schema = "avui.cpp-api-policy/v1"
 project_file = "cpp/CMakeLists.txt"
-install_roots = ["cpp/include", "cpp/backends/ansi_vt/include"]
+install_roots = ["cpp/include", "cpp/backends/ansi_vt/include", "cpp/backends/ncurses/include"]
 header_namespace = "avui"
 namespace_roots = ["avui"]
 internal_namespace_segments = ["detail"]
@@ -47,6 +47,20 @@ path_prefix = "avui/widgets/agent_"
 tier = "public-cpp-api"
 classification = "provisional"
 
+# B05 Unicode implementation selection seam (AVUI-CPP-015) is new this batch
+# — provisional until its stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/text/unicode_impl.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# B05 ncurses/terminfo backend (AVUI-CPP-023/025) is new this batch —
+# provisional until its stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/backend/ncurses.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
 # B03 plugin-system surfaces (registries, plugin manager, stdio guard,
 # inspector, overlays, time travel) are new this batch — provisional until
 # their stable-1.0 promotion.
@@ -67,6 +81,28 @@ classification = "provisional"
 
 [[header_rules]]
 path_prefix = "avui/control/adapter_host.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# B05-A1 canonical versioned C ABI facade (AVUI-ABI-001…010, AVUI-CPP-007):
+# pure-C headers under avui/c/ — the stable-c-abi tier of Table 12.4. The
+# .h inventory is outside the C++ namespace scanner; the C symbol surface is
+# tracked by cpp/abi/avui_c_abi.json (scripts/generate_c_abi_manifest.py).
+# Provisional until the stable-1.0 freeze.
+[[header_rules]]
+path_prefix = "avui/c/"
+tier = "stable-c-abi"
+classification = "provisional"
+
+# B05-E1 native embedding surface (Runtime/RuntimeOptions/TerminalSession,# worker handoff). New this batch — provisional until the A1 review/freeze
+# promotes it per the B05 integration ordering.
+[[header_rules]]
+path_prefix = "avui/runtime/embedding.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/runtime/terminal_session.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
 
@@ -151,5 +187,13 @@ classification = "provisional"
 
 [[header_rules]]
 path_prefix = "avui/layout/containers.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# B05-H1 out-of-process avui-host binding (AVUI-ABI-015/016, AVUI-RUN-024):
+# host client/server/process-transport surfaces are new this batch —
+# provisional until their stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/host/"
 tier = "public-cpp-api"
 classification = "provisional"

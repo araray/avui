@@ -1,0 +1,4 @@
+module CAvui {
+    umbrella header "avui/c/avui_c.h"
+    export *
+}
