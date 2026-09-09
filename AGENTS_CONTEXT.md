@@ -17966,9 +17966,9 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 
 - Integrated B05 waves on branch `swarm/b05-int` (base `accb87d`). Leaves:
   E1/U1/N1 (wave 0), A1 C ABI (wave 1), H1 host + R1/G1/D1/S1 bindings
-  (wave 2). G2 (pure-Go host client) is the remaining leaf — the subagent was
-  repeatedly cut off by provider quota windows and resumes when quota
-  returns; its worktree/branch `swarm/b05-g2` is prepared.
+  (wave 2), G2 pure-Go host-mode client (wave 3) — the G2 subagent had to be
+  resumed across two provider quota windows but delivered byte-parity
+  corpora against the C++ reference and real-child loopback tests.
 - **E1:** `RuntimeOptions` explicit DI, side-effect-free load/construction
   (fork/exec subprocess harness proves empty stdio, no locale/signal/thread
   side effects), move-only `TerminalSession` RAII with one acquisition owner,
