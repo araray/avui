@@ -1,0 +1,591 @@
+{
+  "$defs": {
+    "environment": {
+      "additionalProperties": false,
+      "description": "Captured by avui-acceptance-framework 1: hardware class, OS identity, terminal or multiplexer, implementation build configuration, dependency versions, container image and digest where used, harness identity, and local limits.",
+      "properties": {
+        "container": {
+          "additionalProperties": false,
+          "properties": {
+            "digest": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "image": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "digest",
+            "image"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "dependencies": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "version": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "environment_id": {
+          "pattern": "^env-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        "hardware": {
+          "additionalProperties": false,
+          "properties": {
+            "class": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "cores": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "cpu": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "memory_mib": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "class",
+            "cores",
+            "cpu",
+            "memory_mib"
+          ],
+          "type": "object"
+        },
+        "harness": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "const": "avui-acceptance-framework"
+            },
+            "version": {
+              "const": "1"
+            }
+          },
+          "required": [
+            "name",
+            "version"
+          ],
+          "type": "object"
+        },
+        "implementation": {
+          "additionalProperties": false,
+          "properties": {
+            "build_configuration": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "compiler": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "language": {
+              "enum": [
+                "cpp",
+                "python"
+              ]
+            },
+            "version": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "build_configuration",
+            "compiler",
+            "language",
+            "version"
+          ],
+          "type": "object"
+        },
+        "limits": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_max_bytes": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "artifact_max_files": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "step_timeout_ms": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "artifact_max_bytes",
+            "artifact_max_files",
+            "step_timeout_ms"
+          ],
+          "type": "object"
+        },
+        "os": {
+          "additionalProperties": false,
+          "properties": {
+            "kernel": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "name": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "version": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kernel",
+            "name",
+            "version"
+          ],
+          "type": "object"
+        },
+        "terminal": {
+          "additionalProperties": false,
+          "properties": {
+            "multiplexer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "profile": {
+              "pattern": "^TP-",
+              "type": "string"
+            },
+            "term": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "multiplexer",
+            "profile",
+            "term"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "container",
+        "dependencies",
+        "hardware",
+        "harness",
+        "implementation",
+        "limits",
+        "os",
+        "terminal",
+        "environment_id"
+      ],
+      "title": "AVUI exact environment record (AVUI-TEST-038)",
+      "type": "object"
+    }
+  },
+  "$id": "avui.acceptance-result/v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Closed-shape result record for local acceptance scenario runs (AVUI-TEST-032): scenario identity, exact requirement IDs, environment/profile, status with permitted reasons, first-difference evidence, and integrity over canonical JSON.",
+  "properties": {
+    "artifacts": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "name",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "maxItems": 64,
+      "type": "array"
+    },
+    "commit": {
+      "pattern": "^[0-9a-f]{7,64}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "environment": {
+      "$ref": "#/$defs/environment"
+    },
+    "failure": {
+      "additionalProperties": false,
+      "properties": {
+        "cleanup_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "assertion",
+            "cleanup",
+            "environment-drift",
+            "error",
+            "timeout"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "step": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cleanup_error",
+        "kind",
+        "message",
+        "step"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "first_difference": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expected": {},
+        "observed": {},
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact",
+        "expected",
+        "observed",
+        "path"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "implementation": {
+      "enum": [
+        "cpp",
+        "python"
+      ]
+    },
+    "integrity": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "const": "sha256"
+        },
+        "digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "algorithm",
+        "digest",
+        "scope"
+      ],
+      "type": "object"
+    },
+    "metrics": {
+      "additionalProperties": false,
+      "description": "Optional gate evidence: p50/p95 published with the environment ID and commit cited at the top level (AVUI-TEST-039); provisional baselines stay labeled provisional (AVUI-TEST-040).",
+      "properties": {
+        "metric_id": {
+          "type": "string"
+        },
+        "p50": {
+          "type": "number"
+        },
+        "p95": {
+          "type": "number"
+        },
+        "provisional": {
+          "type": "boolean"
+        },
+        "runs": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "threshold": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric_id",
+        "p50",
+        "p95",
+        "provisional",
+        "runs",
+        "threshold",
+        "unit"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "provisional": {
+      "type": "boolean"
+    },
+    "quarantine": {
+      "additionalProperties": false,
+      "properties": {
+        "defect": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "expires_milestone": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "nondeterministic-failure"
+          ]
+        }
+      },
+      "required": [
+        "defect",
+        "expires_milestone",
+        "reason"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "recording": {
+      "additionalProperties": false,
+      "description": "Optional B02 recording evidence captured during the run in the avui.record/v1 envelope.",
+      "properties": {
+        "artifact": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "frames": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "const": "avui.record/v1"
+        },
+        "verified": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "artifact",
+        "frames",
+        "reason",
+        "schema",
+        "verified"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "scenario": {
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^AC-[A-Z0-9-]{1,63}$",
+          "type": "string"
+        },
+        "profile": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "pattern": "^AVUI-[A-Z0-9]{1,16}-[0-9]{3}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "family",
+        "id",
+        "profile",
+        "requirements",
+        "title"
+      ],
+      "type": "object"
+    },
+    "schema": {
+      "const": "avui.acceptance-result/v1"
+    },
+    "skip_reason": {
+      "enum": [
+        null,
+        "cancelled",
+        "missing-implementation",
+        "unsupported-capability"
+      ]
+    },
+    "status": {
+      "enum": [
+        "pass",
+        "fail",
+        "skip",
+        "quarantined"
+      ]
+    },
+    "steps": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "assertions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "expected": {},
+                "id": {
+                  "type": "string"
+                },
+                "observed": {},
+                "passed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "expected",
+                "id",
+                "observed",
+                "passed"
+              ],
+              "type": "object"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "fail",
+              "pass",
+              "skipped"
+            ]
+          }
+        },
+        "required": [
+          "assertions",
+          "id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "maxItems": 64,
+      "type": "array"
+    }
+  },
+  "required": [
+    "artifacts",
+    "commit",
+    "environment",
+    "failure",
+    "first_difference",
+    "implementation",
+    "integrity",
+    "provisional",
+    "quarantine",
+    "scenario",
+    "schema",
+    "skip_reason",
+    "status",
+    "steps"
+  ],
+  "title": "AVUI local acceptance result record",
+  "type": "object"
+}
