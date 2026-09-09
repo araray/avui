@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Build a static libavui_c.a for the Rust binding tests/examples (B05-R1).
+#
+# The R1 card forbids editing native build files, and the canonical avui_c
+# CMake target is I05/K1 wiring that does not exist yet, so this script
+# replicates the standalone recipe of cpp/tests/abi/run_tests.sh: it compiles
+# the in-tree C++ sources the facade wraps (all of cpp/src except the
+# config/control subtrees, which need generated headers, and the ICU/Windows
+# variants) together with the avui_c facade itself into one static archive.
+#
+# Output: bindings/rust/target/native/libavui_c.a (override with
+# AVUI_RUST_NATIVE_DIR). The sys crate's build.rs picks it up automatically,
+# or point AVUI_C_LIB_DIR at the directory.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../../.." && pwd)"
+OUT="${AVUI_RUST_NATIVE_DIR:-$HERE/../target/native}"
+mkdir -p "$OUT/obj"
+
+compile_one() {
+    src="$1"
+    obj="$OUT/obj/$(echo "${src#cpp/src/}" | tr '/' '_').o"
+    [ -f "$obj" ] && [ "$obj" -nt "$src" ] && return 0
+    g++ -std=c++17 -O1 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden \
+        -DAVUI_C_BUILDING_LIBRARY -I "$ROOT/cpp/include" -c "$ROOT/$src" -o "$obj"
+}
+export -f compile_one
+export OUT ROOT
+
+cd "$ROOT"
+find cpp/src -name '*.cpp' \
+    | grep -v -e 'cpp/src/config/' -e 'cpp/src/control/' \
+              -e unicode_impl_icu -e ucd_icu -e worker_process_windows \
+    | xargs -P "$(nproc)" -n 1 bash -c 'compile_one "$0"'
+
+rm -f "$OUT/libavui_c.a"
+ar rcs "$OUT/libavui_c.a" "$OUT"/obj/*.o
+echo "built $OUT/libavui_c.a ($(find "$OUT/obj" -name '*.o' | wc -l) objects)"
