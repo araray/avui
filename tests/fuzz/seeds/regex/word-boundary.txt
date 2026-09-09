@@ -1,0 +1,2 @@
+\bfoo\b
+bar foo baz foofoo

@@ -1,0 +1,32 @@
+{
+ "name": "append-first-message",
+ "initial": {
+  "messages": [],
+  "system": []
+ },
+ "action": {
+  "origin": {
+   "clientId": "C",
+   "ordinal": 1
+  },
+  "baseSequence": 0,
+  "kind": "message.append",
+  "payload": {
+   "id": "c1",
+   "text": "hello"
+  }
+ },
+ "expected": {
+  "messages": [
+   {
+    "id": "c1",
+    "text": "hello",
+    "origin": {
+     "clientId": "C",
+     "ordinal": 1
+    }
+   }
+  ],
+  "system": []
+ }
+}

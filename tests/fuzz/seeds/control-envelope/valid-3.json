@@ -1,0 +1,16 @@
+{
+ "envelope": "avui.control/v1",
+ "id": "req-command",
+ "method": "command.invoke",
+ "target": "avui://app/demo/command/reload",
+ "arguments": {
+  "force": true,
+  "retries": 2
+ },
+ "capabilityToken": "cap-command",
+ "traceId": "trace-command",
+ "sessionId": "session-7",
+ "timeoutMs": 500,
+ "cancellationToken": "cancel-command",
+ "idempotencyKey": "idem-command"
+}

@@ -1,0 +1,6 @@
+schema: avui.app/v1
+application:
+  name: X
+  id: x.y.z
+import:
+  - import-cycle.yaml

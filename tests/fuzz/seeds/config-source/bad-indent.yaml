@@ -1,0 +1,4 @@
+providers:
+  a:
+   type: static
+  value: 1

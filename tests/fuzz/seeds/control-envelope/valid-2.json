@@ -1,0 +1,14 @@
+{
+ "envelope": "avui.control/v1",
+ "id": "req-property",
+ "method": "property.set",
+ "target": "avui://app/demo/view/main/widget/log%2ferrors",
+ "arguments": {
+  "property": "visible",
+  "value": false
+ },
+ "capabilityToken": "cap-property",
+ "traceId": "trace-property",
+ "timeoutMs": 500,
+ "idempotencyKey": "idem-property"
+}

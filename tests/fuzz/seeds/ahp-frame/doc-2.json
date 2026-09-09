@@ -1,0 +1,48 @@
+{
+ "name": "retract-existing",
+ "initial": {
+  "messages": [
+   {
+    "id": "m1",
+    "text": "pinned?",
+    "origin": {
+     "clientId": "C",
+     "ordinal": 3
+    }
+   },
+   {
+    "id": "m2",
+    "text": "keep",
+    "origin": {
+     "clientId": "C",
+     "ordinal": 4
+    }
+   }
+  ],
+  "system": []
+ },
+ "action": {
+  "origin": {
+   "clientId": "D",
+   "ordinal": 5
+  },
+  "baseSequence": 4,
+  "kind": "message.retract",
+  "payload": {
+   "id": "m1"
+  }
+ },
+ "expected": {
+  "messages": [
+   {
+    "id": "m2",
+    "text": "keep",
+    "origin": {
+     "clientId": "C",
+     "ordinal": 4
+    }
+   }
+  ],
+  "system": []
+ }
+}

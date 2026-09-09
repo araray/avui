@@ -1,0 +1,12 @@
+{
+ "envelope": "avui.control/v1",
+ "id": "req-lifecycle",
+ "method": "lifecycle.control",
+ "target": "avui://app/demo/session/primary",
+ "arguments": {
+  "action": "stop"
+ },
+ "capabilityToken": "cap-lifecycle",
+ "traceId": "trace-lifecycle",
+ "timeoutMs": 300000
+}

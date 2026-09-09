@@ -1,0 +1,8 @@
+{
+ "envelope": "avui.control/v1",
+ "id": "req-3",
+ "method": "widget.erase",
+ "target": "avui://app/demo",
+ "arguments": {},
+ "traceId": "trace-3"
+}

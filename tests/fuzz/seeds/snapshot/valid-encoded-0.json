@@ -1,0 +1,1 @@
+{"$schema":"avui.snapshot/v1","app":"demo","app_version":"1.0.0","created_ms":1,"integrity":{"algorithm":"sha256","digest":"sha256:5e141f19b660ff626b99fa226ab3452fb743feae8e9d253905004bc7ad4f9175"},"sections":{"widgets":{"fields":{"count":2,"label":"Olá","ratio":0.5},"schema":"avui.widgets/v1","version":1}},"snapshot_id":"snap-1"}
