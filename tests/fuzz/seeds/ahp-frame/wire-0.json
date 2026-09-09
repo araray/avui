@@ -1,0 +1,21 @@
+{
+ "jsonrpc": "2.0",
+ "id": 1,
+ "method": "ahp.initialize",
+ "params": {
+  "client": {
+   "name": "canvas-host",
+   "version": "1.0",
+   "transport": "wss",
+   "origin": "wss://host.example:9443"
+  },
+  "clientId": "canvas-1",
+  "supported": {
+   "minimum": "0.8.0",
+   "maximum": "0.8.0"
+  },
+  "lastAccepted": {
+   "ahp://session/s1/channel/transcript": 7
+  }
+ }
+}

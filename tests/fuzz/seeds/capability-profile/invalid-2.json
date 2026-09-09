@@ -1,0 +1,39 @@
+{
+ "profile": "avui.capability/v1",
+ "implementation": {
+  "name": "x",
+  "version": "1",
+  "runtime": "x"
+ },
+ "controlPlane": {
+  "envelopeVersions": [],
+  "operations": [],
+  "maxEnvelopeBytes": 262144
+ },
+ "protocols": {
+  "mcp": {
+   "present": false,
+   "baseline": null,
+   "compat": [],
+   "transports": [],
+   "extensions": []
+  },
+  "ahp": {
+   "present": false,
+   "versions": [],
+   "transports": []
+  }
+ },
+ "grants": [
+  "state.read"
+ ],
+ "limits": {
+  "maxSessions": 0,
+  "maxSubscriptionsPerSession": 0,
+  "timeoutBoundsMs": {
+   "min": 500,
+   "max": 300000
+  }
+ },
+ "deviations": []
+}

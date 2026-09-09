@@ -1,0 +1,9 @@
+{
+ "jsonrpc": "2.0",
+ "id": 2,
+ "method": "ahp.subscribe",
+ "params": {
+  "channel": "ahp://session/s1/channel/transcript",
+  "lastAccepted": 7
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "envelope": "avui.control/v1",
+ "id": "req-6",
+ "method": "provider.refresh",
+ "target": "avui://app/demo/provider/metrics",
+ "arguments": {},
+ "traceId": "trace-6"
+}

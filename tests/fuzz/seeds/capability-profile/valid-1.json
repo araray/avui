@@ -1,0 +1,91 @@
+{
+ "profile": "avui.capability/v1",
+ "implementation": {
+  "name": "AVUI/Test",
+  "version": "1.0.0",
+  "runtime": "conformance"
+ },
+ "controlPlane": {
+  "envelopeVersions": [
+   "avui.control/v1"
+  ],
+  "operations": [
+   "inspect",
+   "list",
+   "get",
+   "watch",
+   "command.invoke",
+   "property.set",
+   "focus.set",
+   "selection.apply",
+   "scroll.to",
+   "input.inject",
+   "provider.refresh",
+   "binding.update",
+   "model.export",
+   "snapshot.capture",
+   "snapshot.restore",
+   "approval.decide",
+   "lifecycle.control",
+   "config.reload"
+  ],
+  "maxEnvelopeBytes": 262144
+ },
+ "protocols": {
+  "mcp": {
+   "present": true,
+   "baseline": "2026-07-28",
+   "compat": [
+    "2025-11-25"
+   ],
+   "transports": [
+    "stdio",
+    "streamable-http"
+   ],
+   "extensions": [
+    "tasks"
+   ]
+  },
+  "ahp": {
+   "present": true,
+   "versions": [
+    "0.8.0"
+   ],
+   "transports": [
+    "websocket",
+    "message-port"
+   ]
+  }
+ },
+ "grants": [
+  "tree.read",
+  "state.read",
+  "command.invoke",
+  "property.write",
+  "input.inject",
+  "provider.exec",
+  "fs.read",
+  "fs.write",
+  "net.access",
+  "secret.reveal",
+  "data.export",
+  "lifecycle.control",
+  "approval.manage",
+  "config.reload"
+ ],
+ "limits": {
+  "maxSessions": 8,
+  "maxSubscriptionsPerSession": 64,
+  "timeoutBoundsMs": {
+   "min": 500,
+   "max": 300000
+  }
+ },
+ "deviations": [
+  {
+   "id": "TEST-001",
+   "statement": "AVUI-AHP-013: message-port is unavailable in this test build",
+   "reason": "build"
+  }
+ ]
+}

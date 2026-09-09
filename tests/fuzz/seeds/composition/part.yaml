@@ -1,0 +1,4 @@
+schema: avui.app/v1
+application:
+  name: P
+  id: p.q.r
