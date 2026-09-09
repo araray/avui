@@ -1,0 +1,78 @@
+{
+  "$schema": "avui.a11y-corpus/v1",
+  "kind": "profiles",
+  "id": "capability-profiles",
+  "description": "Monochrome and degraded capability profiles (AVUI-A11Y-002/006/007, AC-10 foundations). The color ladder is the closed AC-10 sweep; presentation-state markers are the non-color glyphs that must keep every state distinguishable when color is gone, and the semantic projection must be byte-identical across every profile because semantics are derived from widget state, never from paint.",
+  "colorLadder": [
+    { "profile": "truecolor", "colorLevel": 24, "environment": {} },
+    { "profile": "256", "colorLevel": 8, "environment": {} },
+    { "profile": "16", "colorLevel": 4, "environment": {} },
+    { "profile": "8", "colorLevel": 3, "environment": {} },
+    {
+      "profile": "mono",
+      "colorLevel": 1,
+      "environment": { "NO_COLOR": "1" }
+    },
+    {
+      "profile": "ascii",
+      "colorLevel": 1,
+      "environment": { "LC_ALL": "C", "NO_COLOR": "1" },
+      "unicode": "ascii"
+    },
+    {
+      "profile": "dumb",
+      "colorLevel": 1,
+      "environment": { "TERM": "dumb" }
+    }
+  ],
+  "presentationMarkers": [
+    { "state": "stale", "marker": "(stale)", "requirements": ["AVUI-A11Y-002", "AVUI-A11Y-007"] },
+    { "state": "degraded", "marker": "(degraded)", "requirements": ["AVUI-A11Y-002", "AVUI-A11Y-007"] },
+    { "state": "error", "marker": "(error)", "requirements": ["AVUI-A11Y-002", "AVUI-A11Y-007"] },
+    { "state": "unavailable", "marker": "(unavailable)", "requirements": ["AVUI-A11Y-002", "AVUI-A11Y-007"] },
+    { "state": "denied", "marker": "(denied)", "requirements": ["AVUI-A11Y-002", "AVUI-A11Y-007"] }
+  ],
+  "reducedMotion": {
+    "requirements": ["AVUI-A11Y-006"],
+    "widgets": ["label", "progress-bar"],
+    "expectation": "marquee scroll, blink, and indeterminate progress animation stop or degrade to a static representation when the reduced-motion preference is set; the preference is observable on the runtime scheduler and widgets expose an on_reduced_motion_changed hook"
+  },
+  "semanticInvariance": [
+    {
+      "id": "profiles/button-semantics-mono",
+      "requirements": ["AVUI-A11Y-007"],
+      "catalog": "button",
+      "config": { "id": "stop", "text": "Stop", "disabled": true }
+    },
+    {
+      "id": "profiles/checkbox-semantics-ascii",
+      "requirements": ["AVUI-A11Y-007"],
+      "catalog": "checkbox",
+      "config": { "id": "agree", "label": "Agree", "invalid": true }
+    },
+    {
+      "id": "profiles/progress-semantics-narrow",
+      "requirements": ["AVUI-A11Y-006", "AVUI-A11Y-007"],
+      "catalog": "progress-bar",
+      "config": { "id": "load", "value": 40, "min": 0, "max": 100 }
+    },
+    {
+      "id": "profiles/focus-state-noncolor",
+      "requirements": ["AVUI-A11Y-002"],
+      "catalog": "list-view",
+      "config": {
+        "id": "items",
+        "items": [
+          { "key": "a", "label": "Alpha" },
+          { "key": "b", "label": "Beta" }
+        ]
+      },
+      "expectation": "keyboard focus/cursor projects as the semantic focused state (never color-only) and stays stable under the mono profile"
+    }
+  ],
+  "viewport": {
+    "narrow": { "width": 20, "height": 6 },
+    "wide": { "width": 120, "height": 40 },
+    "requirements": ["AVUI-A11Y-007"]
+  }
+}

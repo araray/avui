@@ -1,0 +1,82 @@
+{
+  "$schema": "avui.a11y-corpus/v1",
+  "kind": "keyboard",
+  "id": "keyboard-traversal",
+  "description": "Keyboard-only reachability scripts (AVUI-A11Y-001). Chord-to-operation mapping is fixed corpus vocabulary: scope-push = activation of the scope's traversal (focuses the first eligible widget), Tab = traversal next, Shift+Tab = traversal previous. Expected focus targets are canonical widget IDs; disabled, hidden, and unavailable widgets are never traversal stops.",
+  "cases": [
+    {
+      "id": "keyboard/form-traversal",
+      "requirements": ["AVUI-A11Y-001"],
+      "root": { "catalog": "split", "config": { "id": "form" } },
+      "widgets": [
+        {
+          "catalog": "button",
+          "config": { "id": "save", "text": "Save", "focusable": true }
+        },
+        {
+          "catalog": "checkbox",
+          "config": { "id": "agree", "label": "Agree", "focusable": true }
+        },
+        {
+          "catalog": "text-input",
+          "config": { "id": "name", "focusable": true }
+        }
+      ],
+      "steps": [
+        { "chord": "scope-push", "focus": "save" },
+        { "chord": "Tab", "focus": "agree" },
+        { "chord": "Tab", "focus": "name" },
+        { "chord": "Shift+Tab", "focus": "agree" },
+        { "chord": "Shift+Tab", "focus": "save" }
+      ]
+    },
+    {
+      "id": "keyboard/skips-disabled",
+      "requirements": ["AVUI-A11Y-001"],
+      "root": { "catalog": "split", "config": { "id": "skips" } },
+      "widgets": [
+        {
+          "catalog": "button",
+          "config": {
+            "id": "first",
+            "text": "First",
+            "disabled": true,
+            "focusable": true
+          }
+        },
+        {
+          "catalog": "button",
+          "config": { "id": "second", "text": "Second", "focusable": true }
+        }
+      ],
+      "steps": [
+        { "chord": "scope-push", "focus": "second" },
+        { "chord": "Tab", "focus": "second" }
+      ]
+    },
+    {
+      "id": "keyboard/skips-hidden",
+      "requirements": ["AVUI-A11Y-001"],
+      "root": { "catalog": "split", "config": { "id": "hidden" } },
+      "widgets": [
+        {
+          "catalog": "button",
+          "config": {
+            "id": "ghost",
+            "text": "Ghost",
+            "visibility": "hidden",
+            "focusable": true
+          }
+        },
+        {
+          "catalog": "button",
+          "config": { "id": "real", "text": "Real", "focusable": true }
+        }
+      ],
+      "steps": [
+        { "chord": "scope-push", "focus": "real" },
+        { "chord": "Tab", "focus": "real" }
+      ]
+    }
+  ]
+}

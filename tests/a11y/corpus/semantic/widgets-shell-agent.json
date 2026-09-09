@@ -1,0 +1,95 @@
+{
+  "$schema": "avui.a11y-corpus/v1",
+  "kind": "semantic",
+  "id": "widgets-shell-agent",
+  "description": "Semantic-tree expectations for the application shell (modal dialogs, status surfaces, notifications), the agent widget family, and the app-defined custom widget extension point (AVUI-A11Y-003/005).",
+  "cases": [
+    {
+      "id": "shell/dialog-modal",
+      "requirements": ["AVUI-A11Y-005"],
+      "catalog": "dialog",
+      "overlay": true,
+      "config": {
+        "id": "confirm",
+        "title": "Confirm stop",
+        "modal": true,
+        "body": "Stop the job?"
+      },
+      "expected": {
+        "role": "dialog",
+        "name": "Confirm stop",
+        "states": { "modal": true }
+      },
+      "required": ["role", "name", "states.modal"]
+    },
+    {
+      "id": "shell/dialog-modeless",
+      "requirements": ["AVUI-A11Y-005"],
+      "catalog": "dialog",
+      "overlay": true,
+      "config": {
+        "id": "about",
+        "title": "About",
+        "modal": false
+      },
+      "expected": {
+        "role": "dialog",
+        "name": "About",
+        "states": { "modal": false }
+      },
+      "required": ["role", "name", "states.modal"]
+    },
+    {
+      "id": "shell/status-bar-fields",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-007"],
+      "catalog": "status-bar",
+      "config": {
+        "id": "status",
+        "fields": [
+          { "id": "mode", "text": "INSPECT", "state": "error" }
+        ]
+      },
+      "expected": {
+        "role": "status",
+        "children": [{ "role": "status", "name": "INSPECT" }]
+      },
+      "required": ["role"]
+    },
+    {
+      "id": "shell/notification-center-region",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-004"],
+      "catalog": "notification-center",
+      "config": { "id": "toasts" },
+      "expected": { "role": "region" },
+      "required": ["role"]
+    },
+    {
+      "id": "agent/transcript-log",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "agent-transcript",
+      "config": { "id": "transcript" },
+      "expected": { "role": "log" },
+      "required": ["role"]
+    },
+    {
+      "id": "agent/approval-role",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "agent-approval",
+      "config": { "id": "approval" },
+      "expected": { "role": "alertdialog", "states": { "modal": true } },
+      "required": ["role", "states.modal"]
+    },
+    {
+      "id": "custom/conformance-semantic",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-004"],
+      "catalog": "custom",
+      "config": { "id": "metrics-spark" },
+      "expected": {
+        "role": "image",
+        "name": "Sparkline",
+        "states": { "enabled": true }
+      },
+      "required": ["role", "name", "value"]
+    }
+  ]
+}
