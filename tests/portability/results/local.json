@@ -1,0 +1,268 @@
+{
+  "environment": {
+    "host_locale": "en_US.UTF-8",
+    "platform": {
+      "machine": "x86_64",
+      "python": "3.14.3",
+      "release": "6.8.0-138-generic",
+      "system": "Linux"
+    },
+    "runner": "/av/data/swarm/avui/B06/P1/build/cpp/avui-run"
+  },
+  "outcomes": [
+    {
+      "detail": "exit=0",
+      "name": "profile.term-dumb-refuses-interactive",
+      "observed": {
+        "render_once_notice": true
+      },
+      "requirements": [
+        "AVUI-PORT-002",
+        "AVUI-PORT-005"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "exit=0",
+      "name": "profile.term-dumb-render-once",
+      "observed": {
+        "notice": true,
+        "plain_text": true
+      },
+      "requirements": [
+        "AVUI-PORT-005"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "exit=0",
+      "name": "profile.no-color",
+      "observed": {
+        "color": {
+          "default_colors": true,
+          "level": "mono",
+          "no_color": true
+        }
+      },
+      "requirements": [
+        "AVUI-PORT-003"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "TERM ladder levels must be within the documented set",
+      "name": "profile.color-ladder",
+      "observed": {
+        "vt100": {
+          "exit": 0,
+          "level": "mono"
+        },
+        "xterm": {
+          "exit": 0,
+          "level": "8"
+        },
+        "xterm-256color": {
+          "exit": 0,
+          "level": "256"
+        }
+      },
+      "requirements": [
+        "AVUI-PORT-003"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "--colors overrides accepted; mono emits no color SGR",
+      "name": "profile.color-override",
+      "observed": {
+        "16": {
+          "emitted_fg_color": false,
+          "exit": 0
+        },
+        "mono": {
+          "emitted_fg_color": false,
+          "exit": 0
+        },
+        "truecolor": {
+          "emitted_fg_color": false,
+          "exit": 0
+        }
+      },
+      "requirements": [
+        "AVUI-PORT-003",
+        "AVUI-PORT-004"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "exit=0",
+      "name": "locale.c-ascii",
+      "observed": {
+        "ascii_only_frame": true
+      },
+      "requirements": [
+        "AVUI-PORT-006"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "render-once frames honor the terminal width under LC_ALL=C",
+      "name": "locale.width-invariant",
+      "observed": {
+        "cols-40": {
+          "exit": 0,
+          "longest_line": 15
+        },
+        "cols-80": {
+          "exit": 0,
+          "longest_line": 15
+        }
+      },
+      "requirements": [
+        "AVUI-PORT-006"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "non-TTY interactive acquisition refuses bounded (AVUI-PORT-002)",
+      "name": "non-tty.render-once",
+      "observed": {
+        "crash_detail": "initialize: input and output must both be terminals",
+        "exit": 2
+      },
+      "requirements": [
+        "AVUI-PORT-002",
+        "AVUI-PORT-003"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "invalid flag on pipes yields bounded usage error, not a hang",
+      "name": "non-tty.interactive-refusal",
+      "observed": {
+        "exit": 2
+      },
+      "requirements": [
+        "AVUI-PORT-002",
+        "AVUI-PORT-003"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "discovery produced a profile without terminfo access",
+      "name": "env.missing-terminfo",
+      "observed": {
+        "exit": 0,
+        "level": "256"
+      },
+      "requirements": [
+        "AVUI-PORT-003"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "no libncurses linkage in the default runner; render-once still works",
+      "name": "env.missing-ncurses",
+      "observed": {
+        "exit": 0,
+        "ncurses_linked": false
+      },
+      "requirements": [
+        "AVUI-PORT-008"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "2x10 shows the too-small indicator and quits cleanly",
+      "name": "geometry.narrow",
+      "observed": {
+        "exit": 0,
+        "indicator": true
+      },
+      "requirements": [
+        "AVUI-PORT-004"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "exit=2",
+      "name": "geometry.zero",
+      "observed": {
+        "screen_restored": true
+      },
+      "requirements": [
+        "AVUI-PORT-004"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "doctor flags the path; an interactive run stays usable and bounded",
+      "name": "state.readonly",
+      "observed": {
+        "doctor_exit": 0,
+        "run_exit": 0
+      },
+      "requirements": [
+        "AVUI-PORT-003",
+        "AVUI-PORT-008"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "exit=0",
+      "name": "state.unavailable",
+      "observed": {
+        "flagged": true
+      },
+      "requirements": [
+        "AVUI-PORT-008"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "validate passes; restricted-trust run fails closed with AVC-SECURITY-CAPABILITY",
+      "name": "spawn.denied-validation",
+      "observed": {
+        "run_exit": 1,
+        "validate_exit": 0
+      },
+      "requirements": [
+        "AVUI-PORT-008"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "app starts, provider stays unavailable, quit key works",
+      "name": "spawn.denied-runtime",
+      "observed": {
+        "exit": 0
+      },
+      "requirements": [
+        "AVUI-PORT-003",
+        "AVUI-PORT-004"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "caps/v1 profile matches the presented environment",
+      "name": "capability.environment-truth",
+      "observed": {
+        "backend": {
+          "name": "ansi-vt",
+          "version": "1.0"
+        },
+        "unicode": {
+          "ambiguous_width": "narrow",
+          "emoji_wide": false,
+          "utf8": false
+        }
+      },
+      "requirements": [
+        "AVUI-PORT-008"
+      ],
+      "status": "pass"
+    }
+  ],
+  "runner": "/av/data/swarm/avui/B06/P1/build/cpp/avui-run",
+  "schema": "avui.portability-probe-results/v1"
+}

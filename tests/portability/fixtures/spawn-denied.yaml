@@ -1,0 +1,52 @@
+# AVUI-PORT-003 probe fixture: a command provider whose argv does not exist.
+# Under the default restricted profile validation must fail closed with a
+# structured error (AVC-REGISTRY-PROFILE-DENIED); under an explicitly trusted
+# dashboard profile the runtime must start, surface the spawn failure as
+# provider unavailability, and remain responsive to the quit key.
+schema: avui.app/v1
+application:
+  name: Spawn Probe
+  id: com.example.spawn-probe
+  profile: dashboard
+
+providers:
+  absent:
+    type: command
+    argv: [/nonexistent/avui-probe-command]
+    parser:
+      kind: columns
+      names: [value]
+    interval: 1
+    timeout: 1
+    stale_after: 2
+
+bindings:
+  - id: value-binding
+    source: provider:absent.value
+    target: widget:value.text
+
+commands:
+  quit:
+    command: command:app.quit
+
+keymaps:
+  - key: Ctrl+X
+    command: command:quit
+
+views:
+  main:
+    focus: quit
+    children:
+      - type: stack
+        id: root
+        children:
+          - type: label
+            id: status
+            text: spawn probe
+          - type: label
+            id: value
+            text: Loading…
+          - type: button
+            id: quit
+            text: Quit
+            command: command:quit
