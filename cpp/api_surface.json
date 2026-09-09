@@ -181,6 +181,18 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/backend/ncurses.hpp",
+      "symbols": [
+        "avui::backend::ncurses::AvailabilityInfo",
+        "avui::backend::ncurses::NcursesBackend",
+        "avui::backend::ncurses::inspect_ncurses_availability",
+        "avui::backend::ncurses::make_ncurses_backend",
+        "avui::backend::ncurses::ncurses_backend_compiled"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/backend/windows_conpty.hpp",
       "symbols": [
@@ -3770,15 +3782,15 @@
   "summary": {
     "apiStability": {
       "internal": 7,
-      "provisional": 741,
+      "provisional": 746,
       "stable": 1609
     },
-    "headers": 201,
-    "symbols": 2357,
+    "headers": 202,
+    "symbols": 2362,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 201,
+      "public-cpp-api": 202,
       "stable-c-abi": 0
     }
   },
@@ -5672,6 +5684,36 @@
       "header": "avui/backend/capabilities.hpp",
       "kind": "function",
       "name": "avui::backend::discover_profile"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/backend/ncurses.hpp",
+      "kind": "struct",
+      "name": "avui::backend::ncurses::AvailabilityInfo"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/backend/ncurses.hpp",
+      "kind": "class",
+      "name": "avui::backend::ncurses::NcursesBackend"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/backend/ncurses.hpp",
+      "kind": "function",
+      "name": "avui::backend::ncurses::inspect_ncurses_availability"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/backend/ncurses.hpp",
+      "kind": "function",
+      "name": "avui::backend::ncurses::make_ncurses_backend"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/backend/ncurses.hpp",
+      "kind": "function",
+      "name": "avui::backend::ncurses::ncurses_backend_compiled"
     },
     {
       "apiStability": "stable",
