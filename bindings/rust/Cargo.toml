@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = ["avui-sys", "avui"]
+
+[profile.dev]
+opt-level = 0
