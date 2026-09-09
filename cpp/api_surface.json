@@ -1460,6 +1460,79 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/host/client.hpp",
+      "symbols": [
+        "avui::host::HostClient",
+        "avui::host::HostClientConfig",
+        "avui::host::HostClientCounters",
+        "avui::host::HostClientError",
+        "avui::host::HostClientExit",
+        "avui::host::HostClientState",
+        "avui::host::HostSpawner",
+        "avui::host::HostTransport",
+        "avui::host::HostTransportCallbacks",
+        "avui::host::to_string"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/host/process.hpp",
+      "symbols": [
+        "avui::host::HostChannelMode",
+        "avui::host::HostProcessConfig",
+        "avui::host::HostProcessError",
+        "avui::host::host_server_channel_from_environment",
+        "avui::host::kHostChannelModeEnv",
+        "avui::host::kHostIpcFd",
+        "avui::host::kHostIpcFdEnv",
+        "avui::host::kHostParentPidEnv",
+        "avui::host::kHostPeerIdEnv",
+        "avui::host::make_posix_host_spawner"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/host/protocol.hpp",
+      "symbols": [
+        "avui::host::HostOperationError",
+        "avui::host::HostOperationResult",
+        "avui::host::decode_host_heartbeat_nonce",
+        "avui::host::decode_host_op_outcome",
+        "avui::host::decode_host_op_request",
+        "avui::host::encode_host_op_outcome",
+        "avui::host::encode_host_op_request",
+        "avui::host::host_all_grant_capabilities",
+        "avui::host::host_grants_from_capabilities",
+        "avui::host::host_lost_error",
+        "avui::host::host_outcome_is_terminal",
+        "avui::host::kHostGrantCapabilityPrefix",
+        "avui::host::kHostLostErrorCategory",
+        "avui::host::kHostLostErrorCode",
+        "avui::host::kHostProtocolVersion",
+        "avui::host::make_host_heartbeat_frame"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/host/server.hpp",
+      "symbols": [
+        "avui::host::HostServer",
+        "avui::host::HostServerCallbacks",
+        "avui::host::HostServerChannel",
+        "avui::host::HostServerChannelCallbacks",
+        "avui::host::HostServerConfig",
+        "avui::host::HostServerCounters",
+        "avui::host::HostServerError",
+        "avui::host::HostServerState",
+        "avui::host::to_string"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/input/keys.hpp",
       "symbols": [
@@ -3697,15 +3770,15 @@
   "summary": {
     "apiStability": {
       "internal": 7,
-      "provisional": 696,
+      "provisional": 741,
       "stable": 1609
     },
-    "headers": 197,
-    "symbols": 2312,
+    "headers": 201,
+    "symbols": 2357,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 197,
+      "public-cpp-api": 201,
       "stable-c-abi": 0
     }
   },
@@ -10231,6 +10304,276 @@
       "header": "avui/focus/focus_manager.hpp",
       "kind": "function",
       "name": "avui::focus::to_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/process.hpp",
+      "kind": "enum",
+      "name": "avui::host::HostChannelMode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/client.hpp",
+      "kind": "class",
+      "name": "avui::host::HostClient"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/client.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostClientConfig"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/client.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostClientCounters"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/client.hpp",
+      "kind": "class",
+      "name": "avui::host::HostClientError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/client.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostClientExit"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/client.hpp",
+      "kind": "enum",
+      "name": "avui::host::HostClientState"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostOperationError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostOperationResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/process.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostProcessConfig"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/process.hpp",
+      "kind": "class",
+      "name": "avui::host::HostProcessError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/server.hpp",
+      "kind": "class",
+      "name": "avui::host::HostServer"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/server.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostServerCallbacks"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/server.hpp",
+      "kind": "class",
+      "name": "avui::host::HostServerChannel"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/server.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostServerChannelCallbacks"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/server.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostServerConfig"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/server.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostServerCounters"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/server.hpp",
+      "kind": "class",
+      "name": "avui::host::HostServerError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/server.hpp",
+      "kind": "enum",
+      "name": "avui::host::HostServerState"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/client.hpp",
+      "kind": "alias",
+      "name": "avui::host::HostSpawner"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/client.hpp",
+      "kind": "class",
+      "name": "avui::host::HostTransport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/client.hpp",
+      "kind": "struct",
+      "name": "avui::host::HostTransportCallbacks"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "function",
+      "name": "avui::host::decode_host_heartbeat_nonce"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "function",
+      "name": "avui::host::decode_host_op_outcome"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "function",
+      "name": "avui::host::decode_host_op_request"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "function",
+      "name": "avui::host::encode_host_op_outcome"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "function",
+      "name": "avui::host::encode_host_op_request"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "function",
+      "name": "avui::host::host_all_grant_capabilities"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "function",
+      "name": "avui::host::host_grants_from_capabilities"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "function",
+      "name": "avui::host::host_lost_error"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "function",
+      "name": "avui::host::host_outcome_is_terminal"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/process.hpp",
+      "kind": "function",
+      "name": "avui::host::host_server_channel_from_environment"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/process.hpp",
+      "kind": "value",
+      "name": "avui::host::kHostChannelModeEnv"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "value",
+      "name": "avui::host::kHostGrantCapabilityPrefix"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/process.hpp",
+      "kind": "value",
+      "name": "avui::host::kHostIpcFd"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/process.hpp",
+      "kind": "value",
+      "name": "avui::host::kHostIpcFdEnv"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "value",
+      "name": "avui::host::kHostLostErrorCategory"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "value",
+      "name": "avui::host::kHostLostErrorCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/process.hpp",
+      "kind": "value",
+      "name": "avui::host::kHostParentPidEnv"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/process.hpp",
+      "kind": "value",
+      "name": "avui::host::kHostPeerIdEnv"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "value",
+      "name": "avui::host::kHostProtocolVersion"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/protocol.hpp",
+      "kind": "function",
+      "name": "avui::host::make_host_heartbeat_frame"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/process.hpp",
+      "kind": "function",
+      "name": "avui::host::make_posix_host_spawner"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/client.hpp",
+      "kind": "function",
+      "name": "avui::host::to_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/host/server.hpp",
+      "kind": "function",
+      "name": "avui::host::to_string"
     },
     {
       "apiStability": "stable",

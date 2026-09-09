@@ -189,3 +189,11 @@ classification = "provisional"
 path_prefix = "avui/layout/containers.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
+
+# B05-H1 out-of-process avui-host binding (AVUI-ABI-015/016, AVUI-RUN-024):
+# host client/server/process-transport surfaces are new this batch —
+# provisional until their stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/host/"
+tier = "public-cpp-api"
+classification = "provisional"
