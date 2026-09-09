@@ -288,7 +288,15 @@ def test_drift_is_quiet_when_registry_matches_declarations(
     monkeypatch.setattr(
         TOOL,
         "_cpp_find_packages",
-        lambda: ("nlohmann_json", "yaml-cpp", "Curses", "GTest"),
+        lambda: (
+            "nlohmann_json",
+            "yaml-cpp",
+            "Curses",
+            "GTest",
+            "icu",
+            "pkgconfig",
+            "python3",
+        ),
     )
     assert TOOL.drift_issues(TOOL.load_registry(REGISTRY_PATH)) == []
 
@@ -379,7 +387,16 @@ def test_sbom_cpp_artifact_records_no_asserted_versions(tmp_path: Path) -> None:
         registry, "cpp", resolver=lambda _name: None
     )
     packages = {package["name"] for package in document["packages"]}
-    assert packages == {"avui-cpp", "Curses", "nlohmann_json", "yaml-cpp", "GTest"}
+    assert packages == {
+        "avui-cpp",
+        "Curses",
+        "nlohmann_json",
+        "yaml-cpp",
+        "GTest",
+        "icu",
+        "pkgconfig",
+        "python3",
+    }
     for package in document["packages"]:
         if package["name"] != "avui-cpp":
             assert package["versionInfo"] == TOOL.SPDX_NO_ASSERTION
