@@ -18018,3 +18018,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   micro-run; native ReplayReconstruction/ReplaySideEffects replay trio under
   parallel load.
 - Next action: G2 leaf, K1 remainder, I05 verification, then push.
+
+- **Q3 (B06, worktree B06/Q3, branch `swarm/b06-q3`):** local fault-injection
+  harness complete (`python/avui/testing/faults/` — bounded/extended
+  `FaultConfig`, injection primitives over real seams (`StorageFaultScript`
+  on the declared snapshot fault steps, `ShortWriteStream` over the audit
+  active stream, regressing clocks, crashing/hanging/garbage writer argv),
+  17 bounded scenarios with a `avui.fault-result/v1` closed-shape result and
+  `python -m avui.testing.faults` CLI; 14 tests in
+  `python/tests/test_testing_faults.py`, ruff/mypy strict green). Bounded
+  suite passes locally in ~15 s (full suite; extended mode spot-checked).
+  Evidence-only findings routed to production owners, no fixes made here:
+  (1) audit `_now()` validates type/range but not monotonicity — a regressed
+  (positive) clock is accepted silently; (2) a torn final audit line (short
+  write) makes the whole audit trail permanently unopenable (fail-closed
+  refusal in `_recover`, no tail repair) — verify against the
+  crash-recovery contract; (3) fatal backend commit failure propagates out
+  of `run_until_stopped` to the host by design — hosts must own
+  terminal-loss recovery. Known environmental flake (pre-existing): the
+  soak micro-run `CHECK-INPUT-P95` can exceed 100 ms on this loaded host
+  (load avg 21+ observed); passes on retry.
