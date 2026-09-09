@@ -58,6 +58,7 @@ add_executable(avui_tests
     text/test_text_styled_sanitize.cpp
     text/test_text_positions.cpp
     secrets/test_secret_provider.cpp
+    secrets/test_secret_value.cpp
     tags/test_tag_model.cpp
     tags/test_predicate.cpp
     tags/test_index.cpp

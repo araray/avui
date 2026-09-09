@@ -191,6 +191,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/text/sanitize.cpp
     src/text/styled_sanitize.cpp
     src/secrets/provider.cpp
+    src/secrets/value.cpp
     src/widget/widget.cpp
     src/widget/semantic_tree.cpp
     src/widget/presentation.cpp

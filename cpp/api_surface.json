@@ -2900,6 +2900,32 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/secrets/value.hpp",
+      "symbols": [
+        "avui::secrets::SecretResolutionError",
+        "avui::secrets::SecretResolver",
+        "avui::secrets::SecretRevealAuditSink",
+        "avui::secrets::SecretRevealAuthority",
+        "avui::secrets::SecretRevealError",
+        "avui::secrets::SecretRevealEvent",
+        "avui::secrets::SecretRevealLimits",
+        "avui::secrets::SecretRevealScope",
+        "avui::secrets::SecretRevealToken",
+        "avui::secrets::SecretValue",
+        "avui::secrets::detail::ScopeCore",
+        "avui::secrets::from_json",
+        "avui::secrets::kSecretMask",
+        "avui::secrets::operator!=",
+        "avui::secrets::operator<<",
+        "avui::secrets::operator==",
+        "avui::secrets::resolve_masked_reference",
+        "avui::secrets::to_json",
+        "avui::secrets::to_string"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/style/engine.hpp",
       "symbols": [
@@ -3781,16 +3807,16 @@
   ],
   "summary": {
     "apiStability": {
-      "internal": 7,
-      "provisional": 746,
+      "internal": 8,
+      "provisional": 764,
       "stable": 1609
     },
-    "headers": 202,
-    "symbols": 2362,
+    "headers": 203,
+    "symbols": 2381,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 202,
+      "public-cpp-api": 203,
       "stable-c-abi": 0
     }
   },
@@ -14968,6 +14994,12 @@
       "name": "avui::secrets::SecretResolutionError"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "struct",
+      "name": "avui::secrets::SecretResolutionError"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/secrets/provider.hpp",
       "kind": "struct",
@@ -14980,10 +15012,100 @@
       "name": "avui::secrets::SecretResolver"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "class",
+      "name": "avui::secrets::SecretResolver"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/secrets/provider.hpp",
       "kind": "class",
       "name": "avui::secrets::SecretResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "class",
+      "name": "avui::secrets::SecretRevealAuditSink"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "class",
+      "name": "avui::secrets::SecretRevealAuthority"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "enum",
+      "name": "avui::secrets::SecretRevealError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "struct",
+      "name": "avui::secrets::SecretRevealEvent"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "struct",
+      "name": "avui::secrets::SecretRevealLimits"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "class",
+      "name": "avui::secrets::SecretRevealScope"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "class",
+      "name": "avui::secrets::SecretRevealToken"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "class",
+      "name": "avui::secrets::SecretValue"
+    },
+    {
+      "apiStability": "internal",
+      "header": "avui/secrets/value.hpp",
+      "kind": "struct",
+      "name": "avui::secrets::detail::ScopeCore"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "function",
+      "name": "avui::secrets::from_json"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "value",
+      "name": "avui::secrets::kSecretMask"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "function",
+      "name": "avui::secrets::operator!="
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "function",
+      "name": "avui::secrets::operator<<"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "function",
+      "name": "avui::secrets::operator=="
     },
     {
       "apiStability": "stable",
@@ -14992,8 +15114,26 @@
       "name": "avui::secrets::resolution_error_message"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "function",
+      "name": "avui::secrets::resolve_masked_reference"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
+      "kind": "function",
+      "name": "avui::secrets::to_json"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/secrets/provider.hpp",
+      "kind": "function",
+      "name": "avui::secrets::to_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/secrets/value.hpp",
       "kind": "function",
       "name": "avui::secrets::to_string"
     },

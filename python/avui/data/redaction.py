@@ -7,6 +7,7 @@ import json
 from typing import cast
 
 from avui.errors import ArgumentError, LifecycleError
+from avui.secrets import SECRET_MASK, SecretValue
 
 from .models import JsonObject, JsonValue
 from .sample import SampleError, _copy_exact_json
@@ -93,6 +94,23 @@ def _replace_values(text: str, values: tuple[str, ...], mask: str) -> str:
     return "".join(output)
 
 
+def _replace_secret_values(value: object) -> object:
+    """Replace mask-by-construction secret carriers with the fixed mask.
+
+    SecretValue instances never enter the JSON walk (AVUI-SEC-018): any
+    nested occurrence becomes the canonical mask before exact-JSON
+    validation. The C++ runtime cannot hold a SecretValue in a JSON payload
+    at all, so the same invariant holds there by construction.
+    """
+    if isinstance(value, SecretValue):
+        return SECRET_MASK
+    if isinstance(value, dict):
+        return {key: _replace_secret_values(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_replace_secret_values(item) for item in value]
+    return value
+
+
 class Redactor:
     __slots__ = ("_keys", "_mask", "_secret_values", "policy")
 
@@ -170,7 +188,7 @@ class Redactor:
     @staticmethod
     def _exact_json(value: object) -> JsonValue:
         try:
-            return cast(JsonValue, _copy_exact_json(value, "$"))
+            return cast(JsonValue, _copy_exact_json(_replace_secret_values(value), "$"))
         except SampleError as error:
             raise ArgumentError(
                 "redaction payload must be exact finite JSON",
