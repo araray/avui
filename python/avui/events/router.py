@@ -127,6 +127,7 @@ class EventRouter:
         commands: CommandRegistry,
         *,
         max_depth: int = 16,
+        slow_handler_threshold_ms: int = 0,
     ) -> None:
         if not isinstance(emitter, EventEmitter):
             raise TypeError("event router requires an EventEmitter")
@@ -134,9 +135,15 @@ class EventRouter:
             raise TypeError("event router requires a CommandRegistry")
         if type(max_depth) is not int or max_depth <= 0:
             raise ValueError("event router maximum depth must be positive")
+        if type(slow_handler_threshold_ms) is not int or slow_handler_threshold_ms < 0:
+            raise ValueError(
+                "event router slow-handler threshold must be a non-negative "
+                "integer of milliseconds (0 disables reporting)"
+            )
         self._emitter = emitter
         self._commands = commands
         self._max_depth = max_depth
+        self._slow_handler_threshold_ms = slow_handler_threshold_ms
         self._keymap = Keymap()
         self._focus: FocusManager | None = None
         self._view_id: Callable[[], str] | None = None
@@ -291,6 +298,18 @@ class EventRouter:
         if self._diagnostic is not None:
             self._diagnostic(message)
 
+    def _note_slow_handler(self, event: Event, node: EventNode, elapsed_ms: int) -> None:
+        if self._slow_handler_threshold_ms <= 0:
+            return
+        if elapsed_ms <= self._slow_handler_threshold_ms:
+            return
+        self._diagnose(
+            "slow handler: dispatching "
+            f"{event.type} seq={event.seq} at widget {node.identifier!r} took "
+            f"{elapsed_ms} ms (threshold {self._slow_handler_threshold_ms} ms; "
+            "AVUI-PERF-004)"
+        )
+
     def _enter_dispatch(self, event: Event) -> bool:
         if self._depth >= self._max_depth:
             if not self._depth_diagnosed:
@@ -338,10 +357,19 @@ class EventRouter:
         current: EventNode,
     ) -> tuple[Event, bool]:
         context = EventContext(self, event, phase, current)
+        threshold = self._slow_handler_threshold_ms
+        start_ms = (
+            self._emitter.clock.now_ms if threshold > 0 else None
+        )
         try:
             entry.handler(context)
         except Exception as exception:
             self._emit_widget_error(event, current, str(exception))
+        finally:
+            if start_ms is not None:
+                self._note_slow_handler(
+                    event, current, self._emitter.clock.now_ms - start_ms
+                )
         return context._final_event(), context.propagation_stopped
 
     def _key_context(self) -> KeyContext:
@@ -407,11 +435,21 @@ class EventRouter:
         default = self._default_keys.get(target.type_name)
         if default is not None:
             context = EventContext(self, event, EventPhase.TARGET, target)
+            start_ms = (
+                self._emitter.clock.now_ms
+                if self._slow_handler_threshold_ms > 0
+                else None
+            )
             try:
                 if default(context):
                     return replace(context._final_event(), handled=True)
             except Exception as exception:
                 self._emit_widget_error(event, target, str(exception))
+            finally:
+                if start_ms is not None:
+                    self._note_slow_handler(
+                        event, target, self._emitter.clock.now_ms - start_ms
+                    )
             event = context._final_event()
 
         activation_key = chord in {make_chord("Enter"), make_chord("Space")}

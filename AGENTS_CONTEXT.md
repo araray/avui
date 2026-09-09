@@ -2,15 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-09 (B06 Q1: deterministic property-based test
-layer added under `python/tests/property/` — seeded generator/shrink harness
-(`_harness.py`, no third-party deps; `AVUI_PROPERTY_SEED` replay protocol)
-plus 46 property tests covering text/grapheme/width/sanitize/UTF-8, geometry/
-damage/distribution, bounded record buffers/eviction/sequence accounting,
-control-envelope roundtrip/rejection, snapshot canonicalization/digests,
-cross-runtime JSON, and addresses/tags/queries/selectors; all green under
-multiple seeds; evidence-only task — no production code changed). Prior
-entry: 2026-09-03 (through R116 — B00 batch integration; M0
+steps. Last updated: 2026-09-03 (through R116 — B00 batch integration; M0
 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
@@ -18019,22 +18011,53 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   parallel load.
 - Next action: G2 leaf, K1 remainder, I05 verification, then push.
 
-- **Q3 (B06, worktree B06/Q3, branch `swarm/b06-q3`):** local fault-injection
-  harness complete (`python/avui/testing/faults/` — bounded/extended
-  `FaultConfig`, injection primitives over real seams (`StorageFaultScript`
-  on the declared snapshot fault steps, `ShortWriteStream` over the audit
-  active stream, regressing clocks, crashing/hanging/garbage writer argv),
-  17 bounded scenarios with a `avui.fault-result/v1` closed-shape result and
-  `python -m avui.testing.faults` CLI; 14 tests in
-  `python/tests/test_testing_faults.py`, ruff/mypy strict green). Bounded
-  suite passes locally in ~15 s (full suite; extended mode spot-checked).
-  Evidence-only findings routed to production owners, no fixes made here:
-  (1) audit `_now()` validates type/range but not monotonicity — a regressed
-  (positive) clock is accepted silently; (2) a torn final audit line (short
-  write) makes the whole audit trail permanently unopenable (fail-closed
-  refusal in `_recover`, no tail repair) — verify against the
-  crash-recovery contract; (3) fatal backend commit failure propagates out
-  of `run_until_stopped` to the host by design — hosts must own
-  terminal-loss recovery. Known environmental flake (pre-existing): the
-  soak micro-run `CHECK-INPUT-P95` can exceed 100 ms on this loaded host
-  (load avg 21+ observed); passes on retry.
+### B06-Q4 — benchmark harness + performance enforcement (AVUI-PERF-001…008, AVUI-TEST-039/040)
+
+- Branch `swarm/b06-q4` (base `367d75c`), local-only; no CI.
+- **Harness:** new `python/avui/testing/bench/` (`environment`/`stats`/
+  `result`/`runner`/`store`/`cases`/`__main__`, run as
+  `python -m avui.testing.bench`). Result schema `avui.bench-result/v1`
+  (closed field set, canonical JSON, validated): per-metric nearest-rank
+  p50/p95/mean/min/max/stdev over >=30 retained samples after >=5 discarded
+  warmups (AVUI-TEST-039 protocol), exact bounded environment block
+  (host/CPU/RAM/kernel/toolchain/harness/commit/dirty + UTC timestamp,
+  AVUI-TEST-038), `gate:false` + `threshold.status:"provisional"` on every
+  record (AVUI-PERF-006/TEST-040 — local evidence, never release gates),
+  bounded-retention store (default keep=32, oldest pruned), pairwise
+  `comparison` overhead for observability disabled/enabled arms.
+- **Cases:** 13 Python cases (frame full/incremental/diff, layout, tag query
+  10k, YAML parse 32k, binding fan-out 1000x10, queue post+drain 4096,
+  virtualization 100k-row windows, snapshot encode 1k sections, control
+  envelope round trip, observability disabled/enabled frame loops) plus the
+  `cpp/benchmarks/avui_bench.cpp` standalone binary
+  (`cpp/benchmarks/build.sh`, g++ -std=c++17 -O2 vs read-only B05 libs;
+  `--cpp-binary` ingestion) with parity cases: C++ diff/layout/tag-query/
+  parser/queue + `avui_alloc`/`avui_error_copy` host-seam microbench.
+- **Production (narrow, AVUI-PERF-004):** Python/C++ event routers gained a
+  configurable `slow_handler_threshold_ms` (0 = off) that measures handlers
+  against the injected clock under virtual time and reports exceedances via
+  the existing diagnostic sink; Python `ThreadExecutor` gained
+  `long_work_threshold_ms`/`long_work_sink`/injected `clock_ms`. No behavior
+  change when thresholds are unset (default). Tests:
+  `test_events_router_slow_handler.py`, `test_runtime_long_work.py` (virtual
+  time), `test_events_router.cpp` slow-handler tests, `test_bench_harness.py`.
+- **Local findings (Python, provisional, this machine; all records
+  per-op-normalized):** 5-widget 80x24 full frame p95 ~0.082 s and 120x40
+  incremental ~0.22 s — dominated by the headless commit's `copy.deepcopy` of
+  Cell dataclasses, far beyond the 2/16 ms provisional rows (flagged for a
+  scoped owner, not rewritten here); binding fan-out ~3-4 us/op, queue
+  ~10-12 ns/msg, virtualization ~8 ns/window, control envelope ~0.2 ms,
+  snapshot ~0.03-0.04 s pass their derived budgets; full-canvas diff
+  ~17 ms, layout ~6-8 ms, tag query ~12-14 ms, 32 KiB parse ~0.31-0.35 s and
+  the 120-frame observability arms (~0.19-0.24 s/frame) exceed their derived
+  budgets (honest fails in the records); observability enabled-vs-disabled
+  overhead ~x1.0-1.1 p50 (run-to-run noise). C++ parity arms: diff ~47 us,
+  layout ~96 us, tag query ~0.87 ms, parser ~11 ms, queue ~66 ns/msg,
+  ABI host seam ~62 ns/op.
+- **Pre-existing defect discovered (not owned here):** running
+  `ChoiceFixture.PaletteInvokesCommandAndOwnerBoundOverlayCannotLeak` then
+  `ChoiceFixture.PaletteValidatesInteractiveTypedArgumentsAndRedactsSensitiveInput`
+  in one process crashes with `malloc_consolidate(): invalid chunk size`
+  (reproduces on base `367d75c` with a fresh rebuild; each passes in
+  isolation) — order-dependent heap corruption in the choice/palette widget
+  family; needs a scoped owner.

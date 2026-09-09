@@ -77,6 +77,10 @@ class Router : private Node::DestroyListener {
         // Dispatch depth cap (events.max_depth, AVUI-EVT-008): beyond it the
         // dispatch is dropped and logged once per cycle.
         std::size_t max_depth = 16;
+        // Slow-handler reporting threshold (AVUI-PERF-004, development
+        // mode): handlers measuring longer, on the emitter's clock, are
+        // reported through the diagnostic sink. 0 disables reporting.
+        std::int64_t slow_handler_threshold_ms = 0;
     };
 
     Router(EventEmitter emitter, commands::CommandRegistry& commands,
@@ -178,6 +182,10 @@ class Router : private Node::DestroyListener {
     void emit_widget_error(const Event& event, const Node& node,
                            const std::string& error);
     void diagnose(const std::string& message);
+    // AVUI-PERF-004 development-mode reporting; no-op when the threshold is
+    // disabled or the measured duration is within it.
+    void note_slow_handler(const Event& event, const Node& node,
+                           std::int64_t elapsed_ms) const;
 
     commands::KeyContext key_context() const;
     commands::CommandResult invoke_from_context(const EventContext& ctx,
