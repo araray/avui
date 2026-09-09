@@ -145,6 +145,9 @@ add_executable(avui_tests
     golden/test_golden_m3e.cpp
     golden/test_golden_overlays.cpp
     observability/test_observability.cpp
+    i18n/test_i18n_catalog.cpp
+    i18n/test_i18n_locale.cpp
+    i18n/test_i18n_format.cpp
     observability/test_o3_producers.cpp
     observability/test_overlay.cpp
     observability/test_time_travel.cpp
@@ -256,7 +259,9 @@ target_compile_definitions(avui_tests
     AVUI_RECORDING_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/recording"
     AVUI_MIGRATION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/migration"
     AVUI_PLUGINS_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/plugins"
-    AVUI_TIMETRAVEL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/timetravel")
+    AVUI_TIMETRAVEL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/timetravel"
+    AVUI_I18N_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/i18n"
+    AVUI_I18N_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../resources/i18n")
 # Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
 # with AVUI_UPDATE_GOLDEN=1).
 target_compile_definitions(avui_tests

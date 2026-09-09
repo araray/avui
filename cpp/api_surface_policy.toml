@@ -61,6 +61,13 @@ path_prefix = "avui/backend/ncurses.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
 
+# B06 I0: localization foundation (AVUI-I18N-001..004) is new this batch —
+# provisional until its stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/i18n/"
+tier = "public-cpp-api"
+classification = "provisional"
+
 # B03 plugin-system surfaces (registries, plugin manager, stdio guard,
 # inspector, overlays, time travel) are new this batch — provisional until
 # their stable-1.0 promotion.

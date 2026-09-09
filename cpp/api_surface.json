@@ -1545,6 +1545,58 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/i18n/catalog.hpp",
+      "symbols": [
+        "avui::i18n::Catalog",
+        "avui::i18n::CatalogChain",
+        "avui::i18n::I18nError",
+        "avui::i18n::Message",
+        "avui::i18n::Placeholder",
+        "avui::i18n::PlaceholderType",
+        "avui::i18n::detail::TextSegment",
+        "avui::i18n::detail::parse_segments",
+        "avui::i18n::parse_placeholders",
+        "avui::i18n::placeholder_type_from_name",
+        "avui::i18n::placeholder_type_name"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/i18n/format.hpp",
+      "symbols": [
+        "avui::i18n::Argument",
+        "avui::i18n::FormatDiagnostic",
+        "avui::i18n::FormatOptions",
+        "avui::i18n::FormatResult",
+        "avui::i18n::Formatter",
+        "avui::i18n::MessageArguments",
+        "avui::i18n::format_diagnostic_kind_name"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/i18n/formatting.hpp",
+      "symbols": [
+        "avui::i18n::AsciiLocalization",
+        "avui::i18n::LocalizationService",
+        "avui::i18n::PluralCategory",
+        "avui::i18n::plural_category_from_name",
+        "avui::i18n::plural_category_name"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/i18n/locale.hpp",
+      "symbols": [
+        "avui::i18n::Locale"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/input/keys.hpp",
       "symbols": [
@@ -3781,16 +3833,16 @@
   ],
   "summary": {
     "apiStability": {
-      "internal": 7,
-      "provisional": 746,
+      "internal": 9,
+      "provisional": 768,
       "stable": 1609
     },
-    "headers": 202,
-    "symbols": 2362,
+    "headers": 206,
+    "symbols": 2386,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 202,
+      "public-cpp-api": 206,
       "stable-c-abi": 0
     }
   },
@@ -10616,6 +10668,150 @@
       "header": "avui/host/server.hpp",
       "kind": "function",
       "name": "avui::host::to_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/format.hpp",
+      "kind": "struct",
+      "name": "avui::i18n::Argument"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/formatting.hpp",
+      "kind": "class",
+      "name": "avui::i18n::AsciiLocalization"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "class",
+      "name": "avui::i18n::Catalog"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "class",
+      "name": "avui::i18n::CatalogChain"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/format.hpp",
+      "kind": "struct",
+      "name": "avui::i18n::FormatDiagnostic"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/format.hpp",
+      "kind": "struct",
+      "name": "avui::i18n::FormatOptions"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/format.hpp",
+      "kind": "struct",
+      "name": "avui::i18n::FormatResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/format.hpp",
+      "kind": "class",
+      "name": "avui::i18n::Formatter"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "class",
+      "name": "avui::i18n::I18nError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/locale.hpp",
+      "kind": "class",
+      "name": "avui::i18n::Locale"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/formatting.hpp",
+      "kind": "class",
+      "name": "avui::i18n::LocalizationService"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "struct",
+      "name": "avui::i18n::Message"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/format.hpp",
+      "kind": "alias",
+      "name": "avui::i18n::MessageArguments"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "struct",
+      "name": "avui::i18n::Placeholder"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "enum",
+      "name": "avui::i18n::PlaceholderType"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/formatting.hpp",
+      "kind": "enum",
+      "name": "avui::i18n::PluralCategory"
+    },
+    {
+      "apiStability": "internal",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "struct",
+      "name": "avui::i18n::detail::TextSegment"
+    },
+    {
+      "apiStability": "internal",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "function",
+      "name": "avui::i18n::detail::parse_segments"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/format.hpp",
+      "kind": "function",
+      "name": "avui::i18n::format_diagnostic_kind_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "function",
+      "name": "avui::i18n::parse_placeholders"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "function",
+      "name": "avui::i18n::placeholder_type_from_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/catalog.hpp",
+      "kind": "function",
+      "name": "avui::i18n::placeholder_type_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/formatting.hpp",
+      "kind": "function",
+      "name": "avui::i18n::plural_category_from_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/formatting.hpp",
+      "kind": "function",
+      "name": "avui::i18n::plural_category_name"
     },
     {
       "apiStability": "stable",

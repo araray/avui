@@ -1,0 +1,64 @@
+{
+  "catalog_id": "avui.framework",
+  "fallback": [],
+  "language": "en",
+  "messages": {
+    "cli.command.failed": {
+      "comment": "Exit codes are machine keys and stay untranslated; only the sentence around them is a catalog entry.",
+      "text": "Command {name:text} failed with exit code {code:number}."
+    },
+    "cli.help.usage": {
+      "text": "Usage: {program:text} {subcommand:text}."
+    },
+    "cli.items.selected": {
+      "comment": "Selection summary; plural family with an explicit zero form.",
+      "plural": {
+        "one": "{count:number} item selected.",
+        "other": "{count:number} items selected.",
+        "zero": "No items selected."
+      }
+    },
+    "config.key.invalid": {
+      "text": "Invalid configuration key {key:text}."
+    },
+    "config.load.failed": {
+      "text": "Failed to load configuration from {path:text}: {reason:text}."
+    },
+    "core.escape.braces": {
+      "comment": "Exercises the doubled-brace escapes of the placeholder grammar.",
+      "text": "Type {{name:number}} syntax, not {{name}}."
+    },
+    "core.files.found": {
+      "plural": {
+        "one": "Found {count:number} file.",
+        "other": "Found {count:number} files."
+      }
+    },
+    "core.operation.duration": {
+      "text": "Operation finished in {elapsed:duration}."
+    },
+    "core.session.started": {
+      "text": "Session {session:text} started on {date:date} at {time:time}."
+    },
+    "core.task.completed": {
+      "text": "Completed {count:number} of {total:number} tasks."
+    },
+    "data.row.out_of_range": {
+      "text": "Row {row:number} is outside the table bounds."
+    },
+    "runtime.connection.closed": {
+      "plural": {
+        "one": "Closed {count:number} connection.",
+        "other": "Closed {count:number} connections."
+      }
+    },
+    "runtime.session.resumed": {
+      "text": "Resumed session {session:text}."
+    },
+    "widget.focus.moved": {
+      "text": "Focus moved from {previous:text} to {next:text}."
+    }
+  },
+  "schema": "avui.catalog/v1",
+  "version": "1.0.0"
+}

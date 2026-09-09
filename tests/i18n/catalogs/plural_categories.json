@@ -1,0 +1,20 @@
+{
+  "comment": "Fixture used by the plural-category matrix: the zero and few families exercise categories the default English service never selects, so tests inject a synthetic rounding service.",
+  "catalog_id": "avui.test.plurals",
+  "fallback": [],
+  "language": "en",
+  "messages": {
+    "test.categories.selected": {
+      "plural": {
+        "few": "{count:number} few items.",
+        "many": "{count:number} many items.",
+        "one": "{count:number} one item.",
+        "other": "{count:number} other items.",
+        "two": "{count:number} two items.",
+        "zero": "No items ({count:number} requested)."
+      }
+    }
+  },
+  "schema": "avui.catalog/v1",
+  "version": "1.0.0"
+}

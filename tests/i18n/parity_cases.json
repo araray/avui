@@ -1,0 +1,505 @@
+{
+  "schema": "avui.i18n.parity-cases/v1",
+  "description": "Cross-runtime format parity matrix: identical cases are executed by cpp/tests/i18n/test_i18n_format.cpp and python/tests/test_i18n_format.py against the same catalogs under the AsciiLocalization default service. Parity compares the rendered text plus (kind, placeholder) diagnostic pairs; diagnostic detail strings are asserted by each runtime's own unit tests.",
+  "catalogs": {
+    "en": "resources/i18n/avui.catalog.en.v1.json",
+    "fr": "tests/i18n/catalogs/fr.json",
+    "bounds": "tests/i18n/catalogs/bounds.json"
+  },
+  "cases": [
+    {
+      "id": "simple-number",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.task.completed",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "count": {
+          "type": "number",
+          "value": 3
+        },
+        "total": {
+          "type": "number",
+          "value": 10
+        }
+      },
+      "expected_text": "Completed 3 of 10 tasks.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "reordered-placeholders",
+      "catalogs": [
+        "fr",
+        "en"
+      ],
+      "message": "core.task.completed",
+      "kind": "format",
+      "locale": "fr-FR",
+      "args": {
+        "count": {
+          "type": "number",
+          "value": 3
+        },
+        "total": {
+          "type": "number",
+          "value": 10
+        }
+      },
+      "expected_text": "Tâches terminées : 10 sur 3.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "fallback-to-english",
+      "catalogs": [
+        "fr",
+        "en"
+      ],
+      "message": "cli.command.failed",
+      "kind": "format",
+      "locale": "fr-FR",
+      "args": {
+        "name": {
+          "type": "text",
+          "value": "avui"
+        },
+        "code": {
+          "type": "number",
+          "value": 3
+        }
+      },
+      "expected_text": "Command avui failed with exit code 3.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "fallback-chain-order",
+      "catalogs": [
+        "fr",
+        "en"
+      ],
+      "message": "runtime.session.resumed",
+      "kind": "format",
+      "locale": "fr-FR",
+      "args": {
+        "session": {
+          "type": "text",
+          "value": "abc"
+        }
+      },
+      "expected_text": "Session abc relancée.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "plural-one",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.files.found",
+      "kind": "plural",
+      "count": 1,
+      "locale": "en-US",
+      "args": {
+        "count": {
+          "type": "number",
+          "value": 1
+        }
+      },
+      "expected_text": "Found 1 file.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "plural-other-fractional",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.files.found",
+      "kind": "plural",
+      "count": 2.5,
+      "locale": "en-US",
+      "args": {
+        "count": {
+          "type": "number",
+          "value": 2.5
+        }
+      },
+      "expected_text": "Found 2.5 files.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "plural-fallback",
+      "catalogs": [
+        "fr",
+        "en"
+      ],
+      "message": "runtime.connection.closed",
+      "kind": "plural",
+      "count": 1,
+      "locale": "fr-FR",
+      "args": {
+        "count": {
+          "type": "number",
+          "value": 1
+        }
+      },
+      "expected_text": "Closed 1 connection.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "plural-zero-count-other-form",
+      "catalogs": [
+        "en"
+      ],
+      "message": "runtime.connection.closed",
+      "kind": "plural",
+      "count": 0,
+      "locale": "en-US",
+      "args": {
+        "count": {
+          "type": "number",
+          "value": 0
+        }
+      },
+      "expected_text": "Closed 0 connections.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "escaped-braces",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.escape.braces",
+      "kind": "format",
+      "locale": "en-US",
+      "expected_text": "Type {name:number} syntax, not {name}.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "duration-composite",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.operation.duration",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "elapsed": {
+          "type": "duration",
+          "value": 3661.5
+        }
+      },
+      "expected_text": "Operation finished in 1h 1m 1.5s.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "duration-zero",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.operation.duration",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "elapsed": {
+          "type": "duration",
+          "value": 0
+        }
+      },
+      "expected_text": "Operation finished in 0s.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "duration-negative",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.operation.duration",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "elapsed": {
+          "type": "duration",
+          "value": -5
+        }
+      },
+      "expected_text": "Operation finished in 0s.",
+      "expected_diagnostics": [
+        {
+          "kind": "invalid_argument",
+          "placeholder": "elapsed"
+        }
+      ]
+    },
+    {
+      "id": "date-epoch",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.session.started",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "session": {
+          "type": "text",
+          "value": "abc"
+        },
+        "date": {
+          "type": "date",
+          "value": 1700000000
+        },
+        "time": {
+          "type": "time",
+          "value": 43200
+        }
+      },
+      "expected_text": "Session abc started on 2023-11-14 at 12:00:00.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "date-negative-epoch",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.session.started",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "session": {
+          "type": "text",
+          "value": "x"
+        },
+        "date": {
+          "type": "date",
+          "value": -86400
+        },
+        "time": {
+          "type": "time",
+          "value": 86399
+        }
+      },
+      "expected_text": "Session x started on 1969-12-31 at 23:59:59.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "number-decimal",
+      "catalogs": [
+        "en"
+      ],
+      "message": "data.row.out_of_range",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "row": {
+          "type": "number",
+          "value": 3.25
+        }
+      },
+      "expected_text": "Row 3.25 is outside the table bounds.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "number-negative-integer",
+      "catalogs": [
+        "en"
+      ],
+      "message": "data.row.out_of_range",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "row": {
+          "type": "number",
+          "value": -3
+        }
+      },
+      "expected_text": "Row -3 is outside the table bounds.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "unicode-text-argument",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.session.started",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "session": {
+          "type": "text",
+          "value": "naïve"
+        },
+        "date": {
+          "type": "date",
+          "value": 0
+        },
+        "time": {
+          "type": "time",
+          "value": 0
+        }
+      },
+      "expected_text": "Session naïve started on 1970-01-01 at 00:00:00.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "c-locale-ascii",
+      "catalogs": [
+        "en"
+      ],
+      "message": "cli.command.failed",
+      "kind": "format",
+      "locale": "C",
+      "args": {
+        "name": {
+          "type": "text",
+          "value": "avui"
+        },
+        "code": {
+          "type": "number",
+          "value": 3
+        }
+      },
+      "expected_text": "Command avui failed with exit code 3.",
+      "expected_diagnostics": []
+    },
+    {
+      "id": "missing-message",
+      "catalogs": [
+        "en"
+      ],
+      "message": "test.absent.message",
+      "kind": "format",
+      "locale": "en-US",
+      "expected_text": "{test.absent.message}",
+      "expected_diagnostics": [
+        {
+          "kind": "missing_message",
+          "placeholder": ""
+        }
+      ]
+    },
+    {
+      "id": "missing-arguments",
+      "catalogs": [
+        "en"
+      ],
+      "message": "cli.help.usage",
+      "kind": "format",
+      "locale": "en-US",
+      "expected_text": "Usage: {program} {subcommand}.",
+      "expected_diagnostics": [
+        {
+          "kind": "missing_argument",
+          "placeholder": "program"
+        },
+        {
+          "kind": "missing_argument",
+          "placeholder": "subcommand"
+        }
+      ]
+    },
+    {
+      "id": "type-mismatch",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.task.completed",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "count": {
+          "type": "text",
+          "value": "oops"
+        },
+        "total": {
+          "type": "number",
+          "value": 10
+        }
+      },
+      "expected_text": "Completed 0 of 10 tasks.",
+      "expected_diagnostics": [
+        {
+          "kind": "type_mismatch",
+          "placeholder": "count"
+        }
+      ]
+    },
+    {
+      "id": "extra-argument",
+      "catalogs": [
+        "en"
+      ],
+      "message": "core.escape.braces",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "unused": {
+          "type": "number",
+          "value": 1
+        }
+      },
+      "expected_text": "Type {name:number} syntax, not {name}.",
+      "expected_diagnostics": [
+        {
+          "kind": "extra_argument",
+          "placeholder": "unused"
+        }
+      ]
+    },
+    {
+      "id": "plural-missing-argument",
+      "catalogs": [
+        "en"
+      ],
+      "message": "runtime.connection.closed",
+      "kind": "plural",
+      "count": 2,
+      "locale": "en-US",
+      "expected_text": "Closed {count} connections.",
+      "expected_diagnostics": [
+        {
+          "kind": "missing_argument",
+          "placeholder": "count"
+        }
+      ]
+    },
+    {
+      "id": "overflow-bounded",
+      "catalogs": [
+        "bounds"
+      ],
+      "message": "test.long.literal",
+      "kind": "format",
+      "locale": "en-US",
+      "max_output_bytes": 64,
+      "expected_text": "...",
+      "expected_diagnostics": [
+        {
+          "kind": "overflow",
+          "placeholder": ""
+        }
+      ]
+    },
+    {
+      "id": "overflow-drop-late-piece",
+      "catalogs": [
+        "bounds"
+      ],
+      "message": "test.long.repeat",
+      "kind": "format",
+      "locale": "en-US",
+      "args": {
+        "count": {
+          "type": "number",
+          "value": 5
+        }
+      },
+      "max_output_bytes": 64,
+      "expected_text": "The quick brown fox jumps over the lazy dog 5...",
+      "expected_diagnostics": [
+        {
+          "kind": "overflow",
+          "placeholder": ""
+        }
+      ]
+    }
+  ]
+}
