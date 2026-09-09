@@ -2,7 +2,15 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-03 (through R116 — B00 batch integration; M0
+steps. Last updated: 2026-09-09 (B06 Q1: deterministic property-based test
+layer added under `python/tests/property/` — seeded generator/shrink harness
+(`_harness.py`, no third-party deps; `AVUI_PROPERTY_SEED` replay protocol)
+plus 46 property tests covering text/grapheme/width/sanitize/UTF-8, geometry/
+damage/distribution, bounded record buffers/eviction/sequence accounting,
+control-envelope roundtrip/rejection, snapshot canonicalization/digests,
+cross-runtime JSON, and addresses/tags/queries/selectors; all green under
+multiple seeds; evidence-only task — no production code changed). Prior
+entry: 2026-09-03 (through R116 — B00 batch integration; M0
 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
