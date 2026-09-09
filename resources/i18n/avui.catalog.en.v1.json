@@ -24,6 +24,44 @@
     "config.load.failed": {
       "text": "Failed to load configuration from {path:text}: {reason:text}."
     },
+    "config.migration.declared_schema": {
+      "comment": "The schema identifier is a machine key and stays untranslated; it is interpolated as data.",
+      "text": "Declared schema identifier {schema:text} is not a legacy document and is never heuristic-migrated."
+    },
+    "config.migration.source_not_mapping": {
+      "text": "Legacy configuration must be a mapping."
+    },
+    "config.migration.target_unsupported": {
+      "text": "Unsupported migration target {target:text}."
+    },
+    "control.approval.arguments_bounds": {
+      "text": "Approval arguments exceed the byte bound."
+    },
+    "control.approval.arguments_type": {
+      "text": "Approval arguments must be an object."
+    },
+    "control.approval.id_reserved": {
+      "text": "Approval id is reserved."
+    },
+    "control.approval.preview_ref_address": {
+      "text": "Approval preview reference must be a canonical address."
+    },
+    "control.approval.target_address": {
+      "text": "Approval target must be a canonical address."
+    },
+    "control.approval.timeout_bounds": {
+      "text": "Approval timeout is outside the supported bounds."
+    },
+    "control.reload.field_bound": {
+      "comment": "Two typed placeholders; the domain migration test reorders these by name.",
+      "text": "{field:text} exceeds {maximum:number} characters."
+    },
+    "control.reload.field_empty": {
+      "text": "{field:text} must be non-empty text."
+    },
+    "control.reload.field_unicode": {
+      "text": "{field:text} must be valid Unicode."
+    },
     "core.escape.braces": {
       "comment": "Exercises the doubled-brace escapes of the placeholder grammar.",
       "text": "Type {{name:number}} syntax, not {{name}}."
@@ -37,6 +75,27 @@
     "core.operation.duration": {
       "text": "Operation finished in {elapsed:duration}."
     },
+    "core.persistence.bounds": {
+      "text": "{context:text} exceeds structural bounds."
+    },
+    "core.persistence.finite": {
+      "text": "{context:text} must be finite."
+    },
+    "core.persistence.integer_range": {
+      "text": "{context:text} integer is out of range."
+    },
+    "core.persistence.json_type": {
+      "text": "{context:text} must contain only exact JSON values."
+    },
+    "core.persistence.keys_type": {
+      "text": "{context:text} object keys must be strings."
+    },
+    "core.persistence.keys_unicode": {
+      "text": "{context:text} object keys must contain valid Unicode."
+    },
+    "core.persistence.unicode": {
+      "text": "{context:text} must contain valid Unicode."
+    },
     "core.session.started": {
       "text": "Session {session:text} started on {date:date} at {time:time}."
     },
@@ -46,14 +105,47 @@
     "data.row.out_of_range": {
       "text": "Row {row:number} is outside the table bounds."
     },
+    "persistence.restore.declaration_default": {
+      "text": "Restore declaration has an invalid default value."
+    },
+    "persistence.restore.field_phase": {
+      "text": "Restore field has an invalid phase."
+    },
+    "persistence.restore.section_name": {
+      "text": "Restore section name must be non-empty bounded text."
+    },
+    "persistence.restore.stable_id": {
+      "text": "Restore object stable ID must be non-empty bounded text."
+    },
+    "persistence.restore.unique_keys": {
+      "text": "Restore fields require unique bounded keys."
+    },
+    "persistence.restore.unique_stable_ids": {
+      "text": "Restore objects require unique bounded stable IDs."
+    },
     "runtime.connection.closed": {
       "plural": {
         "one": "Closed {count:number} connection.",
         "other": "Closed {count:number} connections."
       }
     },
+    "runtime.session.closed_start": {
+      "text": "Cannot start a closed runtime session."
+    },
+    "runtime.session.live_exists": {
+      "text": "Application already has a live runtime session."
+    },
     "runtime.session.resumed": {
       "text": "Resumed session {session:text}."
+    },
+    "runtime.session.start_once": {
+      "text": "Start called more than once."
+    },
+    "runtime.session.writer_context": {
+      "text": "{operation:text} called outside the UI-writer context."
+    },
+    "runtime.stdio.sink_locked": {
+      "text": "Stdio diagnostic sink cannot change after terminal acquisition."
     },
     "widget.focus.moved": {
       "text": "Focus moved from {previous:text} to {next:text}."

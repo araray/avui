@@ -73,6 +73,8 @@ from ..config.validation import (
 from ..core import AddressError, canonicalize_address, parse_address
 from ..core.persistence import JsonValue, exact_json_value
 from ..errors import ProtocolError, is_process_fatal
+
+from avui.messages import translate
 from .audit import (
     INTERNAL_AUDIT_IDENTITY,
     AuditCapabilityCheck,
@@ -264,13 +266,21 @@ class ReloadRequestEnvelope:
 
 def _text(value: object, field_name: str, *, maximum: int) -> str:
     if not isinstance(value, str) or not value or "\x00" in value:
-        raise ReloadOperationError(f"{field_name} must be non-empty text")
+        raise ReloadOperationError(
+            translate("control.reload.field_empty", field=field_name)
+        )
     if len(value) > maximum:
-        raise ReloadOperationError(f"{field_name} exceeds {maximum} characters")
+        raise ReloadOperationError(
+            translate(
+                "control.reload.field_bound", field=field_name, maximum=maximum
+            )
+        )
     try:
         value.encode("utf-8", errors="strict")
     except UnicodeError as error:
-        raise ReloadOperationError(f"{field_name} must be valid Unicode") from error
+        raise ReloadOperationError(
+            translate("control.reload.field_unicode", field=field_name)
+        ) from error
     return value
 
 

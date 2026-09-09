@@ -2,6 +2,7 @@
 
 #include <avui/widget/registry.hpp>
 
+#include <avui/messages.hpp>
 #include <avui/persistence/capture.hpp>
 #include <avui/persistence/widget_state.hpp>
 
@@ -36,7 +37,7 @@ nlohmann::json checked_default(const RestoreField& field) {
         return validate_declared_value(field.declaration,
                                        field.declaration.default_value);
     } catch (const CaptureError&) {
-        fail("restore declaration has an invalid default value");
+        fail(messages::translate("persistence.restore.declaration_default").text);
     }
 }
 
@@ -100,24 +101,24 @@ RestorePlan plan_restore(std::string section_name,
                          const SnapshotSection& section,
                          const std::vector<RestoreObject>& objects) {
     if (!valid_name(section_name)) {
-        fail("restore section name must be non-empty bounded text");
+        fail(messages::translate("persistence.restore.section_name").text);
     }
 
     std::map<std::string, const RestoreObject*> declarations;
     for (const RestoreObject& object : objects) {
         if (!valid_name(object.stable_id) ||
             !declarations.emplace(object.stable_id, &object).second) {
-            fail("restore objects require unique bounded stable IDs");
+            fail(messages::translate("persistence.restore.unique_stable_ids").text);
         }
         std::set<std::string> keys;
         for (const RestoreField& field : object.fields) {
             if (!valid_name(field.declaration.key) ||
                 !keys.insert(field.declaration.key).second) {
-                fail("restore fields require unique bounded keys");
+                fail(messages::translate("persistence.restore.unique_keys").text);
             }
             if (field.phase != RestorePhase::Builder &&
                 field.phase != RestorePhase::Mounted) {
-                fail("restore field has an invalid phase");
+                fail(messages::translate("persistence.restore.field_phase").text);
             }
             (void)checked_default(field);
         }

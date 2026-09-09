@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Final
 from avui.core import canonicalize_address, encode_segment
 from avui.core.persistence import JsonValue, exact_json_value
 from avui.errors import CapabilityError
+from avui.messages import translate
 from avui.runtime import Event, EventEmitter, Scheduler, Scope
 
 from .audit import AuditClientIdentity, AuditEntry, AuditLog
@@ -137,7 +138,7 @@ class ApprovalRequest:
     def __post_init__(self) -> None:
         _bounded_text(self.identifier, "id", 256)
         if self.identifier in {".", ".."}:
-            raise ApprovalError("approval id is reserved")
+            raise ApprovalError(translate("control.approval.id_reserved"))
         _bounded_text(self.capability, "capability", 256)
         _bounded_text(self.operation, "operation", 128)
         _bounded_text(self.trace_id, "trace id", 256)
@@ -148,18 +149,18 @@ class ApprovalRequest:
                 canonical = canonicalize_address(self.preview_ref)
             except ValueError as error:
                 raise ApprovalError(
-                    "approval preview reference must be a canonical address"
+                    translate("control.approval.preview_ref_address")
                 ) from error
             if canonical != self.preview_ref:
                 raise ApprovalError(
-                    "approval preview reference must be a canonical address"
+                    translate("control.approval.preview_ref_address")
                 )
         _bounded_text(self.session_id, "session id", 256, empty=True)
         _bounded_text(
             self.capability_resource, "capability resource", 4_096, empty=True
         )
         if canonicalize_address(self.target) != self.target:
-            raise ApprovalError("approval target must be a canonical address")
+            raise ApprovalError(translate("control.approval.target_address"))
         if not isinstance(self.origin, ApprovalOrigin):
             raise TypeError("approval origin must be an ApprovalOrigin")
         if not isinstance(self.risk, ApprovalRisk):
@@ -172,12 +173,12 @@ class ApprovalRequest:
             type(self.timeout_ms) is not int
             or not MIN_APPROVAL_TIMEOUT_MS <= self.timeout_ms <= MAX_APPROVAL_TIMEOUT_MS
         ):
-            raise ApprovalError("approval timeout is outside the supported bounds")
+            raise ApprovalError(translate("control.approval.timeout_bounds"))
         selected = exact_json_value(
             self.arguments, context="approval redacted arguments"
         )
         if not isinstance(selected, dict):
-            raise ApprovalError("approval arguments must be an object")
+            raise ApprovalError(translate("control.approval.arguments_type"))
         import json
 
         if (
@@ -188,7 +189,7 @@ class ApprovalRequest:
             )
             > MAX_APPROVAL_ARGUMENT_BYTES
         ):
-            raise ApprovalError("approval arguments exceed the byte bound")
+            raise ApprovalError(translate("control.approval.arguments_bounds"))
         object.__setattr__(self, "arguments", deepcopy(selected))
 
 
