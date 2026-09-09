@@ -1,6 +1,8 @@
 # AVUI/C++ — C++17 realization of the AVUI runtime (docs/specs, files 02-04).
 cmake_minimum_required(VERSION 3.20)
 project(avui-cpp VERSION 0.0.0 LANGUAGES CXX)
+# The C ABI (AVUI-CPP-007) ships a pure-C consumer test.
+enable_language(C)
 
 # C++17 core floor; C++20/23 only behind feature macros (D-04, AVUI-CPP-001).
 set(CMAKE_CXX_STANDARD 17)
@@ -247,10 +249,36 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/plugins/container.cpp
     src/plugins/lifecycle.cpp
     src/runtime/stdio.cpp
+    src/runtime/embedding.cpp
+    src/runtime/terminal_session.cpp
+    src/host/protocol.cpp
+    src/host/server.cpp
+    src/host/client.cpp
+    src/host/process_posix.cpp
 )
 add_library(avui::core ALIAS avui_core)
 add_library(AVUI::core ALIAS avui_core)
 set_target_properties(avui_core PROPERTIES EXPORT_NAME core)
+
+# --- avui_c: canonical versioned C ABI (B05 A1) ---
+add_library(avui_c ${AVUI_LIBRARY_KIND}
+    src/c/error.cpp
+    src/c/runtime.cpp
+)
+add_library(avui::c ALIAS avui_c)
+add_library(AVUI::c ALIAS avui_c)
+set_target_properties(avui_c PROPERTIES
+    EXPORT_NAME c
+    C_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN YES)
+target_include_directories(avui_c
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_compile_definitions(avui_c PRIVATE AVUI_C_BUILDING_LIBRARY)
+target_link_libraries(avui_c PUBLIC avui_core)
+avui_set_warnings(avui_c)
 target_include_directories(avui_core
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
