@@ -2642,6 +2642,46 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/runtime/boundary.hpp",
+      "symbols": [
+        "avui::runtime::BoundaryKind",
+        "avui::runtime::BoundaryPolicy",
+        "avui::runtime::BoundaryResult",
+        "avui::runtime::BoundarySite",
+        "avui::runtime::BoundaryStatus",
+        "avui::runtime::CircuitState",
+        "avui::runtime::ErrorBoundary",
+        "avui::runtime::EscalationChain",
+        "avui::runtime::EscalationOutcome",
+        "avui::runtime::QuarantineGuard",
+        "avui::runtime::QuarantinePolicy",
+        "avui::runtime::SiblingOperation",
+        "avui::runtime::SiblingOutcome",
+        "avui::runtime::SiblingRunResult",
+        "avui::runtime::boundary_kind_from_string",
+        "avui::runtime::boundary_kind_name",
+        "avui::runtime::boundary_policy_from_string",
+        "avui::runtime::boundary_policy_name",
+        "avui::runtime::circuit_state_from_string",
+        "avui::runtime::circuit_state_name",
+        "avui::runtime::kBoundaryDisabledCode",
+        "avui::runtime::kBoundaryDisabledRemediation",
+        "avui::runtime::kBoundaryErrorCode",
+        "avui::runtime::kBoundaryErrorRemediation",
+        "avui::runtime::kBoundaryQuarantinedCode",
+        "avui::runtime::kBoundaryQuarantinedRemediation",
+        "avui::runtime::kFatalConditionCode",
+        "avui::runtime::kFatalConditionRemediation",
+        "avui::runtime::kMaxBoundaryNameBytes",
+        "avui::runtime::make_boundary_site",
+        "avui::runtime::propagate_fatal_condition",
+        "avui::runtime::run_sibling_group",
+        "avui::runtime::wrap_boundary_failure"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/runtime/diagnostics.hpp",
       "symbols": [
@@ -2784,6 +2824,32 @@
         "avui::kLaneCount",
         "avui::lane_batch_cap",
         "avui::lane_capacity"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/runtime/retry.hpp",
+      "symbols": [
+        "avui::runtime::RetryAttempt",
+        "avui::runtime::RetryBudget",
+        "avui::runtime::RetryClock",
+        "avui::runtime::RetryPolicy",
+        "avui::runtime::VirtualRetryClock",
+        "avui::runtime::kMaxBackoffMs",
+        "avui::runtime::kMaxJitterFraction",
+        "avui::runtime::kMaxResetAfterMs",
+        "avui::runtime::kMaxRetryAttempts",
+        "avui::runtime::kMaxRetryMultiplier",
+        "avui::runtime::kMaxRetrySeed",
+        "avui::runtime::kRetryExhaustedCode",
+        "avui::runtime::kRetryExhaustedRemediation",
+        "avui::runtime::kRetryIneligibleCode",
+        "avui::runtime::kRetryIneligibleRemediation",
+        "avui::runtime::retry_backoff_base_ms",
+        "avui::runtime::retry_delay_ms",
+        "avui::runtime::run_with_retry",
+        "avui::runtime::splitmix64"
       ],
       "tier": "public-cpp-api"
     },
@@ -3860,15 +3926,15 @@
   "summary": {
     "apiStability": {
       "internal": 10,
-      "provisional": 786,
+      "provisional": 838,
       "stable": 1609
     },
-    "headers": 207,
-    "symbols": 2405,
+    "headers": 209,
+    "symbols": 2457,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 207,
+      "public-cpp-api": 209,
       "stable-c-abi": 0
     }
   },
@@ -14998,10 +15064,100 @@
       "name": "avui::render::StageTimings"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "enum",
+      "name": "avui::runtime::BoundaryKind"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "enum",
+      "name": "avui::runtime::BoundaryPolicy"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "struct",
+      "name": "avui::runtime::BoundaryResult"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "struct",
+      "name": "avui::runtime::BoundarySite"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "enum",
+      "name": "avui::runtime::BoundaryStatus"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "enum",
+      "name": "avui::runtime::CircuitState"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "class",
+      "name": "avui::runtime::ErrorBoundary"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "class",
+      "name": "avui::runtime::EscalationChain"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "struct",
+      "name": "avui::runtime::EscalationOutcome"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/diagnostics.hpp",
       "kind": "class",
       "name": "avui::runtime::InvalidationDiagnostics"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "class",
+      "name": "avui::runtime::QuarantineGuard"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "struct",
+      "name": "avui::runtime::QuarantinePolicy"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "struct",
+      "name": "avui::runtime::RetryAttempt"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "class",
+      "name": "avui::runtime::RetryBudget"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "class",
+      "name": "avui::runtime::RetryClock"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "struct",
+      "name": "avui::runtime::RetryPolicy"
     },
     {
       "apiStability": "provisional",
@@ -15014,6 +15170,24 @@
       "header": "avui/runtime/diagnostics.hpp",
       "kind": "class",
       "name": "avui::runtime::RuntimeDiagnostics"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "struct",
+      "name": "avui::runtime::SiblingOperation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "struct",
+      "name": "avui::runtime::SiblingOutcome"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "struct",
+      "name": "avui::runtime::SiblingRunResult"
     },
     {
       "apiStability": "provisional",
@@ -15040,16 +15214,94 @@
       "name": "avui::runtime::TerminalStdioCapture"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "class",
+      "name": "avui::runtime::VirtualRetryClock"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "function",
+      "name": "avui::runtime::boundary_kind_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "function",
+      "name": "avui::runtime::boundary_kind_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "function",
+      "name": "avui::runtime::boundary_policy_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "function",
+      "name": "avui::runtime::boundary_policy_name"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/diagnostics.hpp",
       "kind": "function",
       "name": "avui::runtime::bounded_diagnostics_text"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "function",
+      "name": "avui::runtime::circuit_state_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "function",
+      "name": "avui::runtime::circuit_state_name"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/diagnostics.hpp",
       "kind": "function",
       "name": "avui::runtime::invalidation_classes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kBoundaryDisabledCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kBoundaryDisabledRemediation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kBoundaryErrorCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kBoundaryErrorRemediation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kBoundaryQuarantinedCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kBoundaryQuarantinedRemediation"
     },
     {
       "apiStability": "provisional",
@@ -15065,9 +15317,33 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kFatalConditionCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kFatalConditionRemediation"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/runtime/stdio.hpp",
       "kind": "value",
       "name": "avui::runtime::kMaxAttributionBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxBackoffMs"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxBoundaryNameBytes"
     },
     {
       "apiStability": "stable",
@@ -15088,6 +15364,12 @@
       "name": "avui::runtime::kMaxInvalidationHistory"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxJitterFraction"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/diagnostics.hpp",
       "kind": "value",
@@ -15095,9 +15377,57 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxResetAfterMs"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxRetryAttempts"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxRetryMultiplier"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxRetrySeed"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/runtime/stdio.hpp",
       "kind": "value",
       "name": "avui::runtime::kMaxStdioRecordBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kRetryExhaustedCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kRetryExhaustedRemediation"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kRetryIneligibleCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kRetryIneligibleRemediation"
     },
     {
       "apiStability": "stable",
@@ -15143,6 +15473,48 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "function",
+      "name": "avui::runtime::make_boundary_site"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "function",
+      "name": "avui::runtime::propagate_fatal_condition"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "function",
+      "name": "avui::runtime::retry_backoff_base_ms"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "function",
+      "name": "avui::runtime::retry_delay_ms"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "function",
+      "name": "avui::runtime::run_sibling_group"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "function",
+      "name": "avui::runtime::run_with_retry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/retry.hpp",
+      "kind": "function",
+      "name": "avui::runtime::splitmix64"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/runtime/stdio.hpp",
       "kind": "function",
       "name": "avui::runtime::stdio_origin_from_string"
@@ -15164,6 +15536,12 @@
       "header": "avui/runtime/stdio.hpp",
       "kind": "function",
       "name": "avui::runtime::stdio_stream_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/boundary.hpp",
+      "kind": "function",
+      "name": "avui::runtime::wrap_boundary_failure"
     },
     {
       "apiStability": "stable",
