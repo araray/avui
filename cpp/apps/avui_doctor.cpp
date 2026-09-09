@@ -23,6 +23,7 @@
 #include <avui/backend/capabilities.hpp>
 #include <avui/control/capability_profile.hpp>
 #include <avui/persistence/storage.hpp>
+#include <avui/text/unicode_impl.hpp>
 #include <avui/text/utf8.hpp>
 
 #ifndef AVUI_RUN_HAS_ANSI_VT
@@ -171,13 +172,18 @@ nlohmann::json environment_section() {
     preferred_encoding = "";
   }
   // The pinned Unicode Character Database version of the width/grapheme
-  // tables (`kUnicodeVersion` in the generated text tables).
-  constexpr char kUnicodeVersion[] = "15.1.0";
+  // tables (`kUnicodeVersion` in the generated text tables). The data source
+  // and implementation version come from the active provider declaration
+  // (AVUI-CPP-015), so an ICU build reports itself truthfully.
+  const text::UnicodeImplementationInfo &unicode_implementation =
+      text::unicode_implementation_info();
   return {{"schema", "avui.doctor-environment/v1"},
           {"implementation",
            {{"name", "AVUI/C++"},
-            {"unicode_version", kUnicodeVersion},
-            {"unicode_data_source", "generated-ucd-tables"}}},
+            {"unicode_version", unicode_implementation.unicode_version},
+            {"unicode_data_source", std::string(unicode_implementation.name)},
+            {"unicode_implementation_version",
+             std::string(unicode_implementation.implementation_version)}}},
           {"platform",
            {{"system", system},
             {"release", release},

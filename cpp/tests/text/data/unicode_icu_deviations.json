@@ -341,6 +341,1718 @@
       "sanitize_cases": [
         11
       ]
+    },
+    "17.0.0": {
+      "icu_version": "78.3",
+      "gcb": [
+        {
+          "range": "0x000897-0x000897",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x000CC0-0x000CC0",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x000CC7-0x000CC8",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x000CCA-0x000CCB",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x001715-0x001715",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x001734-0x001734",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x001ACF-0x001ADD",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x001AE0-0x001AEB",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x001B3B-0x001B3B",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x001B3D-0x001B3D",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x001B43-0x001B44",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x001BAA-0x001BAA",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x001BF2-0x001BF3",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x00A953-0x00A953",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x00A9C0-0x00A9C0",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x010D69-0x010D6D",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x010EFA-0x010EFC",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x0111C0-0x0111C0",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x011235-0x011235",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01134D-0x01134D",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x0113B8-0x0113B8",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x0113B9-0x0113BA",
+          "bundled": "Other",
+          "icu": "SpacingMark"
+        },
+        {
+          "range": "0x0113BB-0x0113C0",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x0113C2-0x0113C2",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x0113C5-0x0113C5",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x0113C7-0x0113C9",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x0113CA-0x0113CA",
+          "bundled": "Other",
+          "icu": "SpacingMark"
+        },
+        {
+          "range": "0x0113CC-0x0113CD",
+          "bundled": "Other",
+          "icu": "SpacingMark"
+        },
+        {
+          "range": "0x0113CE-0x0113D0",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x0113D1-0x0113D1",
+          "bundled": "Other",
+          "icu": "Prepend"
+        },
+        {
+          "range": "0x0113D2-0x0113D2",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x0113E1-0x0113E2",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x0116B6-0x0116B6",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01171E-0x01171E",
+          "bundled": "Extend",
+          "icu": "SpacingMark"
+        },
+        {
+          "range": "0x01193D-0x01193D",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x011A3A-0x011A3A",
+          "bundled": "Prepend",
+          "icu": "Other"
+        },
+        {
+          "range": "0x011B60-0x011B60",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x011B61-0x011B61",
+          "bundled": "Other",
+          "icu": "SpacingMark"
+        },
+        {
+          "range": "0x011B62-0x011B64",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x011B65-0x011B65",
+          "bundled": "Other",
+          "icu": "SpacingMark"
+        },
+        {
+          "range": "0x011B66-0x011B66",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x011B67-0x011B67",
+          "bundled": "Other",
+          "icu": "SpacingMark"
+        },
+        {
+          "range": "0x011F41-0x011F41",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x011F5A-0x011F5A",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01611E-0x016129",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01612A-0x01612C",
+          "bundled": "Other",
+          "icu": "SpacingMark"
+        },
+        {
+          "range": "0x01612D-0x01612F",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x016D63-0x016D63",
+          "bundled": "Other",
+          "icu": "V"
+        },
+        {
+          "range": "0x016D67-0x016D6A",
+          "bundled": "Other",
+          "icu": "V"
+        },
+        {
+          "range": "0x016FF0-0x016FF1",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01D166-0x01D166",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01D16D-0x01D16D",
+          "bundled": "SpacingMark",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01E5EE-0x01E5EF",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01E6E3-0x01E6E3",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01E6E6-0x01E6E6",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01E6EE-0x01E6EF",
+          "bundled": "Other",
+          "icu": "Extend"
+        },
+        {
+          "range": "0x01E6F5-0x01E6F5",
+          "bundled": "Other",
+          "icu": "Extend"
+        }
+      ],
+      "width": {
+        "width-default": [
+          {
+            "range": "0x000897-0x000897",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x001ACF-0x001ADD",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x001AE0-0x001AEB",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x002388-0x002388",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002605-0x002605",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002607-0x00260D",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00260F-0x002610",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002612-0x002612",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002616-0x002617",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002619-0x00261C",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00261E-0x00261F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002621-0x002621",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002624-0x002625",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002627-0x002629",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00262B-0x00262D",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00263B-0x00263F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002641-0x002641",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002643-0x002647",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002654-0x00265E",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002661-0x002662",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002664-0x002664",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002667-0x002667",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002669-0x00267A",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00267C-0x00267D",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002680-0x002685",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00268A-0x00268F",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x002690-0x002691",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002698-0x002698",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00269A-0x00269A",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00269D-0x00269F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026A2-0x0026A6",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026A8-0x0026A9",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026AC-0x0026AF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026B2-0x0026BC",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026BF-0x0026C3",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026C6-0x0026C7",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026C9-0x0026CD",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026D0-0x0026D0",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026D2-0x0026D2",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026D5-0x0026E8",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026EB-0x0026EF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026F6-0x0026F6",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026FB-0x0026FC",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026FE-0x002701",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002703-0x002704",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00270E-0x00270E",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002710-0x002711",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002765-0x002767",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0031E4-0x0031E5",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x004DC0-0x004DFF",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x010D69-0x010D6D",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x010EFA-0x010EFC",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113BB-0x0113C0",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113CE-0x0113CE",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113D0-0x0113D0",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113D2-0x0113D2",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113E1-0x0113E2",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01171E-0x01171E",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011B60-0x011B60",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x011B62-0x011B64",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x011B66-0x011B66",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x011F5A-0x011F5A",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01611E-0x016129",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01612D-0x01612F",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x016FF2-0x016FF6",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x0187F8-0x0187FF",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x018CFF-0x018CFF",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x018D09-0x018D1E",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x018D80-0x018DF2",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x01D300-0x01D356",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x01D360-0x01D376",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x01E5EE-0x01E5EF",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6E3-0x01E6E3",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6E6-0x01E6E6",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6EE-0x01E6EF",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6F5-0x01E6F5",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01F000-0x01F003",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F005-0x01F02B",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F030-0x01F093",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F0A0-0x01F0AE",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F0B1-0x01F0BF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F0C1-0x01F0CE",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F0D1-0x01F0F5",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F10D-0x01F10F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F12F-0x01F12F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F16C-0x01F16F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F1AD-0x01F1AD",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F322-0x01F323",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F394-0x01F395",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F398-0x01F398",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F39C-0x01F39D",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F3F1-0x01F3F2",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F3F6-0x01F3F6",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F4FE-0x01F4FE",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F546-0x01F548",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F54F-0x01F54F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F568-0x01F56E",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F571-0x01F572",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F57B-0x01F586",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F588-0x01F589",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F58E-0x01F58F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F591-0x01F594",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F597-0x01F5A3",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5A6-0x01F5A7",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5A9-0x01F5B0",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5B3-0x01F5BB",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5BD-0x01F5C1",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5C5-0x01F5D0",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5D4-0x01F5DB",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5DF-0x01F5E0",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5E2-0x01F5E2",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5E4-0x01F5E7",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5E9-0x01F5EE",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5F0-0x01F5F2",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5F4-0x01F5F9",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F6C6-0x01F6CA",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F6D3-0x01F6D4",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F6E6-0x01F6E8",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F6EA-0x01F6EA",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F6F1-0x01F6F2",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F774-0x01F77F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F7D5-0x01F7D9",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F8B0-0x01F8BB",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F8C0-0x01F8C1",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F8D0-0x01F8D8",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01FA00-0x01FA57",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01FA60-0x01FA6D",
+            "bundled": "2",
+            "icu": "1"
+          }
+        ],
+        "width-ambiguous_wide": [
+          {
+            "range": "0x000897-0x000897",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x001ACF-0x001ADD",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x001AE0-0x001AEB",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x002388-0x002388",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002607-0x002608",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00260A-0x00260D",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002610-0x002610",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002612-0x002612",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002616-0x002617",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002619-0x00261B",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00261F-0x00261F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002621-0x002621",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002624-0x002625",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002627-0x002629",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00262B-0x00262D",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00263B-0x00263F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002641-0x002641",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002643-0x002647",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002654-0x00265E",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002662-0x002662",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00266B-0x00266B",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00266E-0x00266E",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002670-0x00267A",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00267C-0x00267D",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002680-0x002685",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00268A-0x00268F",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x002690-0x002691",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002698-0x002698",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00269A-0x00269A",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00269D-0x00269D",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026A2-0x0026A6",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026A8-0x0026A9",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026AC-0x0026AF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026B2-0x0026BC",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026C0-0x0026C3",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026E2-0x0026E2",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0026E4-0x0026E7",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002700-0x002701",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002703-0x002704",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x00270E-0x00270E",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002710-0x002711",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x002765-0x002767",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x0031E4-0x0031E5",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x004DC0-0x004DFF",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x010D69-0x010D6D",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x010EFA-0x010EFC",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113BB-0x0113C0",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113CE-0x0113CE",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113D0-0x0113D0",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113D2-0x0113D2",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113E1-0x0113E2",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01171E-0x01171E",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011B60-0x011B60",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x011B62-0x011B64",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x011B66-0x011B66",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x011F5A-0x011F5A",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01611E-0x016129",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01612D-0x01612F",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x016FF2-0x016FF6",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x0187F8-0x0187FF",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x018CFF-0x018CFF",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x018D09-0x018D1E",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x018D80-0x018DF2",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x01D300-0x01D356",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x01D360-0x01D376",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x01E5EE-0x01E5EF",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6E3-0x01E6E3",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6E6-0x01E6E6",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6EE-0x01E6EF",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6F5-0x01E6F5",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01F000-0x01F003",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F005-0x01F02B",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F030-0x01F093",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F0A0-0x01F0AE",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F0B1-0x01F0BF",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F0C1-0x01F0CE",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F0D1-0x01F0F5",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F10D-0x01F10F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F12F-0x01F12F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F16C-0x01F16F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F1AD-0x01F1AD",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F322-0x01F323",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F394-0x01F395",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F398-0x01F398",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F39C-0x01F39D",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F3F1-0x01F3F2",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F3F6-0x01F3F6",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F4FE-0x01F4FE",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F546-0x01F548",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F54F-0x01F54F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F568-0x01F56E",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F571-0x01F572",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F57B-0x01F586",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F588-0x01F589",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F58E-0x01F58F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F591-0x01F594",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F597-0x01F5A3",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5A6-0x01F5A7",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5A9-0x01F5B0",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5B3-0x01F5BB",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5BD-0x01F5C1",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5C5-0x01F5D0",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5D4-0x01F5DB",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5DF-0x01F5E0",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5E2-0x01F5E2",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5E4-0x01F5E7",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5E9-0x01F5EE",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5F0-0x01F5F2",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F5F4-0x01F5F9",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F6C6-0x01F6CA",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F6D3-0x01F6D4",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F6E6-0x01F6E8",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F6EA-0x01F6EA",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F6F1-0x01F6F2",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F774-0x01F77F",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F7D5-0x01F7D9",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F8B0-0x01F8BB",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F8C0-0x01F8C1",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01F8D0-0x01F8D8",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01FA00-0x01FA57",
+            "bundled": "2",
+            "icu": "1"
+          },
+          {
+            "range": "0x01FA60-0x01FA6D",
+            "bundled": "2",
+            "icu": "1"
+          }
+        ],
+        "width-emoji_narrow": [
+          {
+            "range": "0x000897-0x000897",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x001ACF-0x001ADD",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x001AE0-0x001AEB",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x002630-0x002637",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x00268A-0x00268F",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x0031E4-0x0031E5",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x004DC0-0x004DFF",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x010D69-0x010D6D",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x010EFA-0x010EFC",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113BB-0x0113C0",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113CE-0x0113CE",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113D0-0x0113D0",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113D2-0x0113D2",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x0113E1-0x0113E2",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01171E-0x01171E",
+            "bundled": "0",
+            "icu": "1"
+          },
+          {
+            "range": "0x011B60-0x011B60",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x011B62-0x011B64",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x011B66-0x011B66",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x011F5A-0x011F5A",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01611E-0x016129",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01612D-0x01612F",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x016FF2-0x016FF6",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x0187F8-0x0187FF",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x018CFF-0x018CFF",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x018D09-0x018D1E",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x018D80-0x018DF2",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x01D300-0x01D356",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x01D360-0x01D376",
+            "bundled": "1",
+            "icu": "2"
+          },
+          {
+            "range": "0x01E5EE-0x01E5EF",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6E3-0x01E6E3",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6E6-0x01E6E6",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6EE-0x01E6EF",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01E6F5-0x01E6F5",
+            "bundled": "1",
+            "icu": "0"
+          },
+          {
+            "range": "0x01F260-0x01F265",
+            "bundled": "1",
+            "icu": "2"
+          }
+        ]
+      },
+      "grapheme_break_test_lines": [
+        1199
+      ],
+      "sanitize_cases": []
     }
   }
 }
