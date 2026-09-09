@@ -190,6 +190,11 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/text/width.cpp
     src/text/sanitize.cpp
     src/text/styled_sanitize.cpp
+    # B06 I0: localization foundation (AVUI-I18N-001..004).
+    src/i18n/catalog.cpp
+    src/i18n/locale.cpp
+    src/i18n/formatting.cpp
+    src/i18n/format.cpp
     src/secrets/provider.cpp
     src/widget/widget.cpp
     src/widget/semantic_tree.cpp

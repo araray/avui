@@ -1,0 +1,11 @@
+{
+  "schema": "avui.catalog/v1",
+  "catalog_id": "avui.test.x",
+  "language": "en",
+  "version": "1.0.0",
+  "messages": {
+    "a.b": {
+      "text": "Hello {name:text and {other:text}."
+    }
+  }
+}
