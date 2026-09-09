@@ -580,5 +580,111 @@ TEST_F(RouterFixture, DispatchRevalidatesMutatedEventPayloads) {
     EXPECT_THROW(router.dispatch(event, w("editor")), EventError);
 }
 
+// --- slow-handler development-mode reporting (AVUI-PERF-004) ---
+
+TEST_F(RouterFixture, SlowHandlerReportedAboveThresholdUnderVirtualTime) {
+    Router::Config slow_config;
+    slow_config.slow_handler_threshold_ms = 100;
+    Router slow_router{emitter, commands, slow_config};
+    std::vector<std::string> slow_diagnostics;
+    slow_router.set_diagnostic_sink(
+        [&](std::string m) { slow_diagnostics.push_back(std::move(m)); });
+    slow_router.add_handler(w("panel"), "timer.fired",
+                            [this](EventContext&) { clock.advance_ms(150); });
+    slow_router.set_roots({root.get()});
+
+    Event event = emitter.emit("timer.fired");
+    slow_router.dispatch(event, w("panel"));
+
+    ASSERT_EQ(slow_diagnostics.size(), 1u);
+    EXPECT_NE(slow_diagnostics[0].find("slow handler: dispatching timer.fired"),
+              std::string::npos);
+    EXPECT_NE(slow_diagnostics[0].find("took 150 ms"), std::string::npos);
+    EXPECT_NE(slow_diagnostics[0].find("threshold 100 ms"), std::string::npos);
+    EXPECT_NE(slow_diagnostics[0].find("AVUI-PERF-004"), std::string::npos);
+}
+
+TEST_F(RouterFixture, FastHandlerWithinThresholdIsSilent) {
+    Router::Config slow_config;
+    slow_config.slow_handler_threshold_ms = 100;
+    Router slow_router{emitter, commands, slow_config};
+    std::vector<std::string> slow_diagnostics;
+    slow_router.set_diagnostic_sink(
+        [&](std::string m) { slow_diagnostics.push_back(std::move(m)); });
+    slow_router.add_handler(w("panel"), "timer.fired",
+                            [this](EventContext&) { clock.advance_ms(100); });
+    slow_router.set_roots({root.get()});
+
+    Event event = emitter.emit("timer.fired");
+    slow_router.dispatch(event, w("panel"));
+
+    EXPECT_TRUE(slow_diagnostics.empty());
+}
+
+TEST_F(RouterFixture, SlowHandlerReportingDisabledWithoutThreshold) {
+    Event event = emitter.emit("timer.fired");
+    router.add_handler(w("panel"), "timer.fired",
+                       [this](EventContext&) { clock.advance_ms(10'000); });
+    router.dispatch(event, w("panel"));
+
+    EXPECT_TRUE(diagnostics.empty());
+}
+
+TEST_F(RouterFixture, DefaultKeyHandlerReportedAndDispatchUnaffected) {
+    Router::Config slow_config;
+    slow_config.slow_handler_threshold_ms = 50;
+    Router slow_router{emitter, commands, slow_config};
+    std::vector<std::string> slow_diagnostics;
+    slow_router.set_diagnostic_sink(
+        [&](std::string m) { slow_diagnostics.push_back(std::move(m)); });
+    slow_router.set_roots({root.get()});
+    slow_router.set_default_key_handler(
+        "View", [this](EventContext&) {
+            clock.advance_ms(80);
+            return true;
+        });
+    std::vector<Event> slow_journal;
+    slow_router.set_journal(
+        [&](const Event& e) { slow_journal.push_back(e); });
+    Event event = key("ctrl+a");
+    slow_router.dispatch(event, w("panel"));
+
+    ASSERT_FALSE(slow_journal.empty());
+    EXPECT_TRUE(slow_journal.back().handled);
+    ASSERT_EQ(slow_diagnostics.size(), 1u);
+    EXPECT_NE(slow_diagnostics[0].find("slow handler"), std::string::npos);
+    EXPECT_NE(slow_diagnostics[0].find("took 80 ms"), std::string::npos);
+}
+
+TEST_F(RouterFixture, HandlerExceptionPathStillMeasures) {
+    Router::Config slow_config;
+    slow_config.slow_handler_threshold_ms = 10;
+    Router slow_router{emitter, commands, slow_config};
+    std::vector<std::string> slow_diagnostics;
+    slow_router.set_diagnostic_sink(
+        [&](std::string m) { slow_diagnostics.push_back(std::move(m)); });
+    slow_router.set_roots({root.get()});
+    slow_router.add_handler(w("panel"), "timer.fired", [this](EventContext&) {
+        clock.advance_ms(500);
+        throw std::runtime_error("boom");
+    });
+
+    Event event = emitter.emit("timer.fired");
+    slow_router.dispatch(event, w("panel"));
+
+    bool slow_reported = false;
+    bool exception_reported = false;
+    for (const std::string& message : slow_diagnostics) {
+        slow_reported =
+            slow_reported ||
+            message.find("slow handler") != std::string::npos;
+        exception_reported =
+            exception_reported ||
+            message.find("handler exception") != std::string::npos;
+    }
+    EXPECT_TRUE(slow_reported);
+    EXPECT_TRUE(exception_reported);
+}
+
 } // namespace
 } // namespace avui::events::test

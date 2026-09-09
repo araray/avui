@@ -497,6 +497,12 @@ class EventEmitter:
     def origin(self) -> EventEmitterOrigin:
         return self._origin
 
+    @property
+    def clock(self) -> Clock:
+        """The monotonic clock this emitter stamps ``ts_ms`` from."""
+
+        return self._clock
+
     def emit(
         self,
         event_type: str,

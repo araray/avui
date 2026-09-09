@@ -18010,3 +18010,54 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   micro-run; native ReplayReconstruction/ReplaySideEffects replay trio under
   parallel load.
 - Next action: G2 leaf, K1 remainder, I05 verification, then push.
+
+### B06-Q4 — benchmark harness + performance enforcement (AVUI-PERF-001…008, AVUI-TEST-039/040)
+
+- Branch `swarm/b06-q4` (base `367d75c`), local-only; no CI.
+- **Harness:** new `python/avui/testing/bench/` (`environment`/`stats`/
+  `result`/`runner`/`store`/`cases`/`__main__`, run as
+  `python -m avui.testing.bench`). Result schema `avui.bench-result/v1`
+  (closed field set, canonical JSON, validated): per-metric nearest-rank
+  p50/p95/mean/min/max/stdev over >=30 retained samples after >=5 discarded
+  warmups (AVUI-TEST-039 protocol), exact bounded environment block
+  (host/CPU/RAM/kernel/toolchain/harness/commit/dirty + UTC timestamp,
+  AVUI-TEST-038), `gate:false` + `threshold.status:"provisional"` on every
+  record (AVUI-PERF-006/TEST-040 — local evidence, never release gates),
+  bounded-retention store (default keep=32, oldest pruned), pairwise
+  `comparison` overhead for observability disabled/enabled arms.
+- **Cases:** 13 Python cases (frame full/incremental/diff, layout, tag query
+  10k, YAML parse 32k, binding fan-out 1000x10, queue post+drain 4096,
+  virtualization 100k-row windows, snapshot encode 1k sections, control
+  envelope round trip, observability disabled/enabled frame loops) plus the
+  `cpp/benchmarks/avui_bench.cpp` standalone binary
+  (`cpp/benchmarks/build.sh`, g++ -std=c++17 -O2 vs read-only B05 libs;
+  `--cpp-binary` ingestion) with parity cases: C++ diff/layout/tag-query/
+  parser/queue + `avui_alloc`/`avui_error_copy` host-seam microbench.
+- **Production (narrow, AVUI-PERF-004):** Python/C++ event routers gained a
+  configurable `slow_handler_threshold_ms` (0 = off) that measures handlers
+  against the injected clock under virtual time and reports exceedances via
+  the existing diagnostic sink; Python `ThreadExecutor` gained
+  `long_work_threshold_ms`/`long_work_sink`/injected `clock_ms`. No behavior
+  change when thresholds are unset (default). Tests:
+  `test_events_router_slow_handler.py`, `test_runtime_long_work.py` (virtual
+  time), `test_events_router.cpp` slow-handler tests, `test_bench_harness.py`.
+- **Local findings (Python, provisional, this machine; all records
+  per-op-normalized):** 5-widget 80x24 full frame p95 ~0.082 s and 120x40
+  incremental ~0.22 s — dominated by the headless commit's `copy.deepcopy` of
+  Cell dataclasses, far beyond the 2/16 ms provisional rows (flagged for a
+  scoped owner, not rewritten here); binding fan-out ~3-4 us/op, queue
+  ~10-12 ns/msg, virtualization ~8 ns/window, control envelope ~0.2 ms,
+  snapshot ~0.03-0.04 s pass their derived budgets; full-canvas diff
+  ~17 ms, layout ~6-8 ms, tag query ~12-14 ms, 32 KiB parse ~0.31-0.35 s and
+  the 120-frame observability arms (~0.19-0.24 s/frame) exceed their derived
+  budgets (honest fails in the records); observability enabled-vs-disabled
+  overhead ~x1.0-1.1 p50 (run-to-run noise). C++ parity arms: diff ~47 us,
+  layout ~96 us, tag query ~0.87 ms, parser ~11 ms, queue ~66 ns/msg,
+  ABI host seam ~62 ns/op.
+- **Pre-existing defect discovered (not owned here):** running
+  `ChoiceFixture.PaletteInvokesCommandAndOwnerBoundOverlayCannotLeak` then
+  `ChoiceFixture.PaletteValidatesInteractiveTypedArgumentsAndRedactsSensitiveInput`
+  in one process crashes with `malloc_consolidate(): invalid chunk size`
+  (reproduces on base `367d75c` with a fresh rebuild; each passes in
+  isolation) — order-dependent heap corruption in the choice/palette widget
+  family; needs a scoped owner.

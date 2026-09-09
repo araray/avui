@@ -152,6 +152,9 @@ void Router::emit_widget_error(const Event& event, const Node& node,
 bool Router::invoke_handler(HandlerEntry& entry, Event& event, EventPhase phase,
                             const Node& current) {
     EventContext ctx(*this, event, phase, &current);
+    const std::int64_t threshold = config_.slow_handler_threshold_ms;
+    const std::int64_t start_ms =
+        threshold > 0 ? emitter_.clock().now_ms() : 0;
     try {
         entry.handler(ctx);
     } catch (const std::exception& ex) {
@@ -159,7 +162,24 @@ bool Router::invoke_handler(HandlerEntry& entry, Event& event, EventPhase phase,
     } catch (...) {
         emit_widget_error(event, current, "unknown handler exception");
     }
+    if (threshold > 0) {
+        note_slow_handler(event, current, emitter_.clock().now_ms() - start_ms);
+    }
     return ctx.propagation_stopped();
+}
+
+void Router::note_slow_handler(const Event& event, const Node& node,
+                               std::int64_t elapsed_ms) const {
+    const std::int64_t threshold = config_.slow_handler_threshold_ms;
+    if (threshold <= 0 || elapsed_ms <= threshold || !diagnostic_) {
+        return;
+    }
+    diagnostic_("slow handler: dispatching " + event.type + " seq=" +
+                std::to_string(event.seq) + " at widget '" +
+                std::string(node.id()) + "' took " +
+                std::to_string(elapsed_ms) +
+                " ms (threshold " + std::to_string(threshold) +
+                " ms; AVUI-PERF-004)");
 }
 
 commands::KeyContext Router::key_context() const {
@@ -229,13 +249,21 @@ bool Router::resolve_key(Event& event, const Node& target) {
     if (it != default_keys_.end()) {
         const auto handler = it->second;
         EventContext ctx2(*this, event, EventPhase::Target, &target);
+        const std::int64_t threshold = config_.slow_handler_threshold_ms;
+        const std::int64_t start_ms =
+            threshold > 0 ? emitter_.clock().now_ms() : 0;
+        bool fired = false;
         try {
-            if (handler(ctx2)) {
-                event.handled = true;
-                return true;
-            }
+            fired = handler(ctx2);
         } catch (const std::exception& ex) {
             emit_widget_error(event, target, ex.what());
+        }
+        if (threshold > 0) {
+            note_slow_handler(event, target, emitter_.clock().now_ms() - start_ms);
+        }
+        if (fired) {
+            event.handled = true;
+            return true;
         }
     }
     // Progressive keyboard protocols can identify repeated key presses.

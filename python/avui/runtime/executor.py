@@ -23,6 +23,10 @@ def default_executor_pool_size() -> int:
     return max(1, min(32, (os.cpu_count() or 1) + 4))
 
 
+def _monotonic_ms() -> int:
+    return time.monotonic_ns() // 1_000_000
+
+
 @dataclass(frozen=True, slots=True)
 class ThreadExecutorCounters:
     submitted: int = 0
@@ -71,6 +75,10 @@ class ThreadExecutor:
         self,
         threads: int = 0,
         queue_capacity: int = DEFAULT_THREAD_EXECUTOR_QUEUE_CAPACITY,
+        *,
+        long_work_threshold_ms: int = 0,
+        long_work_sink: Callable[[str], None] | None = None,
+        clock_ms: Callable[[], int] | None = None,
     ) -> None:
         if (
             type(threads) is not int
@@ -96,6 +104,18 @@ class ThreadExecutor:
             if queue_capacity == 0
             else queue_capacity
         )
+        if type(long_work_threshold_ms) is not int or long_work_threshold_ms < 0:
+            raise ValueError(
+                "thread executor long-work threshold must be a non-negative "
+                "integer of milliseconds (0 disables reporting)"
+            )
+        if long_work_sink is not None and not callable(long_work_sink):
+            raise TypeError("thread executor long-work sink must be callable or None")
+        if clock_ms is not None and not callable(clock_ms):
+            raise TypeError("thread executor clock must be callable or None")
+        self._long_work_threshold_ms = long_work_threshold_ms
+        self._long_work_sink = long_work_sink
+        self._clock_ms = clock_ms if clock_ms is not None else _monotonic_ms
         self._queue_capacity = selected_capacity
         self._condition = Condition()
         self._pending: deque[_ThreadWork] = deque()
@@ -213,6 +233,8 @@ class ThreadExecutor:
                     return
                 work = self._pending.popleft()
                 work.state = ThreadWorkState.RUNNING
+            threshold = self._long_work_threshold_ms
+            start_ms = self._clock_ms() if threshold > 0 else None
             try:
                 work.task()
             except BaseException:
@@ -229,6 +251,20 @@ class ThreadExecutor:
                         self._counters,
                         completed=self._counters.completed + 1,
                     )
+            finally:
+                if start_ms is not None:
+                    self._note_long_work(self._clock_ms() - start_ms, threshold)
+
+    def _note_long_work(self, elapsed_ms: int, threshold_ms: int) -> None:
+        if threshold_ms <= 0 or elapsed_ms <= threshold_ms:
+            return
+        sink = self._long_work_sink
+        if sink is None:
+            return
+        sink(
+            "long work: executor task ran "
+            f"{elapsed_ms} ms (threshold {threshold_ms} ms; AVUI-PERF-004)"
+        )
 
     def __enter__(self) -> ThreadExecutor:
         return self
