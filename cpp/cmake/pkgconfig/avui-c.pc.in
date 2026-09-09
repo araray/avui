@@ -1,0 +1,11 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/@AVUI_PC_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: AVUI C ABI
+Description: AVUI canonical versioned C ABI facade (libavui_c)
+Version: @AVUI_PC_VERSION@
+Requires: avui-core
+Libs: -L${libdir} -lavui_c
+Cflags: -I${includedir}

@@ -356,6 +356,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--stdout", action="store_true")
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--version-script", type=Path, default=None,
+                        help="emit a GNU linker version script for the "
+                             "manifest's symbol version node")
     parser.add_argument("--check-additive", nargs=2, metavar=("OLD", "NEW"),
                         type=Path, default=None)
     args = parser.parse_args(argv)
@@ -377,6 +380,17 @@ def main(argv: list[str] | None = None) -> int:
 
         document = generate()
         text = serialize(document)
+        if args.version_script is not None:
+            abi = document["abi"]
+            node = abi["symbol_version_node"]
+            functions = document.get("functions", [])
+            lines = [f"{node} {{", "  global:"]
+            lines += [f"    {fn['name']};" for fn in functions]
+            lines += ["  local:", "    *;", "};", ""]
+            args.version_script.parent.mkdir(parents=True, exist_ok=True)
+            args.version_script.write_text("\n".join(lines), encoding="utf-8")
+            print(f"wrote {args.version_script}")
+            return 0
         if args.stdout:
             sys.stdout.write(text)
             return 0

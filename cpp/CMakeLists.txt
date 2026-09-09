@@ -36,6 +36,10 @@ else()
 endif()
 
 option(AVUI_BUILD_ADAPTERS "Build the MCP/AHP control adapters (spec 10/11)" OFF)
+# B05 U1: Unicode provider selection (bundled default; K1 option).
+set(AVUI_UNICODE "bundled" CACHE STRING "Unicode implementation: bundled or icu")
+# B05 N1: independent ncurses backend (POSIX only; off by default).
+option(AVUI_BACKEND_NCURSES "Build the independent ncurses/terminfo backend" OFF)
 
 if(AVUI_ENABLE_CONFY)
     message(FATAL_ERROR
@@ -47,6 +51,13 @@ unset(AVUI_ENABLE_CONFY CACHE)
 # (AVUI-CFG-003/005). AVUI performs its own closed-tag/core-schema conversion;
 # yaml-cpp is used only for syntax and source marks.
 find_package(nlohmann_json 3.11 REQUIRED)
+if(NOT AVUI_UNICODE MATCHES "^(bundled|icu)$")
+    message(FATAL_ERROR
+        "AVUI_UNICODE must be 'bundled' or 'icu' (got '${AVUI_UNICODE}')")
+endif()
+if(AVUI_UNICODE STREQUAL "icu")
+    find_package(ICU 63 REQUIRED COMPONENTS uc)
+endif()
 if(AVUI_BUILD_CONFIG)
     find_package(yaml-cpp 0.7 REQUIRED)
 endif()
@@ -278,6 +289,29 @@ target_include_directories(avui_c
 )
 target_compile_definitions(avui_c PRIVATE AVUI_C_BUILDING_LIBRARY)
 target_link_libraries(avui_c PUBLIC avui_core)
+
+# GNU symbol versioning from the checked-in ABI manifest (AVUI-CPP-007).
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+set(AVUI_C_VERSION_SCRIPT
+    "${CMAKE_CURRENT_BINARY_DIR}/avui_c.map")
+add_custom_command(
+    OUTPUT "${AVUI_C_VERSION_SCRIPT}"
+    COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/generate_c_abi_manifest.py"
+            --version-script "${AVUI_C_VERSION_SCRIPT}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/generate_c_abi_manifest.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/abi/avui_c_abi.json"
+    COMMENT "Generating avui_c linker version script"
+    VERBATIM)
+add_custom_target(avui_c_version_script
+    DEPENDS "${AVUI_C_VERSION_SCRIPT}")
+add_dependencies(avui_c avui_c_version_script)
+set_source_files_properties("${AVUI_C_VERSION_SCRIPT}" PROPERTIES
+    GENERATED TRUE)
+if(AVUI_BUILD_SHARED AND UNIX AND NOT APPLE)
+    target_link_options(avui_c PRIVATE
+        "-Wl,--version-script=${AVUI_C_VERSION_SCRIPT}")
+endif()
 avui_set_warnings(avui_c)
 target_include_directories(avui_core
     PUBLIC
@@ -393,6 +427,38 @@ if(AVUI_BUILD_ANSI_VT AND (UNIX OR WIN32))
 
 endif()
 
+# --- B05 N1: independent ncurses/terminfo backend (POSIX, optional) ---
+if(AVUI_BACKEND_NCURSES)
+    if(NOT UNIX)
+        message(FATAL_ERROR "AVUI_BACKEND_NCURSES requires a POSIX host")
+    endif()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(NCURSESW IMPORTED_TARGET ncursesw)
+    set(AVUI_NCURSES_SOURCES
+        backends/ncurses/src/ncurses_backend.cpp)
+    if(NCURSESW_FOUND)
+        set(AVUI_NCURSES_SOURCES backends/ncurses/src/ncurses_backend.cpp)
+    else()
+        set(AVUI_NCURSES_SOURCES backends/ncurses/src/ncurses_stub.cpp)
+    endif()
+    add_library(avui_backend_ncurses ${AVUI_LIBRARY_KIND} ${AVUI_NCURSES_SOURCES})
+    add_library(avui::backend_ncurses ALIAS avui_backend_ncurses)
+    add_library(AVUI::backend_ncurses ALIAS avui_backend_ncurses)
+    set_target_properties(avui_backend_ncurses PROPERTIES EXPORT_NAME backend_ncurses)
+    target_include_directories(avui_backend_ncurses
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/backends/ncurses/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    )
+    target_link_libraries(avui_backend_ncurses PUBLIC avui_render)
+    if(NCURSESW_FOUND)
+        target_link_libraries(avui_backend_ncurses PRIVATE PkgConfig::NCURSESW)
+    else()
+        target_compile_definitions(avui_backend_ncurses PRIVATE AVUI_NCURSES_UNAVAILABLE=1)
+    endif()
+    avui_set_warnings(avui_backend_ncurses)
+endif()
+
 # The declarative runner contains no private copy of library code and can be
 # omitted entirely for embedded builds.
 if(AVUI_BUILD_CLI)
@@ -433,6 +499,10 @@ if(AVUI_BUILD_TESTS AND AVUI_BUILD_CLI AND TARGET avui_terminal)
 endif()
 
 target_link_libraries(avui_core PUBLIC nlohmann_json::nlohmann_json)
+if(AVUI_UNICODE STREQUAL "icu")
+    target_compile_definitions(avui_core PRIVATE AVUI_UNICODE_ICU=1)
+    target_link_libraries(avui_core PRIVATE ICU::uc)
+endif()
 
 # --- avui_adapters: MCP/AHP control adapters over the neutral host seam ---
 # Independently removable (spec 10/11, B04): minimal core builds contain no
@@ -493,6 +563,22 @@ if(AVUI_INSTALL)
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
     install(TARGETS avui_render EXPORT AVUITargets)
+    install(TARGETS avui_c
+        EXPORT AVUITargets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+    if(TARGET avui_backend_ncurses)
+        install(TARGETS avui_backend_ncurses
+            EXPORT AVUITargets
+            ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+            INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+        install(DIRECTORY backends/ncurses/include/avui
+            DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+    endif()
     if(TARGET avui_adapters)
         install(TARGETS avui_adapters
             EXPORT AVUITargets
@@ -573,6 +659,13 @@ if(AVUI_INSTALL)
             "${CMAKE_CURRENT_BINARY_DIR}/avui-${component}.pc"
             DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
     endforeach()
+    configure_file(
+        cmake/pkgconfig/avui-c.pc.in
+        "${CMAKE_CURRENT_BINARY_DIR}/avui-c.pc"
+        @ONLY)
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/avui-c.pc"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
     if(TARGET avui_adapters)
         configure_file(
             cmake/pkgconfig/avui-adapters.pc.in
