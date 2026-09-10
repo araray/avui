@@ -46,6 +46,67 @@
     "data.row.out_of_range": {
       "text": "Row {row:number} is outside the table bounds."
     },
+    "layout.fallback.too_small": {
+      "comment": "Painted verbatim by the too-small-terminal fallback; text is pinned by the spec, the ID is the semantic expectation.",
+      "text": "terminal too small"
+    },
+    "layout.max_passes.invalid": {
+      "text": "layout max_passes must be non-negative"
+    },
+    "layout.node.duplicate": {
+      "text": "duplicate layout node identifier"
+    },
+    "layout.units.empty_spelling": {
+      "text": "empty length spelling"
+    },
+    "layout.units.invalid_length": {
+      "comment": "reason is itself a catalog message passed as a text argument; the outer sentence owns the word order.",
+      "text": "invalid length {text:text} at character {position:number}: {reason:text}"
+    },
+    "layout.units.json_spelling_required": {
+      "text": "length JSON must be a spelling string"
+    },
+    "layout.units.minmax_clamp": {
+      "text": "minmax cannot clamp another minmax"
+    },
+    "layout.units.minmax_nest": {
+      "text": "minmax cannot nest"
+    },
+    "layout.units.minmax_order": {
+      "text": "minmax minimum exceeds maximum"
+    },
+    "layout.units.no_numeric_value": {
+      "text": "{kind:text} has no numeric value"
+    },
+    "layout.units.no_standalone_resolution": {
+      "text": "{length:text} has no standalone resolution"
+    },
+    "layout.units.reason.expected_bound": {
+      "text": "expected a minmax bound: cells(n) or percent(p)"
+    },
+    "layout.units.reason.expected_character": {
+      "comment": "context is a machine boundary spelling (closing cells bound, ...) and stays untranslated.",
+      "text": "expected {character:text} {context:text}"
+    },
+    "layout.units.reason.expected_integer": {
+      "text": "expected a non-negative integer"
+    },
+    "layout.units.reason.expected_unit": {
+      "text": "expected cells(n), percent(p), fr(w), '*', auto, fill, or minmax(...)"
+    },
+    "layout.units.reason.integer_out_of_range": {
+      "text": "integer literal out of range"
+    },
+    "layout.units.reason.star_shorthand": {
+      "text": "'*' is the complete 1fr shorthand"
+    },
+    "layout.units.trailing_characters": {
+      "text": "trailing characters after length"
+    },
+    "layout.units.value_out_of_range": {
+      "comment": "name is a machine unit spelling (cells, percent, fr weight) and stays untranslated.",
+      "text": "{name:text} value {value:number} out of range [{minimum:number}, {maximum:number}]"
+    },
     "runtime.connection.closed": {
       "plural": {
         "one": "Closed {count:number} connection.",
@@ -55,8 +116,223 @@
     "runtime.session.resumed": {
       "text": "Resumed session {session:text}."
     },
+    "style.selector.bad_start": {
+      "text": "compound must begin with a Type, '.', '#', or ':'; got {first:text}"
+    },
+    "style.selector.character_outside_surface": {
+      "text": "character {delimiter:text} is outside the style selector surface"
+    },
+    "style.selector.crlf": {
+      "text": "selector contains a line break"
+    },
+    "style.selector.empty": {
+      "text": "selector is empty"
+    },
+    "style.selector.empty_compound": {
+      "text": "empty selector compound"
+    },
+    "style.selector.expected_after": {
+      "comment": "delimiter is machine punctuation; label is a translated noun phrase.",
+      "text": "expected {label:text} after {delimiter:text}"
+    },
+    "style.selector.hint.flatten": {
+      "text": "flatten the selector; descendant chains are bounded at {limit:number}"
+    },
+    "style.selector.hint.surface": {
+      "text": "use Type, .class, #id, :pseudo-state, and whitespace descendant composition, for example 'Dialog Button.metrics:disabled'"
+    },
+    "style.selector.label.class": {
+      "text": "class name"
+    },
+    "style.selector.label.id": {
+      "text": "widget ID"
+    },
+    "style.selector.label.pseudo_state": {
+      "text": "pseudo-state"
+    },
+    "style.selector.too_deep": {
+      "text": "descendant chain has more than {limit:number} compounds"
+    },
+    "style.selector.too_long": {
+      "text": "selector exceeds the {limit:number}-character bound"
+    },
+    "tags.hint.authority_closed_set": {
+      "text": "the closed set is config, code, theme, plugin"
+    },
+    "tags.hint.close_groups": {
+      "text": "every '(' must be closed"
+    },
+    "tags.hint.closed_state_set": {
+      "text": "use a pseudo-state from the closed set"
+    },
+    "tags.hint.combine_atoms": {
+      "text": "combine valid atoms with ! , | and parentheses"
+    },
+    "tags.hint.combine_on_one_line": {
+      "text": "use ',' or '|' to combine terms on one line"
+    },
+    "tags.hint.combine_with_at": {
+      "text": "combine atoms with ',' or '|'; '@' belongs to combined selectors"
+    },
+    "tags.hint.combined_form": {
+      "text": "write event-pattern or event-pattern@query"
+    },
+    "tags.hint.compact_single_segment": {
+      "text": "compact tag suffixes are single dot-free segments"
+    },
+    "tags.hint.compact_suffix_form": {
+      "text": "use Type.tag or Type:state"
+    },
+    "tags.hint.compact_suffix_kinds": {
+      "text": "compact suffixes are .tag or :state"
+    },
+    "tags.hint.compact_type_syntax": {
+      "text": "use compact Type.tag or Type:state syntax"
+    },
+    "tags.hint.contradictory_terms": {
+      "text": "check contradictory terms such as !* or a,!a"
+    },
+    "tags.hint.event_pattern_form": {
+      "text": "use a dotted name, '*', or a trailing glob such as table.*"
+    },
+    "tags.hint.example_id": {
+      "text": "write #id, for example #refresh"
+    },
+    "tags.hint.example_state": {
+      "text": "write :state, for example :disabled"
+    },
+    "tags.hint.flatten_expression": {
+      "text": "flatten the expression"
+    },
+    "tags.hint.from_authorities": {
+      "text": "use config, code, theme, or plugin"
+    },
+    "tags.hint.group_or_split": {
+      "text": "group alternatives or split the query"
+    },
+    "tags.hint.ns_prefix": {
+      "text": "write namespace prefixes as ns:*"
+    },
+    "tags.hint.prefix_example": {
+      "text": "prefix queries look like agent:*"
+    },
+    "tags.hint.simplify_or_split": {
+      "text": "simplify the query or split it into several queries"
+    },
+    "tags.hint.simplify_selector": {
+      "text": "simplify the selector"
+    },
+    "tags.hint.simplify_split": {
+      "text": "simplify or split the query"
+    },
+    "tags.hint.star_or_omit": {
+      "text": "use '*' or omit the event-pattern part"
+    },
+    "tags.hint.type_needs_registration": {
+      "text": "the atom matches nothing until the type is registered and recompiled"
+    },
+    "tags.hint.valid_tag": {
+      "text": "use a valid tag, namespace prefix, or typed atom"
+    },
+    "tags.hint.write_atom": {
+      "text": "write a tag, #id, :state, type, or * query"
+    },
+    "tags.query.combined_empty": {
+      "text": "combined selector is empty"
+    },
+    "tags.query.combined_too_long": {
+      "text": "combined selector exceeds the {limit:number}-character bound"
+    },
+    "tags.query.compact_empty_suffix": {
+      "text": "compact selector has an empty suffix"
+    },
+    "tags.query.compact_unexpected_character": {
+      "text": "unexpected character {delimiter:text} in compact selector"
+    },
+    "tags.query.empty": {
+      "text": "query is empty"
+    },
+    "tags.query.empty_match": {
+      "text": "query matches no widget by construction"
+    },
+    "tags.query.expected_from_close": {
+      "text": "expected ')' after from(...)"
+    },
+    "tags.query.expected_group_close": {
+      "text": "expected ')' to close the group"
+    },
+    "tags.query.expected_id_after_hash": {
+      "text": "expected a widget ID after '#'"
+    },
+    "tags.query.expected_state_after_colon": {
+      "text": "expected a pseudo-state name after ':'"
+    },
+    "tags.query.invalid_event_pattern": {
+      "text": "invalid event pattern {pattern:text}"
+    },
+    "tags.query.invalid_namespace_prefix": {
+      "text": "invalid namespace prefix {prefix:text}"
+    },
+    "tags.query.line_break": {
+      "text": "query contains a line break"
+    },
+    "tags.query.or_fanout": {
+      "text": "more than {limit:number} OR alternatives at one level"
+    },
+    "tags.query.star_lone_atom": {
+      "text": "'*' is valid only as a lone atom"
+    },
+    "tags.query.too_deep": {
+      "text": "parenthesis nesting is deeper than {limit:number}"
+    },
+    "tags.query.too_long": {
+      "text": "normalized query is {length:number} characters; the bound is {limit:number}"
+    },
+    "tags.query.too_many_atoms": {
+      "text": "query has more than {limit:number} atoms"
+    },
+    "tags.query.type_no_suffix": {
+      "text": "explicit type selector admits no suffixes"
+    },
+    "tags.query.unexpected_character": {
+      "text": "unexpected character {character:text}"
+    },
+    "tags.query.unexpected_token": {
+      "text": "unexpected {token:text}"
+    },
+    "tags.query.unknown_authority": {
+      "text": "unknown provenance authority {authority:text}"
+    },
+    "tags.query.unknown_state": {
+      "text": "unknown pseudo-state '{state:text}'"
+    },
+    "tags.query.unknown_type": {
+      "text": "unknown widget type {name:text}"
+    },
+    "tags.query.widget_targeting": {
+      "text": "event patterns cannot narrow widget membership"
+    },
     "widget.focus.moved": {
       "text": "Focus moved from {previous:text} to {next:text}."
+    },
+    "widget.inspector.bounded_text": {
+      "comment": "parameter is a machine key ('filter'/'selected') and stays untranslated.",
+      "text": "dev-inspector.{parameter:text}: value must be bounded text without NUL"
+    },
+    "widget.inspector.invalid_query": {
+      "comment": "detail is the nested tag-query diagnostic message; the outer sentence owns the word order.",
+      "text": "dev-inspector.filter: invalid tag query: {detail:text}"
+    },
+    "widget.inspector.query_unparsable": {
+      "text": "invalid query"
+    },
+    "widget.inspector.unknown_view": {
+      "comment": "view names and the choice set are machine keys and stay untranslated.",
+      "text": "dev-inspector.view: unknown view {view:text} (choose one of {choices:text})"
+    },
+    "widget.persistence.invalid_scroll_anchor": {
+      "comment": "widget is a machine type spelling (text-view, text-area) and stays untranslated.",
+      "text": "{widget:text} persistence: invalid scroll anchor"
     }
   },
   "schema": "avui.catalog/v1",

@@ -1,10 +1,14 @@
 """Application-level too-small fallback geometry (AVUI-LAY-007)."""
 
+from avui._messages import translate
 from avui.core import Point, Rect, Size
 from avui.errors import ArgumentError
 
 DEFAULT_MIN_SIZE = Size(20, 5)
-TOO_SMALL_MESSAGE = "terminal too small"
+# Painted message resolved through the canonical English catalog; the spec
+# pins the presentation, the message ID (`layout.fallback.too_small`) is the
+# stable semantic expectation for localization.
+TOO_SMALL_MESSAGE = translate("layout.fallback.too_small")
 
 
 def below_min_size(viewport: Size, minimum: Size = DEFAULT_MIN_SIZE) -> bool:

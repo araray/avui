@@ -19,6 +19,7 @@ from avui.commands import (
 from avui.core import Point, Rect, Size
 from avui.core.persistence import JsonValue
 from avui.events import EventContext, EventRouter
+from avui._messages import Argument, translate
 from avui.errors import ArgumentError
 from avui.layout import LayoutContext
 from avui.render import Attr, Painter, sanitize_sgr
@@ -726,7 +727,12 @@ class TextView(DataWidget):
     def restore_persistence_field(self, key: str, value: JsonValue) -> None:
         if key == "scroll_anchor":
             if not isinstance(value, dict):
-                raise WidgetError("text-view.persistence: invalid scroll anchor")
+                raise WidgetError(
+                    translate(
+                        "widget.persistence.invalid_scroll_anchor",
+                        widget=Argument.text("text-view"),
+                    )
+                )
             line_id = value.get("line_id")
             wrap_row = value.get("wrap_row")
             if (
@@ -737,7 +743,12 @@ class TextView(DataWidget):
                 or line_id < 0
                 or wrap_row < 0
             ):
-                raise WidgetError("text-view.persistence: invalid scroll anchor")
+                raise WidgetError(
+                    translate(
+                        "widget.persistence.invalid_scroll_anchor",
+                        widget=Argument.text("text-view"),
+                    )
+                )
             anchor = self._normalized_anchor(_Anchor(line_id, wrap_row))
             self._top_line_id = anchor.line_id
             self._top_wrap_row = anchor.wrap_row

@@ -17,6 +17,7 @@ from avui.commands import (
 )
 from avui.core import Availability, Enablement, Point, Rect, Size
 from avui.core.persistence import JsonValue
+from avui._messages import Argument, translate
 from avui.errors import ArgumentError
 from avui.events import EventContext, EventRouter
 from avui.layout import LayoutContext
@@ -385,7 +386,12 @@ class TextArea(Widget):
     def restore_persistence_field(self, key: str, value: JsonValue) -> None:
         if key == "scroll_anchor":
             if type(value) is not dict or set(value) != {"line_id", "wrap_row"}:
-                raise WidgetError("text-area.persistence: invalid scroll anchor")
+                raise WidgetError(
+                    translate(
+                        "widget.persistence.invalid_scroll_anchor",
+                        widget=Argument.text("text-area"),
+                    )
+                )
             line_id = value.get("line_id")
             wrap_row = value.get("wrap_row")
             if (
@@ -396,7 +402,12 @@ class TextArea(Widget):
                 or not 0 <= line_id <= _MAX_UNSIGNED_64
                 or not 0 <= wrap_row <= _MAX_SIGNED_64
             ):
-                raise WidgetError("text-area.persistence: invalid scroll anchor")
+                raise WidgetError(
+                    translate(
+                        "widget.persistence.invalid_scroll_anchor",
+                        widget=Argument.text("text-area"),
+                    )
+                )
             anchor = self._normalized_anchor(_Anchor(line_id, wrap_row))
             self._top_line_id = anchor.line_id
             self._top_wrap_row = anchor.wrap_row

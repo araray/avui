@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+from avui._messages import Argument, translate
 from avui.errors import ArgumentError, LayoutError
 
 MAX_CELLS_VALUE = 1_000_000
@@ -34,7 +35,13 @@ class BoundUnit(str, Enum):
 def _checked(name: str, value: int, minimum: int, maximum: int) -> int:
     if type(value) is not int or not minimum <= value <= maximum:
         raise UnitError(
-            f"avui.layout: {name} value {value!r} out of range [{minimum}, {maximum}]"
+            translate(
+                "layout.units.value_out_of_range",
+                name=Argument.text(name),
+                value=Argument.number(value),
+                minimum=Argument.number(minimum),
+                maximum=Argument.number(maximum),
+            )
         )
     return value
 
@@ -98,16 +105,21 @@ class Length:
             _checked("fr weight", self.value, 1, MAX_FR_WEIGHT)
         elif self.kind in {LengthKind.AUTO, LengthKind.FILL}:
             if self.value != 0:
-                raise UnitError(f"{self.kind.value} has no numeric value")
+                raise UnitError(
+                    translate(
+                        "layout.units.no_numeric_value",
+                        kind=Argument.text(self.kind.value),
+                    )
+                )
         elif self.kind is LengthKind.MINMAX:
             if self.inner_kind is LengthKind.MINMAX:
-                raise UnitError("avui.layout: minmax cannot clamp another minmax")
+                raise UnitError(translate("layout.units.minmax_clamp"))
             _validate_inner(self.inner_kind, self.inner_value)
             if (
                 self.minimum.unit is self.maximum.unit
                 and self.minimum.value > self.maximum.value
             ):
-                raise UnitError("avui.layout: minmax minimum exceeds maximum")
+                raise UnitError(translate("layout.units.minmax_order"))
 
     @classmethod
     def cells(cls, value: int) -> Length:
@@ -138,7 +150,7 @@ class Length:
                 source="avui.layout.Length.minmax",
             )
         if inner.kind is LengthKind.MINMAX:
-            raise UnitError("avui.layout: minmax cannot clamp another minmax")
+            raise UnitError(translate("layout.units.minmax_clamp"))
         return cls(
             LengthKind.MINMAX,
             inner_kind=inner.kind,
@@ -171,9 +183,13 @@ def _validate_inner(kind: LengthKind, value: int) -> None:
         _checked("fr weight", value, 1, MAX_FR_WEIGHT)
     elif kind in {LengthKind.AUTO, LengthKind.FILL}:
         if value != 0:
-            raise UnitError(f"{kind.value} has no numeric value")
+            raise UnitError(
+                translate(
+                    "layout.units.no_numeric_value", kind=Argument.text(kind.value)
+                )
+            )
     else:
-        raise UnitError("avui.layout: minmax cannot nest")
+        raise UnitError(translate("layout.units.minmax_nest"))
 
 
 def _spell(kind: LengthKind, value: int) -> str:
@@ -191,8 +207,12 @@ class _Parser:
 
     def error(self, hint: str) -> UnitError:
         return UnitError(
-            f"avui.layout: invalid length {self.text!r} at character "
-            f"{self.position}: {hint}"
+            translate(
+                "layout.units.invalid_length",
+                text=Argument.text(self.text),
+                position=Argument.number(self.position),
+                reason=Argument.text(hint),
+            )
         )
 
     def skip_space(self) -> None:
@@ -212,16 +232,22 @@ class _Parser:
         while self.position < len(self.text) and "0" <= self.text[self.position] <= "9":
             self.position += 1
         if self.position == start:
-            raise self.error("expected a non-negative integer")
+            raise self.error(translate("layout.units.reason.expected_integer"))
         value = int(self.text[start : self.position])
         if value > 2_000_000_000:
-            raise self.error("integer literal out of range")
+            raise self.error(translate("layout.units.reason.integer_out_of_range"))
         return value
 
     def expect(self, character: str, context: str) -> None:
         self.skip_space()
         if self.position >= len(self.text) or self.text[self.position] != character:
-            raise self.error(f"expected {character!r} {context}")
+            raise self.error(
+                translate(
+                    "layout.units.reason.expected_character",
+                    character=Argument.text(repr(character)),
+                    context=Argument.text(context),
+                )
+            )
         self.position += 1
 
     def bound(self) -> Bound:
@@ -234,7 +260,7 @@ class _Parser:
             value = self.integer()
             self.expect(")", "closing percent bound")
             return Bound.percent(value)
-        raise self.error("expected a minmax bound: cells(n) or percent(p)")
+        raise self.error(translate("layout.units.reason.expected_bound"))
 
     def length(self, depth: int = 0) -> Length:
         self.skip_space()
@@ -254,7 +280,7 @@ class _Parser:
             if self.position < len(self.text) and (
                 self.text[self.position].isdigit() or self.text[self.position] in "()"
             ):
-                raise self.error("'*' is the complete 1fr shorthand")
+                raise self.error(translate("layout.units.reason.star_shorthand"))
             return Length.fr(1)
         if self.consume("auto"):
             return Length.auto()
@@ -262,7 +288,7 @@ class _Parser:
             return Length.fill()
         if self.consume("minmax("):
             if depth:
-                raise self.error("minmax cannot nest")
+                raise self.error(translate("layout.units.minmax_nest"))
             inner = self.length(1)
             self.expect(",", "between minmax inner unit and minimum")
             minimum = self.bound()
@@ -270,9 +296,7 @@ class _Parser:
             maximum = self.bound()
             self.expect(")", "closing minmax()")
             return Length.minmax(inner, minimum, maximum)
-        raise self.error(
-            "expected cells(n), percent(p), fr(w), '*', auto, fill, or minmax(...)"
-        )
+        raise self.error(translate("layout.units.reason.expected_unit"))
 
 
 def parse_length(text: str) -> Length:
@@ -285,11 +309,11 @@ def parse_length(text: str) -> Length:
     parser = _Parser(text)
     parser.skip_space()
     if parser.position == len(text):
-        raise UnitError("avui.layout: empty length spelling")
+        raise UnitError(translate("layout.units.empty_spelling"))
     result = parser.length()
     parser.skip_space()
     if parser.position != len(text):
-        raise parser.error("trailing characters after length")
+        raise parser.error(translate("layout.units.trailing_characters"))
     return result
 
 
@@ -317,7 +341,12 @@ def resolve_absolute(length: Length, available: int) -> int:
     elif kind is LengthKind.PERCENT:
         value = length.effective_value * max(available, 0) // 100
     else:
-        raise UnitError(f"avui.layout: {str(length)!r} has no standalone resolution")
+        raise UnitError(
+            translate(
+                "layout.units.no_standalone_resolution",
+                length=Argument.text(str(length)),
+            )
+        )
     if length.kind is LengthKind.MINMAX:
         minimum = resolve_bound(length.minimum, available)
         maximum = resolve_bound(length.maximum, available)
@@ -337,5 +366,5 @@ def length_to_json(length: Length) -> str:
 
 def length_from_json(value: Any) -> Length:
     if not isinstance(value, str):
-        raise UnitError("avui.layout: length JSON must be a spelling string")
+        raise UnitError(translate("layout.units.json_spelling_required"))
     return parse_length(value)

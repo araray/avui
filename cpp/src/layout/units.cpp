@@ -1,19 +1,51 @@
 // Layout units implementation (§5.4.1, AVUI-LAY-001).
+//
+// User-visible messages are catalog messages (AVUI-I18N-001/002): call sites
+// pass stable language-neutral message IDs with typed named arguments, and
+// the text renders through the embedded English domain catalog
+// (i18n_units_catalog.hpp, parity-checked against the canonical English
+// catalog by python/tests/test_domain_messages.py). Formatting is bounded
+// and ASCII-safe (AsciiLocalization); it never reads or mutates the process
+// locale (AVUI-I18N-004).
 #include <avui/layout/units.hpp>
 
 #include <algorithm>
+#include <string_view>
+#include <vector>
+
+#include <avui/i18n/catalog.hpp>
+#include <avui/i18n/format.hpp>
+#include <avui/i18n/formatting.hpp>
+#include <avui/i18n/locale.hpp>
+
+#include "i18n_units_catalog.hpp"
 
 namespace avui::layout {
 namespace {
+
+// English formatter over the embedded domain catalog. Function-local statics:
+// the catalog and formatter are immutable after load, and magic statics make
+// first use thread-safe. Never touches the process locale.
+std::string translate(std::string_view message_id,
+                      const i18n::MessageArguments& args = {}) {
+    static const i18n::AsciiLocalization localization;
+    static const i18n::CatalogChain chain(std::vector<i18n::Catalog>{
+        i18n::Catalog::from_json_text(detail::kLayoutUnitsCatalogJson)});
+    static const i18n::Formatter formatter(chain, localization,
+                                           i18n::Locale::parse("en"));
+    return formatter.format(message_id, args).text;
+}
 
 [[noreturn]] void fail(const std::string& msg) { throw UnitError(msg); }
 
 std::int32_t checked(const char* what, std::int32_t v, std::int32_t lo,
                      std::int32_t hi) {
     if (v < lo || v > hi) {
-        fail(std::string("avui::layout: ") + what + " value " +
-             std::to_string(v) + " out of range [" + std::to_string(lo) +
-             ", " + std::to_string(hi) + "]");
+        fail(translate("layout.units.value_out_of_range",
+                       {{"name", i18n::Argument::text(what)},
+                        {"value", i18n::Argument::number(v)},
+                        {"minimum", i18n::Argument::number(lo)},
+                        {"maximum", i18n::Argument::number(hi)}}));
     }
     return v;
 }
@@ -37,9 +69,12 @@ struct Parser {
         return false;
     }
     char peek() const { return pos < s.size() ? s[pos] : '\0'; }
-    [[noreturn]] void error(const std::string& hint) const {
-        fail("avui::layout: invalid length '" + std::string(s) + "' at byte " +
-             std::to_string(pos) + ": " + hint);
+    [[noreturn]] void error(const std::string& reason) const {
+        fail(translate("layout.units.invalid_length",
+                       {{"text", i18n::Argument::text(std::string(s))},
+                        {"position",
+                         i18n::Argument::number(static_cast<double>(pos))},
+                        {"reason", i18n::Argument::text(reason)}}));
     }
 
     std::int32_t integer() {
@@ -51,14 +86,14 @@ struct Parser {
             ++pos;
         }
         if (start == pos) {
-            error("expected a non-negative integer");
+            error(translate("layout.units.reason.expected_integer"));
         }
         // No sign, no fraction: fractional results never reach geometry.
         long long v = 0;
         for (std::size_t i = start; i < pos; ++i) {
             v = v * 10 + (s[i] - '0');
             if (v > 2'000'000'000LL) {
-                error("integer literal out of range");
+                error(translate("layout.units.reason.integer_out_of_range"));
             }
         }
         return static_cast<std::int32_t>(v);
@@ -67,7 +102,10 @@ struct Parser {
     void expect(char c, const char* what) {
         skip_ws();
         if (peek() != c) {
-            error(std::string("expected '") + c + "' " + what);
+            error(translate(
+                "layout.units.reason.expected_character",
+                {{"character", i18n::Argument::text(std::string("'") + c + "'")},
+                 {"context", i18n::Argument::text(what)}}));
         }
         ++pos;
     }
@@ -86,7 +124,7 @@ struct Parser {
             return Bound{Bound::Unit::Percent,
                          checked("percent bound", p, 0, kMaxPercentValue)};
         }
-        error("expected a minmax bound: cells(n) or percent(p)");
+        error(translate("layout.units.reason.expected_bound"));
     }
 
     Length length(int depth) {
@@ -109,7 +147,7 @@ struct Parser {
         if (consume("*")) {
             if (pos < s.size() && ((s[pos] >= '0' && s[pos] <= '9') ||
                                    s[pos] == '(' || s[pos] == ')')) {
-                error("'*' is the complete 1fr shorthand (§5.4.1)");
+                error(translate("layout.units.reason.star_shorthand"));
             }
             return Length::fr(1); // `*` = 1fr (AVUI-LAY-001)
         }
@@ -121,22 +159,20 @@ struct Parser {
         }
         if (consume("minmax(")) {
             if (depth > 0) {
-                error("minmax may clamp any of the other units but cannot "
-                      "nest (§5.4.1)");
+                error(translate("layout.units.minmax_nest"));
             }
             Length inner = length(1);
             if (inner.kind == LengthKind::MinMax) {
-                error("minmax cannot nest (§5.4.1)");
+                error(translate("layout.units.minmax_nest"));
             }
-            expect(',', "between minmax inner unit and min bound");
+            expect(',', "between minmax inner unit and minimum");
             const Bound lo = bound();
             expect(',', "between minmax bounds");
             const Bound hi = bound();
             expect(')', "closing minmax()");
             return Length::minmax(std::move(inner), lo, hi);
         }
-        error("expected cells(n), percent(p), fr(w), '*', auto, fill, or "
-              "minmax(...)");
+        error(translate("layout.units.reason.expected_unit"));
     }
 };
 
@@ -154,10 +190,10 @@ Length Length::fr(std::int32_t w) {
 }
 Length Length::minmax(Length inner, Bound lo, Bound hi) {
     if (inner.kind == LengthKind::MinMax) {
-        fail("avui::layout: minmax cannot clamp another minmax (§5.4.1)");
+        fail(translate("layout.units.minmax_clamp"));
     }
     if (lo.unit == hi.unit && lo.value > hi.value) {
-        fail("avui::layout: minmax min bound exceeds max bound");
+        fail(translate("layout.units.minmax_order"));
     }
     Length l;
     l.kind = LengthKind::MinMax;
@@ -172,12 +208,12 @@ Length parse_length(std::string_view text) {
     Parser p{text};
     p.skip_ws();
     if (p.pos == text.size()) {
-        fail("avui::layout: empty length spelling");
+        fail(translate("layout.units.empty_spelling"));
     }
     Length l = p.length(0);
     p.skip_ws();
     if (p.pos != text.size()) {
-        p.error("trailing characters after length");
+        p.error(translate("layout.units.trailing_characters"));
     }
     return l;
 }
@@ -236,9 +272,8 @@ std::int32_t resolve_absolute(const Length& l, std::int32_t available) {
     case LengthKind::Auto:
     case LengthKind::Fr:
     case LengthKind::Fill:
-        fail("avui::layout: '" + to_string(l) +
-             "' has no standalone resolution; it resolves through the "
-             "distribution algorithm (§5.4.3)");
+        fail(translate("layout.units.no_standalone_resolution",
+                       {{"length", i18n::Argument::text(to_string(l))}}));
     case LengthKind::MinMax:
         break; // unreachable: effective_kind unwraps MinMax
     }
@@ -257,7 +292,7 @@ nlohmann::json to_json(const Length& l) { return to_string(l); }
 
 Length length_from_json(const nlohmann::json& j) {
     if (!j.is_string()) {
-        fail("avui::layout: length JSON must be a canonical spelling string");
+        fail(translate("layout.units.json_spelling_required"));
     }
     return parse_length(j.get<std::string>());
 }

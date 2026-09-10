@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from avui._messages import translate
 from avui.core import Point, Rect, Size
 from avui.errors import ArgumentError, LayoutError
 
@@ -87,7 +88,7 @@ class LayoutEngineConfig:
     def __post_init__(self) -> None:
         if type(self.max_passes) is not int or self.max_passes < 0:
             raise ArgumentError(
-                "layout max_passes must be non-negative",
+                translate("layout.max_passes.invalid"),
                 parameter="max_passes",
                 source="avui.layout.LayoutEngineConfig",
                 context={"minimum": 0},
@@ -106,7 +107,7 @@ Snapshot = dict[str, PassSample]
 def _snapshot(node: LayoutNode, output: Snapshot) -> None:
     if node.identifier in output:
         raise LayoutError(
-            "duplicate layout node identifier",
+            translate("layout.node.duplicate"),
             context={"identifier": node.identifier},
             source="avui.layout.LayoutEngine.run",
             remediation="Assign a unique identifier to every node in the layout tree.",
