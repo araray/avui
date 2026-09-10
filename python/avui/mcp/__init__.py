@@ -2,10 +2,12 @@
 
 This package is the optional ``avui[mcp]`` adapter core. It is never imported
 by the AVUI core package: a minimal core install contains and imports none of
-it (file 10 §11.1.1 build gate). It only depends on the standard library and
-the protocol-neutral ``avui.control`` plane, so importing it is safe whenever
-``avui`` itself is installed, and the I04-declared extra only gates whether a
-host wires it up.
+it (file 10 §11.1.1 build gate). It only depends on the standard library, the
+protocol-neutral ``avui.control`` plane, and the structured extra-gate plumbing
+(``avui._extras``), so importing it is safe whenever ``avui`` itself is
+installed, and the I04-declared extra only gates whether a host wires it up.
+An export whose submodule cannot import is diagnosed as a structured
+missing-extra ``CapabilityError`` (AVUI-PY-025), never a bare ``ImportError``.
 
 Ownership: batch B04-MC/MP (adapter core); the wire transports (stdio,
 Streamable HTTP, justified WebSocket) are batch B04-MT and live in the
@@ -14,7 +16,7 @@ Streamable HTTP, justified WebSocket) are batch B04-MT and live in the
 
 from __future__ import annotations
 
-from importlib import import_module
+from avui._extras import gated_import
 
 _EXPORTS: dict[str, tuple[str, str]] = {
     "McpClientAdapter": ("adapter", "McpClientAdapter"),
@@ -81,17 +83,19 @@ __all__ = sorted(_EXPORTS)
 
 def __getattr__(name: str) -> object:
     """Lazily resolve exports so importing ``avui.mcp`` stays cheap."""
-    # Guarded import: a missing submodule cannot break the package import.
+    # Guarded import: a missing submodule cannot break the package import,
+    # and a genuine failure is diagnosed as a structured missing-extra
+    # error (AVUI-PY-025), never a bare ImportError.
     try:
         target = _EXPORTS[name]
     except KeyError as error:
         raise AttributeError(
             f"module {__name__!r} has no attribute {name!r}"
         ) from error
-    module = import_module(f".{target[0]}", __name__)
-    value = getattr(module, target[1])
-    globals()[name] = value
-    return value
+    value = gated_import("mcp", f"{__name__}.{target[0]}")
+    attr = getattr(value, target[1])
+    globals()[name] = attr
+    return attr
 
 
 def __dir__() -> list[str]:
