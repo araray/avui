@@ -163,6 +163,8 @@ class Frame final : public Widget {
     std::int64_t padding() const { return padding_.get(); }
     void set_padding(std::int64_t value) { padding_.set(value); }
 
+    nlohmann::json inspect() const override;
+
     Size on_measure(layout::LayoutContext& ctx, Size available) override;
     void on_arrange(layout::LayoutContext& ctx, Rect content) override;
     void paint(Painter& painter) const override;

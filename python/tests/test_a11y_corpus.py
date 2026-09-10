@@ -24,18 +24,9 @@ CORPUS = ROOT / "tests" / "a11y" / "corpus"
 
 # Findings documented for A1 (accessibility remediation) at this commit. Each
 # entry is (kind, case, path). New findings must fail the corpus; removing one
-# of these through remediation must update this tuple in the same commit.
-DOCUMENTED_FINDINGS: tuple[tuple[str, str, str], ...] = (
-    ("missing-field", "core/text-view-content-value", "value"),
-    ("mismatch", "core/text-view-content-value", "value"),
-    ("missing-field", "core/frame-title-name", "name"),
-    ("mismatch", "core/frame-title-name", "name"),
-    ("mismatch", "shell/status-bar-fields", "children"),
-    ("mismatch", "collections/table-grid", "children[2].name"),
-    ("mismatch", "collections/table-grid", "children[3].name"),
-    ("mismatch", "collections/table-row-coordinates", "children[1].table.rowIndex"),
-    ("mismatch", "collections/table-row-coordinates", "children[1].table.rowCount"),
-)
+# of these through remediation must update this tuple in the same commit. The
+# A1 remediation resolved every A0 finding, so the expected set is empty.
+DOCUMENTED_FINDINGS: tuple[tuple[str, str, str], ...] = ()
 
 
 def _document() -> dict[str, object]:

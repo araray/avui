@@ -1633,6 +1633,7 @@ nlohmann::json TextView::inspect() const {
     out["accessibility"] = {
         {"role", "log"},
         {"read_only", true},
+        {"value", buffer_->text()},
         {"description",
          search_query_.empty()
              ? nlohmann::json(nullptr)

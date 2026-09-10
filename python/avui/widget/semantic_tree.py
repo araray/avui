@@ -24,6 +24,7 @@ _VIRTUAL_COLLECTIONS: Final = (
     ("children", "group"),
     ("blocks", "article"),
     ("notifications", "status"),
+    ("fields", "status"),
 )
 
 

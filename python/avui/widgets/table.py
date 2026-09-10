@@ -3845,6 +3845,7 @@ class Table(DataWidget):
         for row in range(visible_range.first, visible_range.end):
             record = self._record_at(row)
             identity = self._identity_at(row)
+            row_key = _identity_json(identity)
             cells: list[dict[str, object]] = []
             for position, column_index in enumerate(visible_columns):
                 column = self._columns[column_index]
@@ -3867,7 +3868,10 @@ class Table(DataWidget):
             rows.append(
                 {
                     "role": "row",
-                    "row_key": _identity_json(identity),
+                    "name": row_key if isinstance(row_key, str) else "",
+                    "row_key": row_key,
+                    "row_index": row + 1,
+                    "row_count": len(self._indices),
                     "position_in_set": row + 1,
                     "set_size": len(self._indices),
                     "selected": self._row_selection.contains(identity),

@@ -51,7 +51,13 @@
       },
       "expected": {
         "role": "status",
-        "children": [{ "role": "status", "name": "INSPECT" }]
+        "children": [
+          {
+            "role": "status",
+            "name": "INSPECT",
+            "states": { "invalid": true, "busy": false }
+          }
+        ]
       },
       "required": ["role"]
     },

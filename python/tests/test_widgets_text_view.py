@@ -268,6 +268,7 @@ def test_search_commands_wrap_and_accessibility_use_grapheme_locations() -> None
     assert view.inspect()["accessibility"] == {
         "role": "log",
         "read_only": True,
+        "value": "alpha\nbeta alpha\nALPHA\nÄ\nä",
         "description": "3 matches for alpha",
     }
     assert runtime.widget_events[-1].type == "view.searched"

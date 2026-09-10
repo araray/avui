@@ -2110,6 +2110,7 @@ class TextView(DataWidget):
         output["accessibility"] = {
             "role": "log",
             "read_only": True,
+            "value": self._buffer.text,
             "description": (
                 None
                 if not self._search_query

@@ -563,8 +563,23 @@ nlohmann::json StatusBar::inspect() const {
     }
     out["status_bar"] = {{"field_count", specs_.size()},
                          {"fields", fields}};
+    nlohmann::json accessibility_fields = nlohmann::json::array();
+    for (std::size_t index = 0; index < specs_.size(); ++index) {
+        nlohmann::json record = fields[index];
+        const PresentationState state = specs_[index].state;
+        // Semantic projection of field presentation states (AVUI-A11Y-007):
+        // error is exposed as invalid and loading as busy so the states never
+        // rely on color alone.
+        if (state == PresentationState::Error) {
+            record["error"] = true;
+        }
+        if (state == PresentationState::Loading) {
+            record["busy"] = true;
+        }
+        accessibility_fields.push_back(std::move(record));
+    }
     out["accessibility"] = {{"role", "status"},
-                            {"fields", std::move(fields)}};
+                            {"fields", std::move(accessibility_fields)}};
     return out;
 }
 

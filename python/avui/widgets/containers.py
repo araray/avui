@@ -1458,6 +1458,16 @@ class Frame(_ClippedContainer):
     def set_padding(self, value: int) -> bool:
         return self._padding.set(value)
 
+    def inspect(self) -> dict[str, Any]:
+        output = super().inspect()
+        output["frame"] = {
+            "title": self.title,
+            "footer": self.footer,
+            "padding": self.padding,
+        }
+        output["accessibility"] = {"name": self.title}
+        return output
+
     @property
     def style_parts(self) -> tuple[str, ...]:
         return ("border", "title", "footer")
