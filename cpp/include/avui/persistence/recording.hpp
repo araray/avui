@@ -156,6 +156,7 @@ struct RecordingMetadata {
   std::uint64_t capability_profiles = 0;
   std::uint64_t clock_ticks = 0;
   std::uint64_t frames = 0;
+  std::uint64_t semantic_snapshots = 0;
   bool truncated = false;
   bool redaction_applied = false;
   std::uint64_t size_bytes = 0;
@@ -180,6 +181,14 @@ struct ReconstructionSection {
   nlohmann::json document = nullptr;
 };
 
+// One semantic-tree snapshot (avui.semantic/v1) captured at a display-frame
+// boundary; `sequence`/`tick_ms` mirror the aligned clock entry.
+struct SemanticSnapshot {
+  std::uint64_t sequence = 0;
+  std::uint64_t tick_ms = 0;
+  nlohmann::json tree = nullptr;
+};
+
 struct LoadedRecording {
   nlohmann::json header;
   std::vector<Event> inputs;
@@ -188,6 +197,9 @@ struct LoadedRecording {
       capabilities;
   std::vector<std::pair<std::uint64_t, std::uint64_t>> clock;
   std::vector<DisplayList> display;
+  // Optional (AVUI-A11Y-004): semantic-tree snapshots captured at frame
+  // boundaries, sequence-aligned with the display stream.
+  std::vector<SemanticSnapshot> semantic;
   std::optional<ReconstructionSection> reconstruction;
   bool truncated = false;
   bool redaction_applied = false;
@@ -225,11 +237,18 @@ public:
   bool capture_capabilities(std::uint64_t sequence,
                             const backend::CapabilityProfile &profile);
   bool capture_frame(std::uint64_t tick_ms, const DisplayList &frame);
+  // Capture one semantic-tree snapshot (avui.semantic/v1) at a display-frame
+  // boundary (AVUI-A11Y-004). The document is redacted with the shared
+  // key filter before retention; `sequence`/`tick_ms` must mirror the
+  // aligned display/clock entry. Returns false when the recording is full.
+  bool capture_semantic(std::uint64_t sequence, std::uint64_t tick_ms,
+                        const nlohmann::json &document);
 
   bool truncated() const noexcept { return truncated_; }
   bool redaction_applied() const noexcept { return redaction_applied_; }
   bool finalized() const noexcept { return finalized_; }
   std::uint64_t frames() const noexcept { return frame_count_; }
+  std::uint64_t semantic_count() const noexcept { return semantic_count_; }
 
   // Crash-safe cleanup: the recording can never be finalized after a
   // cancel, and no further capture is accepted. Idempotent.
@@ -261,6 +280,7 @@ private:
   std::size_t max_bytes_ = kDefaultMaxRecordingBytes;
   std::uint64_t size_bytes_ = 0;
   std::uint64_t frame_count_ = 0;
+  std::uint64_t semantic_count_ = 0;
   bool truncated_ = false;
   bool redaction_applied_ = false;
   bool finalized_ = false;

@@ -2192,6 +2192,7 @@
         "avui::persistence::RecordingMetadata",
         "avui::persistence::RecordingOptions",
         "avui::persistence::RecordingWriter",
+        "avui::persistence::SemanticSnapshot",
         "avui::persistence::decode_recording",
         "avui::persistence::kDefaultMaxRecordingBytes",
         "avui::persistence::kMinimumMaxRecordingBytes",
@@ -3861,10 +3862,10 @@
     "apiStability": {
       "internal": 10,
       "provisional": 786,
-      "stable": 1609
+      "stable": 1610
     },
     "headers": 207,
-    "symbols": 2405,
+    "symbols": 2406,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
@@ -13430,6 +13431,12 @@
       "header": "avui/persistence/migration.hpp",
       "kind": "alias",
       "name": "avui::persistence::SectionValidator"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/persistence/recording.hpp",
+      "kind": "struct",
+      "name": "avui::persistence::SemanticSnapshot"
     },
     {
       "apiStability": "stable",

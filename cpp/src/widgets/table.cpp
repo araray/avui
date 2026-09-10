@@ -3098,7 +3098,10 @@ nlohmann::json Table::inspect() const {
         }
         rows.push_back({
             {"role", "row"},
+            {"name", row_key.is_string() ? row_key.get<std::string>() : ""},
             {"row_key", row_key},
+            {"row_index", row + 1},
+            {"row_count", indices_.size()},
             {"position_in_set", row + 1},
             {"set_size", indices_.size()},
             {"selected", row_selection_.contains(row_key)},
