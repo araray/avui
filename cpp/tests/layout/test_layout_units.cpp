@@ -3,6 +3,8 @@
 // string round-trips, and the JSON form used by inspection records.
 #include <gtest/gtest.h>
 
+#include <string>
+
 #include <avui/layout/units.hpp>
 
 namespace avui::layout {
@@ -52,6 +54,41 @@ TEST(LayoutUnits, ParseErrors) {
                                 Bound{Bound::Unit::Cells, 2}),
                  UnitError); // min > max in the same unit
     EXPECT_THROW(Length::cells(kMaxCellsValue + 1), UnitError);
+}
+
+TEST(LayoutUnits, MigratedCatalogMessages) {
+    // The user-visible UnitError text is a catalog message (AVUI-I18N-001/002):
+    // these expectations record the semantic message ID behind each string.
+    const auto message = [](auto&& thunk) {
+        try {
+            thunk();
+        } catch (const UnitError& error) {
+            return std::string(error.what());
+        }
+        return std::string();
+    };
+    // layout.units.invalid_length + layout.units.reason.expected_character
+    EXPECT_EQ(message([] { parse_length("cells(3.5)"); }),
+              "invalid length cells(3.5) at character 7: expected ')' "
+              "closing cells()");
+    // layout.units.value_out_of_range
+    EXPECT_EQ(message([] { Length::cells(kMaxCellsValue + 1); }),
+              "cells value 1000001 out of range [0, 1000000]");
+    // layout.units.minmax_order
+    EXPECT_EQ(message([] {
+                  Length::minmax(Length::auto_(),
+                                 Bound{Bound::Unit::Cells, 5},
+                                 Bound{Bound::Unit::Cells, 2});
+              }),
+              "minmax minimum exceeds maximum");
+    // layout.units.empty_spelling
+    EXPECT_EQ(message([] { parse_length(""); }), "empty length spelling");
+    // layout.units.no_standalone_resolution
+    EXPECT_EQ(message([] { resolve_absolute(Length::fill(), 10); }),
+              "fill has no standalone resolution");
+    // layout.units.json_spelling_required
+    EXPECT_EQ(message([] { length_from_json(nlohmann::json(42)); }),
+              "length JSON must be a spelling string");
 }
 
 TEST(LayoutUnits, ResolveCellsAndPercent) {

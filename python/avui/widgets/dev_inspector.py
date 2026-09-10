@@ -19,6 +19,7 @@ selection resolves through the same file-04 hit-testing the input path uses.
 from __future__ import annotations
 
 from avui.core import Point, Size
+from avui._messages import Argument, translate
 from avui.errors import ArgumentError
 from avui.render import Painter
 from avui.widget import (
@@ -52,8 +53,11 @@ _MAX_ROW_CELLS = 256
 def _check_view(value: str) -> str:
     if not isinstance(value, str) or value not in VIEW_CHOICES:
         raise WidgetError(
-            f"dev-inspector.view: unknown view {value!r} "
-            f"(choose one of {sorted(VIEW_CHOICES)})"
+            translate(
+                "widget.inspector.unknown_view",
+                view=Argument.text(repr(value)),
+                choices=Argument.text(str(sorted(VIEW_CHOICES))),
+            )
         )
     return value
 
@@ -61,7 +65,10 @@ def _check_view(value: str) -> str:
 def _check_bounded(value: str, parameter: str) -> str:
     if not isinstance(value, str) or len(value) > 256 or "\x00" in value:
         raise WidgetError(
-            f"dev-inspector.{parameter}: value must be bounded text without NUL"
+            translate(
+                "widget.inspector.bounded_text",
+                parameter=Argument.text(parameter),
+            )
         )
     return value
 
@@ -73,9 +80,11 @@ def _check_query(value: str) -> str:
         detail = (
             compiled.diagnostics[0].message
             if compiled.diagnostics
-            else "invalid query"
+            else translate("widget.inspector.query_unparsable")
         )
-        raise WidgetError(f"dev-inspector.filter: invalid tag query: {detail}")
+        raise WidgetError(
+            translate("widget.inspector.invalid_query", detail=Argument.text(detail))
+        )
     return value
 
 

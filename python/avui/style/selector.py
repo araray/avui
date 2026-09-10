@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import unicodedata
 
+from avui._messages import Argument, translate
 from avui.errors import ArgumentError
 from avui.tags import (
     MAX_QUERY_DEPTH,
@@ -19,10 +20,7 @@ from avui.tags import (
 )
 
 _TRIM_WHITESPACE = " \t\r\n\v\f"
-_SURFACE_HINT = (
-    "use Type, .class, #id, :pseudo-state, and whitespace descendant "
-    "composition, for example 'Dialog Button.metrics:disabled'"
-)
+_SURFACE_HINT = translate("style.selector.hint.surface")
 
 
 def _is_ident_char(character: str) -> bool:
@@ -83,11 +81,15 @@ def _parse_compound(
             "style.selector.surface",
             text,
             position,
-            f"compound must begin with a Type, '.', '#', or ':'; got {first!r}",
+            translate("style.selector.bad_start", first=Argument.text(repr(first))),
             _SURFACE_HINT,
         )
 
-    labels = {"#": "widget ID", ".": "class name", ":": "pseudo-state"}
+    labels = {
+        "#": translate("style.selector.label.id"),
+        ".": translate("style.selector.label.class"),
+        ":": translate("style.selector.label.pseudo_state"),
+    }
     while position < end:
         delimiter = text[position]
         label = labels.get(delimiter)
@@ -97,7 +99,10 @@ def _parse_compound(
                 "style.selector.surface",
                 text,
                 position,
-                f"character {delimiter!r} is outside the style selector surface",
+                translate(
+                    "style.selector.character_outside_surface",
+                    delimiter=Argument.text(repr(delimiter)),
+                ),
                 _SURFACE_HINT,
             )
         position += 1
@@ -110,7 +115,11 @@ def _parse_compound(
                 "style.selector.parse",
                 text,
                 start,
-                f"expected {label} after {delimiter!r}",
+                translate(
+                    "style.selector.expected_after",
+                    label=Argument.text(label),
+                    delimiter=Argument.text(repr(delimiter)),
+                ),
                 _SURFACE_HINT,
             )
         piece = text[start:position]
@@ -123,7 +132,7 @@ def _parse_compound(
             "style.selector.parse",
             text,
             begin,
-            "empty selector compound",
+            translate("style.selector.empty_compound"),
             _SURFACE_HINT,
         )
     return ",".join(pieces), None
@@ -163,7 +172,7 @@ def compile_selector(
         )
 
     if not normalized_input:
-        surface_error("style.selector.parse", 0, "selector is empty")
+        surface_error("style.selector.parse", 0, translate("style.selector.empty"))
         return SelectorResult(None, tuple(diagnostics), "")
     newlines = [
         position
@@ -174,14 +183,16 @@ def compile_selector(
         surface_error(
             "style.selector.crlf",
             min(newlines),
-            "selector contains a line break",
+            translate("style.selector.crlf"),
         )
         return SelectorResult(None, tuple(diagnostics), normalized_input)
     if len(normalized_input) > MAX_QUERY_LENGTH:
         surface_error(
             "style.selector.length",
             MAX_QUERY_LENGTH,
-            "selector exceeds the 512-character bound",
+            translate(
+                "style.selector.too_long", limit=Argument.number(MAX_QUERY_LENGTH)
+            ),
         )
         return SelectorResult(None, tuple(diagnostics), normalized_input)
 
@@ -202,8 +213,12 @@ def compile_selector(
         surface_error(
             "style.selector.depth",
             spans[MAX_QUERY_DEPTH][0],
-            "descendant chain has more than 8 compounds",
-            "flatten the selector; descendant chains are bounded at 8",
+            translate(
+                "style.selector.too_deep", limit=Argument.number(MAX_QUERY_DEPTH)
+            ),
+            translate(
+                "style.selector.hint.flatten", limit=Argument.number(MAX_QUERY_DEPTH)
+            ),
         )
 
     compounds: list[Matcher] = []

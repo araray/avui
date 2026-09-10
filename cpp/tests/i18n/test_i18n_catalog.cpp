@@ -55,7 +55,8 @@ TEST(I18nCatalog, CanonicalEnglishCatalogLoads) {
   EXPECT_EQ(catalog.language(), "en");
   EXPECT_EQ(catalog.version(), "1.0.0");
   EXPECT_TRUE(catalog.fallback().empty());
-  // Lower bound: wave-1 domain migrations append catalog entries.
+  // 14 foundation entries; wave-1 batches add domain entries (the migrated
+  // semantic IDs are recorded in python/tests/test_domain_messages.py).
   EXPECT_GE(catalog.size(), std::size_t{14});
 }
 

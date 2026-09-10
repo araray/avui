@@ -31,6 +31,8 @@ def test_canonical_english_catalog_loads() -> None:
     assert catalog.language == "en"
     assert catalog.version == "1.0.0"
     assert catalog.fallback == ()
+    # The migrated semantic IDs are recorded in
+    # python/tests/test_domain_messages.py.
     assert len(catalog) >= 14  # wave-1 batches add domain entries
 
 
