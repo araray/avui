@@ -1894,6 +1894,19 @@
     },
     {
       "apiStability": "stable",
+      "path": "avui/messages.hpp",
+      "symbols": [
+        "avui::messages::default_catalog_path",
+        "avui::messages::english_catalog",
+        "avui::messages::english_chain",
+        "avui::messages::localization_service",
+        "avui::messages::translate",
+        "avui::messages::translate_with"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "stable",
       "path": "avui/observability/fields.hpp",
       "symbols": [
         "avui::observability::ObservabilityError",
@@ -2192,6 +2205,7 @@
         "avui::persistence::RecordingMetadata",
         "avui::persistence::RecordingOptions",
         "avui::persistence::RecordingWriter",
+        "avui::persistence::SemanticSnapshot",
         "avui::persistence::decode_recording",
         "avui::persistence::kDefaultMaxRecordingBytes",
         "avui::persistence::kMinimumMaxRecordingBytes",
@@ -3927,14 +3941,14 @@
     "apiStability": {
       "internal": 10,
       "provisional": 838,
-      "stable": 1609
+      "stable": 1616
     },
-    "headers": 209,
-    "symbols": 2457,
+    "headers": 210,
+    "symbols": 2464,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 209,
+      "public-cpp-api": 210,
       "stable-c-abi": 0
     }
   },
@@ -12335,6 +12349,42 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/messages.hpp",
+      "kind": "function",
+      "name": "avui::messages::default_catalog_path"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/messages.hpp",
+      "kind": "function",
+      "name": "avui::messages::english_catalog"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/messages.hpp",
+      "kind": "function",
+      "name": "avui::messages::english_chain"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/messages.hpp",
+      "kind": "function",
+      "name": "avui::messages::localization_service"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/messages.hpp",
+      "kind": "function",
+      "name": "avui::messages::translate"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/messages.hpp",
+      "kind": "function",
+      "name": "avui::messages::translate_with"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/render/style.hpp",
       "kind": "function",
       "name": "avui::nearest_system_16"
@@ -13496,6 +13546,12 @@
       "header": "avui/persistence/migration.hpp",
       "kind": "alias",
       "name": "avui::persistence::SectionValidator"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/persistence/recording.hpp",
+      "kind": "struct",
+      "name": "avui::persistence::SemanticSnapshot"
     },
     {
       "apiStability": "stable",

@@ -25,6 +25,8 @@
 #include <vector>
 
 #include <avui/i18n/catalog.hpp>
+
+#include <avui/i18n/i18n_artifacts.generated.hpp>
 #include <avui/i18n/format.hpp>
 #include <avui/i18n/formatting.hpp>
 #include <avui/i18n/locale.hpp>
@@ -68,11 +70,20 @@ inline std::string default_catalog_path() {
 
 inline const i18n::CatalogChain &english_chain() {
   static const i18n::CatalogChain chain([] {
-    std::ifstream stream(default_catalog_path(), std::ios::binary);
-    std::ostringstream buffer;
-    buffer << stream.rdbuf();
-    return std::vector<i18n::Catalog>{
-        i18n::Catalog::from_json_text(buffer.str())};
+    // The canonical English catalog is embedded at build time so installed
+    // and test-tree builds need no source checkout; AVUI_CATALOG_PATH still
+    // overrides it for hosts that supply their own catalog.
+    if (const char *override_path = std::getenv("AVUI_CATALOG_PATH")) {
+      if (*override_path != '\0') {
+        std::ifstream stream(override_path, std::ios::binary);
+        std::ostringstream buffer;
+        buffer << stream.rdbuf();
+        return std::vector<i18n::Catalog>{
+            i18n::Catalog::from_json_text(buffer.str())};
+      }
+    }
+    return std::vector<i18n::Catalog>{i18n::Catalog::from_json_text(
+        std::string(i18n::generated::kEnglishCatalogJson))};
   }());
   return chain;
 }

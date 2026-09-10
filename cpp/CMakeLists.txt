@@ -93,6 +93,17 @@ configure_file(
     src/config/config_artifacts.generated.hpp.in
     "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/config/config_artifacts.generated.hpp"
     @ONLY)
+set(AVUI_I18N_CATALOG_PATH
+    "${CMAKE_CURRENT_SOURCE_DIR}/../resources/i18n/avui.catalog.en.v1.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${AVUI_I18N_CATALOG_PATH}")
+file(READ "${AVUI_I18N_CATALOG_PATH}" AVUI_I18N_CATALOG_JSON)
+file(MAKE_DIRECTORY
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/i18n")
+configure_file(
+    src/i18n/i18n_artifacts.generated.hpp.in
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/i18n/i18n_artifacts.generated.hpp"
+    @ONLY)
 file(MAKE_DIRECTORY
     "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/control")
 configure_file(
