@@ -2,7 +2,9 @@
 // AVUI-CFG-026). Validation and construction remain off-terminal; the ANSI/VT
 // backend is acquired only after a clean plan and visible trust classification.
 #include "avui_doctor.hpp"
+<<<<<<< HEAD
 #include "cli/cli_l10n.hpp"
+#include "terminal_recovery.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -50,7 +52,7 @@ using avui::cli::l10n::translate;
 using avui::config::TrustStance;
 using avui::i18n::Argument;
 
-enum class RunnerMode { Run, ExplainLayout, Doctor };
+enum class RunnerMode { Run, ExplainLayout, Doctor, ResetTerminal };
 enum class OutputFormat { Text, Json };
 
 class UsageError : public std::runtime_error {
@@ -109,6 +111,7 @@ void print_usage(std::ostream &stream) {
             "                [--plugin-path PATH]... [--hardened-plugins]\n"
             "                [--render-once | --safe-mode]"
             " [--crash-report PATH] [--export-diagnostics PATH]\n"
+            "       avui-run --reset-terminal\n"
             "       avui-run CONFIG --explain-layout "
             "[--widget SELECTOR] [--format {text,json}]\n"
             "       avui-run --doctor [--plugin-path PATH]... "
@@ -290,6 +293,13 @@ Options parse_options(int argc, char **argv) {
         }
         mode_selected = true;
         options.mode = RunnerMode::Doctor;
+      } else if (name == "--reset-terminal") {
+        require_boolean_option(name, attached);
+        if (mode_selected) {
+          throw UsageError("runner modes are mutually exclusive");
+        }
+        mode_selected = true;
+        options.mode = RunnerMode::ResetTerminal;
       } else if (name == "--format") {
         options.format =
             parse_format(take_value(index, argc, argv, name, attached));
@@ -313,12 +323,18 @@ Options parse_options(int argc, char **argv) {
     options.config = argument;
   }
   if (!options.help) {
-    if (options.mode == RunnerMode::Doctor && !options.config.empty()) {
+<<<<<<< HEAD
+    if ((options.mode == RunnerMode::Doctor ||
+         options.mode == RunnerMode::ResetTerminal) &&
+        !options.config.empty()) {
       throw UsageError(translate(
           "cli.dispatch.config_refused",
-          {{"command", Argument::text("--doctor")}}));
+          {{"command", Argument::text(options.mode == RunnerMode::Doctor
+                                          ? "--doctor"
+                                          : "--reset-terminal")}}));
     }
-    if (options.mode != RunnerMode::Doctor && options.config.empty()) {
+    if (options.mode != RunnerMode::Doctor &&
+        options.mode != RunnerMode::ResetTerminal && options.config.empty()) {
       throw UsageError(translate("cli.run.config_required"));
     }
   }
@@ -357,6 +373,18 @@ Options parse_options(int argc, char **argv) {
        !options.arguments.empty() || options.widget_selector.has_value() ||
        options.hardened_plugins)) {
     throw UsageError(translate("cli.run.doctor_flags"));
+  }
+  if (options.mode == RunnerMode::ResetTerminal &&
+      (options.render_once || options.safe_mode || options.fps.has_value() ||
+       options.ascii || options.colors.has_value() ||
+       options.theme.has_value() || options.profile.has_value() ||
+       options.trust.has_value() || options.no_shell || options.strict ||
+       options.state.has_value() || options.no_persist ||
+       !options.arguments.empty() || options.widget_selector.has_value() ||
+       options.format.has_value() || options.crash_report.has_value() ||
+       options.diagnostics_export.has_value() || options.hardened_plugins ||
+       !options.plugin_paths.empty())) {
+    throw UsageError("--reset-terminal takes no other options");
   }
   return options;
 }
@@ -990,6 +1018,46 @@ std::string plan_application_version(const nlohmann::json &application) {
              : "0.0.0";
 }
 
+// AVUI-REL-013/014: the interactive lifetime of the runner is covered by the
+// emergency restoration handlers. Installation happens before the terminal is
+// acquired (so the descriptor is still pristine) and the handlers are removed
+// on every exit path — restoration-before-diagnostics ordering stays with the
+// in-process owner (RuntimeSession), while the emergency layer only covers
+// what in-process restoration cannot reach: fatal signals and teardown that
+// never returns (watchdog).
+class EmergencyRestoreGuard {
+public:
+  EmergencyRestoreGuard() {
+    avui::cli::recovery::EmergencyRestoreOptions emergency;
+    emergency.output_fd = 1;
+    installed_ = avui::cli::recovery::install_emergency_terminal_restore(
+        emergency);
+    if (!installed_) {
+      std::cerr << "avui: emergency terminal restoration could not be "
+                   "installed\n";
+    }
+  }
+  ~EmergencyRestoreGuard() {
+    avui::cli::recovery::disarm_emergency_watchdog();
+    if (installed_) {
+      avui::cli::recovery::remove_emergency_terminal_restore();
+    }
+  }
+  EmergencyRestoreGuard(const EmergencyRestoreGuard &) = delete;
+  EmergencyRestoreGuard &operator=(const EmergencyRestoreGuard &) = delete;
+
+  bool installed() const { return installed_; }
+  static void arm_watchdog() {
+    (void)avui::cli::recovery::arm_emergency_watchdog();
+  }
+  static void disarm_watchdog() {
+    avui::cli::recovery::disarm_emergency_watchdog();
+  }
+
+private:
+  bool installed_ = false;
+};
+
 int write_fatal_crash_report(
     const Options &options, const nlohmann::json &application,
     const std::exception &error, int exit_code, std::string lifecycle_state,
@@ -1023,6 +1091,20 @@ int write_fatal_crash_report(
 }
 
 int run(const Options &options) {
+  if (options.mode == RunnerMode::ResetTerminal) {
+    // AVUI-REL-014: explicit repair path for a terminal left corrupted when
+    // in-process restoration failed or was never reached. Side-effect
+    // bounded: sane termios plus the restoration sequence, nothing else.
+    const avui::cli::recovery::TerminalResetResult result =
+        avui::cli::recovery::reset_terminal_fds(/*input_fd=*/0,
+                                                /*output_fd=*/1);
+    if (!result.ok) {
+      std::cerr << "avui: terminal reset failed: " << result.detail << '\n';
+      return 2;
+    }
+    std::cout << "avui: terminal reset: " << result.detail << '\n';
+    return 0;
+  }
   if (options.mode == RunnerMode::Doctor) {
     const nlohmann::json report =
         avui::cli::build_doctor_report(options.plugin_paths);
@@ -1182,6 +1264,23 @@ int run(const Options &options) {
   const nlohmann::json crash_application =
       result.plan->value.at("application");
 
+  // AVUI-REL-013/014: emergency restoration covers the interactive lifetime
+  // only; tooling modes never touch the terminal.
+  std::optional<EmergencyRestoreGuard> emergency_guard;
+  if (!explain_layout && !render_once) {
+    emergency_guard.emplace();
+  }
+  const auto arm_exit_watchdog = [&emergency_guard] {
+    if (emergency_guard.has_value()) {
+      EmergencyRestoreGuard::arm_watchdog();
+    }
+  };
+  const auto disarm_exit_watchdog = [&emergency_guard] {
+    if (emergency_guard.has_value()) {
+      EmergencyRestoreGuard::disarm_watchdog();
+    }
+  };
+
   std::unique_ptr<avui::config::DeclarativeRuntimeHost> host;
   try {
     configure_theme_override(options, *result.source.document, host_config);
@@ -1232,6 +1331,15 @@ int run(const Options &options) {
       }
     } else {
       host->run();
+      // Exit path: the watchdog bounds orderly teardown (scope teardown,
+      // worker/process/plugin/transport shutdown, backend restoration) by
+      // the ceiling; a stuck teardown is abandoned by the emergency path
+      // (AVUI-REL-015 last resort). Restoration completes before any
+      // further output leaves the process.
+      arm_exit_watchdog();
+      host.reset();
+      disarm_exit_watchdog();
+      return 0;
     }
   } catch (const UsageError &) {
     throw;
@@ -1249,10 +1357,14 @@ int run(const Options &options) {
       const std::vector<std::string> diagnostics =
           host == nullptr ? std::vector<std::string>{} : host->diagnostics();
       // RuntimeSession restores on the throwing path; destroying the host here
-      // completes all remaining cleanup before diagnostics touch stderr.
+      // completes all remaining cleanup before diagnostics touch stderr. The
+      // watchdog bounds that teardown (AVUI-REL-015 last resort).
+      arm_exit_watchdog();
       host.reset();
-      return write_fatal_crash_report(options, crash_application, error, 2,
-                                      lifecycle_state, diagnostics);
+      const int exit_code = write_fatal_crash_report(
+          options, crash_application, error, 2, lifecycle_state, diagnostics);
+      disarm_exit_watchdog();
+      return exit_code;
     }
     std::cerr << "avui: "
               << translate("cli.run.runtime_environment_failure",
