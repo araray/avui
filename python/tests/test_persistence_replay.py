@@ -215,6 +215,55 @@ def test_declarative_recording_embeds_document_and_replays_exactly(
     assert document["reconstruction"]["kind"] == "declarative"
 
 
+def test_recording_captures_semantic_trees_at_frame_boundaries(
+    tmp_path: Path,
+) -> None:
+    recording_path = _record_probe(tmp_path)
+    recording = load_recording(recording_path)
+
+    assert recording.metadata.semantic_snapshots == len(recording.semantic) == 3
+    assert [sequence for sequence, _tick, _tree in recording.semantic] == [
+        frame.seq for frame in recording.display
+    ]
+    assert [tick for _sequence, tick, _tree in recording.semantic] == [
+        tick for _sequence, tick in recording.clock
+    ]
+    for _sequence, _tick, tree in recording.semantic:
+        assert tree["$schema"] == "avui.semantic/v1"
+
+    result = replay_recording(recording)
+    assert result.ok is True
+    assert result.outcome == OUTCOME_VERIFIED
+    assert result.frames_verified == 3
+
+
+def test_altered_stored_semantic_tree_diverges_under_reconstruction(
+    tmp_path: Path,
+) -> None:
+    recording_path = _record_probe(tmp_path)
+
+    def alter(document: dict[str, object]) -> None:
+        streams = document["streams"]
+        assert isinstance(streams, dict)
+        entries = streams["semantic"]
+        assert isinstance(entries, list) and entries
+        tree = entries[0]["tree"]
+        assert isinstance(tree, dict)
+        roots = tree["roots"]
+        assert isinstance(roots, list) and roots
+        roots[0]["name"] = "tampered semantic name"
+
+    altered_path = _resign(recording_path, alter, name="altered-semantic")
+    altered = load_recording(altered_path)
+
+    assert verify_recording(altered).outcome == OUTCOME_VERIFIED_STORED
+    result = replay_recording(altered)
+    assert result.ok is False
+    assert result.outcome == OUTCOME_DIVERGED
+    assert result.reason is not None
+    assert "semantic tree" in result.reason
+
+
 def test_altered_stored_frame_passes_stored_verification_but_fails_reconstruction(
     tmp_path: Path,
 ) -> None:

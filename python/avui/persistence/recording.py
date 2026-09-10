@@ -48,7 +48,18 @@ REPLAY_METADATA_SCHEMA: Final = "avui.replay-metadata/v1"
 DEFAULT_MAX_RECORDING_BYTES: Final = 256 * 1024 * 1024
 MINIMUM_MAX_RECORDING_BYTES: Final = 16 * 1024
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-_STREAM_NAMES = ("inputs", "providers", "capabilities", "clock", "display")
+_STREAM_NAMES: Final[tuple[str, ...]] = (
+    "inputs",
+    "providers",
+    "capabilities",
+    "clock",
+    "display",
+)
+# A1 (AVUI-A11Y-004): optional semantic-tree snapshot stream. The key is
+# emitted once a snapshot is captured and accepted as absent on load, so
+# recordings written before the stream existed still load.
+_SEMANTIC_STREAM_NAME: Final[str] = "semantic"
+SEMANTIC_SNAPSHOT_SCHEMA: Final = "avui.semantic/v1"
 
 # Replay mode selector and reconstruction kinds (ADR-0003 §1/§6).
 REPLAY_MODE_AUTO: Final = "auto"
@@ -189,11 +200,24 @@ class RecordingMetadata:
     frames: int
     truncated: bool
     redaction_applied: bool
+    semantic_snapshots: int
     size_bytes: int
     reconstructable: bool = False
     reconstruction_redacted: bool = False
 
     def to_json(self) -> dict[str, JsonValue]:
+        streams: dict[str, JsonValue] = {
+            "inputs": self.input_events,
+            "providers": self.provider_samples,
+            "capabilities": self.capability_profiles,
+            "clock": self.clock_ticks,
+            "display": self.frames,
+        }
+        if self.semantic_snapshots:
+            # Mirrors the optional envelope stream: the count appears only
+            # once a semantic snapshot exists, so a recording without
+            # semantic capture keeps the pre-A11Y-004 metadata document.
+            streams["semantic"] = self.semantic_snapshots
         return {
             "$schema": RECORDING_METADATA_SCHEMA,
             "path": None if self.path is None else str(self.path),
@@ -207,13 +231,7 @@ class RecordingMetadata:
                 "version": self.implementation_version,
             },
             "configuration_digest": self.configuration_digest,
-            "streams": {
-                "inputs": self.input_events,
-                "providers": self.provider_samples,
-                "capabilities": self.capability_profiles,
-                "clock": self.clock_ticks,
-                "display": self.frames,
-            },
+            "streams": streams,
             "truncated": self.truncated,
             "redaction_applied": self.redaction_applied,
             "size_bytes": self.size_bytes,
@@ -230,6 +248,7 @@ class LoadedRecording:
     capabilities: tuple[tuple[int, CapabilityProfile], ...]
     clock: tuple[tuple[int, int], ...]
     display: tuple[DisplayList, ...]
+    semantic: tuple[tuple[int, int, dict[str, JsonValue]], ...]
     truncated: bool
     redaction_applied: bool
     size_limit: int
@@ -258,6 +277,7 @@ class LoadedRecording:
             len(self.display),
             self.truncated,
             self.redaction_applied,
+            len(self.semantic),
             self.size_bytes,
             reconstruction.reconstructable if reconstruction else False,
             reconstruction.redacted if reconstruction else False,
@@ -372,7 +392,9 @@ class ApplicationRecorder:
         if wall_clock_observed:
             header["determinism"] = {"wall_clock_observed": True}
         self._header = header
-        self._streams: dict[str, list[JsonValue]] = {name: [] for name in _STREAM_NAMES}
+        self._streams: dict[str, list[JsonValue]] = {
+            name: [] for name in (*_STREAM_NAMES, _SEMANTIC_STREAM_NAME)
+        }
         self._max_bytes = max_bytes
         self._truncated = False
         self._last_capabilities: JsonValue | None = None
@@ -411,11 +433,40 @@ class ApplicationRecorder:
     def frames(self) -> int:
         return len(self._streams["display"])
 
+    @property
+    def semantic_entries(self) -> tuple[tuple[int, int, dict[str, JsonValue]], ...]:
+        """Captured semantic snapshots as (sequence, tick, tree) tuples."""
+
+        entries: list[tuple[int, int, dict[str, JsonValue]]] = []
+        for raw in self._streams[_SEMANTIC_STREAM_NAME]:
+            entry = cast("dict[str, JsonValue]", raw)
+            entries.append(
+                (
+                    cast(int, entry["sequence"]),
+                    cast(int, entry["tick_ms"]),
+                    cast("dict[str, JsonValue]", entry["tree"]),
+                )
+            )
+        return tuple(entries)
+
+    def _streams_document(self) -> dict[str, JsonValue]:
+        # The semantic stream key is emitted only once a snapshot exists so
+        # recordings without semantic capture stay byte-identical to the
+        # pre-A11Y-004 envelope (existing golden digests keep validating).
+        streams: dict[str, JsonValue] = {
+            name: deepcopy(self._streams[name]) for name in _STREAM_NAMES
+        }
+        if self._streams[_SEMANTIC_STREAM_NAME]:
+            streams[_SEMANTIC_STREAM_NAME] = deepcopy(
+                self._streams[_SEMANTIC_STREAM_NAME]
+            )
+        return streams
+
     def _document(self, *, digest: str | None = None) -> dict[str, object]:
         document: dict[str, object] = {
             "$schema": RECORDING_SCHEMA,
             "header": deepcopy(self._header),
-            "streams": deepcopy(self._streams),
+            "streams": self._streams_document(),
             "redaction": {
                 "applied": self._redaction_applied,
                 "policy": "default-redact",
@@ -452,6 +503,15 @@ class ApplicationRecorder:
         pending_counts: dict[str, int] = {}
         for name, value in additions:
             delta += len(_canonical_bytes(value))
+            if (
+                name == _SEMANTIC_STREAM_NAME
+                and not self._streams[name]
+                and not pending_counts.get(name)
+            ):
+                # First semantic entry also materializes the stream key and
+                # its array (sorted last in the canonical streams object):
+                # one comma, the quoted key and colon, and both brackets.
+                delta += len(_SEMANTIC_STREAM_NAME) + 6
             if self._streams[name] or pending_counts.get(name, 0):
                 delta += 1
             pending_counts[name] = pending_counts.get(name, 0) + 1
@@ -518,6 +578,38 @@ class ApplicationRecorder:
             {"sequence": frame.seq, "tick_ms": selected_tick},
         )
         return self._append((("clock", clock), ("display", selected_frame)))
+
+    def capture_semantic(
+        self, sequence: int, tick_ms: int, document: Mapping[str, object]
+    ) -> bool:
+        """Capture one semantic-tree snapshot at a frame boundary (A11Y-004).
+
+        The snapshot is redacted with the shared key filter before it enters
+        the recording, and the stream stays sequence-aligned with the display
+        stream so replay can verify each recorded boundary.
+        """
+
+        selected_sequence = _unsigned(sequence, "semantic sequence")
+        selected_tick = _unsigned(tick_ms, "clock tick")
+        if (
+            not isinstance(document, Mapping)
+            or document.get("$schema") != SEMANTIC_SNAPSHOT_SCHEMA
+        ):
+            raise TypeError(
+                "recording semantic snapshot must be an avui.semantic/v1 document"
+            )
+        selected_tree = self._redact(cast(JsonValue, document))
+        if not isinstance(selected_tree, dict):
+            raise RecordingError("redaction invalidated the semantic snapshot")
+        entry = cast(
+            JsonValue,
+            {
+                "sequence": selected_sequence,
+                "tick_ms": selected_tick,
+                "tree": selected_tree,
+            },
+        )
+        return self._append(((_SEMANTIC_STREAM_NAME, entry),))
 
     def _encoded(self) -> bytes:
         document = self._document()
@@ -732,7 +824,18 @@ def decode_recording(payload: bytes, *, path: Path | None = None) -> LoadedRecor
         raise RecordingError("recording exceeds its declared size limit")
 
     streams = _object(document["streams"], "streams")
-    _exact_keys(streams, set(_STREAM_NAMES), "streams")
+    semantic_stream: list[object] = []
+    expected_stream_keys: set[str] = set(_STREAM_NAMES)
+    if _SEMANTIC_STREAM_NAME in streams:
+        # The stream is optional so recordings written before A11Y-004
+        # semantic capture still load; when present it must be an array.
+        expected_stream_keys.add(_SEMANTIC_STREAM_NAME)
+        if type(streams[_SEMANTIC_STREAM_NAME]) is not list:
+            raise RecordingError(
+                f"recording stream {_SEMANTIC_STREAM_NAME!r} must be an array"
+            )
+        semantic_stream = cast(list[object], streams[_SEMANTIC_STREAM_NAME])
+    _exact_keys(streams, expected_stream_keys, "streams")
     for name in _STREAM_NAMES:
         if type(streams[name]) is not list:
             raise RecordingError(f"recording stream {name!r} must be an array")
@@ -766,6 +869,23 @@ def decode_recording(payload: bytes, *, path: Path | None = None) -> LoadedRecor
     display = tuple(
         DisplayList.from_json(item) for item in cast(list[object], streams["display"])
     )
+    semantic: list[tuple[int, int, dict[str, JsonValue]]] = []
+    for raw_entry in semantic_stream:
+        entry = _object(raw_entry, "semantic entry")
+        _exact_keys(entry, {"sequence", "tick_ms", "tree"}, "semantic entry")
+        tree = _object(entry["tree"], "semantic tree")
+        if tree.get("$schema") != SEMANTIC_SNAPSHOT_SCHEMA:
+            raise RecordingError("recording semantic tree schema is unsupported")
+        semantic.append(
+            (
+                _unsigned(entry["sequence"], "semantic sequence"),
+                _unsigned(entry["tick_ms"], "semantic tick"),
+                cast(dict[str, JsonValue], tree),
+            )
+        )
+    _ordered_sequences(
+        tuple(sequence for sequence, _tick, _tree in semantic), "semantic"
+    )
     _ordered_sequences(tuple(event.seq for event in inputs), "input")
     _ordered_sequences(tuple(sample.sequence for sample in providers), "provider")
     _ordered_sequences(
@@ -777,6 +897,19 @@ def decode_recording(payload: bytes, *, path: Path | None = None) -> LoadedRecor
         frame.seq for frame in display
     ):
         raise RecordingError("recording clock and display streams are not aligned")
+    # Frame-boundary alignment (A11Y-004): every semantic snapshot must belong
+    # to a recorded display frame and carry that frame's clock tick.
+    display_sequences = {frame.seq for frame in display}
+    clock_boundaries = set(clock)
+    for sequence, tick, _tree in semantic:
+        if sequence not in display_sequences:
+            raise RecordingError(
+                "recording semantic stream is not aligned with the display stream"
+            )
+        if (sequence, tick) not in clock_boundaries:
+            raise RecordingError(
+                "recording semantic tick diverges from the clock stream"
+            )
 
     return LoadedRecording(
         header,
@@ -785,6 +918,7 @@ def decode_recording(payload: bytes, *, path: Path | None = None) -> LoadedRecor
         tuple(capabilities),
         tuple(clock),
         display,
+        tuple(semantic),
         truncated,
         redaction["applied"],
         size_limit,
@@ -1013,6 +1147,7 @@ class ReplayBlueprint:
     force_ascii: bool
     sample_gates: Mapping[str, ReplaySampleGate]
     capability_profile: CapabilityProfile | None
+    verification_recorder: ApplicationRecorder | None = None
 
 
 class ReplayRuntime(Protocol):
@@ -1121,10 +1256,13 @@ def _build_declarative_replay_runtime(
                 persistence_enabled=False,
                 watch_theme=False,
                 provider_services=RuntimeProviderServices(registry=registry),
+                recording=blueprint.verification_recorder,
             ),
             backend,
         )
-    return _DeclarativeReplayRuntime(host, clock, backend, blueprint.sample_gates)
+    return _DeclarativeReplayRuntime(
+        host, clock, backend, blueprint.sample_gates, blueprint.verification_recorder
+    )
 
 
 @contextmanager
@@ -1161,11 +1299,13 @@ class _DeclarativeReplayRuntime:
         clock: VirtualClock,
         backend: HeadlessBackend,
         gates: Mapping[str, ReplaySampleGate],
+        verification_recorder: ApplicationRecorder | None = None,
     ) -> None:
         self._host = host
         self.clock: _AdvanceableClock = clock
         self._backend = backend
         self._gates = gates
+        self._verification_recorder = verification_recorder
         application = host.plan.value.get("application")
         name = application.get("name") if isinstance(application, dict) else None
         self._session_title = name if isinstance(name, str) else None
@@ -1231,6 +1371,15 @@ class _DeclarativeReplayRuntime:
             for frame in frames
         )
 
+    def verification_semantic_stream(
+        self,
+    ) -> tuple[tuple[int, int, dict[str, JsonValue]], ...]:
+        """Semantic snapshots the replay captured at its frame boundaries."""
+
+        if self._verification_recorder is None:
+            return ()
+        return self._verification_recorder.semantic_entries
+
 
 def _bounded_text(value: object, limit: int) -> str:
     try:
@@ -1247,6 +1396,10 @@ def _frame_content(frame: DisplayList) -> dict[str, object]:
     encoded.pop("seq", None)
     encoded.pop("epoch", None)
     return encoded
+
+
+def _semantic_document_text(tree: Mapping[str, object]) -> str:
+    return json.dumps(tree, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
 def _bounded_frame_diff(expected: DisplayList, actual: DisplayList) -> str:
@@ -1421,6 +1574,15 @@ def _reconstructed_replay(
     )
     horizon = recording.clock[0][1] if recording.clock else 0
     gates = _sample_gates(recording, horizon)
+    verification_recorder: ApplicationRecorder | None = None
+    if recording.semantic:
+        application = cast(dict[str, JsonValue], recording.header["application"])
+        verification_recorder = ApplicationRecorder(
+            application_id=cast(str, application["id"]),
+            application_version=cast(str, application["version"]),
+            configuration=reconstruction.document,
+            max_bytes=recording.size_limit,
+        )
     blueprint = ReplayBlueprint(
         plan=plan,
         document=document,
@@ -1432,6 +1594,7 @@ def _reconstructed_replay(
         capability_profile=(
             recording.capabilities[0][1] if recording.capabilities else None
         ),
+        verification_recorder=verification_recorder,
     )
     factory = construction.runtime_factory or _build_declarative_replay_runtime
     runtime = factory(blueprint)
@@ -1450,6 +1613,7 @@ def _drive_replay(
     ticks = tuple(tick for _sequence, tick in recording.clock)
     entries = _replay_timeline(recording, ticks[0] if ticks else 0)
     metadata = recording.metadata
+    recorded_semantic = {sequence: tree for sequence, _tick, tree in recording.semantic}
     consumed = 0
     harvested = 0
     iterations = 0
@@ -1552,6 +1716,51 @@ def _drive_replay(
                 redacted=recording.redaction_applied,
                 determinism_wall_clock_observed=recording.wall_clock_observed,
             )
+    semantic_reader = getattr(runtime, "verification_semantic_stream", None)
+    if recorded_semantic and callable(semantic_reader):
+        fresh_semantic = {
+            sequence: tree
+            for sequence, _tick, tree in cast(
+                "tuple[tuple[int, int, dict[str, JsonValue]], ...]", semantic_reader()
+            )
+        }
+        for sequence in sorted(recorded_semantic):
+            if sequence not in fresh_semantic:
+                return ReplayResult(
+                    False,
+                    consumed,
+                    consumed,
+                    f"replay produced no semantic snapshot at frame {sequence}",
+                    recording.truncated,
+                    metadata,
+                    outcome=OUTCOME_DIVERGED,
+                    mode="verification",
+                    strategy="reconstructed",
+                    reconstructable=True,
+                    redacted=recording.redaction_applied,
+                    determinism_wall_clock_observed=recording.wall_clock_observed,
+                )
+            if _semantic_document_text(
+                fresh_semantic[sequence]
+            ) != _semantic_document_text(recorded_semantic[sequence]):
+                return ReplayResult(
+                    False,
+                    consumed,
+                    consumed,
+                    (
+                        f"replayed semantic tree at frame {sequence} diverges: "
+                        f"{_bounded_text(fresh_semantic[sequence], _MAX_DIFF_TEXT)} "
+                        f"vs {_bounded_text(recorded_semantic[sequence], _MAX_DIFF_TEXT)}"
+                    ),
+                    recording.truncated,
+                    metadata,
+                    outcome=OUTCOME_DIVERGED,
+                    mode="verification",
+                    strategy="reconstructed",
+                    reconstructable=True,
+                    redacted=recording.redaction_applied,
+                    determinism_wall_clock_observed=recording.wall_clock_observed,
+                )
     return ReplayResult(
         True,
         len(frames),

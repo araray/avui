@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 
 from avui.backend import CapabilityProfile
 from avui.core import Point, Size
+from avui.core.persistence import JsonValue
 from avui.data import Sample
 from avui.persistence import (
     MINIMUM_MAX_RECORDING_BYTES,
@@ -28,7 +30,9 @@ from avui.render import (
     Style,
     display_list_from_canvas,
 )
-from avui.runtime import Event
+from avui.runtime import Event, RuntimeQueue
+from avui.widget import SemanticTree, WidgetConfig, WidgetTree, WidgetTreeConfig
+from avui.widgets import Label
 
 
 def frame(sequence: int, *, title: str = "Recorded frame"):
@@ -176,3 +180,147 @@ def test_recorder_is_single_destination_and_rejects_capture_after_finalize(
         recorder.finalize(tmp_path / "second.json")
     with pytest.raises(RecordingError, match="after recording finalization"):
         recorder.capture_frame(13, frame(6))
+
+
+def semantic_document(*, text: str = "Recorded readout") -> dict[str, JsonValue]:
+    """A real widget-tree projection at the recording's semantic schema."""
+
+    tree = WidgetTree(WidgetTreeConfig(RuntimeQueue()))
+    label = Label(WidgetConfig("readout"))
+    label.set_text(text)
+    tree.mount_root(label)
+    return SemanticTree(tree).snapshot()
+
+
+def _resign(document: dict[str, object]) -> bytes:
+    envelope = dict(document)
+    envelope.pop("integrity")
+    canonical = json.dumps(
+        envelope,
+        allow_nan=False,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    document["integrity"] = {
+        "algorithm": "sha256",
+        "digest": "sha256:" + sha256(canonical).hexdigest(),
+    }
+    return json.dumps(
+        document,
+        allow_nan=False,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+
+
+def populated_semantic_recorder() -> ApplicationRecorder:
+    recorder = ApplicationRecorder(
+        application_id="com.example.semantic",
+        application_version="1.0.0",
+        configuration={"schema": "avui.app/v1"},
+    )
+    assert recorder.capture_frame(12, frame(5))
+    assert recorder.capture_semantic(5, 12, semantic_document())
+    return recorder
+
+
+def test_semantic_snapshot_stream_round_trips_at_frame_boundaries(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "semantic.json"
+    metadata = populated_semantic_recorder().finalize(path)
+
+    assert metadata.frames == 1
+    assert metadata.semantic_snapshots == 1
+    assert metadata.size_bytes == path.stat().st_size
+
+    document = json.loads(path.read_text(encoding="utf-8"))
+    entries = document["streams"]["semantic"]
+    assert len(entries) == 1
+    assert entries[0]["sequence"] == 5
+    assert entries[0]["tick_ms"] == 12
+    assert entries[0]["tree"]["$schema"] == "avui.semantic/v1"
+
+    loaded = load_recording(path)
+    assert loaded.semantic == ((5, 12, semantic_document()),)
+    assert loaded.metadata.semantic_snapshots == 1
+    assert verify_recording(loaded).ok is True
+
+
+def test_semantic_snapshot_is_redacted_before_retention(tmp_path: Path) -> None:
+    recorder = ApplicationRecorder(
+        application_id="com.example.semantic-secret",
+        application_version="1",
+        configuration={"schema": "avui.app/v1"},
+    )
+    assert recorder.capture_frame(12, frame(5))
+    assert recorder.capture_semantic(
+        5,
+        12,
+        {
+            "$schema": "avui.semantic/v1",
+            "address": "avui://app/avui/semantree/main",
+            "roots": [
+                {
+                    "role": "label",
+                    "name": "Token",
+                    "token": "must-not-survive",
+                }
+            ],
+        },
+    )
+    path = tmp_path / "redacted.json"
+    metadata = recorder.finalize(path)
+
+    assert metadata.redaction_applied is True
+    assert "must-not-survive" not in path.read_text(encoding="utf-8")
+    loaded = load_recording(path)
+    roots = loaded.semantic[0][2]["roots"]
+    assert isinstance(roots, list) and roots
+    record = roots[0]
+    assert isinstance(record, dict)
+    assert record["token"] == "***REDACTED***"
+
+
+def test_semantic_capture_requires_the_semantic_document_schema() -> None:
+    recorder = ApplicationRecorder(
+        application_id="com.example.semantic-shape",
+        application_version="1",
+        configuration={"schema": "avui.app/v1"},
+    )
+    with pytest.raises(TypeError, match="avui.semantic/v1"):
+        recorder.capture_semantic(5, 12, {"role": "label"})
+
+
+def test_semantic_stream_must_align_with_recorded_frames(tmp_path: Path) -> None:
+    path = tmp_path / "aligned.json"
+    populated_semantic_recorder().finalize(path)
+
+    unrecorded_frame = json.loads(path.read_text(encoding="utf-8"))
+    unrecorded_frame["streams"]["semantic"][0]["sequence"] = 6
+    with pytest.raises(RecordingError, match="not aligned"):
+        decode_recording(_resign(unrecorded_frame))
+
+    divergent_tick = json.loads(path.read_text(encoding="utf-8"))
+    divergent_tick["streams"]["semantic"][0]["tick_ms"] = 13
+    with pytest.raises(RecordingError, match="tick diverges"):
+        decode_recording(_resign(divergent_tick))
+
+
+def test_recordings_without_semantic_capture_keep_the_legacy_stream_set(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "legacy.json"
+    populated_recorder().finalize(path)
+
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert set(document["streams"]) == {
+        "inputs",
+        "providers",
+        "capabilities",
+        "clock",
+        "display",
+    }
+    assert load_recording(path).semantic == ()

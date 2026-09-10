@@ -107,6 +107,7 @@ from avui.widget import (
     ConfirmationRequest,
     ItemRendererRegistry,
     ModalConfirmationService,
+    SemanticTree,
     TextValidatorRegistry,
     Widget,
     WidgetRegistry,
@@ -1300,10 +1301,20 @@ class DeclarativeRuntimeHost:
                 tree.note_frame_committed()
             recorder = self.config.recording
             if recorder is not None:
+                # One tick per committed frame: the clock entry and the
+                # semantic snapshot must carry the same value even when the
+                # host clock advances while the snapshot is built.
+                tick_ms = self.application.clock.now_ms
                 capabilities = self.session.capabilities
                 if capabilities is not None:
                     recorder.capture_capabilities(frame.seq, capabilities)
-                recorder.capture_frame(self.application.clock.now_ms, frame)
+                if recorder.capture_frame(tick_ms, frame):
+                    # Semantic snapshot at the frame boundary (AVUI-A11Y-004);
+                    # skipped when the display stream hit its size bound so
+                    # the streams stay aligned.
+                    if tree is not None:
+                        document = SemanticTree(tree).snapshot()
+                        recorder.capture_semantic(frame.seq, tick_ms, document)
 
         self.pipeline.set_frame_observer(note_committed_frame)
 

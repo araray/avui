@@ -236,6 +236,102 @@ TEST(RecordingRoundTrip, CapturesAndDecodesAllFiveStreams) {
   EXPECT_EQ(metadata.to_json(), loaded.metadata().to_json());
 }
 
+TEST(RecordingSemantic, CapturesSnapshotsAlignedWithFrames) {
+  MemoryWriter writer;
+  ApplicationRecorder recorder(base_options());
+  populate_recorder(recorder);
+  ASSERT_TRUE(recorder.capture_semantic(
+      1, 0,
+      nlohmann::json{{"$schema", "avui.semantic/v1"},
+                     {"address", "avui://app/avui/semantree/main"},
+                     {"roots", nlohmann::json::array()}}));
+  ASSERT_TRUE(recorder.capture_semantic(
+      3, 100,
+      nlohmann::json{{"$schema", "avui.semantic/v1"},
+                     {"address", "avui://app/avui/semantree/main"},
+                     {"roots", nlohmann::json::array()}}));
+  const RecordingMetadata metadata =
+      recorder.finalize("/virtual/semantic.json", writer);
+
+  EXPECT_EQ(metadata.semantic_snapshots, 2u);
+  // The incremental size accounting must match the encoded bytes exactly,
+  // including the semantic stream key materialized by the first snapshot.
+  EXPECT_EQ(metadata.size_bytes, writer.bytes().size());
+
+  const LoadedRecording loaded = decode_recording(
+      writer.bytes(), std::filesystem::path("/virtual/semantic.json"));
+  ASSERT_EQ(loaded.semantic.size(), 2u);
+  EXPECT_EQ(loaded.semantic[0].sequence, 1u);
+  EXPECT_EQ(loaded.semantic[0].tick_ms, 0u);
+  EXPECT_EQ(loaded.semantic[1].sequence, 3u);
+  EXPECT_EQ(loaded.semantic[1].tick_ms, 100u);
+  EXPECT_EQ(loaded.semantic[1].tree.at("$schema"), "avui.semantic/v1");
+  EXPECT_EQ(loaded.metadata().to_json().at("streams").at("semantic"), 2);
+  EXPECT_EQ(metadata.to_json(), loaded.metadata().to_json());
+}
+
+TEST(RecordingSemantic, RedactsSnapshotKeysBeforeRetention) {
+  MemoryWriter writer;
+  ApplicationRecorder recorder(base_options());
+  populate_recorder(recorder);
+  ASSERT_TRUE(recorder.capture_semantic(
+      1, 0,
+      nlohmann::json{
+          {"$schema", "avui.semantic/v1"},
+          {"roots", nlohmann::json::array({nlohmann::json{
+                        {"role", "label"}, {"token", "tok-123"}}})}}));
+  const RecordingMetadata metadata =
+      recorder.finalize("/virtual/semantic-redacted.json", writer);
+
+  EXPECT_TRUE(metadata.redaction_applied);
+  EXPECT_EQ(writer.bytes().find("tok-123"), std::string::npos);
+  const LoadedRecording loaded = decode_recording(writer.bytes(), std::nullopt);
+  ASSERT_EQ(loaded.semantic.size(), 1u);
+  EXPECT_EQ(loaded.semantic[0].tree.at("roots").at(0).at("token"),
+            "***REDACTED***");
+}
+
+TEST(RecordingSemantic, RejectsUnsupportedTreeSchema) {
+  ApplicationRecorder recorder(base_options());
+  populate_recorder(recorder);
+  try {
+    recorder.capture_semantic(1, 0, nlohmann::json{{"role", "label"}});
+    FAIL() << "expected RecordingError";
+  } catch (const RecordingError &error) {
+    EXPECT_EQ(error.code(), RecordingErrorCode::Malformed) << error.what();
+  }
+}
+
+TEST(RecordingSemantic, RejectsUnalignedSnapshotAtFinalize) {
+  MemoryWriter writer;
+  ApplicationRecorder recorder(base_options());
+  populate_recorder(recorder);
+  ASSERT_TRUE(recorder.capture_semantic(
+      4, 0,
+      nlohmann::json{{"$schema", "avui.semantic/v1"},
+                     {"roots", nlohmann::json::array()}}));
+  try {
+    recorder.finalize("/virtual/semantic-unaligned.json", writer);
+    FAIL() << "expected RecordingError";
+  } catch (const RecordingError &error) {
+    EXPECT_EQ(error.code(), RecordingErrorCode::Malformed) << error.what();
+  }
+}
+
+TEST(RecordingSemantic, LegacyEnvelopeStaysSemanticFree) {
+  MemoryWriter writer;
+  ApplicationRecorder recorder(base_options());
+  populate_recorder(recorder);
+  const RecordingMetadata metadata =
+      recorder.finalize("/virtual/legacy.json", writer);
+
+  EXPECT_EQ(metadata.semantic_snapshots, 0u);
+  const nlohmann::json document = nlohmann::json::parse(writer.bytes());
+  EXPECT_EQ(document.at("streams").count("semantic"), 0u);
+  EXPECT_EQ(metadata.to_json().at("streams").count("semantic"), 0u);
+  EXPECT_TRUE(decode_recording(writer.bytes(), std::nullopt).semantic.empty());
+}
+
 TEST(RecordingRoundTrip, CanonicalBytesAreDeterministic) {
   MemoryWriter first;
   ApplicationRecorder first_recorder(base_options());
@@ -664,6 +760,35 @@ TEST_F(RecordingDecodeDiagnostics, RejectsOutOfOrderSequences) {
 TEST_F(RecordingDecodeDiagnostics, RejectsClockDisplayMisalignment) {
   nlohmann::json document = nlohmann::json::parse(valid_bytes());
   document["streams"]["clock"].erase(2);
+  expect_code(resealed(document), RecordingErrorCode::Malformed);
+}
+
+TEST_F(RecordingDecodeDiagnostics,
+       RejectsSemanticSnapshotWithoutRecordedFrame) {
+  MemoryWriter writer;
+  ApplicationRecorder recorder(base_options());
+  populate_recorder(recorder);
+  ASSERT_TRUE(recorder.capture_semantic(
+      1, 0,
+      nlohmann::json{{"$schema", "avui.semantic/v1"},
+                     {"roots", nlohmann::json::array()}}));
+  recorder.finalize("/virtual/semantic-frame.json", writer);
+  nlohmann::json document = nlohmann::json::parse(writer.bytes());
+  document["streams"]["semantic"][0]["sequence"] = 9;
+  expect_code(resealed(document), RecordingErrorCode::Malformed);
+}
+
+TEST_F(RecordingDecodeDiagnostics, RejectsSemanticTickDivergingFromClock) {
+  MemoryWriter writer;
+  ApplicationRecorder recorder(base_options());
+  populate_recorder(recorder);
+  ASSERT_TRUE(recorder.capture_semantic(
+      1, 0,
+      nlohmann::json{{"$schema", "avui.semantic/v1"},
+                     {"roots", nlohmann::json::array()}}));
+  recorder.finalize("/virtual/semantic-tick.json", writer);
+  nlohmann::json document = nlohmann::json::parse(writer.bytes());
+  document["streams"]["semantic"][0]["tick_ms"] = 7;
   expect_code(resealed(document), RecordingErrorCode::Malformed);
 }
 
