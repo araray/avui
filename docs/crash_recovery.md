@@ -12,6 +12,31 @@ Configuration, validation, and other expected failures detected before
 terminal acquisition remain ordinary CLI diagnostics and do not create crash
 reports.
 
+## Restoring a terminal left in a bad state
+
+Restoration is the runner's highest-priority obligation and runs before any
+error summary or crash-report pointer is printed. Fallback layers cover what
+in-process restoration cannot reach: an emergency handler restores the
+terminal when a fatal signal or termination signal ends the process, and a
+watchdog abandons a teardown that never returns. If the terminal is still
+left raw, in an alternate screen, or without echo — for example after a
+`SIGKILL` or a power loss — the explicit reset path repairs it:
+
+```console
+avui-run reset-terminal
+```
+
+The command takes no other options. It puts sane termios back on the
+terminal descriptors and emits the same fixed restoration sequence the
+backend uses (leave the alternate screen, disable bracketed paste/focus/mouse
+and the kitty keyboard enhancement, end synchronized output, restore autowrap
+and SGR state, show the cursor) followed by a newline. It exits 0 on success
+and 2 when neither descriptor is a terminal, reporting that instead of
+touching anything. It is safe to run when in doubt: it is idempotent and
+never makes a working terminal worse. The equivalent runner flag
+`avui-run run --reset-terminal` exists for hosts that invoke the runner entry
+directly.
+
 ## Report location and contents
 
 The stable report name is `<application-id>.crash.json` in the application's
