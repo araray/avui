@@ -102,17 +102,27 @@ class LocalizationService(Protocol):
     def format_number(self, value: float, locale: Locale) -> str:
         """Render one number for ``locale``."""
 
+        ...
+
     def format_date(self, epoch_seconds: int, locale: Locale) -> str:
         """Render one UTC calendar date for ``locale``."""
+
+        ...
 
     def format_time(self, epoch_seconds: int, locale: Locale) -> str:
         """Render one UTC time of day for ``locale``."""
 
+        ...
+
     def format_duration(self, seconds: float, locale: Locale) -> str:
         """Render one non-negative duration for ``locale``."""
 
+        ...
+
     def select_plural(self, value: float, locale: Locale) -> PluralCategory:
         """Select the plural category of ``value`` for ``locale``."""
+
+        ...
 
 
 class AsciiLocalization:

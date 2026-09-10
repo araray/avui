@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import os
 import subprocess
 import sys
 import tempfile
@@ -33,12 +34,17 @@ def _run(
     command: list[str], cwd: str | Path | None = None
 ) -> subprocess.CompletedProcess[str]:
     print(f"$ {' '.join(command)}")
+    # The consumer must resolve the *installed* package: strip any ambient
+    # PYTHONPATH (pytest exports one) so the venv's site-packages wins.
+    env = dict(os.environ)
+    env.pop("PYTHONPATH", None)
     return subprocess.run(
         command,
         check=True,
         capture_output=True,
         text=True,
         cwd=cwd,
+        env=env,
     )
 
 
@@ -65,6 +71,7 @@ def _build_install_venv(venv_dir: Path) -> None:
             "--no-deps",
             "--no-build-isolation",
             "--no-index",
+            "--ignore-installed",
             str(PYTHON_ROOT),
         ]
     )

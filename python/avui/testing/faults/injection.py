@@ -78,20 +78,23 @@ class ShortWriteStream:
             kept = payload[: self._keep]
             self._stream.write(kept)
             return len(kept)
-        return self._stream.write(data)
+        written: int = self._stream.write(data)
+        return written
 
     def flush(self) -> None:
         self._stream.flush()
 
     def fileno(self) -> int:
-        return self._stream.fileno()
+        descriptor: int = self._stream.fileno()
+        return descriptor
 
     def close(self) -> None:
         self._stream.close()
 
     @property
     def closed(self) -> bool:
-        return self._stream.closed
+        is_closed: bool = self._stream.closed
+        return is_closed
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._stream, name)

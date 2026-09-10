@@ -116,6 +116,13 @@ _SNAPSHOT_STEPS = (
 # Helpers
 
 
+def _counters_json(counters: object) -> object:
+    """Duck-typed counter projection: to_json() when present, else str()."""
+
+    to_json = getattr(counters, "to_json", None)
+    return to_json() if callable(to_json) else str(counters)
+
+
 def _resource_dict(sample: ResourceSample) -> dict[str, Any]:
     return {
         "rss_kib": sample.rss_kib,
@@ -419,7 +426,7 @@ async def metric_window_flood(config: FaultConfig) -> ScenarioEvidence:
         "Closed-catalog metric flood with dimension-cardinality overflow",
     )
     before = sample_resources(None)
-    registry = MetricRegistry(SystemClock(), dimension_values_max=8)  # type: ignore[arg-type]
+    registry = MetricRegistry(SystemClock(), dimension_values_max=8)
     records = config.metric_flood_records
     started = time.monotonic()
     for index in range(records):
@@ -1278,9 +1285,7 @@ async def cpu_worker_exhaustion(config: FaultConfig) -> ScenarioEvidence:
                 "recovered_pid": recovered,
                 "first_pid": first_result,
                 "second_pid": second_result,
-                "counters": counters.to_json()
-                if hasattr(counters, "to_json")
-                else str(counters),
+                "counters": _counters_json(counters),
                 "shutdown_ms": round(shutdown_ms, 3),
             }
         )
@@ -1430,7 +1435,7 @@ async def clock_regression(config: FaultConfig) -> ScenarioEvidence:
         backwards = _BackwardsClock()
         metric_error: str | None = None
         try:
-            registry = MetricRegistry(backwards)  # type: ignore[arg-type]
+            registry = MetricRegistry(backwards)
             registry.record_counter("avui.events.count", 1, {"event": "a"})
             registry.record_counter("avui.events.count", 1, {"event": "b"})
             registry.snapshot()
@@ -1514,7 +1519,8 @@ async def cancellation_late_completion(config: FaultConfig) -> ScenarioEvidence:
     late_task = asyncio.create_task(late_completer(), name="fault-late")
     await asyncio.sleep(0.01)
     late_task.cancel()
-    results = await asyncio.gather(*tasks, late_task, return_exceptions=True)
+    gathered: list[Any] = [*tasks, late_task]
+    results = await asyncio.gather(*gathered, return_exceptions=True)
     for _ in range(4):
         await asyncio.sleep(0)
     settled_tasks = len(asyncio.all_tasks())
