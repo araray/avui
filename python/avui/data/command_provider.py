@@ -15,6 +15,7 @@ from avui.errors import (
     ArgumentError,
     ProviderError as StructuredProviderError,
 )
+from avui.i18n import Argument
 from avui.runtime import BlockingWorkRejectedError, Lane, Message, PostResult
 from avui.secrets import SecretProvider, SecretResolutionLimits
 
@@ -28,6 +29,7 @@ from .command import (
     run_command,
     run_command_async,
 )
+from .messages import translate
 from .execution import (
     ExecOutcome,
     ProcessCancellation,
@@ -279,7 +281,7 @@ class CommandProvider(Provider):
                 shell_warning(config.id)
             except Exception as error:
                 raise StructuredProviderError(
-                    "command provider shell warning callback failed",
+                    translate("data.command.shell_warning_failed"),
                     code="io.command_warning_failed",
                     context={"provider_id": config.id},
                     source=source,
@@ -362,7 +364,13 @@ class CommandProvider(Provider):
             ProviderState.FAILED,
         }:
             return ProviderRefreshResult.failed(
-                f"provider {self.id!r} cannot refresh from state {self.state.value}"
+                translate(
+                    "data.provider.refresh.invalid_state",
+                    {
+                        "provider": Argument.text(repr(self.id)),
+                        "state": Argument.text(self.state.value),
+                    },
+                )
             )
         self._cancel_poll_timer()
         return self._run_due()
@@ -445,7 +453,10 @@ class CommandProvider(Provider):
             ProviderState.DEGRADED,
         }:
             return ProviderRefreshResult.failed(
-                f"provider {self.id!r} is not in a refreshable state"
+                translate(
+                    "data.provider.refresh.not_refreshable",
+                    {"provider": Argument.text(repr(self.id))},
+                )
             )
         self._increment_counter("polls")
         self._arm_periodic_from_start()
@@ -455,7 +466,10 @@ class CommandProvider(Provider):
             if policy is OverlapPolicy.SKIP:
                 self._bump("skipped")
                 return ProviderRefreshResult.skipped(
-                    f"provider {self.id!r} refresh skipped by overlap policy"
+                    translate(
+                        "data.provider.refresh.skipped_overlap",
+                        {"provider": Argument.text(repr(self.id))},
+                    )
                 )
             if policy is OverlapPolicy.QUEUE:
                 if self._queued_run:
@@ -464,14 +478,20 @@ class CommandProvider(Provider):
                     self._queued_run = True
                     self._bump("queued")
                 return ProviderRefreshResult.accepted(
-                    f"provider {self.id!r} refresh queued by overlap policy"
+                    translate(
+                        "data.provider.refresh.queued_overlap",
+                        {"provider": Argument.text(repr(self.id))},
+                    )
                 )
             if policy is OverlapPolicy.PARALLEL:
                 assert self._spec.max_parallel is not None
                 if len(active) >= self._spec.max_parallel:
                     self._bump("skipped")
                     return ProviderRefreshResult.skipped(
-                        f"provider {self.id!r} refresh skipped at parallel cap"
+                        translate(
+                            "data.provider.refresh.skipped_parallel_cap",
+                            {"provider": Argument.text(repr(self.id))},
+                        )
                     )
             elif policy is OverlapPolicy.KILL:
                 for run_id, run in self._runs.items():
@@ -482,10 +502,16 @@ class CommandProvider(Provider):
                     self._bump("killed_overlap")
         if self._start_run():
             return ProviderRefreshResult.accepted(
-                f"provider {self.id!r} refresh accepted"
+                translate(
+                    "data.provider.refresh.accepted",
+                    {"provider": Argument.text(repr(self.id))},
+                )
             )
         return ProviderRefreshResult.failed(
-            f"provider {self.id!r} refresh rejected by the bounded executor"
+            translate(
+                "data.provider.refresh.rejected_executor",
+                {"provider": Argument.text(repr(self.id))},
+            )
         )
 
     def _start_run(self) -> bool:

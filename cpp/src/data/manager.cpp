@@ -8,6 +8,8 @@
 #include <avui/core/address.hpp>
 #include <avui/data/buffers.hpp>
 
+#include "i18n_messages.hpp"
+
 namespace avui::data {
 namespace {
 
@@ -304,13 +306,14 @@ void ProviderManager::discard_pending_samples(Entry& entry) {
 ProviderRefreshResult ProviderManager::request_refresh(std::string_view id) {
     if (shutdown_ || app_.root_scope().torn_down()) {
         return ProviderRefreshResult::failed(
-            "provider manager or application scope is shut down");
+            l10n::translate("data.provider.manager_shutdown"));
     }
     Entry& entry = entry_of(id);
     Provider& provider = *entry.provider;
     if (!provider.supports_manual_refresh()) {
-        return ProviderRefreshResult::failed("provider '" + provider.id() +
-                                             "' is not manually refreshable");
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.not_manually_refreshable",
+            {{"provider", i18n::Argument::text("'" + provider.id() + "'")}}));
     }
     if (provider.state() == ProviderState::CREATED ||
         provider.state() == ProviderState::STOPPED) {

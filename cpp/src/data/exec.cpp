@@ -34,6 +34,8 @@
 #include <windows.h>
 #endif
 
+#include "i18n_messages.hpp"
+
 namespace avui::data {
 
 const char* to_string(StderrDisposition d) noexcept {
@@ -516,8 +518,10 @@ ExecResult run_process(const ExecSpec& spec,
             if (steady_now_ms() >= deadline_ms) {
                 killed = true;
                 result.outcome = ExecOutcome::Timeout;
-                result.error = "timeout after " +
-                               std::to_string(spec.timeout_ms) + " ms";
+                result.error = l10n::translate(
+                    "data.command.timeout",
+                    {{"timeout_ms", i18n::Argument::number(
+                                        static_cast<double>(spec.timeout_ms))}});
                 kill_tree(pid, spec.kill_signal, spec.kill_grace_ms);
                 break;
             }
@@ -587,8 +591,11 @@ ExecResult run_process(const ExecSpec& spec,
                     spec.max_output) {
                     killed = true;
                     result.outcome = ExecOutcome::Truncated;
-                    result.error = "output exceeded max_output (" +
-                                   std::to_string(spec.max_output) + " bytes)";
+                    result.error = l10n::translate(
+                        "data.command.output_exceeded",
+                        {{"max_output", i18n::Argument::number(
+                                            static_cast<double>(
+                                                spec.max_output))}});
                     kill_tree(pid, spec.kill_signal, spec.kill_grace_ms);
                     break;
                 }
@@ -1091,8 +1098,10 @@ ExecResult run_process(const ExecSpec& spec,
         } else if (!killed && steady_now_ms() >= deadline_ms) {
             killed = true;
             result.outcome = ExecOutcome::Timeout;
-            result.error =
-                "timeout after " + std::to_string(spec.timeout_ms) + " ms";
+            result.error = l10n::translate(
+                "data.command.timeout",
+                {{"timeout_ms", i18n::Argument::number(
+                                    static_cast<double>(spec.timeout_ms))}});
             terminate_tree();
         }
 
@@ -1109,9 +1118,11 @@ ExecResult run_process(const ExecSpec& spec,
                                                     spec.max_output)) {
                         killed = true;
                         result.outcome = ExecOutcome::Truncated;
-                        result.error = "output exceeded max_output (" +
-                                       std::to_string(spec.max_output) +
-                                       " bytes)";
+                        result.error = l10n::translate(
+                            "data.command.output_exceeded",
+                            {{"max_output", i18n::Argument::number(
+                                                static_cast<double>(
+                                                    spec.max_output))}});
                         terminate_tree();
                         return false;
                     }

@@ -11,6 +11,8 @@
 
 #include <avui/text/utf8.hpp>
 
+#include "i18n_messages.hpp"
+
 namespace avui::data {
 
 nlohmann::json OverlapCounters::to_json() const {
@@ -254,7 +256,7 @@ bool resolve_template_text(
             if (!append_bounded(element.substr(pos),
                                 secret_resolver.limits().max_output_bytes,
                                 out)) {
-                error = "resolved command string exceeds the runtime bound";
+                error = l10n::translate("data.command.template_bound");
                 return false;
             }
             return true;
@@ -264,14 +266,14 @@ bool resolve_template_text(
         const std::size_t open = next_is_param ? param_open : secret_open;
         if (!append_bounded(element.substr(pos, open - pos),
                             secret_resolver.limits().max_output_bytes, out)) {
-            error = "resolved command string exceeds the runtime bound";
+            error = l10n::translate("data.command.template_bound");
             return false;
         }
         const std::size_t close = element.find('}', open);
         if (close == std::string::npos) {
             error = next_is_param
-                        ? "unterminated '{params.' slot in command string"
-                        : "unterminated secret reference in command string";
+                        ? l10n::translate("data.command.param_slot_unterminated")
+                        : l10n::translate("data.command.secret_slot_unterminated");
             if (!next_is_param) {
                 secret_error = secrets::SecretError::InvalidReference;
             } else {
@@ -286,9 +288,9 @@ bool resolve_template_text(
             const auto it = params.find(name);
             if (it == params.end()) {
                 param_error = true;
-                error = "missing value for parameter '" + name +
-                        "' (no implicit empty-string substitution, "
-                        "AVUI-DAT-016)";
+                error = l10n::translate(
+                    "data.command.param_missing",
+                    {{"name", i18n::Argument::text("'" + name + "'")}});
                 return false;
             }
             value = it->second;
@@ -317,7 +319,7 @@ bool resolve_template_text(
         }
         if (!append_bounded(value, secret_resolver.limits().max_output_bytes,
                             out)) {
-            error = "resolved command string exceeds the runtime bound";
+            error = l10n::translate("data.command.template_bound");
             return false;
         }
         pos = close + 1;
@@ -541,9 +543,10 @@ void CommandProvider::on_start() {
 ProviderRefreshResult CommandProvider::request_refresh() {
     if (state() != ProviderState::READY && state() != ProviderState::STALE &&
         state() != ProviderState::DEGRADED && state() != ProviderState::FAILED) {
-        return ProviderRefreshResult::failed(
-            "provider '" + id() + "' cannot refresh from state " +
-            to_string(state()));
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.refresh.invalid_state",
+            {{"provider", i18n::Argument::text("'" + id() + "'")},
+             {"state", i18n::Argument::text(to_string(state()))}}));
     }
     Scheduler::TimerId& slot = poll_timer_slot();
     if (slot != 0) {
@@ -578,8 +581,9 @@ ProviderRefreshResult CommandProvider::run_due() {
     }
     if (state() != ProviderState::READY && state() != ProviderState::STALE &&
         state() != ProviderState::DEGRADED) {
-        return ProviderRefreshResult::failed(
-            "provider '" + id() + "' is not in a refreshable state");
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.refresh.not_refreshable",
+            {{"provider", i18n::Argument::text("'" + id() + "'")}}));
     }
     arm_periodic_from_start();
     if (in_flight_ > 0) {
@@ -588,8 +592,9 @@ ProviderRefreshResult CommandProvider::run_due() {
         switch (config().overlap) {
         case OverlapPolicy::Skip:
             ++overlap_.skipped;
-            return ProviderRefreshResult::skipped(
-                "provider '" + id() + "' refresh skipped by overlap policy");
+            return ProviderRefreshResult::skipped(l10n::translate(
+                "data.provider.refresh.skipped_overlap",
+                {{"provider", i18n::Argument::text("'" + id() + "'")}}));
         case OverlapPolicy::Queue:
             if (queued_run_) {
                 ++overlap_.collapsed; // depth at most one
@@ -597,14 +602,15 @@ ProviderRefreshResult CommandProvider::run_due() {
                 queued_run_ = true;
                 ++overlap_.queued;
             }
-            return ProviderRefreshResult::accepted(
-                "provider '" + id() + "' refresh queued by overlap policy");
+            return ProviderRefreshResult::accepted(l10n::translate(
+                "data.provider.refresh.queued_overlap",
+                {{"provider", i18n::Argument::text("'" + id() + "'")}}));
         case OverlapPolicy::Parallel:
             if (in_flight_ >= *spec_.max_parallel) {
                 ++overlap_.skipped; // over-cap arrivals are treated as skip
-                return ProviderRefreshResult::skipped(
-                    "provider '" + id() +
-                    "' refresh skipped at parallel overlap cap");
+                return ProviderRefreshResult::skipped(l10n::translate(
+                    "data.provider.refresh.skipped_parallel_cap",
+                    {{"provider", i18n::Argument::text("'" + id() + "'")}}));
             }
             break;
         case OverlapPolicy::Kill:
@@ -617,11 +623,12 @@ ProviderRefreshResult CommandProvider::run_due() {
         }
     }
     return start_run()
-               ? ProviderRefreshResult::accepted("provider '" + id() +
-                                                 "' refresh accepted")
-               : ProviderRefreshResult::failed(
-                     "provider '" + id() +
-                     "' refresh rejected by the bounded executor");
+               ? ProviderRefreshResult::accepted(l10n::translate(
+                     "data.provider.refresh.accepted",
+                     {{"provider", i18n::Argument::text("'" + id() + "'")}}))
+               : ProviderRefreshResult::failed(l10n::translate(
+                     "data.provider.refresh.rejected_executor",
+                     {{"provider", i18n::Argument::text("'" + id() + "'")}}));
 }
 
 bool CommandProvider::start_run() {
