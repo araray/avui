@@ -415,6 +415,14 @@ if(TARGET avui_backend_ansi_vt)
         AVUI_EMERGENCY_HELPER="$<TARGET_FILE:avui_emergency_helper>")
     target_compile_definitions(avui_ansi_vt_tests
         PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
+    # B06 R2 end-to-end runner evidence: the emergency handler must be
+    # installed by the shipped runner, not only by the helper. avui_cli is
+    # optional (embedded builds), so the test skips when it is absent.
+    if(TARGET avui_cli)
+        add_dependencies(avui_ansi_vt_tests avui_cli)
+        target_compile_definitions(avui_ansi_vt_tests
+            PRIVATE AVUI_RUNNER_BINARY="$<TARGET_FILE:avui_cli>")
+    endif()
     if(UNIX)
         find_library(AVUI_UTIL_LIBRARY util)
         if(AVUI_UTIL_LIBRARY)

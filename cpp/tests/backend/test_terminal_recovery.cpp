@@ -12,6 +12,8 @@
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -19,6 +21,7 @@
 
 #include <fcntl.h>
 #include <pty.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
@@ -246,9 +249,13 @@ TEST(TerminalReset, RepairsCorruptedTermiosAndEmitsSequences) {
 
   const std::string output = drain_master(pty.master());
   EXPECT_NE(output.find("\x1b[?1049l"), std::string::npos);
-  EXPECT_NE(output.find("\x1b[?25h"), std::string::npos);
-  ASSERT_FALSE(output.empty());
-  EXPECT_EQ(output.back(), '\n');
+  const std::size_t visible = output.find("\x1b[?25h");
+  ASSERT_NE(visible, std::string::npos);
+  // The tool finishes the restore with a newline (the terminal's own ONLCR
+  // may expand it) and the fixture's earlier input can still echo afterwards,
+  // so require a newline after the cursor-visible sequence rather than a
+  // specific final byte.
+  EXPECT_NE(output.find('\n', visible), std::string::npos);
 }
 
 TEST(TerminalReset, ResetIsIdempotent) {
@@ -285,6 +292,125 @@ TEST(TerminalReset, MasterDescriptorStillEmitsSequences) {
   EXPECT_TRUE(result.input_is_terminal);
   EXPECT_NE(drain_master(pty.master()).find("\x1b[?1049l"), std::string::npos);
 }
+
+#ifdef AVUI_RUNNER_BINARY
+// Reads the PTY master until `marker` has been observed or the budget runs
+// out, leaving the descriptor's flags as they were.
+std::string read_until(int fd, std::string_view marker,
+                       std::chrono::milliseconds budget) {
+  const int flags = ::fcntl(fd, F_GETFL);
+  (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+  std::string output;
+  const auto deadline = std::chrono::steady_clock::now() + budget;
+  while (std::chrono::steady_clock::now() < deadline) {
+    char buffer[4096];
+    const ssize_t count = ::read(fd, buffer, sizeof(buffer));
+    if (count > 0) {
+      output.append(buffer, static_cast<std::size_t>(count));
+      if (output.find(marker) != std::string::npos) {
+        break;
+      }
+      continue;
+    }
+    if (count == 0) {
+      break;
+    }
+    if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  }
+  (void)::fcntl(fd, F_SETFL, flags);
+  return output;
+}
+
+// AVUI-REL-014: the *shipped runner* — not the helper — installs the
+// emergency restoration handler. Driven end to end: the runner acquires the
+// real terminal, a SIGTERM that no orderly path will process arrives, and the
+// handler restores the terminal and exits with the conventional 128+signal
+// status before the process dies.
+TEST(EmergencyRestore, ShippedRunnerRestoresTerminalOnTermination) {
+  std::error_code make_error;
+  const std::filesystem::path directory =
+      std::filesystem::temp_directory_path() /
+      ("avui-r2-runner-" + std::to_string(::getpid()));
+  std::filesystem::create_directories(directory, make_error);
+  ASSERT_FALSE(make_error) << make_error.message();
+  ::chmod(directory.c_str(), 0700);
+  const std::filesystem::path config = directory / "runner.app.yaml";
+  {
+    std::ofstream stream(config);
+    ASSERT_TRUE(stream.good());
+    stream << "schema: avui.app/v1\n"
+              "application:\n"
+              "  name: AVUI R2 Runner\n"
+              "  id: com.example.avui-r2-runner\n"
+              "  profile: core\n"
+              "providers:\n"
+              "  greeting:\n"
+              "    type: static\n"
+              "    value: hello\n"
+              "    stale_after: 3600\n"
+              "bindings:\n"
+              "  - id: greeting-text\n"
+              "    source: provider:greeting\n"
+              "    target: widget:greeting.text\n"
+              "commands:\n"
+              "  quit:\n"
+              "    command: command:app.quit\n"
+              "keymaps:\n"
+              "  - key: Ctrl+X\n"
+              "    command: command:quit\n"
+              "views:\n"
+              "  main:\n"
+              "    focus: quit\n"
+              "    children:\n"
+              "      - type: stack\n"
+              "        id: root\n"
+              "        children:\n"
+              "          - type: label\n"
+              "            id: greeting\n"
+              "            text: Loading...\n"
+              "          - type: button\n"
+              "            id: quit\n"
+              "            text: Quit\n"
+              "            command: command:quit\n";
+  }
+  ::chmod(config.c_str(), 0600);
+
+  PtyPair pty(60, 16);
+  const pid_t pid = ::fork();
+  ASSERT_GE(pid, 0);
+  if (pid == 0) {
+    (void)::setsid();
+    (void)::dup2(pty.slave(), 0);
+    (void)::dup2(pty.slave(), 1);
+    (void)::dup2(pty.slave(), 2);
+    ::setenv("TERM", "xterm-256color", 1);
+    ::execl(AVUI_RUNNER_BINARY, AVUI_RUNNER_BINARY, "run", config.c_str(),
+            "--trust", "trusted", static_cast<char *>(nullptr));
+    ::_exit(127);
+  }
+
+  const std::string startup =
+      read_until(pty.master(), "\x1b[?1049h", std::chrono::seconds(20));
+  ASSERT_NE(startup.find("\x1b[?1049h"), std::string::npos)
+      << "the runner never entered the alternate screen; captured output: "
+      << startup;
+
+  ASSERT_EQ(::kill(pid, SIGTERM), 0);
+  int status = -1;
+  ASSERT_EQ(::waitpid(pid, &status, 0), pid);
+  const std::string stream = startup + drain_master(pty.master());
+
+  EXPECT_TRUE(WIFEXITED(status));
+  EXPECT_EQ(WEXITSTATUS(status), 128 + SIGTERM);
+  EXPECT_NE(stream.find("\x1b[?1049l"), std::string::npos);
+  EXPECT_NE(stream.find("\x1b[?25h"), std::string::npos);
+
+  std::filesystem::remove_all(directory, make_error);
+}
+#endif // AVUI_RUNNER_BINARY
 
 } // namespace
 } // namespace avui::cli::recovery

@@ -8,8 +8,10 @@
 // ceiling measurement of Table 15.15.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -28,6 +30,7 @@
 
 #include <avui/backend/ansi_vt.hpp>
 #include <avui/backend/backend.hpp>
+#include <avui/core/error.hpp>
 #include <avui/persistence/crash_report.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/runtime/application.hpp>
@@ -40,6 +43,18 @@ namespace {
 
 // Table 15.15: graceful shutdown after cancellation grace (AVUI-REL-015).
 constexpr std::chrono::milliseconds kShutdownCeiling{2000};
+
+// Local ceiling evidence: microsecond resolution, because every measured
+// teardown on this host completes in well under a millisecond and a rounded
+// 0 ms reading would hide the real margin.
+void record_shutdown_timing(const char *property,
+                            std::chrono::steady_clock::duration elapsed) {
+  ::testing::Test::RecordProperty(
+      std::string(property),
+      static_cast<std::int64_t>(
+          std::chrono::duration_cast<std::chrono::microseconds>(elapsed)
+              .count()));
+}
 
 class PtyPair {
 public:
@@ -248,6 +263,77 @@ private:
   std::unique_ptr<AnsiVtBackend> inner_;
 };
 
+// TerminalTransport seam injection for the failure rows the shared backend
+// cannot be made to produce from a healthy PTY: a fatal read failure and a
+// partial acquire (mode changes already applied when startup aborts). In
+// both cases the failure is raised from the transport, exactly where the
+// platform adapter raises it, so the backend's rollback path is the one
+// under test. Everything else delegates to the real POSIX transport.
+class InjectingTransport final : public TerminalTransport {
+public:
+  explicit InjectingTransport(std::unique_ptr<TerminalTransport> inner)
+      : inner_(std::move(inner)) {}
+
+  void acquire() override {
+    inner_->acquire();
+    if (fail_acquire_after_acquire) {
+      throw std::runtime_error("injected partial acquire failure");
+    }
+  }
+  void restore_input() noexcept override { inner_->restore_input(); }
+  void release() noexcept override { inner_->release(); }
+  bool acquired() const noexcept override { return inner_->acquired(); }
+  std::string_view backend_name() const noexcept override {
+    return inner_->backend_name();
+  }
+  std::string_view discovery_source() const noexcept override {
+    return inner_->discovery_source();
+  }
+  std::string_view terminal_cache_key() const noexcept override {
+    return inner_->terminal_cache_key();
+  }
+  Size query_size() const override { return inner_->query_size(); }
+  TerminfoHints terminfo_hints() const override {
+    return inner_->terminfo_hints();
+  }
+  ReadResult read(std::size_t max_bytes) override {
+    if (fail_read) {
+      throw BackendError(BackendErrorKind::Fatal, "read",
+                         "injected read failure");
+    }
+    return inner_->read(max_bytes);
+  }
+  bool wait_readable(std::int64_t timeout_ms) override {
+    return inner_->wait_readable(timeout_ms);
+  }
+  bool wait_for_activity(std::int64_t timeout_ms) override {
+    return inner_->wait_for_activity(timeout_ms);
+  }
+  bool write_all(std::string_view bytes) override {
+    return inner_->write_all(bytes);
+  }
+  bool consume_resize_notification() override {
+    return inner_->consume_resize_notification();
+  }
+  TerminalControl consume_control_notification() override {
+    return inner_->consume_control_notification();
+  }
+  void input_modes_changed(bool focus_events, MouseMode mouse) override {
+    inner_->input_modes_changed(focus_events, mouse);
+  }
+  std::uint64_t input_bytes_dropped() const noexcept override {
+    return inner_->input_bytes_dropped();
+  }
+
+  bool fail_read = false;
+  bool fail_acquire_after_acquire = false;
+
+private:
+  std::unique_ptr<TerminalTransport> inner_;
+};
+
+enum class TransportInjection { None, StuckWait, FailRead, FailAcquire };
+
 // Shared fixture: real ANSI/VT backend over a PTY bound to one Runtime via
 // the E1 TerminalSession acquisition owner.
 struct MatrixFixture {
@@ -260,11 +346,14 @@ struct MatrixFixture {
   std::unique_ptr<AnsiVtBackend> ansi_owned;
   AnsiVtBackend *ansi = nullptr;
   std::unique_ptr<NeverSignallingBackend> stuck;
+  InjectingTransport *injecting = nullptr;
   avui::TerminalOptions terminal_options;
   RestoreScreen screen;
   struct termios sane{};
 
-  explicit MatrixFixture(bool stuck_wait = false) : term_("xterm-256color") {
+  explicit MatrixFixture(
+      TransportInjection injection = TransportInjection::None)
+      : term_("xterm-256color") {
     options.app_id = "test.exit-matrix";
     options.log_sink = [this](const avui::observability::LogRecord &record) {
       log.push_back(std::string(record.message));
@@ -274,12 +363,22 @@ struct MatrixFixture {
     env.lang = "C.UTF-8";
     config.environment = env;
     runtime = std::make_unique<avui::Runtime>(options);
+    std::unique_ptr<TerminalTransport> transport =
+        make_posix_terminal_transport_for_fds(pty.slave(), pty.slave());
+    if (injection == TransportInjection::FailRead ||
+        injection == TransportInjection::FailAcquire) {
+      auto wrapper = std::make_unique<InjectingTransport>(std::move(transport));
+      wrapper->fail_read = injection == TransportInjection::FailRead;
+      wrapper->fail_acquire_after_acquire =
+          injection == TransportInjection::FailAcquire;
+      injecting = wrapper.get();
+      transport = std::move(wrapper);
+    }
     ansi_owned = std::make_unique<AnsiVtBackend>(
-        make_posix_terminal_transport_for_fds(pty.slave(), pty.slave()),
-        runtime->clock(),
+        std::move(transport), runtime->clock(),
         [this] { return runtime->application().next_sequence(); }, config);
     ansi = ansi_owned.get();
-    if (stuck_wait) {
+    if (injection == TransportInjection::StuckWait) {
       stuck = std::make_unique<NeverSignallingBackend>(std::move(ansi_owned));
       terminal_options.external_backend = stuck.get();
     } else {
@@ -322,11 +421,7 @@ TEST(ExitMatrix, NormalHostExitRestoresWithinShutdownCeiling) {
   ASSERT_EQ(fx.runtime->application().state(), avui::AppState::TERMINATED);
   terminal->release(); // ordered shutdown + terminal restoration
   const auto elapsed = std::chrono::steady_clock::now() - started;
-  RecordProperty(
-      "graceful_shutdown_ms",
-      static_cast<int>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(elapsed)
-              .count()));
+  record_shutdown_timing("graceful_shutdown_us", elapsed);
 
   // AVUI-REL-015: graceful shutdown completes within the Table 15.15
   // ceiling after cancellation is requested.
@@ -353,11 +448,7 @@ TEST(ExitMatrix, UserQuitThroughInputEventRestoresWithinCeiling) {
 
   EXPECT_EQ(fx.runtime->application().state(), avui::AppState::TERMINATED);
   EXPECT_LT(elapsed, kShutdownCeiling);
-  RecordProperty(
-      "user_quit_shutdown_ms",
-      static_cast<int>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(elapsed)
-              .count()));
+  record_shutdown_timing("user_quit_shutdown_us", elapsed);
   EXPECT_TRUE(fx.backend()->shutdown_called());
   expect_terminal_restored(fx.screen, fx.pty.master(), fx.pty.slave(), fx.sane);
 }
@@ -414,11 +505,7 @@ TEST(ExitMatrix, SignalControlEventAndDoubleInterruptShutDownOrderly) {
   terminal->release();
   const auto elapsed = std::chrono::steady_clock::now() - started;
   EXPECT_LT(elapsed, kShutdownCeiling);
-  RecordProperty(
-      "double_interrupt_shutdown_ms",
-      static_cast<int>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(elapsed)
-              .count()));
+  record_shutdown_timing("double_interrupt_shutdown_us", elapsed);
   EXPECT_TRUE(fx.backend()->shutdown_called());
   expect_terminal_restored(fx.screen, fx.pty.master(), fx.pty.slave(), fx.sane);
   EXPECT_EQ(controller.counters().interrupt_requests, 2u);
@@ -501,11 +588,7 @@ TEST(ExitMatrix, TerminalLossDuringReadEndsOrderlyWithinCeiling) {
   // EOF on input becomes an ordinary "end of input" shutdown; restoration
   // (with failing writes) stays bounded and ordered (AVUI-REL-011/015).
   EXPECT_LT(elapsed, kShutdownCeiling);
-  RecordProperty(
-      "terminal_loss_shutdown_ms",
-      static_cast<int>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(elapsed)
-              .count()));
+  record_shutdown_timing("terminal_loss_shutdown_us", elapsed);
   EXPECT_TRUE(fx.backend()->shutdown_called());
   EXPECT_GE(fx.backend()->cleanup_errors(), 1u);
   EXPECT_EQ(fx.runtime->application().shutdown_reason(), "end of input");
@@ -528,7 +611,7 @@ TEST(ExitMatrix, HostLossDestructionRestoresTerminal) {
 }
 
 TEST(ExitMatrix, StuckTransportNeverExtendsTheShutdownCeiling) {
-  MatrixFixture fx(/*stuck_wait=*/true);
+  MatrixFixture fx(TransportInjection::StuckWait);
   std::unique_ptr<avui::TerminalSession> terminal = fx.acquire();
 
   std::thread shutdown_thread([&fx] {
@@ -592,6 +675,114 @@ TEST(ExitMatrix, CrashReportWrittenAfterRestoration) {
             std::string(avui::to_string(fx.runtime->application().state())));
   (void)::unlink(written.c_str());
   std::filesystem::remove_all(directory, make_error);
+}
+
+// AVUI-REL-011 (unhandled application exception reaching the application
+// boundary): a fatal failure raised *from a callback the runtime invokes* —
+// here the frame-metrics sink — must not be contained by the callback seam.
+// It escalates as a runtime failure, the ordered shutdown restores the
+// terminal, and only then does the exception reach the host (AVUI-REL-012).
+TEST(ExitMatrix, FatalCallbackFailureRestoresBeforePropagation) {
+  MatrixFixture fx;
+  std::unique_ptr<avui::TerminalSession> terminal = fx.acquire();
+  terminal->session().set_frame_metrics_sink(
+      [](const avui::render::FrameMetrics &) {
+        throw std::runtime_error("injected fatal callback failure");
+      });
+  terminal->pipeline().request_full_repair();
+
+  bool propagated = false;
+  try {
+    (void)fx.runtime->run_loop_once();
+    FAIL() << "the fatal callback failure must propagate";
+  } catch (const std::runtime_error &) {
+    propagated = true;
+  }
+  ASSERT_TRUE(propagated);
+
+  EXPECT_TRUE(fx.backend()->shutdown_called());
+  EXPECT_NE(fx.runtime->application().state(), avui::AppState::RUNNING);
+  expect_terminal_restored(fx.screen, fx.pty.master(), fx.pty.slave(), fx.sane);
+}
+
+// AVUI-REL-011 (partial backend initialization failure): modes were already
+// applied when startup aborted, so the backend's startup rollback must emit
+// the restoration sequence and release the transport before the acquisition
+// error reaches the host.
+TEST(ExitMatrix, PartialBackendInitializationFailureRestoresTerminal) {
+  MatrixFixture fx(TransportInjection::FailAcquire);
+  ASSERT_NE(fx.injecting, nullptr);
+
+  bool failed = false;
+  try {
+    std::unique_ptr<avui::TerminalSession> terminal = fx.acquire();
+    FAIL() << "partial backend initialization must fail";
+  } catch (const avui::Error &error) {
+    failed = true;
+    EXPECT_EQ(error.code(), "terminal.acquisition_failed");
+  }
+  ASSERT_TRUE(failed);
+
+  // Modes were applied by the real acquire() before the injected failure;
+  // the rollback put them back and left the alternate screen.
+  expect_terminal_restored(fx.screen, fx.pty.master(), fx.pty.slave(), fx.sane);
+  EXPECT_TRUE(fx.backend()->shutdown_called());
+  EXPECT_FALSE(fx.backend()->initialized());
+}
+
+// AVUI-REL-011 (backend input failure): a fatal read failure is a backend
+// boundary failure, so the ordered shutdown restores the terminal and the
+// structured error propagates with its operation intact.
+TEST(ExitMatrix, BackendReadFailureRestoresThenPropagatesFatal) {
+  MatrixFixture fx(TransportInjection::FailRead);
+  std::unique_ptr<avui::TerminalSession> terminal = fx.acquire();
+  ASSERT_NE(fx.injecting, nullptr);
+  fx.injecting->fail_read = true;
+
+  bool propagated = false;
+  try {
+    (void)fx.runtime->run_loop_once();
+    FAIL() << "a fatal read failure must propagate";
+  } catch (const BackendError &error) {
+    propagated = true;
+    EXPECT_EQ(error.kind(), BackendErrorKind::Fatal);
+    EXPECT_EQ(error.operation(), std::string("read"));
+  }
+  ASSERT_TRUE(propagated);
+
+  EXPECT_TRUE(fx.backend()->shutdown_called());
+  EXPECT_NE(fx.runtime->application().state(), avui::AppState::RUNNING);
+  expect_terminal_restored(fx.screen, fx.pty.master(), fx.pty.slave(), fx.sane);
+}
+
+// AVUI-REL-012/015 (diagnostics ordering + ceiling): on the shared terminal
+// the shutdown step order is normative — restoration runs before the terminal
+// is handed back — and the whole teardown stays inside the Table 15.15
+// ceiling. The executed-step order is the product's own record of it.
+TEST(ExitMatrix, ShutdownStepOrderRestoresWithinCeiling) {
+  MatrixFixture fx;
+  std::unique_ptr<avui::TerminalSession> terminal = fx.acquire();
+
+  const auto started = std::chrono::steady_clock::now();
+  terminal->release();
+  const auto elapsed = std::chrono::steady_clock::now() - started;
+  record_shutdown_timing("release_shutdown_us", elapsed);
+  EXPECT_LT(elapsed, kShutdownCeiling);
+
+  const std::vector<std::string> &steps =
+      fx.runtime->application().executed_steps();
+  const auto index_of = [&steps](const std::string &name) {
+    return std::find(steps.begin(), steps.end(), name);
+  };
+  const auto restore = index_of("restore_terminal");
+  const auto terminated = index_of("mark_terminated");
+  ASSERT_NE(restore, steps.end());
+  ASSERT_NE(terminated, steps.end());
+  // Restoration precedes the point at which the process would report exit,
+  // and no shutdown step runs after the terminal is restored except the
+  // bookkeeping that cannot emit terminal output.
+  EXPECT_LT(restore, terminated);
+  EXPECT_TRUE(fx.backend()->shutdown_called());
 }
 
 } // namespace
