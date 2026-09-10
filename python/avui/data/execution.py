@@ -18,7 +18,9 @@ import time
 from types import MappingProxyType
 
 from avui.errors import ArgumentError, CapabilityError, ErrorCategory, ValidationError
+from avui.i18n import Argument
 
+from .messages import translate
 from .models import JsonObject
 from .parsers import sanitize_for_parsing
 from .redaction import Redactor
@@ -962,7 +964,10 @@ async def run_process_async(
         )
         if output_truncated:
             outcome = ExecOutcome.TRUNCATED
-            error = f"output exceeded max_output ({spec.max_output} bytes)"
+            error = translate(
+                "data.command.output_exceeded",
+                {"max_output": Argument.number(spec.max_output)},
+            )
         elif stdout_sink_failed:
             outcome = ExecOutcome.SPAWN_FAILED
             error = "stdout chunk sink failed: internal"
@@ -973,7 +978,10 @@ async def run_process_async(
             outcome = ExecOutcome.EXITED
         else:
             outcome = ExecOutcome.TIMEOUT
-            error = f"timeout after {spec.timeout_ms} ms"
+            error = translate(
+                "data.command.timeout",
+                {"timeout_ms": Argument.number(spec.timeout_ms)},
+            )
         if outcome is not ExecOutcome.EXITED:
             await _terminate_async_process_group(
                 process,
@@ -1000,13 +1008,19 @@ async def run_process_async(
             except TimeoutError:
                 if output_truncated:
                     outcome = ExecOutcome.TRUNCATED
-                    error = f"output exceeded max_output ({spec.max_output} bytes)"
+                    error = translate(
+                        "data.command.output_exceeded",
+                        {"max_output": Argument.number(spec.max_output)},
+                    )
                 elif stdout_sink_failed:
                     outcome = ExecOutcome.SPAWN_FAILED
                     error = "stdout chunk sink failed: internal"
                 else:
                     outcome = ExecOutcome.TIMEOUT
-                    error = f"timeout after {spec.timeout_ms} ms"
+                    error = translate(
+                        "data.command.timeout",
+                        {"timeout_ms": Argument.number(spec.timeout_ms)},
+                    )
                 await _terminate_async_process_group(
                     process,
                     spec.kill_signal,
@@ -1015,7 +1029,10 @@ async def run_process_async(
                 killed = True
             if outcome is ExecOutcome.EXITED and output_truncated:
                 outcome = ExecOutcome.TRUNCATED
-                error = f"output exceeded max_output ({spec.max_output} bytes)"
+                error = translate(
+                    "data.command.output_exceeded",
+                    {"max_output": Argument.number(spec.max_output)},
+                )
             elif outcome is ExecOutcome.EXITED and stdout_sink_failed:
                 outcome = ExecOutcome.SPAWN_FAILED
                 error = "stdout chunk sink failed: internal"
@@ -1176,7 +1193,10 @@ def run_process(
             now = time.monotonic()
             if deadline is not None and now >= deadline:
                 outcome = ExecOutcome.TIMEOUT
-                error = f"timeout after {spec.timeout_ms} ms"
+                error = translate(
+                    "data.command.timeout",
+                    {"timeout_ms": Argument.number(spec.timeout_ms)},
+                )
                 _kill_process_group(process, spec.kill_signal, spec.kill_grace_ms)
                 killed = True
                 break
@@ -1228,7 +1248,10 @@ def run_process(
                             break
                 if len(chunk) > room:
                     outcome = ExecOutcome.TRUNCATED
-                    error = f"output exceeded max_output ({spec.max_output} bytes)"
+                    error = translate(
+                        "data.command.output_exceeded",
+                        {"max_output": Argument.number(spec.max_output)},
+                    )
                     _kill_process_group(process, spec.kill_signal, spec.kill_grace_ms)
                     killed = True
                     break

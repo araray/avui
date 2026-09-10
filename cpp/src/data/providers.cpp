@@ -14,6 +14,8 @@
 
 #include <avui/data/redaction.hpp>
 
+#include "i18n_messages.hpp"
+
 namespace avui::data {
 
 namespace {
@@ -284,9 +286,10 @@ ProviderRefreshResult CallableProvider::request_refresh() {
     if (state() != ProviderState::READY && state() != ProviderState::STALE &&
         state() != ProviderState::DEGRADED &&
         state() != ProviderState::FAILED) {
-        return ProviderRefreshResult::failed(
-            "provider '" + id() + "' cannot refresh from state " +
-            to_string(state()));
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.refresh.invalid_state",
+            {{"provider", i18n::Argument::text("'" + id() + "'")},
+             {"state", i18n::Argument::text(to_string(state()))}}));
     }
     Scheduler::TimerId& slot = poll_timer_slot();
     if (slot != 0) {
@@ -303,17 +306,18 @@ ProviderRefreshResult CallableProvider::run_due() {
     }
     if (state() != ProviderState::READY && state() != ProviderState::STALE &&
         state() != ProviderState::DEGRADED) {
-        return ProviderRefreshResult::failed(
-            "provider '" + id() + "' is not in a refreshable state");
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.refresh.not_refreshable",
+            {{"provider", i18n::Argument::text("'" + id() + "'")}}));
     }
     arm_periodic_from_start();
     if (!runs_.empty()) {
         switch (config().overlap) {
         case OverlapPolicy::Skip:
             ++callable_counters_.skipped;
-            return ProviderRefreshResult::skipped(
-                "provider '" + id() +
-                "' refresh skipped by overlap policy");
+            return ProviderRefreshResult::skipped(l10n::translate(
+                "data.provider.refresh.skipped_overlap",
+                {{"provider", i18n::Argument::text("'" + id() + "'")}}));
         case OverlapPolicy::Queue:
             if (queued_run_) {
                 ++callable_counters_.collapsed;
@@ -321,15 +325,15 @@ ProviderRefreshResult CallableProvider::run_due() {
                 queued_run_ = true;
                 ++callable_counters_.queued;
             }
-            return ProviderRefreshResult::accepted(
-                "provider '" + id() +
-                "' refresh queued by overlap policy");
+            return ProviderRefreshResult::accepted(l10n::translate(
+                "data.provider.refresh.queued_overlap",
+                {{"provider", i18n::Argument::text("'" + id() + "'")}}));
         case OverlapPolicy::Parallel:
             if (runs_.size() >= *max_parallel_) {
                 ++callable_counters_.skipped;
-                return ProviderRefreshResult::skipped(
-                    "provider '" + id() +
-                    "' refresh skipped at parallel overlap cap");
+                return ProviderRefreshResult::skipped(l10n::translate(
+                    "data.provider.refresh.skipped_parallel_cap",
+                    {{"provider", i18n::Argument::text("'" + id() + "'")}}));
             }
             break;
         case OverlapPolicy::Kill:
@@ -349,11 +353,12 @@ ProviderRefreshResult CallableProvider::run_due() {
         }
     }
     return start_run()
-               ? ProviderRefreshResult::accepted("provider '" + id() +
-                                                 "' refresh accepted")
-               : ProviderRefreshResult::failed(
-                     "provider '" + id() +
-                     "' refresh rejected by the bounded executor");
+               ? ProviderRefreshResult::accepted(l10n::translate(
+                     "data.provider.refresh.accepted",
+                     {{"provider", i18n::Argument::text("'" + id() + "'")}}))
+               : ProviderRefreshResult::failed(l10n::translate(
+                     "data.provider.refresh.rejected_executor",
+                     {{"provider", i18n::Argument::text("'" + id() + "'")}}));
 }
 
 bool CallableProvider::start_run() {
@@ -732,15 +737,17 @@ FileProviderCounters FileProvider::file_counters() const {
 
 ProviderRefreshResult FileProvider::request_refresh() {
     if (!supports_manual_refresh()) {
-        return ProviderRefreshResult::failed(
-            "provider '" + id() + "' is not manually refreshable");
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.not_manually_refreshable",
+            {{"provider", i18n::Argument::text("'" + id() + "'")}}));
     }
     if (state() != ProviderState::READY && state() != ProviderState::STALE &&
         state() != ProviderState::DEGRADED &&
         state() != ProviderState::FAILED) {
-        return ProviderRefreshResult::failed(
-            "provider '" + id() + "' cannot refresh from state " +
-            to_string(state()));
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.refresh.invalid_state",
+            {{"provider", i18n::Argument::text("'" + id() + "'")},
+             {"state", i18n::Argument::text(to_string(state()))}}));
     }
     Scheduler::TimerId& slot = poll_timer_slot();
     if (slot != 0) {
@@ -757,17 +764,18 @@ ProviderRefreshResult FileProvider::run_due() {
     }
     if (state() != ProviderState::READY && state() != ProviderState::STALE &&
         state() != ProviderState::DEGRADED) {
-        return ProviderRefreshResult::failed(
-            "provider '" + id() + "' is not in a refreshable state");
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.refresh.not_refreshable",
+            {{"provider", i18n::Argument::text("'" + id() + "'")}}));
     }
     arm_periodic_from_start();
     if (!runs_.empty()) {
         switch (config().overlap) {
         case OverlapPolicy::Skip:
             ++file_counters_.skipped;
-            return ProviderRefreshResult::skipped(
-                "provider '" + id() +
-                "' refresh skipped by overlap policy");
+            return ProviderRefreshResult::skipped(l10n::translate(
+                "data.provider.refresh.skipped_overlap",
+                {{"provider", i18n::Argument::text("'" + id() + "'")}}));
         case OverlapPolicy::Queue:
             if (queued_run_) {
                 ++file_counters_.collapsed;
@@ -775,15 +783,15 @@ ProviderRefreshResult FileProvider::run_due() {
                 queued_run_ = true;
                 ++file_counters_.queued;
             }
-            return ProviderRefreshResult::accepted(
-                "provider '" + id() +
-                "' refresh queued by overlap policy");
+            return ProviderRefreshResult::accepted(l10n::translate(
+                "data.provider.refresh.queued_overlap",
+                {{"provider", i18n::Argument::text("'" + id() + "'")}}));
         case OverlapPolicy::Parallel:
             if (runs_.size() >= *spec_.max_parallel) {
                 ++file_counters_.skipped;
-                return ProviderRefreshResult::skipped(
-                    "provider '" + id() +
-                    "' refresh skipped at parallel overlap cap");
+                return ProviderRefreshResult::skipped(l10n::translate(
+                    "data.provider.refresh.skipped_parallel_cap",
+                    {{"provider", i18n::Argument::text("'" + id() + "'")}}));
             }
             break;
         case OverlapPolicy::Kill:
@@ -795,19 +803,20 @@ ProviderRefreshResult FileProvider::run_due() {
             }
             if (spec_.mode == Mode::Tail) {
                 queued_run_ = true;
-                return ProviderRefreshResult::accepted(
-                    "provider '" + id() +
-                    "' refresh queued after cancelling the active tail sweep");
+                return ProviderRefreshResult::accepted(l10n::translate(
+                    "data.provider.refresh.queued_tail_kill",
+                    {{"provider", i18n::Argument::text("'" + id() + "'")}}));
             }
             break;
         }
     }
     return start_run()
-               ? ProviderRefreshResult::accepted("provider '" + id() +
-                                                 "' refresh accepted")
-               : ProviderRefreshResult::failed(
-                     "provider '" + id() +
-                     "' refresh rejected by the bounded executor");
+               ? ProviderRefreshResult::accepted(l10n::translate(
+                     "data.provider.refresh.accepted",
+                     {{"provider", i18n::Argument::text("'" + id() + "'")}}))
+               : ProviderRefreshResult::failed(l10n::translate(
+                     "data.provider.refresh.rejected_executor",
+                     {{"provider", i18n::Argument::text("'" + id() + "'")}}));
 }
 
 bool FileProvider::start_run() {

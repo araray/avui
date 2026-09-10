@@ -14,6 +14,7 @@ import threading
 from types import MappingProxyType
 
 from avui.errors import ArgumentError, CommandError
+from avui.i18n import Argument
 from avui.secrets import (
     SecretError,
     SecretProvider,
@@ -38,6 +39,7 @@ from .execution import (
     shlex_quote,
     shlex_split,
 )
+from .messages import translate
 from .models import JsonObject
 from .parsers import (
     DEFAULT_MAX_PARSE_BYTES,
@@ -639,7 +641,7 @@ def _append_template(output: str, value: str, limit: int) -> str:
     if current is None or added is None or added > limit or current > limit - added:
         raise CommandResolutionError(
             CommandErrorKind.TEMPLATE,
-            "resolved command string exceeds the runtime bound",
+            translate("data.command.template_bound"),
         )
     return output + value
 
@@ -666,24 +668,26 @@ def _resolve_template_text(
         output = _append_template(output, source[position:open_at], limit)
         close = source.find("}", open_at)
         if close < 0:
+            if is_param:
+                raise CommandResolutionError(
+                    CommandErrorKind.PARAMETER,
+                    translate("data.command.param_slot_unterminated"),
+                    secret_error=SecretError.NONE,
+                )
             raise CommandResolutionError(
-                CommandErrorKind.PARAMETER if is_param else CommandErrorKind.SECRET,
-                (
-                    "unterminated '{params.' slot in command string"
-                    if is_param
-                    else "unterminated secret reference in command string"
-                ),
-                secret_error=(
-                    SecretError.NONE if is_param else SecretError.INVALID_REFERENCE
-                ),
+                CommandErrorKind.SECRET,
+                translate("data.command.secret_slot_unterminated"),
+                secret_error=SecretError.INVALID_REFERENCE,
             )
         if is_param:
             name = source[open_at + len(_PARAM_PREFIX) : close]
             if not name or name not in params:
                 raise CommandResolutionError(
                     CommandErrorKind.PARAMETER,
-                    f"missing value for parameter {name!r} "
-                    "(no implicit empty-string substitution, AVUI-DAT-016)",
+                    translate(
+                        "data.command.param_missing",
+                        {"name": Argument.text(repr(name))},
+                    ),
                 )
             replacement = params[name]
         else:
@@ -692,7 +696,10 @@ def _resolve_template_text(
             if separator <= 0 or separator + 1 >= len(payload):
                 raise CommandResolutionError(
                     CommandErrorKind.SECRET,
-                    "secret reference resolution failed: invalid-reference",
+                    translate(
+                        "secrets.resolution.failed",
+                        {"kind": Argument.text(SecretError.INVALID_REFERENCE.value)},
+                    ),
                     secret_error=SecretError.INVALID_REFERENCE,
                 )
             try:
@@ -863,7 +870,10 @@ def _finalize_command_result(
             stdout_bytes=raw_result.stdout_bytes[: execution.max_output],
             stderr_head=raw_result.stderr_head,
             duration_ms=raw_result.duration_ms,
-            error=f"output exceeded max_output ({execution.max_output} bytes)",
+            error=translate(
+                "data.command.output_exceeded",
+                {"max_output": Argument.number(execution.max_output)},
+            ),
         )
     if token.requested and raw_result.outcome is not ExecOutcome.CANCELLED:
         raw_result = ExecResult(

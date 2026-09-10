@@ -17,6 +17,8 @@ import threading
 import time
 from typing import Any, ClassVar, Protocol, cast
 
+from avui.i18n import Argument
+
 from .execution import (
     STDERR_HEAD_BYTES,
     ExecOutcome,
@@ -28,6 +30,7 @@ from .execution import (
     StderrDisposition,
     StderrLogSink,
 )
+from .messages import translate
 
 
 _DWORD = ctypes.c_uint32
@@ -412,7 +415,10 @@ def run_windows_process(
             if len(read.data) > room:
                 fail(
                     ExecOutcome.TRUNCATED,
-                    f"output exceeded max_output ({spec.max_output} bytes)",
+                    translate(
+                        "data.command.output_exceeded",
+                        {"max_output": Argument.number(spec.max_output)},
+                    ),
                 )
                 return
 
@@ -460,7 +466,10 @@ def run_windows_process(
             elif not killed and deadline is not None and time.monotonic() >= deadline:
                 fail(
                     ExecOutcome.TIMEOUT,
-                    f"timeout after {spec.timeout_ms} ms",
+                    translate(
+                        "data.command.timeout",
+                        {"timeout_ms": Argument.number(spec.timeout_ms)},
+                    ),
                 )
 
             if stdout_open:

@@ -102,6 +102,80 @@
     "core.task.completed": {
       "text": "Completed {count:number} of {total:number} tasks."
     },
+    "data.command.output_exceeded": {
+      "comment": "Byte bounds are machine numbers; the sentence around them is the catalog entry.",
+      "text": "output exceeded max_output ({max_output:number} bytes)"
+    },
+    "data.command.param_missing": {
+      "comment": "Parameter names are machine keys passed as text, never translated.",
+      "text": "missing value for parameter '{name:text}' (no implicit empty-string substitution, AVUI-DAT-016)"
+    },
+    "data.command.param_slot_unterminated": {
+      "comment": "The literal '{params.' prefix is escaped through the doubled-brace grammar.",
+      "text": "unterminated '{{params.' slot in command string"
+    },
+    "data.command.secret_slot_unterminated": {
+      "comment": "Carries no secret material: only the reference grammar failure.",
+      "text": "unterminated secret reference in command string"
+    },
+    "data.command.shell_warning_failed": {
+      "text": "command provider shell warning callback failed"
+    },
+    "data.command.template_bound": {
+      "text": "resolved command string exceeds the runtime bound"
+    },
+    "data.command.timeout": {
+      "text": "timeout after {timeout_ms:number} ms"
+    },
+    "data.provider.flow_controlled": {
+      "text": "provider {provider:text} is flow-controlled"
+    },
+    "data.provider.invalid_state": {
+      "comment": "States and operations are machine keys passed as text, never translated.",
+      "text": "provider {provider:text}: cannot {operation:text} from state {state:text}"
+    },
+    "data.provider.manager_shutdown": {
+      "text": "provider manager or application scope is shut down"
+    },
+    "data.provider.not_manually_refreshable": {
+      "text": "provider {provider:text} is not manually refreshable"
+    },
+    "data.provider.poll.degraded": {
+      "text": "provider {provider:text} refresh returned degraded data"
+    },
+    "data.provider.poll.failed": {
+      "text": "provider {provider:text} refresh failed"
+    },
+    "data.provider.poll.no_sample": {
+      "text": "provider {provider:text} refreshed without a new sample"
+    },
+    "data.provider.poll.refreshed": {
+      "text": "provider {provider:text} refreshed"
+    },
+    "data.provider.refresh.accepted": {
+      "text": "provider {provider:text} refresh accepted"
+    },
+    "data.provider.refresh.invalid_state": {
+      "text": "provider {provider:text} cannot refresh from state {state:text}"
+    },
+    "data.provider.refresh.not_refreshable": {
+      "text": "provider {provider:text} is not in a refreshable state"
+    },
+    "data.provider.refresh.queued_overlap": {
+      "text": "provider {provider:text} refresh queued by overlap policy"
+    },
+    "data.provider.refresh.queued_tail_kill": {
+      "text": "provider {provider:text} refresh queued after cancelling the active tail sweep"
+    },
+    "data.provider.refresh.rejected_executor": {
+      "text": "provider {provider:text} refresh rejected by the bounded executor"
+    },
+    "data.provider.refresh.skipped_overlap": {
+      "text": "provider {provider:text} refresh skipped by overlap policy"
+    },
+    "data.provider.refresh.skipped_parallel_cap": {
+      "text": "provider {provider:text} refresh skipped at parallel overlap cap"
+    },
     "data.row.out_of_range": {
       "text": "Row {row:number} is outside the table bounds."
     },
@@ -146,6 +220,10 @@
     },
     "runtime.stdio.sink_locked": {
       "text": "Stdio diagnostic sink cannot change after terminal acquisition."
+    },
+    "secrets.resolution.failed": {
+      "comment": "The kind is a closed machine key (avui.secrets.SecretError); reference identity only, never a secret value.",
+      "text": "secret reference resolution failed: {kind:text}"
     },
     "widget.focus.moved": {
       "text": "Focus moved from {previous:text} to {next:text}."

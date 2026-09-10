@@ -17,6 +17,7 @@ from avui.errors import (
     LifecycleError,
     ProviderError as StructuredProviderError,
 )
+from avui.i18n import Argument
 from avui.runtime import BlockingWorkRejectedError, Lane, Message, PostResult
 from avui.secrets import SecretError, SecretProvider, SecretResolutionLimits
 
@@ -50,6 +51,7 @@ from .execution import (
     run_process,
     run_process_async,
 )
+from .messages import translate
 from .models import JsonObject
 from .parsers import ParserPipeline, sanitize_for_parsing
 from .provider import (
@@ -672,8 +674,9 @@ class _StreamConsumer:
             raw_result = ExecResult(
                 ExecOutcome.TRUNCATED,
                 duration_ms=raw_result.duration_ms,
-                error=(
-                    f"output exceeded max_output ({self.execution.max_output} bytes)"
+                error=translate(
+                    "data.command.output_exceeded",
+                    {"max_output": Argument.number(self.execution.max_output)},
                 ),
             )
 

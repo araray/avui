@@ -10,6 +10,7 @@ import time
 from typing import Callable, NoReturn
 
 from avui.errors import CapabilityError, JsonValue
+from avui.i18n import Argument
 
 
 class SecretError(str, Enum):
@@ -297,7 +298,12 @@ def resolution_error_message(error: SecretResolutionError) -> str:
     if not isinstance(error, SecretResolutionError):
         raise TypeError("secret error message requires typed detail")
     kind = SecretError.INTERNAL if error.kind is SecretError.NONE else error.kind
-    return f"secret reference resolution failed: {kind.value}"
+    # Lazy import: avui.data depends on avui.secrets, so the translation seam
+    # is resolved at call time; the message carries the closed error kind and
+    # reference identity only — never a secret value.
+    from avui.data.messages import translate
+
+    return translate("secrets.resolution.failed", {"kind": Argument.text(kind.value)})
 
 
 # --- mask-by-construction secret values and scoped reveal (AVUI-SEC-018/019) ---

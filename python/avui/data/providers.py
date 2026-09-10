@@ -15,8 +15,10 @@ from typing import Any, cast, overload
 from uuid import uuid4
 
 from avui.errors import ArgumentError
+from avui.i18n import Argument
 from avui.runtime import Lane, Message, PostResult
 
+from .messages import translate
 from .provider import (
     CoalesceMode,
     OverlapPolicy,
@@ -573,7 +575,13 @@ class CallableProvider(Provider):
             ProviderState.FAILED,
         }:
             return ProviderRefreshResult.failed(
-                f"provider {self.id!r} cannot refresh from state {self.state.value}"
+                translate(
+                    "data.provider.refresh.invalid_state",
+                    {
+                        "provider": Argument.text(repr(self.id)),
+                        "state": Argument.text(self.state.value),
+                    },
+                )
             )
         self._cancel_poll_timer()
         return self._run_due()
@@ -654,7 +662,10 @@ class CallableProvider(Provider):
             ProviderState.DEGRADED,
         }:
             return ProviderRefreshResult.failed(
-                f"provider {self.id!r} is not in a refreshable state"
+                translate(
+                    "data.provider.refresh.not_refreshable",
+                    {"provider": Argument.text(repr(self.id))},
+                )
             )
         if self.config.interval_from_start and self.config.interval_ms is not None:
             self._schedule_due(self._jittered_interval_ms())
@@ -663,7 +674,10 @@ class CallableProvider(Provider):
             if policy is OverlapPolicy.SKIP:
                 self._bump("skipped")
                 return ProviderRefreshResult.skipped(
-                    f"provider {self.id!r} refresh skipped by overlap policy"
+                    translate(
+                        "data.provider.refresh.skipped_overlap",
+                        {"provider": Argument.text(repr(self.id))},
+                    )
                 )
             if policy is OverlapPolicy.QUEUE:
                 if self._queued_run:
@@ -672,14 +686,20 @@ class CallableProvider(Provider):
                     self._queued_run = True
                     self._bump("queued")
                 return ProviderRefreshResult.accepted(
-                    f"provider {self.id!r} refresh queued by overlap policy"
+                    translate(
+                        "data.provider.refresh.queued_overlap",
+                        {"provider": Argument.text(repr(self.id))},
+                    )
                 )
             if policy is OverlapPolicy.PARALLEL:
                 assert self._max_parallel is not None
                 if len(self._runs) >= self._max_parallel:
                     self._bump("skipped")
                     return ProviderRefreshResult.skipped(
-                        f"provider {self.id!r} refresh skipped at parallel cap"
+                        translate(
+                            "data.provider.refresh.skipped_parallel_cap",
+                            {"provider": Argument.text(repr(self.id))},
+                        )
                     )
             elif policy is OverlapPolicy.KILL:
                 killed = tuple(self._runs.values())
@@ -693,10 +713,16 @@ class CallableProvider(Provider):
                 self._update_active()
         if self._start_run():
             return ProviderRefreshResult.accepted(
-                f"provider {self.id!r} refresh accepted"
+                translate(
+                    "data.provider.refresh.accepted",
+                    {"provider": Argument.text(repr(self.id))},
+                )
             )
         return ProviderRefreshResult.failed(
-            f"provider {self.id!r} refresh rejected by the bounded executor"
+            translate(
+                "data.provider.refresh.rejected_executor",
+                {"provider": Argument.text(repr(self.id))},
+            )
         )
 
     def _start_run(self) -> bool:

@@ -129,6 +129,7 @@ add_executable(avui_tests
     data/test_data_models.cpp
     data/test_data_transforms.cpp
     data/test_data_binding.cpp
+    data/test_data_messages.cpp
     persistence/test_snapshot.cpp
     persistence/test_capture.cpp
     persistence/test_migration.cpp
