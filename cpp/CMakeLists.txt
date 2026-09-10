@@ -138,6 +138,8 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/runtime/event.cpp
     src/runtime/ipc.cpp
     src/runtime/view.cpp
+    src/runtime/retry.cpp
+    src/runtime/boundary.cpp
     src/runtime/worker_supervisor.cpp
     src/runtime/worker_process.cpp
     src/runtime/worker_process_windows_core.cpp

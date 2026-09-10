@@ -101,10 +101,23 @@ path_prefix = "avui/c/"
 tier = "stable-c-abi"
 classification = "provisional"
 
-# B05-E1 native embedding surface (Runtime/RuntimeOptions/TerminalSession,# worker handoff). New this batch — provisional until the A1 review/freeze
+# B05-E1 native embedding surface (Runtime/RuntimeOptions/TerminalSession,
 # promotes it per the B05 integration ordering.
 [[header_rules]]
 path_prefix = "avui/runtime/embedding.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# B06-R1 general failure boundaries, retry, escalation, containment
+# (AVUI-REL-003…010) are new this batch — provisional until their
+# stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/runtime/retry.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/runtime/boundary.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
 

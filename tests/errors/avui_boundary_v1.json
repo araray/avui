@@ -1,0 +1,192 @@
+{
+  "$schema": "avui.boundary_corpus/v1",
+  "generated_by": "swarm/b06-r1 (shared retry/escalation corpus, AVUI-TEST-035 parity)",
+  "description": "Cross-runtime fixtures for the general failure boundaries: deterministic splitmix64 jitter streams, bounded retry delay schedules, monotone escalation outcomes, and quarantine circuit transitions. The Python realization (python/avui/runtime/{retry,boundary}.py) and the C++ realization (avui/runtime/{retry,boundary}.hpp) must reproduce every value exactly (spec file 14 \u00a715.1, AVUI-REL-003\u2026009).",
+  "splitmix64": {
+    "description": "Seeded 64-bit jitter streams; the outputs pin the exact arithmetic shared by both runtimes.",
+    "sequences": {
+      "seed_0": [
+        16294208416658607535,
+        7960286522194355700,
+        487617019471545679,
+        17909611376780542444,
+        1961750202426094747,
+        6038094601263162090,
+        3207296026000306913,
+        14232521865600346940
+      ],
+      "seed_1": [
+        10451216379200822465,
+        13757245211066428519,
+        17911839290282890590,
+        8196980753821780235,
+        8195237237126968761,
+        14072917602864530048,
+        16184226688143867045,
+        9648886400068060533
+      ],
+      "seed_7": [
+        7191089600892374487,
+        309689372594955804,
+        16616101746815609346,
+        10753165928301472203,
+        8346079845500723674,
+        4601199455465548305,
+        8632209307422871798,
+        6051947643683389182
+      ],
+      "seed_9e3779b97f4a7c15": [
+        7960286522194355700,
+        487617019471545679,
+        17909611376780542444,
+        1961750202426094747,
+        6038094601263162090,
+        3207296026000306913,
+        14232521865600346940,
+        4532161160992623299
+      ]
+    }
+  },
+  "retry_schedules": [
+    {
+      "name": "exp-jitter-50-seed-7",
+      "policy": {
+        "max_attempts": 3,
+        "initial_backoff_ms": 100,
+        "max_backoff_ms": 5000,
+        "multiplier": 2.0,
+        "jitter_fraction": 0.5,
+        "reset_after_ms": 0,
+        "seed": 7
+      },
+      "delays_ms": [119, 202],
+      "full_32_attempt_delays_ms": [
+        119, 202, 580, 1033, 1962, 3599, 5000, 5000, 5000, 5000,
+        5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000,
+        5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000,
+        5000, 5000
+      ]
+    },
+    {
+      "name": "exp-no-jitter",
+      "policy": {
+        "max_attempts": 5,
+        "initial_backoff_ms": 40,
+        "max_backoff_ms": 5000,
+        "multiplier": 2.0,
+        "jitter_fraction": 0.0,
+        "reset_after_ms": 0,
+        "seed": 0
+      },
+      "delays_ms": [40, 80, 160, 320],
+      "full_32_attempt_delays_ms": [
+        40, 80, 160, 320, 640, 1280, 2560, 5000, 5000, 5000,
+        5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000,
+        5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000,
+        5000, 5000
+      ]
+    },
+    {
+      "name": "capped-cap-500",
+      "policy": {
+        "max_attempts": 4,
+        "initial_backoff_ms": 100,
+        "max_backoff_ms": 500,
+        "multiplier": 3.0,
+        "jitter_fraction": 0.0,
+        "reset_after_ms": 0,
+        "seed": 0
+      },
+      "delays_ms": [100, 300, 500],
+      "full_32_attempt_delays_ms": [
+        100, 300, 500, 500, 500, 500, 500, 500, 500, 500,
+        500, 500, 500, 500, 500, 500, 500, 500, 500, 500,
+        500, 500, 500, 500, 500, 500, 500, 500, 500, 500,
+        500, 500
+      ]
+    },
+    {
+      "name": "fixed-jitter-10-seed-1",
+      "policy": {
+        "max_attempts": 4,
+        "initial_backoff_ms": 200,
+        "max_backoff_ms": 300,
+        "multiplier": 1.0,
+        "jitter_fraction": 0.1,
+        "reset_after_ms": 0,
+        "seed": 1
+      },
+      "delays_ms": [211, 215, 219],
+      "full_32_attempt_delays_ms": [
+        211, 215, 219, 209, 209, 215, 218, 210, 206, 216,
+        208, 212, 209, 211, 209, 203, 213, 216, 214, 218,
+        201, 202, 210, 202, 206, 201, 210, 214, 201, 220,
+        212, 212
+      ]
+    }
+  ],
+  "escalations": [
+    {
+      "name": "all-decline-liveness",
+      "description": "Every boundary declines; the chain must terminate at the application boundary with a forced shutdown and a typed diagnostic per hop (AVUI-REL-005 liveness).",
+      "chain": ["handler", "container", "view", "application"],
+      "decisions": [null, null, null, null],
+      "contained_by": "application",
+      "policy": "shutdown",
+      "diagnostics": 5,
+      "final_scope": "application",
+      "final_code": "runtime.boundary_error"
+    },
+    {
+      "name": "view-replaces",
+      "description": "The view boundary decides replace after one declined hop.",
+      "chain": ["handler", "view", "application"],
+      "decisions": [null, "replace", null],
+      "contained_by": "view",
+      "policy": "replace",
+      "diagnostics": 2,
+      "final_scope": "view",
+      "final_code": "runtime.boundary_error"
+    },
+    {
+      "name": "handler-shutdown",
+      "description": "The innermost boundary escalates to shutdown; the terminal error carries Application scope and one diagnostic per hop plus the escalation diagnostic.",
+      "chain": ["handler", "view", "application"],
+      "decisions": ["shutdown", null, null],
+      "contained_by": "handler",
+      "policy": "shutdown",
+      "diagnostics": 2,
+      "final_scope": "application",
+      "final_code": "runtime.boundary_error"
+    }
+  ],
+  "wrapped_structured_error": {
+    "description": "Wrapping a structured failure at a container boundary: the original code, trace id, retry safety, and cause chain are preserved and extended; the canonical serialization must be byte-identical in both runtimes.",
+    "site": { "kind": "container", "name": "box" },
+    "original": {
+      "message": "disk read failed",
+      "code": "data.io_error",
+      "retry_safe": true,
+      "trace_id": "trace-42",
+      "causes": [
+        { "type": "io", "message": "EIO while reading sector" }
+      ]
+    },
+    "wrapped_canonical_serialization": "{\"category\":\"widget\",\"causeChain\":[{\"message\":\"EIO while reading sector\",\"type\":\"io\"},{\"message\":\"contained at container boundary 'box'\",\"type\":\"boundary\"}],\"code\":\"data.io_error\",\"detail\":\"container boundary 'box' contained a failure\",\"remediation\":\"Inspect the structured context; retry the operation if the boundary declares it recoverable.\",\"retrySafe\":true,\"sanitized\":{\"applied\":true,\"removed\":[],\"secretsRedacted\":false},\"schema\":\"avui.error/v1\",\"summary\":\"container boundary 'box' contained a failure\",\"traceId\":\"trace-42\"}"
+  },
+  "quarantine_transitions": {
+    "description": "Closed \u2192 open \u2192 half-open \u2192 closed circuit over a fake clock (threshold 3, reset window 1000 ms, one half-open success); an open circuit rejects before the operation with runtime.boundary_quarantined.",
+    "policy": { "threshold": 3, "reset_after_ms": 1000, "half_open_successes": 1 },
+    "transitions": [
+      { "step": "initial", "state": "closed", "consecutive_failures": 0 },
+      { "step": "failure-1", "state": "closed", "consecutive_failures": 1 },
+      { "step": "failure-2", "state": "closed", "consecutive_failures": 2 },
+      { "step": "failure-3", "state": "open", "consecutive_failures": 3 },
+      { "step": "after-reset-window", "state": "half-open", "consecutive_failures": 3 },
+      { "step": "half-open-success", "state": "closed", "consecutive_failures": 0 }
+    ],
+    "rejects_while_open": true,
+    "reject_code": "runtime.boundary_quarantined",
+    "half_open_failure_reopens": true
+  }
+}
