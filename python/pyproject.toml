@@ -29,10 +29,29 @@ dependencies = [
 avui = "avui.cli:main"
 
 [project.optional-dependencies]
-# MCP/AHP control adapters (spec 10/11): stdlib-only, the extras exist so
-# capability truth can declare adapter enablement explicitly.
+# Table 13.9 extras and plugin gating matrix (AVUI-PY-024, AVUI-PY-027).
+# Each extra is capability truth for one optional feature of the Python
+# realization; installing an extra never enables the feature at runtime
+# (declaration and consent gates of file 10 §11.1.1 still apply). The extras
+# carry no third-party requirements today because every gated feature is
+# implemented on the standard library; the extra names still exist so
+# consumers can `pip install avui[<extra>]` and future requirements can be
+# added without a packaging-metadata breaking change. The gate lives in
+# avui/_extras.py and raises a structured CapabilityError (AVUI-PY-025).
+# mcp — MCP adapter (server + client modes), avui.mcp (file 10 §11.4).
 mcp = []
+# ahp — AHP adapter (embedded host + client modes), avui.ahp (file 10 §11.5).
 ahp = []
+# http — HTTP/REST and socket providers (RAT §8): reserved extra name; the
+# provider surface is not implemented in this realization yet, so the extra
+# stays empty and the gate reports the capability honestly as unavailable.
+http = []
+# devtools — richer inspector, profiling, debug overlays (file 13):
+# avui.tools and the observability overlay/debug surfaces.
+devtools = []
+# compat — legacy AVUI/AVUI2 migration adapters (file 15): the
+# `config migrate` command adapter and the AC-21 migration scenario runner.
+compat = []
 dev = [
     "pytest>=8",
     "ruff>=0.6",
@@ -45,7 +64,7 @@ dev = [
 include = ["avui*"]
 
 [tool.setuptools.package-data]
-"avui" = ["api_surface.json", "py.typed"]
+"avui" = ["api_surface.json", "py.typed", "avui.spdx.json"]
 "avui.schemas" = ["*.json"]
 "avui.testing.soak" = ["schema.json"]
 
