@@ -9,6 +9,8 @@ from enum import Enum
 import math
 from typing import cast
 
+from avui.messages import translate
+
 JsonScalar = None | bool | int | float | str
 JsonValue = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
 
@@ -40,33 +42,35 @@ def exact_json_value(
     nodes = [0] if _nodes is None else _nodes
     nodes[0] += 1
     if _depth > _MAX_JSON_DEPTH or nodes[0] > _MAX_JSON_NODES:
-        raise ValueError(f"{context} exceeds structural bounds")
+        raise ValueError(translate("core.persistence.bounds", context=context))
     if value is None or type(value) is bool:
         return cast(JsonScalar, value)
     if type(value) is int:
         if not -_MAX_INT64 - 1 <= value <= _MAX_UINT64:
-            raise ValueError(f"{context} integer is out of range")
+            raise ValueError(translate("core.persistence.integer_range", context=context))
         return value
     if type(value) is str:
         try:
             value.encode("utf-8")
         except UnicodeError as error:
-            raise ValueError(f"{context} must contain valid Unicode") from error
+            raise ValueError(
+            translate("core.persistence.unicode", context=context)
+        ) from error
         return value
     if type(value) is float:
         if not math.isfinite(value):
-            raise ValueError(f"{context} must be finite")
+            raise ValueError(translate("core.persistence.finite", context=context))
         return value
     if isinstance(value, Mapping):
         result: dict[str, JsonValue] = {}
         for key, item in value.items():
             if not isinstance(key, str):
-                raise ValueError(f"{context} object keys must be strings")
+                raise ValueError(translate("core.persistence.keys_type", context=context))
             try:
                 key.encode("utf-8")
             except UnicodeError as error:
                 raise ValueError(
-                    f"{context} object keys must contain valid Unicode"
+                    translate("core.persistence.keys_unicode", context=context)
                 ) from error
             result[key] = exact_json_value(
                 item,
@@ -85,7 +89,7 @@ def exact_json_value(
             )
             for index, item in enumerate(value)
         ]
-    raise ValueError(f"{context} must contain only exact JSON values")
+    raise ValueError(translate("core.persistence.json_type", context=context))
 
 
 @dataclass(frozen=True, slots=True)

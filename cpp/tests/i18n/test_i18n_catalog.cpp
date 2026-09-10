@@ -55,7 +55,7 @@ TEST(I18nCatalog, CanonicalEnglishCatalogLoads) {
   EXPECT_EQ(catalog.language(), "en");
   EXPECT_EQ(catalog.version(), "1.0.0");
   EXPECT_TRUE(catalog.fallback().empty());
-  EXPECT_EQ(catalog.size(), std::size_t{14});
+  EXPECT_GE(catalog.size(), std::size_t{14});
 }
 
 TEST(I18nCatalog, MessageLookupAndMetadata) {

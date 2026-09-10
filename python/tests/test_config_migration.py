@@ -508,7 +508,7 @@ def test_cli_migrate_rejects_unknown_dialect_target_and_input_overwrite(
         )
         == 1
     )
-    assert "unsupported migration target" in capsys.readouterr().err
+    assert "unsupported migration target" in capsys.readouterr().err.lower()
     assert not output.exists()
 
 

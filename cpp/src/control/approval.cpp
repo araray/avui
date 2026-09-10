@@ -1,5 +1,7 @@
 #include <avui/control/approval.hpp>
 
+#include <avui/messages.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <exception>
@@ -168,7 +170,7 @@ nlohmann::json ApprovalOrigin::to_json() const {
 void ApprovalRequest::validate() const {
   bounded_text(identifier, "id", 256);
   if (identifier == "." || identifier == "..") {
-    fail("id is reserved");
+    fail(messages::translate("control.approval.id_reserved").text);
   }
   bounded_text(capability, "capability", 256);
   bounded_text(operation, "operation", 128);
@@ -178,20 +180,20 @@ void ApprovalRequest::validate() const {
   if (!preview_ref.empty()) {
     try {
       if (canonicalize(preview_ref) != preview_ref) {
-        fail("preview reference must be a canonical address");
+        fail(messages::translate("control.approval.preview_ref_address").text);
       }
     } catch (const AddressError &) {
-      fail("preview reference must be a canonical address");
+      fail(messages::translate("control.approval.preview_ref_address").text);
     }
   }
   bounded_text(session_id, "session id", 256, true);
   bounded_text(capability_resource, "capability resource", 4'096, true);
   try {
     if (canonicalize(target) != target) {
-      fail("target must be a canonical address");
+      fail(messages::translate("control.approval.target_address").text);
     }
   } catch (const AddressError &) {
-    fail("target must be a canonical address");
+    fail(messages::translate("control.approval.target_address").text);
   }
   origin.validate();
   if (!enum_valid(risk, {ApprovalRisk::Low, ApprovalRisk::Moderate,
@@ -204,10 +206,10 @@ void ApprovalRequest::validate() const {
   }
   if (timeout_ms < kMinimumApprovalTimeoutMs ||
       timeout_ms > kMaximumApprovalTimeoutMs) {
-    fail("timeout is outside the supported bounds");
+    fail(messages::translate("control.approval.timeout_bounds").text);
   }
   if (!arguments.is_object()) {
-    fail("arguments must be an object");
+    fail(messages::translate("control.approval.arguments_type").text);
   }
   std::size_t nodes = 0;
   if (!exact_json(arguments, 0, nodes) ||

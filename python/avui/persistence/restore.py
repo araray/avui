@@ -11,6 +11,7 @@ from types import MappingProxyType
 from avui.core import PersistenceField, Sensitivity
 from avui.core.persistence import JsonValue
 from avui.errors import PersistenceError
+from avui.messages import translate
 
 from .capture import CaptureError, validate_declared_value
 from .snapshot import SnapshotSection
@@ -57,7 +58,7 @@ class RestoreObject:
         ):
             raise RestoreError(
                 RestoreErrorCode.INVALID_DECLARATION,
-                "restore object stable ID must be non-empty bounded text",
+                translate("persistence.restore.stable_id"),
             )
         if not isinstance(self.fields, tuple) or any(
             not isinstance(field, RestoreField) for field in self.fields
@@ -132,7 +133,7 @@ def _default(field: RestoreField) -> JsonValue:
     except CaptureError as error:
         raise RestoreError(
             RestoreErrorCode.INVALID_DECLARATION,
-            "restore declaration has an invalid default value",
+            translate("persistence.restore.declaration_default"),
         ) from error
 
 
@@ -151,7 +152,7 @@ def plan_restore(
     ):
         raise RestoreError(
             RestoreErrorCode.INVALID_DECLARATION,
-            "restore section name must be non-empty bounded text",
+            translate("persistence.restore.section_name"),
         )
     if not isinstance(section, SnapshotSection):
         raise TypeError("restore planning requires a SnapshotSection")
@@ -163,14 +164,14 @@ def plan_restore(
         if restore_object.stable_id in declarations:
             raise RestoreError(
                 RestoreErrorCode.INVALID_DECLARATION,
-                "restore objects require unique stable IDs",
+                translate("persistence.restore.unique_stable_ids"),
             )
         keys: set[str] = set()
         for field in restore_object.fields:
             if field.declaration.key in keys:
                 raise RestoreError(
                     RestoreErrorCode.INVALID_DECLARATION,
-                    "restore fields require unique keys",
+                    translate("persistence.restore.unique_keys"),
                 )
             keys.add(field.declaration.key)
             _default(field)

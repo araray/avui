@@ -6,6 +6,7 @@
 #include <avui/config/migration.hpp>
 
 #include <avui/config/schema.hpp>
+#include <avui/messages.hpp>
 #include <avui/config/source.hpp>
 
 #include <algorithm>
@@ -1964,7 +1965,7 @@ LegacyDialect detect_legacy_dialect(const nlohmann::json &value) {
   const nlohmann::json *root = as_mapping(value);
   if (root == nullptr) {
     throw ConfigMigrationError(
-        "legacy configuration must be a mapping",
+        messages::translate("config.migration.source_not_mapping").text,
         "config.migration_source_invalid",
         nlohmann::json{{"actual_type", python_type_name(value)}});
   }
@@ -1980,8 +1981,11 @@ LegacyDialect detect_legacy_dialect(const nlohmann::json &value) {
       identifier = declared->dump();
     }
     throw ConfigMigrationError(
-        "document declares schema " + py_repr(bound(identifier, 128)) +
-            " and is not a legacy migration source",
+        messages::translate("config.migration.declared_schema",
+                  {{"schema",
+                    i18n::Argument::text(
+                        py_repr(bound(identifier, 128)))}})
+            .text,
         "config.migration_source_invalid",
         nlohmann::json{{"declared_schema", bounded_text(identifier)}},
         "Migrate only documents without a schema identifier; a declared "
@@ -2041,7 +2045,10 @@ std::string canonical_target_for(const std::string &target) {
     return std::string(kMigrationTargetSchema);
   }
   throw ConfigMigrationError(
-      "unsupported migration target " + py_repr(bound(target, 128)),
+      messages::translate(
+          "config.migration.target_unsupported",
+          {{"target", i18n::Argument::text(py_repr(bound(target, 128)))}})
+          .text,
       "config.migration_target_unsupported",
       nlohmann::json{{"target", bounded_text(target)},
                      {"supported", nlohmann::json::array(
