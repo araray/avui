@@ -21,6 +21,7 @@ from typing import Any, Mapping, Sequence, TextIO
 
 from avui import __version__
 from avui.backend import ActiveProbeResults, TerminfoHints, discover_profile
+from avui.cli_l10n import write_line
 from avui.control import current_implementation_capability_profile
 from avui.core import Size
 from avui.persistence import (
@@ -907,18 +908,18 @@ def write_doctor_report(
         json.dump(report, stream, ensure_ascii=False, indent=2, sort_keys=True)
         stream.write("\n")
         return
-    stream.write(f"AVUI doctor: {report['status']}\n")
+    write_line(stream, "doctor.report.header", status=str(report["status"]))
     environment = report.get("environment")
     if isinstance(environment, Mapping):
-        stream.write(
-            "  environment: "
-            + json.dumps(
+        write_line(
+            stream,
+            "doctor.report.environment",
+            body=json.dumps(
                 dict(environment),
                 ensure_ascii=False,
                 separators=(",", ":"),
                 sort_keys=True,
-            )
-            + "\n"
+            ),
         )
     checks = report.get("checks", ())
     if not isinstance(checks, Sequence):
@@ -926,25 +927,30 @@ def write_doctor_report(
     for value in checks:
         if not isinstance(value, Mapping):
             continue
-        stream.write(
-            f"[{value.get('status', '')}] {value.get('id', '')}: "
-            f"{value.get('summary', '')}\n"
+        write_line(
+            stream,
+            "doctor.report.check",
+            status=str(value.get("status", "")),
+            id=str(value.get("id", "")),
+            summary=str(value.get("summary", "")),
         )
-        stream.write(
-            "  details: "
-            + json.dumps(
+        write_line(
+            stream,
+            "doctor.report.details",
+            body=json.dumps(
                 value.get("details", {}),
                 ensure_ascii=False,
                 separators=(",", ":"),
                 sort_keys=True,
-            )
-            + "\n"
+            ),
         )
         remediations = value.get("remediations", ())
         if isinstance(remediations, Sequence):
             for remediation in remediations:
                 if isinstance(remediation, str):
-                    stream.write(f"  remediation: {remediation}\n")
+                    write_line(
+                        stream, "doctor.report.remediation", detail=remediation
+                    )
 
 
 __all__ = ["build_doctor_report", "write_doctor_report"]
