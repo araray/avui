@@ -2,7 +2,6 @@
 // AVUI-CFG-026). Validation and construction remain off-terminal; the ANSI/VT
 // backend is acquired only after a clean plan and visible trust classification.
 #include "avui_doctor.hpp"
-<<<<<<< HEAD
 #include "cli/cli_l10n.hpp"
 #include "terminal_recovery.hpp"
 
@@ -323,7 +322,6 @@ Options parse_options(int argc, char **argv) {
     options.config = argument;
   }
   if (!options.help) {
-<<<<<<< HEAD
     if ((options.mode == RunnerMode::Doctor ||
          options.mode == RunnerMode::ResetTerminal) &&
         !options.config.empty()) {
