@@ -7,8 +7,120 @@
       "comment": "Exit codes are machine keys and stay untranslated; only the sentence around them is a catalog entry.",
       "text": "Command {name:text} failed with exit code {code:number}."
     },
+    "cli.crash.report_unavailable": {
+      "text": "fatal error; crash report unavailable"
+    },
+    "cli.crash.report_written": {
+      "text": "fatal error; crash report: {path:text}"
+    },
+    "cli.diagnostic.suggestion": {
+      "text": "  suggestion: {detail:text}"
+    },
+    "cli.dispatch.assignment_required": {
+      "text": "{option:text} requires a non-empty KEY=VALUE"
+    },
+    "cli.dispatch.config_exactly_one": {
+      "text": "exactly one CONFIG path is required"
+    },
+    "cli.dispatch.config_refused": {
+      "text": "{command:text} does not accept a CONFIG path"
+    },
+    "cli.dispatch.config_required": {
+      "text": "{command:text} requires exactly one CONFIG path"
+    },
+    "cli.dispatch.config_subcommand_required": {
+      "text": "config requires a subcommand (normalize, migrate)"
+    },
+    "cli.dispatch.internal_failure": {
+      "text": "internal failure: {reason:text}"
+    },
+    "cli.dispatch.kind_invalid": {
+      "text": "--kind must be app, profiles, or lints"
+    },
+    "cli.dispatch.log_path_required": {
+      "text": "--log requires a non-empty path"
+    },
+    "cli.dispatch.not_available": {
+      "comment": "The clause identifier is a specification key and stays untranslated.",
+      "text": "command '{command:text}' is not available in the native CLI at this stage ({clause:text} remains native work; no capability is advertised for it here)"
+    },
+    "cli.dispatch.option_no_value": {
+      "text": "{option:text} does not take a value"
+    },
+    "cli.dispatch.option_value_required": {
+      "text": "{option:text} requires a value"
+    },
+    "cli.dispatch.runner_not_installed": {
+      "text": "command '{command:text}' requires the interactive runner entry, which is not installed in this executable"
+    },
+    "cli.dispatch.trust_invalid": {
+      "text": "--trust must be inspect-only, restricted, or trusted"
+    },
+    "cli.dispatch.unknown_command": {
+      "text": "unknown command '{command:text}'"
+    },
+    "cli.dispatch.unknown_config_subcommand": {
+      "text": "unknown config subcommand '{subcommand:text}'; accepted: normalize, migrate"
+    },
+    "cli.dispatch.unknown_option": {
+      "text": "unknown option '{option:text}'"
+    },
+    "cli.dispatch.unknown_option_accepted": {
+      "comment": "The accepted-flag list is a machine spelling inventory, passed whole and never translated.",
+      "text": "unknown option '{option:text}' for {command:text}; accepted: {accepted:text}"
+    },
+    "cli.dispatch.unknown_option_for": {
+      "text": "unknown option '{option:text}' for {command:text}"
+    },
+    "cli.doctor.inspect_failed": {
+      "text": "cannot inspect runtime environment: {reason:text}"
+    },
+    "cli.error.environment_remediation": {
+      "comment": "Structured-error remediation for CLI environment faults.",
+      "text": "Check the target path and directory permissions, then retry."
+    },
+    "cli.error.usage_remediation": {
+      "comment": "Structured-error remediation for CLI usage faults; flag spellings stay verbatim.",
+      "text": "Run `avui --help` for the stable command and flag set."
+    },
+    "cli.format.invalid": {
+      "text": "--format must be text or json"
+    },
     "cli.help.usage": {
       "text": "Usage: {program:text} {subcommand:text}."
+    },
+    "cli.inspection.graph": {
+      "text": "graph: {providers:number} providers / {provider_edges:number} dependencies, {models:number} models / {model_edges:number} host edges, {bindings:number} bindings"
+    },
+    "cli.inspection.header": {
+      "text": "inspection: {config:text}"
+    },
+    "cli.inspection.profile": {
+      "text": "profile: {profile:text}"
+    },
+    "cli.inspection.provenance": {
+      "text": "provenance: {nodes:number} nodes across {files:number} files"
+    },
+    "cli.inspection.reference": {
+      "text": "  {object_path:text}: {spelling:text} -> {namespace:text}:{target:text}"
+    },
+    "cli.inspection.references": {
+      "text": "references ({count:number}):"
+    },
+    "cli.inspection.section": {
+      "text": "  {name:text}: {kind:text} ({size:text})"
+    },
+    "cli.inspection.sections": {
+      "text": "sections ({count:number}):"
+    },
+    "cli.inspection.status": {
+      "text": "status: {verdict:text}"
+    },
+    "cli.inspection.trust": {
+      "text": "trust: {stance:text}"
+    },
+    "cli.inspection.write_failed": {
+      "text": "cannot write inspection report: {reason:text}"
     },
     "cli.items.selected": {
       "comment": "Selection summary; plural family with an explicit zero form.",
@@ -17,6 +129,425 @@
         "other": "{count:number} items selected.",
         "zero": "No items selected."
       }
+    },
+    "cli.layout.columns": {
+      "text": "widget | requested | measured | arranged | overflow | source"
+    },
+    "cli.layout.header": {
+      "text": "layout: {config:text}"
+    },
+    "cli.layout.summary": {
+      "text": "view: {view:text}  viewport: {width:number}x{height:number}  epoch: {epoch:number}  pass: {pass:number}  settled: {settled:text}"
+    },
+    "cli.layout.write_failed": {
+      "text": "cannot write layout explanation: {reason:text}"
+    },
+    "cli.log.unopenable": {
+      "text": "--log '{path:text}' cannot be opened for append"
+    },
+    "cli.log_level.invalid": {
+      "comment": "Level names are closed machine keys; only the sentence is a catalog entry.",
+      "text": "--log-level must be debug, info, warning, or error"
+    },
+    "cli.normalize.application_not_object": {
+      "text": "normalized application must remain an object"
+    },
+    "cli.normalize.application_required": {
+      "text": "normalization requires an application object"
+    },
+    "cli.normalize.output_write_failed": {
+      "text": "normalized output write failed"
+    },
+    "cli.normalize.plan_required": {
+      "text": "normalization requires a parseable, error-free construction plan"
+    },
+    "cli.normalize.pointer_non_numeric": {
+      "text": "normalized pointer '{pointer:text}' addresses a sequence with a non-numeric index"
+    },
+    "cli.normalize.refuses_overwrite": {
+      "text": "config normalize refuses to overwrite its input"
+    },
+    "cli.normalize.root_widget_replacement": {
+      "text": "the normalized root cannot be replaced by a widget"
+    },
+    "cli.normalize.write_failed": {
+      "text": "cannot write normalized configuration: {reason:text}"
+    },
+    "cli.normalize.write_path_failed": {
+      "text": "cannot write normalized configuration to '{path:text}'"
+    },
+    "cli.plugin_path.group_writable": {
+      "text": "--plugin-path '{path:text}' is group- or world-writable"
+    },
+    "cli.plugin_path.metadata_unavailable": {
+      "comment": "Native CLI only: stat(2) failed on a configured plugin path.",
+      "text": "--plugin-path '{path:text}' metadata is unavailable"
+    },
+    "cli.plugin_path.not_directory": {
+      "text": "--plugin-path '{path:text}' is not a directory"
+    },
+    "cli.plugin_path.not_owned": {
+      "text": "--plugin-path '{path:text}' is not owned by the invoking user"
+    },
+    "cli.recording.counts": {
+      "text": "frames: {frames:number}; input events: {events:number}; provider samples: {samples:number}{truncated:text}"
+    },
+    "cli.recording.finalize_failed": {
+      "text": "cannot finalize recording: {reason:text}"
+    },
+    "cli.recording.init_failed": {
+      "text": "cannot initialize recording: {reason:text}"
+    },
+    "cli.recording.overwrite_confirm": {
+      "text": "overwrite {path:text}? [y/N] "
+    },
+    "cli.recording.overwritten": {
+      "text": "recording {path:text} overwritten (--force)"
+    },
+    "cli.recording.redaction": {
+      "text": "redaction applied: {state:text}"
+    },
+    "cli.recording.requires_config": {
+      "text": "record requires CONFIG"
+    },
+    "cli.recording.requires_path": {
+      "text": "record requires an explicit recording PATH"
+    },
+    "cli.recording.summary": {
+      "text": "recording: {path:text}"
+    },
+    "cli.recording.target_exists": {
+      "text": "recording target exists: {path:text} (pass --force to confirm the overwrite)"
+    },
+    "cli.recording.truncated_suffix": {
+      "comment": "Rendered as the {truncated:text} argument of cli.recording.counts; empty when not truncated.",
+      "text": " (truncated at the configured size limit)"
+    },
+    "cli.recording.write_failed": {
+      "text": "cannot write recording: {reason:text}"
+    },
+    "cli.reload.applied": {
+      "text": "applied {path:text} ({classification:text})"
+    },
+    "cli.reload.config_unreadable": {
+      "text": "the configuration document could not be loaded: {reason:text}"
+    },
+    "cli.reload.connect_failed": {
+      "comment": "Step names (connect/validate/transmit) are machine keys; the sentence is the catalog entry.",
+      "text": "reload failed at connect: {diagnostic:text}"
+    },
+    "cli.reload.failure": {
+      "comment": "Step names are machine keys; only the sentence is a catalog entry.",
+      "text": "reload failed at {step:text}: {message:text}"
+    },
+    "cli.reload.local_validation_failed": {
+      "text": "the document failed local validation; nothing was sent ({reason:text})"
+    },
+    "cli.reload.no_application_id": {
+      "text": "the configuration document declares no application id"
+    },
+    "cli.reload.no_endpoint": {
+      "text": "no control endpoint was provided; reload requires an explicit --control endpoint or a valid avui.instance/v1 instance record"
+    },
+    "cli.reload.outcome": {
+      "comment": "The generation is a machine key rendered as text; only the sentence is a catalog entry.",
+      "text": "outcome: {outcome:text} (generation {generation:text})"
+    },
+    "cli.reload.rejected": {
+      "text": "rejected {path:text} ({classification:text})"
+    },
+    "cli.reload.scheme_refused": {
+      "text": "reload requires a local endpoint address; scheme URIs are refused"
+    },
+    "cli.reload.transport_uninstalled": {
+      "text": "no production reload transport is installed in this executable (control endpoint serving is host wiring, ADR-0002 D6.3)"
+    },
+    "cli.run.adapter_completion_failed": {
+      "text": "optional adapter disabled: completion '{name:text}' could not be installed: {reason:text}"
+    },
+    "cli.run.adapter_declared_twice": {
+      "text": "optional adapter disabled: package '{package:text}' is declared more than once"
+    },
+    "cli.run.adapter_disabled": {
+      "text": "optional adapter disabled: {message:text}{path:text}"
+    },
+    "cli.run.adapter_not_loaded": {
+      "text": "optional adapter disabled: selected package '{package:text}' did not load"
+    },
+    "cli.run.ansi_backend_absent": {
+      "text": "interactive ANSI/VT backend was not built; use --render-once, --safe-mode, or --explain-layout"
+    },
+    "cli.run.colors_invalid": {
+      "text": "--colors must be auto, truecolor, 256, 16, 8, or mono"
+    },
+    "cli.run.config_required": {
+      "text": "CONFIG path is required"
+    },
+    "cli.run.construct_failed": {
+      "text": "cannot construct application: {reason:text}"
+    },
+    "cli.run.crash_flags_require_safe_mode": {
+      "text": "--crash-report and --export-diagnostics require --safe-mode"
+    },
+    "cli.run.doctor_flags": {
+      "text": "--doctor accepts only --plugin-path and --format"
+    },
+    "cli.run.environment_failure": {
+      "text": "environment failure: {reason:text}"
+    },
+    "cli.run.explain_layout_flags": {
+      "text": "--explain-layout accepts only --widget and --format"
+    },
+    "cli.run.fps_invalid": {
+      "text": "--fps must be an integer in [1, 120]"
+    },
+    "cli.run.frame_write_failed": {
+      "text": "cannot write plain-text frame: {reason:text}"
+    },
+    "cli.run.host_start_failed": {
+      "text": "cannot run application: {reason:text}"
+    },
+    "cli.run.inspect_only_notice": {
+      "text": "inspect-only trust validates metadata but does not permit execution"
+    },
+    "cli.run.layout_failed": {
+      "text": "layout explanation failed: {reason:text}"
+    },
+    "cli.run.layout_no_frame": {
+      "text": "layout explanation has no committed frame"
+    },
+    "cli.run.layout_no_widgets": {
+      "text": "layout explanation contains no laid-out widgets"
+    },
+    "cli.run.modes_mutually_exclusive": {
+      "text": "runner modes are mutually exclusive"
+    },
+    "cli.run.profile_requires_trust": {
+      "comment": "Profile names and trust stances are machine keys; only the sentence is a catalog entry.",
+      "text": "--profile {profile:text} requires explicit --trust; using restricted"
+    },
+    "cli.run.recording_incompatible": {
+      "text": "recording cannot be combined with --render-once or --safe-mode"
+    },
+    "cli.run.recording_requires_terminal": {
+      "text": "recording requires an interactive terminal"
+    },
+    "cli.run.render_failed": {
+      "text": "cannot render application: {reason:text}"
+    },
+    "cli.run.render_once_notice": {
+      "text": "using render-once/plain-text mode"
+    },
+    "cli.run.render_once_notice_dumb": {
+      "text": "TERM=dumb; using render-once/plain-text mode"
+    },
+    "cli.run.replay_conflict": {
+      "text": "replay cannot be combined with a configuration or --record"
+    },
+    "cli.run.replay_incompatible": {
+      "comment": "Flag spellings are machine keys; only the sentence is a catalog entry.",
+      "text": "run --replay accepts only replay PATH, --ascii, --colors, and --format"
+    },
+    "cli.run.requires_config": {
+      "text": "run requires CONFIG unless --replay is used"
+    },
+    "cli.run.runtime_environment_failure": {
+      "text": "runtime environment failure: {reason:text}"
+    },
+    "cli.run.runtime_failure": {
+      "text": "runtime failure: {reason:text}"
+    },
+    "cli.run.safe_mode_conflict": {
+      "text": "--safe-mode cannot be combined with a runtime mode, --render-once, --fps, --theme, --state, --no-persist, --ascii, --colors, or --trust"
+    },
+    "cli.run.selector_invalid": {
+      "comment": "Fallback detail when selector compilation reports no diagnostic of its own.",
+      "text": "invalid selector"
+    },
+    "cli.run.selector_no_match": {
+      "text": "widget selector matched no widgets"
+    },
+    "cli.run.shutdown_rejected": {
+      "text": "tooling shutdown request was rejected"
+    },
+    "cli.run.terminal_failure": {
+      "text": "terminal environment failure: {reason:text}"
+    },
+    "cli.run.theme_invalid": {
+      "text": "inline theme '{theme:text}' is invalid: {reason:text}"
+    },
+    "cli.run.theme_select_failed": {
+      "text": "cannot select theme: {reason:text}"
+    },
+    "cli.run.theme_styles_not_object": {
+      "text": "inline theme styles must be an object"
+    },
+    "cli.run.tooling_flags_required": {
+      "text": "--format and --widget require a tooling mode"
+    },
+    "cli.run.trust_banner": {
+      "comment": "Structured human summary; trust/profile/classification values stay machine keys.",
+      "text": "trust={trust:text} profile={profile:text} classification={classification:text} required-capabilities={capabilities:text}"
+    },
+    "cli.run.trust_banner_default": {
+      "text": "trust={trust:text} (default) profile={profile:text} classification={classification:text} required-capabilities={capabilities:text}"
+    },
+    "cli.run.trust_banner_explicit": {
+      "text": "trust={trust:text} (explicit) profile={profile:text} classification={classification:text} required-capabilities={capabilities:text}"
+    },
+    "cli.run.trust_banner_safe_mode": {
+      "text": "trust={trust:text} (safe-mode) profile={profile:text} classification={classification:text} required-capabilities={capabilities:text}"
+    },
+    "cli.run.widget_selector_invalid": {
+      "text": "invalid --widget selector: {detail:text}"
+    },
+    "cli.safe_mode.application": {
+      "text": "application: {id:text}"
+    },
+    "cli.safe_mode.commands": {
+      "text": "commands: disabled ({count:number} declared)"
+    },
+    "cli.safe_mode.configuration": {
+      "text": "configuration: valid"
+    },
+    "cli.safe_mode.crash_report": {
+      "text": "crash report: {path:text}"
+    },
+    "cli.safe_mode.crash_report_absent": {
+      "text": "crash report: none"
+    },
+    "cli.safe_mode.crash_report_unreadable": {
+      "text": "crash report: unreadable"
+    },
+    "cli.safe_mode.crash_summary": {
+      "text": "crash summary: {kind:text}: {summary:text}"
+    },
+    "cli.safe_mode.crash_summary_absent": {
+      "text": "crash summary: none"
+    },
+    "cli.safe_mode.crash_summary_unavailable": {
+      "text": "crash summary: unavailable"
+    },
+    "cli.safe_mode.diagnostics_export": {
+      "text": "diagnostics export: {path:text}"
+    },
+    "cli.safe_mode.diagnostics_not_requested": {
+      "text": "diagnostics export: not requested"
+    },
+    "cli.safe_mode.export_failed": {
+      "text": "cannot export diagnostics: {reason:text}"
+    },
+    "cli.safe_mode.header": {
+      "text": "AVUI safe mode"
+    },
+    "cli.safe_mode.plugins": {
+      "text": "plugins: disabled ({count:number} declared)"
+    },
+    "cli.safe_mode.profile": {
+      "text": "profile: {profile:text}"
+    },
+    "cli.safe_mode.providers": {
+      "text": "providers: disabled ({count:number} declared)"
+    },
+    "cli.safe_mode.terminal": {
+      "text": "terminal: not acquired"
+    },
+    "cli.safe_mode.transports": {
+      "text": "control transports: disabled"
+    },
+    "cli.safe_mode.views": {
+      "text": "views: {count:number}"
+    },
+    "cli.safe_mode.widgets": {
+      "text": "widgets: {count:number}"
+    },
+    "cli.safe_mode.write_failed": {
+      "text": "cannot write safe-mode report: {reason:text}"
+    },
+    "cli.schema.artifact_identifier_missing": {
+      "text": "published {kind:text} artifact has no version identifier"
+    },
+    "cli.schema.identity": {
+      "text": "schema: {identifier:text}"
+    },
+    "cli.schema.kind": {
+      "text": "kind: {kind:text}"
+    },
+    "cli.schema.lints": {
+      "text": "lints: {count:number}"
+    },
+    "cli.schema.profiles": {
+      "text": "profiles: {count:number}"
+    },
+    "cli.schema.write_failed": {
+      "text": "cannot write schema artifact: {reason:text}"
+    },
+    "cli.set.invalid": {
+      "text": "--set requires a non-empty KEY=VALUE"
+    },
+    "cli.validation.classification": {
+      "comment": "The artifact class (executable/inert) is a machine key; only the label is a catalog entry.",
+      "text": "classification: {artifact:text}"
+    },
+    "cli.validation.requested_capabilities": {
+      "text": "requested capabilities: {capabilities:text}"
+    },
+    "cli.validation.requested_capabilities_none": {
+      "text": "requested capabilities: none"
+    },
+    "cli.validation.required_capabilities": {
+      "text": "required capabilities: {capabilities:text}"
+    },
+    "cli.validation.required_capabilities_none": {
+      "text": "required capabilities: none"
+    },
+    "cli.validation.verdict": {
+      "comment": "The verdict token (valid/invalid) is a machine key; only the label is a catalog entry.",
+      "text": "{verdict:text}: {config:text}"
+    },
+    "cli.validation.write_failed": {
+      "text": "cannot write validation report: {reason:text}"
+    },
+    "cli.version.abi": {
+      "comment": "The ABI status is a machine key; only the label is a catalog entry.",
+      "text": "ABI: {status:text}"
+    },
+    "cli.version.application_schema": {
+      "text": "application schema: {identifier:text}"
+    },
+    "cli.version.banner": {
+      "text": "avui {version:text}"
+    },
+    "cli.version.lint_catalog": {
+      "text": "lint catalog: {identifier:text}"
+    },
+    "cli.version.profile_matrix": {
+      "text": "profile matrix: {identifier:text}"
+    },
+    "cli.version.write_failed": {
+      "text": "cannot write version report: {reason:text}"
+    },
+    "cli.write.doctor_failed": {
+      "text": "doctor output write failed"
+    },
+    "cli.write.inspection_failed": {
+      "text": "inspection report output write failed"
+    },
+    "cli.write.layout_failed": {
+      "text": "layout explanation output write failed"
+    },
+    "cli.write.plain_text_failed": {
+      "text": "plain-text output write failed"
+    },
+    "cli.write.safe_mode_failed": {
+      "text": "safe-mode output write failed"
+    },
+    "cli.write.validation_failed": {
+      "comment": "Writer fault for the validation report channel; the reason is not available on this path.",
+      "text": "validation report output write failed"
+    },
+    "cli.write.version_failed": {
+      "text": "version output write failed"
     },
     "config.key.invalid": {
       "text": "Invalid configuration key {key:text}."
@@ -45,6 +576,23 @@
     },
     "data.row.out_of_range": {
       "text": "Row {row:number} is outside the table bounds."
+    },
+    "doctor.report.check": {
+      "comment": "Status tokens (ok/warning/not-configured/error) and check IDs are machine keys; only the line layout is a catalog entry.",
+      "text": "[{status:text}] {id:text}: {summary:text}"
+    },
+    "doctor.report.details": {
+      "text": "  details: {body:text}"
+    },
+    "doctor.report.environment": {
+      "text": "  environment: {body:text}"
+    },
+    "doctor.report.header": {
+      "comment": "The report status is a machine key; only the label is a catalog entry.",
+      "text": "AVUI doctor: {status:text}"
+    },
+    "doctor.report.remediation": {
+      "text": "  remediation: {detail:text}"
     },
     "runtime.connection.closed": {
       "plural": {

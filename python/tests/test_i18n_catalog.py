@@ -31,7 +31,8 @@ def test_canonical_english_catalog_loads() -> None:
     assert catalog.language == "en"
     assert catalog.version == "1.0.0"
     assert catalog.fallback == ()
-    assert len(catalog) == 14
+    # Lower bound: wave-1 domain migrations append catalog entries.
+    assert len(catalog) >= 14
 
 
 def test_message_lookup_and_metadata() -> None:

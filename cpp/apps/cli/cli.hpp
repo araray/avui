@@ -17,6 +17,8 @@
 
 #include <avui/core/error.hpp>
 
+#include "cli_l10n.hpp"
+
 namespace avui::cli {
 
 // Exit categories of AVUI-CLI-003.
@@ -39,7 +41,7 @@ private:
     options.category = ErrorCategory::Io;
     options.scope = ErrorScope::Application;
     options.remediation =
-        "Run `avui --help` for the stable command and flag set.";
+        l10n::translate("cli.error.usage_remediation");
     return options;
   }
 };
@@ -57,7 +59,7 @@ private:
     options.category = ErrorCategory::Io;
     options.scope = ErrorScope::Application;
     options.remediation =
-        "Check the target path and directory permissions, then retry.";
+        l10n::translate("cli.error.environment_remediation");
     return options;
   }
 };
