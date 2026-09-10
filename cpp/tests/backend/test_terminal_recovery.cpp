@@ -1,0 +1,290 @@
+// B06 R2 — emergency restoration and terminal-reset tool tests
+// (AVUI-REL-013/014). Subprocess helpers prove the async-signal-safe
+// emergency path end to end: the restoration bytes are emitted before the
+// process dies, the watchdog bounds a stuck teardown, and the handlers are
+// removed at shutdown so dispositions return to the host (AVUI-REL-013).
+// The in-process emergency path deliberately does not restore raw termios
+// (tcsetattr is not async-signal-safe); the explicit reset tool is the
+// documented follow-up and its contract is tested directly on a PTY.
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+
+#include <fcntl.h>
+#include <pty.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <unistd.h>
+
+#include "terminal_recovery.hpp"
+
+#ifndef AVUI_EMERGENCY_HELPER
+#define AVUI_EMERGENCY_HELPER "./avui_emergency_helper"
+#endif
+
+namespace avui::cli::recovery {
+namespace {
+
+class PtyPair {
+public:
+  explicit PtyPair(unsigned short columns = 40, unsigned short rows = 12) {
+    struct winsize size{};
+    size.ws_col = columns;
+    size.ws_row = rows;
+    if (::openpty(&master_, &slave_, nullptr, nullptr, &size) < 0) {
+      throw std::runtime_error("openpty failed");
+    }
+  }
+  ~PtyPair() {
+    if (master_ >= 0) {
+      ::close(master_);
+    }
+    if (slave_ >= 0) {
+      ::close(slave_);
+    }
+  }
+  PtyPair(const PtyPair &) = delete;
+  PtyPair &operator=(const PtyPair &) = delete;
+  int master() const { return master_; }
+  int slave() const { return slave_; }
+
+private:
+  int master_ = -1;
+  int slave_ = -1;
+};
+
+std::string drain_master(int fd) {
+  const int flags = ::fcntl(fd, F_GETFL);
+  (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+  std::string output;
+  char buffer[4096];
+  while (true) {
+    const ssize_t count = ::read(fd, buffer, sizeof(buffer));
+    if (count > 0) {
+      output.append(buffer, static_cast<std::size_t>(count));
+    } else if (count < 0 && errno == EINTR) {
+      continue;
+    } else {
+      break;
+    }
+  }
+  (void)::fcntl(fd, F_SETFL, flags);
+  return output;
+}
+
+// Puts the slave into deliberately broken modes so the tests can prove the
+// reset tool repairs them (the emergency handler leaves termios alone by
+// construction: it is async-signal-safe only).
+void corrupt_terminal_modes(int slave_fd, const struct termios &sane) {
+  struct termios broken = sane;
+  broken.c_lflag &= static_cast<tcflag_t>(~(ECHO | ICANON | ISIG | IEXTEN));
+  broken.c_iflag &= static_cast<tcflag_t>(~(ICRNL | IXON | BRKINT));
+  broken.c_oflag &= static_cast<tcflag_t>(~OPOST);
+  broken.c_cc[VMIN] = 0;
+  ASSERT_EQ(::tcsetattr(slave_fd, TCSANOW, &broken), 0);
+}
+
+void expect_termios_sane(int slave_fd, const struct termios &sane) {
+  struct termios after{};
+  ASSERT_EQ(::tcgetattr(slave_fd, &after), 0);
+  EXPECT_EQ(after.c_lflag & (ECHO | ICANON | ISIG),
+            sane.c_lflag & (ECHO | ICANON | ISIG));
+  EXPECT_EQ(after.c_iflag & (ICRNL | IXON), sane.c_iflag & (ICRNL | IXON));
+  EXPECT_EQ(after.c_oflag & OPOST, sane.c_oflag & OPOST);
+  EXPECT_EQ(after.c_cc[VMIN], 1);
+  EXPECT_EQ(after.c_cc[VTIME], 0);
+}
+
+struct HelperRun {
+  int status = -1;
+  std::string output;
+};
+
+// Spawns the emergency helper with stdin/stdout/stderr on the PTY slave and
+// waits for it to finish. The helper installs the handlers itself.
+HelperRun run_helper(const char *mode, PtyPair &pty, int grace_ms = -1) {
+  const pid_t pid = ::fork();
+  if (pid < 0) {
+    return {-1, "fork failed"};
+  }
+  if (pid == 0) {
+    ::dup2(pty.slave(), 0);
+    ::dup2(pty.slave(), 1);
+    ::dup2(pty.slave(), 2);
+    if (grace_ms >= 0) {
+      char grace[16];
+      (void)::snprintf(grace, sizeof(grace), "%d", grace_ms);
+      ::execl(AVUI_EMERGENCY_HELPER, AVUI_EMERGENCY_HELPER, mode, "1", grace,
+              static_cast<char *>(nullptr));
+    } else {
+      ::execl(AVUI_EMERGENCY_HELPER, AVUI_EMERGENCY_HELPER, mode, "1",
+              static_cast<char *>(nullptr));
+    }
+    ::_exit(127);
+  }
+  int status = -1;
+  ::waitpid(pid, &status, 0);
+  return {status, drain_master(pty.master())};
+}
+
+TEST(EmergencyRestore, InstallRemoveIsIdempotentAndRestoresDispositions) {
+  struct sigaction original{};
+  ASSERT_EQ(::sigaction(SIGSEGV, nullptr, &original), 0);
+
+  EmergencyRestoreOptions options;
+  options.output_fd = -1;
+  options.watchdog_grace = std::chrono::milliseconds(0);
+  EXPECT_TRUE(install_emergency_terminal_restore(options));
+  EXPECT_TRUE(emergency_restore_installed());
+
+  // Installing twice keeps exactly one layer; removal restores the host's
+  // previous dispositions (AVUI-REL-013: removed at shutdown).
+  EXPECT_TRUE(install_emergency_terminal_restore(options));
+  EXPECT_TRUE(emergency_restore_installed());
+  remove_emergency_terminal_restore();
+  EXPECT_FALSE(emergency_restore_installed());
+  remove_emergency_terminal_restore(); // idempotent
+  EXPECT_FALSE(emergency_restore_installed());
+
+  struct sigaction restored{};
+  ASSERT_EQ(::sigaction(SIGSEGV, nullptr, &restored), 0);
+  EXPECT_EQ(std::memcmp(&original.sa_handler, &restored.sa_handler,
+                        sizeof(original.sa_handler)),
+            0);
+}
+
+TEST(EmergencyRestore, WatchdogCannotBeArmedWithoutInstall) {
+  disarm_emergency_watchdog();
+  EXPECT_FALSE(arm_emergency_watchdog());
+}
+
+TEST(EmergencyRestore, FatalSignalsRestoreTerminalBeforeDeath) {
+  // SIGSEGV and SIGABRT with a corrupted terminal: the emergency handler
+  // emits the canonical restoration bytes before the process dies with the
+  // correct signal status (AVUI-REL-011 emergency path, AVUI-REL-013).
+  for (const char *mode : {"segv", "abort"}) {
+    SCOPED_TRACE(mode);
+    PtyPair pty;
+    struct termios sane{};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &sane), 0);
+    ASSERT_EQ(::write(pty.master(), "\x1b[?1049h", 7), 7);
+    corrupt_terminal_modes(pty.slave(), sane);
+
+    const HelperRun run = run_helper(mode, pty);
+    EXPECT_TRUE(WIFSIGNALED(run.status));
+    EXPECT_EQ(WTERMSIG(run.status),
+              std::string(mode) == "segv" ? SIGSEGV : SIGABRT);
+    EXPECT_NE(run.output.find("\x1b[?1049l"), std::string::npos);
+    EXPECT_NE(run.output.find("\x1b[?25h"), std::string::npos);
+
+    // The process is gone; in-process restoration cannot run. The
+    // explicit reset tool is the documented repair (AVUI-REL-014).
+    const TerminalResetResult reset =
+        reset_terminal_fds(pty.slave(), pty.slave());
+    EXPECT_TRUE(reset.ok);
+    expect_termios_sane(pty.slave(), sane);
+  }
+}
+
+TEST(EmergencyRestore, TerminationSignalsRestoreAndExitConventionally) {
+  for (const char *mode : {"term", "int"}) {
+    SCOPED_TRACE(mode);
+    PtyPair pty;
+    ASSERT_EQ(::write(pty.master(), "\x1b[?1049h", 7), 7);
+    const HelperRun run = run_helper(mode, pty);
+    EXPECT_TRUE(WIFEXITED(run.status));
+    EXPECT_EQ(WEXITSTATUS(run.status),
+              128 + (std::string(mode) == "term" ? SIGTERM : SIGINT));
+    EXPECT_NE(run.output.find("\x1b[?1049l"), std::string::npos);
+  }
+}
+
+TEST(EmergencyRestore, RemovedHandlersRestoreDefaultDisposition) {
+  PtyPair pty;
+  const HelperRun run = run_helper("remove", pty);
+  EXPECT_TRUE(WIFSIGNALED(run.status));
+  EXPECT_EQ(WTERMSIG(run.status), SIGSEGV);
+  // No emergency bytes: the handlers were removed before the raise, so the
+  // default disposition acted (AVUI-REL-013 removal contract).
+  EXPECT_EQ(run.output.find("\x1b[?1049l"), std::string::npos);
+}
+
+TEST(EmergencyRestore, WatchdogBoundsStuckTeardown) {
+  PtyPair pty;
+  const auto started = std::chrono::steady_clock::now();
+  const HelperRun run = run_helper("watchdog", pty, 300);
+  const auto elapsed = std::chrono::steady_clock::now() - started;
+  EXPECT_TRUE(WIFEXITED(run.status));
+  EXPECT_EQ(WEXITSTATUS(run.status), kEmergencyWatchdogExitCode);
+  // The stuck teardown was abandoned promptly, not after the 30 s stall.
+  EXPECT_LT(elapsed, std::chrono::seconds(10));
+  EXPECT_NE(run.output.find("\x1b[?1049l"), std::string::npos);
+}
+
+TEST(TerminalReset, RepairsCorruptedTermiosAndEmitsSequences) {
+  PtyPair pty(41, 12);
+  struct termios before{};
+  ASSERT_EQ(::tcgetattr(pty.slave(), &before), 0);
+
+  corrupt_terminal_modes(pty.slave(), before);
+  ASSERT_EQ(::write(pty.master(), "\x1b[?1049h\x1b[?25l", 14), 14);
+
+  const TerminalResetResult result =
+      reset_terminal_fds(pty.slave(), pty.slave());
+  EXPECT_TRUE(result.ok);
+  EXPECT_TRUE(result.input_is_terminal);
+  EXPECT_TRUE(result.output_is_terminal);
+
+  expect_termios_sane(pty.slave(), before);
+
+  const std::string output = drain_master(pty.master());
+  EXPECT_NE(output.find("\x1b[?1049l"), std::string::npos);
+  EXPECT_NE(output.find("\x1b[?25h"), std::string::npos);
+  ASSERT_FALSE(output.empty());
+  EXPECT_EQ(output.back(), '\n');
+}
+
+TEST(TerminalReset, ResetIsIdempotent) {
+  PtyPair pty;
+  EXPECT_TRUE(reset_terminal_fds(pty.slave(), pty.slave()).ok);
+  EXPECT_TRUE(reset_terminal_fds(pty.slave(), pty.slave()).ok);
+  struct termios after{};
+  ASSERT_EQ(::tcgetattr(pty.slave(), &after), 0);
+  EXPECT_NE(after.c_lflag & ICANON, 0);
+  EXPECT_NE(after.c_lflag & ECHO, 0);
+}
+
+TEST(TerminalReset, NonTerminalDescriptorsAreReportedUntouched) {
+  int fds[2] = {-1, -1};
+  ASSERT_EQ(::pipe(fds), 0);
+  const TerminalResetResult result = reset_terminal_fds(fds[0], fds[1]);
+  EXPECT_FALSE(result.ok);
+  EXPECT_FALSE(result.input_is_terminal);
+  EXPECT_FALSE(result.output_is_terminal);
+  EXPECT_NE(result.detail.find("not a terminal"), std::string::npos);
+  ::close(fds[0]);
+  ::close(fds[1]);
+}
+
+TEST(TerminalReset, MasterDescriptorStillEmitsSequences) {
+  PtyPair pty;
+  const TerminalResetResult result =
+      reset_terminal_fds(pty.master(), pty.slave());
+  EXPECT_TRUE(result.ok);
+  EXPECT_TRUE(result.output_is_terminal);
+  // On Linux a PTY master passes isatty (it shares the slave's line
+  // discipline), so the sane-termios step applies harmlessly to the same
+  // terminal.
+  EXPECT_TRUE(result.input_is_terminal);
+  EXPECT_NE(drain_master(pty.master()).find("\x1b[?1049l"), std::string::npos);
+}
+
+} // namespace
+} // namespace avui::cli::recovery

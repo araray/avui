@@ -65,6 +65,8 @@ void print_usage(std::ostream &stream) {
       << "                           emit the layout derivation\n"
       << "  doctor                   diagnose the environment "
          "(read-only)\n"
+      << "  reset-terminal           restore a terminal left corrupted by a\n"
+      << "                           crash (AVUI-REL-014)\n"
       << "  version                  print tool and artifact versions\n"
       << "  schema [--kind app|profiles|lints]\n"
       << "                           emit a published generated artifact\n"
@@ -503,6 +505,21 @@ int doctor_command(int argc, char **argv) {
   return run_doctor(options, &log);
 }
 
+// AVUI-REL-014: the explicit terminal-reset tool path. Delegated to the
+// runner entry so there is exactly one implementation of the reset (and of
+// its "takes no other options" closed flag set); the runner performs it
+// before any terminal acquisition, so it repairs a terminal left raw by an
+// earlier crash without entering the interactive session.
+int reset_terminal_command(int argc, char **argv) {
+  GlobalOptions global;
+  const std::vector<char *> forwarded = split_forwarded(argc, argv, 2, global);
+  std::vector<char *> runner_arguments = forwarded;
+  runner_arguments.push_back(const_cast<char *>("--reset-terminal"));
+  LogSink log(global);
+  log.install_stderr_mirror();
+  return invoke_runner(runner_arguments, "reset-terminal");
+}
+
 int validate_command(int argc, char **argv) {
   ValidateOptions options;
   int index = 2;
@@ -902,6 +919,9 @@ int dispatch(int argc, char **argv) {
     }
     if (command == "doctor") {
       return doctor_command(argc, argv);
+    }
+    if (command == "reset-terminal") {
+      return reset_terminal_command(argc, argv);
     }
     if (command == "version") {
       return version_command(argc, argv);
