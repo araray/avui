@@ -192,7 +192,12 @@ def test_catalog_path_env_override(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("AVUI_I18N_CATALOG", str(tmp_path / "custom.json"))
     assert catalog_path() == str(tmp_path / "custom.json")
     monkeypatch.delenv("AVUI_I18N_CATALOG")
-    assert catalog_path() == str(_CANONICAL_ENGLISH)
+    # Without the override the shipped catalog resolves package-first (so an
+    # installed distribution works); it must be the canonical English
+    # document byte-for-byte.
+    resolved = Path(catalog_path())
+    assert resolved.name == _CANONICAL_ENGLISH.name
+    assert resolved.read_bytes() == _CANONICAL_ENGLISH.read_bytes()
     assert os.environ.get("AVUI_I18N_CATALOG") is None
 
 

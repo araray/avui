@@ -53,9 +53,11 @@ def catalog_path() -> str:
     relative to this module inside a source checkout.
     """
 
-    for candidate in default_catalog_candidates(
-        os.environ.get(ENV_CATALOG_OVERRIDE)
-    ):
+    override = os.environ.get(ENV_CATALOG_OVERRIDE)
+    if override:
+        # The override wins verbatim (and fails closed at load if unreadable).
+        return override
+    for candidate in default_catalog_candidates(None):
         if candidate.is_file():
             return str(candidate)
     root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
