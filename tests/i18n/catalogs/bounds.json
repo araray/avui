@@ -1,0 +1,15 @@
+{
+  "catalog_id": "avui.test.bounds",
+  "fallback": [],
+  "language": "en",
+  "messages": {
+    "test.long.repeat": {
+      "text": "The quick brown fox jumps over the lazy dog {count:number} times and keeps going and going and going."
+    },
+    "test.long.literal": {
+      "text": "A long literal sentence used by the bounded-output tests to verify the deterministic ASCII overflow marker placement and code-point-safe truncation of formatted messages."
+    }
+  },
+  "schema": "avui.catalog/v1",
+  "version": "1.0.0"
+}

@@ -2,6 +2,8 @@
 // AVUI-CFG-026). Validation and construction remain off-terminal; the ANSI/VT
 // backend is acquired only after a clean plan and visible trust classification.
 #include "avui_doctor.hpp"
+#include "cli/cli_l10n.hpp"
+#include "terminal_recovery.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -12,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -44,9 +47,11 @@
 namespace {
 
 using avui::ColorLevel;
+using avui::cli::l10n::translate;
 using avui::config::TrustStance;
+using avui::i18n::Argument;
 
-enum class RunnerMode { Run, ExplainLayout, Doctor };
+enum class RunnerMode { Run, ExplainLayout, Doctor, ResetTerminal };
 enum class OutputFormat { Text, Json };
 
 class UsageError : public std::runtime_error {
@@ -105,6 +110,7 @@ void print_usage(std::ostream &stream) {
             "                [--plugin-path PATH]... [--hardened-plugins]\n"
             "                [--render-once | --safe-mode]"
             " [--crash-report PATH] [--export-diagnostics PATH]\n"
+            "       avui-run --reset-terminal\n"
             "       avui-run CONFIG --explain-layout "
             "[--widget SELECTOR] [--format {text,json}]\n"
             "       avui-run --doctor [--plugin-path PATH]... "
@@ -116,12 +122,16 @@ std::string take_value(int &index, int argc, char **argv,
                        const std::optional<std::string> &attached) {
   if (attached.has_value()) {
     if (attached->empty()) {
-      throw UsageError(std::string(option) + " requires a value");
+      throw UsageError(translate(
+          "cli.dispatch.option_value_required",
+          {{"option", Argument::text(std::string(option))}}));
     }
     return *attached;
   }
   if (index + 1 >= argc) {
-    throw UsageError(std::string(option) + " requires a value");
+    throw UsageError(translate(
+        "cli.dispatch.option_value_required",
+        {{"option", Argument::text(std::string(option))}}));
   }
   ++index;
   return argv[index];
@@ -130,7 +140,9 @@ std::string take_value(int &index, int argc, char **argv,
 void require_boolean_option(std::string_view option,
                             const std::optional<std::string> &attached) {
   if (attached.has_value()) {
-    throw UsageError(std::string(option) + " does not take a value");
+    throw UsageError(translate(
+        "cli.dispatch.option_no_value",
+        {{"option", Argument::text(std::string(option))}}));
   }
 }
 
@@ -144,7 +156,7 @@ TrustStance parse_trust(std::string_view value) {
   if (value == "trusted") {
     return TrustStance::Trusted;
   }
-  throw UsageError("--trust must be inspect-only, restricted, or trusted");
+  throw UsageError(translate("cli.dispatch.trust_invalid"));
 }
 
 std::optional<ColorLevel> parse_colors(std::string_view value) {
@@ -166,7 +178,7 @@ std::optional<ColorLevel> parse_colors(std::string_view value) {
   if (value == "mono") {
     return ColorLevel::Mono;
   }
-  throw UsageError("--colors must be auto, truecolor, 256, 16, 8, or mono");
+  throw UsageError(translate("cli.run.colors_invalid"));
 }
 
 OutputFormat parse_format(std::string_view value) {
@@ -176,7 +188,7 @@ OutputFormat parse_format(std::string_view value) {
   if (value == "json") {
     return OutputFormat::Json;
   }
-  throw UsageError("--format must be text or json");
+  throw UsageError(translate("cli.format.invalid"));
 }
 
 std::uint32_t parse_fps(std::string_view spelling) {
@@ -186,7 +198,7 @@ std::uint32_t parse_fps(std::string_view spelling) {
   const auto parsed = std::from_chars(first, last, value);
   if (parsed.ec != std::errc{} || parsed.ptr != last || value < 1 ||
       value > 120) {
-    throw UsageError("--fps must be an integer in [1, 120]");
+    throw UsageError(translate("cli.run.fps_invalid"));
   }
   return value;
 }
@@ -194,7 +206,7 @@ std::uint32_t parse_fps(std::string_view spelling) {
 void add_assignment(Options &options, std::string assignment) {
   const std::size_t separator = assignment.find('=');
   if (separator == std::string::npos || separator == 0) {
-    throw UsageError("--set requires a non-empty KEY=VALUE");
+    throw UsageError(translate("cli.set.invalid"));
   }
   std::string name = assignment.substr(0, separator);
   const std::string spelling = assignment.substr(separator + 1);
@@ -269,17 +281,24 @@ Options parse_options(int argc, char **argv) {
       } else if (name == "--explain-layout") {
         require_boolean_option(name, attached);
         if (mode_selected) {
-          throw UsageError("runner modes are mutually exclusive");
+          throw UsageError(translate("cli.run.modes_mutually_exclusive"));
         }
         mode_selected = true;
         options.mode = RunnerMode::ExplainLayout;
       } else if (name == "--doctor") {
         require_boolean_option(name, attached);
         if (mode_selected) {
-          throw UsageError("runner modes are mutually exclusive");
+          throw UsageError(translate("cli.run.modes_mutually_exclusive"));
         }
         mode_selected = true;
         options.mode = RunnerMode::Doctor;
+      } else if (name == "--reset-terminal") {
+        require_boolean_option(name, attached);
+        if (mode_selected) {
+          throw UsageError("runner modes are mutually exclusive");
+        }
+        mode_selected = true;
+        options.mode = RunnerMode::ResetTerminal;
       } else if (name == "--format") {
         options.format =
             parse_format(take_value(index, argc, argv, name, attached));
@@ -292,41 +311,46 @@ Options parse_options(int argc, char **argv) {
         require_boolean_option(name, attached);
         options.hardened_plugins = true;
       } else {
-        throw UsageError("unknown option '" + name + "'");
+        throw UsageError(translate(
+            "cli.dispatch.unknown_option", {{"option", Argument::text(name)}}));
       }
       continue;
     }
     if (!options.config.empty()) {
-      throw UsageError("exactly one CONFIG path is required");
+      throw UsageError(translate("cli.dispatch.config_exactly_one"));
     }
     options.config = argument;
   }
   if (!options.help) {
-    if (options.mode == RunnerMode::Doctor && !options.config.empty()) {
-      throw UsageError("--doctor does not accept a CONFIG path");
+    if ((options.mode == RunnerMode::Doctor ||
+         options.mode == RunnerMode::ResetTerminal) &&
+        !options.config.empty()) {
+      throw UsageError(translate(
+          "cli.dispatch.config_refused",
+          {{"command", Argument::text(options.mode == RunnerMode::Doctor
+                                          ? "--doctor"
+                                          : "--reset-terminal")}}));
     }
-    if (options.mode != RunnerMode::Doctor && options.config.empty()) {
-      throw UsageError("CONFIG path is required");
+    if (options.mode != RunnerMode::Doctor &&
+        options.mode != RunnerMode::ResetTerminal && options.config.empty()) {
+      throw UsageError(translate("cli.run.config_required"));
     }
   }
   if (options.mode == RunnerMode::Run &&
       (options.format.has_value() || options.widget_selector.has_value())) {
-    throw UsageError("--format and --widget require a tooling mode");
+    throw UsageError(translate("cli.run.tooling_flags_required"));
   }
   if (options.safe_mode &&
       (options.mode != RunnerMode::Run || options.render_once ||
        options.fps.has_value() || options.theme.has_value() || options.ascii ||
        options.colors.has_value() || options.trust.has_value() ||
        options.state.has_value() || options.no_persist)) {
-    throw UsageError("--safe-mode cannot be combined with a runtime mode, "
-                     "--render-once, --fps, --theme, --state, --no-persist, "
-                     "--ascii, --colors, or --trust");
+    throw UsageError(translate("cli.run.safe_mode_conflict"));
   }
   if (!options.safe_mode &&
       (options.crash_report.has_value() ||
        options.diagnostics_export.has_value())) {
-    throw UsageError(
-        "--crash-report and --export-diagnostics require --safe-mode");
+    throw UsageError(translate("cli.run.crash_flags_require_safe_mode"));
   }
   if (options.mode == RunnerMode::ExplainLayout &&
       (options.render_once || options.safe_mode || options.fps.has_value() ||
@@ -336,7 +360,7 @@ Options parse_options(int argc, char **argv) {
        options.state.has_value() || options.no_persist ||
        !options.arguments.empty() || !options.plugin_paths.empty() ||
        options.hardened_plugins)) {
-    throw UsageError("--explain-layout accepts only --widget and --format");
+    throw UsageError(translate("cli.run.explain_layout_flags"));
   }
   if (options.mode == RunnerMode::Doctor &&
       (options.render_once || options.safe_mode || options.fps.has_value() ||
@@ -346,7 +370,19 @@ Options parse_options(int argc, char **argv) {
        options.state.has_value() || options.no_persist ||
        !options.arguments.empty() || options.widget_selector.has_value() ||
        options.hardened_plugins)) {
-    throw UsageError("--doctor accepts only --plugin-path and --format");
+    throw UsageError(translate("cli.run.doctor_flags"));
+  }
+  if (options.mode == RunnerMode::ResetTerminal &&
+      (options.render_once || options.safe_mode || options.fps.has_value() ||
+       options.ascii || options.colors.has_value() ||
+       options.theme.has_value() || options.profile.has_value() ||
+       options.trust.has_value() || options.no_shell || options.strict ||
+       options.state.has_value() || options.no_persist ||
+       !options.arguments.empty() || options.widget_selector.has_value() ||
+       options.format.has_value() || options.crash_report.has_value() ||
+       options.diagnostics_export.has_value() || options.hardened_plugins ||
+       !options.plugin_paths.empty())) {
+    throw UsageError("--reset-terminal takes no other options");
   }
   return options;
 }
@@ -421,8 +457,10 @@ void load_repl_adapter_plugins(
     }
     const std::string package = name->get<std::string>();
     if (!discovery.allowlist.insert(package).second) {
-      std::cerr << "avui: optional adapter disabled: package '" << package
-                << "' is declared more than once\n";
+      std::cerr << "avui: "
+                << translate("cli.run.adapter_declared_twice",
+                             {{"package", Argument::text(package)}})
+                << '\n';
       return;
     }
     if (trust == TrustStance::Trusted) {
@@ -469,18 +507,29 @@ void load_repl_adapter_plugins(
     report = avui::config::ReplAdapterPluginLoader(registry, packages)
                  .discover(discovery);
   } catch (const std::exception &error) {
-    std::cerr << "avui: optional adapter disabled: " << error.what() << '\n';
+    std::cerr << "avui: "
+              << translate("cli.run.adapter_disabled",
+                           {{"message", Argument::text(error.what())},
+                            {"path", Argument::text("")}})
+              << '\n';
     return;
   }
   for (const auto &diagnostic : report.diagnostics) {
-    std::cerr << "avui: optional adapter disabled: " << diagnostic.message
-              << " [" << diagnostic.path.string() << "]\n";
+    std::cerr << "avui: "
+              << translate(
+                     "cli.run.adapter_disabled",
+                     {{"message", Argument::text(diagnostic.message)},
+                      {"path", Argument::text(" [" +
+                                              diagnostic.path.string() + "]")}})
+              << '\n';
   }
   for (const std::string &package : discovery.allowlist) {
     if (std::find(report.loaded_plugins.begin(), report.loaded_plugins.end(),
                   package) == report.loaded_plugins.end()) {
-      std::cerr << "avui: optional adapter disabled: selected package '"
-                << package << "' did not load\n";
+      std::cerr << "avui: "
+                << translate("cli.run.adapter_not_loaded",
+                             {{"package", Argument::text(package)}})
+                << '\n';
     }
   }
   for (const std::string &name : report.loaded_adapters) {
@@ -493,8 +542,11 @@ void load_repl_adapter_plugins(
     try {
       registry.install_completion(name, nlohmann::json::object(), completions);
     } catch (const std::exception &error) {
-      std::cerr << "avui: optional adapter disabled: completion '" << name
-                << "' could not be installed: " << error.what() << '\n';
+      std::cerr << "avui: "
+                << translate("cli.run.adapter_completion_failed",
+                             {{"name", Argument::text(name)},
+                              {"reason", Argument::text(error.what())}})
+                << '\n';
     }
   }
 }
@@ -553,7 +605,7 @@ void configure_theme_override(const Options &options,
   const auto styles = selected->find("styles");
   if (styles != selected->end()) {
     if (!styles->is_object()) {
-      throw ContentError("inline theme styles must be an object");
+      throw ContentError(translate("cli.run.theme_styles_not_object"));
     }
     theme_document = *styles;
   }
@@ -567,8 +619,10 @@ void configure_theme_override(const Options &options,
   try {
     host_config.theme = avui::style::Theme::from_json(theme_document);
   } catch (const std::exception &error) {
-    throw ContentError("inline theme '" + *options.theme +
-                       "' is invalid: " + error.what());
+    throw ContentError(translate(
+        "cli.run.theme_invalid",
+        {{"theme", Argument::text(*options.theme)},
+         {"reason", Argument::text(error.what())}}));
   }
 }
 
@@ -618,7 +672,10 @@ void write_diagnostics(const avui::config::ConstructionResult &result,
     }
     std::cerr << '\n';
     if (diagnostic.suggestion.has_value()) {
-      std::cerr << "  suggestion: " << *diagnostic.suggestion << '\n';
+      std::cerr << translate(
+                       "cli.diagnostic.suggestion",
+                       {{"detail", Argument::text(*diagnostic.suggestion)}})
+                << '\n';
     }
   }
 }
@@ -653,22 +710,28 @@ void write_safe_mode_report(const Options &options,
   const std::filesystem::path crash_path = options.crash_report.value_or(
       avui::persistence::resolve_crash_report_path(application_id));
   std::optional<nlohmann::json> crash_report;
-  std::string crash_line = "crash report: none";
-  std::string crash_summary_line = "crash summary: none";
+  std::string crash_line = translate("cli.safe_mode.crash_report_absent");
+  std::string crash_summary_line =
+      translate("cli.safe_mode.crash_summary_absent");
   if (std::filesystem::exists(crash_path)) {
     try {
       crash_report = avui::persistence::load_crash_report(crash_path);
       const auto summary =
           avui::persistence::summarize_crash_report(crash_path, *crash_report);
-      crash_line = "crash report: " + safe_cli_text(summary.path.string());
-      crash_summary_line =
-          "crash summary: " + summary.type + ": " + summary.summary;
+      crash_line = translate(
+          "cli.safe_mode.crash_report",
+          {{"path", Argument::text(safe_cli_text(summary.path.string()))}});
+      crash_summary_line = translate(
+          "cli.safe_mode.crash_summary",
+          {{"kind", Argument::text(summary.type)},
+           {"summary", Argument::text(summary.summary)}});
     } catch (const std::exception &) {
-      crash_line = "crash report: unreadable";
-      crash_summary_line = "crash summary: unavailable";
+      crash_line = translate("cli.safe_mode.crash_report_unreadable");
+      crash_summary_line = translate("cli.safe_mode.crash_summary_unavailable");
     }
   }
-  std::string diagnostics_line = "diagnostics export: not requested";
+  std::string diagnostics_line =
+      translate("cli.safe_mode.diagnostics_not_requested");
   if (options.diagnostics_export.has_value()) {
     const nlohmann::json configuration = {
         {"valid", true},
@@ -682,33 +745,59 @@ void write_safe_mode_report(const Options &options,
     };
     const auto exported = avui::persistence::write_diagnostics_export(
         *options.diagnostics_export, application, configuration, crash_report);
-    diagnostics_line =
-        "diagnostics export: " + safe_cli_text(exported.string());
+    diagnostics_line = translate(
+        "cli.safe_mode.diagnostics_export",
+        {{"path", Argument::text(safe_cli_text(exported.string()))}});
   }
-  std::cout << "AVUI safe mode\n"
-            << "configuration: valid\n"
-            << "application: "
-            << application.at("id").get_ref<const std::string &>() << '\n'
-            << "profile: "
-            << application.at("profile").get_ref<const std::string &>() << '\n'
-            << "classification: "
-            << (executable_artifact ? "executable" : "inert") << '\n'
-            << "views: " << declared_count(plan.value, "views") << '\n'
-            << "widgets: " << declared_count(plan.value, "widgets") << '\n'
-            << "providers: disabled ("
-            << declared_count(plan.value, "provider_order") << " declared)\n"
-            << "commands: disabled ("
-            << declared_count(plan.value, "command_order") << " declared)\n"
-            << "plugins: disabled ("
-            << declared_count(plan.value.at("declarations"), "plugins")
-            << " declared)\n"
-            << "control transports: disabled\n"
-            << "terminal: not acquired\n"
-            << crash_line << '\n'
-            << crash_summary_line << '\n'
-            << diagnostics_line << '\n';
+  std::cout
+      << translate("cli.safe_mode.header") << '\n'
+      << translate("cli.safe_mode.configuration") << '\n'
+      << translate("cli.safe_mode.application",
+                   {{"id", Argument::text(
+                              application.at("id").get<std::string>())}})
+      << '\n'
+      << translate(
+             "cli.safe_mode.profile",
+             {{"profile", Argument::text(
+                              application.at("profile").get<std::string>())}})
+      << '\n'
+      << translate("cli.validation.classification",
+                   {{"artifact", Argument::text(executable_artifact
+                                                    ? "executable"
+                                                    : "inert")}})
+      << '\n'
+      << translate(
+             "cli.safe_mode.views",
+             {{"count", Argument::number(static_cast<double>(
+                            declared_count(plan.value, "views")))}})
+      << '\n'
+      << translate(
+             "cli.safe_mode.widgets",
+             {{"count", Argument::number(static_cast<double>(
+                            declared_count(plan.value, "widgets")))}})
+      << '\n'
+      << translate(
+             "cli.safe_mode.providers",
+             {{"count", Argument::number(static_cast<double>(
+                            declared_count(plan.value, "provider_order")))}})
+      << '\n'
+      << translate(
+             "cli.safe_mode.commands",
+             {{"count", Argument::number(static_cast<double>(
+                            declared_count(plan.value, "command_order")))}})
+      << '\n'
+      << translate(
+             "cli.safe_mode.plugins",
+             {{"count", Argument::number(static_cast<double>(declared_count(
+                            plan.value.at("declarations"), "plugins")))}})
+      << '\n'
+      << translate("cli.safe_mode.transports") << '\n'
+      << translate("cli.safe_mode.terminal") << '\n'
+      << crash_line << '\n'
+      << crash_summary_line << '\n'
+      << diagnostics_line << '\n';
   if (!std::cout) {
-    throw std::runtime_error("safe-mode output write failed");
+    throw std::runtime_error(translate("cli.write.safe_mode_failed"));
   }
 }
 
@@ -806,10 +895,12 @@ std::set<std::string> select_widgets(const std::optional<std::string> &selector,
   avui::style::SelectorResult compiled =
       avui::style::compile_selector(*selector, types);
   if (!compiled.ok()) {
-    const std::string detail = compiled.diagnostics.empty()
-                                   ? "invalid selector"
-                                   : compiled.diagnostics.front().message;
-    throw UsageError("invalid --widget selector: " + detail);
+    const std::string detail =
+        compiled.diagnostics.empty()
+            ? translate("cli.run.selector_invalid")
+            : compiled.diagnostics.front().message;
+    throw UsageError(translate("cli.run.widget_selector_invalid",
+                               {{"detail", Argument::text(detail)}}));
   }
   for (avui::Widget *widget : tree.preorder()) {
     if (widget != nullptr && compiled.selector->matches(*widget)) {
@@ -824,7 +915,7 @@ nlohmann::json build_layout_report(const Options &options,
                                    const WidgetSources &sources) {
   const auto &metrics = host.pipeline().last_metrics();
   if (!metrics.has_value() || !metrics->commit_succeeded) {
-    throw std::runtime_error("layout explanation has no committed frame");
+    throw std::runtime_error(translate("cli.run.layout_no_frame"));
   }
   const LayoutRecords records =
       index_layout_records(host.pipeline().layout_recorder());
@@ -832,7 +923,7 @@ nlohmann::json build_layout_report(const Options &options,
   const std::set<std::string> selected =
       select_widgets(options.widget_selector, host.tree());
   if (filter_active && selected.empty()) {
-    throw ContentError("widget selector matched no widgets");
+    throw ContentError(translate("cli.run.selector_no_match"));
   }
 
   nlohmann::json roots = nlohmann::json::array();
@@ -847,7 +938,7 @@ nlohmann::json build_layout_report(const Options &options,
     }
   }
   if (roots.empty()) {
-    throw ContentError("layout explanation contains no laid-out widgets");
+    throw ContentError(translate("cli.run.layout_no_widgets"));
   }
 
   const avui::Size viewport = host.pipeline().viewport();
@@ -883,13 +974,26 @@ void write_layout_report(const nlohmann::json &report, OutputFormat format) {
     return;
   }
   const auto &viewport = report.at("viewport");
-  std::cout << "layout: " << report.at("config").get<std::string>() << '\n'
-            << "view: " << report.at("view").get<std::string>()
-            << "  viewport: " << viewport.at("width") << 'x'
-            << viewport.at("height") << "  epoch: " << report.at("epoch")
-            << "  pass: " << report.at("pass") << "  settled: "
-            << (report.at("settled").get<bool>() ? "yes" : "no") << '\n'
-            << "widget | requested | measured | arranged | overflow | source\n";
+  std::cout << translate(
+                   "cli.layout.header",
+                   {{"config", Argument::text(
+                                   report.at("config").get<std::string>())}})
+            << '\n'
+            << translate(
+                   "cli.layout.summary",
+                   {{"view", Argument::text(
+                                 report.at("view").get<std::string>())},
+                    {"width",
+                     Argument::number(viewport.at("width").get<double>())},
+                    {"height",
+                     Argument::number(viewport.at("height").get<double>())},
+                    {"epoch", Argument::number(report.at("epoch").get<double>())},
+                    {"pass", Argument::number(report.at("pass").get<double>())},
+                    {"settled",
+                     Argument::text(report.at("settled").get<bool>() ? "yes"
+                                                                     : "no")}})
+            << '\n'
+            << translate("cli.layout.columns") << '\n';
   for (const auto &root : report.at("roots")) {
     write_layout_rows(root, 0);
   }
@@ -898,7 +1002,7 @@ void write_layout_report(const nlohmann::json &report, OutputFormat format) {
 void shutdown_host(avui::config::DeclarativeRuntimeHost &host,
                    std::string reason) {
   if (host.request_shutdown(std::move(reason)) == avui::PostResult::Rejected) {
-    throw std::runtime_error("tooling shutdown request was rejected");
+    throw std::runtime_error(translate("cli.run.shutdown_rejected"));
   }
   while (host.application().state() == avui::AppState::RUNNING) {
     (void)host.run_cycle();
@@ -911,6 +1015,46 @@ std::string plan_application_version(const nlohmann::json &application) {
              ? version->get<std::string>()
              : "0.0.0";
 }
+
+// AVUI-REL-013/014: the interactive lifetime of the runner is covered by the
+// emergency restoration handlers. Installation happens before the terminal is
+// acquired (so the descriptor is still pristine) and the handlers are removed
+// on every exit path — restoration-before-diagnostics ordering stays with the
+// in-process owner (RuntimeSession), while the emergency layer only covers
+// what in-process restoration cannot reach: fatal signals and teardown that
+// never returns (watchdog).
+class EmergencyRestoreGuard {
+public:
+  EmergencyRestoreGuard() {
+    avui::cli::recovery::EmergencyRestoreOptions emergency;
+    emergency.output_fd = 1;
+    installed_ = avui::cli::recovery::install_emergency_terminal_restore(
+        emergency);
+    if (!installed_) {
+      std::cerr << "avui: emergency terminal restoration could not be "
+                   "installed\n";
+    }
+  }
+  ~EmergencyRestoreGuard() {
+    avui::cli::recovery::disarm_emergency_watchdog();
+    if (installed_) {
+      avui::cli::recovery::remove_emergency_terminal_restore();
+    }
+  }
+  EmergencyRestoreGuard(const EmergencyRestoreGuard &) = delete;
+  EmergencyRestoreGuard &operator=(const EmergencyRestoreGuard &) = delete;
+
+  bool installed() const { return installed_; }
+  static void arm_watchdog() {
+    (void)avui::cli::recovery::arm_emergency_watchdog();
+  }
+  static void disarm_watchdog() {
+    avui::cli::recovery::disarm_emergency_watchdog();
+  }
+
+private:
+  bool installed_ = false;
+};
 
 int write_fatal_crash_report(
     const Options &options, const nlohmann::json &application,
@@ -933,16 +1077,32 @@ int write_fatal_crash_report(
     const auto path = avui::persistence::resolve_crash_report_path(
         application_id, options.state);
     const auto written = avui::persistence::write_crash_report(path, report);
-    std::cerr << "avui: fatal error; crash report: "
-              << safe_cli_text(written.string())
+    std::cerr << "avui: "
+              << translate(
+                     "cli.crash.report_written",
+                     {{"path", Argument::text(safe_cli_text(written.string()))}})
               << '\n';
   } catch (...) {
-    std::cerr << "avui: fatal error; crash report unavailable\n";
+    std::cerr << "avui: " << translate("cli.crash.report_unavailable") << '\n';
   }
   return exit_code;
 }
 
 int run(const Options &options) {
+  if (options.mode == RunnerMode::ResetTerminal) {
+    // AVUI-REL-014: explicit repair path for a terminal left corrupted when
+    // in-process restoration failed or was never reached. Side-effect
+    // bounded: sane termios plus the restoration sequence, nothing else.
+    const avui::cli::recovery::TerminalResetResult result =
+        avui::cli::recovery::reset_terminal_fds(/*input_fd=*/0,
+                                                /*output_fd=*/1);
+    if (!result.ok) {
+      std::cerr << "avui: terminal reset failed: " << result.detail << '\n';
+      return 2;
+    }
+    std::cout << "avui: terminal reset: " << result.detail << '\n';
+    return 0;
+  }
   if (options.mode == RunnerMode::Doctor) {
     const nlohmann::json report =
         avui::cli::build_doctor_report(options.plugin_paths);
@@ -950,7 +1110,7 @@ int run(const Options &options) {
         std::cout, report,
         options.format.value_or(OutputFormat::Text) == OutputFormat::Json);
     if (!std::cout) {
-      throw std::runtime_error("doctor output write failed");
+      throw std::runtime_error(translate("cli.write.doctor_failed"));
     }
     return 0;
   }
@@ -968,8 +1128,11 @@ int run(const Options &options) {
 
   if (!explain_layout && !safe_mode && !explicit_trust &&
       options.profile.has_value() && *options.profile != "restricted") {
-    std::cerr << "avui: --profile '" << *options.profile
-              << "' requires explicit --trust; using restricted\n";
+    std::cerr << "avui: "
+              << translate("cli.run.profile_requires_trust",
+                           {{"profile",
+                             Argument::text("'" + *options.profile + "'")}})
+              << '\n';
   }
 
   avui::config::CompositionOptions composition;
@@ -1006,14 +1169,23 @@ int run(const Options &options) {
       avui::config::classify_app_security(*result.source.document);
   const std::string profile =
       result.plan->value.at("application").at("profile").get<std::string>();
-  std::cerr << "avui: trust=" << avui::config::to_string(trust)
-            << (safe_mode ? " (safe-mode)"
-                          : (explicit_trust ? " (explicit)" : " (default)"))
-            << " profile=" << profile << " classification="
-            << (classification.executable_artifact ? "executable" : "inert")
-            << " required-capabilities=";
-  write_set(std::cerr, classification.required_capabilities);
-  std::cerr << '\n';
+  std::ostringstream capabilities;
+  write_set(capabilities, classification.required_capabilities);
+  std::cerr << "avui: "
+            << translate(
+                   safe_mode ? "cli.run.trust_banner_safe_mode"
+                             : (explicit_trust
+                                    ? "cli.run.trust_banner_explicit"
+                                    : "cli.run.trust_banner_default"),
+                   {{"trust",
+                     Argument::text(std::string(avui::config::to_string(trust)))},
+                    {"profile", Argument::text(profile)},
+                    {"classification",
+                     Argument::text(classification.executable_artifact
+                                        ? "executable"
+                                        : "inert")},
+                    {"capabilities", Argument::text(capabilities.str())}})
+            << '\n';
 
   if (safe_mode) {
     write_safe_mode_report(options, *result.plan,
@@ -1022,8 +1194,7 @@ int run(const Options &options) {
   }
 
   if (!explain_layout && trust == TrustStance::InspectOnly) {
-    std::cerr << "avui: inspect-only trust validates metadata but does not "
-                 "permit execution\n";
+    std::cerr << "avui: " << translate("cli.run.inspect_only_notice") << '\n';
     return 1;
   }
 
@@ -1075,8 +1246,7 @@ int run(const Options &options) {
     backend = avui::backend::ansi_vt::make_native_terminal_backend(
         std::move(backend_config));
 #else
-    std::cerr << "avui: interactive ANSI/VT backend was not built; use "
-                 "--render-once, --safe-mode, or --explain-layout\n";
+    std::cerr << "avui: " << translate("cli.run.ansi_backend_absent") << '\n';
     return 2;
 #endif
   }
@@ -1092,6 +1262,23 @@ int run(const Options &options) {
   const nlohmann::json crash_application =
       result.plan->value.at("application");
 
+  // AVUI-REL-013/014: emergency restoration covers the interactive lifetime
+  // only; tooling modes never touch the terminal.
+  std::optional<EmergencyRestoreGuard> emergency_guard;
+  if (!explain_layout && !render_once) {
+    emergency_guard.emplace();
+  }
+  const auto arm_exit_watchdog = [&emergency_guard] {
+    if (emergency_guard.has_value()) {
+      EmergencyRestoreGuard::arm_watchdog();
+    }
+  };
+  const auto disarm_exit_watchdog = [&emergency_guard] {
+    if (emergency_guard.has_value()) {
+      EmergencyRestoreGuard::disarm_watchdog();
+    }
+  };
+
   std::unique_ptr<avui::config::DeclarativeRuntimeHost> host;
   try {
     configure_theme_override(options, *result.source.document, host_config);
@@ -1099,13 +1286,22 @@ int run(const Options &options) {
     host = std::make_unique<avui::config::DeclarativeRuntimeHost>(
         std::move(*result.plan), *backend, clock, std::move(host_config));
   } catch (const ContentError &error) {
-    std::cerr << "avui: cannot select theme: " << error.what() << '\n';
+    std::cerr << "avui: "
+              << translate("cli.run.theme_select_failed",
+                           {{"reason", Argument::text(error.what())}})
+              << '\n';
     return 1;
   } catch (const avui::config::RuntimeHostError &error) {
-    std::cerr << "avui: cannot construct application: " << error.what() << '\n';
+    std::cerr << "avui: "
+              << translate("cli.run.construct_failed",
+                           {{"reason", Argument::text(error.what())}})
+              << '\n';
     return error.environment_error() ? 2 : 1;
   } catch (const std::exception &error) {
-    std::cerr << "avui: cannot construct application: " << error.what() << '\n';
+    std::cerr << "avui: "
+              << translate("cli.run.construct_failed",
+                           {{"reason", Argument::text(error.what())}})
+              << '\n';
     return 1;
   }
 
@@ -1117,25 +1313,39 @@ int run(const Options &options) {
       shutdown_host(*host, "layout explanation captured");
       write_layout_report(report, options.format.value_or(OutputFormat::Text));
       if (!std::cout) {
-        throw std::runtime_error("layout explanation output write failed");
+        throw std::runtime_error(translate("cli.write.layout_failed"));
       }
     } else if (render_once) {
-      std::cerr << "avui: " << (dumb_terminal ? "TERM=dumb; " : "")
-                << "using render-once/plain-text mode\n";
+      std::cerr << "avui: "
+                << translate(dumb_terminal ? "cli.run.render_once_notice_dumb"
+                                           : "cli.run.render_once_notice")
+                << '\n';
       host->start();
       const std::string frame = plain_backend->plain_text();
       shutdown_host(*host, "render-once frame committed");
       std::cout << frame << '\n';
       if (!std::cout) {
-        throw std::runtime_error("plain-text output write failed");
+        throw std::runtime_error(translate("cli.write.plain_text_failed"));
       }
     } else {
       host->run();
+      // Exit path: the watchdog bounds orderly teardown (scope teardown,
+      // worker/process/plugin/transport shutdown, backend restoration) by
+      // the ceiling; a stuck teardown is abandoned by the emergency path
+      // (AVUI-REL-015 last resort). Restoration completes before any
+      // further output leaves the process.
+      arm_exit_watchdog();
+      host.reset();
+      disarm_exit_watchdog();
+      return 0;
     }
   } catch (const UsageError &) {
     throw;
   } catch (const ContentError &error) {
-    std::cerr << "avui: layout explanation failed: " << error.what() << '\n';
+    std::cerr << "avui: "
+              << translate("cli.run.layout_failed",
+                           {{"reason", Argument::text(error.what())}})
+              << '\n';
     return 1;
   } catch (const std::exception &error) {
     if (!explain_layout && !render_once) {
@@ -1145,12 +1355,19 @@ int run(const Options &options) {
       const std::vector<std::string> diagnostics =
           host == nullptr ? std::vector<std::string>{} : host->diagnostics();
       // RuntimeSession restores on the throwing path; destroying the host here
-      // completes all remaining cleanup before diagnostics touch stderr.
+      // completes all remaining cleanup before diagnostics touch stderr. The
+      // watchdog bounds that teardown (AVUI-REL-015 last resort).
+      arm_exit_watchdog();
       host.reset();
-      return write_fatal_crash_report(options, crash_application, error, 2,
-                                      lifecycle_state, diagnostics);
+      const int exit_code = write_fatal_crash_report(
+          options, crash_application, error, 2, lifecycle_state, diagnostics);
+      disarm_exit_watchdog();
+      return exit_code;
     }
-    std::cerr << "avui: runtime environment failure: " << error.what() << '\n';
+    std::cerr << "avui: "
+              << translate("cli.run.runtime_environment_failure",
+                           {{"reason", Argument::text(error.what())}})
+              << '\n';
     return 2;
   }
   return 0;
@@ -1171,10 +1388,16 @@ int avui_runner_entry(int argc, char **argv) {
     print_usage(std::cerr);
     return 2;
   } catch (const std::filesystem::filesystem_error &error) {
-    std::cerr << "avui: environment failure: " << error.what() << '\n';
+    std::cerr << "avui: "
+              << translate("cli.run.environment_failure",
+                           {{"reason", Argument::text(error.what())}})
+              << '\n';
     return 2;
   } catch (const std::exception &error) {
-    std::cerr << "avui: internal failure: " << error.what() << '\n';
+    std::cerr << "avui: "
+              << translate("cli.dispatch.internal_failure",
+                           {{"reason", Argument::text(error.what())}})
+              << '\n';
     return 2;
   }
 }

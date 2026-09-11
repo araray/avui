@@ -1,0 +1,9 @@
+{
+ "envelope": "avui.control/v1",
+ "id": "req-5",
+ "method": "property.set",
+ "target": "avui://app/demo/view/main",
+ "arguments": {},
+ "capabilityToken": "cap-property",
+ "traceId": "trace-5"
+}

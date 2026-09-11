@@ -1,0 +1,51 @@
+{
+  "$schema": "avui.a11y-corpus/v1",
+  "kind": "catalog",
+  "id": "widget-catalog",
+  "description": "Closed index of the widget catalog the corpus must cover. Every widget family shipped or staged by the runtimes (built-in, staged, agent, and the app-defined custom extension point) maps to at least one corpus case, and every case maps to exact AVUI-A11Y requirement IDs.",
+  "requirements": [
+    "AVUI-A11Y-001",
+    "AVUI-A11Y-002",
+    "AVUI-A11Y-003",
+    "AVUI-A11Y-004",
+    "AVUI-A11Y-005",
+    "AVUI-A11Y-006",
+    "AVUI-A11Y-007"
+  ],
+  "states": [
+    "enabled",
+    "focused",
+    "selected",
+    "checked",
+    "expanded",
+    "invalid",
+    "busy",
+    "modal"
+  ],
+  "widgets": [
+    { "id": "label", "family": "core", "stage": "built-in" },
+    { "id": "button", "family": "core", "stage": "built-in" },
+    { "id": "checkbox", "family": "core", "stage": "built-in" },
+    { "id": "toggle", "family": "core", "stage": "built-in" },
+    { "id": "radio-group", "family": "core", "stage": "built-in" },
+    { "id": "text-input", "family": "core", "stage": "built-in" },
+    { "id": "text-area", "family": "core", "stage": "built-in" },
+    { "id": "text-view", "family": "core", "stage": "built-in" },
+    { "id": "progress-bar", "family": "core", "stage": "built-in" },
+    { "id": "list-view", "family": "collections", "stage": "built-in" },
+    { "id": "table", "family": "collections", "stage": "built-in" },
+    { "id": "tree-view", "family": "collections", "stage": "built-in" },
+    { "id": "menu", "family": "navigation", "stage": "built-in" },
+    { "id": "command-palette", "family": "navigation", "stage": "built-in" },
+    { "id": "tabs", "family": "navigation", "stage": "built-in" },
+    { "id": "frame", "family": "containers", "stage": "built-in" },
+    { "id": "split", "family": "containers", "stage": "built-in" },
+    { "id": "dialog", "family": "shell", "stage": "built-in" },
+    { "id": "status-bar", "family": "shell", "stage": "built-in" },
+    { "id": "notification-center", "family": "shell", "stage": "built-in" },
+    { "id": "canvas", "family": "media", "stage": "built-in" },
+    { "id": "agent-transcript", "family": "agent", "stage": "built-in" },
+    { "id": "agent-approval", "family": "agent", "stage": "staged" },
+    { "id": "custom", "family": "extension", "stage": "custom" }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "avui.a11y-corpus/v1",
+  "kind": "keyboard",
+  "id": "keyboard-modal",
+  "description": "Modal isolation scripts (AVUI-A11Y-005). While the modal scope is active, traversal must never leave the scope; when the scope pops, focus is restored to the widget that held it before the modal opened.",
+  "cases": [
+    {
+      "id": "modal/trap-and-restore",
+      "requirements": ["AVUI-A11Y-005"],
+      "widgets": [
+        {
+          "catalog": "button",
+          "config": { "id": "open", "text": "Open", "focusable": true }
+        },
+        {
+          "catalog": "button",
+          "config": { "id": "behind", "text": "Behind", "focusable": true }
+        }
+      ],
+      "initialFocus": "open",
+      "overlay": {
+        "widgets": [
+          {
+            "catalog": "button",
+            "config": {
+              "id": "confirm",
+              "text": "Confirm",
+              "focusable": true
+            }
+          },
+          {
+            "catalog": "button",
+            "config": {
+              "id": "cancel",
+              "text": "Cancel",
+              "focusable": true
+            }
+          }
+        ],
+        "modal": true,
+        "initialFocus": "confirm"
+      },
+      "steps": [
+        { "chord": "Tab", "focus": "cancel" },
+        { "chord": "Tab", "focus": "confirm" },
+        { "chord": "Shift+Tab", "focus": "cancel" }
+      ],
+      "afterPop": { "focus": "open" }
+    }
+  ]
+}

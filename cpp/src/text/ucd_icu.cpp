@@ -116,7 +116,7 @@ bool is_control(char32_t cp) {
 
 bool is_incb_linker(char32_t cp) {
 #if U_ICU_VERSION_MAJOR_NUM >= 74
-    return u_getIntPropertyValue(cp, UCHAR_INCB) == U_INCB_LINKER;
+    return u_getIntPropertyValue(cp, UCHAR_INDIC_CONJUNCT_BREAK) == U_INCB_LINKER;
 #else
     (void)cp; // InCB does not exist before UCD 15.1 (ICU 74).
     return false;
@@ -125,7 +125,7 @@ bool is_incb_linker(char32_t cp) {
 
 bool is_incb_consonant(char32_t cp) {
 #if U_ICU_VERSION_MAJOR_NUM >= 74
-    return u_getIntPropertyValue(cp, UCHAR_INCB) == U_INCB_CONSONANT;
+    return u_getIntPropertyValue(cp, UCHAR_INDIC_CONJUNCT_BREAK) == U_INCB_CONSONANT;
 #else
     (void)cp;
     return false;
@@ -139,7 +139,7 @@ bool is_incb_extend(char32_t cp) {
         return true;
     }
 #if U_ICU_VERSION_MAJOR_NUM >= 74
-    return u_getIntPropertyValue(cp, UCHAR_INCB) == U_INCB_EXTEND;
+    return u_getIntPropertyValue(cp, UCHAR_INDIC_CONJUNCT_BREAK) == U_INCB_EXTEND;
 #else
     return false;
 #endif

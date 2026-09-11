@@ -1,0 +1,49 @@
+{
+ "name": "append-preserves-order",
+ "initial": {
+  "messages": [
+   {
+    "id": "c1",
+    "text": "hello",
+    "origin": {
+     "clientId": "C",
+     "ordinal": 1
+    }
+   }
+  ],
+  "system": []
+ },
+ "action": {
+  "origin": {
+   "clientId": "D",
+   "ordinal": 2
+  },
+  "baseSequence": 1,
+  "kind": "message.append",
+  "payload": {
+   "id": "d2",
+   "text": "second"
+  }
+ },
+ "expected": {
+  "messages": [
+   {
+    "id": "c1",
+    "text": "hello",
+    "origin": {
+     "clientId": "C",
+     "ordinal": 1
+    }
+   },
+   {
+    "id": "d2",
+    "text": "second",
+    "origin": {
+     "clientId": "D",
+     "ordinal": 2
+    }
+   }
+  ],
+  "system": []
+ }
+}

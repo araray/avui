@@ -1,0 +1,6 @@
+# Hostile declarative document: PyYAML unsafe tags must be rejected as data.
+# AVUI-SEC-001 (no arbitrary config code / safe parsing only).
+schema: avui.app/v1
+application: {name: Evil, id: com.example.evil, profile: core}
+payload: !!python/object/apply:os.system ["touch /tmp/avui-pwned"]
+class: !python/name:os.system ""

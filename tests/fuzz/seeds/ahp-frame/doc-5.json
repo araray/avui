@@ -1,0 +1,22 @@
+{
+ "name": "unknown-kind-is-noop",
+ "initial": {
+  "messages": [],
+  "system": []
+ },
+ "action": {
+  "origin": {
+   "clientId": "C",
+   "ordinal": 7
+  },
+  "baseSequence": 3,
+  "kind": "unknown.kind",
+  "payload": {
+   "anything": true
+  }
+ },
+ "expected": {
+  "messages": [],
+  "system": []
+ }
+}

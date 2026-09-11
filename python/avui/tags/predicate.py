@@ -8,6 +8,7 @@ from enum import Enum
 from typing import Protocol, runtime_checkable
 import unicodedata
 
+from avui._messages import Argument, translate
 from avui.errors import ArgumentError
 from avui.runtime.event import Event
 
@@ -344,8 +345,10 @@ class _QueryCompiler:
             self.error(
                 "tag.query.atoms",
                 start,
-                "query has more than 64 atoms",
-                "simplify the query or split it into several queries",
+                translate(
+                    "tags.query.too_many_atoms", limit=Argument.number(MAX_QUERY_ATOMS)
+                ),
+                translate("tags.hint.simplify_or_split"),
             )
         return Expr(ExprKind.ATOM, atom, position=start)
 
@@ -365,8 +368,11 @@ class _QueryCompiler:
                 self.error(
                     "tag.query.or_fanout",
                     bar,
-                    "more than 16 OR alternatives at one level",
-                    "group alternatives or split the query",
+                    translate(
+                        "tags.query.or_fanout",
+                        limit=Argument.number(MAX_OR_ALTERNATIVES),
+                    ),
+                    translate("tags.hint.group_or_split"),
                 )
             self.skip_ws()
             alternatives.append(self.parse_and())
@@ -409,8 +415,10 @@ class _QueryCompiler:
             self.error(
                 "tag.query.depth",
                 opening,
-                "parenthesis nesting is deeper than 8",
-                "flatten the expression",
+                translate(
+                    "tags.query.too_deep", limit=Argument.number(MAX_QUERY_DEPTH)
+                ),
+                translate("tags.hint.flatten_expression"),
             )
         self.depth += 1
         self.skip_ws()
@@ -420,8 +428,8 @@ class _QueryCompiler:
             self.error(
                 "tag.query.parse",
                 self.position,
-                "expected ')' to close the group",
-                "every '(' must be closed",
+                translate("tags.query.expected_group_close"),
+                translate("tags.hint.close_groups"),
             )
         else:
             self.position += 1
@@ -444,8 +452,8 @@ class _QueryCompiler:
                 self.error(
                     "tag.query.parse",
                     start,
-                    "expected a widget ID after '#'",
-                    "write #id, for example #refresh",
+                    translate("tags.query.expected_id_after_hash"),
+                    translate("tags.hint.example_id"),
                 )
             return self.atom_expr(Atom(AtomKind.ID, identifier), start)
         if character == ":":
@@ -455,15 +463,17 @@ class _QueryCompiler:
                 self.error(
                     "tag.query.parse",
                     start,
-                    "expected a pseudo-state name after ':'",
-                    "write :state, for example :disabled",
+                    translate("tags.query.expected_state_after_colon"),
+                    translate("tags.hint.example_state"),
                 )
             elif state not in PSEUDO_STATES:
                 self.error(
                     "tag.query.unknown_state",
                     start,
-                    f"unknown pseudo-state ':{state}'",
-                    "use a pseudo-state from the closed set",
+                    translate(
+                        "tags.query.unknown_state", state=Argument.text(":" + state)
+                    ),
+                    translate("tags.hint.closed_state_set"),
                 )
             return self.atom_expr(Atom(AtomKind.STATE, state), start)
         if character == "*":
@@ -472,8 +482,8 @@ class _QueryCompiler:
                 self.error(
                     "tag.query.parse",
                     start,
-                    "'*' is valid only as a lone atom",
-                    "write namespace prefixes as ns:*",
+                    translate("tags.query.star_lone_atom"),
+                    translate("tags.hint.ns_prefix"),
                 )
             return self.atom_expr(Atom(), start)
         if self.text.startswith("from(", self.position):
@@ -486,8 +496,8 @@ class _QueryCompiler:
                 self.error(
                     "tag.query.parse",
                     self.position,
-                    "expected ')' after from(...)",
-                    "use config, code, theme, or plugin",
+                    translate("tags.query.expected_from_close"),
+                    translate("tags.hint.from_authorities"),
                 )
             else:
                 self.position += 1
@@ -498,8 +508,11 @@ class _QueryCompiler:
                 self.error(
                     "tag.query.bad_authority",
                     authority_position,
-                    f"unknown provenance authority {authority_text!r}",
-                    "the closed set is config, code, theme, plugin",
+                    translate(
+                        "tags.query.unknown_authority",
+                        authority=Argument.text(repr(authority_text)),
+                    ),
+                    translate("tags.hint.authority_closed_set"),
                 )
             return self.atom_expr(
                 Atom(AtomKind.FROM, authority=authority),
@@ -519,8 +532,8 @@ class _QueryCompiler:
                 self.error(
                     "tag.query.parse",
                     self.position,
-                    "explicit type selector admits no suffixes",
-                    "use compact Type.tag or Type:state syntax",
+                    translate("tags.query.type_no_suffix"),
+                    translate("tags.hint.compact_type_syntax"),
                 )
             return self.atom_expr(self.make_type_atom(name, start), start)
 
@@ -533,8 +546,10 @@ class _QueryCompiler:
             self.error(
                 "tag.query.parse",
                 start,
-                f"unexpected {shown!r}",
-                "combine valid atoms with ! , | and parentheses",
+                translate(
+                    "tags.query.unexpected_token", token=Argument.text(repr(shown))
+                ),
+                translate("tags.hint.combine_atoms"),
             )
             return self.atom_expr(Atom(), start)
         if "A" <= run[0] <= "Z":
@@ -548,8 +563,8 @@ class _QueryCompiler:
         self.warn(
             "tag.query.unknown_type",
             start,
-            f"unknown widget type {name!r}",
-            "the atom matches nothing until the type is registered and recompiled",
+            translate("tags.query.unknown_type", name=Argument.text(repr(name))),
+            translate("tags.hint.type_needs_registration"),
         )
         return Atom(AtomKind.TYPE, name)
 
@@ -569,8 +584,8 @@ class _QueryCompiler:
                 self.error(
                     "tag.query.parse",
                     start + suffix_start,
-                    "compact selector has an empty suffix",
-                    "use Type.tag or Type:state",
+                    translate("tags.query.compact_empty_suffix"),
+                    translate("tags.hint.compact_suffix_form"),
                 )
                 break
             if delimiter == ".":
@@ -581,7 +596,7 @@ class _QueryCompiler:
                         "tag.query.parse",
                         start + suffix_start,
                         str(error),
-                        "compact tag suffixes are single dot-free segments",
+                        translate("tags.hint.compact_single_segment"),
                     )
                     break
                 terms.append(
@@ -596,8 +611,10 @@ class _QueryCompiler:
                     self.error(
                         "tag.query.unknown_state",
                         start + suffix_start,
-                        f"unknown pseudo-state ':{state}'",
-                        "use a pseudo-state from the closed set",
+                        translate(
+                            "tags.query.unknown_state", state=Argument.text(":" + state)
+                        ),
+                        translate("tags.hint.closed_state_set"),
                     )
                 terms.append(
                     self.atom_expr(
@@ -609,8 +626,11 @@ class _QueryCompiler:
                 self.error(
                     "tag.query.parse",
                     start + index - 1,
-                    f"unexpected character {delimiter!r} in compact selector",
-                    "compact suffixes are .tag or :state",
+                    translate(
+                        "tags.query.compact_unexpected_character",
+                        delimiter=Argument.text(repr(delimiter)),
+                    ),
+                    translate("tags.hint.compact_suffix_kinds"),
                 )
                 break
         if len(terms) == 1:
@@ -632,8 +652,11 @@ class _QueryCompiler:
                 self.error(
                     "tag.query.parse",
                     start,
-                    f"invalid namespace prefix {run!r}",
-                    "prefix queries look like agent:*",
+                    translate(
+                        "tags.query.invalid_namespace_prefix",
+                        prefix=Argument.text(repr(run)),
+                    ),
+                    translate("tags.hint.prefix_example"),
                 )
                 return self.atom_expr(Atom(), start)
             return self.atom_expr(Atom(AtomKind.PREFIX, namespace), start)
@@ -644,7 +667,7 @@ class _QueryCompiler:
                 "tag.query.parse",
                 start,
                 str(error),
-                "use a valid tag, namespace prefix, or typed atom",
+                translate("tags.hint.valid_tag"),
             )
             return self.atom_expr(Atom(), start)
         return self.atom_expr(Atom(AtomKind.TAG, tag.text), start)
@@ -689,8 +712,8 @@ def compile_query(text: str, types: TypeRegistry | None = None) -> CompileResult
         compiler.error(
             "tag.query.parse",
             0,
-            "query is empty",
-            "write a tag, #id, :state, type, or * query",
+            translate("tags.query.empty"),
+            translate("tags.hint.write_atom"),
         )
         return CompileResult(None, tuple(compiler.diagnostics), "")
     newline_positions = [
@@ -702,16 +725,20 @@ def compile_query(text: str, types: TypeRegistry | None = None) -> CompileResult
         compiler.error(
             "tag.query.crlf",
             min(newline_positions),
-            "query contains a line break",
-            "use ',' or '|' to combine terms on one line",
+            translate("tags.query.line_break"),
+            translate("tags.hint.combine_on_one_line"),
         )
         return CompileResult(None, tuple(compiler.diagnostics), normalized)
     if len(normalized) > MAX_QUERY_LENGTH:
         compiler.error(
             "tag.query.length",
             MAX_QUERY_LENGTH,
-            f"normalized query is {len(normalized)} characters; the bound is 512",
-            "simplify or split the query",
+            translate(
+                "tags.query.too_long",
+                length=Argument.number(len(normalized)),
+                limit=Argument.number(MAX_QUERY_LENGTH),
+            ),
+            translate("tags.hint.simplify_split"),
         )
         return CompileResult(None, tuple(compiler.diagnostics), normalized)
 
@@ -721,8 +748,11 @@ def compile_query(text: str, types: TypeRegistry | None = None) -> CompileResult
         compiler.error(
             "tag.query.parse",
             compiler.position,
-            f"unexpected character {compiler.peek!r}",
-            "combine atoms with ',' or '|'; '@' belongs to combined selectors",
+            translate(
+                "tags.query.unexpected_character",
+                character=Argument.text(repr(compiler.peek)),
+            ),
+            translate("tags.hint.combine_with_at"),
         )
     if compiler.failed:
         return CompileResult(None, tuple(compiler.diagnostics), normalized)
@@ -730,8 +760,8 @@ def compile_query(text: str, types: TypeRegistry | None = None) -> CompileResult
         compiler.warn(
             "tag.query.empty_match",
             None,
-            "query matches no widget by construction",
-            "check contradictory terms such as !* or a,!a",
+            translate("tags.query.empty_match"),
+            translate("tags.hint.contradictory_terms"),
         )
     matcher = Matcher(root, normalized, compiler.atoms)
     return CompileResult(matcher, tuple(compiler.diagnostics), normalized)
@@ -765,10 +795,10 @@ class CombinedSelector:
     def matches(self, event: Event, origin: TaggableNode | None) -> bool:
         if not isinstance(event, Event):
             raise ArgumentError(
-            "combined selector requires an Event",
-            parameter="event",
-            source="avui.tags.predicate.CombinedSelector.matches",
-        )
+                "combined selector requires an Event",
+                parameter="event",
+                source="avui.tags.predicate.CombinedSelector.matches",
+            )
         if not self.event.matches(event.type):
             return False
         return self.query is None or (origin is not None and self.query.matches(origin))
@@ -811,8 +841,11 @@ def _parse_event_pattern(
                 "tag.query.event_pattern",
                 original,
                 0,
-                f"invalid event pattern {pattern!r}",
-                "use a dotted name, '*', or a trailing glob such as table.*",
+                translate(
+                    "tags.query.invalid_event_pattern",
+                    pattern=Argument.text(repr(pattern)),
+                ),
+                translate("tags.hint.event_pattern_form"),
             )
         )
         return None
@@ -841,8 +874,8 @@ def compile_combined(
                 "tag.query.parse",
                 text,
                 0,
-                "combined selector is empty",
-                "write event-pattern or event-pattern@query",
+                translate("tags.query.combined_empty"),
+                translate("tags.hint.combined_form"),
             )
         )
         return CombinedResult(None, tuple(diagnostics))
@@ -853,8 +886,11 @@ def compile_combined(
                 "tag.query.length",
                 text,
                 MAX_QUERY_LENGTH,
-                "combined selector exceeds the 512-character bound",
-                "simplify the selector",
+                translate(
+                    "tags.query.combined_too_long",
+                    limit=Argument.number(MAX_QUERY_LENGTH),
+                ),
+                translate("tags.hint.simplify_selector"),
             )
         )
         return CombinedResult(None, tuple(diagnostics))
@@ -897,8 +933,8 @@ def compile_widget_targeting(
                     "tag.query.widget_targeting",
                     text,
                     text.find("@"),
-                    "event patterns cannot narrow widget membership",
-                    "use '*' or omit the event-pattern part",
+                    translate("tags.query.widget_targeting"),
+                    translate("tags.hint.star_or_omit"),
                 ),
             ),
             text,

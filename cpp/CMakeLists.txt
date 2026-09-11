@@ -93,6 +93,17 @@ configure_file(
     src/config/config_artifacts.generated.hpp.in
     "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/config/config_artifacts.generated.hpp"
     @ONLY)
+set(AVUI_I18N_CATALOG_PATH
+    "${CMAKE_CURRENT_SOURCE_DIR}/../resources/i18n/avui.catalog.en.v1.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${AVUI_I18N_CATALOG_PATH}")
+file(READ "${AVUI_I18N_CATALOG_PATH}" AVUI_I18N_CATALOG_JSON)
+file(MAKE_DIRECTORY
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/i18n")
+configure_file(
+    src/i18n/i18n_artifacts.generated.hpp.in
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/i18n/i18n_artifacts.generated.hpp"
+    @ONLY)
 file(MAKE_DIRECTORY
     "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/control")
 configure_file(
@@ -138,6 +149,8 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/runtime/event.cpp
     src/runtime/ipc.cpp
     src/runtime/view.cpp
+    src/runtime/retry.cpp
+    src/runtime/boundary.cpp
     src/runtime/worker_supervisor.cpp
     src/runtime/worker_process.cpp
     src/runtime/worker_process_windows_core.cpp
@@ -182,6 +195,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/text/utf8.cpp
     # B05 U1: Unicode provider selection (guards pick bundled by
     # default; K1 owns the AVUI_UNICODE option and ICU wiring).
+    src/i18n/messages.cpp
     src/text/ucd_bundled.cpp
     src/text/ucd_icu.cpp
     src/text/unicode_impl_bundled.cpp
@@ -190,7 +204,13 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/text/width.cpp
     src/text/sanitize.cpp
     src/text/styled_sanitize.cpp
+    # B06 I0: localization foundation (AVUI-I18N-001..004).
+    src/i18n/catalog.cpp
+    src/i18n/locale.cpp
+    src/i18n/formatting.cpp
+    src/i18n/format.cpp
     src/secrets/provider.cpp
+    src/secrets/value.cpp
     src/widget/widget.cpp
     src/widget/semantic_tree.cpp
     src/widget/presentation.cpp
@@ -463,6 +483,7 @@ endif()
 # omitted entirely for embedded builds.
 if(AVUI_BUILD_CLI)
     add_executable(avui_cli apps/avui_run.cpp apps/avui_doctor.cpp
+        apps/terminal_recovery.cpp
         apps/cli/main.cpp apps/cli/dispatcher.cpp apps/cli/tooling.cpp
         apps/cli/normalize.cpp apps/cli/inspection.cpp
         src/cli/recording_adapter.cpp src/cli/reload_command.cpp
@@ -485,7 +506,7 @@ endif()
 
 if(AVUI_BUILD_TESTS AND AVUI_BUILD_CLI AND TARGET avui_terminal)
     add_executable(avui-run-core-only
-        apps/avui_run.cpp apps/avui_doctor.cpp
+        apps/avui_run.cpp apps/avui_doctor.cpp apps/terminal_recovery.cpp
         apps/cli/main.cpp apps/cli/dispatcher.cpp apps/cli/tooling.cpp
         apps/cli/normalize.cpp apps/cli/inspection.cpp
         src/cli/recording_adapter.cpp src/cli/reload_command.cpp

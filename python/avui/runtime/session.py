@@ -16,6 +16,7 @@ from avui.backend.base import Backend, InputModes
 from avui.backend.capabilities import CapabilityProfile, MouseMode
 from avui.core import Point, Rect
 from avui.errors import LifecycleError as StructuredLifecycleError
+from avui.messages import translate
 from avui.render.pipeline import FrameMetrics, FramePipeline
 from avui.render.style import Style
 
@@ -155,7 +156,7 @@ class RuntimeSession:
         self._pending_stdio_failure: StructuredLifecycleError | None = None
 
         if not self._app._claim_runtime_session():
-            raise RuntimeSessionError("Application already has a live runtime session")
+            raise RuntimeSessionError(translate("runtime.session.live_exists"))
         self._application_claimed = True
 
         try:
@@ -271,7 +272,7 @@ class RuntimeSession:
             raise TypeError("stdio diagnostic sink must be callable or None")
         if self._stdio_capture is not None:
             raise RuntimeSessionError(
-                "stdio diagnostic sink cannot change after terminal acquisition",
+                translate("runtime.stdio.sink_locked"),
                 code="runtime.stdio_configuration_locked",
                 context={"field": "stdio_diagnostic_sink"},
                 remediation="Configure the diagnostic sink before starting the runtime.",
@@ -418,7 +419,7 @@ class RuntimeSession:
     def _assert_writer(self, operation: str) -> None:
         if self._writer_thread is None:
             raise RuntimeSessionError(
-                f"{operation} called outside the UI-writer context"
+                translate("runtime.session.writer_context", operation=operation)
             )
         try:
             self._app.writer_context.assert_current(operation)
@@ -432,9 +433,9 @@ class RuntimeSession:
 
     def start(self) -> None:
         if self._closed:
-            raise RuntimeSessionError("cannot start a closed runtime session")
+            raise RuntimeSessionError(translate("runtime.session.closed_start"))
         if self._writer_thread is not None:
-            raise RuntimeSessionError("start called more than once")
+            raise RuntimeSessionError(translate("runtime.session.start_once"))
         self._app.writer_context.bind_current_thread()
         self._writer_thread = self._app.writer_context.thread_id
         try:
@@ -445,9 +446,9 @@ class RuntimeSession:
 
     async def start_async(self) -> None:
         if self._closed:
-            raise RuntimeSessionError("cannot start a closed runtime session")
+            raise RuntimeSessionError(translate("runtime.session.closed_start"))
         if self._writer_thread is not None:
-            raise RuntimeSessionError("start called more than once")
+            raise RuntimeSessionError(translate("runtime.session.start_once"))
         self._app.writer_context.bind_current_thread()
         self._writer_thread = self._app.writer_context.thread_id
         try:

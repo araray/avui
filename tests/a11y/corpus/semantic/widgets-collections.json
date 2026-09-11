@@ -1,0 +1,160 @@
+{
+  "$schema": "avui.a11y-corpus/v1",
+  "kind": "semantic",
+  "id": "widgets-collections",
+  "description": "Semantic-tree expectations for collection widgets: virtual rows/options/items project as child nodes with deterministic parent-derived IDs, table coordinates, and cursor/selection states (AVUI-A11Y-003/004).",
+  "cases": [
+    {
+      "id": "collections/list-view-cursor",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-004"],
+      "catalog": "list-view",
+      "config": {
+        "id": "items",
+        "items": [
+          { "key": "a", "label": "Alpha" },
+          { "key": "b", "label": "Beta" }
+        ]
+      },
+      "arrange": { "width": 24, "height": 8 },
+      "drain": true,
+      "expected": {
+        "role": "listbox",
+        "children": [
+          { "role": "option", "name": "Alpha", "states": { "focused": true } },
+          { "role": "option", "name": "Beta", "states": { "focused": false } }
+        ]
+      },
+      "required": ["role"]
+    },
+    {
+      "id": "collections/table-grid",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-004"],
+      "catalog": "table",
+      "config": {
+        "id": "jobs",
+        "columns": [
+          { "name": "id", "header": "Id" },
+          { "name": "state", "header": "State" }
+        ],
+        "rows": [
+          { "id": "1", "state": "running" },
+          { "id": "2", "state": "done" }
+        ]
+      },
+      "arrange": { "width": 24, "height": 8 },
+      "expected": {
+        "role": "grid",
+        "table": { "rowCount": 2, "columnCount": 2 },
+        "children": [
+          { "role": "column-header", "name": "Id" },
+          { "role": "column-header", "name": "State" },
+          {
+            "role": "row",
+            "name": "1",
+            "children": [
+              { "role": "cell", "name": "1" },
+              { "role": "cell", "name": "running" }
+            ]
+          },
+          {
+            "role": "row",
+            "name": "2",
+            "children": [
+              { "role": "cell", "name": "2" },
+              { "role": "cell", "name": "done" }
+            ]
+          }
+        ]
+      },
+      "required": ["role", "table"]
+    },
+    {
+      "id": "collections/table-row-coordinates",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "table",
+      "config": {
+        "id": "coords",
+        "columns": [{ "name": "id", "header": "Id" }],
+        "rows": [{ "id": "1" }],
+        "selectCursor": true
+      },
+      "arrange": { "width": 16, "height": 4 },
+      "expected": {
+        "role": "grid",
+        "children": [
+          { "role": "column-header" },
+          {
+            "role": "row",
+            "table": { "rowIndex": 1, "rowCount": 1 },
+            "states": { "selected": true }
+          }
+        ]
+      },
+      "required": ["role"]
+    },
+    {
+      "id": "collections/tree-view-items",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-004"],
+      "catalog": "tree-view",
+      "config": {
+        "id": "fs",
+        "nodes": [
+          { "id": "root", "label": "Root", "parent": null },
+          { "id": "child", "label": "Child", "parent": "root" }
+        ]
+      },
+      "arrange": { "width": 24, "height": 8 },
+      "drain": true,
+      "expected": {
+        "role": "tree",
+        "children": [
+          {
+            "role": "treeitem",
+            "name": "Root",
+            "states": { "expanded": false, "focused": true }
+          }
+        ]
+      },
+      "required": ["role"]
+    },
+    {
+      "id": "collections/tabs-role",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "tabs",
+      "config": { "id": "views" },
+      "expected": { "role": "tabs" },
+      "required": ["role"]
+    },
+    {
+      "id": "collections/menu-role",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "menu",
+      "config": { "id": "actions" },
+      "expected": { "role": "menu" },
+      "required": ["role"]
+    },
+    {
+      "id": "collections/command-palette-role",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "command-palette",
+      "config": { "id": "palette" },
+      "expected": { "role": "dialog" },
+      "required": ["role"]
+    },
+    {
+      "id": "collections/split-role",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "split",
+      "config": {
+        "id": "panes",
+        "children": [
+          { "catalog": "label", "config": { "id": "left", "text": "L" } },
+          { "catalog": "label", "config": { "id": "right", "text": "R" } }
+        ]
+      },
+      "arrange": { "width": 20, "height": 4 },
+      "expected": { "children": [{ "role": "label" }, { "role": "label" }] },
+      "required": ["role"]
+    }
+  ]
+}

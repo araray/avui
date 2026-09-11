@@ -18010,3 +18010,109 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   micro-run; native ReplayReconstruction/ReplaySideEffects replay trio under
   parallel load.
 - Next action: G2 leaf, K1 remainder, I05 verification, then push.
+
+### B06-Q4 — benchmark harness + performance enforcement (AVUI-PERF-001…008, AVUI-TEST-039/040)
+
+- Branch `swarm/b06-q4` (base `367d75c`), local-only; no CI.
+- **Harness:** new `python/avui/testing/bench/` (`environment`/`stats`/
+  `result`/`runner`/`store`/`cases`/`__main__`, run as
+  `python -m avui.testing.bench`). Result schema `avui.bench-result/v1`
+  (closed field set, canonical JSON, validated): per-metric nearest-rank
+  p50/p95/mean/min/max/stdev over >=30 retained samples after >=5 discarded
+  warmups (AVUI-TEST-039 protocol), exact bounded environment block
+  (host/CPU/RAM/kernel/toolchain/harness/commit/dirty + UTC timestamp,
+  AVUI-TEST-038), `gate:false` + `threshold.status:"provisional"` on every
+  record (AVUI-PERF-006/TEST-040 — local evidence, never release gates),
+  bounded-retention store (default keep=32, oldest pruned), pairwise
+  `comparison` overhead for observability disabled/enabled arms.
+- **Cases:** 13 Python cases (frame full/incremental/diff, layout, tag query
+  10k, YAML parse 32k, binding fan-out 1000x10, queue post+drain 4096,
+  virtualization 100k-row windows, snapshot encode 1k sections, control
+  envelope round trip, observability disabled/enabled frame loops) plus the
+  `cpp/benchmarks/avui_bench.cpp` standalone binary
+  (`cpp/benchmarks/build.sh`, g++ -std=c++17 -O2 vs read-only B05 libs;
+  `--cpp-binary` ingestion) with parity cases: C++ diff/layout/tag-query/
+  parser/queue + `avui_alloc`/`avui_error_copy` host-seam microbench.
+- **Production (narrow, AVUI-PERF-004):** Python/C++ event routers gained a
+  configurable `slow_handler_threshold_ms` (0 = off) that measures handlers
+  against the injected clock under virtual time and reports exceedances via
+  the existing diagnostic sink; Python `ThreadExecutor` gained
+  `long_work_threshold_ms`/`long_work_sink`/injected `clock_ms`. No behavior
+  change when thresholds are unset (default). Tests:
+  `test_events_router_slow_handler.py`, `test_runtime_long_work.py` (virtual
+  time), `test_events_router.cpp` slow-handler tests, `test_bench_harness.py`.
+- **Local findings (Python, provisional, this machine; all records
+  per-op-normalized):** 5-widget 80x24 full frame p95 ~0.082 s and 120x40
+  incremental ~0.22 s — dominated by the headless commit's `copy.deepcopy` of
+  Cell dataclasses, far beyond the 2/16 ms provisional rows (flagged for a
+  scoped owner, not rewritten here); binding fan-out ~3-4 us/op, queue
+  ~10-12 ns/msg, virtualization ~8 ns/window, control envelope ~0.2 ms,
+  snapshot ~0.03-0.04 s pass their derived budgets; full-canvas diff
+  ~17 ms, layout ~6-8 ms, tag query ~12-14 ms, 32 KiB parse ~0.31-0.35 s and
+  the 120-frame observability arms (~0.19-0.24 s/frame) exceed their derived
+  budgets (honest fails in the records); observability enabled-vs-disabled
+  overhead ~x1.0-1.1 p50 (run-to-run noise). C++ parity arms: diff ~47 us,
+  layout ~96 us, tag query ~0.87 ms, parser ~11 ms, queue ~66 ns/msg,
+  ABI host seam ~62 ns/op.
+- **Pre-existing defect discovered (not owned here):** running
+  `ChoiceFixture.PaletteInvokesCommandAndOwnerBoundOverlayCannotLeak` then
+  `ChoiceFixture.PaletteValidatesInteractiveTypedArgumentsAndRedactsSensitiveInput`
+  in one process crashes with `malloc_consolidate(): invalid chunk size`
+  (reproduces on base `367d75c` with a fresh rebuild; each passes in
+  isolation) — order-dependent heap corruption in the choice/palette widget
+  family; needs a scoped owner.
+
+### R122 — B06 batch integration (quality, accessibility, i18n, performance, security, portability)
+
+- Integrated B06 on `swarm/b06-int` (base `accb87d`). Wave 0: F0 acceptance/result
+  framework, I0 localization foundation, A0 accessibility corpus, Q1 property
+  layer, Q2 fuzz harnesses, Q3 soak/fault layer, Q4 benchmarks, Y1 Python
+  topology, Y2 typing proof, S1 secret masking, P1 portability corpus. Wave 1:
+  I1A–I1D catalog migrations, A1 accessibility remediation, R1 failure
+  boundaries, R2 exit-recovery matrix, Y3 Python packaging. Wave 2: Q1–Q4
+  reruns, S2 security posture.
+- **Localization:** one shared catalog contract (333 English entries) with
+  typed placeholders, injected locale/format services, ASCII fallback, and a
+  lint that rejects cross-boundary sentence assembly; message IDs, JSON,
+  exit codes, paths, argv, and audit codes stay machine-stable. The catalog is
+  **embedded into the C++ library** (generated header consumed by
+  `src/i18n/messages.cpp`, so the public `avui/messages.hpp` stays
+  installable) and **ships inside the Python package**
+  (`avui/resources/i18n/`), so installed builds need no source checkout.
+- **Accessibility:** A0 corpus (24 widget families, keyboard/modal scripts,
+  degraded-color profiles) validates clean in both runtimes; A1 closed all
+  five findings (TextView value, Frame name, StatusBar field states, table row
+  names/coordinates) and added redacted per-frame semantic capture +
+  replay-time semantic diffing.
+- **Failure/exit:** R1 boundary policies + retry/escalation corpus; R2
+  24-case exit matrix with a measured 50–201 µs shutdown ceiling against the
+  2000 ms budget and an async-signal-safe emergency restore proven on a real
+  PTY through the shipped runner.
+- **Testing/perf/portability:** seeded property layer (46 tests, shrinking +
+  replay), 24 local fuzz targets with ASan/UBSan, 17 bounded fault scenarios
+  with resource measurement, benchmark harness with exact environment
+  identity, degraded-profile probe corpus, and the F0 acceptance framework
+  with canonical integrity-checked result records.
+- **Python:** `avui.tools` topology with `avui.doctor` compatibility facade;
+  `avui.config` import-time decoupling with executable architecture rules;
+  pyright strict tier + install-consumer type check; extras `mcp`, `ahp`,
+  `http`, `devtools`, `compat` gated by structured `CapabilityError`;
+  lock metadata + SBOM + local sdist/wheel proofs.
+- **Integrator fixes found by verification:** the C++ catalog read was
+  CWD-relative (broke under ctest) — now embedded via the library; the Python
+  catalog read was repo-relative (installed `avui` could not even import) —
+  now package-first; the tools architecture rule had an `avui.cli` /
+  `avui.cli_l10n` prefix collision; wave-0/1 typing baselines and pyright
+  cleanliness were reconciled.
+- Verification for this revision: native suite **2409/2409**; Python suite
+  **3204 passed / 19 skipped**; governance audit PASS (670 requirements); ruff
+  clean; mypy at the documented pre-existing baseline; all generator checks
+  green; i18n catalog/extract/composition lints clean.
+- Open defects (documented, not hidden): C++ `yaml-cpp LoadAll` hang on a
+  lone `,` and Python empty-document `AttributeError` in config source;
+  non-monotonic clock acceptance in the audit store; unopenable torn final
+  audit line; order-sensitive `ChoiceFixture.Palette*` heap corruption (also
+  reproduces on pre-B06 builds); eight Python benchmark rows over their
+  provisional ceilings (headless commit deep-copies dominate full-frame time).
+- Next action: B06 batch report, then **B07** (acceptance, reference apps,
+  docs, release).

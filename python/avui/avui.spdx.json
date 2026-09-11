@@ -1,0 +1,107 @@
+{
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "creationInfo": {
+    "created": "1970-01-01T00:00:00Z",
+    "creators": [
+      "Organization: AVUI project",
+      "Tool: avui-dependency-registry-1"
+    ]
+  },
+  "dataLicense": "CC0-1.0",
+  "documentNamespace": "https://spdx.org/spdxdocs/avui/0.0.0",
+  "name": "avui-0.0.0",
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-avui",
+      "comment": "AVUI Python distribution (artifact version 0.0.0 until release qualification, ADR-0005).",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "name": "avui",
+      "supplier": "Organization: AVUI project",
+      "versionInfo": "0.0.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-python-runtime-PyYAML",
+      "comment": "Safe YAML parsing front end for declarative application sources; AVUI owns the closed-tag/core-schema conversion on top of it. Supported range: >=6.0. Security updates: track-releases — YAML parsers are CVE-prone: monitor upstream advisories and treat parser CVEs as out-of-band update triggers. Registry: dependencies.toml#pyyaml (python-runtime).",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:pypi/pyyaml@6.0.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "name": "PyYAML",
+      "supplier": "Organization: avui-config",
+      "versionInfo": "6.0.3"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-python-runtime-jsonschema",
+      "comment": "JSON Schema (draft 2020-12) validation for declarative documents, the shared registry-entry contract, and the structured-error corpus. Supported range: >=4.20. Security updates: track-releases — Track upstream releases and security advisories; update within a supported minor unless a CVE demands an out-of-band pin review. Registry: dependencies.toml#jsonschema (python-runtime).",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:pypi/jsonschema@4.26.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "name": "jsonschema",
+      "supplier": "Organization: avui-config",
+      "versionInfo": "4.26.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-python-runtime-unicodedataplus",
+      "comment": "Exact shared Unicode Character Database 15.1.0 for text width/grapheme/sanitization, pinned to the same UCD the C++ generated tables embed (D-22, AVUI-TXT-001). Supported range: =15.1.0. Security updates: pinned-review — Pinned to UCD 15.1.0 by cross-runtime contract; a UCD bump is a coordinated migration of both runtimes and generated tables, never a routine update. Registry: dependencies.toml#unicodedataplus (python-runtime).",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:pypi/unicodedataplus@15.1.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "name": "unicodedataplus",
+      "supplier": "Organization: avui-core",
+      "versionInfo": "15.1.0"
+    }
+  ],
+  "relationships": [
+    {
+      "relatedSpdxElement": "SPDXRef-Package-avui",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-python-runtime-PyYAML",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-avui"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-python-runtime-jsonschema",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-avui"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-python-runtime-unicodedataplus",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-avui"
+    }
+  ],
+  "spdxVersion": "SPDX-2.3"
+}

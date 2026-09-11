@@ -1,0 +1,79 @@
+# AVUI/Python local lock metadata (AVUI-PY-026; B06-Y3).
+#
+# This file is the reviewable record of the reproducible-lock strategy for the
+# Python distribution. The AVUI release process is local-first and
+# network-free at gate time: there is no CI resolver here, so the lock is a
+# declared *strategy plus recorded evidence*, not a naive `pip freeze`.
+#
+# Strategy (frozen):
+# 1. The requirements actually installed for a gate run are recorded in this
+#    file's [lock] table: direct requirements from python/pyproject.toml plus
+#    the transitive closure as resolved on a canonical, clean environment.
+# 2. A gate run regenerates/refreshes the wheels into `python/.lockfiles/`
+#    with `scripts/build_python_dists.sh --refresh-lock` (a `pip download
+#    --only-binary :all:` snapshot) and installs each clean venv from those
+#    local wheels with `--no-index --no-deps` in topological order. The wheel
+#    set under `.lockfiles/` is the pinned, reproducible red-resolution
+#    source; this file records the exact versions and their provenance.
+# 3. Determinism: resolutions are recorded per direct requirement; any change
+#    to python/pyproject.toml dependencies must refresh this file and the
+#    `.lockfiles/` directory together in the same commit (drift is tested).
+# 4. Security updates ride the dependency registry
+#    (`dependencies.toml`, AVUI-SEC-022) and its recorded policies, not
+#    automatic floating locks.
+#
+# Recorded resolution (CPython 3.11 target, manylinux wheel bias; 2026-09-09):
+
+[lock]
+schema = "avui.python-lock/v1"
+created = "2026-09-09"
+python = ">=3.11"
+
+[[lock.package]]
+name = "jsonschema"
+version = "4.26.0"
+source = "https://pypi.org/simple/"
+wheel = "jsonschema-4.26.0-py3-none-any.whl"
+sha256 = "d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce"
+
+[[lock.package]]
+name = "PyYAML"
+version = "6.0.3"
+source = "https://pypi.org/simple/"
+wheel = "pyyaml-6.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "b8bb0864c5a28024fac8a632c443c87c5aa6f215c0b126c449ae1a150412f31d"
+
+[[lock.package]]
+name = "unicodedataplus"
+version = "15.1.0"
+source = "https://pypi.org/simple/"
+wheel = "unicodedataplus-15.1.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "29c657c96f7704d6212f77156a53c174fde481e6d99c00a6d5dacbc18a701b9f"
+
+[[lock.package]]
+name = "attrs"
+version = "26.1.0"
+source = "https://pypi.org/simple/"
+wheel = "attrs-26.1.0-py3-none-any.whl"
+sha256 = "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309"
+
+[[lock.package]]
+name = "jsonschema-specifications"
+version = "2025.9.1"
+source = "https://pypi.org/simple/"
+wheel = "jsonschema_specifications-2025.9.1-py3-none-any.whl"
+sha256 = "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe"
+
+[[lock.package]]
+name = "referencing"
+version = "0.37.0"
+source = "https://pypi.org/simple/"
+wheel = "referencing-0.37.0-py3-none-any.whl"
+sha256 = "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231"
+
+[[lock.package]]
+name = "rpds-py"
+version = "2026.6.3"
+source = "https://pypi.org/simple/"
+wheel = "rpds_py-2026.6.3-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "9c1255b302953c86a486b81d330d5ee1d5bd937691ce271b6be0ef0e299eaab7"

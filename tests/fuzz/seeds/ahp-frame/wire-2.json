@@ -1,0 +1,15 @@
+{
+ "jsonrpc": "2.0",
+ "id": 3,
+ "method": "ahp.action",
+ "params": {
+  "channel": "ahp://session/s1/channel/transcript",
+  "kind": "append",
+  "payload": {
+   "text": "hello"
+  },
+  "ordinal": 8,
+  "baseSequence": 7,
+  "traceId": "trace-1"
+ }
+}

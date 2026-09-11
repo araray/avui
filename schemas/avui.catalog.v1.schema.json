@@ -1,0 +1,123 @@
+{
+  "$defs": {
+    "language_tag": {
+      "description": "BCP 47-lite language tag: language [-script] [-region], with the C/POSIX locale spelled 'C'; codeset subtags are not part of a catalog language.",
+      "pattern": "^(?:C|[a-zA-Z]{2,8}(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?)$",
+      "type": "string"
+    },
+    "message": {
+      "additionalProperties": false,
+      "description": "One catalog entry: either a simple text or a plural family keyed by CLDR plural category; 'other' is always required for plural families so every count resolves. Placeholders are typed and named; each name appears at most once per text.",
+      "properties": {
+        "comment": {
+          "description": "Translator note; never rendered.",
+          "maxLength": 1024,
+          "type": "string"
+        },
+        "plural": {
+          "additionalProperties": false,
+          "minProperties": 1,
+          "patternProperties": {
+            "^(?:zero|one|two|few|many|other)$": {
+              "$ref": "#/$defs/message_text"
+            }
+          },
+          "propertyNames": {
+            "enum": [
+              "zero",
+              "one",
+              "two",
+              "few",
+              "many",
+              "other"
+            ]
+          },
+          "required": [
+            "other"
+          ],
+          "type": "object"
+        },
+        "text": {
+          "$ref": "#/$defs/message_text"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "text"
+          ]
+        },
+        {
+          "required": [
+            "plural"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "message_id": {
+      "description": "Stable language-neutral message ID: dotted lowercase domains; IDs are never translated and never reordered across releases.",
+      "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+      "type": "string"
+    },
+    "message_text": {
+      "description": "One renderable text. Named typed placeholders use {name:type} with type in text|number|date|time|duration; {{ and }} escape literal braces. Placeholder grammar is enforced structurally here and fail-closed by the catalog loaders.",
+      "maxLength": 4096,
+      "pattern": "^[^\\x00-\\x1F\\x7F]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "AVUI message catalog (AVUI-I18N-001..004): the shared contract consumed identically by the C++ and Python realizations. A catalog carries catalog metadata (identity, language, version, fallback chain) and the message entries keyed by stable language-neutral message IDs with typed named placeholders.",
+  "properties": {
+    "catalog_id": {
+      "description": "Dotted catalog identity (domain catalog, e.g. avui.core); lowercase.",
+      "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+$",
+      "type": "string"
+    },
+    "comment": {
+      "description": "Authoring note; never rendered.",
+      "maxLength": 1024,
+      "type": "string"
+    },
+    "fallback": {
+      "description": "Ordered fallback chain of language tags consulted when this catalog lacks a message ID; the chain must terminate in English for framework catalogs.",
+      "items": {
+        "$ref": "#/$defs/language_tag"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "language": {
+      "$ref": "#/$defs/language_tag"
+    },
+    "messages": {
+      "description": "Message entries keyed by stable message ID.",
+      "maxProperties": 4096,
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/message_id"
+      },
+      "type": "object"
+    },
+    "schema": {
+      "const": "avui.catalog/v1",
+      "type": "string"
+    },
+    "version": {
+      "description": "Catalog content version (semver); bumps when message IDs, placeholders, or texts change.",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "catalog_id",
+    "language",
+    "version",
+    "messages"
+  ],
+  "title": "AVUI message catalog",
+  "type": "object",
+  "x-avui-schema": "avui.catalog/v1"
+}

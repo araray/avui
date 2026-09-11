@@ -114,6 +114,9 @@ public:
                std::string trace_id = {}) const;
 
     const std::string& source() const { return source_; }
+    // The monotonic clock ts_ms is stamped from; the router reuses it for
+    // slow-handler measurement (AVUI-PERF-004) under virtual time in tests.
+    const Clock& clock() const { return clock_; }
 
 private:
     std::function<std::uint64_t()> seq_source_;

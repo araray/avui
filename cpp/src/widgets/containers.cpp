@@ -340,6 +340,15 @@ Frame::Frame(WidgetConfig config)
     });
 }
 
+nlohmann::json Frame::inspect() const {
+    nlohmann::json out = Widget::inspect();
+    out["frame"] = {{"title", title_.get()},
+                    {"footer", footer_.get()},
+                    {"padding", padding_.get()}};
+    out["accessibility"] = {{"name", title_.get()}};
+    return out;
+}
+
 Size Frame::on_measure(layout::LayoutContext& ctx, Size available) {
     Size measured = policy_.measure(ctx, *this, available);
     std::uint32_t decoration_width = 0;

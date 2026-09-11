@@ -22,8 +22,12 @@
 
 #include <avui/backend/capabilities.hpp>
 #include <avui/control/capability_profile.hpp>
+#include <avui/i18n/format.hpp>
 #include <avui/persistence/storage.hpp>
+#include <avui/text/unicode_impl.hpp>
 #include <avui/text/utf8.hpp>
+
+#include "cli/cli_l10n.hpp"
 
 #ifndef AVUI_RUN_HAS_ANSI_VT
 #define AVUI_RUN_HAS_ANSI_VT 0
@@ -34,6 +38,9 @@
 #endif
 
 namespace avui::cli {
+
+using i18n::Argument;
+
 namespace {
 
 #if AVUI_RUN_HAS_ANSI_VT
@@ -171,13 +178,18 @@ nlohmann::json environment_section() {
     preferred_encoding = "";
   }
   // The pinned Unicode Character Database version of the width/grapheme
-  // tables (`kUnicodeVersion` in the generated text tables).
-  constexpr char kUnicodeVersion[] = "15.1.0";
+  // tables (`kUnicodeVersion` in the generated text tables). The data source
+  // and implementation version come from the active provider declaration
+  // (AVUI-CPP-015), so an ICU build reports itself truthfully.
+  const text::UnicodeImplementationInfo &unicode_implementation =
+      text::unicode_implementation_info();
   return {{"schema", "avui.doctor-environment/v1"},
           {"implementation",
            {{"name", "AVUI/C++"},
-            {"unicode_version", kUnicodeVersion},
-            {"unicode_data_source", "generated-ucd-tables"}}},
+            {"unicode_version", unicode_implementation.unicode_version},
+            {"unicode_data_source", std::string(unicode_implementation.name)},
+            {"unicode_implementation_version",
+             std::string(unicode_implementation.implementation_version)}}},
           {"platform",
            {{"system", system},
             {"release", release},
@@ -909,17 +921,36 @@ void write_doctor_report(std::ostream &stream, const nlohmann::json &report,
     stream << report.dump(2) << '\n';
     return;
   }
-  stream << "AVUI doctor: " << report.at("status").get<std::string>() << '\n';
+  stream << l10n::translate("doctor.report.header",
+                            {{"status",
+                              i18n::Argument::text(
+                                  report.at("status").get<std::string>())}})
+         << '\n';
   if (report.contains("environment")) {
-    stream << "  environment: " << report.at("environment").dump() << '\n';
+    stream << l10n::translate("doctor.report.environment",
+                              {{"body", i18n::Argument::text(
+                                            report.at("environment").dump())}})
+           << '\n';
   }
   for (const auto &item : report.at("checks")) {
-    stream << '[' << item.at("status").get<std::string>() << "] "
-           << item.at("id").get<std::string>() << ": "
-           << item.at("summary").get<std::string>() << '\n'
-           << "  details: " << item.at("details").dump() << '\n';
+    stream << l10n::translate(
+                  "doctor.report.check",
+                  {{"status", i18n::Argument::text(
+                                  item.at("status").get<std::string>())},
+                   {"id", i18n::Argument::text(item.at("id").get<std::string>())},
+                   {"summary",
+                    i18n::Argument::text(item.at("summary").get<std::string>())}})
+           << '\n'
+           << l10n::translate("doctor.report.details",
+                              {{"body", i18n::Argument::text(
+                                            item.at("details").dump())}})
+           << '\n';
     for (const auto &remediation : item.at("remediations")) {
-      stream << "  remediation: " << remediation.get<std::string>() << '\n';
+      stream << l10n::translate(
+                        "doctor.report.remediation",
+                        {{"detail", i18n::Argument::text(
+                                        remediation.get<std::string>())}})
+             << '\n';
     }
   }
 }

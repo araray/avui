@@ -1,0 +1,15 @@
+{
+  "catalog_id": "avui.domain.reordered",
+  "fallback": ["en"],
+  "language": "xx",
+  "messages": {
+    "config.migration.declared_schema": {
+      "text": "The identifier {schema:text} is never heuristic-migrated."
+    },
+    "control.reload.field_bound": {
+      "text": "{maximum:number} characters is the bound that {field:text} exceeds."
+    }
+  },
+  "schema": "avui.catalog/v1",
+  "version": "1.0.0"
+}

@@ -1,0 +1,14 @@
+{
+    "pythonVersion": "3.11",
+    "include": ["avui", "tests/typing"],
+    "exclude": [
+        "**/__pycache__",
+        "**/.mypy_cache",
+        "**/.pytest_cache",
+        "**/.ruff_cache",
+        "build"
+    ],
+    "typeCheckingMode": "standard",
+    "strict": ["tests/typing"],
+    "reportMissingTypeStubs": false
+}

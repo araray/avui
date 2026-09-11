@@ -16,7 +16,7 @@ namespace {
 
 using Json = nlohmann::json;
 
-constexpr std::array<std::pair<std::string_view, std::string_view>, 8>
+constexpr std::array<std::pair<std::string_view, std::string_view>, 9>
     kVirtualCollections{{
         {"headers", "column-header"},
         {"rows", "row"},
@@ -26,6 +26,7 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 8>
         {"children", "group"},
         {"blocks", "article"},
         {"notifications", "status"},
+        {"fields", "status"},
     }};
 
 std::string json_text(const Json& record, std::string_view key,

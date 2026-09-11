@@ -18,11 +18,14 @@
 #include <avui/config/validation.hpp>
 #include <avui/text/sanitize.hpp>
 
+#include "cli_l10n.hpp"
 #include "tooling.hpp"
 
 namespace avui::cli {
 
 using json = nlohmann::json;
+using i18n::Argument;
+using l10n::translate;
 
 namespace {
 
@@ -107,7 +110,7 @@ std::string pointer_unescape(const std::string &raw) {
 void set_pointer(json &root, const std::string &object_path,
                  const json &value) {
   if (object_path.empty()) {
-    throw UsageError("the normalized root cannot be replaced by a widget");
+    throw UsageError(translate("cli.normalize.root_widget_replacement"));
   }
   std::vector<std::string> segments;
   std::size_t start = object_path.front() == '/' ? 1 : 0;
@@ -129,8 +132,9 @@ void set_pointer(json &root, const std::string &object_path,
       try {
         position = static_cast<std::size_t>(std::stoul(segment));
       } catch (const std::exception &) {
-        throw UsageError("normalized pointer '" + object_path +
-                         "' addresses a sequence with a non-numeric index");
+        throw UsageError(translate(
+            "cli.normalize.pointer_non_numeric",
+            {{"pointer", Argument::text(object_path)}}));
       }
       current = &(*current)[position];
     } else {
@@ -143,8 +147,9 @@ void set_pointer(json &root, const std::string &object_path,
     try {
       position = static_cast<std::size_t>(std::stoul(last));
     } catch (const std::exception &) {
-      throw UsageError("normalized pointer '" + object_path +
-                       "' addresses a sequence with a non-numeric index");
+      throw UsageError(translate(
+          "cli.normalize.pointer_non_numeric",
+          {{"pointer", Argument::text(object_path)}}));
     }
     (*current)[position] = value;
   } else {
@@ -155,12 +160,11 @@ void set_pointer(json &root, const std::string &object_path,
 json normalize_app_document(const config::ConstructionResult &result) {
   if (!result.plan.has_value() || !result.source.document.has_value() ||
       result.has_errors()) {
-    throw UsageError(
-        "normalization requires a parseable, error-free construction plan");
+    throw UsageError(translate("cli.normalize.plan_required"));
   }
   const json &source = result.source.document->value;
   if (!source.is_object()) {
-    throw UsageError("normalization requires an application object");
+    throw UsageError(translate("cli.normalize.application_required"));
   }
   json normalized = source;
   const json &plan = result.plan->value;
@@ -189,7 +193,7 @@ json normalize_app_document(const config::ConstructionResult &result) {
   const json &schema = config::app_schema_document();
   json materialized = materialize_defaults(normalized, schema, schema);
   if (!materialized.is_object()) {
-    throw UsageError("normalized application must remain an object");
+    throw UsageError(translate("cli.normalize.application_not_object"));
   }
   return materialized;
 }
@@ -246,7 +250,8 @@ int run_normalize(const NormalizeOptions &options, LogSink * /*log*/) {
     const std::filesystem::path config_absolute =
         std::filesystem::weakly_canonical(options.config, error);
     if (!error && out_absolute == config_absolute) {
-      std::cerr << "avui: config normalize refuses to overwrite its input\n";
+      std::cerr << "avui: " << translate("cli.normalize.refuses_overwrite")
+                << '\n';
       return kExitUsageFailure;
     }
   }
@@ -277,7 +282,10 @@ int run_normalize(const NormalizeOptions &options, LogSink * /*log*/) {
                 << '\n';
     } else {
       write_diagnostics_stream(result, options.config, std::cerr);
-      std::cerr << "invalid: " << options.config.string() << '\n';
+      std::cerr << translate("cli.validation.verdict",
+                             {{"verdict", Argument::text("invalid")},
+                              {"config", Argument::text(options.config.string())}})
+                << '\n';
     }
     return exit_code_for(result);
   }
@@ -287,22 +295,27 @@ int run_normalize(const NormalizeOptions &options, LogSink * /*log*/) {
     normalized = normalize_app_document(result);
     contents = normalized.dump(2) + "\n";
   } catch (const UsageError &error) {
-    std::cerr << "avui: cannot write normalized configuration: " << error.what()
+    std::cerr << "avui: "
+              << translate("cli.normalize.write_failed",
+                           {{"reason", Argument::text(error.what())}})
               << '\n';
     return kExitUsageFailure;
   } catch (const std::exception &error) {
-    std::cerr << "avui: cannot write normalized configuration: " << error.what()
+    std::cerr << "avui: "
+              << translate("cli.normalize.write_failed",
+                           {{"reason", Argument::text(error.what())}})
               << '\n';
     return kExitUsageFailure;
   }
   if (!options.out.has_value()) {
     std::cout << contents;
     if (!std::cout) {
-      throw EnvironmentError("normalized output write failed");
+      throw EnvironmentError(translate("cli.normalize.output_write_failed"));
     }
   } else if (!atomic_write(*options.out, contents)) {
-    throw EnvironmentError("cannot write normalized configuration to '" +
-                           safe_cli_text(options.out->string()) + "'");
+    throw EnvironmentError(translate(
+        "cli.normalize.write_path_failed",
+        {{"path", Argument::text(safe_cli_text(options.out->string()))}}));
   }
   return kExitSuccess;
 }

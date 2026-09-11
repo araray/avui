@@ -1,0 +1,548 @@
+{
+  "schema": "avui.hostile-security-corpus/v1",
+  "description": "B06-S2 final cross-domain hostile-input corpus and evidence index (AVUI-SEC-001..025 minus the B04/B05/S1 owners, plus TEST security evidence). Every case names the requirement, the untrusted surface, the attack class, the expected safe outcome, and where the evidence lives. Executable probes are driven by python/tests/test_security_corpus.py; references point at the already-owned suites so this corpus is an index, not a duplicate. Non-protections and residual risks are recorded in docs/audit/b06-security-posture.md; a case marked 'review' has documentation-only evidence by design.",
+  "scope": "AVUI is a UI framework, not a sandbox (spec 14 §15.2). Application code and in-process plugins run with the host user's privileges and are trusted. This corpus covers the four untrusted boundaries: declarative documents, untrusted text, executed commands, and external agents.",
+  "threatModel": ["T1", "T2", "T3", "T4", "T5"],
+  "requirements": [
+    "AVUI-SEC-001",
+    "AVUI-SEC-002",
+    "AVUI-SEC-003",
+    "AVUI-SEC-004",
+    "AVUI-SEC-005",
+    "AVUI-SEC-006",
+    "AVUI-SEC-007",
+    "AVUI-SEC-008",
+    "AVUI-SEC-009",
+    "AVUI-SEC-010",
+    "AVUI-SEC-011",
+    "AVUI-SEC-012",
+    "AVUI-SEC-013",
+    "AVUI-SEC-014",
+    "AVUI-SEC-015",
+    "AVUI-SEC-016",
+    "AVUI-SEC-017",
+    "AVUI-SEC-018",
+    "AVUI-SEC-019",
+    "AVUI-SEC-020",
+    "AVUI-SEC-021",
+    "AVUI-SEC-022",
+    "AVUI-SEC-023",
+    "AVUI-SEC-024",
+    "AVUI-SEC-025"
+  ],
+  "cases": [
+    {
+      "id": "sec001-python-object-tag",
+      "requirement": "AVUI-SEC-001",
+      "surface": "config.loader",
+      "threat": "malicious-config",
+      "attack": "PyYAML !!python/object/apply and !python/name tags in a declarative document",
+      "expected": "structured AVC-SYNTAX diagnostics; no callable is constructed or invoked",
+      "evidence": {"kind": "probe", "probe": "config_python_tag_rejected"}
+    },
+    {
+      "id": "sec001-custom-tag",
+      "requirement": "AVUI-SEC-001",
+      "surface": "config.loader",
+      "threat": "malicious-config",
+      "attack": "unregistered custom YAML tag carrying executable intent",
+      "expected": "structured AVC-SYNTAX diagnostic naming the tag",
+      "evidence": {"kind": "probe", "probe": "config_custom_tag_rejected"}
+    },
+    {
+      "id": "sec001-unknown-interpolation-source",
+      "requirement": "AVUI-SEC-001",
+      "surface": "config.interpolation",
+      "threat": "malicious-config",
+      "attack": "${network:...} / unterminated / unknown interpolation sources",
+      "expected": "AVUI interpolation diagnostics; only env/file/arg/cfg/secret are recognized",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_config_composition.py", "test": "test_interpolation_faults_accumulate_without_reading_secrets"}
+    },
+    {
+      "id": "sec002-shell-off-by-default",
+      "requirement": "AVUI-SEC-002",
+      "surface": "config.security",
+      "threat": "command-injection",
+      "attack": "provider with shell:true and shell metacharacters (fixture config_shell_and_inline_secret.yaml)",
+      "expected": "document classified as an executable artifact; shell requires an explicit grant; --no-shell rejects; core profile denies",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_config_security.py", "test": "test_shell_honors_no_shell_profile_and_trust_gates"}
+    },
+    {
+      "id": "sec002-restricted-rejects-power",
+      "requirement": "AVUI-SEC-002",
+      "surface": "config.security",
+      "threat": "trust-elevation",
+      "attack": "command/http/socket/plugin/control declarations under the restricted stance",
+      "expected": "AVC-SECURITY-TRUST diagnostics for each powerful declaration",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_config_security.py", "test": "test_restricted_stance_rejects_powerful_declarations"}
+    },
+    {
+      "id": "sec003-terminal-escape-stripping",
+      "requirement": "AVUI-SEC-003",
+      "surface": "text.sanitize",
+      "threat": "T2",
+      "attack": "CSI SGR, OSC title/hyperlink, DCS sequences embedded in provider text",
+      "expected": "no ESC byte survives; payload content is visible but inert",
+      "evidence": {"kind": "probe", "probe": "sanitize_strips_terminal_sequences"}
+    },
+    {
+      "id": "sec003-control-codes",
+      "requirement": "AVUI-SEC-003",
+      "surface": "text.sanitize",
+      "threat": "T2",
+      "attack": "C0/C1 control characters and invalid UTF-8 in untrusted text",
+      "expected": "control codes replaced per policy; invalid bytes become the replacement character",
+      "evidence": {"kind": "probe", "probe": "sanitize_replaces_control_codes"}
+    },
+    {
+      "id": "sec003-bidi-format-passthrough",
+      "requirement": "AVUI-SEC-003",
+      "surface": "text.sanitize",
+      "threat": "T2",
+      "attack": "Unicode bidi/format controls (U+202D/E) used to visually reorder or spoof text",
+      "expected": "DOCUMENTED NON-PROTECTION: format controls are not neutralized; recorded as a residual display-spoofing risk",
+      "evidence": {"kind": "probe", "probe": "sanitize_bidi_passthrough"}
+    },
+    {
+      "id": "sec004-alias-amplification",
+      "requirement": "AVUI-SEC-004",
+      "surface": "config.loader",
+      "threat": "resource-exhaustion",
+      "attack": "YAML anchor/alias amplification (fixture config_alias_bomb.yaml)",
+      "expected": "node-count ceiling stops expansion with a structured AVC-SOURCE-LIMIT diagnostic",
+      "evidence": {"kind": "probe", "probe": "config_alias_bomb_bounded"}
+    },
+    {
+      "id": "sec004-depth-flood",
+      "requirement": "AVUI-SEC-004",
+      "surface": "config.loader",
+      "threat": "resource-exhaustion",
+      "attack": "nesting deeper than the declared depth ceiling (fixture config_deep_nesting.yaml)",
+      "expected": "structured AVC-SOURCE-LIMIT diagnostic; no recursion fault",
+      "evidence": {"kind": "probe", "probe": "config_depth_ceiling"}
+    },
+    {
+      "id": "sec004-node-flood",
+      "requirement": "AVUI-SEC-004",
+      "surface": "config.loader",
+      "threat": "resource-exhaustion",
+      "attack": "a single sequence holding more nodes than the declared node ceiling",
+      "expected": "structured AVC-SOURCE-LIMIT diagnostic; no unbounded allocation",
+      "evidence": {"kind": "probe", "probe": "config_node_ceiling"}
+    },
+    {
+      "id": "sec004-byte-flood",
+      "requirement": "AVUI-SEC-004",
+      "surface": "config.loader",
+      "threat": "resource-exhaustion",
+      "attack": "a source larger than the configured byte ceiling",
+      "expected": "structured AVC-SOURCE-LIMIT diagnostic before parsing",
+      "evidence": {"kind": "probe", "probe": "config_byte_ceiling"}
+    },
+    {
+      "id": "sec004-regex-catastrophic",
+      "requirement": "AVUI-SEC-004",
+      "surface": "data.regex",
+      "threat": "resource-exhaustion",
+      "attack": "catastrophic-backtracking pattern (a+)+$ against a long near-match",
+      "expected": "the step budget trips; search returns budget_exceeded instead of hanging",
+      "evidence": {"kind": "probe", "probe": "regex_budget_bounded"}
+    },
+    {
+      "id": "sec004-regex-pattern-bounds",
+      "requirement": "AVUI-SEC-004",
+      "surface": "data.regex",
+      "threat": "resource-exhaustion",
+      "attack": "oversized pattern and unbounded repeat quantifier",
+      "expected": "RegexCompileError at compile time (pattern > 4096 code points; repeat > 256)",
+      "evidence": {"kind": "probe", "probe": "regex_compile_bounds"}
+    },
+    {
+      "id": "sec004-export-formula-injection",
+      "requirement": "AVUI-SEC-004",
+      "surface": "persistence.export",
+      "threat": "csv-formula-injection",
+      "attack": "cells beginning =, +, -, @, or a leading tab/CR (spreadsheet formula injection)",
+      "expected": "dangerous cells are prefixed with an apostrophe in CSV/TSV so spreadsheets treat them as text",
+      "evidence": {"kind": "probe", "probe": "export_formula_injection_neutralized"}
+    },
+    {
+      "id": "sec004-parser-byte-bound",
+      "requirement": "AVUI-SEC-004",
+      "surface": "data.parsers",
+      "threat": "resource-exhaustion",
+      "attack": "untrusted provider bytes beyond the parser byte ceiling",
+      "expected": "ParserError before decoding; bounded parse only",
+      "evidence": {"kind": "probe", "probe": "parser_byte_bound"}
+    },
+    {
+      "id": "sec005-path-traversal",
+      "requirement": "AVUI-SEC-005",
+      "surface": "config.security",
+      "threat": "path-traversal",
+      "attack": "declared provider path escaping the injected allowed roots",
+      "expected": "structured AVC-SECURITY-PATH diagnostic",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_config_security.py", "test": "test_declared_paths_stay_within_injected_roots"}
+    },
+    {
+      "id": "sec005-import-roots-and-cycle",
+      "requirement": "AVUI-SEC-005",
+      "surface": "config.composition",
+      "threat": "path-traversal",
+      "attack": "include root escape, oversized expansion, and import cycles",
+      "expected": "bounded include diagnostics and a named import cycle",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_config_composition.py", "test": "test_import_sources_roots_and_bounds_are_closed"}
+    },
+    {
+      "id": "sec005-interpolation-file-escape",
+      "requirement": "AVUI-SEC-005",
+      "surface": "config.interpolation",
+      "threat": "path-traversal",
+      "attack": "${file:../../outside.txt} escaping the file roots",
+      "expected": "interpolation path diagnostic; no read outside the roots",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_config_composition.py", "test": "test_import_cycle_reports_full_path_and_chain"}
+    },
+    {
+      "id": "sec005-state-permissions",
+      "requirement": "AVUI-SEC-005",
+      "surface": "persistence.audit",
+      "threat": "local-tamper",
+      "attack": "audit/state files or directories created with permissive modes",
+      "expected": "POSIX state directory 0700 and files 0600",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_persistence_audit_storage.py", "test": "test_append_only_segments_recover_and_continue_chains"}
+    },
+    {
+      "id": "sec006-secret-sinks",
+      "requirement": "AVUI-SEC-006",
+      "surface": "secrets",
+      "threat": "secret-leakage",
+      "attack": "resolved secret values pushed through repr/str/format/log/JSON sinks",
+      "expected": "only the fixed mask appears; the plaintext appears in no sink",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_secret_value.py", "test": "test_string_sinks_yield_only_mask"}
+    },
+    {
+      "id": "sec006-export-redaction",
+      "requirement": "AVUI-SEC-006",
+      "surface": "persistence.export",
+      "threat": "secret-leakage",
+      "attack": "sensitive fields and explicit secret values in an export dataset",
+      "expected": "sensitive fields excluded; explicit values masked; plaintext absent from the artifact",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_persistence_export.py", "test": "test_export_excludes_sensitive_fields_and_masks_explicit_values"}
+    },
+    {
+      "id": "sec007-plugin-allowlist",
+      "requirement": "AVUI-SEC-007",
+      "surface": "plugins.discovery",
+      "threat": "supply-chain",
+      "attack": "world-writable plugin root, untrusted publisher, unlisted name, incompatible version",
+      "expected": "refused with a structured diagnostic; hardened mode loads only explicit manifests",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_plugins_discovery.py", "test": "test_untrusted_or_ungranted_or_incompatible_metadata_is_refused"}
+    },
+    {
+      "id": "sec007-world-writable",
+      "requirement": "AVUI-SEC-007",
+      "surface": "plugins.discovery",
+      "threat": "supply-chain",
+      "attack": "plugin directory that is group- or world-writable",
+      "expected": "rejected as unsafe (POSIX)",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_plugins_discovery.py", "test": "test_world_writable_root_is_rejected_posix"}
+    },
+    {
+      "id": "sec008-no-untrusted-deserialization",
+      "requirement": "AVUI-SEC-008",
+      "surface": "framework-wide",
+      "threat": "deserialization",
+      "attack": "pickle/marshal/shelve.loads or yaml.load on untrusted envelope/snapshot/recording bytes",
+      "expected": "none present; IPC/CPU wire format is strict JSON; only pickle.dumps (bounded picklability/size probe) is used, never loads",
+      "evidence": {"kind": "probe", "probe": "static_no_untrusted_deserialization"}
+    },
+    {
+      "id": "sec009-non-protections-documented",
+      "requirement": "AVUI-SEC-009",
+      "surface": "docs",
+      "threat": "trust-elevation",
+      "attack": "operator assumes the framework sandboxes commands or that trusted == safe",
+      "expected": "no built-in command sandboxing and trusted-config-equivalent-to-script recorded explicitly",
+      "evidence": {"kind": "review", "doc": "docs/audit/b06-security-posture.md#non-protections"}
+    },
+    {
+      "id": "sec010-unknown-capability-denied",
+      "requirement": "AVUI-SEC-010",
+      "surface": "control.policy",
+      "threat": "T1",
+      "attack": "request for an unknown or undeclared capability",
+      "expected": "denied; no ambient wildcard grant; profile matrix is the single vocabulary",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_config_security.py", "test": "test_unknown_and_profile_denied_requests_are_rejected"}
+    },
+    {
+      "id": "sec011-unknown-file-posture",
+      "requirement": "AVUI-SEC-011",
+      "surface": "config.security",
+      "threat": "trust-elevation",
+      "attack": "document without an explicit attributable trust grant",
+      "expected": "inspect-only baseline for tooling / restricted default for run; no ambient grant",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_config_security.py", "test": "test_trusted_allowlisted_features_need_attributable_grants"}
+    },
+    {
+      "id": "sec012-executable-artifact",
+      "requirement": "AVUI-SEC-012",
+      "surface": "config.security",
+      "threat": "malicious-config",
+      "attack": "document declaring commands/providers presented as inert",
+      "expected": "classified as an executable artifact before any execution, in every stance",
+      "evidence": {"kind": "probe", "probe": "config_executable_classification"}
+    },
+    {
+      "id": "sec013-controlplane-gating",
+      "requirement": "AVUI-SEC-013",
+      "surface": "config.security",
+      "threat": "T1",
+      "attack": "control.mcp / control.ahp enabled under inspect-only or restricted stance",
+      "expected": "denied; trusted stance requires an explicit enable block and grants no ambient authority",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_config_security.py", "test": "test_control_enablement_checks_stance_and_listed_capabilities"}
+    },
+    {
+      "id": "sec014-unified-policy-verdicts",
+      "requirement": "AVUI-SEC-014",
+      "surface": "control.policy",
+      "threat": "T1",
+      "attack": "declarative/interactive/agent capability checks diverging",
+      "expected": "one engine returning granted/denied/consent-required; B04 adapter corpus runs 29 cases in both runtimes",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_control_adapter_security.py", "test": "test_adapter_security_corpus_case"}
+    },
+    {
+      "id": "sec015-approval-prompt",
+      "requirement": "AVUI-SEC-015",
+      "surface": "control.approval",
+      "threat": "T3",
+      "attack": "approval prompt missing requester/arguments/consequences, or allow-on-timeout",
+      "expected": "prompt content is complete and timeout defaults to deny",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_config_security.py", "test": "test_approval_persistence_and_timeout_defaults_respect_trust"}
+    },
+    {
+      "id": "sec016-auditable-verdicts",
+      "requirement": "AVUI-SEC-016",
+      "surface": "control.audit",
+      "threat": "T5",
+      "attack": "auto-denial or timeout with no audit record; remembered decision widening stance",
+      "expected": "every verdict audited; remembered decisions persisted, revocable, non-widening",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_control_adapter_security.py", "test": "test_adapter_security_corpus_case"}
+    },
+    {
+      "id": "sec017-sandbox-hook-failure",
+      "requirement": "AVUI-SEC-017",
+      "surface": "data.command",
+      "threat": "T1",
+      "attack": "command declares an unregistered sandbox hook",
+      "expected": "provider construction fails; a command never runs unwrapped when its declared hook is unavailable",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_data_command_provider.py", "test": "test_configuration_is_inert_closed_and_warns_only_for_shell"}
+    },
+    {
+      "id": "sec018-mask-by-construction",
+      "requirement": "AVUI-SEC-018",
+      "surface": "secrets",
+      "threat": "secret-leakage",
+      "attack": "hostile consumer probing a secret value through copy/pickle/equality/debug surfaces",
+      "expected": "fixed mask by construction; no value through normal surfaces",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_secret_value.py", "test": "test_hostile_consumer_finds_no_value_through_normal_surfaces"}
+    },
+    {
+      "id": "sec019-scoped-reveal",
+      "requirement": "AVUI-SEC-019",
+      "surface": "secrets",
+      "threat": "secret-leakage",
+      "attack": "unauthorized/expired reveal, or reveal persisted",
+      "expected": "reveal only in trusted scopes, single-purpose, audited, never persisted",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_secret_value.py", "test": "test_authorized_reveal_is_scoped_single_purpose_and_audited"}
+    },
+    {
+      "id": "sec020-sbom-present",
+      "requirement": "AVUI-SEC-020",
+      "surface": "packaging",
+      "threat": "supply-chain",
+      "attack": "released distribution without an SBOM or origin/version metadata",
+      "expected": "avui.spdx.json shipped and canonical; registry entries carry origin+version; hash/signature verification is out-of-core",
+      "evidence": {"kind": "probe", "probe": "sbom_present_and_canonical"}
+    },
+    {
+      "id": "sec021-audit-tamper-evidence",
+      "requirement": "AVUI-SEC-021",
+      "surface": "persistence.audit",
+      "threat": "T5",
+      "attack": "modifying a retained audit record",
+      "expected": "digest chain detects the tamper and the store refuses to open",
+      "evidence": {"kind": "probe", "probe": "audit_tamper_detected"}
+    },
+    {
+      "id": "sec021-bounded-retention",
+      "requirement": "AVUI-SEC-021",
+      "surface": "persistence.audit",
+      "threat": "T5",
+      "attack": "flooding the audit log past retention to hide actions",
+      "expected": "bounded retention with a recorded eviction marker; no silent gap",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_persistence_audit_storage.py", "test": "test_retention_marker_precedes_whole_segment_retirement"}
+    },
+    {
+      "id": "sec021-headless-reachability",
+      "requirement": "AVUI-SEC-021",
+      "surface": "cli",
+      "threat": "T5",
+      "attack": "operator locked out of oversight by a rendering failure (no TTY)",
+      "expected": "inspect/validate remain reachable headlessly (TERM=dumb) with exit 0",
+      "evidence": {"kind": "probe", "probe": "headless_inspect_reachable"}
+    },
+    {
+      "id": "sec022-dependency-registry",
+      "requirement": "AVUI-SEC-022",
+      "surface": "governance",
+      "threat": "supply-chain",
+      "attack": "dependency without purpose/owner/version/license/security-update rationale",
+      "expected": "registry validates and is drift-free against the declarations",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_dependency_registry.py", "test": "test_repository_registry_is_valid_and_drift_free"}
+    },
+    {
+      "id": "sec023-threat-model-reviewed",
+      "requirement": "AVUI-SEC-023",
+      "surface": "docs",
+      "threat": "T1-T5",
+      "attack": "threat-to-mitigation mapping drifting from the implementation",
+      "expected": "mapping reviewed against the integrated base; deviations recorded in the posture report",
+      "evidence": {"kind": "review", "doc": "docs/audit/b06-security-posture.md#threat-coverage"}
+    },
+    {
+      "id": "sec024-annotations-never-authorize",
+      "requirement": "AVUI-SEC-024",
+      "surface": "mcp.projection",
+      "threat": "T2",
+      "attack": "agent-supplied MCP annotations/tool descriptions attempting to lower policy",
+      "expected": "annotations are derived hints only; invocation stays grant- and consent-checked",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_mcp_server.py", "test": "test_tool_annotations_never_lower_policy"}
+    },
+    {
+      "id": "sec024-session-metadata-ignored",
+      "requirement": "AVUI-SEC-024",
+      "surface": "mcp.protocol",
+      "threat": "T2",
+      "attack": "legacy MCP session metadata attempting to resurrect removed handshake authority",
+      "expected": "metadata is ignored, not honored",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_mcp_protocol.py", "test": "test_session_metadata_is_ignored_not_honored"}
+    },
+    {
+      "id": "sec025-truthful-prompt",
+      "requirement": "AVUI-SEC-025",
+      "surface": "control.approval",
+      "threat": "T1/T2",
+      "attack": "hostile resolver/arguments attempting to launder intent through the approval prompt",
+      "expected": "redacted arguments, exact argv for executions; hostile-resolver override denied",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_control_adapter_security.py", "test": "test_adapter_security_corpus_case"}
+    },
+    {
+      "id": "sec025-ahp-transport-auth",
+      "requirement": "AVUI-SEC-025",
+      "surface": "ahp.transport",
+      "threat": "T4",
+      "attack": "plaintext/credential-less remote AHP transport attempting negotiation",
+      "expected": "TLS and an authenticator are mandatory; auth failure precedes negotiation",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_ahp_transport.py", "test": "test_wss_requires_tls_and_authenticator"}
+    },
+    {
+      "id": "sec003-terminal-osc-safety",
+      "requirement": "AVUI-SEC-003",
+      "surface": "backend.ansi",
+      "threat": "T2",
+      "attack": "unsafe or unsupported OSC payloads attempting to reach the terminal transport",
+      "expected": "payloads are dropped before transport; only negotiated sequences are emitted",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_backend_ansi_vt.py", "test": "test_unsafe_or_unsupported_osc_payloads_never_reach_transport"}
+    },
+    {
+      "id": "sec008-cpu-wire-is-json",
+      "requirement": "AVUI-SEC-008",
+      "surface": "runtime.cpu",
+      "threat": "deserialization",
+      "attack": "a pickled object graph attempting to cross the CPU worker wire",
+      "expected": "the CPU transport is framed strict JSON, not a pickled object graph",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_runtime_cpu_workers.py", "test": "test_cpu_transport_is_framed_json_not_a_pickled_object_graph"}
+    },
+    {
+      "id": "sec008-c-abi-input-structs",
+      "requirement": "AVUI-SEC-008",
+      "surface": "cpp.abi",
+      "threat": "memory-safety",
+      "attack": "malformed size-versioned option structs and length-bearing UTF-8 at the C ABI",
+      "expected": "structured errors; bad small/unknown-tail sizes and invalid UTF-8 are rejected, never over-read",
+      "evidence": {"kind": "cpp-file", "path": "cpp/tests/abi/test_abi.cpp", "token": "TEST(StructSize, BadSmallAndUnknownTail)"}
+    },
+    {
+      "id": "sec008-host-frame-decode",
+      "requirement": "AVUI-SEC-008",
+      "surface": "cpp.host",
+      "threat": "deserialization",
+      "attack": "garbage bytes at the host protocol decoder",
+      "expected": "the decoder rejects garbage with a structured error and exact-shape validation",
+      "evidence": {"kind": "cpp-file", "path": "cpp/tests/host/test_host_protocol.cpp", "token": "TEST(HostProtocol, OperationRequestDecodeRejectsGarbage)"}
+    },
+    {
+      "id": "sec021-snapshot-tamper",
+      "requirement": "AVUI-SEC-021",
+      "surface": "persistence.snapshot",
+      "threat": "local-tamper",
+      "attack": "editing a snapshot's app identity or contents",
+      "expected": "integrity check rejects the tampered snapshot",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_persistence_snapshot.py", "test": "test_snapshot_rejects_wrong_app_and_tampering"}
+    },
+    {
+      "id": "sec021-recording-tamper",
+      "requirement": "AVUI-SEC-021",
+      "surface": "persistence.recording",
+      "threat": "local-tamper",
+      "attack": "editing a recording's envelope or integrity digest",
+      "expected": "recording integrity and exact envelope shape are enforced",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_persistence_recording.py", "test": "test_recording_integrity_and_exact_envelope_shape_are_enforced"}
+    },
+    {
+      "id": "sec021-diagnostics-persistence",
+      "requirement": "AVUI-SEC-021",
+      "surface": "persistence.crash_report",
+      "threat": "secret-leakage",
+      "attack": "diagnostics/crash report retaining secret material or unbounded payloads",
+      "expected": "crash reports are bounded, redacted, and payload-free",
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_persistence_crash_report.py", "test": "test_build_is_bounded_redacted_and_payload_free"}
+    },
+    {
+      "id": "known-empty-config-document",
+      "requirement": "AVUI-SEC-004",
+      "surface": "config.loader",
+      "threat": "resource-exhaustion",
+      "attack": "empty, whitespace-only, or comment-only declarative document",
+      "expected": "KNOWN DEFECT: a structured validation diagnostic, not an unhandled AttributeError ('NoneType' has no attribute 'line')",
+      "evidence": {"kind": "known-defect", "probe": "known_defect_empty_config_structured_error"}
+    },
+    {
+      "id": "known-audit-clock-regression",
+      "requirement": "AVUI-SEC-021",
+      "surface": "persistence.audit",
+      "threat": "T5",
+      "attack": "wall clock regressing between audit segment operations",
+      "expected": "KNOWN DEFECT: a monotonic-timestamp check (or explicit recorded anomaly), not silent acceptance of a segment that closes before it opens",
+      "evidence": {"kind": "known-defect", "probe": "known_defect_audit_clock_regression"}
+    },
+    {
+      "id": "known-audit-torn-final-line",
+      "requirement": "AVUI-SEC-021",
+      "surface": "persistence.audit",
+      "threat": "T5",
+      "attack": "a torn (unterminated) final line after a crash during append",
+      "expected": "KNOWN DEFECT: recover the valid prefix (truncate the torn tail), not make the entire trail unopenable",
+      "evidence": {"kind": "known-defect", "probe": "known_defect_audit_torn_final_line"}
+    },
+    {
+      "id": "known-palette-heap-corruption",
+      "requirement": "AVUI-SEC-004",
+      "surface": "cpp.widgets.choice",
+      "threat": "memory-safety",
+      "attack": "running two ChoiceFixture palette cases in one process (order-sensitive)",
+      "expected": "KNOWN DEFECT: malloc_consolidate() invalid chunk size heap corruption; reproduces on pre-B06 builds; needs a scoped repair owner",
+      "evidence": {"kind": "known-defect", "path": "docs/audit/b06-security-posture.md#known-defects"}
+    }
+  ]
+}

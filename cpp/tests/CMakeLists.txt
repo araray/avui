@@ -58,6 +58,7 @@ add_executable(avui_tests
     text/test_text_styled_sanitize.cpp
     text/test_text_positions.cpp
     secrets/test_secret_provider.cpp
+    secrets/test_secret_value.cpp
     tags/test_tag_model.cpp
     tags/test_predicate.cpp
     tags/test_index.cpp
@@ -128,6 +129,7 @@ add_executable(avui_tests
     data/test_data_models.cpp
     data/test_data_transforms.cpp
     data/test_data_binding.cpp
+    data/test_data_messages.cpp
     persistence/test_snapshot.cpp
     persistence/test_capture.cpp
     persistence/test_migration.cpp
@@ -145,6 +147,9 @@ add_executable(avui_tests
     golden/test_golden_m3e.cpp
     golden/test_golden_overlays.cpp
     observability/test_observability.cpp
+    i18n/test_i18n_catalog.cpp
+    i18n/test_i18n_locale.cpp
+    i18n/test_i18n_format.cpp
     observability/test_o3_producers.cpp
     observability/test_overlay.cpp
     observability/test_time_travel.cpp
@@ -180,6 +185,7 @@ add_executable(avui_tests
     ../apps/cli/inspection.cpp
     ../apps/avui_doctor.cpp
     ../apps/avui_run.cpp
+    ../apps/terminal_recovery.cpp
 )
 add_executable(avui_exec_test_helper data/exec_test_helper.cpp)
 avui_set_warnings(avui_exec_test_helper)
@@ -256,7 +262,9 @@ target_compile_definitions(avui_tests
     AVUI_RECORDING_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/recording"
     AVUI_MIGRATION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/migration"
     AVUI_PLUGINS_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/plugins"
-    AVUI_TIMETRAVEL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/timetravel")
+    AVUI_TIMETRAVEL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/timetravel"
+    AVUI_I18N_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/i18n"
+    AVUI_I18N_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../resources/i18n")
 # Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
 # with AVUI_UPDATE_GOLDEN=1).
 target_compile_definitions(avui_tests
@@ -375,8 +383,11 @@ endif()
 if(TARGET avui_backend_ansi_vt)
     set(AVUI_ANSI_VT_TEST_SOURCES
         ../apps/avui_doctor.cpp
+        ../apps/terminal_recovery.cpp
         backend/test_ansi_vt.cpp
         backend/test_doctor.cpp
+        backend/test_terminal_recovery.cpp
+        backend/test_exit_matrix.cpp
         backend/test_windows_conpty.cpp
         backend/test_windows_input.cpp
         backend/test_windows_legacy.cpp)
@@ -386,15 +397,33 @@ if(TARGET avui_backend_ansi_vt)
     endif()
     add_executable(avui_ansi_vt_tests ${AVUI_ANSI_VT_TEST_SOURCES})
     add_dependencies(avui_ansi_vt_tests avui_exec_test_helper)
+    # B06 R2 emergency-restoration helper: a separate binary the subprocess
+    # tests exec against a PTY to prove the async-signal-safe emergency path.
+    add_executable(avui_emergency_helper
+        backend/emergency_helper_main.cpp
+        ../apps/terminal_recovery.cpp)
+    target_include_directories(avui_emergency_helper PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../apps)
+    avui_set_warnings(avui_emergency_helper)
+    add_dependencies(avui_ansi_vt_tests avui_emergency_helper)
     target_include_directories(avui_ansi_vt_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../apps
         ${CMAKE_CURRENT_SOURCE_DIR}/../backends/ansi_vt/src)
     target_link_libraries(avui_ansi_vt_tests PRIVATE
         avui_backend_ansi_vt GTest::gtest_main)
     target_compile_definitions(avui_ansi_vt_tests
-        PRIVATE AVUI_RUN_HAS_ANSI_VT=1)
+        PRIVATE AVUI_RUN_HAS_ANSI_VT=1
+        AVUI_EMERGENCY_HELPER="$<TARGET_FILE:avui_emergency_helper>")
     target_compile_definitions(avui_ansi_vt_tests
         PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
+    # B06 R2 end-to-end runner evidence: the emergency handler must be
+    # installed by the shipped runner, not only by the helper. avui_cli is
+    # optional (embedded builds), so the test skips when it is absent.
+    if(TARGET avui_cli)
+        add_dependencies(avui_ansi_vt_tests avui_cli)
+        target_compile_definitions(avui_ansi_vt_tests
+            PRIVATE AVUI_RUNNER_BINARY="$<TARGET_FILE:avui_cli>")
+    endif()
     if(UNIX)
         find_library(AVUI_UTIL_LIBRARY util)
         if(AVUI_UTIL_LIBRARY)

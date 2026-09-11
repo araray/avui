@@ -12,8 +12,10 @@ import math
 from typing import Any
 
 from avui.errors import ArgumentError, ProviderError as StructuredProviderError
+from avui.i18n import Argument
 from avui.runtime import RuntimeQueue, Scheduler, Scope
 
+from .messages import translate
 from .sample import SampleError, _copy_exact_json, valid_provider_address
 
 
@@ -192,8 +194,14 @@ class ProviderError(StructuredProviderError):
         display_operation = str(next(iter(operation_context.values())))
         display_provider = str(next(iter(provider_context.values())))
         super().__init__(
-            f"provider {display_provider!r}: cannot {display_operation} "
-            f"from state {display_state}",
+            translate(
+                "data.provider.invalid_state",
+                {
+                    "provider": Argument.text(repr(display_provider)),
+                    "operation": Argument.text(display_operation),
+                    "state": Argument.text(display_state),
+                },
+            ),
             code="io.provider_invalid_state",
             retry_safe=False,
             context={
@@ -1071,11 +1079,17 @@ class Provider(ABC):
     def request_refresh(self) -> ProviderRefreshResult:
         if not self.supports_manual_refresh():
             return ProviderRefreshResult.failed(
-                f"provider {self.id!r} is not manually refreshable"
+                translate(
+                    "data.provider.not_manually_refreshable",
+                    {"provider": Argument.text(repr(self.id))},
+                )
             )
         if self._flow_paused:
             return ProviderRefreshResult.skipped(
-                f"provider {self.id!r} is flow-controlled"
+                translate(
+                    "data.provider.flow_controlled",
+                    {"provider": Argument.text(repr(self.id))},
+                )
             )
         if self._state not in {
             ProviderState.READY,
@@ -1084,7 +1098,13 @@ class Provider(ABC):
             ProviderState.FAILED,
         }:
             return ProviderRefreshResult.failed(
-                f"provider {self.id!r} cannot refresh from state {self._state.value}"
+                translate(
+                    "data.provider.refresh.invalid_state",
+                    {
+                        "provider": Argument.text(repr(self.id)),
+                        "state": Argument.text(self._state.value),
+                    },
+                )
             )
         if self._poll_timer and self._context is not None:
             self._context.scheduler.cancel(self._poll_timer)
@@ -1337,7 +1357,10 @@ class Provider(ABC):
         self._poll_timer = 0
         if self._flow_paused:
             return ProviderRefreshResult.skipped(
-                f"provider {self.id!r} is flow-controlled"
+                translate(
+                    "data.provider.flow_controlled",
+                    {"provider": Argument.text(repr(self.id))},
+                )
             )
         if self._state is ProviderState.FAILED:
             self.note_probe_entered()
@@ -1347,7 +1370,10 @@ class Provider(ABC):
             ProviderState.DEGRADED,
         }:
             return ProviderRefreshResult.failed(
-                f"provider {self.id!r} is not in a refreshable state"
+                translate(
+                    "data.provider.refresh.not_refreshable",
+                    {"provider": Argument.text(repr(self.id))},
+                )
             )
         self._increment_counter("polls")
         self._last_poll_start_ms = self.now_ms
@@ -1374,16 +1400,32 @@ class Provider(ABC):
             self._schedule_next_poll()
         if not ok:
             return ProviderRefreshResult.failed(
-                error_message or f"provider {self.id!r} refresh failed"
+                error_message
+                or translate(
+                    "data.provider.poll.failed",
+                    {"provider": Argument.text(repr(self.id))},
+                )
             )
         if degraded:
             return ProviderRefreshResult.failed(
-                error_message or f"provider {self.id!r} refresh returned degraded data"
+                error_message
+                or translate(
+                    "data.provider.poll.degraded",
+                    {"provider": Argument.text(repr(self.id))},
+                )
+            )
+        if no_sample:
+            return ProviderRefreshResult.accepted(
+                translate(
+                    "data.provider.poll.no_sample",
+                    {"provider": Argument.text(repr(self.id))},
+                )
             )
         return ProviderRefreshResult.accepted(
-            f"provider {self.id!r} refreshed without a new sample"
-            if no_sample
-            else f"provider {self.id!r} refreshed"
+            translate(
+                "data.provider.poll.refreshed",
+                {"provider": Argument.text(repr(self.id))},
+            )
         )
 
     def _arm_stale_timer(self) -> None:

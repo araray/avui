@@ -13,6 +13,7 @@ from typing import Any, overload
 from urllib.parse import quote
 
 from avui.errors import ArgumentError, LifecycleError
+from avui.i18n import Argument
 from avui.runtime import (
     Application,
     Event,
@@ -28,6 +29,7 @@ from avui.runtime import (
 )
 
 from .buffers import DEFAULT_RECORD_CAPACITY
+from .messages import translate
 from .provider import (
     CoalesceMode,
     PollResult,
@@ -656,13 +658,16 @@ class ProviderManager:
             or application.root_scope.torn_down
         ):
             return ProviderRefreshResult.failed(
-                "provider manager or application scope is shut down"
+                translate("data.provider.manager_shutdown")
             )
         entry = self._entry(provider_id)
         provider = entry.provider
         if not provider.supports_manual_refresh():
             return ProviderRefreshResult.failed(
-                f"provider {provider.id!r} is not manually refreshable"
+                translate(
+                    "data.provider.not_manually_refreshable",
+                    {"provider": Argument.text(repr(provider.id))},
+                )
             )
         if provider.state in {ProviderState.CREATED, ProviderState.STOPPED}:
             self.start(provider_id)

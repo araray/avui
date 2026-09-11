@@ -7,92 +7,101 @@ install and is never imported by core startup.
 
 from __future__ import annotations
 
-from .channel import (
-    AcceptedAction,
-    ApplyOutcome,
-    ChannelCatchUp,
-    ChannelLog,
-    ChannelSnapshot,
-    PeerMessage,
-    stale_action_error,
-)
-from .client import (
-    AhpChannelExpectation,
-    AhpChannelStatus,
-    AhpClientCore,
-    AhpClientOpenResult,
-    AhpClientOptions,
-    AhpHostHello,
-    AhpRejectionRecord,
-    FrameObserver,
-    StreamResult,
-)
-from .host import (
-    AhpActionAuditRecord,
-    AhpChannelDeclaration,
-    AhpHostCore,
-    AhpHostOptions,
-    AhpNegotiationResult,
-    AhpPeerHello,
-    AhpPeerView,
-    PeerSink,
-    SubmitOutcome,
-)
-from .reducer import (
-    HOST_CLIENT_ID,
-    MAX_ACTION_KIND_CHARS,
-    MAX_ACTION_PAYLOAD_BYTES,
-    MAX_AHP_ACTION_AUDIT_RECORDS,
-    MAX_CHANNEL_URI_CHARS,
-    MAX_CLIENT_ID_CHARS,
-    MAX_DIAGNOSTIC_CHARS,
-    ActionOrigin,
-    ChannelAction,
-    ChannelPrecondition,
-    ChannelReducer,
-    ReducerBounds,
-    json_bytes,
-    json_plain,
-    sanitize_identifier_component,
-    validate_channel_uri,
-)
-from .transport import (
-    AHP_RPC_ACTION,
-    AHP_RPC_GOODBYE,
-    AHP_RPC_INITIALIZE,
-    AHP_RPC_MESSAGE,
-    AHP_RPC_SUBSCRIBE,
-    AHP_RPC_UNSUBSCRIBE,
-    AhpByteStream,
-    AhpClientCredentials,
-    AhpClientWire,
-    AhpConnectionView,
-    AhpCredentialVerifier,
-    AhpGrantIssuer,
-    AhpIpcClientTransport,
-    AhpIpcFraming,
-    AhpIpcHostTransport,
-    AhpPeerCredentialCheck,
-    AhpStreamConnector,
-    AhpStreamListener,
-    AhpTlsTerminator,
-    AhpTransportError,
-    AhpTransportLimits,
-    AhpWsCodec,
-    AhpWsError,
-    AhpWsEvent,
-    AhpWssClientTransport,
-    AhpWssHostTransport,
-    ahp_ipc_platform_transport,
-    ahp_websocket_accept_key,
-)
-from .version import (
-    AHP_PROTOCOL_VERSION,
-    AhpError,
-    SemanticVersion,
-    VersionRange,
-    negotiate_version,
-)
+from avui._extras import missing_extra_error
+
+# The adapter core is stdlib-only and ships inside the distribution, but a
+# missing or unimportable adapter submodule is diagnosed as a missing-extra
+# CapabilityError naming the `avui[ahp]` remediation (AVUI-PY-025), never a
+# bare ImportError. Importing this package enables nothing (file 10 §11.1.1).
+try:
+    from .channel import (
+        AcceptedAction,
+        ApplyOutcome,
+        ChannelCatchUp,
+        ChannelLog,
+        ChannelSnapshot,
+        PeerMessage,
+        stale_action_error,
+    )
+    from .client import (
+        AhpChannelExpectation,
+        AhpChannelStatus,
+        AhpClientCore,
+        AhpClientOpenResult,
+        AhpClientOptions,
+        AhpHostHello,
+        AhpRejectionRecord,
+        FrameObserver,
+        StreamResult,
+    )
+    from .host import (
+        AhpActionAuditRecord,
+        AhpChannelDeclaration,
+        AhpHostCore,
+        AhpHostOptions,
+        AhpNegotiationResult,
+        AhpPeerHello,
+        AhpPeerView,
+        PeerSink,
+        SubmitOutcome,
+    )
+    from .reducer import (
+        HOST_CLIENT_ID,
+        MAX_ACTION_KIND_CHARS,
+        MAX_ACTION_PAYLOAD_BYTES,
+        MAX_AHP_ACTION_AUDIT_RECORDS,
+        MAX_CHANNEL_URI_CHARS,
+        MAX_CLIENT_ID_CHARS,
+        MAX_DIAGNOSTIC_CHARS,
+        ActionOrigin,
+        ChannelAction,
+        ChannelPrecondition,
+        ChannelReducer,
+        ReducerBounds,
+        json_bytes,
+        json_plain,
+        sanitize_identifier_component,
+        validate_channel_uri,
+    )
+    from .transport import (
+        AHP_RPC_ACTION,
+        AHP_RPC_GOODBYE,
+        AHP_RPC_INITIALIZE,
+        AHP_RPC_MESSAGE,
+        AHP_RPC_SUBSCRIBE,
+        AHP_RPC_UNSUBSCRIBE,
+        AhpByteStream,
+        AhpClientCredentials,
+        AhpClientWire,
+        AhpConnectionView,
+        AhpCredentialVerifier,
+        AhpGrantIssuer,
+        AhpIpcClientTransport,
+        AhpIpcFraming,
+        AhpIpcHostTransport,
+        AhpPeerCredentialCheck,
+        AhpStreamConnector,
+        AhpStreamListener,
+        AhpTlsTerminator,
+        AhpTransportError,
+        AhpTransportLimits,
+        AhpWsCodec,
+        AhpWsError,
+        AhpWsEvent,
+        AhpWssClientTransport,
+        AhpWssHostTransport,
+        ahp_ipc_platform_transport,
+        ahp_websocket_accept_key,
+    )
+    from .version import (
+        AHP_PROTOCOL_VERSION,
+        AhpError,
+        SemanticVersion,
+        VersionRange,
+        negotiate_version,
+    )
+except ImportError as _error:  # noqa: F841 - re-raised as structured error
+    raise missing_extra_error("ahp", _error, missing_module=__name__) from _error
 
 __all__ = [
     "AHP_PROTOCOL_VERSION",

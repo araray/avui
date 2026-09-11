@@ -37,6 +37,11 @@ constexpr std::size_t kMaxDiagnosticBytes = 512;
 
 const char *kRecordingStreamNames[5] = {"inputs", "providers", "capabilities",
                                         "clock", "display"};
+// Optional semantic snapshot stream (AVUI-A11Y-004). Absent from the
+// document until the first snapshot is captured so recordings without
+// semantic capture stay byte-identical to the legacy envelope.
+constexpr std::string_view kSemanticStreamName = "semantic";
+constexpr std::string_view kSemanticTreeSchema = "avui.semantic/v1";
 
 [[noreturn]] void fail(RecordingErrorCode code, std::string message) {
   throw RecordingError(code, std::move(message));
@@ -321,6 +326,19 @@ recording_configuration_digest(const nlohmann::json &configuration) {
 }
 
 nlohmann::json RecordingMetadata::to_json() const {
+  nlohmann::json streams = {
+      {"inputs", input_events},
+      {"providers", provider_samples},
+      {"capabilities", capability_profiles},
+      {"clock", clock_ticks},
+      {"display", frames},
+  };
+  if (semantic_snapshots != 0) {
+    // Mirrors the optional envelope stream: the count appears only once a
+    // semantic snapshot exists, so a recording without semantic capture
+    // keeps the pre-A11Y-004 metadata document.
+    streams["semantic"] = semantic_snapshots;
+  }
   return {
       {"$schema", kRecordingMetadataSchema},
       {"path", path.has_value() ? nlohmann::json(path->string())
@@ -331,12 +349,7 @@ nlohmann::json RecordingMetadata::to_json() const {
       {"implementation",
        {{"name", implementation_name}, {"version", implementation_version}}},
       {"configuration_digest", configuration_digest},
-      {"streams",
-       {{"inputs", input_events},
-        {"providers", provider_samples},
-        {"capabilities", capability_profiles},
-        {"clock", clock_ticks},
-        {"display", frames}}},
+      {"streams", std::move(streams)},
       {"truncated", truncated},
       {"redaction_applied", redaction_applied},
       {"size_bytes", size_bytes},
@@ -406,10 +419,18 @@ ApplicationRecorder::ApplicationRecorder(RecordingOptions options) {
 }
 
 nlohmann::json ApplicationRecorder::document_(const std::string *digest) const {
+  nlohmann::json streams = nlohmann::json::object();
+  for (const char *name : kRecordingStreamNames) {
+    streams[name] = streams_.at(name);
+  }
+  const auto semantic = streams_.find(std::string(kSemanticStreamName));
+  if (semantic != streams_.end() && !semantic->second.empty()) {
+    streams[std::string(kSemanticStreamName)] = semantic->second;
+  }
   nlohmann::json selected = {
       {"$schema", kRecordingSchema},
       {"header", header_},
-      {"streams", streams_},
+      {"streams", std::move(streams)},
       {"redaction",
        {{"applied", redaction_applied_}, {"policy", "default-redact"}}},
       {"truncation",
@@ -447,6 +468,13 @@ bool ApplicationRecorder::append_(
     const std::uint64_t pending = pending_counts.count(addition.first) != 0
                                       ? pending_counts[addition.first]
                                       : 0;
+    if (addition.first == kSemanticStreamName &&
+        streams_[addition.first].empty() && pending == 0) {
+      // First semantic entry also materializes the stream key and its array
+      // (sorted last in the canonical streams object): one comma, the quoted
+      // key and colon, and both brackets. Mirrors the Python accounting.
+      delta += kSemanticStreamName.size() + 6;
+    }
     if (!streams_[addition.first].empty() || pending != 0) {
       delta += 1;
     }
@@ -542,6 +570,27 @@ bool ApplicationRecorder::capture_frame(std::uint64_t tick_ms,
   return appended;
 }
 
+bool ApplicationRecorder::capture_semantic(std::uint64_t sequence,
+                                           std::uint64_t tick_ms,
+                                           const nlohmann::json &document) {
+  const nlohmann::json &tree = require_object(document, "semantic tree");
+  const auto schema = tree.find("$schema");
+  if (schema == tree.end() || !schema->is_string() ||
+      schema->get<std::string>() != kSemanticTreeSchema) {
+    fail(RecordingErrorCode::Malformed,
+         "recording semantic tree schema is unsupported");
+  }
+  nlohmann::json selected = redact_(tree);
+  const bool appended = append_({{std::string(kSemanticStreamName),
+                                  {{"sequence", sequence},
+                                   {"tick_ms", tick_ms},
+                                   {"tree", std::move(selected)}}}});
+  if (appended) {
+    ++semantic_count_;
+  }
+  return appended;
+}
+
 void ApplicationRecorder::cancel() noexcept { cancelled_ = true; }
 
 std::string ApplicationRecorder::encoded_bytes() const {
@@ -628,6 +677,7 @@ RecordingMetadata ApplicationRecorder::metadata() const {
   selected.capability_profiles = streams_.at("capabilities").size();
   selected.clock_ticks = streams_.at("clock").size();
   selected.frames = frame_count_;
+  selected.semantic_snapshots = semantic_count_;
   selected.truncated = truncated_;
   selected.redaction_applied = redaction_applied_;
   selected.size_bytes = size_bytes_;
@@ -737,8 +787,12 @@ LoadedRecording decode_recording(std::string_view payload,
 
   const nlohmann::json &streams =
       require_object(document["streams"], "streams");
-  const std::set<std::string> stream_names(std::begin(kRecordingStreamNames),
-                                           std::end(kRecordingStreamNames));
+  std::set<std::string> stream_names(std::begin(kRecordingStreamNames),
+                                     std::end(kRecordingStreamNames));
+  const bool has_semantic_stream = streams.contains(kSemanticStreamName);
+  if (has_semantic_stream) {
+    stream_names.insert(std::string(kSemanticStreamName));
+  }
   require_exact_keys(streams, stream_names, "streams");
 
   LoadedRecording loaded;
@@ -798,6 +852,24 @@ LoadedRecording decode_recording(std::string_view payload,
                bounded(error.what()));
     }
   }
+  if (has_semantic_stream) {
+    for (const auto &item : streams[kSemanticStreamName]) {
+      const nlohmann::json &entry = require_object(item, "semantic entry");
+      require_exact_keys(entry, {"sequence", "tick_ms", "tree"},
+                         "semantic entry");
+      const nlohmann::json &tree =
+          require_object(entry["tree"], "semantic tree");
+      const auto schema = tree.find("$schema");
+      if (schema == tree.end() || !schema->is_string() ||
+          schema->get<std::string>() != kSemanticTreeSchema) {
+        fail(RecordingErrorCode::Malformed,
+             "recording semantic tree schema is unsupported");
+      }
+      loaded.semantic.push_back(SemanticSnapshot{
+          require_unsigned(entry["sequence"], "semantic sequence"),
+          require_unsigned(entry["tick_ms"], "semantic tick"), tree});
+    }
+  }
 
   std::vector<std::uint64_t> input_sequences;
   input_sequences.reserve(loaded.inputs.size());
@@ -828,6 +900,28 @@ LoadedRecording decode_recording(std::string_view payload,
   if (clock_sequences != display_sequences) {
     fail(RecordingErrorCode::Malformed,
          "recording clock and display streams are not aligned");
+  }
+  if (!loaded.semantic.empty()) {
+    std::vector<std::uint64_t> semantic_sequences;
+    semantic_sequences.reserve(loaded.semantic.size());
+    for (const auto &snapshot : loaded.semantic) {
+      semantic_sequences.push_back(snapshot.sequence);
+    }
+    require_ordered_sequences(semantic_sequences, "semantic");
+    // Frame-boundary alignment (AVUI-A11Y-004): every semantic snapshot must
+    // belong to a recorded display frame and carry that frame's clock tick.
+    std::set<std::pair<std::uint64_t, std::uint64_t>> clock_boundaries;
+    for (const auto &[sequence, tick] : loaded.clock) {
+      clock_boundaries.emplace(sequence, tick);
+    }
+    for (const auto &snapshot : loaded.semantic) {
+      if (clock_boundaries.find({snapshot.sequence, snapshot.tick_ms}) ==
+          clock_boundaries.end()) {
+        fail(RecordingErrorCode::Malformed,
+             "recording semantic stream is not aligned with the display "
+             "stream");
+      }
+    }
   }
   return loaded;
 }
@@ -1000,6 +1094,7 @@ RecordingMetadata LoadedRecording::metadata() const {
   selected.capability_profiles = capabilities.size();
   selected.clock_ticks = clock.size();
   selected.frames = display.size();
+  selected.semantic_snapshots = semantic.size();
   selected.truncated = truncated;
   selected.redaction_applied = redaction_applied;
   selected.size_bytes = size_bytes;

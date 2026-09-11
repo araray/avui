@@ -302,13 +302,17 @@ def test_report_is_redacted_and_free_of_environment_values() -> None:
         "AVUI_TOKEN": "super-secret-value",
         "PATH": "/usr/bin:/bin",
     }
+    saved_environ = {key: os.environ.get(key) for key in monkey_environ}
     for key, value in monkey_environ.items():
         os.environ[key] = value
     try:
         text = json.dumps(build_doctor_report())
     finally:
-        for key in monkey_environ:
-            del os.environ[key]
+        for key, value in saved_environ.items():
+            if value is None:
+                del os.environ[key]
+            else:
+                os.environ[key] = value
     assert "super-secret-value" not in text
     assert "/usr/bin:/bin" not in text
     assert "AVUI_TOKEN" not in text

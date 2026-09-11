@@ -16,8 +16,9 @@ from enum import StrEnum
 from pathlib import PurePath
 from typing import Any, Mapping
 
-from ..errors import ConfigurationError
+from avui.messages import translate
 
+from ..errors import ConfigurationError
 
 MIGRATION_REPORT_SCHEMA = "avui.migration-report/v1"
 TARGET_SCHEMA = "avui.app/v1"
@@ -181,7 +182,7 @@ def _canonical_target(value: str) -> str:
     if value in {"1", "v1", TARGET_SCHEMA}:
         return TARGET_SCHEMA
     raise ConfigMigrationError(
-        f"unsupported migration target {value!r}",
+        translate("config.migration.target_unsupported", target=repr(value)),
         code="config.migration_target_unsupported",
         context={"target": value, "supported": [TARGET_SCHEMA]},
         remediation=f"Use --to {TARGET_SCHEMA}.",
@@ -200,15 +201,16 @@ def detect_legacy_dialect(value: object) -> LegacyDialect:
     root = _mapping(value)
     if root is None:
         raise ConfigMigrationError(
-            "legacy configuration must be a mapping",
+            translate("config.migration.source_not_mapping"),
             code="config.migration_source_invalid",
             context={"actual_type": type(value).__name__},
         )
     declared_schema = root.get("schema")
     if declared_schema is not None and declared_schema != TARGET_SCHEMA:
         raise ConfigMigrationError(
-            f"declared schema identifier {declared_schema!r} is not a legacy "
-            "document and is never heuristic-migrated",
+            translate(
+                "config.migration.declared_schema", schema=repr(declared_schema)
+            ),
             code="config.migration_source_invalid",
             context={"declared_schema": str(declared_schema)},
             remediation=(

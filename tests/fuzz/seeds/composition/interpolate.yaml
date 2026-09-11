@@ -1,0 +1,4 @@
+schema: avui.app/v1
+application:
+  name: ${env:NOPE}
+  id: a.b.c

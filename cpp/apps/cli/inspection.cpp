@@ -22,11 +22,14 @@
 
 #include <iostream>
 
+#include "cli_l10n.hpp"
 #include "tooling.hpp"
 
 namespace avui::cli {
 
 using json = nlohmann::json;
+using i18n::Argument;
+using l10n::translate;
 
 namespace {
 
@@ -733,49 +736,95 @@ void write_inspection_text(const json &report,
                            const std::filesystem::path &config,
                            std::ostream &stream) {
   const json &classification = report.at("classification");
-  stream << "inspection: " << report.at("config").get<std::string>() << '\n'
-         << "status: " << (report.at("ok").get<bool>() ? "valid" : "invalid")
+  stream << translate(
+                "cli.inspection.header",
+                {{"config", Argument::text(report.at("config").get<std::string>())}})
+         << '\n'
+         << translate("cli.inspection.status",
+                      {{"verdict", Argument::text(report.at("ok").get<bool>()
+                                                      ? "valid"
+                                                      : "invalid")}})
          << '\n';
   const json &profile = report.at("profile");
-  stream << "profile: "
-         << (profile.is_string() ? profile.get<std::string>() : "unresolved")
-         << '\n';
-  stream << "trust: " << report.at("trust").get<std::string>() << '\n'
-         << "classification: "
-         << (classification.at("executable_artifact").get<bool>() ? "executable"
-                                                                  : "inert")
+  stream << translate(
+                "cli.inspection.profile",
+                {{"profile", Argument::text(profile.is_string()
+                                                ? profile.get<std::string>()
+                                                : std::string("unresolved"))}})
+         << '\n'
+         << translate(
+                "cli.inspection.trust",
+                {{"stance", Argument::text(report.at("trust").get<std::string>())}})
+         << '\n'
+         << translate("cli.validation.classification",
+                      {{"artifact",
+                        Argument::text(classification.at("executable_artifact")
+                                               .get<bool>()
+                                           ? "executable"
+                                           : "inert")}})
          << '\n';
   const json &sections = report.at("sections");
-  stream << "sections (" << sections.size() << "):\n";
+  stream << translate(
+                "cli.inspection.sections",
+                {{"count", Argument::number(static_cast<double>(sections.size()))}})
+         << '\n';
   for (const json &section : sections) {
-    stream << "  " << section.at("name").get<std::string>() << ": "
-           << section.at("kind").get<std::string>() << " ("
-           << section.at("size") << ")\n";
+    stream << translate(
+                  "cli.inspection.section",
+                  {{"name", Argument::text(section.at("name").get<std::string>())},
+                   {"kind", Argument::text(section.at("kind").get<std::string>())},
+                   {"size", Argument::text(section.at("size").dump())}})
+           << '\n';
   }
   const json &references = report.at("references");
-  stream << "references (" << references.size() << "):\n";
+  stream << translate(
+                "cli.inspection.references",
+                {{"count",
+                  Argument::number(static_cast<double>(references.size()))}})
+         << '\n';
   for (const json &reference : references) {
     const json &target = reference.at("target");
     const json &name_space = reference.at("namespace");
     const std::string &property_path =
         reference.at("property_path").get_ref<const std::string &>();
     const std::string suffix = property_path.empty() ? "" : "." + property_path;
-    stream << "  " << reference.at("object_path").get<std::string>() << ": "
-           << reference.at("spelling").get<std::string>() << " -> "
-           << (name_space.is_string() ? name_space.get<std::string>()
-                                      : std::string("invalid"))
-           << ":"
-           << (target.is_string() ? target.get<std::string>()
-                                  : std::string("unresolved"))
-           << suffix << '\n';
+    const std::string target_text =
+        (target.is_string() ? target.get<std::string>()
+                            : std::string("unresolved")) +
+        suffix;
+    stream << translate(
+                  "cli.inspection.reference",
+                  {{"object_path",
+                    Argument::text(
+                        reference.at("object_path").get<std::string>())},
+                   {"spelling",
+                    Argument::text(reference.at("spelling").get<std::string>())},
+                   {"namespace",
+                    Argument::text(name_space.is_string()
+                                       ? name_space.get<std::string>()
+                                       : std::string("invalid"))},
+                   {"target", Argument::text(target_text)}})
+           << '\n';
   }
   const json &graphs = report.at("graphs");
-  stream << "graph: " << graphs.at("providers").at("nodes").size()
-         << " providers / " << graphs.at("providers").at("edges").size()
-         << " dependencies, " << graphs.at("models").at("nodes").size()
-         << " models / " << graphs.at("models").at("edges").size()
-         << " host edges, " << graphs.at("bindings").at("edges").size()
-         << " bindings\n";
+  stream << translate(
+                "cli.inspection.graph",
+                {{"providers",
+                  Argument::number(static_cast<double>(
+                      graphs.at("providers").at("nodes").size()))},
+                 {"provider_edges",
+                  Argument::number(static_cast<double>(
+                      graphs.at("providers").at("edges").size()))},
+                 {"models",
+                  Argument::number(static_cast<double>(
+                      graphs.at("models").at("nodes").size()))},
+                 {"model_edges",
+                  Argument::number(static_cast<double>(
+                      graphs.at("models").at("edges").size()))},
+                 {"bindings",
+                  Argument::number(static_cast<double>(
+                      graphs.at("bindings").at("edges").size()))}})
+         << '\n';
   std::set<std::string> files;
   for (const json &item : report.at("provenance")) {
     const json &location = item.at("location");
@@ -784,8 +833,12 @@ void write_inspection_text(const json &report,
       files.insert(file.get_ref<const std::string &>());
     }
   }
-  stream << "provenance: " << report.at("provenance").size() << " nodes across "
-         << files.size() << " files\n";
+  stream << translate(
+                "cli.inspection.provenance",
+                {{"nodes", Argument::number(static_cast<double>(
+                               report.at("provenance").size()))},
+                 {"files", Argument::number(static_cast<double>(files.size()))}})
+         << '\n';
 }
 
 bool wrote_ok(std::ostream &stream) {
@@ -806,14 +859,14 @@ int run_inspect(const InspectOptions &options, LogSink *log) {
   if (options.format == OutputFormat::Json) {
     std::cout << report.dump(2) << '\n';
     if (!wrote_ok(std::cout)) {
-      throw EnvironmentError("inspection report output write failed");
+      throw EnvironmentError(translate("cli.write.inspection_failed"));
     }
   } else {
     write_inspection_text(report, result, options.document.config, std::cout);
     write_diagnostics(result.source.diagnostics, options.document.config,
                       std::cout, log);
     if (!wrote_ok(std::cout)) {
-      throw EnvironmentError("inspection report output write failed");
+      throw EnvironmentError(translate("cli.write.inspection_failed"));
     }
   }
   return exit_code_for(result);

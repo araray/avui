@@ -1,0 +1,10 @@
+{
+ "envelope": "avui.control/v1",
+ "id": "req-inspect",
+ "method": "inspect",
+ "target": "avui://app/demo",
+ "arguments": {
+  "depth": 2
+ },
+ "traceId": "trace-inspect"
+}

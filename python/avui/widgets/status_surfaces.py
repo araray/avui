@@ -628,7 +628,15 @@ class StatusBar(Widget):
             for field in self._specs
         ]
         output["status_bar"] = {"field_count": len(fields), "fields": fields}
-        output["accessibility"] = {"role": "status", "fields": deepcopy(fields)}
+        accessibility_fields = deepcopy(fields)
+        for record, field in zip(accessibility_fields, self._specs):
+            semantic = _STATUS_FIELD_SEMANTIC_STATES.get(field.state)
+            if semantic is not None:
+                record[semantic] = True
+        output["accessibility"] = {
+            "role": "status",
+            "fields": accessibility_fields,
+        }
         return output
 
 
@@ -638,6 +646,14 @@ _DEFAULT_SEVERITY_STYLES = {
     "warning": "notification-warning",
     "error": "notification-error",
     "critical": "notification-critical",
+}
+
+# Semantic projection of status-bar field presentation states
+# (AVUI-A11Y-007): a field in an error state is exposed as invalid, a field
+# still loading as busy, so the states never rely on color alone.
+_STATUS_FIELD_SEMANTIC_STATES = {
+    PresentationState.ERROR: "error",
+    PresentationState.LOADING: "busy",
 }
 
 

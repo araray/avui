@@ -7,6 +7,8 @@
 
 #include <avui/text/utf8.hpp>
 
+#include "../data/i18n_messages.hpp"
+
 namespace avui::secrets {
 namespace {
 
@@ -251,9 +253,11 @@ bool SecretResolver::resolve_text(std::string_view input, std::string& output,
 }
 
 std::string resolution_error_message(const SecretResolutionError& error) {
-    return std::string("secret reference resolution failed: ") +
-           to_string(error.kind == SecretError::None ? SecretError::Internal
-                                                     : error.kind);
+    return data::l10n::translate(
+        "secrets.resolution.failed",
+        {{"kind", i18n::Argument::text(to_string(
+                      error.kind == SecretError::None ? SecretError::Internal
+                                                      : error.kind))}});
 }
 
 } // namespace avui::secrets

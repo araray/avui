@@ -1,0 +1,42 @@
+schema: avui.app/v1
+application:
+  name: AVUI Hello
+  id: com.example.avui-hello
+  profile: core
+
+providers:
+  greeting:
+    type: static
+    value: Hello from a declarative AVUI application.
+    stale_after: 3600
+
+bindings:
+  - id: greeting-text
+    source: provider:greeting
+    target: widget:greeting.text
+
+commands:
+  quit:
+    command: command:app.quit
+
+keymaps:
+  - key: Ctrl+X
+    command: command:quit
+
+views:
+  main:
+    focus: quit
+    children:
+      - type: stack
+        id: root
+        children:
+          - type: label
+            id: title
+            text: AVUI is running
+          - type: label
+            id: greeting
+            text: Loading…
+          - type: button
+            id: quit
+            text: Quit
+            command: command:quit

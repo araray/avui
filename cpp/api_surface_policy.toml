@@ -61,6 +61,13 @@ path_prefix = "avui/backend/ncurses.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
 
+# B06 I0: localization foundation (AVUI-I18N-001..004) is new this batch —
+# provisional until its stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/i18n/"
+tier = "public-cpp-api"
+classification = "provisional"
+
 # B03 plugin-system surfaces (registries, plugin manager, stdio guard,
 # inspector, overlays, time travel) are new this batch — provisional until
 # their stable-1.0 promotion.
@@ -94,10 +101,23 @@ path_prefix = "avui/c/"
 tier = "stable-c-abi"
 classification = "provisional"
 
-# B05-E1 native embedding surface (Runtime/RuntimeOptions/TerminalSession,# worker handoff). New this batch — provisional until the A1 review/freeze
+# B05-E1 native embedding surface (Runtime/RuntimeOptions/TerminalSession,
 # promotes it per the B05 integration ordering.
 [[header_rules]]
 path_prefix = "avui/runtime/embedding.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# B06-R1 general failure boundaries, retry, escalation, containment
+# (AVUI-REL-003…010) are new this batch — provisional until their
+# stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/runtime/retry.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/runtime/boundary.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
 
@@ -195,5 +215,13 @@ classification = "provisional"
 # provisional until their stable-1.0 promotion.
 [[header_rules]]
 path_prefix = "avui/host/"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# B06-S1 mask-by-construction secret values and scoped reveal
+# (AVUI-SEC-018/019) are new this batch — provisional until their
+# stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/secrets/value.hpp"
 tier = "public-cpp-api"
 classification = "provisional"

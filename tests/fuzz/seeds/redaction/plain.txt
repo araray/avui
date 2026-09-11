@@ -1,0 +1,1 @@
+user password=hunter2 api_key=abc plain text with secret hunter2 embedded

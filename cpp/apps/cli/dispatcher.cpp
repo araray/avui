@@ -23,9 +23,14 @@
 #include <avui/control/reload_client.hpp>
 
 #include "cli.hpp"
+#include "cli_l10n.hpp"
 #include "tooling.hpp"
 
 namespace avui::cli {
+
+using i18n::Argument;
+using l10n::translate;
+
 namespace {
 
 CommandEntry &runner_entry() {
@@ -65,6 +70,8 @@ void print_usage(std::ostream &stream) {
       << "                           emit the layout derivation\n"
       << "  doctor                   diagnose the environment "
          "(read-only)\n"
+      << "  reset-terminal           restore a terminal left corrupted by a\n"
+      << "                           crash (AVUI-REL-014)\n"
       << "  version                  print tool and artifact versions\n"
       << "  schema [--kind app|profiles|lints]\n"
       << "                           emit a published generated artifact\n"
@@ -82,7 +89,9 @@ void print_usage(std::ostream &stream) {
 std::string take_value(int &index, int argc, char **argv,
                        std::string_view option) {
   if (index + 1 >= argc) {
-    throw UsageError(std::string(option) + " requires a value");
+    throw UsageError(translate(
+        "cli.dispatch.option_value_required",
+        {{"option", Argument::text(std::string(option))}}));
   }
   ++index;
   return argv[index];
@@ -110,7 +119,9 @@ std::optional<std::string> attached_value(const std::string &argument,
 void require_boolean(std::string_view option,
                      const std::optional<std::string> &attached) {
   if (attached.has_value()) {
-    throw UsageError(std::string(option) + " does not take a value");
+    throw UsageError(translate(
+        "cli.dispatch.option_no_value",
+        {{"option", Argument::text(std::string(option))}}));
   }
 }
 
@@ -124,7 +135,7 @@ config::TrustStance parse_trust(std::string_view value) {
   if (value == "trusted") {
     return config::TrustStance::Trusted;
   }
-  throw UsageError("--trust must be inspect-only, restricted, or trusted");
+  throw UsageError(translate("cli.dispatch.trust_invalid"));
 }
 
 bool is_global_flag(const std::string &name) {
@@ -172,7 +183,9 @@ void add_assignment(CommandArguments &arguments, const std::string &assignment,
                     std::string_view option) {
   const std::size_t separator = assignment.find('=');
   if (separator == std::string::npos || separator == 0) {
-    throw UsageError(std::string(option) + " requires a non-empty KEY=VALUE");
+    throw UsageError(translate(
+        "cli.dispatch.assignment_required",
+        {{"option", Argument::text(std::string(option))}}));
   }
   const std::string name = assignment.substr(0, separator);
   const std::string spelling = assignment.substr(separator + 1);
@@ -186,9 +199,9 @@ void add_assignment(CommandArguments &arguments, const std::string &assignment,
 int invoke_runner(std::vector<char *> forwarded, std::string_view command) {
   CommandEntry entry = runner_entry();
   if (entry == nullptr) {
-    throw UsageError("command '" + std::string(command) +
-                     "' requires the interactive runner entry, which is not "
-                     "installed in this executable");
+    throw UsageError(translate(
+        "cli.dispatch.runner_not_installed",
+        {{"command", Argument::text(std::string(command))}}));
   }
   return entry(static_cast<int>(forwarded.size()), forwarded.data());
 }
@@ -272,8 +285,9 @@ LogSink::LogSink(const GlobalOptions &options) : options_(options) {
   if (options_.log.has_value()) {
     file_.open(*options_.log, std::ios::app);
     if (!file_.is_open()) {
-      throw EnvironmentError("--log '" + safe_cli_text(options_.log->string()) +
-                             "' cannot be opened for append");
+      throw EnvironmentError(translate(
+          "cli.log.unopenable",
+          {{"path", Argument::text(safe_cli_text(options_.log->string()))}}));
     }
   }
 }
@@ -400,7 +414,7 @@ std::vector<char *> split_forwarded(int argc, char **argv, int first,
       const std::string value = take_value(index, argc, argv, argument);
       if (argument == "--log") {
         if (value.empty()) {
-          throw UsageError("--log requires a non-empty path");
+          throw UsageError(translate("cli.dispatch.log_path_required"));
         }
         global.log = std::filesystem::path(value);
       } else {
@@ -435,7 +449,7 @@ int explain_layout_command(int argc, char **argv) {
     }
     if (argument.rfind("--", 0) != 0) {
       if (config.has_value()) {
-        throw UsageError("exactly one CONFIG path is required");
+        throw UsageError(translate("cli.dispatch.config_exactly_one"));
       }
       config = argument;
       continue;
@@ -451,8 +465,11 @@ int explain_layout_command(int argc, char **argv) {
     } else if (is_global_flag(name)) {
       scan_global_flag(index, argc, argv, name, attached, global);
     } else {
-      throw UsageError("unknown option '" + name +
-                       "' for explain-layout; accepted: --widget, --format");
+      throw UsageError(translate(
+          "cli.dispatch.unknown_option_accepted",
+          {{"option", Argument::text(name)},
+           {"command", Argument::text("explain-layout")},
+           {"accepted", Argument::text("--widget, --format")}}));
     }
   }
   if (help) {
@@ -460,7 +477,9 @@ int explain_layout_command(int argc, char **argv) {
     return kExitSuccess;
   }
   if (!config.has_value()) {
-    throw UsageError("explain-layout requires exactly one CONFIG path");
+    throw UsageError(translate(
+        "cli.dispatch.config_required",
+        {{"command", Argument::text("explain-layout")}}));
   }
   std::vector<char *> forwarded = split_forwarded(argc, argv, 2, global);
   forwarded.push_back(const_cast<char *>("--explain-layout"));
@@ -479,7 +498,9 @@ int doctor_command(int argc, char **argv) {
       continue;
     }
     if (argument.rfind("--", 0) != 0) {
-      throw UsageError("doctor does not accept a CONFIG path");
+      throw UsageError(translate(
+          "cli.dispatch.config_refused",
+          {{"command", Argument::text("doctor")}}));
     }
     std::string name = argument;
     const std::optional<std::string> attached = attached_value(argument, name);
@@ -494,13 +515,31 @@ int doctor_command(int argc, char **argv) {
     } else if (is_global_flag(name)) {
       scan_global_flag(index, argc, argv, name, attached, options.global);
     } else {
-      throw UsageError("unknown option '" + name +
-                       "' for doctor; accepted: --plugin-path, --format");
+      throw UsageError(translate(
+          "cli.dispatch.unknown_option_accepted",
+          {{"option", Argument::text(name)},
+           {"command", Argument::text("doctor")},
+           {"accepted", Argument::text("--plugin-path, --format")}}));
     }
   }
   LogSink log(options.global);
   log.install_stderr_mirror();
   return run_doctor(options, &log);
+}
+
+// AVUI-REL-014: the explicit terminal-reset tool path. Delegated to the
+// runner entry so there is exactly one implementation of the reset (and of
+// its "takes no other options" closed flag set); the runner performs it
+// before any terminal acquisition, so it repairs a terminal left raw by an
+// earlier crash without entering the interactive session.
+int reset_terminal_command(int argc, char **argv) {
+  GlobalOptions global;
+  const std::vector<char *> forwarded = split_forwarded(argc, argv, 2, global);
+  std::vector<char *> runner_arguments = forwarded;
+  runner_arguments.push_back(const_cast<char *>("--reset-terminal"));
+  LogSink log(global);
+  log.install_stderr_mirror();
+  return invoke_runner(runner_arguments, "reset-terminal");
 }
 
 int validate_command(int argc, char **argv) {
@@ -514,7 +553,7 @@ int validate_command(int argc, char **argv) {
     }
     if (argument.rfind("--", 0) != 0) {
       if (!options.document.config.empty()) {
-        throw UsageError("exactly one CONFIG path is required");
+        throw UsageError(translate("cli.dispatch.config_exactly_one"));
       }
       options.document.config = argument;
       continue;
@@ -545,11 +584,16 @@ int validate_command(int argc, char **argv) {
     } else if (is_global_flag(name)) {
       scan_global_flag(index, argc, argv, name, attached, options.global);
     } else {
-      throw UsageError("unknown option '" + name + "' for validate");
+      throw UsageError(translate(
+          "cli.dispatch.unknown_option_for",
+          {{"option", Argument::text(name)},
+           {"command", Argument::text("validate")}}));
     }
   }
   if (options.document.config.empty()) {
-    throw UsageError("validate requires exactly one CONFIG path");
+    throw UsageError(translate(
+        "cli.dispatch.config_required",
+        {{"command", Argument::text("validate")}}));
   }
   LogSink log(options.global);
   log.install_stderr_mirror();
@@ -567,7 +611,7 @@ int inspect_command(int argc, char **argv) {
     }
     if (argument.rfind("--", 0) != 0) {
       if (!options.document.config.empty()) {
-        throw UsageError("exactly one CONFIG path is required");
+        throw UsageError(translate("cli.dispatch.config_exactly_one"));
       }
       options.document.config = argument;
       continue;
@@ -591,11 +635,16 @@ int inspect_command(int argc, char **argv) {
     } else if (is_global_flag(name)) {
       scan_global_flag(index, argc, argv, name, attached, options.global);
     } else {
-      throw UsageError("unknown option '" + name + "' for inspect");
+      throw UsageError(translate(
+          "cli.dispatch.unknown_option_for",
+          {{"option", Argument::text(name)},
+           {"command", Argument::text("inspect")}}));
     }
   }
   if (options.document.config.empty()) {
-    throw UsageError("inspect requires exactly one CONFIG path");
+    throw UsageError(translate(
+        "cli.dispatch.config_required",
+        {{"command", Argument::text("inspect")}}));
   }
   LogSink log(options.global);
   log.install_stderr_mirror();
@@ -612,7 +661,9 @@ int version_command(int argc, char **argv) {
       continue;
     }
     if (argument.rfind("--", 0) != 0) {
-      throw UsageError("version does not accept a CONFIG path");
+      throw UsageError(translate(
+          "cli.dispatch.config_refused",
+          {{"command", Argument::text("version")}}));
     }
     std::string name = argument;
     const std::optional<std::string> attached = attached_value(argument, name);
@@ -625,7 +676,10 @@ int version_command(int argc, char **argv) {
     } else if (is_global_flag(name)) {
       scan_global_flag(index, argc, argv, name, attached, options.global);
     } else {
-      throw UsageError("unknown option '" + name + "' for version");
+      throw UsageError(translate(
+          "cli.dispatch.unknown_option_for",
+          {{"option", Argument::text(name)},
+           {"command", Argument::text("version")}}));
     }
   }
   LogSink log(options.global);
@@ -643,7 +697,9 @@ int schema_command(int argc, char **argv) {
       continue;
     }
     if (argument.rfind("--", 0) != 0) {
-      throw UsageError("schema does not accept a CONFIG path");
+      throw UsageError(translate(
+          "cli.dispatch.config_refused",
+          {{"command", Argument::text("schema")}}));
     }
     std::string name = argument;
     const std::optional<std::string> attached = attached_value(argument, name);
@@ -654,7 +710,7 @@ int schema_command(int argc, char **argv) {
     if (name == "--kind") {
       const std::string kind = take_value(index, argc, argv, name);
       if (kind != "app" && kind != "profiles" && kind != "lints") {
-        throw UsageError("--kind must be app, profiles, or lints");
+        throw UsageError(translate("cli.dispatch.kind_invalid"));
       }
       options.kind = kind;
     } else if (name == "--format") {
@@ -662,8 +718,11 @@ int schema_command(int argc, char **argv) {
     } else if (is_global_flag(name)) {
       scan_global_flag(index, argc, argv, name, attached, options.global);
     } else {
-      throw UsageError("unknown option '" + name +
-                       "' for schema; accepted: --kind, --format");
+      throw UsageError(translate(
+          "cli.dispatch.unknown_option_accepted",
+          {{"option", Argument::text(name)},
+           {"command", Argument::text("schema")},
+           {"accepted", Argument::text("--kind, --format")}}));
     }
   }
   LogSink log(options.global);
@@ -682,7 +741,7 @@ int normalize_command(int argc, char **argv) {
     }
     if (argument.rfind("--", 0) != 0) {
       if (!options.config.empty()) {
-        throw UsageError("exactly one CONFIG path is required");
+        throw UsageError(translate("cli.dispatch.config_exactly_one"));
       }
       options.config = argument;
       continue;
@@ -700,12 +759,17 @@ int normalize_command(int argc, char **argv) {
     } else if (is_global_flag(name)) {
       scan_global_flag(index, argc, argv, name, attached, options.global);
     } else {
-      throw UsageError("unknown option '" + name +
-                       "' for config normalize; accepted: --out, --format");
+      throw UsageError(translate(
+          "cli.dispatch.unknown_option_accepted",
+          {{"option", Argument::text(name)},
+           {"command", Argument::text("config normalize")},
+           {"accepted", Argument::text("--out, --format")}}));
     }
   }
   if (options.config.empty()) {
-    throw UsageError("config normalize requires exactly one CONFIG path");
+    throw UsageError(translate(
+        "cli.dispatch.config_required",
+        {{"command", Argument::text("config normalize")}}));
   }
   LogSink log(options.global);
   log.install_stderr_mirror();
@@ -716,7 +780,7 @@ int migrate_command(int argc, char **argv);
 
 int config_command(int argc, char **argv) {
   if (argc < 3 || argv[2] == nullptr || argv[2][0] == '\0') {
-    throw UsageError("config requires a subcommand (normalize, migrate)");
+    throw UsageError(translate("cli.dispatch.config_subcommand_required"));
   }
   const std::string subcommand = argv[2];
   if (subcommand == "normalize") {
@@ -725,15 +789,17 @@ int config_command(int argc, char **argv) {
   if (subcommand == "migrate") {
     return migrate_command(argc, argv);
   }
-  throw UsageError("unknown config subcommand '" + subcommand +
-                   "'; accepted: normalize, migrate");
+  throw UsageError(translate(
+      "cli.dispatch.unknown_config_subcommand",
+      {{"subcommand", Argument::text(subcommand)}}));
 }
 
 void report_not_available(std::string_view command, std::string_view clause) {
-  std::cerr << "avui: command '" << safe_cli_text(command)
-            << "' is not available in the native CLI at this stage (" << clause
-            << " remains native work; no capability is advertised for it "
-               "here)\n";
+  std::cerr << "avui: "
+            << translate("cli.dispatch.not_available",
+                         {{"command", Argument::text(safe_cli_text(command))},
+                          {"clause", Argument::text(std::string(clause))}})
+            << '\n';
 }
 
 // ---------------------------------------------------------------------------
@@ -760,8 +826,7 @@ public:
     (void)endpoint;
     throw control::ConfigReloadTransportError(
         control::ConfigReloadClientStep::Connect,
-        "no production reload transport is installed in this executable "
-        "(control endpoint serving is host wiring, ADR-0002 D6.3)");
+        translate("cli.reload.transport_uninstalled"));
   }
   std::string request(std::string_view framed_request,
                       std::uint32_t timeout_ms) override {
@@ -769,8 +834,7 @@ public:
     (void)timeout_ms;
     throw control::ConfigReloadTransportError(
         control::ConfigReloadClientStep::Connect,
-        "no production reload transport is installed in this executable "
-        "(control endpoint serving is host wiring, ADR-0002 D6.3)");
+        translate("cli.reload.transport_uninstalled"));
   }
   void close() noexcept override {}
 };
@@ -903,6 +967,9 @@ int dispatch(int argc, char **argv) {
     if (command == "doctor") {
       return doctor_command(argc, argv);
     }
+    if (command == "reset-terminal") {
+      return reset_terminal_command(argc, argv);
+    }
     if (command == "version") {
       return version_command(argc, argv);
     }
@@ -922,7 +989,9 @@ int dispatch(int argc, char **argv) {
       report_not_available(command, "optional-capability");
       return kExitUsageFailure;
     }
-    throw UsageError("unknown command '" + command + "'");
+    throw UsageError(translate(
+        "cli.dispatch.unknown_command",
+        {{"command", Argument::text(command)}}));
   } catch (const UsageError &error) {
     std::cerr << "avui: " << error.what() << '\n';
     print_usage(std::cerr);
@@ -931,7 +1000,10 @@ int dispatch(int argc, char **argv) {
     std::cerr << "avui: " << error.what() << '\n';
     return kExitUsageFailure;
   } catch (const std::exception &error) {
-    std::cerr << "avui: internal failure: " << error.what() << '\n';
+    std::cerr << "avui: "
+              << translate("cli.dispatch.internal_failure",
+                           {{"reason", Argument::text(error.what())}})
+              << '\n';
     return kExitUsageFailure;
   }
 }

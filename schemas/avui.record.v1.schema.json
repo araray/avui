@@ -122,6 +122,11 @@
           "type": "array",
           "description": "Canonical avui.display/v1 display lists, one per frame.",
           "items": {"type": "object"}
+        },
+        "semantic": {
+          "type": "array",
+          "description": "Optional (AVUI-A11Y-004): semantic-tree snapshots (avui.semantic/v1) captured at frame boundaries; sequence-aligned with the display stream.",
+          "items": {"type": "object"}
         }
       }
     },
@@ -197,7 +202,8 @@
             "providers": {"type": "integer", "minimum": 0},
             "capabilities": {"type": "integer", "minimum": 0},
             "clock": {"type": "integer", "minimum": 0},
-            "display": {"type": "integer", "minimum": 0}
+            "display": {"type": "integer", "minimum": 0},
+            "semantic": {"type": "integer", "minimum": 0}
           }
         },
         "truncated": {"type": "boolean"},

@@ -1,0 +1,166 @@
+{
+  "$schema": "avui.a11y-corpus/v1",
+  "kind": "semantic",
+  "id": "widgets-core",
+  "description": "Semantic-tree expectations for the core interactive controls: role, accessible name, value/range, and the closed state set are projected from widget state, never from painted glyphs (AVUI-A11Y-003).",
+  "cases": [
+    {
+      "id": "core/label-text",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "label",
+      "config": { "id": "heading", "text": "Hello" },
+      "expected": { "role": "label", "name": "Hello" },
+      "required": ["role", "name"]
+    },
+    {
+      "id": "core/button-default",
+      "requirements": ["AVUI-A11Y-001", "AVUI-A11Y-003"],
+      "catalog": "button",
+      "config": { "id": "save", "text": "Save" },
+      "expected": {
+        "role": "button",
+        "name": "Save",
+        "states": { "enabled": true }
+      },
+      "required": ["role", "name"]
+    },
+    {
+      "id": "core/button-disabled",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-007"],
+      "catalog": "button",
+      "config": { "id": "stop", "text": "Stop", "disabled": true },
+      "expected": {
+        "role": "button",
+        "name": "Stop",
+        "states": { "enabled": false }
+      },
+      "required": ["role", "name"]
+    },
+    {
+      "id": "core/button-busy",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-007"],
+      "catalog": "button",
+      "config": { "id": "sync", "text": "Sync", "busy": true },
+      "expected": {
+        "role": "button",
+        "name": "Sync",
+        "states": { "enabled": false, "busy": true }
+      },
+      "required": ["role", "name"]
+    },
+    {
+      "id": "core/checkbox-checked-invalid",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-007"],
+      "catalog": "checkbox",
+      "config": {
+        "id": "agree",
+        "label": "Agree",
+        "checked": true,
+        "invalid": true
+      },
+      "expected": {
+        "role": "checkbox",
+        "name": "Agree",
+        "states": { "checked": true, "invalid": true, "enabled": true }
+      },
+      "required": ["role", "name"]
+    },
+    {
+      "id": "core/toggle-on",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "toggle",
+      "config": { "id": "wifi", "label": "Wifi", "checked": true },
+      "expected": {
+        "role": "switch",
+        "name": "Wifi",
+        "states": { "checked": true }
+      },
+      "required": ["role", "name"]
+    },
+    {
+      "id": "core/radio-group",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-004"],
+      "catalog": "radio-group",
+      "config": {
+        "id": "mode",
+        "label": "Mode",
+        "value": "fast",
+        "options": [
+          { "value": "fast", "label": "Fast" },
+          { "value": "slow", "label": "Slow" }
+        ]
+      },
+      "expected": {
+        "role": "radiogroup",
+        "name": "Mode",
+        "states": { "checked": true },
+        "children": [
+          { "role": "radio", "name": "Fast", "states": { "checked": true } },
+          { "role": "radio", "name": "Slow", "states": { "checked": false } }
+        ]
+      },
+      "required": ["role", "name"]
+    },
+    {
+      "id": "core/text-input-value",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "text-input",
+      "config": { "id": "search", "value": "hello" },
+      "expected": { "role": "textbox", "value": "hello" },
+      "required": ["role", "value"]
+    },
+    {
+      "id": "core/text-input-password-redacted",
+      "requirements": ["AVUI-A11Y-003", "AVUI-A11Y-004"],
+      "catalog": "text-input",
+      "config": { "id": "secret", "value": "hunter2", "password": true },
+      "expected": { "role": "textbox", "value": null },
+      "required": ["role"],
+      "note": "secret material must never appear in the semantic tree served over the control envelope"
+    },
+    {
+      "id": "core/text-area-multiline",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "text-area",
+      "config": { "id": "draft", "text": "line one" },
+      "expected": { "role": "textbox", "value": "line one" },
+      "required": ["role", "value"]
+    },
+    {
+      "id": "core/text-view-content-value",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "text-view",
+      "config": { "id": "readout", "text": "doc line" },
+      "expected": { "role": "log", "value": "doc line" },
+      "required": ["role", "value"]
+    },
+    {
+      "id": "core/progress-bar-range",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "progress-bar",
+      "config": { "id": "load", "value": 40, "min": 0, "max": 100 },
+      "expected": {
+        "role": "progressbar",
+        "value": 40,
+        "valueRange": { "min": 0, "max": 100, "current": 40 }
+      },
+      "required": ["role", "value", "valueRange"]
+    },
+    {
+      "id": "core/canvas-image",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "canvas",
+      "config": { "id": "chart" },
+      "expected": { "role": "img", "name": "chart" },
+      "required": ["role", "name"]
+    },
+    {
+      "id": "core/frame-title-name",
+      "requirements": ["AVUI-A11Y-003"],
+      "catalog": "frame",
+      "config": { "id": "panel", "title": "Details" },
+      "expected": { "role": "frame", "name": "Details" },
+      "required": ["role", "name"]
+    }
+  ]
+}

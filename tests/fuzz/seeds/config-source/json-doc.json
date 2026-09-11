@@ -1,0 +1,1 @@
+{"schema": "avui.app/v1", "application": {"name": "x", "id": "a.b.c"}, "providers": {"p": {"type": "static", "value": 1}}}

@@ -48,6 +48,7 @@ from .config import (
     render_plain_frame,
 )
 from .cli_migration import configure_migrate_parser, dispatch_config_migrate_command
+from .cli_l10n import translate, write_line
 from .cli_recording import (
     configure_record_parser,
     configure_replay_parser,
@@ -249,7 +250,7 @@ def _open_log_router(args: argparse.Namespace) -> _CliLogRouter | None:
     level = getattr(args, "log_level", None) or _DEFAULT_LOG_LEVEL
     if level not in _LOG_LEVEL_CHOICES:
         raise CliEnvironmentError(
-            "--log-level must be debug, info, warning, or error",
+            translate("cli.log_level.invalid"),
             context={"flag": "--log-level"},
         )
     path = getattr(args, "log", None)
@@ -259,7 +260,7 @@ def _open_log_router(args: argparse.Namespace) -> _CliLogRouter | None:
         return _CliLogRouter(Path(path), level)
     except OSError:
         raise CliEnvironmentError(
-            f"--log '{_safe_cli_text(str(path))}' cannot be opened for append",
+            translate("cli.log.unopenable", path=_safe_cli_text(str(path))),
             context={"flag": "--log"},
         ) from None
 
@@ -279,14 +280,14 @@ def _plugin_path_hygiene_fault(paths: Sequence[Path]) -> str | None:
         path = Path(spelling)
         rendered = _safe_cli_text(str(path))
         if not path.is_dir():
-            return f"--plugin-path '{rendered}' is not a directory"
+            return translate("cli.plugin_path.not_directory", path=rendered)
         if os.name != "posix":
             continue
         details = path.stat()
         if details.st_uid != os.getuid():
-            return f"--plugin-path '{rendered}' is not owned by the invoking user"
+            return translate("cli.plugin_path.not_owned", path=rendered)
         if details.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-            return f"--plugin-path '{rendered}' is group- or world-writable"
+            return translate("cli.plugin_path.group_writable", path=rendered)
     return None
 
 
@@ -318,7 +319,7 @@ def _arguments(assignments: list[str]) -> dict[str, Any]:
     for assignment in assignments:
         name, separator, spelling = assignment.partition("=")
         if not separator or not name:
-            raise ValueError("--set requires a non-empty KEY=VALUE")
+            raise ValueError(translate("cli.set.invalid"))
         values[name] = _argument_value(spelling)
     return values
 
@@ -533,14 +534,27 @@ def _write_validation_text(
     artifact = "executable" if classification["executable_artifact"] else "inert"
     required = cast(list[str], classification["required_capabilities"])
     requested = cast(list[str], classification["requested_capabilities"])
-    stream.write(f"classification: {artifact}\n")
-    stream.write(
-        f"required capabilities: {', '.join(required) if required else 'none'}\n"
+    write_line(stream, "cli.validation.classification", artifact=artifact)
+    write_line(
+        stream,
+        "cli.validation.required_capabilities"
+        if required
+        else "cli.validation.required_capabilities_none",
+        capabilities=", ".join(required),
     )
-    stream.write(
-        f"requested capabilities: {', '.join(requested) if requested else 'none'}\n"
+    write_line(
+        stream,
+        "cli.validation.requested_capabilities"
+        if requested
+        else "cli.validation.requested_capabilities_none",
+        capabilities=", ".join(requested),
     )
-    stream.write(f"{'valid' if result.ok else 'invalid'}: {config}\n")
+    write_line(
+        stream,
+        "cli.validation.verdict",
+        verdict="valid" if result.ok else "invalid",
+        config=str(config),
+    )
 
 
 def _write_diagnostics(
@@ -597,7 +611,8 @@ def _validate(args: argparse.Namespace) -> int:
             _write_validation_text(result, args.config, sys.stdout, router)
     except (OSError, UnicodeError) as error:
         _stderr_fault(
-            router, f"cannot write validation report: {_safe_cli_text(error)}"
+            router,
+            translate("cli.validation.write_failed", reason=_safe_cli_text(error)),
         )
         return 2
     return _exit_code(result)
@@ -606,41 +621,61 @@ def _validate(args: argparse.Namespace) -> int:
 def _write_inspection_text(report: dict[str, Any], stream: TextIO) -> None:
     classification = report["classification"]
     artifact = "executable" if classification["executable_artifact"] else "inert"
-    stream.write(f"inspection: {report['config']}\n")
-    stream.write(f"status: {'valid' if report['ok'] else 'invalid'}\n")
-    stream.write(f"profile: {report['profile'] or 'unresolved'}\n")
-    stream.write(f"trust: {report['trust']}\n")
-    stream.write(f"classification: {artifact}\n")
+    write_line(stream, "cli.inspection.header", config=str(report["config"]))
+    write_line(
+        stream, "cli.inspection.status", verdict="valid" if report["ok"] else "invalid"
+    )
+    write_line(
+        stream,
+        "cli.inspection.profile",
+        profile=str(report["profile"] or "unresolved"),
+    )
+    write_line(stream, "cli.inspection.trust", stance=str(report["trust"]))
+    write_line(stream, "cli.validation.classification", artifact=artifact)
     sections = report["sections"]
-    stream.write(f"sections ({len(sections)}):\n")
+    write_line(stream, "cli.inspection.sections", count=len(sections))
     for section in sections:
-        stream.write(f"  {section['name']}: {section['kind']} ({section['size']})\n")
+        write_line(
+            stream,
+            "cli.inspection.section",
+            name=str(section["name"]),
+            kind=str(section["kind"]),
+            size=str(section["size"]),
+        )
     references = report["references"]
-    stream.write(f"references ({len(references)}):\n")
+    write_line(stream, "cli.inspection.references", count=len(references))
     for reference in references:
         target = reference["target"] or "unresolved"
         property_path = reference["property_path"]
         suffix = f".{property_path}" if property_path else ""
-        stream.write(
-            f"  {reference['object_path']}: {reference['spelling']} -> "
-            f"{reference['namespace'] or 'invalid'}:{target}{suffix}\n"
+        write_line(
+            stream,
+            "cli.inspection.reference",
+            object_path=str(reference["object_path"]),
+            spelling=str(reference["spelling"]),
+            namespace=str(reference["namespace"] or "invalid"),
+            target=f"{target}{suffix}",
         )
     graphs = report["graphs"]
-    stream.write(
-        "graph: "
-        f"{len(graphs['providers']['nodes'])} providers / "
-        f"{len(graphs['providers']['edges'])} dependencies, "
-        f"{len(graphs['models']['nodes'])} models / "
-        f"{len(graphs['models']['edges'])} host edges, "
-        f"{len(graphs['bindings']['edges'])} bindings\n"
+    write_line(
+        stream,
+        "cli.inspection.graph",
+        providers=len(graphs["providers"]["nodes"]),
+        provider_edges=len(graphs["providers"]["edges"]),
+        models=len(graphs["models"]["nodes"]),
+        model_edges=len(graphs["models"]["edges"]),
+        bindings=len(graphs["bindings"]["edges"]),
     )
     files = {
         item["location"]["file"]
         for item in report["provenance"]
         if item["location"]["file"]
     }
-    stream.write(
-        f"provenance: {len(report['provenance'])} nodes across {len(files)} files\n"
+    write_line(
+        stream,
+        "cli.inspection.provenance",
+        nodes=len(report["provenance"]),
+        files=len(files),
     )
 
 
@@ -665,7 +700,8 @@ def _inspect(args: argparse.Namespace) -> int:
             _write_diagnostics(result, args.config, sys.stdout, router)
     except (OSError, UnicodeError) as error:
         _stderr_fault(
-            router, f"cannot write inspection report: {_safe_cli_text(error)}"
+            router,
+            translate("cli.inspection.write_failed", reason=_safe_cli_text(error)),
         )
         return 2
     return _exit_code(result)
@@ -706,17 +742,20 @@ def _schema(args: argparse.Namespace) -> int:
             sys.stdout.write(published_schema_text(args.kind))
             return 0
         identifier = _artifact_identifier(args.kind, artifact)
-        sys.stdout.write(f"kind: {args.kind}\nschema: {identifier}\n")
+        write_line(sys.stdout, "cli.schema.kind", kind=str(args.kind))
+        write_line(sys.stdout, "cli.schema.identity", identifier=identifier)
         if args.kind == "profiles":
             profiles = artifact.get("profiles")
             count = len(profiles) if isinstance(profiles, dict) else 0
-            sys.stdout.write(f"profiles: {count}\n")
+            write_line(sys.stdout, "cli.schema.profiles", count=count)
         elif args.kind == "lints":
             lints = artifact.get("lints")
             count = len(lints) if isinstance(lints, list) else 0
-            sys.stdout.write(f"lints: {count}\n")
+            write_line(sys.stdout, "cli.schema.lints", count=count)
     except (OSError, UnicodeError) as error:
-        _stderr_fault(router, f"cannot write schema artifact: {_safe_cli_text(error)}")
+        _stderr_fault(
+            router, translate("cli.schema.write_failed", reason=_safe_cli_text(error))
+        )
         return 2
     return 0
 
@@ -747,13 +786,25 @@ def _version(args: argparse.Namespace) -> int:
             return 0
         artifacts = report["artifacts"]
         abi = report["abi"]
-        sys.stdout.write(f"avui {report['tool']['version']}\n")
-        sys.stdout.write(f"application schema: {artifacts['app']}\n")
-        sys.stdout.write(f"profile matrix: {artifacts['profiles']}\n")
-        sys.stdout.write(f"lint catalog: {artifacts['lints']}\n")
-        sys.stdout.write(f"ABI: {abi['status']}\n")
+        write_line(
+            sys.stdout, "cli.version.banner", version=str(report["tool"]["version"])
+        )
+        write_line(
+            sys.stdout, "cli.version.application_schema", identifier=str(artifacts["app"])
+        )
+        write_line(
+            sys.stdout,
+            "cli.version.profile_matrix",
+            identifier=str(artifacts["profiles"]),
+        )
+        write_line(
+            sys.stdout, "cli.version.lint_catalog", identifier=str(artifacts["lints"])
+        )
+        write_line(sys.stdout, "cli.version.abi", status=str(abi["status"]))
     except (OSError, UnicodeError) as error:
-        _stderr_fault(router, f"cannot write version report: {_safe_cli_text(error)}")
+        _stderr_fault(
+            router, translate("cli.version.write_failed", reason=_safe_cli_text(error))
+        )
         return 2
     return 0
 
@@ -812,7 +863,7 @@ def _normalize(args: argparse.Namespace) -> int:
     if args.out is not None and args.out.resolve(strict=False) == args.config.resolve(
         strict=False
     ):
-        _stderr_fault(router, "config normalize refuses to overwrite its input")
+        _stderr_fault(router, translate("cli.normalize.refuses_overwrite"))
         return 2
     load_args = argparse.Namespace(
         config=args.config,
@@ -844,7 +895,10 @@ def _normalize(args: argparse.Namespace) -> int:
             _atomic_write(args.out, contents)
     except (OSError, UnicodeError, ValueError) as error:
         _stderr_fault(
-            router, f"cannot write normalized configuration: {_safe_cli_text(error)}"
+            router,
+            translate(
+                "cli.normalize.write_failed", reason=_safe_cli_text(error)
+            ),
         )
         return 2
     for diagnostic in result.source.diagnostics:
@@ -953,18 +1007,24 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
         else resolve_crash_report_path(application_id)
     )
     crash_report: dict[str, object] | None = None
-    crash_line = "crash report: none"
-    crash_summary_line = "crash summary: none"
+    crash_line = translate("cli.safe_mode.crash_report_absent")
+    crash_summary_line = translate("cli.safe_mode.crash_summary_absent")
     if crash_path.exists():
         try:
             crash_report = load_crash_report(crash_path)
             summary = summarize_crash_report(crash_path, crash_report)
-            crash_line = f"crash report: {_safe_cli_text(summary.path)}"
-            crash_summary_line = f"crash summary: {summary.kind}: {summary.summary}"
+            crash_line = translate(
+                "cli.safe_mode.crash_report", path=_safe_cli_text(summary.path)
+            )
+            crash_summary_line = translate(
+                "cli.safe_mode.crash_summary",
+                kind=str(summary.kind),
+                summary=str(summary.summary),
+            )
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
-            crash_line = "crash report: unreadable"
-            crash_summary_line = "crash summary: unavailable"
-    diagnostics_line = "diagnostics export: not requested"
+            crash_line = translate("cli.safe_mode.crash_report_unreadable")
+            crash_summary_line = translate("cli.safe_mode.crash_summary_unavailable")
+    diagnostics_line = translate("cli.safe_mode.diagnostics_not_requested")
     if args.export_diagnostics is not None:
         try:
             exported = write_diagnostics_export(
@@ -982,36 +1042,65 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
                 },
                 crash_report=crash_report,
             )
-            diagnostics_line = f"diagnostics export: {_safe_cli_text(exported)}"
+            diagnostics_line = translate(
+                "cli.safe_mode.diagnostics_export", path=_safe_cli_text(exported)
+            )
         except (OSError, UnicodeError, ValueError) as error:
             _stderr_fault(
-                router, f"cannot export diagnostics: {_safe_cli_text(error)}"
+                router,
+                translate(
+                    "cli.safe_mode.export_failed", reason=_safe_cli_text(error)
+                ),
             )
             return 2
     try:
         sys.stdout.write(
-            "AVUI safe mode\n"
-            "configuration: valid\n"
-            f"application: {application.get('id', '')}\n"
-            f"profile: {application.get('profile', '')}\n"
-            f"classification: {artifact}\n"
-            f"views: {_declared_count(plan, 'views')}\n"
-            f"widgets: {_declared_count(plan, 'widgets')}\n"
-            "providers: disabled "
-            f"({_declared_count(plan, 'provider_order')} declared)\n"
-            "commands: disabled "
-            f"({_declared_count(plan, 'command_order')} declared)\n"
-            "plugins: disabled "
-            f"({_declared_count(declarations, 'plugins')} declared)\n"
-            "control transports: disabled\n"
-            "terminal: not acquired\n"
-            f"{crash_line}\n"
-            f"{crash_summary_line}\n"
-            f"{diagnostics_line}\n"
+            "\n".join(
+                (
+                    translate("cli.safe_mode.header"),
+                    translate("cli.safe_mode.configuration"),
+                    translate(
+                        "cli.safe_mode.application",
+                        id=str(application.get("id", "")),
+                    ),
+                    translate(
+                        "cli.safe_mode.profile",
+                        profile=str(application.get("profile", "")),
+                    ),
+                    translate("cli.validation.classification", artifact=artifact),
+                    translate(
+                        "cli.safe_mode.views",
+                        count=_declared_count(plan, "views"),
+                    ),
+                    translate(
+                        "cli.safe_mode.widgets",
+                        count=_declared_count(plan, "widgets"),
+                    ),
+                    translate(
+                        "cli.safe_mode.providers",
+                        count=_declared_count(plan, "provider_order"),
+                    ),
+                    translate(
+                        "cli.safe_mode.commands",
+                        count=_declared_count(plan, "command_order"),
+                    ),
+                    translate(
+                        "cli.safe_mode.plugins",
+                        count=_declared_count(declarations, "plugins"),
+                    ),
+                    translate("cli.safe_mode.transports"),
+                    translate("cli.safe_mode.terminal"),
+                    crash_line,
+                    crash_summary_line,
+                    diagnostics_line,
+                )
+            )
+            + "\n"
         )
     except (OSError, UnicodeError) as error:
         _stderr_fault(
-            router, f"cannot write safe-mode report: {_safe_cli_text(error)}"
+            router,
+            translate("cli.safe_mode.write_failed", reason=_safe_cli_text(error)),
         )
         return 2
     return 0
@@ -1042,12 +1131,28 @@ def _write_recording_metadata(metadata: RecordingMetadata, output_format: str) -
         )
         sys.stdout.write("\n")
         return
-    suffix = " (truncated at the configured size limit)" if metadata.truncated else ""
+    suffix = (
+        translate("cli.recording.truncated_suffix") if metadata.truncated else ""
+    )
     sys.stdout.write(
-        f"recording: {metadata.path}\n"
-        f"frames: {metadata.frames}; input events: {metadata.input_events}; "
-        f"provider samples: {metadata.provider_samples}{suffix}\n"
-        f"redaction applied: {'yes' if metadata.redaction_applied else 'no'}\n"
+        translate("cli.recording.summary", path=str(metadata.path)) + "\n"
+    )
+    sys.stdout.write(
+        translate(
+            "cli.recording.counts",
+            frames=metadata.frames,
+            events=metadata.input_events,
+            samples=metadata.provider_samples,
+            truncated=suffix,
+        )
+        + "\n"
+    )
+    sys.stdout.write(
+        translate(
+            "cli.recording.redaction",
+            state="yes" if metadata.redaction_applied else "no",
+        )
+        + "\n"
     )
 
 
@@ -1105,17 +1210,10 @@ def _reload(args: argparse.Namespace) -> int:
     router = getattr(args, "log_router", None)
     endpoint = args.control
     if "://" in endpoint:
-        _stderr_fault(
-            router,
-            "reload requires a local endpoint address; scheme URIs are refused",
-        )
+        _stderr_fault(router, translate("cli.reload.scheme_refused"))
         return 2
     if not endpoint:
-        _stderr_fault(
-            router,
-            "no control endpoint was provided; reload requires an explicit "
-            "--control endpoint or a valid avui.instance/v1 instance record",
-        )
+        _stderr_fault(router, translate("cli.reload.no_endpoint"))
         return 2
     try:
         source_text = Path(args.config).read_text(encoding="utf-8")
@@ -1123,8 +1221,7 @@ def _reload(args: argparse.Namespace) -> int:
     except (OSError, UnicodeError, yaml.YAMLError) as error:
         _stderr_fault(
             router,
-            f"the configuration document could not be loaded: "
-            f"{_safe_cli_text(error)}",
+            translate("cli.reload.config_unreadable", reason=_safe_cli_text(error)),
         )
         return 1
     try:
@@ -1132,8 +1229,9 @@ def _reload(args: argparse.Namespace) -> int:
     except ReloadValidationError as error:
         _stderr_fault(
             router,
-            f"the document failed local validation; nothing was sent "
-            f"({_safe_cli_text(error)})",
+            translate(
+                "cli.reload.local_validation_failed", reason=_safe_cli_text(error)
+            ),
         )
         return 1
     application = candidate.document.get("application")
@@ -1141,9 +1239,7 @@ def _reload(args: argparse.Namespace) -> int:
         application.get("id") if isinstance(application, dict) else None
     )
     if not isinstance(application_id, str) or not application_id:
-        _stderr_fault(
-            router, "the configuration document declares no application id"
-        )
+        _stderr_fault(router, translate("cli.reload.no_application_id"))
         return 1
     factory = _RELOAD_TRANSPORT_FACTORY
     if factory is None:
@@ -1151,7 +1247,10 @@ def _reload(args: argparse.Namespace) -> int:
             "no production reload transport is installed in this executable "
             "(control endpoint serving is host wiring, ADR-0002 D6.3)"
         )
-        _stderr_fault(router, f"reload failed at connect: {diagnostic}")
+        _stderr_fault(
+            router,
+            translate("cli.reload.connect_failed", diagnostic=str(diagnostic)),
+        )
         return 2
     result = send_reload_request(
         factory(endpoint),
@@ -1175,7 +1274,12 @@ def _reload(args: argparse.Namespace) -> int:
         failure = result.failure
         assert failure is not None  # exactly one of result/failure (L2P)
         machine = _reload_failure_machine(failure.step, failure.message)
-        human = f"reload failed at {failure.step}: {failure.message}\n"
+        human = (
+            translate(
+                "cli.reload.failure", step=str(failure.step), message=str(failure.message)
+            )
+            + "\n"
+        )
     if result.exit_code == 0:
         stream = sys.stdout
     else:
@@ -1197,17 +1301,29 @@ def _render_reload_result(result: dict[str, object]) -> str:
         for entry in applied:
             if isinstance(entry, dict):
                 lines.append(
-                    f"applied {entry.get('path')} ({entry.get('classification')})"
+                    translate(
+                        "cli.reload.applied",
+                        path=str(entry.get("path")),
+                        classification=str(entry.get("classification")),
+                    )
                 )
     rejected = result.get("rejected")
     if isinstance(rejected, list):
         for entry in rejected:
             if isinstance(entry, dict):
                 lines.append(
-                    f"rejected {entry.get('path')} ({entry.get('classification')})"
+                    translate(
+                        "cli.reload.rejected",
+                        path=str(entry.get("path")),
+                        classification=str(entry.get("classification")),
+                    )
                 )
     lines.append(
-        f"outcome: {result.get('outcome')} (generation {result.get('generation')})"
+        translate(
+            "cli.reload.outcome",
+            outcome=str(result.get("outcome")),
+            generation=str(result.get("generation")),
+        )
     )
     return "\n".join(lines) + "\n"
 
@@ -1266,10 +1382,7 @@ def _run(args: argparse.Namespace) -> int:
     recording_path = getattr(args, "record", None)
     if replay_path is not None:
         if args.config is not None or recording_path is not None:
-            _stderr_fault(
-                router,
-                "replay cannot be combined with a configuration or --record",
-            )
+            _stderr_fault(router, translate("cli.run.replay_conflict"))
             return 2
         replay_incompatible = (
             bool(args.assignments)
@@ -1290,34 +1403,25 @@ def _run(args: argparse.Namespace) -> int:
             or args.export_diagnostics is not None
         )
         if replay_incompatible:
-            _stderr_fault(
-                router,
-                "run --replay accepts only replay PATH, --ascii, "
-                "--colors, and --format",
-            )
+            _stderr_fault(router, translate("cli.run.replay_incompatible"))
             return 2
         return _replay(args)
     if args.config is None:
-        _stderr_fault(router, "run requires CONFIG unless --replay is used")
+        _stderr_fault(router, translate("cli.run.requires_config"))
         return 2
     if recording_path is not None and (args.render_once or args.safe_mode):
-        _stderr_fault(
-            router,
-            "recording cannot be combined with --render-once or --safe-mode",
-        )
+        _stderr_fault(router, translate("cli.run.recording_incompatible"))
         return 2
     if (args.crash_report is not None or args.export_diagnostics is not None) and not (
         args.safe_mode
     ):
-        _stderr_fault(
-            router, "--crash-report and --export-diagnostics require --safe-mode"
-        )
+        _stderr_fault(router, translate("cli.run.crash_flags_require_safe_mode"))
         return 2
     if args.safe_mode:
         return _run_safe_mode(args)
     dumb_terminal = os.environ.get("TERM") == "dumb"
     if recording_path is not None and dumb_terminal:
-        _stderr_fault(router, "recording requires an interactive terminal")
+        _stderr_fault(router, translate("cli.run.recording_requires_terminal"))
         return 2
     if args.render_once or dumb_terminal:
         explicit_trust = args.trust is not None
@@ -1332,15 +1436,12 @@ def _run(args: argparse.Namespace) -> int:
             and args.profile is not None
             and args.profile != "restricted"
         ):
-            sys.stderr.write(
-                f"avui: --profile {args.profile!r} requires explicit --trust; "
-                "using restricted\n"
+            notice = translate(
+                "cli.run.profile_requires_trust", profile=repr(args.profile)
             )
+            sys.stderr.write(f"avui: {notice}\n")
             if router is not None:
-                router.fault(
-                    f"--profile {args.profile!r} requires explicit --trust; "
-                    "using restricted"
-                )
+                router.fault(notice)
         try:
             result = _load(argparse.Namespace(**values))
         except ValueError as error:
@@ -1350,9 +1451,10 @@ def _run(args: argparse.Namespace) -> int:
             _write_diagnostics(result, args.config, sys.stderr, router)
             return _exit_code(result)
         _write_diagnostics(result, args.config, sys.stderr, router)
-        render_notice = (
-            f"{'TERM=dumb; ' if dumb_terminal else ''}"
-            "using render-once/plain-text mode"
+        render_notice = translate(
+            "cli.run.render_once_notice_dumb"
+            if dumb_terminal
+            else "cli.run.render_once_notice"
         )
         sys.stderr.write(f"avui: {render_notice}\n")
         if router is not None:
@@ -1369,10 +1471,15 @@ def _run(args: argparse.Namespace) -> int:
             sys.stdout.write(frame + "\n")
             return 0
         except PlainRenderError as error:
-            _stderr_fault(router, f"cannot render application: {error}")
+            _stderr_fault(
+                router, translate("cli.run.render_failed", reason=str(error))
+            )
             return 2 if error.environment_error else 1
         except (OSError, UnicodeError) as error:
-            _stderr_fault(router, f"cannot write plain-text frame: {_safe_cli_text(error)}")
+            _stderr_fault(
+                router,
+                translate("cli.run.frame_write_failed", reason=_safe_cli_text(error)),
+            )
             return 2
     explicit_trust = args.trust is not None
     values = vars(args).copy()
@@ -1382,8 +1489,8 @@ def _run(args: argparse.Namespace) -> int:
         allow_optional_plugin_declarations=True,
     )
     if not explicit_trust and args.profile is not None and args.profile != "restricted":
-        message = (
-            f"--profile {args.profile!r} requires explicit --trust; using restricted"
+        message = translate(
+            "cli.run.profile_requires_trust", profile=repr(args.profile)
         )
         sys.stderr.write(f"avui: {message}\n")
         if router is not None:
@@ -1403,7 +1510,11 @@ def _run(args: argparse.Namespace) -> int:
     )
     for diagnostic in adapter_diagnostics:
         path = f" [{diagnostic.path}]" if diagnostic.path else ""
-        message = f"optional adapter disabled: {diagnostic.message}{path}"
+        message = translate(
+            "cli.run.adapter_disabled",
+            message=str(diagnostic.message),
+            path=str(path),
+        )
         sys.stderr.write(f"avui: {message}\n")
         if router is not None:
             router.fault(message)
@@ -1418,7 +1529,10 @@ def _run(args: argparse.Namespace) -> int:
                 configuration=normalize_app_document(result),
             )
         except (TypeError, ValueError) as error:
-            _stderr_fault(router, f"cannot initialize recording: {error}")
+            _stderr_fault(
+                router,
+                translate("cli.recording.init_failed", reason=str(error)),
+            )
             return 1
 
     def finish(exit_code: int) -> int:
@@ -1434,10 +1548,15 @@ def _run(args: argparse.Namespace) -> int:
             else:
                 _write_recording_metadata(metadata, args.output_format)
         except RecordingIOError as error:
-            _stderr_fault(router, f"cannot write recording: {error}")
+            _stderr_fault(
+                router, translate("cli.recording.write_failed", reason=str(error))
+            )
             return 2
         except (RecordingError, OSError, UnicodeError) as error:
-            _stderr_fault(router, f"cannot finalize recording: {error}")
+            _stderr_fault(
+                router,
+                translate("cli.recording.finalize_failed", reason=str(error)),
+            )
             return 1
         return exit_code
 
@@ -1473,7 +1592,9 @@ def _run(args: argparse.Namespace) -> int:
         return finish(0)
     except RuntimeHostError as error:
         if host is None:
-            _stderr_fault(router, f"cannot run application: {error}")
+            _stderr_fault(
+                router, translate("cli.run.host_start_failed", reason=str(error))
+            )
             return finish(2 if error.environment_error else 1)
         return finish(
             _write_fatal_crash_report(
@@ -1487,7 +1608,9 @@ def _run(args: argparse.Namespace) -> int:
         )
     except BackendError as error:
         if host is None:
-            _stderr_fault(router, f"terminal environment failure: {error}")
+            _stderr_fault(
+                router, translate("cli.run.terminal_failure", reason=str(error))
+            )
             return finish(2)
         return finish(
             _write_fatal_crash_report(
@@ -1501,7 +1624,9 @@ def _run(args: argparse.Namespace) -> int:
         )
     except (OSError, UnicodeError) as error:
         if host is None:
-            _stderr_fault(router, f"terminal environment failure: {error}")
+            _stderr_fault(
+                router, translate("cli.run.terminal_failure", reason=str(error))
+            )
             return finish(2)
         return finish(
             _write_fatal_crash_report(
@@ -1515,7 +1640,9 @@ def _run(args: argparse.Namespace) -> int:
         )
     except (TypeError, ValueError, RuntimeError) as error:
         if host is None:
-            _stderr_fault(router, f"runtime failure: {error}")
+            _stderr_fault(
+                router, translate("cli.run.runtime_failure", reason=str(error))
+            )
             return finish(1)
         return finish(
             _write_fatal_crash_report(
@@ -1529,7 +1656,9 @@ def _run(args: argparse.Namespace) -> int:
         )
     except Exception as error:
         if host is None:
-            _stderr_fault(router, f"runtime failure: {error}")
+            _stderr_fault(
+                router, translate("cli.run.runtime_failure", reason=str(error))
+            )
             return finish(1)
         return finish(
             _write_fatal_crash_report(
@@ -1569,10 +1698,11 @@ def _write_fatal_crash_report(
         )
         written = write_crash_report(path, report)
     except BaseException:
-        _stderr_fault(router, "fatal error; crash report unavailable")
+        _stderr_fault(router, translate("cli.crash.report_unavailable"))
     else:
         _stderr_fault(
-            router, f"fatal error; crash report: {_safe_cli_text(written)}"
+            router,
+            translate("cli.crash.report_written", path=_safe_cli_text(written)),
         )
     return exit_code
 
@@ -1611,7 +1741,8 @@ def _explain_layout(args: argparse.Namespace) -> int:
         return 1
     except (OSError, UnicodeError) as error:
         _stderr_fault(
-            router, f"cannot write layout explanation: {_safe_cli_text(error)}"
+            router,
+            translate("cli.layout.write_failed", reason=_safe_cli_text(error)),
         )
         return 2
     return 0
@@ -1629,7 +1760,8 @@ def _doctor(args: argparse.Namespace) -> int:
         return 0
     except (OSError, UnicodeError, ValueError) as error:
         _stderr_fault(
-            router, f"cannot inspect runtime environment: {_safe_cli_text(error)}"
+            router,
+            translate("cli.doctor.inspect_failed", reason=_safe_cli_text(error)),
         )
         return 2
 

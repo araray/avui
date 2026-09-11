@@ -8,6 +8,8 @@
 
 #include <avui/runtime/scope.hpp>
 
+#include "i18n_messages.hpp"
+
 namespace avui::data {
 
 namespace {
@@ -101,8 +103,11 @@ bool legal_provider_transition(ProviderState from, ProviderState to) noexcept {
 
 ProviderError::ProviderError(std::string current, std::string operation,
                              std::string provider_id)
-    : std::runtime_error("provider '" + provider_id + "': cannot " + operation +
-                         " from state " + current),
+    : std::runtime_error(l10n::translate(
+          "data.provider.invalid_state",
+          {{"provider", i18n::Argument::text("'" + provider_id + "'")},
+           {"operation", i18n::Argument::text(operation)},
+           {"state", i18n::Argument::text(current)}})),
       current_(std::move(current)), operation_(std::move(operation)),
       provider_id_(std::move(provider_id)) {}
 
@@ -255,18 +260,21 @@ void Provider::stop(std::string reason) {
 
 ProviderRefreshResult Provider::request_refresh() {
     if (!supports_manual_refresh()) {
-        return ProviderRefreshResult::failed("provider '" + id() +
-                                             "' is not manually refreshable");
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.not_manually_refreshable",
+            {{"provider", i18n::Argument::text("'" + id() + "'")}}));
     }
     if (flow_paused_) {
-        return ProviderRefreshResult::skipped("provider '" + id() +
-                                              "' is flow-controlled");
+        return ProviderRefreshResult::skipped(l10n::translate(
+            "data.provider.flow_controlled",
+            {{"provider", i18n::Argument::text("'" + id() + "'")}}));
     }
     if (state_ != ProviderState::READY && state_ != ProviderState::STALE &&
         state_ != ProviderState::DEGRADED && state_ != ProviderState::FAILED) {
-        return ProviderRefreshResult::failed(
-            "provider '" + id() + "' cannot refresh from state " +
-            to_string(state_));
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.refresh.invalid_state",
+            {{"provider", i18n::Argument::text("'" + id() + "'")},
+             {"state", i18n::Argument::text(to_string(state_))}}));
     }
     if (poll_timer_ != 0 && has_context_ && ctx_.scheduler != nullptr) {
         ctx_.scheduler->cancel(poll_timer_);
@@ -573,8 +581,9 @@ void Provider::schedule_retry_or_probe() {
 ProviderRefreshResult Provider::execute_poll() {
     poll_timer_ = 0;
     if (flow_paused_) {
-        return ProviderRefreshResult::skipped("provider '" + id() +
-                                              "' is flow-controlled");
+        return ProviderRefreshResult::skipped(l10n::translate(
+            "data.provider.flow_controlled",
+            {{"provider", i18n::Argument::text("'" + id() + "'")}}));
     }
     if (state_ == ProviderState::FAILED) {
         // A firing under FAILED IS the slow-probe attempt (Table 7.3:
@@ -583,8 +592,9 @@ ProviderRefreshResult Provider::execute_poll() {
     }
     if (state_ != ProviderState::READY && state_ != ProviderState::STALE &&
         state_ != ProviderState::DEGRADED) {
-        return ProviderRefreshResult::failed(
-            "provider '" + id() + "' is not in a refreshable state");
+        return ProviderRefreshResult::failed(l10n::translate(
+            "data.provider.refresh.not_refreshable",
+            {{"provider", i18n::Argument::text("'" + id() + "'")}}));
     }
     saturated_increment(counters_.polls);
     last_poll_start_ms_ = now_ms();
@@ -614,17 +624,24 @@ ProviderRefreshResult Provider::execute_poll() {
     }
     if (!ok) {
         return ProviderRefreshResult::failed(
-            error.empty() ? "provider '" + id() + "' refresh failed" : error);
+            error.empty()
+                ? l10n::translate(
+                      "data.provider.poll.failed",
+                      {{"provider", i18n::Argument::text("'" + id() + "'")}})
+                : error);
     }
     if (degraded) {
         return ProviderRefreshResult::failed(
-            error.empty() ? "provider '" + id() +
-                                "' refresh returned degraded data"
-                          : error);
+            error.empty()
+                ? l10n::translate(
+                      "data.provider.poll.degraded",
+                      {{"provider", i18n::Argument::text("'" + id() + "'")}})
+                : error);
     }
-    return ProviderRefreshResult::accepted(
-        no_sample ? "provider '" + id() + "' refreshed without a new sample"
-                  : "provider '" + id() + "' refreshed");
+    return ProviderRefreshResult::accepted(l10n::translate(
+        no_sample ? "data.provider.poll.no_sample"
+                  : "data.provider.poll.refreshed",
+        {{"provider", i18n::Argument::text("'" + id() + "'")}}));
 }
 
 void Provider::arm_stale_timer() {

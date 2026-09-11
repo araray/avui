@@ -1,0 +1,19 @@
+{
+ "type": "ahp.action",
+ "channel": "ahp://session/s1/channel/transcript",
+ "traceId": "trace-1",
+ "action": {
+  "sequence": 8,
+  "action": {
+   "origin": {
+    "clientId": "canvas-1",
+    "ordinal": 8
+   },
+   "baseSequence": 7,
+   "kind": "append",
+   "payload": {
+    "text": "hello"
+   }
+  }
+ }
+}

@@ -1,0 +1,14 @@
+// Generated from resources/i18n/avui.catalog.en.v1.json (AVUI-I18N-001).
+// Do not edit; regenerate by reconfiguring the build tree.
+#ifndef AVUI_I18N_I18N_ARTIFACTS_GENERATED_HPP
+#define AVUI_I18N_I18N_ARTIFACTS_GENERATED_HPP
+
+#include <string_view>
+
+namespace avui::i18n::generated {
+
+inline constexpr std::string_view kEnglishCatalogJson = R"AVUI_CATALOG(@AVUI_I18N_CATALOG_JSON@)AVUI_CATALOG";
+
+} // namespace avui::i18n::generated
+
+#endif // AVUI_I18N_I18N_ARTIFACTS_GENERATED_HPP

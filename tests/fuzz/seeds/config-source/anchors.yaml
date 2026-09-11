@@ -1,0 +1,7 @@
+defaults: &d
+  stale_after: 5
+providers:
+  a:
+    <<: *d
+    type: static
+    value: 1

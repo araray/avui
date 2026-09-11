@@ -1,0 +1,10 @@
+schema: avui.app/v1
+application:
+  name: C
+  id: c.d.e
+import:
+  - part.yaml
+providers:
+  p:
+    type: static
+    value: 1

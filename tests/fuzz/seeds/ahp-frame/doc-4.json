@@ -1,0 +1,28 @@
+{
+ "name": "system-note",
+ "initial": {
+  "messages": [],
+  "system": []
+ },
+ "action": {
+  "origin": {
+   "clientId": "host",
+   "ordinal": 1
+  },
+  "baseSequence": 2,
+  "kind": "system.note",
+  "payload": {
+   "text": "action C#10 rejected as stale",
+   "traceId": "trace-reconnect-1"
+  }
+ },
+ "expected": {
+  "messages": [],
+  "system": [
+   {
+    "text": "action C#10 rejected as stale",
+    "traceId": "trace-reconnect-1"
+   }
+  ]
+ }
+}

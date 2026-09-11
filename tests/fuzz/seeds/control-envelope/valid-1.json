@@ -1,0 +1,13 @@
+{
+ "envelope": "avui.control/v1",
+ "id": "req-list",
+ "method": "list",
+ "target": "avui://app/demo/view/main",
+ "arguments": {
+  "pageSize": 25
+ },
+ "traceId": "trace-list",
+ "futureExtension": {
+  "supported": true
+ }
+}

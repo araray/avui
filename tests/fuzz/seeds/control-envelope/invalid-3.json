@@ -1,0 +1,8 @@
+{
+ "envelope": "avui.control/v1",
+ "id": "req-4",
+ "method": "inspect",
+ "target": "avui://app/demo/widget/orphan",
+ "arguments": {},
+ "traceId": "trace-4"
+}
