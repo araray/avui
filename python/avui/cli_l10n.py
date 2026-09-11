@@ -33,6 +33,8 @@ from avui.i18n import (
     Locale,
 )
 
+from avui.i18n import default_catalog_candidates
+
 SupportsWrite = IO[str]
 
 ENV_CATALOG_OVERRIDE = "AVUI_I18N_CATALOG"
@@ -51,9 +53,11 @@ def catalog_path() -> str:
     relative to this module inside a source checkout.
     """
 
-    override = os.environ.get(ENV_CATALOG_OVERRIDE)
-    if override:
-        return override
+    for candidate in default_catalog_candidates(
+        os.environ.get(ENV_CATALOG_OVERRIDE)
+    ):
+        if candidate.is_file():
+            return str(candidate)
     root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
     return os.path.join(root, *_CATALOG_RELATIVE)
 
@@ -156,7 +160,7 @@ def translate_plural(message_id: str, count: float, **arguments: object) -> str:
 
 
 def write_line(
-    stream: SupportsWrite[str], message_id: str, /, **arguments: object
+    stream: SupportsWrite, message_id: str, /, **arguments: object
 ) -> None:
     """Write one rendered message plus a line terminator to ``stream``.
 

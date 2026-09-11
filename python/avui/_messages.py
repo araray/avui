@@ -21,6 +21,7 @@ assembly is guarded so exactly one instance exists.
 
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -31,17 +32,24 @@ from avui.i18n import (
     Catalog,
     CatalogChain,
     Formatter,
+    I18nError,
     Locale,
+    default_catalog_candidates,
 )
 
 __all__ = ["Argument", "translate"]
 
-_CANONICAL_CATALOG = (
-    Path(__file__).resolve().parents[2]
-    / "resources"
-    / "i18n"
-    / "avui.catalog.en.v1.json"
-)
+def _canonical_catalog() -> Path:
+    """First existing catalog candidate: env override, package, source tree."""
+
+    candidates = default_catalog_candidates(os.environ.get("AVUI_CATALOG_PATH"))
+    for candidate in candidates:
+        if candidate.is_file():
+            return Path(candidate)
+    raise I18nError(
+        "canonical English catalog not found; set AVUI_CATALOG_PATH",
+        parameter="catalog",
+    )
 
 _lock = threading.Lock()
 _formatter: Formatter | None = None
@@ -54,7 +62,7 @@ def _english_formatter() -> Formatter:
     if _formatter is None:
         with _lock:
             if _formatter is None:
-                catalog = Catalog.from_path(_CANONICAL_CATALOG)
+                catalog = Catalog.from_path(_canonical_catalog())
                 chain = CatalogChain([catalog])
                 _formatter = Formatter(
                     chain,

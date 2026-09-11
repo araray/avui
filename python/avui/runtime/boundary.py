@@ -623,6 +623,7 @@ class EscalationChain:
                 BoundaryPolicy.REPLACE, BoundaryPolicy.DISABLE,
                 BoundaryPolicy.SHUTDOWN,
             ):
+                assert decision is not None
                 if decision is BoundaryPolicy.SHUTDOWN:
                     current = wrap_boundary_failure(
                         boundary.site, current, scope=ErrorScope.APPLICATION

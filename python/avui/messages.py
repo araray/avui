@@ -36,6 +36,8 @@ from avui.i18n import (
     Locale,
 )
 
+from avui.i18n import default_catalog_candidates
+
 _CATALOG_FILE = "avui.catalog.en.v1.json"
 
 ArgValue = Union[str, int, float]
@@ -46,16 +48,16 @@ _FORMATTER: Formatter | None = None
 def english_catalog() -> Catalog:
     """Load and cache the canonical English catalog, fail-closed."""
 
-    candidates: list[Path] = []
-    override = os.environ.get("AVUI_CATALOG_PATH")
-    if override:
-        candidates.append(Path(override))
-    candidates.append(
-        Path(__file__).resolve().parents[2]
-        / "resources"
-        / "i18n"
-        / _CATALOG_FILE
+    candidates = default_catalog_candidates(
+        os.environ.get("AVUI_CATALOG_PATH")
     )
+    if not any(candidate.name == _CATALOG_FILE for candidate in candidates):
+        candidates.append(
+            Path(__file__).resolve().parents[2]
+            / "resources"
+            / "i18n"
+            / _CATALOG_FILE
+        )
     for candidate in candidates:
         if candidate.is_file():
             return Catalog.from_path(candidate)

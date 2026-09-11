@@ -64,7 +64,7 @@ dev = [
 include = ["avui*"]
 
 [tool.setuptools.package-data]
-"avui" = ["api_surface.json", "py.typed", "avui.spdx.json"]
+"avui" = ["api_surface.json", "py.typed", "avui.spdx.json", "resources/i18n/*.json"]
 "avui.schemas" = ["*.json"]
 "avui.testing.soak" = ["schema.json"]
 
