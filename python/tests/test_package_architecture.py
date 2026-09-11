@@ -214,7 +214,14 @@ def test_tools_package_depends_on_public_introspection_only() -> None:
         "avui.testing",
     )
     for path in sorted((PACKAGE_ROOT / "tools").rglob("*.py")):
-        edges = {name for name in _imports(path) if name.startswith(forbidden)}
+        edges = {
+            name
+            for name in _imports(path)
+            if any(
+                name == banned or name.startswith(banned + ".")
+                for banned in forbidden
+            )
+        }
         assert not edges, f"{path}: {sorted(edges)}"
 
 
