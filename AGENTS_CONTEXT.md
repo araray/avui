@@ -18061,3 +18061,58 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   (reproduces on base `367d75c` with a fresh rebuild; each passes in
   isolation) — order-dependent heap corruption in the choice/palette widget
   family; needs a scoped owner.
+
+### R122 — B06 batch integration (quality, accessibility, i18n, performance, security, portability)
+
+- Integrated B06 on `swarm/b06-int` (base `accb87d`). Wave 0: F0 acceptance/result
+  framework, I0 localization foundation, A0 accessibility corpus, Q1 property
+  layer, Q2 fuzz harnesses, Q3 soak/fault layer, Q4 benchmarks, Y1 Python
+  topology, Y2 typing proof, S1 secret masking, P1 portability corpus. Wave 1:
+  I1A–I1D catalog migrations, A1 accessibility remediation, R1 failure
+  boundaries, R2 exit-recovery matrix, Y3 Python packaging. Wave 2: Q1–Q4
+  reruns, S2 security posture.
+- **Localization:** one shared catalog contract (333 English entries) with
+  typed placeholders, injected locale/format services, ASCII fallback, and a
+  lint that rejects cross-boundary sentence assembly; message IDs, JSON,
+  exit codes, paths, argv, and audit codes stay machine-stable. The catalog is
+  **embedded into the C++ library** (generated header consumed by
+  `src/i18n/messages.cpp`, so the public `avui/messages.hpp` stays
+  installable) and **ships inside the Python package**
+  (`avui/resources/i18n/`), so installed builds need no source checkout.
+- **Accessibility:** A0 corpus (24 widget families, keyboard/modal scripts,
+  degraded-color profiles) validates clean in both runtimes; A1 closed all
+  five findings (TextView value, Frame name, StatusBar field states, table row
+  names/coordinates) and added redacted per-frame semantic capture +
+  replay-time semantic diffing.
+- **Failure/exit:** R1 boundary policies + retry/escalation corpus; R2
+  24-case exit matrix with a measured 50–201 µs shutdown ceiling against the
+  2000 ms budget and an async-signal-safe emergency restore proven on a real
+  PTY through the shipped runner.
+- **Testing/perf/portability:** seeded property layer (46 tests, shrinking +
+  replay), 24 local fuzz targets with ASan/UBSan, 17 bounded fault scenarios
+  with resource measurement, benchmark harness with exact environment
+  identity, degraded-profile probe corpus, and the F0 acceptance framework
+  with canonical integrity-checked result records.
+- **Python:** `avui.tools` topology with `avui.doctor` compatibility facade;
+  `avui.config` import-time decoupling with executable architecture rules;
+  pyright strict tier + install-consumer type check; extras `mcp`, `ahp`,
+  `http`, `devtools`, `compat` gated by structured `CapabilityError`;
+  lock metadata + SBOM + local sdist/wheel proofs.
+- **Integrator fixes found by verification:** the C++ catalog read was
+  CWD-relative (broke under ctest) — now embedded via the library; the Python
+  catalog read was repo-relative (installed `avui` could not even import) —
+  now package-first; the tools architecture rule had an `avui.cli` /
+  `avui.cli_l10n` prefix collision; wave-0/1 typing baselines and pyright
+  cleanliness were reconciled.
+- Verification for this revision: native suite **2409/2409**; Python suite
+  **3204 passed / 19 skipped**; governance audit PASS (670 requirements); ruff
+  clean; mypy at the documented pre-existing baseline; all generator checks
+  green; i18n catalog/extract/composition lints clean.
+- Open defects (documented, not hidden): C++ `yaml-cpp LoadAll` hang on a
+  lone `,` and Python empty-document `AttributeError` in config source;
+  non-monotonic clock acceptance in the audit store; unopenable torn final
+  audit line; order-sensitive `ChoiceFixture.Palette*` heap corruption (also
+  reproduces on pre-B06 builds); eight Python benchmark rows over their
+  provisional ceilings (headless commit deep-copies dominate full-frame time).
+- Next action: B06 batch report, then **B07** (acceptance, reference apps,
+  docs, release).
