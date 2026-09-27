@@ -203,7 +203,7 @@ TEST_F(ChoiceFixture, SaturatedCloseQueueLeavesHiddenOverlayAndReopenRecovers) {
         ASSERT_EQ(queue.post(std::move(message)), PostResult::Accepted);
     }
 
-    router.dispatch_input(key("Escape"));
+    router.dispatch_input(key("Esc"));
     EXPECT_FALSE(select.popup_open());
     ASSERT_EQ(tree->roots().size(), 2u);
     EXPECT_EQ(tree->roots()[1]->visibility(), Visibility::HIDDEN);
@@ -308,7 +308,7 @@ TEST_F(ChoiceFixture, NestedMenuUsesKeyboardHoverAndOutsideDismissal) {
 
     router.dispatch_input(key("Left"));
     EXPECT_EQ(menu.submenu_depth(), 1u);
-    router.dispatch_input(key("Escape"));
+    router.dispatch_input(key("Esc"));
     EXPECT_EQ(menu.submenu_depth(), 0u); // submenu Escape closes one level
 
     // Hovering the root submenu item opens it through the same panel.

@@ -449,7 +449,7 @@ class DialogPanel final : public Widget {
                 const bool repeat =
                     context.event().payload.value("repeat", false);
                 bool handled = true;
-                if (key == "Escape") {
+                if (key == "Esc") {
                     if (!repeat) {
                         context.dispatch_command(
                             owner_.dismiss_policy() == "dismiss"
