@@ -67,6 +67,7 @@ from typing import Any
 
 from framework.registry import ScenarioDefinition, ScenarioRegistry, Step
 
+from .parity import native_build_available
 from .harness import (
     APP_ADDRESS,
     IDENTITY,
@@ -141,7 +142,14 @@ def build_registry() -> ScenarioRegistry:
         _compat,
         _record_replay,
         _client,
-        _parity,
+        *(
+            (_parity,)
+            if native_build_available()
+            # Without an adapters-enabled native build tree the two-sided
+            # parity scenario cannot run; it is withheld (not silently
+            # passed) and the dedicated parity tests skip with the reason.
+            else ()
+        ),
         _no_listener,
     ):
         registry.register(builder())

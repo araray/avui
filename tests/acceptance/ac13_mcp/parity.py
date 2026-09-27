@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+
+import pytest
 from pathlib import Path
 from typing import Any
 
@@ -30,8 +32,36 @@ PACK_ROOT = Path(__file__).resolve().parent
 FIXTURES = PACK_ROOT / "fixtures"
 PROBE_SOURCE = PACK_ROOT / "cpp_probe" / "wire_probe.cpp"
 REPOSITORY_ROOT = PACK_ROOT.parents[2]
-BUILD_DIR = REPOSITORY_ROOT / "build-s6"
-PROBE_BINARY = BUILD_DIR / "avui_ac13_wire_probe"
+def _resolve_build_dir() -> Path | None:
+    """Locate an adapters-enabled native build tree.
+
+    ``AVUI_BUILD_DIR`` wins; otherwise any ``build*`` directory holding the
+    adapter archives qualifies. ``None`` means no such tree exists and the
+    native wire-parity rows skip with that reason instead of failing.
+    """
+    candidates: list[Path] = []
+    from_env = os.environ.get("AVUI_BUILD_DIR")
+    if from_env:
+        candidates.append(Path(from_env))
+    candidates.extend(
+        sorted(entry for entry in REPOSITORY_ROOT.glob("build*") if entry.is_dir())
+    )
+    for candidate in candidates:
+        if (candidate / "cpp" / "libavui_adapters.a").is_file() and (
+            candidate / "cpp" / "libavui_core.a"
+        ).is_file():
+            return candidate
+    return None
+
+
+BUILD_DIR: Path | None = _resolve_build_dir()
+PROBE_BINARY: Path | None = (
+    BUILD_DIR / "avui_ac13_wire_probe" if BUILD_DIR is not None else None
+)
+
+
+def native_build_available() -> bool:
+    return BUILD_DIR is not None
 CPP_INCLUDE = REPOSITORY_ROOT / "cpp" / "include"
 
 STATUS_WIDGET = "avui://app/demo/view/main/widget/status"
@@ -404,6 +434,13 @@ def python_transcript_bytes(script_name: str = "main") -> bytes:
 def ensure_probe_binary() -> Path:
     """Locate or compile the C++ wire probe against the adapters build."""
 
+    if BUILD_DIR is None:
+        pytest.skip(
+            "no adapters-enabled native build tree found; configure one "
+            "(cmake -S . -B build-s6 -DCMAKE_BUILD_TYPE=Debug "
+            "-DAVUI_BUILD_ADAPTERS=ON) to run the native wire-parity rows"
+        )
+    assert PROBE_BINARY is not None
     if PROBE_BINARY.is_file():
         return PROBE_BINARY
     archives = [BUILD_DIR / "cpp" / "libavui_adapters.a", BUILD_DIR / "cpp" / "libavui_core.a"]

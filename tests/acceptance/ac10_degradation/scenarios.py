@@ -7,10 +7,8 @@ The color ladder is consumed from the shared B06 degraded-profile corpus;
 environment-variable profiles run the real ``avui`` console script in
 subprocesses whose exact environment is recorded in the result evidence.
 
-One scenario (AC-10-CLICOLOR-FORCE) is committed as *failing* evidence:
-AVUI-STY-004 requires ``CLICOLOR_FORCE`` to force color and the discovery
-layer does not read it. The pack reports the failure honestly instead of
-hiding or weakening it; see the B07-S2 handoff.
+AC-10-CLICOLOR-FORCE asserts the implemented CLICOLOR_FORCE behavior
+(fix-clicolor); at base it was committed as honest failing evidence.
 """
 
 from __future__ import annotations
@@ -806,17 +804,12 @@ def _env_discovery_scenario() -> ScenarioDefinition:
 
 
 # ---------------------------------------------------------------------------
-# AC-10-CLICOLOR-FORCE (AVUI-STY-004) — committed failing defect evidence
+# AC-10-CLICOLOR-FORCE (AVUI-STY-004) — implemented since fix-clicolor
 # ---------------------------------------------------------------------------
 
 
 def _clicolor_force_scenario() -> ScenarioDefinition:
-    """CLICOLOR_FORCE must force color past NO_COLOR (AVUI-STY-004).
-
-    The discovery layer does not read CLICOLOR_FORCE, so this scenario fails
-    today; it is committed as honest failing evidence for the tracked defect
-    rather than being skipped or weakened.
-    """
+    """CLICOLOR_FORCE must force color past NO_COLOR (AVUI-STY-004)."""
 
     home_holder: dict[str, Any] = {}
 
@@ -855,7 +848,7 @@ def _clicolor_force_scenario() -> ScenarioDefinition:
 
     return ScenarioDefinition(
         id="AC-10-CLICOLOR-FORCE",
-        title="CLICOLOR_FORCE forces color past NO_COLOR (failing: unimplemented)",
+        title="CLICOLOR_FORCE forces color past NO_COLOR",
         family=FAMILY,
         requirements=("AVUI-STY-004",),
         profile=PACK_PROFILE,

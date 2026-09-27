@@ -26,6 +26,17 @@ from .parity import (
     wire_scripts,
 )
 
+from .parity import native_build_available
+
+pytestmark = pytest.mark.skipif(
+    not native_build_available(),
+    reason=(
+        "no adapters-enabled native build tree found; configure one "
+        "(cmake -S . -B build-s6 -DCMAKE_BUILD_TYPE=Debug "
+        "-DAVUI_BUILD_ADAPTERS=ON) to run the native wire-parity rows"
+    ),
+)
+
 SCRIPTS = wire_scripts()
 
 

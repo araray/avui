@@ -53,7 +53,11 @@ def registry() -> ScenarioRegistry:
 
 def test_registry_catalog_is_well_formed(registry: ScenarioRegistry) -> None:
     identifiers = registry.scenario_ids()
-    assert len(identifiers) == 18
+    # AC-13-MCP-PARITY registers only when an adapters-enabled native
+    # build tree exists (see parity.native_build_available).
+    from .parity import native_build_available
+
+    assert len(identifiers) == (18 if native_build_available() else 17)
     for identifier in identifiers:
         validate_scenario_id(identifier)
         definition = registry.get(identifier)

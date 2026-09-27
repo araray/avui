@@ -35,9 +35,13 @@ CAPABILITY_CORPUS = REPOSITORY_ROOT / "tests" / "control" / "capability_profiles
 NETWORK_SYMBOLS = ("socket", "bind", "listen", "accept", "accept4", "connect")
 
 CXX_ARTIFACTS = (
-    BUILD_DIR / "cpp" / "libavui_adapters.a",
-    BUILD_DIR / "cpp" / "libavui_core.a",
-    BUILD_DIR / "cpp" / "avui-run-core-only",
+    (
+        BUILD_DIR / "cpp" / "libavui_adapters.a",
+        BUILD_DIR / "cpp" / "libavui_core.a",
+        BUILD_DIR / "cpp" / "avui-run-core-only",
+    )
+    if BUILD_DIR is not None
+    else ()
 )
 
 
@@ -110,6 +114,10 @@ def test_cxx_artifacts_reference_no_network_syscalls(artifact: Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    BUILD_DIR is None,
+    reason="no adapters-enabled native build tree found",
+)
 def test_core_only_binary_contains_no_adapter_code() -> None:
     binary = BUILD_DIR / "cpp" / "avui-run-core-only"
     if not binary.is_file():

@@ -5,11 +5,9 @@ canonical ``avui.acceptance-result/v1`` record into a bounded artifact
 directory, and asserts the closed result contract: shape validity,
 integrity, and the expected status per scenario.
 
-AC-10-CLICOLOR-FORCE is expected to FAIL: AVUI-STY-004 requires
-``CLICOLOR_FORCE`` to force color and the discovery layer does not
-implement it. The driver asserts that the run fails with first-difference
-evidence naming the unimplemented path, so the defect stays machine-
-visible instead of silently green.
+AC-10-CLICOLOR-FORCE passed after swarm/b07-fix-clicolor implemented
+``CLICOLOR_FORCE`` in both discovery layers (AVUI-STY-004); at base it was
+committed as honest failing evidence.
 """
 
 from __future__ import annotations
@@ -34,15 +32,14 @@ from .scenarios import build_registry
 
 MILESTONE = "M7"
 
-# AC-10-CLICOLOR-FORCE fails today: CLICOLOR_FORCE is not implemented in the
-# discovery layer (AVUI-STY-004 gap, tracked in the B07-S2 handoff).
+# AC-10-CLICOLOR-FORCE passes since fix-clicolor implemented the env hint.
 EXPECTED_STATUS = {
     "AC-10-COLOR-LADDER": STATUS_PASS,
     "AC-10-PROFILE-SWEEP": STATUS_PASS,
     "AC-10-NONCOLOR-DISTINGUISHABILITY": STATUS_PASS,
     "AC-10-TERM-DUMB-RENDER-ONCE": STATUS_PASS,
     "AC-10-ENV-PROFILE-DISCOVERY": STATUS_PASS,
-    "AC-10-CLICOLOR-FORCE": STATUS_FAIL,
+    "AC-10-CLICOLOR-FORCE": STATUS_PASS,
 }
 
 
