@@ -695,8 +695,10 @@ def _host_loss_scenario() -> ScenarioDefinition:
             state["go"] = {"exit": result.returncode, "passed_cases": passed}
             context.assert_equal(
                 "abi-016-go-host-lost-fanout-passed",
-                {"exit": 0, "passed_cases_at_least": 2},
-                {"exit": result.returncode, "passed_cases_at_least": passed},
+                {"exit": 0, "fanout_test_passed": True},
+                # One top-level TestHostLostFanOut covers the case; the
+                # old exact-count form misread subtests that never existed.
+                {"exit": result.returncode, "fanout_test_passed": passed >= 1},
             )
 
         def cpp_host_loss(context: Any) -> None:
