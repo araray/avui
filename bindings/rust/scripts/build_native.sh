@@ -21,7 +21,14 @@ mkdir -p "$OUT/obj"
 # with the generated include so the archive keeps the embedded-catalog
 # symbols. Exported as a plain string because compile_one runs under xargs.
 GEN_INCLUDE="${AVUI_GENERATED_INCLUDE:-}"
-export GEN_INCLUDE
+# The archives must mangle identically to the CMake-built ones; on hosts
+# with an older system nlohmann, prepend the newer tree (plain exported
+# string because compile_one runs under xargs).
+EXTRA_SYS=""
+for dir in /home/linuxbrew/.linuxbrew/include; do
+    [ -d "$dir/nlohmann" ] && EXTRA_SYS="-isystem $dir"
+done
+export GEN_INCLUDE EXTRA_SYS
 
 compile_one() {
     src="$1"
@@ -32,9 +39,9 @@ compile_one() {
         cpp/src/config/*|cpp/src/control/*|cpp/src/i18n/*)
             [ -n "$GEN_INCLUDE" ] && extra="-I $GEN_INCLUDE" || return 0 ;;
     esac
-    # shellcheck disable=SC2086 — $extra is deliberately word-split
+    # shellcheck disable=SC2086 — $extra/$EXTRA_SYS are deliberately split
     g++ -std=c++17 -O1 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden \
-        -DAVUI_C_BUILDING_LIBRARY -I "$ROOT/cpp/include" $extra -c "$ROOT/$src" -o "$obj"
+        -DAVUI_C_BUILDING_LIBRARY -I "$ROOT/cpp/include" $extra $EXTRA_SYS -c "$ROOT/$src" -o "$obj"
 }
 export -f compile_one
 export OUT ROOT
