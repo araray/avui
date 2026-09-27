@@ -12,6 +12,7 @@ document's checks (AVUI-DAT-027, AVUI-RUN-039, AVUI-TEST-007).
 
 from .scenarios import (
     CHECK_MATRIX,
+    DECLARED_SOAK_FAILURES,
     MILESTONE,
     PROFILE,
     ac11_environment,
@@ -22,6 +23,7 @@ from .scenarios import (
 
 __all__ = [
     "CHECK_MATRIX",
+    "DECLARED_SOAK_FAILURES",
     "MILESTONE",
     "PROFILE",
     "ac11_environment",

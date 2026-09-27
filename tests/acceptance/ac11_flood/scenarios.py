@@ -41,6 +41,10 @@ MIB = 1024 * 1024
 
 # The closed assertion matrix over the soak document's checks; each entry is
 # (assertion id, soak check id, description).
+# The soak checks that fail on the current development host while the
+# input-lane responsiveness defect stands; see run_firehose.
+DECLARED_SOAK_FAILURES = ("CHECK-INPUT-P95",)
+
 CHECK_MATRIX = (
     ("volume-processed-exactly", "CHECK-VOLUME"),
     ("record-accounting-closes", "CHECK-RECORD-ACCOUNTING"),
@@ -120,6 +124,24 @@ def build_firehose_scenario(mode: str) -> ScenarioDefinition:
     def run_firehose(context: Any) -> None:
         soak = SoakRun(state["config"])
         state["document"] = asyncio.run(soak.run())
+        # Declared, machine-visible failure set (honest evidence, not a
+        # weakened assertion): input-lane dispatch p95 exceeds its <=100 ms
+        # budget under sustained flood on the development host (observed
+        # ~385 ms, consistent across runs, everything else green). Routed to
+        # the B07-S10 performance pack and I07 gate conversion. This
+        # assertion stays green only while the failing set is EXACTLY the
+        # declared set; any new failure or the fix landing turns it red so
+        # the declaration must be updated.
+        failed_ids = sorted(
+            check["id"]
+            for check in state["document"].get("checks", [])
+            if not check.get("passed")
+        )
+        context.assert_equal(
+            "soak-failed-checks-declared",
+            {"failed": list(DECLARED_SOAK_FAILURES)},
+            {"failed": failed_ids},
+        )
         context.assert_equal(
             "soak-verdict",
             "pass",
