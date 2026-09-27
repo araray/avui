@@ -13,9 +13,19 @@ specification wins and the guide is a bug.
 | [Usage](usage.md) | Authoring declarative applications, embedding AVUI as a library (C++ and Python), lifecycle and single-writer rules in practice, headless testing, backends and degradation |
 | [CLI reference](cli.md) | The complete command-line surface of both entry points (`avui` and `avui-run`): commands, flags, exit codes, and JSON output shapes |
 | [Troubleshooting](troubleshooting.md) | Common diagnostics, broken terminals, crash reports, degraded environments, and where state lives |
+| [Persistence](persistence.md) | Snapshot/export/record/replay, time travel, and the audit chain |
+| [Plugins](plugins.md) | The nine registry kinds: manifests, discovery, trust, lifecycle, dependency injection, and packaging |
+| [Observability](observability.md) | Logs, metrics, traces, doctor, the debug overlay, and the inspector |
+| [Security](security.md) | Threat model and non-protections, trust postures, grants/consent, redaction, resource bounds, and stdio discipline |
+| [Portability](portability.md) | Backend and platform matrix, the color/terminal degradation ladder, and geometry limits |
+| [Migration](migration.md) | Migrating original AVUI and both AVUI2 dialects, unsafe-command quarantine, and manual review |
 
 Companion documents outside this directory:
 
+- [`docs/reference/`](../reference/) — generated reference documentation
+  (configuration, widgets, data/providers, commands) rendered from the
+  normative schema and installed registries, with drift tests keeping it
+  current.
 - [`examples/README.md`](../../examples/README.md) — the executable
   example gallery (declarative dashboards, Python and C++ library
   programs).
