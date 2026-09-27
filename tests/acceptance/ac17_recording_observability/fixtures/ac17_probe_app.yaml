@@ -1,0 +1,31 @@
+schema: avui.app/v1
+application:
+  name: AC17 Record Probe
+  id: com.example.ac17-probe
+  profile: core
+  version: 1.0.0
+providers:
+  feed:
+    type: static
+    value: alpha
+    stale_after: 3600
+bindings:
+  - id: feed-status
+    source: provider:feed
+    target: widget:status.text
+commands:
+  quit:
+    command: command:app.quit
+views:
+  main:
+    focus: entry
+    children:
+      - type: stack
+        id: root
+        children:
+          - type: label
+            id: status
+            text: Loading…
+          - type: text-input
+            id: entry
+            placeholder: type here

@@ -1,0 +1,26 @@
+schema: avui.app/v1
+application:
+  name: AC15 Persistence Host
+  id: com.example.ac15-host
+  profile: core
+  version: 1.0.0
+settings:
+  target_fps: 60
+models:
+  rows:
+    type: table
+    key: id
+    values:
+      - {id: alpha, name: Alpha}
+      - {id: beta, name: Beta}
+    columns:
+      - {key: id, name: ID, type: string}
+      - {key: name, name: Name, type: string}
+persistence:
+  fields:
+    - {key: rows-table.columns, type: column-widths, default: auto, sensitivity: public}
+    - {key: rows-table.selection_keys, type: array, default: [], sensitivity: sensitive}
+views:
+  main:
+    children:
+      - {type: table, id: rows-table, model: model:rows, row_key: id, selection: multi_row}
