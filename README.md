@@ -53,17 +53,22 @@ acquisition: `avui-run` still builds with validation, safe mode, render-once,
 layout explanation, and doctor support, and rejects an interactive launch with
 a typed environment error. The retired `AVUI_ENABLE_CONFY` option is rejected
 because AVUI's canonical configuration pipeline does not use `confy-cpp`.
-`AVUI_ENABLE_MCP` is also rejected explicitly: the protocol-neutral control
-contract is defined and implemented, but the MCP adapter is not; AVUI does not
-expose a link-only target as an implemented capability.
+The MCP and AHP control adapters (spec 10/11) are implemented but excluded
+from minimal builds: they compile only when `AVUI_BUILD_ADAPTERS` is `ON`
+(default `OFF`), and capability profiles advertise their absence truthfully
+when they are not built. There is no `AVUI_ENABLE_MCP` option; passing one
+to CMake has no effect.
 
 ## Examples and implementation status
 
-The [example gallery](examples/README.md) includes command-driven declarative
-dashboards and standalone C++/Python library consumers. The
-[progress matrix](docs/progress_matrix.md) tracks every canonical requirement
-currently present in the checked-in specification and calls out remaining
-implementation evidence. The [swarm plan](docs/swarm_plan.md) points to the
+The [user guides](docs/guides/README.md) cover getting started in either
+realization, core concepts, usage, the complete CLI reference, and
+troubleshooting — every command in them has been executed against this
+repository. The [example gallery](examples/README.md) includes
+command-driven declarative dashboards and standalone C++/Python library
+consumers. The [progress matrix](docs/progress_matrix.md) tracks every
+canonical requirement currently present in the checked-in specification and
+calls out remaining implementation evidence. The [swarm plan](docs/swarm_plan.md) points to the
 dependency-safe parallel implementation pack. The [AVUI2 migration guide](docs/config_migration.md)
 documents the legacy dialects, security quarantine, CLI, and pure library API.
 
