@@ -529,7 +529,7 @@ json error_observed(const control::StructuredControlError &error) {
   return result;
 }
 
-std::string origin_list_json(const std::vector<ActionOrigin> &origins) {
+json origin_list_json(const std::vector<ActionOrigin> &origins) {
   json list = json::array();
   for (const ActionOrigin &origin : origins)
     list.push_back(origin.to_json());
@@ -589,7 +589,7 @@ json scenario_authority(const json &corpus) {
           jstr(entry.at("kind")), entry.at("payload"),
           jnum(entry.at("ordinal")), jnum(entry.at("baseSequence")),
           "trace-action-" + jstr(entry.at("clientId")) + "-" +
-              jstr(entry.at("ordinal")));
+              std::to_string(jnum(entry.at("ordinal"))));
       json observed{{"op", "clientAction"}};
       observed.merge_patch(submit_observed(outcome));
       script.push_back(observed);
@@ -1335,7 +1335,7 @@ private:
 class UnixListener final : public avui::ahp::AhpStreamListener {
 public:
   explicit UnixListener(std::string path) : path_(std::move(path)) {
-    fd_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    fd_ = ::socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0);
     ::unlink(path_.c_str());
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
@@ -1405,7 +1405,7 @@ private:
 class TcpListener final : public avui::ahp::AhpStreamListener {
 public:
   explicit TcpListener(SSL_CTX *server_ctx) : server_ctx_(server_ctx) {
-    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -1846,9 +1846,11 @@ json scenario_oversight(const json &corpus) {
     views_array.push_back(view.to_json());
   const std::string views_json = views_array.dump();
 
-  const std::uint64_t head =
-      host_core->find_channel(jstr(channel.at("uri")))->head();
   for (std::size_t index = 0; index < spec.at("clientIds").size(); ++index) {
+    // Head is re-read per submit exactly like the Python leg: each accepted
+    // action advances it, and a hoisted head would make submit #2 stale.
+    const std::uint64_t head =
+        host_core->find_channel(jstr(channel.at("uri")))->head();
     const std::string client_id = jstr(spec.at("clientIds")[index]);
     auto outcome = host_core->submit_peer_action(
         client_id, jstr(channel.at("uri")), "message.append",
