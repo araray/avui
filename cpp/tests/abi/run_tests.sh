@@ -63,7 +63,7 @@ export BUILD GEN_INCLUDE
 
 find cpp/src -name '*.cpp' \
     | grep -v -e unicode_impl_icu -e ucd_icu -e worker_process_windows \
-    | xargs -P "$(nproc)" -n 1 bash -c 'compile_one "$0"'
+    | xargs -P "${AVUI_ABI_JOBS:-4}" -n 1 bash -c 'compile_one "$0"' 
 
 echo "== link libavui_c_test.so"
 g++ -shared -fvisibility=hidden -o "$BUILD/libavui_c_test.so" \
