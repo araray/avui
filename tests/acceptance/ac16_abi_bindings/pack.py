@@ -193,7 +193,9 @@ def _definitions() -> list[ScenarioDefinition]:
     if probes["go"].available:
         definitions.append(_go_cgo_smoke_scenario())
         definitions.append(_go_host_session_scenario())
-    definitions.append(_host_loss_scenario())
+    # The host-loss fanout drives the pure-Go host client, so it needs go.
+    if probes["go"].available:
+        definitions.append(_host_loss_scenario())
     if probes["dotnet"].available:
         definitions.append(_dotnet_smoke_scenario())
     if probes["swift"].available:

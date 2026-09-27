@@ -29,11 +29,11 @@ def test_registry_only_registers_runnable_rows(registry: ScenarioRegistry) -> No
 
     probes = harness.probe_toolchains()
     identifiers = set(registry.scenario_ids())
-    expected = {"AC-16-C-ABI-CORPUS", "AC-16-HOST-LOSS"}
+    expected = {"AC-16-C-ABI-CORPUS"}
     if probes["cargo"].available:
         expected.add("AC-16-RUST-SMOKE")
     if probes["go"].available:
-        expected |= {"AC-16-GO-CGO-SMOKE", "AC-16-GO-HOST-SESSION"}
+        expected |= {"AC-16-GO-CGO-SMOKE", "AC-16-GO-HOST-SESSION", "AC-16-HOST-LOSS"}
     if probes["dotnet"].available:
         expected.add("AC-16-DOTNET-SMOKE")
     if probes["swift"].available:
