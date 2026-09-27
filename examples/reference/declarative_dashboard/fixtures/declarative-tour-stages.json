@@ -1,0 +1,44 @@
+{
+  "application": "com.example.avui-reference-dashboard",
+  "scenario": "tour",
+  "families": [
+    "AC-CONFIG"
+  ],
+  "stages": [
+    {
+      "name": "settled",
+      "subtitle": "Meridian",
+      "health": "nominal",
+      "repairs": 8,
+      "score": "normal"
+    },
+    {
+      "name": "degraded",
+      "subtitle": "Meridian",
+      "health": "nominal",
+      "repairs": 8,
+      "score": "degraded"
+    },
+    {
+      "name": "error",
+      "subtitle": "Meridian",
+      "health": "nominal",
+      "repairs": 8,
+      "score": "degraded"
+    },
+    {
+      "name": "recovered",
+      "subtitle": "Meridian",
+      "health": "nominal",
+      "repairs": 8,
+      "score": "normal"
+    },
+    {
+      "name": "stale",
+      "subtitle": "Meridian",
+      "health": "nominal",
+      "repairs": 8,
+      "score": "stale"
+    }
+  ]
+}

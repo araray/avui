@@ -1,0 +1,167 @@
+schema: avui.app/v1
+application:
+  name: Fleet Capacity Console
+  id: com.example.avui-reference-dashboard
+  profile: dashboard
+
+# Zero application code: every capability below is composed from the
+# avui.app/v1 document alone — providers, models, bindings with
+# transforms and validation, containers, gauges, a bounded table, a
+# status bar, commands and keymaps. The same document runs under the
+# Python CLI (`avui run`) and the native runner (`avui-run run`).
+providers:
+  release:
+    type: static
+    value:
+      codename: "Meridian"
+      build: "release-2026-09"
+    stale_after: 60
+  capacity:
+    type: static
+    value:
+      used_tb: 61.4
+      total_tb: 96.0
+      percent: 64.0
+    stale_after: 60
+  health:
+    # A scripted probe walks the full Table 7.20 freshness story:
+    # good -> degraded (partial data) -> error (retry backoff) ->
+    # recovered, entirely from declarative steps.
+    type: test
+    steps:
+      - {delay_ms: 5, kind: value, value: {state: nominal, score: 94}}
+      - {delay_ms: 200, kind: degraded, value: {state: degraded, score: 61}, malformed: 1}
+      - {delay_ms: 150, kind: error, error: "health probe unreachable"}
+      - {delay_ms: 250, kind: value, value: {state: nominal, score: 88}}
+      - {delay_ms: 60000, kind: wait}
+    stale_after: 0.8
+    retry: {max: 2, backoff: fixed, base: 0.15}
+  repairs:
+    type: file
+    path: fixtures/repair-log.jsonl
+    mode: read
+    parser: {kind: jsonl, strict: true}
+    max_bytes: 65536
+    stale_after: 120
+
+models:
+  capacity-percent:
+    type: scalar
+    value_type: float
+    value: 0
+  repair-rows:
+    type: table
+    key: id
+    columns:
+      - {key: id, name: Repair, type: string, width: "cells(14)"}
+      - {key: component, name: Component, type: string, width: "fr(1)"}
+      - {key: status, name: Status, type: string, width: "cells(10)"}
+      - {key: minutes, name: Downtime, type: int, width: "cells(9)"}
+    buffer: {capacity: 32, eviction: drop-oldest}
+
+bindings:
+  - id: subtitle-feed
+    source: provider:release.codename
+    target: widget:subtitle.text
+    type: string
+  - id: capacity-feed
+    source: provider:capacity.percent
+    target: model:capacity-percent
+    type: number
+    transform: ["to_number"]
+    validate: {min: 0, max: 100}
+  - id: health-state-feed
+    source: provider:health.state
+    target: widget:health-state.text
+    type: string
+  - id: health-score-feed
+    source: provider:health.score
+    target: widget:health-bar.value
+    type: number
+    transform: ["max(value, 0)"]
+    stale_after: 0.5
+  - id: repair-feed
+    source: provider:repairs
+    target: model:repair-rows
+    merge: upsert
+    update: {mode: every-sample}
+    queue: {depth: 8, overflow: drop-oldest}
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: repair-table
+    children:
+      - type: dock
+        id: root
+        edges: [top, top, fill, bottom]
+        extents: ["cells(1)", "cells(1)", fill, "cells(1)"]
+        children:
+          - type: label
+            id: title
+            text: "Fleet capacity — zero-code declarative dashboard (avui.app/v1)"
+            align: center
+          - type: label
+            id: subtitle
+            text: "codename …"
+            align: center
+          - type: split
+            id: workspace
+            axis: horizontal
+            weights: [1, 2]
+            minima: [30, 44]
+            children:
+              - type: stack
+                id: gauges
+                axis: vertical
+                gap: 1
+                children:
+                  - type: frame
+                    id: capacity-frame
+                    title: Storage capacity
+                    padding: 1
+                    children:
+                      - type: progress-bar
+                        id: capacity-bar
+                        model: model:capacity-percent
+                        min: 0
+                        max: 100
+                        label: "Used"
+                  - type: frame
+                    id: health-frame
+                    title: Fleet health
+                    padding: 1
+                    children:
+                      - type: progress-bar
+                        id: health-bar
+                        min: 0
+                        max: 100
+                        label: "Score"
+                  - type: label
+                    id: health-state
+                    text: "health …"
+              - type: frame
+                id: repair-frame
+                title: Recent repairs
+                footer: "Upsert binding over a bounded table model"
+                padding: 1
+                children:
+                  - type: table
+                    id: repair-table
+                    model: model:repair-rows
+                    row_key: id
+                    header: true
+                    zebra: true
+                    selection: row
+                    show_counts: true
+          - type: status-bar
+            id: status
+            fields:
+              - {id: build, text: "build release-2026-09", width: auto}
+              - {id: kinds, text: "static / test / file providers · model+widget bindings", width: flex}
+              - {id: quit, text: "Ctrl+X quit", width: auto, align: right}

@@ -1,0 +1,38 @@
+# Trust-posture fixture for the declarative dashboard reference app.
+#
+# A minimal document whose provider requires the process.execute
+# capability. Under the restricted default the runners must refuse to
+# execute it; with --trust trusted (and the dashboard profile) it runs.
+# Used by the acceptance tests to pin the zero-code trust gates.
+schema: avui.app/v1
+application:
+  name: Trust Gate Probe
+  id: com.example.avui-reference-trust-probe
+  profile: dashboard
+
+providers:
+  probe:
+    type: command
+    argv: [printf, "trust-gate-ok\n"]
+    parser: {kind: lines}
+    interval: 60
+    stale_after: 120
+
+views:
+  main:
+    children:
+      - type: frame
+        id: root
+        title: Trust gate
+        padding: 1
+        children:
+          - type: label
+            id: message
+            text: "not executed"
+
+bindings:
+  - id: probe-feed
+    source: provider:probe
+    target: widget:message.text
+    type: string
+    transform: ["value[0]"]

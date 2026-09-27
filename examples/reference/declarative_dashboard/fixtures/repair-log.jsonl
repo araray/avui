@@ -1,0 +1,8 @@
+{"id": "REP-1001", "component": "ingress-gateway", "status": "resolved", "minutes": 12}
+{"id": "REP-1002", "component": "storage-brick-07", "status": "resolved", "minutes": 45}
+{"id": "REP-1003", "component": "sync-worker-3", "status": "monitoring", "minutes": 8}
+{"id": "REP-1004", "component": "auth-provider", "status": "resolved", "minutes": 21}
+{"id": "REP-1005", "component": "cache-tier", "status": "open", "minutes": 3}
+{"id": "REP-1006", "component": "edge-relay-2", "status": "resolved", "minutes": 63}
+{"id": "REP-1007", "component": "queue-mirror", "status": "monitoring", "minutes": 17}
+{"id": "REP-1008", "component": "index-shard-11", "status": "resolved", "minutes": 34}
