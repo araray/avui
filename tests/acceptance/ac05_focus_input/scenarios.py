@@ -996,11 +996,10 @@ def _modal_script() -> ScenarioScript:
             after is not None and after.identifier != before,
         )
         # Recorded lone Esc under virtual time: the parser resolves the
-        # held byte to the canonical key name "Esc". Truthful observation:
-        # the dialog panel currently compares against "Escape" — a name the
-        # normalizer never produces — so the recorded Esc byte falls through
-        # to input.key.unhandled instead of dismissing the dialog. The
-        # defect is recorded here and in the handoff, not hidden.
+        # held byte to the canonical key name "Esc" and the dialog panel
+        # compares against that canonical name, so the recorded Esc byte
+        # dismisses the modal (restored by swarm/b07-fix-esc after the
+        # defect was observed at base and recorded in the S1 handoff).
         held = assembly.feed(BYTE_ESC)
         context.assert_equal("ac05.modal.esc-held-pending", [], held)
         resolved = assembly.flush_esc_delay()
@@ -1010,9 +1009,10 @@ def _modal_script() -> ScenarioScript:
             [dict(event.payload) for event in resolved],
         )
         context.assert_equal(
-            "ac05.modal.esc-unhandled-by-dialog-observed",
+            "ac05.modal.esc-dismisses-dialog",
             True,
-            "input.key.unhandled" in assembly.journal_types() and inner.is_open,
+            "input.key.unhandled" not in assembly.journal_types()
+            and not inner.is_open,
         )
         # Close the inner modal through the public dismiss API and verify
         # the unwind restores the outer trapping scope.
