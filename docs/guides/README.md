@@ -19,13 +19,18 @@ specification wins and the guide is a bug.
 | [Security](security.md) | Threat model and non-protections, trust postures, grants/consent, redaction, resource bounds, and stdio discipline |
 | [Portability](portability.md) | Backend and platform matrix, the color/terminal degradation ladder, and geometry limits |
 | [Migration](migration.md) | Migrating original AVUI and both AVUI2 dialects, unsafe-command quarantine, and manual review |
+| [Embedding C++](embedding-cpp.md) | Linking, the application object, backends and TerminalSession, CMake options |
+| [Python package](python-package.md) | Package topology, typing, async/sync duality, package data, version window |
+| [ABI and bindings](abi-bindings.md) | The stable C facade, Rust/Go/C#/Swift bindings, the out-of-process host |
+| [Protocols](protocols.md) | MCP and AHP enablement, transports, security posture, declared differences |
+| [Agent harness](agent-harness.md) | The agent widget set, sessions, approvals, and the reference apps |
 
 Companion documents outside this directory:
 
 - [`docs/reference/`](../reference/) — generated reference documentation
-  (configuration, widgets, data/providers, commands) rendered from the
-  normative schema and installed registries, with drift tests keeping it
-  current.
+  (configuration, widgets, data/providers, commands, and the classified
+  Python and C++ API surfaces) rendered from the committed manifests and
+  normative schema, with drift tests keeping it current.
 - [`examples/README.md`](../../examples/README.md) — the executable
   example gallery (declarative dashboards, Python and C++ library
   programs).
