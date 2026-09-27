@@ -6,17 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from framework.artifacts import BoundedArtifactDir
+from framework.environment import capture_local_environment
 from framework.registry import ScenarioRegistry
 from framework.result import (
     STATUS_PASS,
     validate_result,
     verify_result_integrity,
 )
-from typing import Any
-
-from framework.environment import capture_local_environment
 from framework.runner import run_scenario
 
 from ac14_ahp import build_registry, driver_available
@@ -26,6 +23,7 @@ from ac14_ahp.scenarios import (
     SCENARIO_KEYS,
     ensure_driver,
 )
+
 
 def local_environment() -> dict[str, Any]:
     return capture_local_environment(

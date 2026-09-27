@@ -1925,14 +1925,17 @@ def scenario_transports(corpus: Mapping[str, Any]) -> dict[str, Any]:
                 wrong_client_transport.poll()
         except Exception:  # noqa: BLE001 - the transport refusal is the outcome
             wrong_status = "authentication-failed"
-        wrong_tls_stream = wrong_client_transport._stream  # noqa: SLF001 - raw-byte probe
+        wrong_tls_stream = wrong_client_transport._stream
         raw_head = bytes(wrong_tls_stream.raw_in) if wrong_tls_stream is not None else b""
         if b" 401 " in raw_head:
             wrong_status = "401"
         wss_observed["wrongTokenStatus"] = wrong_status
         try:
             wrong_client_transport.close("scenario complete")
-        except Exception:  # noqa: BLE001 - closed transport
+        except Exception:  # noqa: BLE001, S110 - refusal outcome already recorded; close-time raise is expected
+            # A refused transport may raise on close; the observation above
+            # carries the outcome and every resource closes on the lines
+            # that follow regardless of this branch.
             pass
         wrong_transport.close()
         wrong_listener.close()
@@ -1954,7 +1957,6 @@ def scenario_transports(corpus: Mapping[str, Any]) -> dict[str, Any]:
 def scenario_oversight(corpus: Mapping[str, Any]) -> dict[str, Any]:
     channel = corpus["channel"]
     spec = corpus["oversight"]
-    expect = spec["expect"]
     harness = C1Harness()
     probe = CleanupProbe()
     host_core, wire = make_host_core(harness, channel)

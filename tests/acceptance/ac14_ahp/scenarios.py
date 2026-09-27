@@ -36,6 +36,7 @@ from typing import Any
 from framework.registry import ScenarioDefinition, ScenarioRegistry, Step
 from framework.runner import ScenarioContext
 
+from . import harness_py
 from .harness_py import (
     FIXTURES_DIR,
     RECONNECT_CORPUS,
@@ -43,7 +44,6 @@ from .harness_py import (
     canonical,
     generate_loopback_certificate,
 )
-from . import harness_py
 
 PACK_ROOT = Path(__file__).resolve().parent
 REPOSITORY_ROOT = PACK_ROOT.parents[2]
@@ -133,7 +133,7 @@ def ensure_driver() -> Path:
     environment.pop("LD_LIBRARY_PATH", None)
     subprocess.run(
         command, check=True, capture_output=True, timeout=600, env=environment
-    )
+    )  # compile must succeed; failures carry the captured diagnostics
     _DRIVER_BINARY = destination
     return destination
 
@@ -155,6 +155,7 @@ def _cpp_document(key: str, cert: Path, key_pem: Path) -> dict[str, Any]:
         text=True,
         timeout=240,
         env=environment,
+        check=False,
     )
     if completed.returncode != 0:
         raise RuntimeError(
