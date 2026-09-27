@@ -25,3 +25,4 @@ local/
 
 # B06-Y3: regenerable local lock wheel cache (python/lock.toml records hashes)
 python/.lockfiles/
+install-r3/
