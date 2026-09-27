@@ -4,7 +4,7 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "fab95cb0b03d124fd960ef82fb671588b34eef63d785eddf537c06c2922c3778",
+    "content_sha256": "6ca7adc125d997587d07bc286d270298621bad2d9404cdf29478f7bc7f63fa2c",
     "files": [
       {
         "file": "00-governance.md",
@@ -100,13 +100,13 @@
         "file": "15-acceptance-roadmap-migration.md",
         "chapter": 16,
         "chapter_title": "16. Acceptance, Roadmap, and Migration",
-        "sha256": "f7dd8c981c60490825eea3b671df5e6d7d3bc6a4e37299914aaf475988cb3cf2"
+        "sha256": "9bfe816fc640b8193154c90e68c87458f275d7b7049d23b1144a48dceaa06bef"
       },
       {
         "file": "16-appendices.md",
         "chapter": 17,
         "chapter_title": "17. Appendices",
-        "sha256": "19cd6cfd296140fb59640a1f421d4e3420c284f7a5456f9a469565eafb0e4dd0"
+        "sha256": "cffbf37246e129c257ebf624db2371a315b10b10edf8c4efcb9e3220ff4ad466"
       }
     ]
   },
