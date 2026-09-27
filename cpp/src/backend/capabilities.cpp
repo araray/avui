@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
+#include <string>
 
 namespace avui::backend {
 namespace {
@@ -327,6 +328,10 @@ EnvHints EnvHints::from_process_env() {
         }
     }
     hints.no_color = std::getenv("NO_COLOR") != nullptr;
+    if (const char* v = std::getenv("CLICOLOR_FORCE")) {
+        const std::string value(v);
+        hints.clicolor_force = !value.empty() && value != "0";
+    }
     return hints;
 }
 
@@ -482,10 +487,21 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
         }
         env_contributed = true;
     }
+    const ColorLevel level_before_no_color = profile.color.level;
     if (env.no_color) {
         // NO_COLOR honored (Table 5.1): attributes only.
         profile.color.level = ColorLevel::Mono;
         profile.color.no_color = true;
+        env_contributed = true;
+    }
+    if (env.clicolor_force) {
+        // CLICOLOR_FORCE forces color past NO_COLOR (AVUI-STY-004): keep the
+        // terminal-derived level, elevated to the base ANSI set if the
+        // signals themselves were monochrome.
+        profile.color.level = level_before_no_color == ColorLevel::Mono
+                                  ? ColorLevel::Colors16
+                                  : level_before_no_color;
+        profile.color.no_color = false;
         env_contributed = true;
     }
     // Layer 4: bounded/cached active-probe results. Like terminfo, probe I/O

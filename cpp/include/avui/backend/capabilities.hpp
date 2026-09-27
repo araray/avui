@@ -121,6 +121,7 @@ struct EnvHints {
     std::optional<std::string> term_program;
     std::optional<std::string> lang; // LC_ALL if set, else LANG
     bool no_color = false;           // NO_COLOR present (any value)
+    bool clicolor_force = false;     // CLICOLOR_FORCE set to a non-empty, non-"0" value
 
     static EnvHints from_process_env();
 };

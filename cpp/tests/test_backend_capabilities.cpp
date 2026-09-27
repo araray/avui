@@ -82,6 +82,26 @@ TEST(BackendCapabilities, NoColorWins) {
     EXPECT_TRUE(p.color.no_color);
 }
 
+TEST(BackendCapabilities, ClicolorForceForcesPastNoColor) {
+    EnvHints env;
+    env.term = "xterm-256color";
+    env.no_color = true;      // loses to CLICOLOR_FORCE (AVUI-STY-004)
+    env.clicolor_force = true;
+    const auto p = discover_profile(request_with(env));
+    EXPECT_EQ(p.color.level, ColorLevel::Colors256);
+    EXPECT_FALSE(p.color.no_color);
+}
+
+TEST(BackendCapabilities, ClicolorForceDoesNotBeatDumbContract) {
+    EnvHints env;
+    env.term = "dumb";
+    env.clicolor_force = true;
+    const auto p = discover_profile(request_with(env));
+    EXPECT_EQ(p.color.level, ColorLevel::Mono);
+    EXPECT_FALSE(p.color.no_color);
+    EXPECT_FALSE(p.output.cursor_control);
+}
+
 TEST(BackendCapabilities, LangUtf8) {
     EnvHints env;
     env.lang = "en_US.UTF-8";
