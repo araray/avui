@@ -31,7 +31,7 @@ mode; and table, list, tree, text, progress, status, and container widgets.
 Run the starter without extra permissions:
 
 ```sh
-build/cpp/avui-run examples/hello.yaml
+build/cpp/avui-run run examples/hello.yaml --render-once
 ```
 
 Command providers are executable application content, so gallery dashboards
@@ -39,8 +39,8 @@ need an explicit trusted grant. Each example uses an argv array rather than a
 shell command and keeps output/queues bounded:
 
 ```sh
-build/cpp/avui-run examples/declarative/process_monitor.yaml --trust trusted
-build/cpp/avui-run examples/declarative/live_stream.yaml --trust trusted
+build/cpp/avui-run run examples/declarative/process_monitor.yaml --trust trusted
+build/cpp/avui-run run examples/declarative/live_stream.yaml --trust trusted
 ```
 
 An installed Python runner uses the same application files:
@@ -52,8 +52,8 @@ avui run examples/declarative/disk_usage.yaml --trust trusted
 Inspect a layout without executing its provider:
 
 ```sh
-build/cpp/avui-run examples/declarative/git_activity.yaml \
-  --explain-layout --format json
+build/cpp/avui-run explain-layout examples/declarative/git_activity.yaml \
+  --format json
 ```
 
 Validate an executable dashboard and print its static recovery summary without
@@ -61,7 +61,7 @@ constructing the runtime or starting providers, commands, plugins, transports,
 or a terminal backend:
 
 ```sh
-build/cpp/avui-run examples/declarative/process_monitor.yaml --safe-mode
+build/cpp/avui-run run examples/declarative/process_monitor.yaml --safe-mode
 ```
 
 `--render-once` validates and paints without activating providers, so live data
@@ -82,6 +82,7 @@ Press `Ctrl-X` to quit any interactive example.
 | [`python/scoped_blocking_work.py`](python/scoped_blocking_work.py) | Public scoped `app.workers.run_blocking`, bounded worker/queue configuration, off-loop file I/O, mounted-state update, and worker diagnostics |
 | [`python/scoped_cpu_work.py`](python/scoped_cpu_work.py) | Public scoped `app.workers.run_cpu`, bounded process concurrency/queueing, importable safe-value worker calls, concurrent isolated summaries, and process diagnostics |
 | [`python/foreign_thread_updates.py`](python/foreign_thread_updates.py) | Public `post_to_ui`/`call_in_loop` adapters, weak widget targets, bounded queue admission, and UI-writer result delivery from a simulated native callback thread |
+| [`python/runtime_event_channels.py`](python/runtime_event_channels.py) | Lifecycle-scoped channels consuming declarative runtime events through the public `ChannelHub` |
 | [`python/system_dashboard.py`](python/system_dashboard.py) | Five native system providers composed through Dock, Split, Stack, Frame, ProgressBar, ListView, Label, StatusBar, layout, and transactional headless rendering |
 | [`python/command_registry.py`](python/command_registry.py) | Typed semantic commands, handlers, invocation, and correlation |
 | [`python/tag_queries.py`](python/tag_queries.py) | Live widget index, query planning, compiled selectors, and dependency-driven read-only derived tags |
@@ -100,6 +101,7 @@ PYTHONPATH=python python examples/python/provider_table_app.py
 PYTHONPATH=python python examples/python/scoped_blocking_work.py
 PYTHONPATH=python python examples/python/scoped_cpu_work.py
 PYTHONPATH=python python examples/python/foreign_thread_updates.py
+PYTHONPATH=python python examples/python/runtime_event_channels.py
 PYTHONPATH=python python examples/python/system_dashboard.py
 PYTHONPATH=python python examples/python/command_registry.py
 PYTHONPATH=python python examples/python/tag_queries.py
