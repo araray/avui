@@ -1,0 +1,32 @@
+"""Drift gate: the committed API references match the surface manifests.
+
+B07-D4: documented signatures cannot drift because the references are
+generated from the same manifests the classification gates verify.
+"""
+
+from __future__ import annotations
+
+import runpy
+import sys
+from pathlib import Path
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = REPOSITORY_ROOT / "scripts" / "generate_api_references.py"
+
+
+def test_api_references_match_the_manifests() -> None:
+    code = runpy.run_path(str(SCRIPT), run_name="not_main")
+    assert code["main"](["--check"]) == 0
+
+
+def test_reference_files_exist_and_declare_generation() -> None:
+    for name in ("api-python.md", "api-cpp.md"):
+        document = REPOSITORY_ROOT / "docs" / "reference" / name
+        assert document.is_file(), name
+        head = document.read_text(encoding="utf-8")[:400]
+        assert "Generated from" in head
+        assert "Do not edit by hand" in head
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(0)
