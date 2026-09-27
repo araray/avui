@@ -70,11 +70,17 @@ def cpp_cli() -> str:
     override = os.environ.get("AVUI_ACCEPTANCE_CPP_CLI")
     if override:
         return override
-    for candidate in sorted(REPO_ROOT.glob("build*/cpp*/*/avui-run")) + sorted(
-        REPO_ROOT.glob("build*/cpp*/avui-run")
-    ):
-        if candidate.is_file():
-            return str(candidate)
+    # Prefer the most recently built runner: stale build trees from earlier
+    # eras must not shadow a fresh one (alphabetical order would pick the
+    # oldest ``build/`` directory first).
+    candidates = [
+        candidate
+        for pattern in ("build*/cpp*/*/avui-run", "build*/cpp*/avui-run")
+        for candidate in REPO_ROOT.glob(pattern)
+        if candidate.is_file()
+    ]
+    if candidates:
+        return str(max(candidates, key=lambda path: path.stat().st_mtime))
     raise RuntimeError(
         "no built avui-run runner found; build it or set "
         "AVUI_ACCEPTANCE_CPP_CLI",
