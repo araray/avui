@@ -1,0 +1,70 @@
+schema: avui.app/v1
+application:
+  name: Render Parity Controls
+  id: com.example.ac02-controls
+  profile: dashboard
+
+themes:
+  - name: parity-truecolor
+    styles:
+      defaults:
+        fg: {r: 98, g: 158, b: 115}
+      glyphs: {requested: light, sets: [ascii, light]}
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: apply
+    children:
+      - type: stack
+        id: root
+        axis: vertical
+        gap: 1
+        tracks: ["cells(3)", "cells(3)", "cells(3)", fill]
+        children:
+          - type: frame
+            id: heading-frame
+            title: "Panel — combined marks a̅ñié"
+            padding: 0
+            children:
+              - type: label
+                id: heading
+                text: "Wide graphemes: 日本語 🌏 ok"
+          - type: frame
+            id: controls-frame
+            title: Controls
+            padding: 0
+            children:
+              - type: stack
+                id: control-row
+                axis: horizontal
+                tracks: ["cells(20)", "cells(20)", fill]
+                children:
+                  - type: button
+                    id: apply
+                    text: "Apply 変更"
+                    command: command:quit
+                  - type: label
+                    id: hint
+                    text: "Tab cycles focus"
+                  - type: label
+                    id: spacer
+                    text: ""
+          - type: frame
+            id: long-frame
+            title: Truncation
+            padding: 0
+            children:
+              - type: label
+                id: long-text
+                text: "ellipsis truncates only at grapheme boundaries — never inside a cluster or a wide footprint"
+          - type: status-bar
+            id: status
+            fields:
+              - {id: state, text: "idle", width: auto}
+              - {id: detail, text: "controls composition", width: flex}

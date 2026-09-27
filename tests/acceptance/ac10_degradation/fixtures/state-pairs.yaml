@@ -1,0 +1,112 @@
+schema: avui.app/v1
+application:
+  name: State Pair Probe
+  id: com.example.ac10-states
+  profile: dashboard
+
+# AC-10 non-color distinguishability fixture (AVUI-STY-005 / AVUI-A11Y-007):
+# each row places two widgets of the same type in different presentation
+# states side by side. The inline theme distinguishes those states by color
+# (overlays); the scenario pack proves the pairs stay distinguishable under
+# the mono and ASCII profiles where the color is gone, through the default
+# non-color indicators (glyph, attribute, border weight) and through the
+# semantic projection.
+
+themes:
+  - name: states-truecolor
+    styles:
+      defaults:
+        fg: {r: 200, g: 200, b: 200}
+      overlays:
+        disabled: {fg: {r: 128, g: 128, b: 138}}
+        error: {fg: {r: 250, g: 70, b: 60}}
+        selected: {fg: {r: 250, g: 210, b: 60}, bg: {r: 30, g: 30, b: 80}}
+        focus: {fg: {r: 90, g: 200, b: 255}}
+      glyphs: {requested: light, sets: [ascii, light]}
+
+models:
+  low:
+    type: scalar
+    value_type: float
+    value: 25.0
+  high:
+    type: scalar
+    value_type: float
+    value: 75.0
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: btn-focus
+    children:
+      - type: frame
+        id: pairs
+        title: State pairs
+        padding: 0
+        children:
+          - type: stack
+            id: rows
+            axis: vertical
+            gap: 1
+            tracks: ["cells(1)", "cells(1)", "cells(1)", fill]
+            children:
+              - type: stack
+                id: focus-row
+                axis: horizontal
+                tracks: ["cells(24)", fill]
+                children:
+                  - type: button
+                    id: btn-focus
+                    text: Pair
+                    command: command:quit
+                  - type: button
+                    id: btn-plain
+                    text: Pair
+                    command: command:quit
+              - type: stack
+                id: enabled-row
+                axis: horizontal
+                tracks: ["cells(24)", fill]
+                children:
+                  - type: button
+                    id: btn-go
+                    text: Pair
+                    command: command:quit
+                  - type: button
+                    id: btn-halt
+                    text: Pair
+                    disabled: true
+                    command: command:quit
+              - type: stack
+                id: check-row
+                axis: horizontal
+                tracks: ["cells(24)", fill]
+                children:
+                  - type: checkbox
+                    id: chk-on
+                    label: "pair"
+                    checked: true
+                  - type: checkbox
+                    id: chk-off
+                    label: "pair"
+                    checked: false
+              - type: stack
+                id: bar-row
+                axis: horizontal
+                tracks: ["cells(24)", fill]
+                children:
+                  - type: progress-bar
+                    id: bar-low
+                    model: model:low
+                    min: 0
+                    max: 100
+                  - type: progress-bar
+                    id: bar-high
+                    model: model:high
+                    min: 0
+                    max: 100
