@@ -36,10 +36,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from framework.registry import ScenarioDefinition, ScenarioRegistry, Step
-
 from avui.backend import HeadlessBackend, HeadlessConfig
-from avui.config import DeclarativeRuntimeHost, RuntimeHostConfig, load_fully_validated_app
+from avui.config import (
+    DeclarativeRuntimeHost,
+    RuntimeHostConfig,
+    load_fully_validated_app,
+)
 from avui.config.persistence_runtime import prepare_agent_session_restore
 from avui.core import PersistenceField, Sensitivity, Size
 from avui.persistence import (
@@ -53,8 +55,6 @@ from avui.persistence import (
     SnapshotError,
     SnapshotSaveCoalescer,
     SnapshotSection,
-    SnapshotStore,
-    SnapshotStorageConfig,
     StorageDiagnosticCode,
     StorageFaultStep,
     WriteStatus,
@@ -63,6 +63,7 @@ from avui.persistence import (
     plan_restore,
 )
 from avui.persistence.snapshot import SnapshotErrorCode
+from framework.registry import ScenarioDefinition, ScenarioRegistry, Step
 
 from .support import (
     APP_ID,

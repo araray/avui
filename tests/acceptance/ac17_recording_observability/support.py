@@ -12,9 +12,7 @@ from __future__ import annotations
 import json
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Mapping
-
-from framework.environment import capture_local_environment
+from typing import Any
 
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.config import (
@@ -28,6 +26,7 @@ from avui.data.redaction import RedactionPolicy
 from avui.persistence import ApplicationRecorder
 from avui.persistence.recording import _application_default_clock
 from avui.runtime import Event, VirtualClock
+from framework.environment import capture_local_environment
 
 APP_ID = "com.example.ac17-probe"
 PACK_ROOT = Path(__file__).resolve().parent
@@ -173,8 +172,8 @@ __all__ = [
     "PACK_ROOT",
     "PROTOCOL_CORPUS",
     "RECORD_SECRET",
-    "TERMINAL_PROFILE",
     "TELEMETRY_FIXTURE",
+    "TERMINAL_PROFILE",
     "acceptance_environment",
     "canonical_json",
     "protocol_corpus",

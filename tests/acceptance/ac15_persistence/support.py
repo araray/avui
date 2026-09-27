@@ -13,14 +13,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from framework.environment import capture_local_environment
-
 from avui.persistence import (
     SnapshotEnvelope,
     SnapshotSection,
-    SnapshotStore,
     SnapshotStorageConfig,
+    SnapshotStore,
 )
+from framework.environment import capture_local_environment
 
 APP_ID = "com.example.ac15-host"
 PACK_ROOT = Path(__file__).resolve().parent

@@ -37,11 +37,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Mapping
-
-from framework.registry import ScenarioDefinition, ScenarioRegistry, Step
+from typing import Any
 
 from avui.control import (
     ApprovalScope,
@@ -55,16 +54,18 @@ from avui.control import (
 from avui.control.approval import (
     ApprovalOrigin,
     ApprovalOriginKind,
-    ApprovalRecord as CorpusApprovalRecord,
     ApprovalRequest,
     ApprovalState,
     ApprovalVerdict,
     ApprovalVia,
 )
+from avui.control.approval import (
+    ApprovalRecord as CorpusApprovalRecord,
+)
 from avui.control.audit import (
     AuditClientIdentity,
-    AuditEntry,
     AuditCorrelation,
+    AuditEntry,
     AuditLog,
 )
 from avui.control.dispatcher import StructuredControlError
@@ -99,14 +100,15 @@ from avui.persistence.recording import OUTCOME_DIVERGED, OUTCOME_VERIFIED_STORED
 from avui.render import Cell, Cursor, DisplayList, RunOp, Style
 from avui.runtime import Event, VirtualClock
 from avui.tags import Provenance, Tag, TagAssignment, TagIndex
+from framework.registry import ScenarioDefinition, ScenarioRegistry, Step
 
 from .support import (
     APP_ID,
     AUDIT_CLOCK_MS,
     FIXTURE_APP,
     INPUT_TEXTS,
-    SECRET_TEXTS,
     RECORD_SECRET,
+    SECRET_TEXTS,
     canonical_json,
     protocol_corpus,
     record_probe_session,
@@ -1129,7 +1131,7 @@ def _build_audit_chain_rotation(registry: ScenarioRegistry) -> None:
             )
 
     def tamper_detected(context: Any) -> None:
-        segment = sorted((state["root"] / "audit").glob("seg_*.jsonl"))[0]
+        segment = min((state["root"] / "audit").glob("seg_*.jsonl"))
         payload = segment.read_text(encoding="utf-8")
         segment.write_text(
             payload.replace('"$schema":"avui.audit/v1"', '"$schema":"avui.audit/x"', 1),
@@ -1153,7 +1155,7 @@ def _build_audit_chain_rotation(registry: ScenarioRegistry) -> None:
             0o700,
             (state["root"] / "audit").stat().st_mode & 0o777,
         )
-        segment = sorted((state["root"] / "audit").glob("seg_*.jsonl"))[0]
+        segment = min((state["root"] / "audit").glob("seg_*.jsonl"))
         context.assert_equal(
             "audit-segment-mode-0600",
             0o600,
@@ -1224,11 +1226,11 @@ class _TelemetryNode:
         return name in self.pseudo_states
 
     @property
-    def parent(self) -> "_TelemetryNode | None":
+    def parent(self) -> _TelemetryNode | None:
         return None
 
     @property
-    def children(self) -> "tuple[_TelemetryNode, ...]":
+    def children(self) -> tuple[_TelemetryNode, ...]:
         return ()
 
 
