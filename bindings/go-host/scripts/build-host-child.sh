@@ -20,7 +20,12 @@ LIBDIR="${AVUI_LIBDIR:-$SRC/build/cpp}"
 WORKDIR="${AVUI_BUILD_DIR:-$SRC/build-g2}"
 
 mkdir -p "$WORKDIR/obj"
-JSON_CFLAGS="$(pkg-config --cflags nlohmann_json)"
+# The archives this script links were built by CMake against the homebrew
+# nlohmann (3.12, string_view overloads); the system one mangles
+# basic_json differently and fails at link time. Put brew first.
+JSON_CFLAGS=""
+[ -d /home/linuxbrew/.linuxbrew/include/nlohmann ] &&     JSON_CFLAGS="-isystem /home/linuxbrew/.linuxbrew/include"
+JSON_CFLAGS="$JSON_CFLAGS $(pkg-config --cflags nlohmann_json 2>/dev/null || true)"
 CXXFLAGS="-std=c++17 -I $SRC/cpp/include -I $LIBDIR/generated $JSON_CFLAGS -pthread"
 
 for f in protocol server process_posix client; do

@@ -36,14 +36,14 @@ RPATH_LINK=()
 # The standalone compile needs the same nlohmann (>= 3.12, string_view
 # operator[]) the CMake builds resolve; prefer the homebrew tree when the
 # system one is older. AVUI_ABI_EXTRA_INCLUDES adds more -isystem dirs.
-EXTRA_SYS=()
-for dir in /home/linuxbrew/.linuxbrew/include; do
-    [ -d "$dir/nlohmann" ] && EXTRA_SYS+=(-isystem "$dir")
+# compile_one runs under `xargs bash -c`, so this must be a plain
+# exported string — bash arrays do not survive the boundary.
+EXTRA_SYS=""
+_extra="${AVUI_ABI_EXTRA_INCLUDES:-}"
+for dir in /home/linuxbrew/.linuxbrew/include ${_extra//:/ }; do
+    [ -n "$dir" ] && [ -d "$dir/nlohmann" ] && EXTRA_SYS="$EXTRA_SYS -isystem $dir"
 done
-IFS=':' read -r -a _extra_includes <<< "${AVUI_ABI_EXTRA_INCLUDES:-}"
-for dir in "${_extra_includes[@]}"; do
-    [ -n "$dir" ] && [ -d "$dir" ] && EXTRA_SYS+=(-isystem "$dir")
-done
+export EXTRA_SYS
 
 compile_one() {
     src="$1"
@@ -54,8 +54,9 @@ compile_one() {
         cpp/src/config/*|cpp/src/control/*|cpp/src/i18n/*)
             [ -n "$GEN_INCLUDE" ] && extra+=(-I "$GEN_INCLUDE") || return 0 ;;
     esac
+    # shellcheck disable=SC2086 — EXTRA_SYS is deliberately word-split
     g++ -std=c++17 -O1 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden \
-        -I cpp/include "${extra[@]}" "${EXTRA_SYS[@]}" -c "$src" -o "$obj"
+        -I cpp/include "${extra[@]}" $EXTRA_SYS -c "$src" -o "$obj"
 }
 export -f compile_one
 export BUILD GEN_INCLUDE
@@ -143,7 +144,8 @@ print('manifest determinism and additive/dual-major simulation OK')
 PYEOF
 
 echo "== gtest conformance suite"
-g++ -std=c++17 -O1 -Wall -Wextra -Wno-mismatched-new-delete -I cpp/include "${EXTRA_SYS[@]}" \
+# shellcheck disable=SC2086 — EXTRA_SYS is deliberately word-split
+g++ -std=c++17 -O1 -Wall -Wextra -Wno-mismatched-new-delete -I cpp/include $EXTRA_SYS \
     -c cpp/tests/abi/test_abi.cpp -o "$BUILD/test_abi.o"
 g++ -o "$BUILD/test_abi" "$BUILD/test_abi.o" -L"$BUILD" -l:libavui_c_test.so \
     -lgtest -lgtest_main -lpthread -Wl,-rpath,"$BUILD" "${RPATH_LINK[@]}"

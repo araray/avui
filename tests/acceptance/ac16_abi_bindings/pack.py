@@ -156,11 +156,14 @@ def _bounded(text: str) -> str:
 
 
 def _record_result(
-    evidence: _Evidence,
+    evidence: "_Evidence | BoundedArtifactDir",
     name: str,
     result: Any,
 ) -> None:
-    evidence.artifacts.write_text(
+    # Scenario binds pass either the _Evidence wrapper or the raw bounded
+    # directory; both expose write_text (directly or via .artifacts).
+    writer = getattr(evidence, "artifacts", evidence)
+    writer.write_text(
         f"{name}.txt",
         f"$ {' '.join(str(part) for part in result.args)}\n"
         f"--- stdout ---\n{(result.stdout or '')[-12000:]}\n"
