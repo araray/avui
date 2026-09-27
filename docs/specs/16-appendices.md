@@ -1129,7 +1129,7 @@ The three checklists below operationalize existing requirements for gate reviews
 | R11 | Traceability-matrix audit passes: no orphan requirements, five-field rows, registered verification phrases, applicability values from the closed set. | AVUI-DOC-003, AVUI-DOC-004, AVUI-DOC-005, AVUI-DOC-011 |
 | R12 | Document-control blocks are current in all 17 master files; the consolidated Markdown and DOCX regenerate cleanly from the master set. | AVUI-DOC-007, AVUI-DOC-008 |
 | R13 | Released artifacts carry SBOMs; registry and plugin metadata carry origin and version. | AVUI-SEC-020 |
-| R14 | Project naming is "AVUI" throughout; package naming remains open pending the recorded availability review. | AVUI-DOC-009 |
+| R14 | Project naming is "AVUI" throughout; package naming follows D-35 (ADR-0005), with availability re-verified immediately before first publication per the ADR-0005 §5 fallback rule (AVUI-DOC-009, AVUI-MAINT-028). | AVUI-DOC-009 |
 
 **Table 17.21 — Security review checklist (items derive from [file 14, §15.2], [file 07, §8.4], and [file 10, §11.7])**
 
