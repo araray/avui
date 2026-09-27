@@ -26,7 +26,8 @@ mkdir -p "$BUILD/obj"
 YAML_LIB=""
 # ldconfig knows the platform's multiarch location (aarch64, x86_64, ...);
 # the hardcoded paths cover hosts where ldconfig output is unusable.
-for candidate in $(ldconfig -p 2>/dev/null | awk '/libyaml-cpp\\.so/ {print $NF}' | sort -u) \
+_LDCONFIG=$(command -v ldconfig || echo /sbin/ldconfig)
+for candidate in $("$_LDCONFIG" -p 2>/dev/null | awk '/libyaml-cpp[.]so/ {print $NF}' | sort -u) \
     /lib/x86_64-linux-gnu/libyaml-cpp.so.0.7 \
     /usr/lib/x86_64-linux-gnu/libyaml-cpp.so /usr/lib/libyaml-cpp.so; do
     if [ -e "$candidate" ]; then YAML_LIB="$candidate"; break; fi
