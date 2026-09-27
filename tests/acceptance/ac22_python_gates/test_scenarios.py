@@ -1,4 +1,9 @@
-"""Pytest entry point for the AC-22 acceptance scenario pack."""
+"""Pytest entry point for the AC-22 acceptance scenario pack.
+
+The clean-install rows drive scripts/build_python_dists.sh, which builds
+with --no-build-isolation; the DRIVING environment therefore needs
+setuptools+wheel installed (the dev extra plus these two covers it).
+"""
 
 from __future__ import annotations
 
