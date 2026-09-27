@@ -1,0 +1,971 @@
+{
+  "schema": "avui.ac14-ahp-corpus/v1",
+  "description": "Shared AC-14 action/channel corpus: identical deterministic inputs and expected observables for the AVUI/Python and AVUI/C++ AHP 0.8.0 adapters (AVUI-AHP-015 parity). The reducer semantics (message.append / message.retract / system.note over a {messages, system} transcript) are the canonical transcript reducer shared with tests/ahp. Virtual time advances by script only; every phase names its requirement IDs. The reconnect scenario additionally consumes the B04 worked-example fixture tests/ahp/reconnect_corpus.json verbatim.",
+  "protocolVersion": "0.8.0",
+  "channel": {
+    "uri": "ahp://session/ac14/channel/transcript",
+    "stabilityIndex": 1,
+    "initialState": {
+      "messages": [],
+      "system": []
+    }
+  },
+  "virtualTime": {
+    "startMs": 1000,
+    "stepMs": 25
+  },
+  "authority": {
+    "requirements": [
+      "AVUI-AHP-001",
+      "AVUI-AHP-002"
+    ],
+    "script": [
+      {
+        "op": "connect",
+        "clientId": "C1",
+        "expect": {
+          "accepted": true,
+          "negotiatedVersion": "0.8.0",
+          "channels": [
+            {
+              "uri": "ahp://session/ac14/channel/transcript",
+              "stabilityIndex": 1,
+              "degraded": false
+            }
+          ]
+        }
+      },
+      {
+        "op": "subscribe",
+        "clientId": "C1",
+        "lastAccepted": 0,
+        "expect": {
+          "snapshotSequence": 0,
+          "actionSequences": []
+        }
+      },
+      {
+        "op": "clientAction",
+        "clientId": "C1",
+        "ordinal": 1,
+        "baseSequence": 0,
+        "kind": "message.append",
+        "payload": {
+          "id": "m1",
+          "text": "first"
+        },
+        "expect": {
+          "accepted": true,
+          "duplicate": false,
+          "sequence": 1
+        }
+      },
+      {
+        "op": "hostAction",
+        "kind": "system.note",
+        "payload": {
+          "note": "host joined"
+        },
+        "expect": {
+          "accepted": true,
+          "duplicate": false,
+          "sequence": 2
+        }
+      },
+      {
+        "op": "connect",
+        "clientId": "C2",
+        "expect": {
+          "accepted": true,
+          "negotiatedVersion": "0.8.0",
+          "channels": [
+            {
+              "uri": "ahp://session/ac14/channel/transcript",
+              "stabilityIndex": 1,
+              "degraded": false
+            }
+          ]
+        }
+      },
+      {
+        "op": "subscribe",
+        "clientId": "C2",
+        "lastAccepted": 0,
+        "expect": {
+          "snapshotSequence": 2,
+          "actionSequences": [
+            1,
+            2
+          ]
+        }
+      },
+      {
+        "op": "clientAction",
+        "clientId": "C2",
+        "ordinal": 1,
+        "baseSequence": 1,
+        "kind": "message.append",
+        "payload": {
+          "id": "m2",
+          "text": "stale base"
+        },
+        "expect": {
+          "accepted": false,
+          "code": "action.stale",
+          "retryable": true,
+          "currentHead": 2
+        }
+      },
+      {
+        "op": "clientAction",
+        "clientId": "C1",
+        "ordinal": 1,
+        "baseSequence": 0,
+        "kind": "message.append",
+        "payload": {
+          "id": "m1",
+          "text": "first"
+        },
+        "expect": {
+          "accepted": true,
+          "duplicate": true,
+          "sequence": 1
+        }
+      },
+      {
+        "op": "compact"
+      },
+      {
+        "op": "subscribe",
+        "clientId": "C2",
+        "lastAccepted": 0,
+        "expect": {
+          "snapshotSequence": 2,
+          "actionSequences": []
+        }
+      },
+      {
+        "op": "snapshot",
+        "expect": {
+          "sequence": 2,
+          "state": {
+            "messages": [
+              {
+                "id": "m1",
+                "text": "first",
+                "origin": {
+                  "clientId": "C1",
+                  "ordinal": 1
+                }
+              }
+            ],
+            "system": [
+              {
+                "note": "host joined"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "auditOutcomes": [
+      "accepted",
+      "accepted",
+      "stale",
+      "duplicate"
+    ],
+    "cleanup": {
+      "peersRemaining": 0,
+      "sessionsRemaining": 0,
+      "connectionsRemaining": 0,
+      "fdDelta": 0,
+      "socketsRemaining": 0
+    }
+  },
+  "purity": {
+    "requirements": [
+      "AVUI-AHP-003"
+    ],
+    "cases": [
+      {
+        "name": "append",
+        "state": {
+          "messages": [],
+          "system": []
+        },
+        "action": {
+          "origin": {
+            "clientId": "C1",
+            "ordinal": 1
+          },
+          "baseSequence": 0,
+          "kind": "message.append",
+          "payload": {
+            "id": "m1",
+            "text": "hello"
+          }
+        },
+        "next": {
+          "messages": [
+            {
+              "id": "m1",
+              "text": "hello",
+              "origin": {
+                "clientId": "C1",
+                "ordinal": 1
+              }
+            }
+          ],
+          "system": []
+        }
+      },
+      {
+        "name": "retract",
+        "state": {
+          "messages": [
+            {
+              "id": "m1",
+              "text": "hello",
+              "origin": {
+                "clientId": "C1",
+                "ordinal": 1
+              }
+            },
+            {
+              "id": "m2",
+              "text": "pinned",
+              "origin": {
+                "clientId": "C2",
+                "ordinal": 4
+              },
+              "pinned": true
+            }
+          ],
+          "system": []
+        },
+        "action": {
+          "origin": {
+            "clientId": "C2",
+            "ordinal": 5
+          },
+          "baseSequence": 2,
+          "kind": "message.retract",
+          "payload": {
+            "id": "m1"
+          }
+        },
+        "next": {
+          "messages": [
+            {
+              "id": "m2",
+              "text": "pinned",
+              "origin": {
+                "clientId": "C2",
+                "ordinal": 4
+              },
+              "pinned": true
+            }
+          ],
+          "system": []
+        }
+      },
+      {
+        "name": "retract-missing-id-is-noop",
+        "state": {
+          "messages": [
+            {
+              "id": "m1",
+              "text": "hello",
+              "origin": {
+                "clientId": "C1",
+                "ordinal": 1
+              }
+            }
+          ],
+          "system": []
+        },
+        "action": {
+          "origin": {
+            "clientId": "C2",
+            "ordinal": 2
+          },
+          "baseSequence": 1,
+          "kind": "message.retract",
+          "payload": {
+            "id": "nope"
+          }
+        },
+        "next": {
+          "messages": [
+            {
+              "id": "m1",
+              "text": "hello",
+              "origin": {
+                "clientId": "C1",
+                "ordinal": 1
+              }
+            }
+          ],
+          "system": []
+        }
+      },
+      {
+        "name": "system-note",
+        "state": {
+          "messages": [],
+          "system": []
+        },
+        "action": {
+          "origin": {
+            "clientId": "host",
+            "ordinal": 1
+          },
+          "baseSequence": 0,
+          "kind": "system.note",
+          "payload": {
+            "note": "restart"
+          }
+        },
+        "next": {
+          "messages": [],
+          "system": [
+            {
+              "note": "restart"
+            }
+          ]
+        }
+      },
+      {
+        "name": "unknown-kind-is-total-noop",
+        "state": {
+          "messages": [
+            {
+              "id": "m1",
+              "text": "hello",
+              "origin": {
+                "clientId": "C1",
+                "ordinal": 1
+              }
+            }
+          ],
+          "system": []
+        },
+        "action": {
+          "origin": {
+            "clientId": "C1",
+            "ordinal": 2
+          },
+          "baseSequence": 1,
+          "kind": "future.kind",
+          "payload": {
+            "anything": 1
+          }
+        },
+        "next": {
+          "messages": [
+            {
+              "id": "m1",
+              "text": "hello",
+              "origin": {
+                "clientId": "C1",
+                "ordinal": 1
+              }
+            }
+          ],
+          "system": []
+        }
+      },
+      {
+        "name": "reducer-drops-unmodelled-keys",
+        "state": {
+          "messages": [],
+          "system": [],
+          "extra": {
+            "dropped": true
+          }
+        },
+        "action": {
+          "origin": {
+            "clientId": "C3",
+            "ordinal": 9
+          },
+          "baseSequence": 0,
+          "kind": "message.append",
+          "payload": {
+            "id": "m9",
+            "text": "x"
+          }
+        },
+        "next": {
+          "messages": [
+            {
+              "id": "m9",
+              "text": "x",
+              "origin": {
+                "clientId": "C3",
+                "ordinal": 9
+              }
+            }
+          ],
+          "system": []
+        }
+      }
+    ]
+  },
+  "negotiation": {
+    "requirements": [
+      "AVUI-AHP-008",
+      "AVUI-AHP-009",
+      "AVUI-AHP-012"
+    ],
+    "matrix": [
+      {
+        "name": "pinned-exact",
+        "client": {
+          "minimum": "0.8.0",
+          "maximum": "0.8.0"
+        },
+        "host": {
+          "minimum": "0.8.0",
+          "maximum": "0.8.0"
+        },
+        "expect": {
+          "accepted": true,
+          "negotiatedVersion": "0.8.0"
+        }
+      },
+      {
+        "name": "client-wider-host-upper",
+        "client": {
+          "minimum": "0.7.0",
+          "maximum": "0.9.3"
+        },
+        "host": {
+          "minimum": "0.8.0",
+          "maximum": "0.8.0"
+        },
+        "expect": {
+          "accepted": true,
+          "negotiatedVersion": "0.8.0"
+        }
+      },
+      {
+        "name": "host-wider-client-upper-inside",
+        "client": {
+          "minimum": "0.8.0",
+          "maximum": "0.8.0"
+        },
+        "host": {
+          "minimum": "0.7.2",
+          "maximum": "0.9.0"
+        },
+        "expect": {
+          "accepted": true,
+          "negotiatedVersion": "0.8.0"
+        }
+      },
+      {
+        "name": "overlap-below-pin-still-negotiates-upper",
+        "client": {
+          "minimum": "0.6.0",
+          "maximum": "0.8.2"
+        },
+        "host": {
+          "minimum": "0.8.0",
+          "maximum": "1.0.0"
+        },
+        "expect": {
+          "accepted": true,
+          "negotiatedVersion": "0.8.2"
+        }
+      },
+      {
+        "name": "empty-intersection-fails",
+        "client": {
+          "minimum": "0.7.0",
+          "maximum": "0.7.9"
+        },
+        "host": {
+          "minimum": "0.8.0",
+          "maximum": "0.8.0"
+        },
+        "expect": {
+          "accepted": false,
+          "code": "envelope.unsupported-version",
+          "retryable": false
+        }
+      }
+    ],
+    "stability": [
+      {
+        "name": "matching-index-attaches",
+        "expectedIndex": 1,
+        "hostIndex": 1,
+        "hostServes": true,
+        "hostDegraded": false,
+        "expect": {
+          "degraded": false,
+          "diagnostic": ""
+        }
+      },
+      {
+        "name": "advanced-index-degrades-readonly",
+        "expectedIndex": 1,
+        "hostIndex": 2,
+        "hostServes": true,
+        "hostDegraded": false,
+        "expect": {
+          "degraded": true,
+          "diagnosticContains": "stability index advanced"
+        }
+      },
+      {
+        "name": "unserved-channel-degrades",
+        "expectedIndex": 1,
+        "hostIndex": 1,
+        "hostServes": false,
+        "hostDegraded": false,
+        "expect": {
+          "degraded": true,
+          "diagnosticContains": "host does not serve"
+        }
+      },
+      {
+        "name": "host-marked-degraded-degrades",
+        "expectedIndex": 1,
+        "hostIndex": 1,
+        "hostServes": true,
+        "hostDegraded": true,
+        "expect": {
+          "degraded": true,
+          "diagnosticContains": "host marked"
+        }
+      }
+    ],
+    "minorVersionDegradation": {
+      "requirements": [
+        "AVUI-AHP-012"
+      ],
+      "client": {
+        "minimum": "0.8.0",
+        "maximum": "0.9.0"
+      },
+      "host": {
+        "minimum": "0.9.0",
+        "maximum": "0.9.0"
+      },
+      "expectedIndex": 1,
+      "hostIndex": 3,
+      "expect": {
+        "accepted": true,
+        "negotiatedVersion": "0.9.0",
+        "sessionState": "ACTIVE",
+        "degraded": true,
+        "diagnosticContains": "stability index advanced"
+      },
+      "note": "AHP is pre-1.0: the minor-version-difference session proceeds and the affected channel is degraded read-only, not the session torn down"
+    }
+  },
+  "optimistic": {
+    "requirements": [
+      "AVUI-AHP-005",
+      "AVUI-AHP-006",
+      "AVUI-AHP-007"
+    ],
+    "clientId": "C1",
+    "secondClientId": "C2",
+    "writeAhead": [
+      {
+        "step": "propose",
+        "kind": "message.append",
+        "payload": {
+          "id": "w1",
+          "text": "optimistic"
+        },
+        "expect": {
+          "provisional": [
+            {
+              "clientId": "C1",
+              "ordinal": 1
+            }
+          ],
+          "headBeforeAccept": true,
+          "frameShowsProvisional": true
+        }
+      },
+      {
+        "step": "accept",
+        "expect": {
+          "sequence": 1,
+          "provisional": []
+        }
+      },
+      {
+        "step": "propose",
+        "kind": "message.append",
+        "payload": {
+          "id": "w2",
+          "text": "second"
+        },
+        "expect": {
+          "provisional": [
+            {
+              "clientId": "C1",
+              "ordinal": 2
+            }
+          ],
+          "headBeforeAccept": true,
+          "frameShowsProvisional": true
+        }
+      },
+      {
+        "step": "reject",
+        "expect": {
+          "provisional": [],
+          "rejectionCode": "action.stale",
+          "rejectionTraceId": "trace-reject-w2"
+        }
+      }
+    ],
+    "queueMediation": {
+      "observerFramesBeforeDrain": 0,
+      "observerFramesAfterDrain": 1
+    },
+    "authorityTiers": {
+      "uiLocalKey": "composer-draft",
+      "uiLocalValue": {
+        "text": "typed but not sent"
+      },
+      "expect": {
+        "uiLocalSyncedToChannel": false,
+        "channelStateLacksUiLocalKey": true
+      }
+    },
+    "ordinalDiscipline": {
+      "ordinal": 1,
+      "expect": {
+        "accepted": false,
+        "messageContains": true
+      }
+    },
+    "cleanup": {
+      "peersRemaining": 0,
+      "sessionsRemaining": 0,
+      "connectionsRemaining": 0,
+      "fdDelta": 0,
+      "socketsRemaining": 0
+    }
+  },
+  "stale": {
+    "requirements": [
+      "AVUI-AHP-011"
+    ],
+    "cases": [
+      {
+        "name": "base-behind-head",
+        "setup": [
+          {
+            "clientId": "C1",
+            "ordinal": 1,
+            "baseSequence": 0,
+            "kind": "message.append",
+            "payload": {
+              "id": "s1",
+              "text": "one"
+            }
+          },
+          {
+            "clientId": "C1",
+            "ordinal": 2,
+            "baseSequence": 1,
+            "kind": "message.append",
+            "payload": {
+              "id": "s2",
+              "text": "two"
+            }
+          }
+        ],
+        "submit": {
+          "clientId": "C2",
+          "ordinal": 1,
+          "baseSequence": 1,
+          "kind": "message.append",
+          "payload": {
+            "id": "s3",
+            "text": "late"
+          }
+        },
+        "expect": {
+          "accepted": false,
+          "code": "action.stale",
+          "retryable": true,
+          "currentHead": 2
+        }
+      },
+      {
+        "name": "precondition-invalidated",
+        "setup": [
+          {
+            "clientId": "C1",
+            "ordinal": 1,
+            "baseSequence": 0,
+            "kind": "message.append",
+            "payload": {
+              "id": "p1",
+              "text": "will retract"
+            }
+          },
+          {
+            "clientId": "C1",
+            "ordinal": 2,
+            "baseSequence": 1,
+            "kind": "message.retract",
+            "payload": {
+              "id": "p1"
+            }
+          }
+        ],
+        "submit": {
+          "clientId": "C2",
+          "ordinal": 1,
+          "baseSequence": 2,
+          "kind": "message.retract",
+          "payload": {
+            "id": "p1"
+          }
+        },
+        "expect": {
+          "accepted": false,
+          "code": "action.stale",
+          "retryable": true,
+          "currentHead": 2
+        }
+      }
+    ],
+    "clientRollback": {
+      "requirements": [
+        "AVUI-AHP-011"
+      ],
+      "propose": {
+        "kind": "message.append",
+        "payload": {
+          "id": "r1",
+          "text": "doomed"
+        }
+      },
+      "rejectWith": {
+        "code": "action.stale",
+        "currentHead": 0
+      },
+      "expect": {
+        "provisionalBeforeReject": [
+          {
+            "clientId": "C1",
+            "ordinal": 1
+          }
+        ],
+        "provisionalAfterReject": [],
+        "stateAfterReject": {
+          "messages": [],
+          "system": []
+        },
+        "rejectionsRecorded": 1,
+        "rejectionSurfacesTraceId": "trace-stale-rollup"
+      }
+    }
+  },
+  "reconnect": {
+    "requirements": [
+      "AVUI-AHP-010",
+      "AVUI-AHP-014"
+    ],
+    "source": "tests/ahp/reconnect_corpus.json",
+    "grace": {
+      "loseAtMs": 60000,
+      "reconnectAtMs": 65000,
+      "exhaustAtMs": 95000
+    },
+    "expect": {
+      "finalHead": 132,
+      "finalState": {
+        "messages": [
+          {
+            "id": "d1",
+            "text": "hi from D",
+            "origin": {
+              "clientId": "D",
+              "ordinal": 1
+            }
+          },
+          {
+            "id": "d2",
+            "text": "second",
+            "origin": {
+              "clientId": "D",
+              "ordinal": 2
+            }
+          },
+          {
+            "id": "c9",
+            "text": "hello",
+            "origin": {
+              "clientId": "C",
+              "ordinal": 9
+            }
+          }
+        ],
+        "system": []
+      },
+      "provisionalOrdinals": [],
+      "rejectedOrdinals": [
+        10
+      ],
+      "resubmissions": [
+        {
+          "outcome": "accepted",
+          "sequence": 132
+        },
+        {
+          "outcome": "stale",
+          "code": "action.stale",
+          "retryable": true,
+          "currentHead": 132
+        }
+      ]
+    },
+    "cleanup": {
+      "peersRemaining": 0,
+      "sessionsRemaining": 0,
+      "connectionsRemaining": 0,
+      "fdDelta": 0,
+      "socketsRemaining": 0
+    }
+  },
+  "transports": {
+    "requirements": [
+      "AVUI-AHP-013",
+      "AVUI-CTL-019",
+      "AVUI-CTL-020"
+    ],
+    "ipc": {
+      "clientId": "ipc-canvas",
+      "platformBinding": "unix-domain-socket",
+      "expect": {
+        "negotiatedVersion": "0.8.0",
+        "attached": true,
+        "finalState": {
+          "messages": [
+            {
+              "id": "ipc1",
+              "text": "over ipc",
+              "origin": {
+                "clientId": "ipc-canvas",
+                "ordinal": 1
+              }
+            }
+          ],
+          "system": []
+        },
+        "provisionalAfterAccept": [],
+        "networkTcpListenersOpened": 0,
+        "framing": "4-byte-big-endian-length-prefix",
+        "sameUserCheck": "passed",
+        "refusedWhenCredentialMismatched": true
+      }
+    },
+    "wss": {
+      "clientId": "wss-canvas",
+      "originLabel": "wss://127.0.0.1/ahp",
+      "token": "ac14-opaque-bearer-token",
+      "wrongToken": "ac14-wrong-token",
+      "expect": {
+        "plaintextRefused": true,
+        "wrongTokenStatus": "401",
+        "negotiatedVersion": "0.8.0",
+        "attached": true,
+        "identityName": "ac14-remote",
+        "secretsInViews": false,
+        "finalState": {
+          "messages": [
+            {
+              "id": "w1",
+              "text": "over wss",
+              "origin": {
+                "clientId": "wss-canvas",
+                "ordinal": 1
+              }
+            }
+          ],
+          "system": []
+        },
+        "provisionalAfterAccept": []
+      }
+    },
+    "cleanup": {
+      "peersRemaining": 0,
+      "sessionsRemaining": 0,
+      "connectionsRemaining": 0,
+      "fdDelta": 0,
+      "socketsRemaining": 0
+    }
+  },
+  "oversight": {
+    "requirements": [
+      "AVUI-AHP-014",
+      "AVUI-CTL-020"
+    ],
+    "clientIds": [
+      "watcher-1",
+      "watcher-2"
+    ],
+    "grace": {
+      "loseAtMs": 1000,
+      "sweepBeforeDeadlineMs": 25000,
+      "sweepAfterDeadlineMs": 35000
+    },
+    "auditTraceIds": [
+      "trace-oversight-a1",
+      "trace-oversight-a2"
+    ],
+    "expect": {
+      "peerViewsWhileConnected": [
+        {
+          "clientId": "watcher-1",
+          "state": "ACTIVE",
+          "inGrace": false,
+          "subscriptions": 1,
+          "negotiatedVersion": "0.8.0"
+        },
+        {
+          "clientId": "watcher-2",
+          "state": "ACTIVE",
+          "inGrace": false,
+          "subscriptions": 1,
+          "negotiatedVersion": "0.8.0"
+        }
+      ],
+      "inGraceView": {
+        "clientId": "watcher-1",
+        "state": "ACTIVE",
+        "inGrace": true
+      },
+      "peerViewsCarrySessionAndVersion": true,
+      "secretsInViews": false,
+      "sweepBeforeDeadline": 0,
+      "sweepAfterDeadline": 1,
+      "peersAfterSweep": 0,
+      "goodbyeLeaves": 1,
+      "auditTraceIds": [
+        "trace-oversight-a1",
+        "trace-oversight-a2"
+      ]
+    },
+    "cleanup": {
+      "peersRemaining": 0,
+      "sessionsRemaining": 0,
+      "connectionsRemaining": 0,
+      "fdDelta": 0,
+      "socketsRemaining": 0
+    }
+  }
+}
