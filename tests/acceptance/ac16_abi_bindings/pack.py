@@ -156,7 +156,7 @@ def _bounded(text: str) -> str:
 
 
 def _record_result(
-    evidence: "_Evidence | BoundedArtifactDir",
+    evidence: _Evidence | BoundedArtifactDir,
     name: str,
     result: Any,
 ) -> None:

@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from framework.registry import ScenarioRegistry
 from framework.runner import run_scenario
 
