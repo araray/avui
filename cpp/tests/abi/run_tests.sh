@@ -24,7 +24,11 @@ GEN_INCLUDE="${AVUI_GENERATED_INCLUDE:-}"
 mkdir -p "$BUILD/obj"
 
 YAML_LIB=""
-for candidate in /lib/x86_64-linux-gnu/libyaml-cpp.so.0.7 \
+# ldconfig knows the platform's multiarch location (aarch64, x86_64, ...);
+# the hardcoded paths cover hosts where ldconfig output is unusable.
+_LDCONFIG=$(command -v ldconfig || echo /sbin/ldconfig)
+for candidate in $("$_LDCONFIG" -p 2>/dev/null | awk '/libyaml-cpp[.]so/ {print $NF}' | sort -u) \
+    /lib/x86_64-linux-gnu/libyaml-cpp.so.0.7 \
     /usr/lib/x86_64-linux-gnu/libyaml-cpp.so /usr/lib/libyaml-cpp.so; do
     if [ -e "$candidate" ]; then YAML_LIB="$candidate"; break; fi
 done
@@ -33,24 +37,37 @@ YAML_DIR=""
 RPATH_LINK=()
 [ -n "$YAML_DIR" ] && RPATH_LINK=(-Wl,-rpath-link,"$YAML_DIR")
 
+# The standalone compile needs the same nlohmann (>= 3.12, string_view
+# operator[]) the CMake builds resolve; prefer the homebrew tree when the
+# system one is older. AVUI_ABI_EXTRA_INCLUDES adds more -isystem dirs.
+# compile_one runs under `xargs bash -c`, so this must be a plain
+# exported string — bash arrays do not survive the boundary.
+EXTRA_SYS=""
+_extra="${AVUI_ABI_EXTRA_INCLUDES:-}"
+for dir in /home/linuxbrew/.linuxbrew/include ${_extra//:/ }; do
+    [ -n "$dir" ] && [ -d "$dir/nlohmann" ] && EXTRA_SYS="$EXTRA_SYS -isystem $dir"
+done
+export EXTRA_SYS
+
 compile_one() {
     src="$1"
     obj="$BUILD/obj/$(echo "$src" | tr '/' '_').o"
     [ -f "$obj" ] && [ "$obj" -nt "$src" ] && return 0
     extra=()
     case "$src" in
-        cpp/src/config/*|cpp/src/control/*)
+        cpp/src/config/*|cpp/src/control/*|cpp/src/i18n/*)
             [ -n "$GEN_INCLUDE" ] && extra+=(-I "$GEN_INCLUDE") || return 0 ;;
     esac
+    # shellcheck disable=SC2086 — EXTRA_SYS is deliberately word-split
     g++ -std=c++17 -O1 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden \
-        -I cpp/include "${extra[@]}" -c "$src" -o "$obj"
+        -I cpp/include "${extra[@]}" $EXTRA_SYS -c "$src" -o "$obj"
 }
 export -f compile_one
 export BUILD GEN_INCLUDE
 
 find cpp/src -name '*.cpp' \
     | grep -v -e unicode_impl_icu -e ucd_icu -e worker_process_windows \
-    | xargs -P "$(nproc)" -n 1 bash -c 'compile_one "$0"'
+    | xargs -P "${AVUI_ABI_JOBS:-4}" -n 1 bash -c 'compile_one "$0"' 
 
 echo "== link libavui_c_test.so"
 g++ -shared -fvisibility=hidden -o "$BUILD/libavui_c_test.so" \
@@ -131,7 +148,8 @@ print('manifest determinism and additive/dual-major simulation OK')
 PYEOF
 
 echo "== gtest conformance suite"
-g++ -std=c++17 -O1 -Wall -Wextra -Wno-mismatched-new-delete -I cpp/include \
+# shellcheck disable=SC2086 — EXTRA_SYS is deliberately word-split
+g++ -std=c++17 -O1 -Wall -Wextra -Wno-mismatched-new-delete -I cpp/include $EXTRA_SYS \
     -c cpp/tests/abi/test_abi.cpp -o "$BUILD/test_abi.o"
 g++ -o "$BUILD/test_abi" "$BUILD/test_abi.o" -L"$BUILD" -l:libavui_c_test.so \
     -lgtest -lgtest_main -lpthread -Wl,-rpath,"$BUILD" "${RPATH_LINK[@]}"
