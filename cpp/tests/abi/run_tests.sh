@@ -24,7 +24,10 @@ GEN_INCLUDE="${AVUI_GENERATED_INCLUDE:-}"
 mkdir -p "$BUILD/obj"
 
 YAML_LIB=""
-for candidate in /lib/x86_64-linux-gnu/libyaml-cpp.so.0.7 \
+# ldconfig knows the platform's multiarch location (aarch64, x86_64, ...);
+# the hardcoded paths cover hosts where ldconfig output is unusable.
+for candidate in $(ldconfig -p 2>/dev/null | awk '/libyaml-cpp\\.so/ {print $NF}' | sort -u) \
+    /lib/x86_64-linux-gnu/libyaml-cpp.so.0.7 \
     /usr/lib/x86_64-linux-gnu/libyaml-cpp.so /usr/lib/libyaml-cpp.so; do
     if [ -e "$candidate" ]; then YAML_LIB="$candidate"; break; fi
 done
