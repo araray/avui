@@ -1,0 +1,37 @@
+# AVUI user guides
+
+This directory holds the AVUI user-facing guide set. Guides describe the
+implementation as it exists in this repository; every command shown was
+executed against this tree. Normative statements live only in
+`docs/specs/` — when a guide and a specification chapter disagree, the
+specification wins and the guide is a bug.
+
+| Guide | Contents |
+|---|---|
+| [Getting started](getting-started.md) | Choosing between the declarative runner, AVUI/C++, and AVUI/Python; installing (minimal and full); building your first substantial application in each mode |
+| [Concepts](concepts.md) | Architecture and invariants: the Application/View/Widget/Provider/Command model, execution modes, lifecycle state machines, the single-writer rule, bounded ownership, structured failures, determinism, and the trust/capability model |
+| [Usage](usage.md) | Authoring declarative applications, embedding AVUI as a library (C++ and Python), lifecycle and single-writer rules in practice, headless testing, backends and degradation |
+| [CLI reference](cli.md) | The complete command-line surface of both entry points (`avui` and `avui-run`): commands, flags, exit codes, and JSON output shapes |
+| [Troubleshooting](troubleshooting.md) | Common diagnostics, broken terminals, crash reports, degraded environments, and where state lives |
+
+Companion documents outside this directory:
+
+- [`examples/README.md`](../../examples/README.md) — the executable
+  example gallery (declarative dashboards, Python and C++ library
+  programs).
+- [`docs/portability.md`](../portability.md) — degraded-environment behavior
+  in depth (color/terminal ladder, geometry limits, pipes).
+- [`docs/crash_recovery.md`](../crash_recovery.md) — crash reports, safe
+  mode, and terminal restoration.
+- [`docs/config_migration.md`](../config_migration.md) — migrating legacy
+  AVUI/AVUI2 configuration documents.
+- [`docs/python_errors.md`](../python_errors.md),
+  [`docs/python_workers.md`](../python_workers.md), and
+  [`docs/python_api_surface.md`](../python_api_surface.md) — Python-side
+  details.
+- [`docs/repl_adapter_plugins.md`](../repl_adapter_plugins.md) — optional
+  REPL adapter plugins.
+
+The reference-application set specified in `docs/specs/
+15-acceptance-roadmap-migration.md` (Table 16.14) is being added under
+`examples/`; the gallery index above lists everything available today.
