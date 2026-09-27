@@ -1,0 +1,24 @@
+         Fleet capacity — zero-code declarative dashboard (avui.app/v1)
+                                   codename …
+┌ Storage capacity ──────────┐│┌ Recent repairs ───────────────────────────────┐
+│                            │││                                               │
+│ ░░░░░░░░░░Used 0░░░░░░░░░░ │││ (empty)                                       │
+│                            │││                                               │
+└────────────────────────────┘││                                               │
+                              ││                                               │
+┌ Fleet health ──────────────┐││                                               │
+│                            │││                                               │
+│ loading…                   │││                                               │
+│                            │││                                               │
+└────────────────────────────┘││                                               │
+                              ││                                               │
+health …                      ││                                               │
+                              ││                                               │
+                              ││                                               │
+                              ││                                               │
+                              ││                                               │
+                              ││                                               │
+                              ││                                               │
+                              ││                                               │
+                              │└ Upsert binding over a bounded table model ────┘
+build release-2026-09 static / test / file providers · model+widget… Ctrl+X quit

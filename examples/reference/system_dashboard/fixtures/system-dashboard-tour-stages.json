@@ -1,0 +1,81 @@
+{
+  "application": "avui-reference-system-dashboard",
+  "scenario": "tour",
+  "families": [
+    "AC-RENDER",
+    "AC-DATA",
+    "AC-PERF"
+  ],
+  "stages": [
+    {
+      "name": "loading",
+      "cpu": "loading",
+      "memory": "loading",
+      "history": 0,
+      "dropped": 0
+    },
+    {
+      "name": "good",
+      "cpu": "normal",
+      "memory": "normal",
+      "history": 1,
+      "dropped": 0
+    },
+    {
+      "name": "degraded",
+      "cpu": "degraded",
+      "memory": "normal",
+      "history": 4,
+      "dropped": 0
+    },
+    {
+      "name": "error-backoff",
+      "cpu": "degraded",
+      "memory": "normal",
+      "history": 7,
+      "dropped": 0
+    },
+    {
+      "name": "recovered",
+      "cpu": "normal",
+      "memory": "normal",
+      "history": 8,
+      "dropped": 2
+    },
+    {
+      "name": "memory-error",
+      "cpu": "normal",
+      "memory": "error",
+      "history": 8,
+      "dropped": 3
+    },
+    {
+      "name": "focused+scrolled",
+      "cpu": "normal",
+      "memory": "error",
+      "history": 8,
+      "dropped": 3
+    },
+    {
+      "name": "stale",
+      "cpu": "stale",
+      "memory": "error",
+      "history": 8,
+      "dropped": 21
+    },
+    {
+      "name": "too-small",
+      "cpu": "stale",
+      "memory": "error",
+      "history": 8,
+      "dropped": 21
+    },
+    {
+      "name": "recovered-size",
+      "cpu": "stale",
+      "memory": "error",
+      "history": 8,
+      "dropped": 21
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "application": "avui-reference-log-viewer",
+  "scenario": "tour",
+  "families": [
+    "AC-DATA",
+    "AC-SEC"
+  ],
+  "stages": [
+    {
+      "name": "empty",
+      "visible": 0,
+      "retained": 0,
+      "dropped": 0,
+      "filter": "",
+      "filter_error": "",
+      "provider": "CREATED",
+      "health": "health: starting"
+    },
+    {
+      "name": "loading",
+      "visible": 0,
+      "retained": 0,
+      "dropped": 0,
+      "filter": "",
+      "filter_error": "",
+      "provider": "READY",
+      "health": "health: starting"
+    },
+    {
+      "name": "streaming",
+      "visible": 12,
+      "retained": 12,
+      "dropped": 0,
+      "filter": "",
+      "filter_error": "",
+      "provider": "READY",
+      "health": "good"
+    },
+    {
+      "name": "filtered",
+      "visible": 3,
+      "retained": 18,
+      "dropped": 0,
+      "filter": "ERROR|token",
+      "filter_error": "",
+      "provider": "READY",
+      "health": "good"
+    },
+    {
+      "name": "budget-exceeded",
+      "visible": 0,
+      "retained": 19,
+      "dropped": 0,
+      "filter": "^(a+)+b",
+      "filter_error": "filter pattern exceeded the per-item budget",
+      "provider": "READY",
+      "health": "good"
+    },
+    {
+      "name": "health-degraded",
+      "visible": 24,
+      "retained": 24,
+      "dropped": 5,
+      "filter": "",
+      "filter_error": "",
+      "provider": "DEGRADED",
+      "health": "good"
+    },
+    {
+      "name": "flood",
+      "visible": 24,
+      "retained": 24,
+      "dropped": 45,
+      "filter": "",
+      "filter_error": "",
+      "provider": "READY",
+      "health": "recovered"
+    },
+    {
+      "name": "scrolled-top",
+      "visible": 24,
+      "retained": 24,
+      "dropped": 47,
+      "filter": "",
+      "filter_error": "",
+      "provider": "READY",
+      "health": "recovered"
+    },
+    {
+      "name": "too-small",
+      "visible": 24,
+      "retained": 24,
+      "dropped": 47,
+      "filter": "",
+      "filter_error": "",
+      "provider": "READY",
+      "health": "recovered"
+    },
+    {
+      "name": "recovered",
+      "visible": 24,
+      "retained": 24,
+      "dropped": 47,
+      "filter": "",
+      "filter_error": "",
+      "provider": "READY",
+      "health": "recovered"
+    }
+  ],
+  "export": {
+    "status": "completed",
+    "rows": 24,
+    "redacted": 0,
+    "excluded": 4
+  }
+}

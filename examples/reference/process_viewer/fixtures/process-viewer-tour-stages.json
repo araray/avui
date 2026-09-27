@@ -1,0 +1,208 @@
+{
+  "application": "avui-reference-process-viewer",
+  "scenario": "tour",
+  "families": [
+    "AC-DATA",
+    "AC-INPUT"
+  ],
+  "stages": [
+    {
+      "name": "empty",
+      "provider": "CREATED",
+      "presentation": "empty",
+      "rows": 0,
+      "visible": 0,
+      "filter": "",
+      "sort": "",
+      "selection": [],
+      "cursor": null
+    },
+    {
+      "name": "loading",
+      "provider": "READY",
+      "presentation": "empty",
+      "rows": 0,
+      "visible": 0,
+      "filter": "",
+      "sort": "",
+      "selection": [],
+      "cursor": null
+    },
+    {
+      "name": "populated",
+      "provider": "READY",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "",
+      "selection": [],
+      "cursor": 1000
+    },
+    {
+      "name": "sorted",
+      "provider": "READY",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "cpu:desc+pid:asc",
+      "selection": [],
+      "cursor": 1000
+    },
+    {
+      "name": "selected",
+      "provider": "READY",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "cpu:desc+pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    },
+    {
+      "name": "re-sorted",
+      "provider": "READY",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    },
+    {
+      "name": "filtered",
+      "provider": "READY",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 3,
+      "filter": "avui",
+      "sort": "pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    },
+    {
+      "name": "updated",
+      "provider": "READY",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    },
+    {
+      "name": "degraded-sample",
+      "provider": "READY",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    },
+    {
+      "name": "probe-timeout",
+      "provider": "DEGRADED",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    },
+    {
+      "name": "recovered",
+      "provider": "READY",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    },
+    {
+      "name": "stale",
+      "provider": "STALE",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    },
+    {
+      "name": "cancelled",
+      "provider": "STOPPED",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    },
+    {
+      "name": "too-small",
+      "provider": "STOPPED",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    },
+    {
+      "name": "recovered-size",
+      "provider": "STOPPED",
+      "presentation": "normal",
+      "rows": 8,
+      "visible": 8,
+      "filter": "",
+      "sort": "pid:asc",
+      "selection": [
+        1005,
+        1006
+      ],
+      "cursor": 1005
+    }
+  ]
+}
