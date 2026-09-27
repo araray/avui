@@ -17,12 +17,24 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 OUT="${AVUI_RUST_NATIVE_DIR:-$HERE/../target/native}"
 mkdir -p "$OUT/obj"
 
+# i18n/messages.cpp needs the generated catalog header (B06); compile it
+# with the generated include so the archive keeps the embedded-catalog
+# symbols. Exported as a plain string because compile_one runs under xargs.
+GEN_INCLUDE="${AVUI_GENERATED_INCLUDE:-}"
+export GEN_INCLUDE
+
 compile_one() {
     src="$1"
     obj="$OUT/obj/$(echo "${src#cpp/src/}" | tr '/' '_').o"
     [ -f "$obj" ] && [ "$obj" -nt "$src" ] && return 0
+    extra=""
+    case "$src" in
+        cpp/src/config/*|cpp/src/control/*|cpp/src/i18n/*)
+            [ -n "$GEN_INCLUDE" ] && extra="-I $GEN_INCLUDE" || return 0 ;;
+    esac
+    # shellcheck disable=SC2086 — $extra is deliberately word-split
     g++ -std=c++17 -O1 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden \
-        -DAVUI_C_BUILDING_LIBRARY -I "$ROOT/cpp/include" -c "$ROOT/$src" -o "$obj"
+        -DAVUI_C_BUILDING_LIBRARY -I "$ROOT/cpp/include" $extra -c "$ROOT/$src" -o "$obj"
 }
 export -f compile_one
 export OUT ROOT
@@ -31,7 +43,7 @@ cd "$ROOT"
 find cpp/src -name '*.cpp' \
     | grep -v -e 'cpp/src/config/' -e 'cpp/src/control/' \
               -e unicode_impl_icu -e ucd_icu -e worker_process_windows \
-    | xargs -P "$(nproc)" -n 1 bash -c 'compile_one "$0"'
+    | xargs -P "${AVUI_ABI_JOBS:-4}" -n 1 bash -c 'compile_one "$0"'
 
 rm -f "$OUT/libavui_c.a"
 ar rcs "$OUT/libavui_c.a" "$OUT"/obj/*.o

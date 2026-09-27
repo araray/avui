@@ -353,10 +353,14 @@ def _rust_smoke_scenario() -> ScenarioDefinition:
         state: dict[str, Any] = {}
 
         def build_native(context: Any) -> None:
+            environment = harness.clean_cmake_env()
+            environment["AVUI_GENERATED_INCLUDE"] = str(
+                NATIVE_BUILD_DIR / "cpp" / "generated",
+            )
             result = harness.run(
                 ["bash", str(REPO_ROOT / "bindings" / "rust" / "scripts" / "build_native.sh")],
                 cwd=REPO_ROOT,
-                env=harness.clean_cmake_env(),
+                env=environment,
                 timeout=3600.0,
             )
             _record_result(artifacts, "rust-build-native", result)
