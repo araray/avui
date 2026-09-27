@@ -60,7 +60,7 @@ Entry criteria:
 | Criterion | Verdict | Evidence |
 |---|---|---|
 | Files 00–02 ratified | Currently reconstructed | Files present from `cc909831` (2026-08-25 21:09) in `1.0.0-draft.0` draft status; "ratified" is a writing-pipeline state that has no in-repo record. The writing swarm's Stage 4 pass is dated 2026-09-01 inside the files' own version-history blocks. |
-| ID ledger and corpus tooling stubbed | Missing at phase time; currently reconstructed | The requirement ledger and mechanical auditor only exist since B00-D5 (`31d73ce2`/`3d662404`, 2026-09-03), now `docs/audit/requirement-ledger.json` (PASS, 670 IDs). At the time only the M0 commit `133495f8` (2026-08-25 21:08) existed — before the spec import. |
+| ID ledger and corpus tooling stubbed | Missing at phase time; currently reconstructed | The requirement ledger and mechanical auditor only exist since B00-D5 (`31d73ce2` auditor + `9aa7a50a` tests, 2026-09-03), now `docs/audit/requirement-ledger.json` (PASS, 670 IDs). At the time only the M0 commit `133495f8` (2026-08-25 21:08) existed — before the spec import. |
 
 Exit criteria:
 
