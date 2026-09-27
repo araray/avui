@@ -224,3 +224,43 @@ def test_probe_cache_is_atomic_bounded_and_rejects_unsafe_files(
     cache.write_text(json.dumps({"version": 2, "entries": {}}))
     assert load_probe_cache(cache, "xterm-256color") is None
     assert load_probe_cache(cache, "x" * 257) is None
+
+
+def test_clicolor_force_forces_color_past_no_color() -> None:
+    profile = discovered(
+        environment={
+            "TERM": "xterm-256color",
+            "NO_COLOR": "1",
+            "CLICOLOR_FORCE": "1",
+        },
+        terminfo=TerminfoHints(
+            available=True,
+            colors=256,
+            cursor_control=True,
+            italic=False,
+            mouse=True,
+        ),
+    )
+    assert profile.color.level is ColorLevel.COLORS_256
+    assert not profile.color.no_color
+
+
+def test_clicolor_force_zero_value_is_absent() -> None:
+    profile = discovered(
+        environment={
+            "TERM": "xterm-256color",
+            "NO_COLOR": "1",
+            "CLICOLOR_FORCE": "0",
+        },
+    )
+    assert profile.color.level is ColorLevel.MONO
+    assert profile.color.no_color
+
+
+def test_clicolor_force_does_not_beat_the_dumb_terminal_contract() -> None:
+    profile = discovered(
+        environment={"TERM": "dumb", "CLICOLOR_FORCE": "1"},
+    )
+    assert profile.color.level is ColorLevel.MONO
+    assert not profile.color.no_color
+    assert not profile.output.cursor_control

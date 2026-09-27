@@ -438,6 +438,8 @@ def discover_profile(
             ),
         )
         environment_contributed = True
+    forced_color = environment.get("CLICOLOR_FORCE") not in (None, "", "0")
+    color_before_no_color = profile.color
     if "NO_COLOR" in environment:
         profile = replace(
             profile,
@@ -445,6 +447,22 @@ def discover_profile(
                 profile.color,
                 level=ColorLevel.MONO,
                 no_color=True,
+            ),
+        )
+        environment_contributed = True
+    if forced_color:
+        # CLICOLOR_FORCE forces color past NO_COLOR (AVUI-STY-004); the
+        # level stays what the terminal signals derived above, elevated to
+        # the base ANSI set when those signals were themselves monochrome.
+        forced_level = color_before_no_color.level
+        if forced_level is ColorLevel.MONO:
+            forced_level = ColorLevel.COLORS_16
+        profile = replace(
+            profile,
+            color=replace(
+                profile.color,
+                level=forced_level,
+                no_color=False,
             ),
         )
         environment_contributed = True
