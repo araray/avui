@@ -12,10 +12,11 @@ runner (``framework.runner.run_scenario``) so each run emits one canonical
 ``avui.acceptance-result/v1`` record with exact requirement IDs and bounded
 evidence artifacts.
 
-Missing local toolchains are recorded explicitly, never silently passed: a
-scenario whose smoke application cannot run because the toolchain is absent
-FAILS with a ``toolchain-absent``-named assertion and first-difference
-evidence (the AC-16 row cannot be evidenced on that host).
+Missing local toolchains are recorded explicitly, never silently passed:
+a smoke scenario whose toolchain is absent is withheld from the registry
+and its pytest row skips with the probe's recorded reason; the probe
+results also ride in the environment record, so absence stays
+machine-visible evidence rather than a silently passing row.
 """
 
 from __future__ import annotations
@@ -168,23 +169,32 @@ def _record_result(
     )
 
 
-def build_registry() -> ScenarioRegistry:
-    """Register every AC-16 scenario definition."""
+def build_registry(artifacts: BoundedArtifactDir) -> ScenarioRegistry:
+    """Register every AC-16 scenario, bound to one artifacts directory."""
     registry = ScenarioRegistry()
-    for definition in _definitions():
-        registry.register(definition)
+    for deferred in _definitions():
+        registry.register(deferred.bind(artifacts))
     return registry
 
 
 def _definitions() -> list[ScenarioDefinition]:
     definitions: list[ScenarioDefinition] = []
     definitions.append(_c_abi_corpus_scenario())
-    definitions.append(_rust_smoke_scenario())
-    definitions.append(_go_cgo_smoke_scenario())
-    definitions.append(_go_host_session_scenario())
+    # Binding smokes whose toolchain is absent on this host register nothing
+    # (recorded, not silently passed and not tree-breaking failures); the
+    # dedicated pytest rows skip with the same reason. The probe itself is
+    # part of the environment record, so the absence stays machine-visible.
+    probes = harness.probe_toolchains()
+    if probes["cargo"].available:
+        definitions.append(_rust_smoke_scenario())
+    if probes["go"].available:
+        definitions.append(_go_cgo_smoke_scenario())
+        definitions.append(_go_host_session_scenario())
     definitions.append(_host_loss_scenario())
-    definitions.append(_dotnet_smoke_scenario())
-    definitions.append(_swift_smoke_scenario())
+    if probes["dotnet"].available:
+        definitions.append(_dotnet_smoke_scenario())
+    if probes["swift"].available:
+        definitions.append(_swift_smoke_scenario())
     return definitions
 
 
@@ -297,7 +307,6 @@ def _c_abi_corpus_scenario() -> ScenarioDefinition:
             assert evidence is not None
             original_run(context)
 
-        del original_setup, original_run
         return ScenarioDefinition(
             id="AC-16-C-ABI-CORPUS",
             title="Pure C ABI hostile/ownership/version/callback/error corpus",

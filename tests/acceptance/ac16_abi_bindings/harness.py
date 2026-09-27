@@ -22,6 +22,21 @@ from typing import Any
 PACK_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = PACK_ROOT.parents[2]
 NATIVE_BUILD_DIR = REPO_ROOT / "build-s9"
+
+
+def native_build_ready() -> bool:
+    """True when the C ABI archives from a previous build are present."""
+
+    return all(
+        (NATIVE_BUILD_DIR / "cpp" / f"lib{target}.a").is_file()
+        for target in (
+            "avui_core",
+            "avui_config",
+            "avui_terminal",
+            "avui_adapters",
+            "avui_c",
+        )
+    )
 HOST_CHILD_BUILD_DIR = REPO_ROOT / "build-s9-hostchild"
 
 # The session LD_LIBRARY_PATH breaks this host's CMake module lookup; the
@@ -79,7 +94,7 @@ def ensure_native_build() -> dict[str, Any]:
     """
 
     targets = ["avui_core", "avui_config", "avui_terminal", "avui_adapters", "avui_c"]
-    wanted = [NATIVE_BUILD_DIR / f"lib{t}.a" for t in targets]
+    wanted = [NATIVE_BUILD_DIR / "cpp" / f"lib{t}.a" for t in targets]
     generated = NATIVE_BUILD_DIR / "cpp" / "generated"
     if all(path.is_file() for path in wanted) and generated.is_dir():
         return {"configured": True, "built": True, "reused": True}
