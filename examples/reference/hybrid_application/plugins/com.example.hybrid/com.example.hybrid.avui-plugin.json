@@ -1,0 +1,16 @@
+{
+  "schema": "avui.plugin-manifest/v1",
+  "name": "com.example.hybrid",
+  "version": "1.0.0",
+  "publisher": "example-labs",
+  "framework": ">=0.0.0",
+  "module": "plugin.py",
+  "entries": [
+    {
+      "name": "widget:com.example.hybrid-lamp",
+      "kind": "widgets",
+      "summary": "One-row status lamp widget for the hybrid shell.",
+      "configSchema": "avui:empty"
+    }
+  ]
+}
