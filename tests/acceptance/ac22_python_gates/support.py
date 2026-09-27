@@ -41,7 +41,9 @@ def nested_venvs_supported() -> bool:
     with tempfile.TemporaryDirectory(prefix="ac22-probe-") as root:
         try:
             venv_module.create(f"{root}/venv", with_pip=True)
-        except Exception:
+        except OSError:
+            # venv creation failing outright is an environment property we
+            # report, not an error to propagate
             return False
         probe = Path(root) / "venv" / "bin" / "python"
         if not probe.is_file():

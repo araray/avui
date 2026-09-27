@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -113,8 +112,7 @@ def _clean_installs_scenario() -> ScenarioDefinition:
             [
                 str(root / "extras" / "bin" / "python"),
                 "-c",
-                "from avui._extras import GATES;"
-                "print(','.join(sorted(GATES)))",
+                "from avui._extras import GATES; print(','.join(sorted(GATES)))",
             ],
             timeout=120.0,
         )
@@ -168,10 +166,6 @@ def _clean_installs_scenario() -> ScenarioDefinition:
 
 def _typing_gate_scenario() -> ScenarioDefinition:
     def typed_marker(context: ScenarioContext) -> None:
-        installed = Path(sys.executable).parent.parent
-        marker = (
-            installed / "avui" / "py.typed"
-        )  # editable/source layout shares the package
         source = REPOSITORY_ROOT / "python" / "avui" / "py.typed"
         context.assert_equal(
             "py-009-typed-package-marker",
