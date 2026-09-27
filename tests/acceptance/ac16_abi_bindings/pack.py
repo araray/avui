@@ -390,8 +390,14 @@ def _rust_smoke_scenario() -> ScenarioDefinition:
             state["failed_lines"] = result.stdout.count("test result: FAILED.")
             context.assert_equal(
                 "abi-011-cargo-test-suites-green",
-                {"exit": 0, "ok_suites_at_least": 2, "failed_suites": 0},
-                {"exit": result.returncode, "ok_suites_at_least": ok_lines, "failed_suites": state["failed_lines"]},
+                {"exit": 0, "meets_minimum_suites": True, "failed_suites": 0},
+                {
+                    "exit": result.returncode,
+                    # The minimum is a bound, not an exact count: platforms
+                    # with more optional suites must pass, not fail.
+                    "meets_minimum_suites": ok_lines >= 2,
+                    "failed_suites": state["failed_lines"],
+                },
             )
 
         def headless_example(context: Any) -> None:
