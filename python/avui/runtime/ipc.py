@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, IntEnum
 import json
 import math
@@ -783,10 +783,16 @@ class IpcHandshakeConfig:
     protocol: IpcProtocolVersion = IpcProtocolVersion()
     codecs: tuple[IpcPayloadCodec, ...] = (IpcPayloadCodec.JSON,)
     capabilities: tuple[str, ...] = ()
-    capability_min_minor: Mapping[str, int] = MappingProxyType({})
+    capability_min_minor: Mapping[str, int] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
     compression: bool = False
-    view_spec: Mapping[str, object] = MappingProxyType({})
-    config_subset: Mapping[str, object] = MappingProxyType({})
+    view_spec: Mapping[str, object] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    config_subset: Mapping[str, object] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
     def __post_init__(self) -> None:
         if not isinstance(self.protocol, IpcProtocolVersion):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 from threading import Lock
@@ -319,7 +319,9 @@ class _CapabilityOverride:
     remembered_policy: RememberedPolicyRegistry | None = None
     remembered_policy_id: str = ""
     operation: str = ""
-    arguments: Mapping[str, JsonValue] = MappingProxyType({})
+    arguments: Mapping[str, JsonValue] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
     def matches(self, grant: GrantId, resource: str) -> bool:
         if self.grant is not grant or self.resource != resource:
