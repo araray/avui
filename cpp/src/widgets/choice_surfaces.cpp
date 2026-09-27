@@ -242,7 +242,7 @@ class ChoicePopupPanel final : public Widget {
                             owner_.invoker_trace_id_ = context.event().trace_id;
                             owner_.submit_argument_entry();
                         }
-                    } else if (key == "Escape") {
+                    } else if (key == "Esc") {
                         owner_.clear_argument_entry();
                     } else if (key == "Backspace") {
                         owner_.erase_argument_cluster();
@@ -268,7 +268,7 @@ class ChoicePopupPanel final : public Widget {
                         owner_.invoker_trace_id_ = context.event().trace_id;
                         owner_.choose_cursor();
                     }
-                } else if (key == "Escape") {
+                } else if (key == "Esc") {
                     if (owner_.kind() != ChoiceSurfaceKind::Menu ||
                         !owner_.close_submenu()) {
                         context.dispatch_command("overlay.dismiss");

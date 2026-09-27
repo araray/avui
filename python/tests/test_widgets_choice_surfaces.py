@@ -344,7 +344,7 @@ def test_saturated_close_queue_hides_overlay_and_reopen_recovers() -> None:
             is PostResult.ACCEPTED
         )
 
-    harness.router.dispatch_input(harness.key("Escape"))
+    harness.router.dispatch_input(harness.key("Esc"))
     assert not select.popup_open
     assert len(harness.tree.roots) == 2
     stale = harness.tree.roots[1]
@@ -452,7 +452,7 @@ def test_nested_menu_keyboard_hover_typeahead_and_outside_dismissal() -> None:
 
     harness.router.dispatch_input(harness.key("Left"))
     assert menu.submenu_depth == 1
-    harness.router.dispatch_input(harness.key("Escape"))
+    harness.router.dispatch_input(harness.key("Esc"))
     assert menu.submenu_depth == 0
 
     harness.drain_and_arrange()
@@ -656,7 +656,7 @@ def test_palette_model_refresh_may_remove_itself_during_delivery() -> None:
     assert palette.open_popup()
     assert calls == 1
     assert palette.popup_open
-    harness.router.dispatch_input(harness.key("Escape"))
+    harness.router.dispatch_input(harness.key("Esc"))
 
 
 def test_overlay_dismiss_command_closes_active_popup() -> None:

@@ -260,7 +260,7 @@ TEST_F(DialogFixture, EscapeUsesCancelActionAndFailedDefaultStaysOpen) {
     EXPECT_FALSE(diagnostics.empty());
     EXPECT_NE(diagnostics.back().find("expected failure"), std::string::npos);
 
-    router.dispatch_input(key("Escape"));
+    router.dispatch_input(key("Esc"));
     EXPECT_EQ(cancellations, 1);
     EXPECT_FALSE(mounted.is_open());
     EXPECT_EQ(widget_events.back().payload["role"], "cancel");
@@ -443,7 +443,7 @@ TEST_F(DialogFixture, WidgetBodyIsClippedReparentedAndRestoreFallsBack) {
     EXPECT_TRUE(body_ptr->parent_widget()->clips_children());
 
     ASSERT_NE(tree->unmount("invoke"), nullptr);
-    router.dispatch_input(key("Escape"));
+    router.dispatch_input(key("Esc"));
     EXPECT_FALSE(mounted.is_open());
     EXPECT_EQ(focus.focused(), fallback);
     drain();
@@ -483,7 +483,7 @@ TEST_F(DialogFixture, SaturatedCloseHidesAndReopenOrOwnerUnmountRecovers) {
         message.fn = [] {};
         ASSERT_EQ(queue.post(std::move(message)), PostResult::Accepted);
     }
-    router.dispatch_input(key("Escape"));
+    router.dispatch_input(key("Esc"));
     EXPECT_FALSE(mounted.is_open());
     Widget* stale = tree->find(mounted.overlay_root_id());
     ASSERT_NE(stale, nullptr);
@@ -533,7 +533,7 @@ TEST_F(DialogFixture, RealButtonConfirmationCancelsThenAccepts) {
         tree->find("remove/__confirmation_dialog"));
     ASSERT_NE(confirmation, nullptr);
     ASSERT_TRUE(confirmation->is_open());
-    router.dispatch_input(key("Escape"));
+    router.dispatch_input(key("Esc"));
     drain();
     EXPECT_EQ(removals, 0);
     EXPECT_FALSE(mounted->busy());

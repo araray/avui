@@ -577,7 +577,7 @@ class _DialogPanel(Widget):
             key = _event_string(context, "key")
             repeat = _event_bool(context, "repeat")
             handled = True
-            if key == "Escape":
+            if key == "Esc":
                 if not repeat:
                     context.dispatch_command(
                         "overlay.dismiss"

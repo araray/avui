@@ -387,7 +387,7 @@ def test_failed_default_stays_open_then_escape_uses_cancel(harness: Harness) -> 
     harness.router.dispatch_input(harness.key("Enter"))
     assert dialog.is_open
     assert "expected failure" in harness.diagnostics[-1]
-    harness.router.dispatch_input(harness.key("Escape"))
+    harness.router.dispatch_input(harness.key("Esc"))
     assert cancellations == 1
     assert not dialog.is_open
     assert harness.widget_events[-1].payload["role"] == "cancel"
@@ -533,7 +533,7 @@ def test_resize_scroll_widget_body_reparent_and_accessibility(
     assert body.parent.identifier == "widget-body/__dialog_overlay/panel/body"
     assert body.parent.clips_children
     assert harness.tree.unmount("invoke") is harness.invoker
-    harness.router.dispatch_input(harness.key("Escape"))
+    harness.router.dispatch_input(harness.key("Esc"))
     assert harness.focus.focused is harness.fallback
     harness.drain()
     assert body.parent is widget_dialog
@@ -579,7 +579,7 @@ def test_action_assignment_is_atomic_and_saturated_close_recovers(
             )
             is PostResult.ACCEPTED
         )
-    harness.router.dispatch_input(harness.key("Escape"))
+    harness.router.dispatch_input(harness.key("Esc"))
     assert not dialog.is_open
     stale = harness.tree.find(dialog.overlay_root_id)
     assert stale is not None and stale.visibility is Visibility.HIDDEN
@@ -620,7 +620,7 @@ def test_real_button_confirmation_cancel_accept_and_unmount(harness: Harness) ->
     harness.drain()
     confirmation = harness.tree.find("remove/__confirmation_dialog")
     assert isinstance(confirmation, Dialog) and confirmation.is_open
-    harness.router.dispatch_input(harness.key("Escape"))
+    harness.router.dispatch_input(harness.key("Esc"))
     harness.drain()
     assert confirmation.lifecycle is Lifecycle.DISPOSED
     assert removals == 0 and not button.busy

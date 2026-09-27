@@ -387,7 +387,7 @@ class _ChoicePopupPanel(Widget):
                     if not repeat:
                         surface._invoker_trace_id = context.event.trace_id
                         surface._submit_argument_entry()
-                elif key == "Escape":
+                elif key == "Esc":
                     surface._clear_argument_entry()
                 elif key == "Backspace":
                     surface._erase_argument_cluster()
@@ -409,7 +409,7 @@ class _ChoicePopupPanel(Widget):
                 if not repeat:
                     surface._invoker_trace_id = context.event.trace_id
                     surface.choose_cursor()
-            elif key == "Escape":
+            elif key == "Esc":
                 if (
                     surface.kind is not ChoiceSurfaceKind.MENU
                     or not surface.close_submenu()
