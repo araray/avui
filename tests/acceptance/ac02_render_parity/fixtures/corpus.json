@@ -1,0 +1,71 @@
+{
+  "$schema": "avui.ac02-corpus/v1",
+  "kind": "render-parity-corpus",
+  "id": "ac02-render-parity",
+  "description": "AC-02 widget-composition x capability-profile corpus (file 15 Table 16.7 row AC-02). Compositions are implementation-neutral avui.app/v1 documents consumed identically by every realization; profiles declare the immutable per-frame capability profile the headless backend renders against; goldens are canonical avui.display/v1 artifacts committed beside this catalog (AVUI-TEST-031).",
+  "requirements": [
+    "AVUI-TEST-031",
+    "AVUI-REN-003",
+    "AVUI-REN-005",
+    "AVUI-REN-006",
+    "AVUI-BCK-006"
+  ],
+  "viewport": { "width": 80, "height": 24 },
+  "theme": "parity-truecolor",
+  "compositions": [
+    {
+      "id": "composition-dashboard",
+      "document": "composition-dashboard.yaml",
+      "surface": "dock/split/frame/label/progress-bar/list-view/status-bar with CJK text and an RGB-defaults inline theme"
+    },
+    {
+      "id": "composition-controls",
+      "document": "composition-controls.yaml",
+      "surface": "stack/frame/label/button/status-bar with combining marks, emoji, wide graphemes, and truncation"
+    }
+  ],
+  "profiles": [
+    {
+      "id": "TP-AC02-TRUECOLOR",
+      "colorLevel": "truecolor",
+      "noColor": false,
+      "utf8": true,
+      "glyphs": "light"
+    },
+    {
+      "id": "TP-AC02-256",
+      "colorLevel": "256",
+      "noColor": false,
+      "utf8": true,
+      "glyphs": "light"
+    },
+    {
+      "id": "TP-AC02-16",
+      "colorLevel": "16",
+      "noColor": false,
+      "utf8": true,
+      "glyphs": "light"
+    },
+    {
+      "id": "TP-AC02-8",
+      "colorLevel": "8",
+      "noColor": false,
+      "utf8": true,
+      "glyphs": "light"
+    },
+    {
+      "id": "TP-AC02-MONO",
+      "colorLevel": "mono",
+      "noColor": false,
+      "utf8": true,
+      "glyphs": "light"
+    },
+    {
+      "id": "TP-AC02-ASCII",
+      "colorLevel": "mono",
+      "noColor": false,
+      "utf8": false,
+      "glyphs": "ascii"
+    }
+  ]
+}

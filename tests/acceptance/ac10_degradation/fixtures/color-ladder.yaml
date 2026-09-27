@@ -1,0 +1,66 @@
+schema: avui.app/v1
+application:
+  name: Color Ladder Probe
+  id: com.example.ac10-ladder
+  profile: dashboard
+
+# AC-10 color-ladder fixture: an inline theme whose classes resolve to RGB
+# colors so every rung of the degradation ladder (truecolor -> 256 -> 16 ->
+# 8 -> mono, AVUI-STY-004) is observable in the committed display list, and
+# whose frame chrome carries box-drawing glyphs so the ASCII/utf8 glyph
+# rung is observable in the plain text (AVUI-STY-006 / AVUI-PORT-006).
+# Widget types stay inside the restricted profile so the same document also
+# loads on the TERM=dumb render-once path.
+
+themes:
+  - name: ladder-truecolor
+    styles:
+      defaults:
+        fg: {r: 204, g: 204, b: 204}
+        bg: {r: 12, g: 12, b: 20}
+      classes:
+        - {class: accent, style: {fg: {r: 255, g: 140, b: 0}}}
+        - {class: ok, style: {fg: {r: 72, g: 219, b: 143}}}
+        - {class: danger, style: {fg: {r: 248, g: 62, b: 52}}}
+      glyphs: {requested: light, sets: [ascii, light]}
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: act
+    children:
+      - type: frame
+        id: ladder-frame
+        title: Color ladder
+        padding: 0
+        children:
+          - type: stack
+            id: rows
+            axis: vertical
+            gap: 1
+            tracks: ["cells(1)", "cells(1)", "cells(1)", "cells(1)", fill]
+            children:
+              - type: label
+                id: base-label
+                text: "base default token"
+              - type: label
+                id: accent-label
+                classes: [accent]
+                text: "accent token"
+              - type: label
+                id: ok-label
+                classes: [ok]
+                text: "ok token"
+              - type: label
+                id: danger-label
+                classes: [danger]
+                text: "danger token"
+              - type: button
+                id: act
+                text: Act
+                command: command:quit

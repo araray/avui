@@ -1,0 +1,85 @@
+schema: avui.app/v1
+application:
+  name: Render Parity Dashboard
+  id: com.example.ac02-dashboard
+  profile: dashboard
+
+# Inline theme: RGB defaults flow into every cell style, so the committed
+# display-list goldens differ measurably along the capability-profile ladder
+# (truecolor -> 256 -> 16 -> 8 -> mono, AVUI-STY-004).
+themes:
+  - name: parity-truecolor
+    styles:
+      defaults:
+        fg: {r: 220, g: 50, b: 47}
+        bg: {r: 40, g: 42, b: 54}
+      glyphs: {requested: light, sets: [ascii, light]}
+
+models:
+  usage-percent:
+    type: scalar
+    value_type: float
+    value: 62.5
+  mounts:
+    type: keyed-list
+    key: label
+    values:
+      - {label: "/ root volume 你好"}
+      - {label: "/data spillover"}
+      - {label: "/srv archive naïve"}
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: mount-list
+    children:
+      - type: dock
+        id: root
+        edges: [top, fill, bottom]
+        extents: ["cells(1)", fill, "cells(1)"]
+        children:
+          - type: label
+            id: title
+            text: "容量 dashboard — 你好, naïve 世界"
+            align: center
+          - type: split
+            id: workspace
+            axis: horizontal
+            weights: [1, 2]
+            minima: [24, 48]
+            children:
+              - type: frame
+                id: usage-frame
+                title: Working set
+                footer: "scalar model"
+                padding: 1
+                children:
+                  - type: progress-bar
+                    id: usage-bar
+                    model: model:usage-percent
+                    min: 0
+                    max: 100
+                    label: "Allocated"
+              - type: frame
+                id: mounts-frame
+                title: Mount targets
+                footer: "inline model values"
+                padding: 1
+                children:
+                  - type: list-view
+                    id: mount-list
+                    items: model:mounts
+                    row_key: label
+                    selection: single
+                    show_count: true
+                    empty_text: "No mount targets"
+          - type: status-bar
+            id: status
+            fields:
+              - {id: mode, text: "parity corpus", width: flex}
+              - {id: quit, text: "Ctrl+X quit", width: auto, align: right}
