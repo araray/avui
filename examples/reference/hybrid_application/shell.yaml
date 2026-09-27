@@ -1,0 +1,57 @@
+schema: avui.app/v1
+application:
+  name: Hybrid Shell
+  id: dev.example.hybrid
+  profile: core
+  version: 1.0.0
+
+# The declarative shell: zero widget construction code. The `hybrid-lamp`
+# type resolves through the code-registered widget registry (its factory is
+# supplied by the discovered plugin), and the `hybrid-timeline` provider
+# type resolves through the code-registered provider registry.
+providers:
+  timeline:
+    type: hybrid-timeline
+    stale_after: 3600
+
+bindings:
+  - id: timeline-lamp
+    source: provider:timeline.text
+    target: widget:lamp.text
+  - id: timeline-status
+    source: provider:timeline.state
+    target: widget:status.text
+
+commands:
+  quit:
+    command: command:app.quit
+
+keymaps:
+  - key: Ctrl+X
+    command: command:quit
+
+views:
+  main:
+    focus: quit
+    children:
+      - type: stack
+        id: root
+        children:
+          - type: label
+            id: title
+            text: Hybrid shell - declarative + code + plugin
+          - type: hybrid-lamp
+            id: lamp
+          - type: label
+            id: status
+            text: waiting for the timeline provider
+          - type: button
+            id: quit
+            text: Quit
+            command: command:quit
+
+# AC-PERSIST: the lamp's bound text is a declared persistent field captured
+# into avui.widgets/v1 and exercised through snapshot.capture/restore.
+persistence:
+  fields:
+    - {key: lamp.text, type: string, default: "", sensitivity: public}
