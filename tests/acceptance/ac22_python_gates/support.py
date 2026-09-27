@@ -60,6 +60,7 @@ def nested_venvs_supported() -> bool:
             capture_output=True,
             text=True,
             timeout=120,
+            check=False,
         )
         if completed.returncode != 0:
             return False
