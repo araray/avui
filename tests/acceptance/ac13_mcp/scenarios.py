@@ -42,6 +42,11 @@ Scenario IDs, requirements, and the observable they evidence:
 - ``AC-13-MCP-RECORD-REPLAY`` — AVUI-CTL-025: §11.8.2 protocol recording of
   the session and safe headless replay (approvals resolved from the
   recording; destructive effects stubbed).
+- ``AC-13-MCP-CLIENT`` — AVUI-MCP-010/011/012: client mode imports an
+  external server through the seam; tools/resources/prompts carry
+  provenance (server identity, transport, origin, negotiated version) and
+  closed-set policy risk labels that server annotations never set; typed
+  command declarations feed the host registry.
 - ``AC-13-MCP-PARITY`` — AVUI-MCP-015: both implementations answer the same
   committed wire scripts; transcripts and diffs are retained fixtures and
   every surviving difference is machine-declared with cause and horizon.
@@ -135,6 +140,7 @@ def build_registry() -> ScenarioRegistry:
         _hostile,
         _compat,
         _record_replay,
+        _client,
         _parity,
         _no_listener,
     ):
@@ -2091,6 +2097,179 @@ def _record_replay() -> ScenarioDefinition:
         steps=(
             Step(id="record-session", run=record_the_session),
             Step(id="safe-replay", run=replay_is_safe),
+        ),
+        cleanup=cleanup,
+    )
+
+
+# ---------------------------------------------------------------------------
+# AVUI-MCP-010/011: client-mode import with provenance and risk labels
+# ---------------------------------------------------------------------------
+
+
+def _client() -> ScenarioDefinition:
+    box: dict[str, Any] = {}
+
+    def setup(context: Any) -> None:
+        del context
+        from avui.mcp import McpClientAdapter, McpServerDescriptor
+
+        serving = Ac13Harness()
+        serving.start()
+        peer = "wire-external"
+
+        def transport(message: Mapping[str, Any]) -> dict[str, Any]:
+            response = serving.request(peer, dict(message))
+            assert response is not None, "client flow deferred unexpectedly"
+            return response
+
+        descriptor = McpServerDescriptor(
+            identifier="external",
+            name="external-orchestrator",
+            version="0.4",
+            transport="streamable-http",
+            origin="https://external.example/mcp",
+            trust_risk="high",
+        )
+        adapter = McpClientAdapter(server=descriptor, transport=transport)
+        serving.host.register_adapter(adapter)
+        serving.host.set_enabled(adapter.descriptor().name, True, "author")
+        serving.host.start(adapter.descriptor().name)
+        serving.open_client(peer)
+        box["serving"] = serving
+        box["adapter"] = adapter
+
+    def connect_negotiates_and_correlates(context: Any) -> None:
+        serving: Ac13Harness = box["serving"]
+        adapter = box["adapter"]
+        core = adapter.core
+        negotiated = core.connect()
+        context.assert_equal("client-negotiated-version", "2026-07-28", negotiated)
+        session_id = core.peer_session_id()
+        context.assert_equal("client-session-id", "mcp-client-external", session_id)
+        record = serving.sessions.find(session_id)
+        context.assert_equal(
+            "client-session-through-seam",
+            ("ACTIVE", "mcp"),
+            (record.state.value, record.adapter.value),
+        )
+
+    def imports_carry_provenance_and_policy_risk(context: Any) -> None:
+        tools, resources, prompts = box["adapter"].core.import_surface()
+        context.assert_equal(
+            "imported-tool-names",
+            ["avui:focus.set", "avui:property.set", "note.append"],
+            [tool.name for tool in tools],
+        )
+        expected_provenance = {
+            "server": "external-orchestrator",
+            "serverVersion": "0.4",
+            "transport": "streamable-http",
+            "origin": "https://external.example/mcp",
+            "protocolVersion": "2026-07-28",
+        }
+        for tool in tools:
+            context.assert_equal(
+                f"provenance-{tool.name}",
+                expected_provenance,
+                dict(tool.provenance),
+            )
+            # Server-supplied annotations never set the risk label: the
+            # serving side declares focus.set read-only-ish hints, but the
+            # policy label stays the operator-declared posture (AVUI-MCP-011).
+            context.assert_equal(f"risk-{tool.name}", "high", tool.risk)
+        context.assert_equal(
+            "imported-resource-uris",
+            [VIEW, STATUS],
+            [resource.uri for resource in resources],
+        )
+        context.assert_equal(
+            "imported-resource-risk",
+            ["high", "high"],
+            [resource.risk for resource in resources],
+        )
+        context.assert_equal(
+            "imported-prompt-names",
+            ["triage-provider"],
+            [prompt.name for prompt in prompts],
+        )
+
+    def typed_command_declaration(context: Any) -> None:
+        tools, _resources, _prompts = box["adapter"].core.import_surface()
+        note = next(tool for tool in tools if tool.name == "note.append")
+        name, fields = note.command_declaration()
+        context.assert_equal("typed-command-name", "note.append", name)
+        context.assert_equal(
+            "typed-command-fields",
+            [("text", "string", True)],
+            [(field.name, field.kind, field.required) for field in fields],
+        )
+
+    def invoke_and_read_through_the_client(context: Any) -> None:
+        serving: Ac13Harness = box["serving"]
+        core = box["adapter"].core
+        result = core.invoke_tool("note.append", {"text": "from-client"})
+        context.assert_equal(
+            "client-tool-result",
+            {
+                "status": "completed",
+                "correlationId": "cmd-1",
+                "value": {"echo": {"text": "from-client"}},
+                "diagnostic": None,
+            },
+            result["structuredContent"],
+        )
+        context.assert_equal(
+            "client-invocation-reached-server",
+            [
+                {
+                    "target": f"{APP_ADDRESS}/command/note.append",
+                    "arguments": {"text": "from-client"},
+                }
+            ],
+            serving.resolver.invocations[-1:],
+        )
+        read = core.read_resource(STATUS)
+        context.assert_equal(
+            "client-resource-read",
+            STATUS,
+            read["contents"][0]["uri"],
+        )
+
+    def close_tears_down_the_session(context: Any) -> None:
+        serving: Ac13Harness = box["serving"]
+        core = box["adapter"].core
+        core.close("scenario end")
+        context.assert_equal(
+            "client-session-gone", None, serving.sessions.find(core.peer_session_id())
+        )
+        context.assert_equal(
+            "client-close-audited",
+            True,
+            "session.disconnected" in serving.audit_events(),
+        )
+
+    def cleanup(context: Any) -> None:
+        del context
+        serving = box.get("serving")
+        if serving is not None:
+            serving.close()
+
+    return ScenarioDefinition(
+        id="AC-13-MCP-CLIENT",
+        title="Client mode imports an external server with provenance and policy risk labels",
+        family=FAMILY,
+        requirements=("AVUI-MCP-010", "AVUI-MCP-011", "AVUI-MCP-012"),
+        profile=PROFILE,
+        implementation="python",
+        capabilities=("virtual-time",),
+        setup=setup,
+        steps=(
+            Step(id="connect-negotiate", run=connect_negotiates_and_correlates),
+            Step(id="import-surface", run=imports_carry_provenance_and_policy_risk),
+            Step(id="typed-declaration", run=typed_command_declaration),
+            Step(id="invoke-and-read", run=invoke_and_read_through_the_client),
+            Step(id="client-close", run=close_tears_down_the_session),
         ),
         cleanup=cleanup,
     )

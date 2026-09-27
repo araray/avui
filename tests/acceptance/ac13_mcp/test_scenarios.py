@@ -53,7 +53,7 @@ def registry() -> ScenarioRegistry:
 
 def test_registry_catalog_is_well_formed(registry: ScenarioRegistry) -> None:
     identifiers = registry.scenario_ids()
-    assert len(identifiers) == 17
+    assert len(identifiers) == 18
     for identifier in identifiers:
         validate_scenario_id(identifier)
         definition = registry.get(identifier)
