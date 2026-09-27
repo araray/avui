@@ -1,0 +1,625 @@
+{
+ "schema": "avui.ac13-wire-script/v1",
+ "scripts": {
+  "cancel": {
+   "allowCompat": false,
+   "consentPolicy": false,
+   "pendingCommand": true,
+   "script": [
+    {
+     "op": "open",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 0,
+      "jsonrpc": "2.0",
+      "method": "initialize",
+      "params": {
+       "capabilities": {},
+       "clientInfo": {
+        "name": "ac13-parity",
+        "version": "1"
+       },
+       "protocolVersion": "2026-07-28"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 7,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+       "arguments": {
+        "text": "hi"
+       },
+       "name": "note.append"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "op": "notifications"
+    },
+    {
+     "message": {
+      "jsonrpc": "2.0",
+      "method": "notifications/cancelled",
+      "params": {
+       "reason": "user asked",
+       "requestId": 7
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "op": "drainReady"
+    },
+    {
+     "op": "notifications"
+    }
+   ]
+  },
+  "compat": {
+   "allowCompat": true,
+   "consentPolicy": false,
+   "pendingCommand": false,
+   "script": [
+    {
+     "op": "open",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 0,
+      "jsonrpc": "2.0",
+      "method": "initialize",
+      "params": {
+       "capabilities": {},
+       "clientInfo": {
+        "name": "ac13-parity",
+        "version": "1"
+       },
+       "protocolVersion": "2025-06-18"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 0,
+      "jsonrpc": "2.0",
+      "method": "initialize",
+      "params": {
+       "capabilities": {},
+       "clientInfo": {
+        "name": "ac13-parity",
+        "version": "1"
+       },
+       "protocolVersion": "2025-11-25"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 5,
+      "jsonrpc": "2.0",
+      "method": "server/discover",
+      "params": {
+       "_meta": {
+        "Mcp-Session-Id": "legacy-handshake"
+       }
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "method": "initialize",
+      "params": {
+       "capabilities": {},
+       "clientInfo": {
+        "name": "ac13-parity",
+        "version": "1"
+       },
+       "protocolVersion": "2025-11-25"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "op": "sendRaw",
+     "peer": "p1",
+     "text": "[{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\",\"params\":{}}]"
+    }
+   ]
+  },
+  "consent": {
+   "allowCompat": false,
+   "consentPolicy": true,
+   "pendingCommand": false,
+   "script": [
+    {
+     "op": "open",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 0,
+      "jsonrpc": "2.0",
+      "method": "initialize",
+      "params": {
+       "capabilities": {},
+       "clientInfo": {
+        "name": "ac13-parity",
+        "version": "1"
+       },
+       "protocolVersion": "2026-07-28"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+       "_meta": {
+        "avuiTraceId": "trace-consent-1"
+       },
+       "arguments": {
+        "property": "text",
+        "target": "avui://app/demo/view/main/widget/status",
+        "value": "allowed"
+       },
+       "name": "avui:property.set"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "op": "notifications"
+    },
+    {
+     "op": "approve"
+    },
+    {
+     "op": "drainReady"
+    },
+    {
+     "op": "notifications"
+    },
+    {
+     "message": {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+       "arguments": {
+        "property": "text",
+        "target": "avui://app/demo/view/main/widget/status",
+        "value": "denied"
+       },
+       "name": "avui:property.set"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "op": "notifications"
+    },
+    {
+     "op": "deny"
+    },
+    {
+     "op": "drainReady"
+    },
+    {
+     "op": "notifications"
+    }
+   ]
+  },
+  "main": {
+   "allowCompat": false,
+   "consentPolicy": false,
+   "pendingCommand": false,
+   "script": [
+    {
+     "op": "open",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 0,
+      "jsonrpc": "2.0",
+      "method": "initialize",
+      "params": {
+       "capabilities": {},
+       "clientInfo": {
+        "name": "ac13-parity",
+        "version": "1"
+       },
+       "protocolVersion": "2026-07-28"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 3,
+      "jsonrpc": "2.0",
+      "method": "server/discover",
+      "params": {}
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 4,
+      "jsonrpc": "2.0",
+      "method": "ping",
+      "params": {}
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "tools/list",
+      "params": {}
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 5,
+      "jsonrpc": "2.0",
+      "method": "tools/list",
+      "params": {
+       "pageSize": 2
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 6,
+      "jsonrpc": "2.0",
+      "method": "tools/list",
+      "params": {
+       "cursor": "avui-mcp-1:1:2",
+       "pageSize": 2
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 7,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+       "arguments": {
+        "text": "héllo"
+       },
+       "name": "note.append"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 8,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+       "arguments": {},
+       "name": "nope"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 9,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+       "arguments": {
+        "property": "text",
+        "target": "avui://app/demo/view/main/widget/status",
+        "value": "wire"
+       },
+       "name": "avui:property.set"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 10,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+       "arguments": {
+        "target": "avui://app/demo/view/main/widget/status"
+       },
+       "name": "avui:focus.set"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 11,
+      "jsonrpc": "2.0",
+      "method": "resources/list",
+      "params": {}
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 12,
+      "jsonrpc": "2.0",
+      "method": "resources/read",
+      "params": {
+       "uri": "avui://app/demo/view/main/widget/status"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 13,
+      "jsonrpc": "2.0",
+      "method": "resources/read",
+      "params": {
+       "uri": "avui://app/demo/view/main"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 14,
+      "jsonrpc": "2.0",
+      "method": "resources/read",
+      "params": {
+       "uri": "avui://app/demo/snapshot/latest"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 15,
+      "jsonrpc": "2.0",
+      "method": "resources/read",
+      "params": {
+       "uri": "avui://app/other/view/main"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 16,
+      "jsonrpc": "2.0",
+      "method": "resources/subscribe",
+      "params": {
+       "uri": "avui://app/demo/view/main/widget/status"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 17,
+      "jsonrpc": "2.0",
+      "method": "resources/subscribe",
+      "params": {
+       "uri": "avui://app/demo/view/main/widget/status"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 18,
+      "jsonrpc": "2.0",
+      "method": "resources/subscribe",
+      "params": {
+       "uri": "avui://app/demo/view/main"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 19,
+      "jsonrpc": "2.0",
+      "method": "resources/unsubscribe",
+      "params": {
+       "uri": "avui://app/demo/view/main/widget/status"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 20,
+      "jsonrpc": "2.0",
+      "method": "resources/unsubscribe",
+      "params": {
+       "uri": "avui://app/demo/view/main/widget/status"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 21,
+      "jsonrpc": "2.0",
+      "method": "prompts/list",
+      "params": {}
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 22,
+      "jsonrpc": "2.0",
+      "method": "prompts/get",
+      "params": {
+       "arguments": {
+        "limit": "3",
+        "provider": "prov-1"
+       },
+       "name": "triage-provider"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "message": {
+      "id": 23,
+      "jsonrpc": "2.0",
+      "method": "prompts/get",
+      "params": {
+       "arguments": {},
+       "name": "triage-provider"
+      }
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "op": "sendRaw",
+     "peer": "p1",
+     "text": "not json at all"
+    },
+    {
+     "op": "sendRaw",
+     "peer": "p1",
+     "text": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{}}]"
+    },
+    {
+     "message": {
+      "id": 24,
+      "jsonrpc": "2.0",
+      "method": "tasks/list",
+      "params": {}
+     },
+     "op": "send",
+     "peer": "p1"
+    },
+    {
+     "op": "open",
+     "peer": "p2"
+    },
+    {
+     "message": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "tools/list",
+      "params": {}
+     },
+     "op": "send",
+     "peer": "p2"
+    },
+    {
+     "identity": "nogrants",
+     "op": "open",
+     "peer": "p3"
+    },
+    {
+     "message": {
+      "id": 0,
+      "jsonrpc": "2.0",
+      "method": "initialize",
+      "params": {
+       "capabilities": {},
+       "clientInfo": {
+        "name": "ac13-parity",
+        "version": "1"
+       },
+       "protocolVersion": "2026-07-28"
+      }
+     },
+     "op": "send",
+     "peer": "p3"
+    },
+    {
+     "message": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "tools/list",
+      "params": {}
+     },
+     "op": "send",
+     "peer": "p3"
+    },
+    {
+     "message": {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+       "arguments": {
+        "text": "x"
+       },
+       "name": "note.append"
+      }
+     },
+     "op": "send",
+     "peer": "p3"
+    },
+    {
+     "op": "closePeer",
+     "peer": "p1",
+     "reason": "probe close"
+    }
+   ]
+  }
+ }
+}
