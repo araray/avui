@@ -29,6 +29,13 @@ from .run_pack import cpp_environment, python_environment  # noqa: E402
 from .runtime_invoker import cpp_cli, python_cli  # noqa: E402
 from .scenarios import SCENARIO_IDS, build_registry  # noqa: E402
 
+import pytest
+
+from .runtime_invoker import cpp_cli
+
+# Python-labeled scenarios whose steps also drive the native runner.
+CROSS_RUNTIME_SCENARIOS = ('AC-06-VALID-SOURCES', 'AC-06-INVALID-SOURCES')
+
 IMPLEMENTATIONS = ("python", "cpp")
 _COMMIT = None
 
@@ -65,6 +72,8 @@ def implementation(request) -> str:
 
 @pytest.mark.parametrize("scenario_id", SCENARIO_IDS)
 def test_scenario_passes_and_record_is_valid(implementation: str, scenario_id: str) -> None:
+    if implementation == "python":
+        _require_cross_runtime_cli(scenario_id)
     record = _record(implementation, scenario_id)
     problems = validate_result(record)
     assert not problems, problems
@@ -96,3 +105,17 @@ def test_rerun_of_one_scenario_is_byte_stable() -> None:
     first = _record("python", "AC-06-VALID-SOURCES")
     second = _record("python", "AC-06-VALID-SOURCES")
     assert canonical_result_json(first) == canonical_result_json(second)
+
+
+def _require_cross_runtime_cli(scenario_id: str) -> None:
+    """Skip python rows whose steps also drive the native runner.
+
+    Only when no built avui-run can be resolved; the rows run everywhere a
+    build tree exists (see runtime_invoker.cpp_cli).
+    """
+    if scenario_id not in CROSS_RUNTIME_SCENARIOS:
+        return
+    try:
+        cpp_cli()
+    except RuntimeError as error:
+        pytest.skip(f"native runner unavailable for cross-runtime row: {error}")

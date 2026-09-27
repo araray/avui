@@ -70,13 +70,25 @@ def cpp_cli() -> str:
     override = os.environ.get("AVUI_ACCEPTANCE_CPP_CLI")
     if override:
         return override
-    candidate = REPO_ROOT / "build-s4" / "cpp" / "avui-run"
-    if candidate.is_file():
-        return str(candidate)
+    for candidate in sorted(REPO_ROOT.glob("build*/cpp*/*/avui-run")) + sorted(
+        REPO_ROOT.glob("build*/cpp*/avui-run")
+    ):
+        if candidate.is_file():
+            return str(candidate)
     raise RuntimeError(
         "no built avui-run runner found; build it or set "
         "AVUI_ACCEPTANCE_CPP_CLI",
     )
+
+
+def cpp_cli_available() -> bool:
+    """True when a native runner can be resolved for cross-runtime rows."""
+
+    try:
+        cpp_cli()
+    except RuntimeError:
+        return False
+    return True
 
 
 def _base_env(state_dir: Path) -> dict[str, str]:
