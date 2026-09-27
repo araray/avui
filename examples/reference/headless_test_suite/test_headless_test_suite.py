@@ -67,8 +67,8 @@ def test_golden_fixtures_are_regenerable() -> None:
     }
     # Regeneration writes to the committed location; do it and compare.
     assert module.main(["--write-goldens"]) == 0
-        after = {
-            name: (fixtures / f"frame-{name}.display.txt").read_bytes()
-            for name in module.GOLDEN_FRAMES
-        }
-        assert before == after
+    after = {
+        name: (fixtures / f"frame-{name}.display.txt").read_bytes()
+        for name in module.GOLDEN_FRAMES
+    }
+    assert before == after
