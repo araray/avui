@@ -1,0 +1,5 @@
+{"document":{"id":0,"jsonrpc":"2.0","method":"initialize","params":{"capabilities":{},"clientInfo":{"name":"ac13-parity","version":"1"},"protocolVersion":"2026-07-28"}},"kind":"request","peer":"p1","server":"main"}
+{"document":{"id":0,"jsonrpc":"2.0","result":{"capabilities":{"prompts":{"listChanged":false},"resources":{"listChanged":false,"subscribe":true},"tools":{"listChanged":false}},"protocolVersion":"2026-07-28","serverInfo":{"name":"demo","title":"AVUI application demo","version":"1.0.0"}}},"kind":"response","peer":"p1","server":"main"}
+{"document":{"id":7,"jsonrpc":"2.0","method":"tools/call","params":{"arguments":{"text":"hi"},"name":"note.append"}},"kind":"request","peer":"p1","server":"main"}
+{"document":{"method":"notifications/progress","params":{"_meta":{"avui.traceId":"mcp-trace-1"},"message":"accepted","progress":0,"progressToken":7,"total":1}},"kind":"notification","peer":"","server":"main"}
+{"document":{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"reason":"user asked","requestId":7}},"kind":"request","peer":"p1","server":"main"}
