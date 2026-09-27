@@ -165,7 +165,7 @@ def _union_parity_scenario() -> ScenarioDefinition:
                 / "main.wire_diff.json"
             ).read_text(encoding="utf-8")
         )
-        entries = wire if isinstance(wire, list) else wire.get("differences", [])
+        entries = wire if isinstance(wire, list) else wire.get("declaredDifferences", wire.get("differences", []))
         well_formed = bool(entries) and all(
             isinstance(entry.get("id"), str)
             and isinstance(entry.get("cause"), str)
