@@ -106,6 +106,12 @@ import avui.config.runtime_host as runtime_host_module
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
 
+# Plugin-backed documents register their provider/widget types through a
+# plugin (loaded by their own app tests with the plugin path); they are
+# not standalone-validatable and are skipped here by name.
+PLUGIN_BACKED = {"reference/hybrid_application/shell.yaml"}
+FIXTURE_DOCS = {"trust-command.yaml"}
+
 
 class AsyncLifecycleProbe(Provider):
     def __init__(
@@ -283,6 +289,9 @@ def runtime_theme_source(name: str, color: int) -> str:
 
 def test_starts_and_paints_every_example_without_activating_commands() -> None:
     for path in sorted(EXAMPLES.glob("**/*.yaml")):
+        relative = str(path.relative_to(EXAMPLES))
+        if relative in PLUGIN_BACKED or path.name in FIXTURE_DOCS:
+            continue
         host = host_at(path, activate_providers=False)
         host.start()
         assert host.running

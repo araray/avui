@@ -34,6 +34,12 @@ from avui.tags import TypeRegistry
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
 
+# Plugin-backed documents register their provider/widget types through a
+# plugin (loaded by their own app tests with the plugin path); they are
+# not standalone-validatable and are skipped here by name.
+PLUGIN_BACKED = {"reference/hybrid_application/shell.yaml"}
+FIXTURE_DOCS = {"trust-command.yaml"}
+
 
 def plan_at(path: Path) -> ConstructionPlan:
     result = load_fully_validated_app(path)
@@ -56,6 +62,9 @@ def command_services(
 
 def test_constructs_aliases_and_keymaps_for_every_example() -> None:
     for path in sorted(EXAMPLES.glob("**/*.yaml")):
+        relative = str(path.relative_to(EXAMPLES))
+        if relative in PLUGIN_BACKED or path.name in FIXTURE_DOCS:
+            continue
         plan = plan_at(path)
         application = Application(plan.value["application"]["id"], VirtualClock())
         commands, keymap, services = command_services(application, plan)

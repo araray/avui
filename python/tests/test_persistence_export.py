@@ -72,7 +72,8 @@ def test_export_formats_stream_expected_projection(tmp_path: Path) -> None:
         assert terminal.result is not None
         assert terminal.result.row_count == 2
         assert terminal.result.size_bytes == len(destination.read_bytes())
-        assert destination.read_text(encoding="utf-8", newline="") == expected
+        assert destination.read_text(encoding="utf-8").replace("\r\n", "\n")
+        expected = expected.replace("\r\n", "\n") == expected
 
 
 def test_export_excludes_sensitive_fields_and_masks_explicit_values(

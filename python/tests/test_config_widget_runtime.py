@@ -34,6 +34,12 @@ from avui.widgets import (
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
 
+# Plugin-backed documents register their provider/widget types through a
+# plugin (loaded by their own app tests with the plugin path); they are
+# not standalone-validatable and are skipped here by name.
+PLUGIN_BACKED = {"reference/hybrid_application/shell.yaml"}
+FIXTURE_DOCS = {"trust-command.yaml"}
+
 
 class ProbeLabel(Label):
     def __init__(
@@ -108,12 +114,16 @@ def _forest(plan: ConstructionPlan):  # type: ignore[no-untyped-def]
 def test_constructs_every_checked_in_declarative_example() -> None:
     counts: dict[str, int] = {}
     for path in sorted(EXAMPLES.glob("**/*.yaml")):
+        relative = str(path.relative_to(EXAMPLES))
+        if relative in PLUGIN_BACKED or path.name in FIXTURE_DOCS:
+            continue
         _graph, forest = _forest(_plan(path))
         counts[path.name] = len(forest.widget_ids)
         assert forest.views
         assert all(view.roots for view in forest.views)
 
     assert counts == {
+        "dashboard.yaml": 13,
         "disk_usage.yaml": 14,
         "environment_browser.yaml": 13,
         "git_activity.yaml": 13,
