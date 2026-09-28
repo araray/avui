@@ -18172,3 +18172,28 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: owner review of the routed defects; remaining I07 work is the
   line-by-line review of the ~50 partial-with-acceptance rows and the
   final push of the completed matrix.
+
+### R124 — B07 closing verification (native suite, parity fixes, matrix batch 2)
+
+- **Native suite at current scale: 2411/2411 passed** (2 environment
+  skips: subprocess embedding harness, ICU download provenance) after a
+  clean sequential rebuild of the full adapters-enabled tree — up from
+  1631 at the B06 baseline.
+- **AC13-WD-2 status:** inspection shows the C++ dispatcher's
+  `execute_watch` already contains resolver exceptions into the
+  structured `AddressUnresolvable` outcome; the wire declaration is
+  suspected stale. Verification requires regenerating the AC-13 wire
+  transcripts against the rebuilt tree (driver compile + fixture
+  regeneration) — left as the one open verification with a clear recipe.
+- **AgentDiffView parity fix landed end-to-end:** the mojibake separator
+  replaced with the clean U+2502 (single occurrence), the affected C++
+  golden regenerated via AVUI_UPDATE_GOLDEN=1, and the full native suite
+  green including the previously-diverging golden test.
+- **Matrix batch 2:** AVUI-TEST-020…040 converted to Done with the
+  landed pack evidence (CI-only clauses owner-deferred). Recount:
+  **464 Done / 185 Partial / 4 NS / 5 deferred / 12 N/A — 69.3% strict,
+  ≈85.2% weighted** (from 48.4% strict at the pre-B00 baseline).
+- Build-hygiene note recorded: two concurrent cmake invocations against
+  one build directory corrupt the makefile state (found and repaired by
+  clean reconfigure); the detached sequential chain is the correct
+  pattern.
