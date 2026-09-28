@@ -18197,3 +18197,13 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   one build directory corrupt the makefile state (found and repaired by
   clean reconfigure); the detached sequential chain is the correct
   pattern.
+
+- **AC13-WD-2 resolution (follow-up to R124):** the wire-parity suite was
+  rerun against the freshly rebuilt adapters tree — 11/11 pass with the
+  difference still surviving in the live transcripts (Python answers the
+  structured -32000 with `data.code` preserved; C++ still answers -32603
+  from the MCP core's fail-closed catch). The `execute_watch` exception
+  containment found in inspection covers a different path than the
+  class-mismatched input exercises; the declaration is accurate, not
+  stale. It remains a routed control-plane repair (exception containment
+  at the subscribe admission/resolver seam).
