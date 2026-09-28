@@ -18116,3 +18116,59 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   provisional ceilings (headless commit deep-copies dominate full-frame time).
 - Next action: B06 batch report, then **B07** (acceptance, reference apps,
   docs, release).
+
+### R123 — B07 batch integration (acceptance, reference apps, docs, release evidence)
+
+- Integrated all of B07 on `swarm/b07-int` and main (base `9a8b7308`): the
+  ten acceptance scenario packs S1–S10, the example inventory R0, all
+  thirteen reference applications R1–R3, the four documentation sets D1–D4,
+  the roadmap reconciliation G1, the corpus consolidation P1, the
+  traceability map and first recount T1, and the consolidated
+  specification generator G2.
+- **Acceptance:** 20 packs registered (AC-01…AC-22 families), every one
+  green in-suite with canonical integrity-checked result records. Declared
+  honest failures ride inside passing records: input-lane p95 (AC-11) and
+  the seven over-ceiling benchmark rows (AC-18). The normative 500 MiB
+  firehose was attempted on two hosts and fails beyond the declared set
+  (volume shortfall, one ProviderError on aithusa) — recorded in the
+  release journal as an owner performance finding, never hidden.
+- **Product fixes landed from evidence:** Python 3.11 importability
+  (mappingproxy dataclass defaults), Esc dismissal in dialogs/choice
+  surfaces (both runtimes), CLICOLOR_FORCE in both discovery layers,
+  multiarch yaml-cpp discovery + newer-nlohmann resolution in the
+  standalone ABI/binding builds, i18n generated includes in standalone
+  compiles, compile-job caps (AVUI_ABI_JOBS, default 4).
+- **Tooling/gates added:** corpus manifest + checker (no duplicate shared
+  copies), requirement-evidence map (669 IDs, 172 with acceptance
+  citations, drift-gated), API-reference renderer from the surface
+  manifests (drift-gated), consolidated-spec generator (17-chapter
+  validation, link/ID checks, pandoc DOCX, drift-gated), release journal
+  with the nine reconstructed gate entries (ADR-0008 CG-1/CG-2).
+- **Matrix recount (I07 batch 1, N/A-aware):** 461 Done / 188 Partial /
+  4 Not started / 5 deferred / 12 N/A — 68.8% strict, ≈85.0% weighted.
+  Converted with live verification: PY-005/027/028, CTL-008…025. ABI
+  011…014 honestly stays Partial (Swift compiler-unverified on every
+  host). The remaining Partial mass is dominated by owner-deferred CI
+  clauses, open performance debt, and platform tiers without local
+  toolchains.
+- **Qualification runs:** full Python suite on current main:
+  3242 passed / 21 skipped / 3 xfailed with 3 known-environment failures
+  (two typing-contract rows broken by this host's exec wrapper and missing
+  pyright — proven identical on base — and one pre-existing
+  timing-flaky replay test, ~30% standalone). Native golden/overlay/
+  eviction/render suites 84/84 after the P1 relocation; full native suite
+  last verified at R122 scale with the additions green in-suite.
+- **Environment findings (owner-visible):** aithusa (aarch64) is set up as
+  the heavy-test host (source-built 3.12.13, adapters build, rust smoke
+  verified); the dev workstation must cap builds at 4 cores (three
+  freezes from parallel compiles).
+- Open defects routed to owners: input-lane p95 + seven benchmark rows +
+  normative volume shortfall (performance); AC13-WD-2 C++
+  resources/subscribe error mapping; AVUI-FOC-003/004 + EVT-009 spec
+  reconciliations; C++ AgentDiffView mojibake separator (R3 finding);
+  typing-contract environment limits; wire-probe CMake promotion;
+  Swift compiler verification; the S4 CLI-015 count and D4 curated-export
+  notes are closed by this batch.
+- Next: owner review of the routed defects; remaining I07 work is the
+  line-by-line review of the ~50 partial-with-acceptance rows and the
+  final push of the completed matrix.
