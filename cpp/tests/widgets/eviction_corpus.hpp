@@ -31,10 +31,9 @@ namespace avui::widgets::test {
 // needed for this leaf task.
 inline std::filesystem::path eviction_corpus_path() {
     return std::filesystem::path(AVUI_GOLDEN_DIR)
-        .parent_path() // .../cpp/tests/golden
-        .parent_path() // .../cpp/tests
-        .parent_path() // .../cpp
-        .parent_path() // repo root
+        .parent_path()      // .../tests/golden (the shared corpus root)
+        .parent_path()      // .../tests
+        .parent_path()      // repo root
         / "tests" / "data" / "eviction_under_scroll.json";
 }
 
