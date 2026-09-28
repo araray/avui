@@ -755,7 +755,7 @@ std::string AgentDiffView::numbered(std::optional<std::uint64_t> number,
     if (prefix.size() < 6) {
         prefix.insert(prefix.begin(), 6 - prefix.size(), ' ');
     }
-    return prefix + " â " + std::string(value);
+    return prefix + " │ " + std::string(value);
 }
 
 std::size_t AgentDiffView::prefix_graphemes(std::string_view prefix) {
