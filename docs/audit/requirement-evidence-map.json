@@ -1,0 +1,7063 @@
+{
+  "$schema": "avui.requirement-evidence-map/v1",
+  "generator": "scripts/traceability_map.py",
+  "records": [
+    {
+      "id": "AVUI-A11Y-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-A11Y-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-A11Y-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-A11Y-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-A11Y-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-A11Y-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-A11Y-007",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-10-CLICOLOR-FORCE",
+        "AC-10-COLOR-LADDER",
+        "AC-10-ENV-PROFILE-DISCOVERY",
+        "AC-10-NONCOLOR-DISTINGUISHABILITY",
+        "AC-10-PROFILE-SWEEP",
+        "AC-10-TERM-DUMB-RENDER-ONCE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-001",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [
+        "docs/guides/abi-bindings.md"
+      ],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-ABI-002",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-003",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-004",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-005",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-006",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-007",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-008",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-009",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-ABI-010",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-011",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-012",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-013",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-014",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-015",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ABI-016",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/agent_chat_harness/README.md"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/agent_chat_harness/README.md"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-009",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-12-AUDIT-TRANSCRIPT",
+        "AC-12-CANCELLATION-CHORD",
+        "AC-12-DESTRUCTIVE-CONSENT",
+        "AC-12-REMEMBERED-REVOKE"
+      ],
+      "referenceApps": [
+        "examples/reference/approval_flow/README.md"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-012",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-12-AUDIT-TRANSCRIPT",
+        "AC-12-CANCELLATION-CHORD",
+        "AC-12-DESTRUCTIVE-CONSENT",
+        "AC-12-REMEMBERED-REVOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/tool_inspector/README.md"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/diff_review/README.md"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-015",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-016",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-12-AUDIT-TRANSCRIPT",
+        "AC-12-CANCELLATION-CHORD",
+        "AC-12-DESTRUCTIVE-CONSENT",
+        "AC-12-REMEMBERED-REVOKE"
+      ],
+      "referenceApps": [
+        "examples/reference/agent_chat_harness/README.md"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-017",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-018",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/agent_chat_harness/README.md"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-019",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-020",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-021",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-022",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/interactive_repl/README.md",
+        "examples/reference/interactive_repl/interactive_repl.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-023",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/interactive_repl/README.md"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-024",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-AHP-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AHP-015",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-API-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-API-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-API-003",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0007-sbom-and-dependency-metadata-format.md"
+      ]
+    },
+    {
+      "id": "AVUI-API-004",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0007-sbom-and-dependency-metadata-format.md"
+      ]
+    },
+    {
+      "id": "AVUI-API-005",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ARCH-001",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ARCH-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ARCH-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ARCH-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ARCH-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ARCH-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ARCH-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-ARCH-008",
+      "matrixStatus": "deferred",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-006",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-02-CAPS-NEUTRALITY",
+        "AC-02-GOLDEN-CORPUS",
+        "AC-02-REPEATED-RUN-IDENTITY",
+        "AC-02-SEMANTIC-INVARIANCE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-011",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-03-RESIZE-STORM-PTY",
+        "AC-03-TOO-SMALL-RECOVERY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-BCK-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-002",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-CFG-003",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-CFG-013",
+      "matrixStatus": "deferred",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-CFG-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-015",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-016",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-017",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-018",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-019",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-020",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-021",
+      "matrixStatus": "not-started",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-022",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-CFG-023",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-CFG-024",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-025",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES",
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT",
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-026",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES",
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-CFG-027",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-028",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md",
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-CFG-029",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-030",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-031",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CFG-032",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CLI-001",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CLI-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md",
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-CLI-003",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md",
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-CLI-004",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CLI-005",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CLI-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-CLI-007",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-CLI-008",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CLI-009",
+      "matrixStatus": "uncited",
+      "acceptance": [
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CLI-010",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-CLI-011",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CLI-012",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CLI-013",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-CLI-014",
+      "matrixStatus": "deferred",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CLI-015",
+      "matrixStatus": "deferred",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CMD-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CMD-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CMD-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CMD-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-001",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-002",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-CPP-003",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-CPP-004",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-005",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-006",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-007",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-008",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-009",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-010",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-011",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-CPP-012",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-013",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-014",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-015",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-016",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-017",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-018",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-019",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-020",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-021",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-022",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-023",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-024",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-025",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-026",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-027",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-028",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CPP-029",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-CPP-030",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-008",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-009",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-010",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-011",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md",
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-CTL-012",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-013",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-014",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-015",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-016",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md",
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-CTL-017",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-CTL-018",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-CTL-019",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-020",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md",
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-CTL-021",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-12-AUDIT-TRANSCRIPT",
+        "AC-12-CANCELLATION-CHORD",
+        "AC-12-DESTRUCTIVE-CONSENT",
+        "AC-12-REMEMBERED-REVOKE",
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-CTL-022",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-12-AUDIT-TRANSCRIPT",
+        "AC-12-CANCELLATION-CHORD",
+        "AC-12-DESTRUCTIVE-CONSENT",
+        "AC-12-REMEMBERED-REVOKE",
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-023",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-12-AUDIT-TRANSCRIPT",
+        "AC-12-CANCELLATION-CHORD",
+        "AC-12-DESTRUCTIVE-CONSENT",
+        "AC-12-REMEMBERED-REVOKE",
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-CTL-024",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CTL-025",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-002",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-04-FRESHNESS",
+        "AC-04-FSM"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-006",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-04-FRESHNESS",
+        "AC-04-FSM"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-007",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-04-FRESHNESS",
+        "AC-04-FSM"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-008",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-04-FRESHNESS",
+        "AC-04-FSM"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-011",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-04-FRESHNESS",
+        "AC-04-FSM"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-015",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-016",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-017",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-018",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-019",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-020",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-021",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/log_viewer/README.md",
+        "examples/reference/log_viewer/python/log_viewer.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-022",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/log_viewer/python/log_viewer.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-023",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-024",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-07-EVICTION",
+        "AC-07-EXPORT",
+        "AC-07-SELECTION"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-025",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-07-EVICTION",
+        "AC-07-EXPORT",
+        "AC-07-SELECTION"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-026",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-07-EVICTION",
+        "AC-07-EXPORT",
+        "AC-07-SELECTION"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-027",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-028",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-029",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-030",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-07-EVICTION",
+        "AC-07-EXPORT",
+        "AC-07-SELECTION"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-031",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-07-EVICTION",
+        "AC-07-EXPORT",
+        "AC-07-SELECTION"
+      ],
+      "referenceApps": [
+        "examples/reference/process_viewer/README.md",
+        "examples/reference/process_viewer/python/process_viewer.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-032",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-033",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-034",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-035",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-036",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-037",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-038",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-04-FRESHNESS",
+        "AC-04-FSM"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-039",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-04-FRESHNESS",
+        "AC-04-FSM"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DAT-040",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-001",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-002",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-003",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-004",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-005",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-006",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-007",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-008",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-DOC-009",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-DOC-010",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-011",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-012",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-013",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/declarative_dashboard/README.md",
+        "examples/reference/log_viewer/README.md",
+        "examples/reference/log_viewer/python/log_viewer.py",
+        "examples/reference/process_viewer/README.md",
+        "examples/reference/process_viewer/python/process_viewer.py",
+        "examples/reference/system_dashboard/README.md",
+        "examples/reference/system_dashboard/python/system_dashboard.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-014",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-DOC-015",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOM-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOM-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOM-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOM-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOM-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOM-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOM-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOM-008",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOM-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-004",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-05-ACTIVATION-EMERGENCY-CONVERGENCE",
+        "AC-05-FOCUS-UNIQUENESS-TRAVERSAL",
+        "AC-05-MODAL-TRAP-FSM",
+        "AC-05-RELOCATION-DETERMINISTIC"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-007",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-05-ACTIVATION-EMERGENCY-CONVERGENCE",
+        "AC-05-FOCUS-UNIQUENESS-TRAVERSAL",
+        "AC-05-MODAL-TRAP-FSM",
+        "AC-05-RELOCATION-DETERMINISTIC"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-009",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-05-ACTIVATION-EMERGENCY-CONVERGENCE",
+        "AC-05-FOCUS-UNIQUENESS-TRAVERSAL",
+        "AC-05-MODAL-TRAP-FSM",
+        "AC-05-NEGATIVE-CONTROL",
+        "AC-05-RELOCATION-DETERMINISTIC"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-011",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-05-ACTIVATION-EMERGENCY-CONVERGENCE",
+        "AC-05-FOCUS-UNIQUENESS-TRAVERSAL",
+        "AC-05-MODAL-TRAP-FSM",
+        "AC-05-RELOCATION-DETERMINISTIC"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-012",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-05-ACTIVATION-EMERGENCY-CONVERGENCE",
+        "AC-05-FOCUS-UNIQUENESS-TRAVERSAL",
+        "AC-05-MODAL-TRAP-FSM",
+        "AC-05-NEGATIVE-CONTROL",
+        "AC-05-RELOCATION-DETERMINISTIC"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-EVT-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-FOC-001",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-05-ACTIVATION-EMERGENCY-CONVERGENCE",
+        "AC-05-FOCUS-UNIQUENESS-TRAVERSAL",
+        "AC-05-MODAL-TRAP-FSM",
+        "AC-05-NEGATIVE-CONTROL",
+        "AC-05-RELOCATION-DETERMINISTIC"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-FOC-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-FOC-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-FOC-004",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-05-ACTIVATION-EMERGENCY-CONVERGENCE",
+        "AC-05-FOCUS-UNIQUENESS-TRAVERSAL",
+        "AC-05-MODAL-TRAP-FSM",
+        "AC-05-NEGATIVE-CONTROL",
+        "AC-05-RELOCATION-DETERMINISTIC"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-FOC-005",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-05-ACTIVATION-EMERGENCY-CONVERGENCE",
+        "AC-05-FOCUS-UNIQUENESS-TRAVERSAL",
+        "AC-05-MODAL-TRAP-FSM",
+        "AC-05-NEGATIVE-CONTROL",
+        "AC-05-RELOCATION-DETERMINISTIC"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-FOC-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-FOC-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-FOC-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-I18N-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-I18N-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-I18N-003",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-I18N-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0001-layout-swrr-distribution.md"
+      ]
+    },
+    {
+      "id": "AVUI-LAY-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0001-layout-swrr-distribution.md"
+      ]
+    },
+    {
+      "id": "AVUI-LAY-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-007",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-03-RESIZE-STORM-PTY",
+        "AC-03-TOO-SMALL-RECOVERY"
+      ],
+      "referenceApps": [
+        "examples/reference/admin_console/admin_console.py",
+        "examples/reference/agent_chat_harness/agent_chat_harness.py",
+        "examples/reference/hybrid_application/hybrid_application.py",
+        "examples/reference/interactive_repl/interactive_repl.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MAINT-001",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-MAINT-002",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md",
+        "docs/decisions/ADR-0007-sbom-and-dependency-metadata-format.md"
+      ]
+    },
+    {
+      "id": "AVUI-MAINT-003",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MAINT-016",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0008-roadmap-release-journal-reconciliation.md"
+      ]
+    },
+    {
+      "id": "AVUI-MAINT-017",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0008-roadmap-release-journal-reconciliation.md"
+      ]
+    },
+    {
+      "id": "AVUI-MAINT-018",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0008-roadmap-release-journal-reconciliation.md"
+      ]
+    },
+    {
+      "id": "AVUI-MAINT-019",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0008-roadmap-release-journal-reconciliation.md"
+      ]
+    },
+    {
+      "id": "AVUI-MAINT-020",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0008-roadmap-release-journal-reconciliation.md"
+      ]
+    },
+    {
+      "id": "AVUI-MAINT-021",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MAINT-022",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MAINT-023",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MAINT-024",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MAINT-025",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MAINT-026",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MAINT-027",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MAINT-028",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md",
+        "docs/decisions/ADR-0008-roadmap-release-journal-reconciliation.md"
+      ]
+    },
+    {
+      "id": "AVUI-MCP-001",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-002",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-003",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-004",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-005",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-LOCAL-FAILPROBE",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-006",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-007",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-008",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-009",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-010",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-011",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-012",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-013",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-MCP-015",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS"
+      ],
+      "referenceApps": [],
+      "guides": [
+        "docs/guides/protocols.md"
+      ],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-001",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-002",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-OBS-003",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-004",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-006",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-OBS-008",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-009",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-010",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-011",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-012",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-013",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-014",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-015",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-016",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-017",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-018",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-OBS-019",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-020",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-OBS-021",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PERF-001",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-18-PERF-SUITE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PERF-002",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PERF-003",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PERF-004",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PERF-005",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PERF-006",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-18-PERF-SUITE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PERF-007",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PERF-008",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md",
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/hybrid_application/hybrid_application.py",
+        "examples/reference/hybrid_application/plugins/com.example.hybrid/plugin.py"
+      ],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/hybrid_application/hybrid_application.py",
+        "examples/reference/hybrid_application/plugins/com.example.hybrid/plugin.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md",
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-015",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/hybrid_application/hybrid_application.py"
+      ],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md",
+        "docs/decisions/ADR-0007-sbom-and-dependency-metadata-format.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-016",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0007-sbom-and-dependency-metadata-format.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-017",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/custom_widget_plugin/custom_widget_plugin.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-018",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-019",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/custom_widget_plugin/custom_widget_plugin.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-020",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-021",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-022",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0007-sbom-and-dependency-metadata-format.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-023",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-024",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-PLG-026",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-027",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PLG-028",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PORT-001",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PORT-002",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PORT-003",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PORT-004",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PORT-005",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-10-CLICOLOR-FORCE",
+        "AC-10-COLOR-LADDER",
+        "AC-10-ENV-PROFILE-DISCOVERY",
+        "AC-10-NONCOLOR-DISTINGUISHABILITY",
+        "AC-10-PROFILE-SWEEP",
+        "AC-10-TERM-DUMB-RENDER-ONCE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PORT-006",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PORT-007",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PORT-008",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PORT-009",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-001",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0008-roadmap-release-journal-reconciliation.md"
+      ]
+    },
+    {
+      "id": "AVUI-PY-002",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-003",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-PY-004",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-005",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-006",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-007",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-008",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-009",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-010",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-011",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-012",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-013",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-014",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-015",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-016",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-017",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-018",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-019",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-020",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-021",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-022",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-023",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-PY-024",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-PY-025",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-026",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-027",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-028",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-20-UNION-PARITY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-029",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-PY-030",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-001",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-002",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-003",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-004",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-005",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-006",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-007",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-REL-008",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-009",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-010",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-011",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-012",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-013",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-014",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-REL-015",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-003",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-02-CAPS-NEUTRALITY",
+        "AC-02-GOLDEN-CORPUS",
+        "AC-02-REPEATED-RUN-IDENTITY",
+        "AC-02-SEMANTIC-INVARIANCE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-005",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-02-CAPS-NEUTRALITY",
+        "AC-02-GOLDEN-CORPUS",
+        "AC-02-REPEATED-RUN-IDENTITY",
+        "AC-02-SEMANTIC-INVARIANCE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-006",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-02-CAPS-NEUTRALITY",
+        "AC-02-GOLDEN-CORPUS",
+        "AC-02-REPEATED-RUN-IDENTITY",
+        "AC-02-SEMANTIC-INVARIANCE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REN-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-015",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-016",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-017",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-018",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-019",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-020",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-021",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-022",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-023",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-024",
+      "matrixStatus": "not-started",
+      "acceptance": [
+        "AC-16-C-ABI-CORPUS",
+        "AC-16-DOTNET-SMOKE",
+        "AC-16-GO-CGO-SMOKE",
+        "AC-16-GO-HOST-SESSION",
+        "AC-16-HOST-LOSS",
+        "AC-16-RUST-SMOKE",
+        "AC-16-SWIFT-SMOKE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-RUN-025",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-026",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-027",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-028",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-029",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-030",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-031",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-032",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-033",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-034",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-035",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-036",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-037",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-038",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-039",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-040",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-041",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-042",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-043",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-001",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-002",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-003",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-004",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-005",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-006",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-007",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/hybrid_application/hybrid_application.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-008",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-009",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-010",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-011",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-012",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES",
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-013",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-014",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-015",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-016",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-017",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-018",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-019",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-020",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0007-sbom-and-dependency-metadata-format.md"
+      ]
+    },
+    {
+      "id": "AVUI-SEC-021",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-022",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0007-sbom-and-dependency-metadata-format.md"
+      ]
+    },
+    {
+      "id": "AVUI-SEC-023",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-024",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-025",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-001",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-002",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-004",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-005",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-006",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-007",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-008",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-010",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-011",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-012",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-013",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/log_viewer/README.md",
+        "examples/reference/log_viewer/python/log_viewer.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-015",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-016",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/log_viewer/python/log_viewer.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-017",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-018",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-019",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-020",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-021",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-022",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-023",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-024",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-025",
+      "matrixStatus": "not-started",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-026",
+      "matrixStatus": "not-started",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-027",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-SER-028",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-07-EVICTION",
+        "AC-07-EXPORT",
+        "AC-07-SELECTION"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SER-029",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md"
+      ]
+    },
+    {
+      "id": "AVUI-STA-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STA-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STA-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STA-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STA-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STA-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-004",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-10-CLICOLOR-FORCE",
+        "AC-10-COLOR-LADDER",
+        "AC-10-ENV-PROFILE-DISCOVERY",
+        "AC-10-NONCOLOR-DISTINGUISHABILITY",
+        "AC-10-PROFILE-SWEEP",
+        "AC-10-TERM-DUMB-RENDER-ONCE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-005",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-10-CLICOLOR-FORCE",
+        "AC-10-COLOR-LADDER",
+        "AC-10-ENV-PROFILE-DISCOVERY",
+        "AC-10-NONCOLOR-DISTINGUISHABILITY",
+        "AC-10-PROFILE-SWEEP",
+        "AC-10-TERM-DUMB-RENDER-ONCE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-003",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-004",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-005",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-007",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-008",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-009",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-013",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-014",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-015",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-016",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-017",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-018",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-019",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-020",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-021",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-022",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-023",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-024",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-025",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TAG-026",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-001",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-002",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-003",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-004",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-005",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-006",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-007",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-008",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-009",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0008-roadmap-release-journal-reconciliation.md"
+      ]
+    },
+    {
+      "id": "AVUI-TEST-010",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-011",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-012",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-013",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-014",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-015",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-016",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-017",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-018",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-019",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-020",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-021",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-022",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-023",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-024",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-025",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-026",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0008-roadmap-release-journal-reconciliation.md"
+      ]
+    },
+    {
+      "id": "AVUI-TEST-027",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-028",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0008-roadmap-release-journal-reconciliation.md"
+      ]
+    },
+    {
+      "id": "AVUI-TEST-029",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-03-NEGATIVE-CONTROL",
+        "AC-03-RESIZE-STORM-PTY",
+        "AC-03-TOO-SMALL-RECOVERY",
+        "AC-04-FRESHNESS",
+        "AC-04-FSM",
+        "AC-05-ACTIVATION-EMERGENCY-CONVERGENCE",
+        "AC-05-FOCUS-UNIQUENESS-TRAVERSAL",
+        "AC-05-MODAL-TRAP-FSM",
+        "AC-05-NEGATIVE-CONTROL",
+        "AC-05-RELOCATION-DETERMINISTIC",
+        "AC-07-EVICTION",
+        "AC-07-EXPORT",
+        "AC-07-SELECTION",
+        "AC-09-GROUP-OPERATIONS",
+        "AC-09-QUERY-ORDER",
+        "AC-09-SELECTIONS",
+        "AC-09-TAG-MODEL",
+        "AC-12-AUDIT-TRANSCRIPT",
+        "AC-12-CANCELLATION-CHORD",
+        "AC-12-DESTRUCTIVE-CONSENT",
+        "AC-12-REMEMBERED-REVOKE",
+        "AC-13-MCP-CANCEL-PROGRESS",
+        "AC-13-MCP-CLIENT",
+        "AC-13-MCP-COMPAT",
+        "AC-13-MCP-DISCOVERY",
+        "AC-13-MCP-GATING",
+        "AC-13-MCP-GRANTS-CONSENT",
+        "AC-13-MCP-HOSTILE",
+        "AC-13-MCP-HTTP",
+        "AC-13-MCP-LOCAL-FAILPROBE",
+        "AC-13-MCP-NO-LISTENER",
+        "AC-13-MCP-PAGINATION",
+        "AC-13-MCP-PARITY",
+        "AC-13-MCP-PROMPTS",
+        "AC-13-MCP-PROTOCOL-ERRORS",
+        "AC-13-MCP-RECORD-REPLAY",
+        "AC-13-MCP-RESOURCES",
+        "AC-13-MCP-SESSIONS-OVERSIGHT",
+        "AC-13-MCP-STDIO",
+        "AC-13-MCP-TOOLS",
+        "AC-15-ATOMIC-WRITE-CRASH-SAFETY",
+        "AC-15-CORRUPT-BACKUP-FALLBACK",
+        "AC-15-LOCK-PERMISSIONS-COALESCING",
+        "AC-15-MIGRATION-CHAINS",
+        "AC-15-TWO-PHASE-RESTORE",
+        "AC-17-APP-RECORD-REPLAY",
+        "AC-17-AUDIT-CHAIN-ROTATION",
+        "AC-17-PROTOCOL-RECORD-REPLAY",
+        "AC-17-REPLAY-MODES-TAMPER",
+        "AC-17-TAG-TELEMETRY-SERIES",
+        "AC-17-TIME-TRAVEL-SCRUB"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-030",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-01-NEGATIVE-CONTROL"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-031",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-02-CAPS-NEUTRALITY",
+        "AC-02-GOLDEN-CORPUS",
+        "AC-02-REPEATED-RUN-IDENTITY",
+        "AC-02-SEMANTIC-INVARIANCE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-032",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-01-NEGATIVE-CONTROL",
+        "AC-03-NEGATIVE-CONTROL",
+        "AC-04-FRESHNESS",
+        "AC-04-FSM",
+        "AC-05-NEGATIVE-CONTROL",
+        "AC-06-INCLUDE-INTERPOLATION",
+        "AC-06-INVALID-SOURCES",
+        "AC-06-PERMISSION-POSTURE",
+        "AC-06-TRUST-TRANSITIONS",
+        "AC-06-VALID-SOURCES",
+        "AC-07-EVICTION",
+        "AC-07-EXPORT",
+        "AC-07-SELECTION",
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT",
+        "AC-18-PERF-SUITE",
+        "AC-19-COMMAND-MATRIX",
+        "AC-19-FLAG-EXIT-JSON",
+        "AC-19-NO-TERMINAL-TOOLING",
+        "AC-19-RECORD-REPLAY",
+        "AC-20-UNION-PARITY",
+        "AC-22-ASYNC-SYNC-PARITY",
+        "AC-22-CLEAN-INSTALLS",
+        "AC-22-PACKAGE-DATA",
+        "AC-22-RAW-SCREEN-STDIO",
+        "AC-22-TYPING-GATE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-033",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-034",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-035",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-20-UNION-PARITY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0002-config-reload-operation.md",
+        "docs/decisions/ADR-0003-recording-self-contained-replay.md",
+        "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-TEST-036",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-20-UNION-PARITY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-037",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-20-UNION-PARITY"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-038",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-039",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-18-PERF-SUITE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-040",
+      "matrixStatus": "partial",
+      "acceptance": [
+        "AC-18-PERF-SUITE"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-006",
+      "matrixStatus": "done",
+      "acceptance": [
+        "AC-08-BOUNDED-INPUTS",
+        "AC-08-HOSTILE-MANIFEST",
+        "AC-08-HOSTILE-OUTPUT",
+        "AC-08-NO-EXECUTION-INSPECT"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-001",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-002",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-003",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-004",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-005",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-006",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [
+        "examples/reference/hybrid_application/plugins/com.example.hybrid/plugin.py"
+      ],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-015",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-016",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-017",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-018",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-019",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-020",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-021",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-022",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-023",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-024",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-025",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-026",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-027",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-028",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-029",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-030",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-031",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-WID-032",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-WID-033",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-WID-034",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-WID-035",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0004-custom-widget-state-versioning.md"
+      ]
+    },
+    {
+      "id": "AVUI-WID-036",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    }
+  ],
+  "summary": {
+    "ids": 669,
+    "withAcceptance": 172,
+    "withReference": 23,
+    "withGuides": 2,
+    "matrix": {
+      "deferred": 4,
+      "done": 416,
+      "na": 12,
+      "not-started": 4,
+      "partial": 232,
+      "uncited": 1
+    }
+  }
+}
