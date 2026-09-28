@@ -167,3 +167,23 @@ Primary evidence records:
 - **Affected master files:** 14, 15, 16.
 - **Overall:** open. CG-4 of ADR-0008 (execute Table 17.20 / §15.5.1 in both
   implementations, CI clauses DEFERRED-OWNER) is the exit condition.
+
+## Normative firehose evidence note (2026-09-27, post-R3 integration)
+
+The opt-in 500 MiB normative AC-11 run (AVUI_AC11_NORMATIVE=1) has now
+been attempted on two hosts with recorded results:
+
+- aithusa (aarch64, 8c/7 GB): CHECK-INPUT-P95 474.9 ms (ceiling 100 ms),
+  CHECK-VOLUME shortfall (365 of 500 MiB in the 600 s window), and one
+  run-interrupting ProviderError (CHECK-000).
+- local x86_64 dev host (4-core pin, idle priority): the declared-set
+  assertion reported additional failures beyond CHECK-INPUT-P95 (exact
+  list not retained; the artifact directory was ephemeral).
+
+The default pack remains green with exactly {CHECK-INPUT-P95} declared.
+The normative volume budget (≈52 MiB/min sustained through the provider
+pipeline) has not been met on any available host; this is recorded as an
+open performance finding for the owner (see the AVUI-PERF debt rows),
+not hidden by widening the declaration. I07 must either capture a
+green-except-declared normative run on a host that can sustain the
+volume or record the shortfall as a product finding.
