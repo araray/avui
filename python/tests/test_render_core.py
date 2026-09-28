@@ -163,7 +163,7 @@ def test_display_list_round_trip_validates_schema_and_wide_runs() -> None:
 
 def test_python_display_parser_is_byte_identical_for_all_cpp_goldens() -> None:
     repository = Path(__file__).resolve().parents[2]
-    paths = sorted((repository / "cpp/tests/golden/data").glob("*.jsonl"))
+    paths = sorted((repository / "tests/golden/display-lists").glob("*.jsonl"))
     assert paths
     checked = 0
     for path in paths:

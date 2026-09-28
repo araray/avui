@@ -508,7 +508,7 @@ def test_basic_pipeline_stream_is_byte_identical_to_cpp_golden() -> None:
     assert pipeline.render_frame() is not None
 
     repository = Path(__file__).resolve().parents[2]
-    golden = repository / "cpp/tests/golden/data/basic_mount_and_edit.jsonl"
+    golden = repository / "tests/golden/display-lists/basic_mount_and_edit.jsonl"
     assert "\n".join(frames) + "\n" == golden.read_text(encoding="utf-8")
 
 

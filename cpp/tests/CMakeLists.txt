@@ -268,7 +268,7 @@ target_compile_definitions(avui_tests
 # Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
 # with AVUI_UPDATE_GOLDEN=1).
 target_compile_definitions(avui_tests
-    PRIVATE AVUI_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden/data")
+    PRIVATE AVUI_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/golden/display-lists")
 # Unicode 15.1.0 conformance corpus (GraphemeBreakTest.txt, AVUI-TXT-001).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_TEXT_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/text/data")

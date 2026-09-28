@@ -21,13 +21,13 @@
 #include <avui/widgets/table.hpp>
 
 #ifndef AVUI_GOLDEN_DIR
-#define AVUI_GOLDEN_DIR "golden/data"
+#define AVUI_GOLDEN_DIR "../../tests/golden/display-lists"
 #endif
 
 namespace avui::widgets::test {
 
 // <repo>/tests/data — derived from the already-provided golden data dir
-// (<repo>/cpp/tests/golden/data) so no additional CMake definition is
+// (<repo>/tests/golden/display-lists) so no additional CMake definition is
 // needed for this leaf task.
 inline std::filesystem::path eviction_corpus_path() {
     return std::filesystem::path(AVUI_GOLDEN_DIR)

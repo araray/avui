@@ -60,7 +60,7 @@ from avui.render import (
 from avui.runtime import VirtualClock
 
 ROOT = Path(__file__).resolve().parents[2]
-GOLDEN = ROOT / "cpp/tests/golden/data/debug_overlays.jsonl"
+GOLDEN = ROOT / "tests/golden/display-lists/debug_overlays.jsonl"
 
 
 def _color_caps() -> CapabilityProfile:

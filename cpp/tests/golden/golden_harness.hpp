@@ -2,7 +2,7 @@
 // scripted scenario — mount paintables, feed scripted normalized events,
 // advance the VirtualClock, commit frames — entirely headlessly, and
 // captures the committed DisplayList JSON stream for comparison against
-// golden files under cpp/tests/golden/data/. Regenerate goldens with
+// golden files under tests/golden/display-lists/ (the shared corpus
 // AVUI_UPDATE_GOLDEN=1.
 //
 // Test-only helper (not part of avui_core).
@@ -23,7 +23,7 @@
 #include <avui/runtime/event.hpp>
 
 #ifndef AVUI_GOLDEN_DIR
-#define AVUI_GOLDEN_DIR "golden/data"
+#define AVUI_GOLDEN_DIR "../../tests/golden/display-lists"
 #endif
 
 namespace avui::golden {

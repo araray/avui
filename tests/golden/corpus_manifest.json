@@ -1,0 +1,90 @@
+{
+ "$schema": "avui.corpus-manifest/v1",
+ "description": "The canonical implementation-neutral corpus index (B07-P1). One shared home per parity domain; both runtimes consume these paths and no duplicate 'shared' copies exist.",
+ "domains": [
+  {
+   "domain": "display-lists",
+   "path": "tests/golden/display-lists",
+   "format": "avui.display/v1 JSONL, one canonical frame per line",
+   "consumers": {
+    "cpp": "cpp/tests via AVUI_GOLDEN_DIR (CMake) and golden_harness.hpp",
+    "python": "tests/test_render_core.py, test_render_pipeline.py, test_debug_overlays.py, tests/acceptance/ac02_render_parity (byte-parity with committed fixtures)"
+   },
+   "requirements": ["AVUI-TEST-004", "AVUI-TEST-031", "AVUI-REN-003"],
+   "declaredDifferences": []
+  },
+  {
+   "domain": "errors",
+   "path": "tests/errors",
+   "format": "avui.error/v1 hostile + valid corpus",
+   "consumers": {
+    "cpp": "cpp/tests error contract suites",
+    "python": "python/tests/test_errors_contract.py"
+   },
+   "requirements": ["AVUI-REL-008", "AVUI-TEST-012"],
+   "declaredDifferences": []
+  },
+  {
+   "domain": "control-envelope",
+   "path": "tests/control",
+   "format": "avui.control/v1 envelopes, adapter security corpus, capability profiles, reload parity",
+   "consumers": {
+    "cpp": "cpp/tests control suites",
+    "python": "python/tests control suites; tests/acceptance/ac13_mcp wire fixtures"
+   },
+   "requirements": ["AVUI-TEST-013", "AVUI-CTL-021"],
+   "declaredDifferences": [
+    "tests/acceptance/ac13_mcp/fixtures/*.wire_diff.json (cause + horizon per entry, AVUI-MCP-015)"
+   ]
+  },
+  {
+   "domain": "a11y-profiles",
+   "path": "tests/a11y/corpus",
+   "format": "degraded-color profiles ladder (B06-A0)",
+   "consumers": {
+    "cpp": "tests/a11y/cpp_corpus_driver.cpp",
+    "python": "python/tests a11y suites; tests/acceptance/ac10_degradation reuses the ladder"
+   },
+   "requirements": ["AVUI-A11Y-007", "AVUI-STY-004"],
+   "declaredDifferences": []
+  },
+  {
+   "domain": "cli-matrices",
+   "path": "tests/cli",
+   "format": "avui_cli_*_v1.json command/flag/exit matrices + AC-21 qualification records",
+   "consumers": {
+    "cpp": "cpp/tests CLI suites",
+    "python": "python/tests CLI suites; tests/acceptance/ac19_cli"
+   },
+   "requirements": ["AVUI-TEST-035", "AVUI-TEST-036", "AVUI-TEST-037"],
+   "declaredDifferences": [
+    "tests/acceptance/ac13_mcp/fixtures/*.wire_diff.json",
+    "tests/acceptance/ac14_ahp DECLARED_PARITY_DIFFERENCES (driver-side cleanup accounting)"
+   ]
+  },
+  {
+   "domain": "ahp-scripts",
+   "path": "tests/ahp",
+   "format": "AHP reconnect corpus (B04)",
+   "consumers": {
+    "cpp": "cpp/tests ahp suites; tests/acceptance/ac14_ahp driver",
+    "python": "python/tests ahp suites; tests/acceptance/ac14_ahp python leg"
+   },
+   "requirements": ["AVUI-AHP-015", "AVUI-TEST-035"],
+   "declaredDifferences": [
+    "tests/acceptance/ac14_ahp/scenarios.py DECLARED_PARITY_DIFFERENCES"
+   ]
+  },
+  {
+   "domain": "config-migration",
+   "path": "tests/config",
+   "format": "legacy AVUI/AVUI2 migration dialect corpus (B02-M0)",
+   "consumers": {
+    "cpp": "cpp/tests migration suites",
+    "python": "python/tests migration suites; tests/acceptance/ac21 via ac19"
+   },
+   "requirements": ["AVUI-TEST-013", "AVUI-PY-028"],
+   "declaredDifferences": []
+  }
+ ]
+}

@@ -2,7 +2,7 @@
 // signal-model unit tests plus the headless golden display-list corpus.
 //
 // Golden discipline: the overlay-decorated DisplayList stream is pinned
-// byte-for-byte under golden/data/debug_overlays.jsonl for combined and
+// byte-for-byte under tests/golden/display-lists/debug_overlays.jsonl
 // individual overlays, narrow/zero geometry, overlapping/modal roots, wide
 // graphemes, and the mono/ASCII capability profiles. Regenerate with
 // AVUI_UPDATE_GOLDEN=1.
@@ -23,7 +23,7 @@
 #include <vector>
 
 #ifndef AVUI_GOLDEN_DIR
-#define AVUI_GOLDEN_DIR "golden/data"
+#define AVUI_GOLDEN_DIR "../../../tests/golden/display-lists"
 #endif
 
 namespace {
