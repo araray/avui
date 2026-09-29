@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import replace
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -111,7 +110,10 @@ class Canvas:
 
     def copy(self) -> Canvas:
         copied = Canvas(self._size)
-        copied._cells = deepcopy(self._cells)
+        # Cells are frozen dataclasses; sharing them is safe and turns
+        # every begin_transaction() from a full-buffer deepcopy into a
+        # list-container copy (the hot commit path).
+        copied._cells = self._cells.copy()
         copied._touched = self._touched.copy()
         return copied
 

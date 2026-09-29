@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import dataclass
 
 from avui.core import Point, Rect
@@ -72,7 +71,7 @@ def _emit_runs(new: Canvas, y: int, begin: int, end: int) -> list[DiffRun]:
                 Point(run_begin, y),
                 new.cell(Point(run_begin, y)).style,
                 tuple(
-                    deepcopy(new.cell(Point(index, y)))
+                    new.cell(Point(index, y))
                     for index in range(run_begin, x)
                 ),
             )

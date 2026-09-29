@@ -35,7 +35,7 @@ def test_registry_catalog_is_well_formed(registry: ScenarioRegistry) -> None:
 
 
 def test_declared_sets_are_the_retained_record() -> None:
-    assert len(DECLARED_FAILING) == 7
+    assert len(DECLARED_FAILING) == 5
     assert DECLARED_BORDERLINE == ("py.tags.query.10k",)
     assert not set(DECLARED_BORDERLINE) & set(DECLARED_FAILING)
 

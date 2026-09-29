@@ -380,19 +380,19 @@ def display_list_from_canvas(canvas: Canvas) -> DisplayList:
             if lead == blank and not lead.continuation:
                 x += 1
                 continue
-            cells = [deepcopy(lead)]
+            cells = [lead]
             start = x
             style = lead.style
             x += 1
             while x < canvas.size.width:
                 cell = canvas.cell(Point(x, y))
                 if cell.continuation:
-                    cells.append(deepcopy(cell))
+                    cells.append(cell)
                     x += 1
                     continue
                 if cell == blank or cell.style != style:
                     break
-                cells.append(deepcopy(cell))
+                cells.append(cell)
                 x += 1
             operations.append(RunOp(Point(start, y), style, tuple(cells)))
     return DisplayList(size=canvas.size, ops=tuple(operations))
