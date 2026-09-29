@@ -67,7 +67,7 @@
     },
     {
       "id": "AVUI-ABI-001",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-16-C-ABI-CORPUS",
         "AC-16-DOTNET-SMOKE",
@@ -1451,7 +1451,7 @@
     },
     {
       "id": "AVUI-CPP-001",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4269,7 +4269,7 @@
     },
     {
       "id": "AVUI-PY-001",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-22-ASYNC-SYNC-PARITY",
         "AC-22-CLEAN-INSTALLS",
@@ -4285,7 +4285,7 @@
     },
     {
       "id": "AVUI-PY-002",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-22-ASYNC-SYNC-PARITY",
         "AC-22-CLEAN-INSTALLS",
@@ -4299,7 +4299,7 @@
     },
     {
       "id": "AVUI-PY-003",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-22-ASYNC-SYNC-PARITY",
         "AC-22-CLEAN-INSTALLS",
@@ -4315,7 +4315,7 @@
     },
     {
       "id": "AVUI-PY-004",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4323,7 +4323,7 @@
     },
     {
       "id": "AVUI-PY-005",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-22-ASYNC-SYNC-PARITY",
         "AC-22-CLEAN-INSTALLS",
@@ -4337,7 +4337,7 @@
     },
     {
       "id": "AVUI-PY-006",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4345,7 +4345,7 @@
     },
     {
       "id": "AVUI-PY-007",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4353,7 +4353,7 @@
     },
     {
       "id": "AVUI-PY-008",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-22-ASYNC-SYNC-PARITY",
         "AC-22-CLEAN-INSTALLS",
@@ -4367,7 +4367,7 @@
     },
     {
       "id": "AVUI-PY-009",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-22-ASYNC-SYNC-PARITY",
         "AC-22-CLEAN-INSTALLS",
@@ -4389,7 +4389,7 @@
     },
     {
       "id": "AVUI-PY-011",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4397,7 +4397,7 @@
     },
     {
       "id": "AVUI-PY-012",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4405,7 +4405,7 @@
     },
     {
       "id": "AVUI-PY-013",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4413,7 +4413,7 @@
     },
     {
       "id": "AVUI-PY-014",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-22-ASYNC-SYNC-PARITY",
         "AC-22-CLEAN-INSTALLS",
@@ -4427,7 +4427,7 @@
     },
     {
       "id": "AVUI-PY-015",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4435,7 +4435,7 @@
     },
     {
       "id": "AVUI-PY-016",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4443,7 +4443,7 @@
     },
     {
       "id": "AVUI-PY-017",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4451,7 +4451,7 @@
     },
     {
       "id": "AVUI-PY-018",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4459,7 +4459,7 @@
     },
     {
       "id": "AVUI-PY-019",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4467,7 +4467,7 @@
     },
     {
       "id": "AVUI-PY-020",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4475,7 +4475,7 @@
     },
     {
       "id": "AVUI-PY-021",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4483,7 +4483,7 @@
     },
     {
       "id": "AVUI-PY-022",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4501,7 +4501,7 @@
     },
     {
       "id": "AVUI-PY-024",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-22-ASYNC-SYNC-PARITY",
         "AC-22-CLEAN-INSTALLS",
@@ -4517,7 +4517,7 @@
     },
     {
       "id": "AVUI-PY-025",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4525,7 +4525,7 @@
     },
     {
       "id": "AVUI-PY-026",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-22-ASYNC-SYNC-PARITY",
         "AC-22-CLEAN-INSTALLS",
@@ -4539,7 +4539,7 @@
     },
     {
       "id": "AVUI-PY-027",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-22-ASYNC-SYNC-PARITY",
         "AC-22-CLEAN-INSTALLS",
@@ -4553,7 +4553,7 @@
     },
     {
       "id": "AVUI-PY-028",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-20-UNION-PARITY"
       ],
@@ -4563,7 +4563,7 @@
     },
     {
       "id": "AVUI-PY-029",
-      "matrixStatus": "partial",
+      "matrixStatus": "deferred",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -7058,11 +7058,11 @@
     "withReference": 23,
     "withGuides": 2,
     "matrix": {
-      "deferred": 4,
-      "done": 467,
+      "deferred": 5,
+      "done": 495,
       "na": 12,
       "not-started": 4,
-      "partial": 181,
+      "partial": 152,
       "uncited": 1
     }
   }

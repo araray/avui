@@ -75,7 +75,14 @@ def _expand_rows() -> dict[str, str]:
             return "unknown"
 
         first, second = classify(left), classify(right)
-        row_status = first if first == second else "partial"
+        # N/A-aware combination matching the documented recount method:
+        # a row N/A on one side takes the other side's status.
+        if first == "na":
+            row_status = second
+        elif second == "na":
+            row_status = first
+        else:
+            row_status = first if first == second else "partial"
         for identifier in ids:
             statuses[identifier] = row_status
     return statuses
