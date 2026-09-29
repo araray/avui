@@ -1,6 +1,6 @@
 # ADR-0003: Self-contained recording and replay reconstruction contract
 
-- **Status:** accepted (coordinator proxy, 2026-09-03; owner ratification review pending at the B00 batch gate) — was: proposed
+- **Status:** accepted (coordinator proxy, 2026-09-03; owner ratification review pending at the B00 batch gate) — was: proposed — owner-ratified 2026-09-29 (P4: all ok)
 - **Date:** 2026-09-03
 - **Supersedes / reopens:** none — resolves an identified insufficiency in the
   drafting of AVUI-SER-021/023 (`docs/specs/13-persistence-plugins-observability.md`

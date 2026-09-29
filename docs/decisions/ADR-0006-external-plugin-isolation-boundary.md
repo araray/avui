@@ -1,6 +1,6 @@
 # ADR-0006: External plugin isolation boundary — qualification criteria and deferred implementation posture
 
-- **Status:** proposed (coordinator proxy acceptance pending; owner ratification review
+- **Status:** proposed (owner-ratified 2026-09-29 (owner decision sheet P4: all ok); previously coordinator proxy acceptance pending; owner ratification review
   outstanding — per [file 00, §1.2.3] this record settles the contract so normative
   chapters, the capability profile, and implementations can agree without implementing a
   protocol nobody has committed to build).

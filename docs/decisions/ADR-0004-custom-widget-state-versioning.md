@@ -1,6 +1,6 @@
 # ADR-0004: Per-widget persisted-state versioning and migration for custom widgets
 
-- **Status:** accepted (coordinator proxy, 2026-09-03; owner ratification review pending at the B00 batch gate) — was: proposed
+- **Status:** accepted (coordinator proxy, 2026-09-03; owner ratification review pending at the B00 batch gate) — was: proposed — owner-ratified 2026-09-29 (P4: all ok)
 - **Date:** 2026-09-03
 - **Supersedes / reopens:** none directly — it operationalizes AVUI-WID-033 and
   AVUI-WID-035 (spec file 05, §6.5/Table 6.9) and reconciles them with

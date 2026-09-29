@@ -1,6 +1,6 @@
 # ADR-0008: Honest roadmap and release-journal reconciliation (phases 1–9, MAINT-019)
 
-- **Status:** accepted (coordinator proxy, 2026-09-27; owner ratification
+- **Status:** accepted (coordinator proxy, 2026-09-27; owner ratification — owner-ratified 2026-09-29 (P4: all ok)
   review pending at the B07 batch gate)
 - **Date:** 2026-09-27
 - **Supersedes / reopens:** none — this record reconciles history against
