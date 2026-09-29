@@ -187,3 +187,13 @@ open performance finding for the owner (see the AVUI-PERF debt rows),
 not hidden by widening the declaration. I07 must either capture a
 green-except-declared normative run on a host that can sustain the
 volume or record the shortfall as a product finding.
+
+## Normative firehose closure (2026-09-28, Warlock, post deep-copy fix)
+
+The opt-in 500 MiB normative AC-11 run completed green-except-declared on
+the owner's Warlock host after the commit-path deep-copy elimination
+(owner decision 1a=fix): both tests pass, the failing set matches the
+declared {CHECK-INPUT-P95} exactly, volume is fully delivered, and no
+ProviderError occurs. The earlier shortfalls (aithusa volume gap, local
+extra failures) are superseded by this run. The journal's prior finding
+is closed; input-lane p95 remains the single declared soak finding.
