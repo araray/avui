@@ -197,18 +197,21 @@ TEST(Queue, FairnessCapsPerDrainCycle) {
         ASSERT_EQ(q.post(make_msg(avui::Lane::Input, "i", &log)),
                   avui::PostResult::Accepted);
     }
-    // One cycle: lane 0 (none) + 64 input + 128 provider + 32 timer +
-    // 64 internal, bounded by the 256-message budget (AVUI-RUN-039).
+    // One cycle: lane 0 (none), then lanes 1-4 with the input-latency
+    // interleave (AVUI-RUN-039/009): the input lane drains first (64),
+    // and each of the 128 provider messages first dispatches one pending
+    // input message — so input drains fully (64 + 36 interleaved) and the
+    // provider lane contributes the remainder of the 256 budget.
     const std::size_t processed = q.drain();
-    EXPECT_EQ(processed, 192u); // 64 input + 128 provider
+    EXPECT_EQ(processed, 228u);
     std::size_t input_done = 0, provider_done = 0;
     for (const auto& tag : log) {
         (tag == "i" ? input_done : provider_done)++;
     }
-    EXPECT_EQ(input_done, 64u);
+    EXPECT_EQ(input_done, 100u); // interleaved ahead of every provider msg
     EXPECT_EQ(provider_done, 128u);
-    // Input never waits more than one batch quantum behind a flood.
-    EXPECT_EQ(q.depth(avui::Lane::Input), 36u);
+    // The flood never blocks input behind a full batch quantum.
+    EXPECT_EQ(q.depth(avui::Lane::Input), 0u);
     EXPECT_EQ(q.depth(avui::Lane::Provider), 72u);
 }
 

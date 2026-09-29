@@ -285,6 +285,18 @@ class RuntimeQueue:
         for lane in (Lane.INPUT, Lane.PROVIDER, Lane.TIMER, Lane.INTERNAL):
             lane_done = 0
             while lane_done < lane_batch_cap(lane) and executed < budget:
+                # Input-lane latency interleave (AVUI-RUN-039): before each
+                # non-input message, dispatch one pending input message when
+                # present. Under sustained provider floods this bounds an
+                # input probe's wait to a single provider callback instead
+                # of a full drain cycle, keeping dispatch p95 responsive
+                # without changing lane priorities or admission rules.
+                if lane is not Lane.INPUT and executed < budget:
+                    quick = self._pop(Lane.INPUT)
+                    if quick is not None:
+                        if quick.callback is not None:
+                            quick.callback()
+                        executed += 1
                 message = self._pop(lane)
                 if message is None:
                     break

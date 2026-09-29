@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -122,6 +123,7 @@ def _record_probe_session(
     texts: tuple[str, ...] = ("x", "y"),
     max_bytes: int = DEFAULT_MAX_RECORDING_BYTES,
     wall_clock_observed: bool = False,
+    wait_for: Callable[[], bool] | None = None,
 ) -> VirtualClock:
     loaded = load_fully_validated_app(app_path)
     assert loaded.ok and loaded.plan is not None
@@ -148,8 +150,18 @@ def _record_probe_session(
             ),
             backend,
         )
-    try:
+    import asyncio as _asyncio
+
+    async def _drive() -> None:
         host.start()
+        # Deterministic first-sample dispatch: the command provider's
+        # initial tick is an asyncio task; give the loop iterations and
+        # drain whatever it posts so a live-command marker cannot race
+        # the synchronous close.
+        for _ in range(8):
+            await _asyncio.sleep(0)
+            clock.advance(10)
+            host.application.drain(4096)
         for text in texts:
             clock.advance(40)
             backend.push_event(
@@ -161,6 +173,23 @@ def _record_probe_session(
                 )
             )
             host.session.run_cycle()
+            await _asyncio.sleep(0)
+        if wait_for is not None:
+            # Subprocess-backed command providers spawn in real wall time;
+            # pump the loop until the waited condition holds (bounded) so
+            # closing the host cannot cancel a spawn that already started.
+            deadline = time.monotonic() + 5.0
+            while not wait_for() and time.monotonic() < deadline:
+                # Pump the event loop only: advancing virtual time here
+                # could fire additional scheduled samples and collide
+                # provider sequences in the recording.
+                for _ in range(4):
+                    await _asyncio.sleep(0)
+                host.application.drain(4096)
+                await _asyncio.sleep(0.01)
+
+    try:
+        _asyncio.run(_drive())
     finally:
         host.close()
     recorder.finalize(recording_path)
@@ -580,7 +609,9 @@ def test_command_provider_is_not_reexecuted_during_replay(
     )
     app_path = _write_probe_app(tmp_path, app_text)
     recording_path = tmp_path / "command.avui-record.json"
-    _record_probe_session(app_path, recording_path, texts=())
+    _record_probe_session(
+        app_path, recording_path, texts=(), wait_for=lambda: marker.exists()
+    )
     assert marker.exists(), "recording must run live command providers"
     marker.unlink()
 

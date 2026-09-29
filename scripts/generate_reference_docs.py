@@ -1276,6 +1276,7 @@ def build_data_reference(app: Json, profiles: Json, facts: Mapping[str, Any]) ->
 
 COMMAND_NAMESPACE_ORDER = (
     "app",
+    "focus",
     "view",
     "overlay",
     "palette",

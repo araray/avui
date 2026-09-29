@@ -1170,6 +1170,8 @@ COMMAND_INFO: dict[str, dict[str, str]] = {
     "tree.select_clear": {"args": "none", "enable": "selection non-empty", "binding": "`Esc`"},
     "tree.select_toggle": {"args": "`{ key? }`", "enable": "selection mode admits it", "binding": "`Space`"},
     "tree.toggle": {"args": "`{ node }`", "enable": "node expandable", "binding": "disclosure click"},
+    "focus.next": {"args": "none", "enable": "another focusable widget in traversal order", "binding": "`Tab` (framework default; AVUI-FOC-003)"},
+    "focus.previous": {"args": "none", "enable": "another focusable widget in traversal order", "binding": "`Shift-Tab` (framework default; AVUI-FOC-003)"},
     "view.follow_toggle": {"args": "none", "enable": "text view with `follow` support", "binding": "profile-defined"},
     "view.next": {"args": "none", "enable": "more than one view/pane in scope", "binding": "`Ctrl-Tab`"},
     "view.previous": {"args": "none", "enable": "more than one view/pane in scope", "binding": "`Ctrl-Shift-Tab`"},

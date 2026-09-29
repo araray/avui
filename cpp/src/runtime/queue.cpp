@@ -178,10 +178,33 @@ std::size_t Queue::drain(std::size_t budget) {
     }
 
     // Lanes 1–4 in strict lane-priority order with per-lane batch caps.
+    // Input-lane latency interleave (AVUI-RUN-009; parity with the Python
+    // realization): before each non-input message, dispatch one pending
+    // input message when present. Under sustained provider floods this
+    // bounds an input probe's wait to a single provider callback instead
+    // of a full drain cycle, without changing lane priorities or
+    // admission rules.
     for (std::size_t li = 1; li < kLaneCount && executed < budget; ++li) {
         std::size_t lane_done = 0;
         const std::size_t cap = lane_batch_cap(static_cast<Lane>(li));
         while (lane_done < cap && executed < budget) {
+            if (li != static_cast<std::size_t>(Lane::Input) &&
+                executed < budget) {
+                Message quick;
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    auto& input_lane = lanes_[static_cast<std::size_t>(
+                        Lane::Input)];
+                    if (!input_lane.empty()) {
+                        quick = std::move(input_lane.front());
+                        input_lane.pop_front();
+                    }
+                }
+                if (quick.fn) {
+                    quick.fn();
+                    ++executed;
+                }
+            }
             Message msg;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
