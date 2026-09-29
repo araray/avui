@@ -1,6 +1,6 @@
 # ADR-0005: OD-01 public and release naming (completes the D-25 availability review)
 
-- **Status:** accepted (coordinator proxy, 2026-09-03; owner ratification review pending at the B00 batch gate) — was: proposed — owner-ratified 2026-09-29 (P4: all ok)
+- **Status:** accepted (owner-ratified 2026-09-29, P4: all ok; proposed via coordinator proxy)
 - **Date:** 2026-09-03
 - **Supersedes / reopens:** completes the deferred half of D-25 (release
   naming); closes open decision OD-01 of `docs/specs/15-acceptance-roadmap-migration.md`

@@ -1,9 +1,6 @@
 # ADR-0007: Local SBOM format and the dependency-metadata registry
 
-- **Status:** proposed (B03-P7 leaf artifact; coordinator proxy acceptance and owner — owner-ratified 2026-09-29 (P4: all ok)
-  ratification review outstanding at the B03 integration gate — per [file 00, §1.2.3]
-  the record exists so the artifact generators of B03-P7 freeze one deterministic
-  format instead of leaving the selection to each downstream consumer).
+- **Status:** accepted (owner-ratified 2026-09-29, P4: all ok; proposed via coordinator proxy)
 - **Date:** 2026-09-06
 - **Supersedes / reopens:** none — it makes the format selection that AVUI-SEC-020 /
   AVUI-SEC-022 and AVUI-PLG-016 require in order to be verifiable ("Delivery-pipeline

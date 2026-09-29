@@ -1,7 +1,6 @@
 # ADR-0008: Honest roadmap and release-journal reconciliation (phases 1–9, MAINT-019)
 
-- **Status:** accepted (coordinator proxy, 2026-09-27; owner ratification — owner-ratified 2026-09-29 (P4: all ok)
-  review pending at the B07 batch gate)
+- **Status:** accepted (owner-ratified 2026-09-29, P4: all ok; proposed via coordinator proxy)
 - **Date:** 2026-09-27
 - **Supersedes / reopens:** none — this record reconciles history against
   AVUI-MAINT-016…020/028 and resolves swarm decision D6 by documentation. It

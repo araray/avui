@@ -1,9 +1,6 @@
 # ADR-0006: External plugin isolation boundary — qualification criteria and deferred implementation posture
 
-- **Status:** proposed (owner-ratified 2026-09-29 (owner decision sheet P4: all ok); previously coordinator proxy acceptance pending; owner ratification review
-  outstanding — per [file 00, §1.2.3] this record settles the contract so normative
-  chapters, the capability profile, and implementations can agree without implementing a
-  protocol nobody has committed to build).
+- **Status:** accepted (owner-ratified 2026-09-29, P4: all ok; proposed via coordinator proxy)
 - **Date:** 2026-09-06
 - **Supersedes / reopens:** none — it operationalizes the deliberately deferred clause of
   AVUI-PLG-014 ([file 13, §14.3.4]: "registry entry metadata MUST be sufficient to route

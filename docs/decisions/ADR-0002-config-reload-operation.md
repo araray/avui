@@ -1,7 +1,8 @@
 # ADR-0002: Validated configuration reload through the control plane (`config.reload`)
 
-- **Status:** accepted (coordinator proxy, 2026-09-03; owner ratification review pending at — owner-ratified 2026-09-29 (P4: all ok)
-  the B00 batch gate). Swarm B00/D1 reconciliation proposal; the normative chapter edits
+- **Status:** accepted (owner-ratified 2026-09-29, P4: all ok; proposed
+  via coordinator proxy 2026-09-03). Swarm B00/D1 reconciliation
+  proposal; the normative chapter edits
   listed under "Affected chapter files" are applied by the batch integrator, not by this
   proposal.
 - **Date:** 2026-09-03
