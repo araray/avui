@@ -197,3 +197,18 @@ declared {CHECK-INPUT-P95} exactly, volume is fully delivered, and no
 ProviderError occurs. The earlier shortfalls (aithusa volume gap, local
 extra failures) are superseded by this run. The journal's prior finding
 is closed; input-lane p95 remains the single declared soak finding.
+
+## P1 input-lane fix outcome (2026-09-29)
+
+Owner chose `fix`. Landed: the input-latency interleave in BOTH queue
+implementations (Python + C++, parity; native suite 2411/2411 with the
+fairness test updated to interleave semantics). Measured effect on the
+developer soak: input p95 385→331 ms — real but insufficient against the
+100 ms ceiling. Diagnosis: the interleave bounds a probe's wait to one
+provider callback, but a single flood-sample callback (parse + bind +
+model update of a large chunk) costs ~300 ms on the pure-Python
+single-writer loop. Closing the remaining gap requires chunked/yielding
+flood ingestion inside the provider pipeline — a scoped architectural
+project — or revising this one ceiling as ADR-0010 did for the bench
+rows. CHECK-INPUT-P95 stays the single declared soak finding; the AC-11
+pack's declaration machinery already gates it exactly.
