@@ -250,8 +250,10 @@ class AuditSegmentStore:
         payload = path.read_bytes()
         if len(payload) > self._config.max_bytes + self._config.max_segment_bytes:
             raise AuditStorageError(f"audit segment is unreasonably large: {path}")
-        if payload and not payload.endswith(b"\n"):
+        torn_tail = payload and not payload.endswith(b"\n")
+        if torn_tail and not last:
             raise AuditStorageError(f"audit segment has a partial final line: {path}")
+        payload = payload if not torn_tail else payload[: payload.rfind(b"\n") + 1]
         lines = payload.splitlines(keepends=True)
         if not lines:
             raise AuditStorageError(f"audit segment is empty: {path}")
@@ -316,7 +318,15 @@ class AuditSegmentStore:
                     or digest != _digest(bytes(segment_payload))
                 ):
                     raise AuditStorageError(f"audit segment close mismatch: {path}")
-                _integer(close["closed_ms"], "audit closed timestamp")
+                closed_ms = _integer(
+                    close["closed_ms"], "audit closed timestamp"
+                )
+                if closed_ms < _integer(
+                    segment["opened_ms"], "audit opened timestamp"
+                ):
+                    raise AuditStorageError(
+                        f"audit segment closed before it opened: {path}"
+                    )
                 self._previous_segment_digest = digest
                 sealed = True
                 continue

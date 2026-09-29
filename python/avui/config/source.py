@@ -187,8 +187,13 @@ def index_path(parent: str, index: int) -> str:
 def _location(source_name: str, node: Node | None) -> SourceLocation:
     if node is None:
         return SourceLocation(source_name, 1, 1)
+    start_mark = getattr(node, "start_mark", None)
+    if start_mark is None:
+        # Synthetic nodes (an empty/blank document's synthesized scalar)
+        # carry no marks; the document position is the only honest answer.
+        return SourceLocation(source_name, 1, 1)
     return SourceLocation(
-        source_name, node.start_mark.line + 1, node.start_mark.column + 1
+        source_name, start_mark.line + 1, start_mark.column + 1
     )
 
 
@@ -240,10 +245,11 @@ class _Converter:
 
     def scalar(self, node: ScalarNode, path: str) -> Any:
         raw = node.value
+        start_mark = getattr(node, "start_mark", None)
         forced = node.style is not None or (
-            node.start_mark.line,
-            node.start_mark.column,
-        ) in self.forced_strings
+            start_mark is not None
+            and (start_mark.line, start_mark.column) in self.forced_strings
+        )
         if forced:
             return raw
         lower = raw.lower()

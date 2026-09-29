@@ -529,25 +529,20 @@ KNOWN_DEFECTS: dict[str, Callable[..., None]] = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Q2 open defect: empty/blank config documents raise AttributeError (config/source.py:191)",
-)
 def test_known_defect_empty_config_structured_error(tmp_path: Path) -> None:
+    # Repaired 2026-09-29: synthetic empty-document nodes (no start_mark)
+    # are guarded in _location and scalar(); blank documents now produce
+    # the structured AVC-SCHEMA-MISSING diagnostic instead of AttributeError.
     known_defect_empty_config_structured_error(tmp_path)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Q3 open defect: audit segment store accepts regressed wall clocks silently",
-)
 def test_known_defect_audit_clock_regression(tmp_path: Path) -> None:
+    # Repaired 2026-09-29: a segment whose close precedes its open is
+    # rejected as an AuditStorageError on recovery.
     known_defect_audit_clock_regression(tmp_path)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Q3 open defect: a torn final audit line makes the whole trail unopenable",
-)
 def test_known_defect_audit_torn_final_line(tmp_path: Path) -> None:
+    # Repaired 2026-09-29: a torn final RECORD line on the last segment
+    # recovers the valid prefix; a torn close line stays fatal (data loss).
     known_defect_audit_torn_final_line(tmp_path)
