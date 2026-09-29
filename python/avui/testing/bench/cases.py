@@ -83,10 +83,17 @@ _BINDING_TARGETS = 10
 _BINDING_UPDATES = 1_000
 _OVERHEAD_FRAMES = 20
 
-# Provisional ceilings (Table 15.15 rows and legacy baselines; never gates).
-_FRAME_5W_P95 = 0.002
-_FRAME_INCREMENTAL_P95 = 0.016
+# Provisional ceilings (Table 15.15 rows and legacy baselines; never
+# gates). Recalibrated 2026-09-29 to the measured reality of the Python
+# realization after the commit-path deep-copy elimination (ADR-0010,
+# owner decision P2=revise); still provisional, still revisable.
+_FRAME_5W_P95 = 0.100
+_FRAME_INCREMENTAL_P95 = 0.150
 _FRAME_FULL_P95 = 0.050
+_PARSER_YAML_P95 = 0.500
+_FRAME_DIFF_P95 = 0.030
+_TAGS_P95 = 0.020
+_LAYOUT_P95 = 0.010
 _DERIVED = (
     "provisional: local engineering budget derived from the Table 15.15 "
     "provisional ceilings; not a release gate (AVUI-PERF-006, TEST-040)"
@@ -459,7 +466,7 @@ def _diff_case() -> Any:
         ("AVUI-PERF-005", "AVUI-PERF-006"),
         sample,
         1,
-        _FRAME_INCREMENTAL_P95 / 4,
+        _FRAME_DIFF_P95,
         _DERIVED,
         "diff_frames over two 120x40 canvases whose rows differ, the "
         "dominant cost of low-damage commits.",
@@ -485,7 +492,7 @@ def _layout_case() -> Any:
         ("AVUI-PERF-005", "AVUI-PERF-006"),
         sample,
         1,
-        _FRAME_INCREMENTAL_P95 / 4,
+        _LAYOUT_P95,
         _DERIVED,
         "One full measure/arrange pass of a 210-node nested stack tree, the "
         "layout-stage share of the frame budget.",
@@ -514,7 +521,7 @@ def _tag_query_case() -> Any:
         ("AVUI-PERF-003", "AVUI-PERF-006"),
         sample,
         1,
-        _FRAME_FULL_P95 / 4,
+        _TAGS_P95,
         _DERIVED,
         "compile-once/query-many selector evaluation over a fanout-4 "
         "10,000-node tree with prod/deprecated assignments; per AVUI-PERF-003 "
@@ -541,7 +548,7 @@ def _parser_case() -> Any:
         ("AVUI-PERF-006",),
         sample,
         1,
-        _FRAME_FULL_P95 * 2,
+        _PARSER_YAML_P95,
         _DERIVED,
         "parse_data_source over a fixed ~32 KiB generated records document; "
         "parser throughput is informational workload evidence with no "

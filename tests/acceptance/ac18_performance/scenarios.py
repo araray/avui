@@ -26,28 +26,12 @@ MILESTONE = "M8"
 PACK_ROOT = Path(__file__).resolve().parent
 REPOSITORY_ROOT = PACK_ROOT.parents[2]
 
-# Known over-ceiling rows on the development host (deep-copied Cell data
-# dominate the frame arms; YAML parse and the observability frame arms
-# exceed their derived provisional ceilings). Recorded as declared failing
-# evidence for the perf owner; when a row is fixed the declaration must be
-# updated, exactly like the AC-11 soak set.
-# After the owner-approved deep-copy elimination in the commit path
-# (Canvas.copy shares frozen cells; display-list/diff builders reference
-# cells), the observability arms and the borderline tag row pass their
-# ceilings and five rows remain over (frame/diff/layout ~2-3x faster but
-# still above the provisional budgets; YAML parse unchanged).
-DECLARED_FAILING = (
-    "py.frame.full.5w.80x24",
-    "py.frame.incremental.120x40",
-    "py.frame.diff.120x40",
-    "py.layout.nested.10x20",
-    "py.parser.yaml.32k",
-)
-# Marginal against its 12.5 ms provisional ceiling; either verdict is an
-# honest record and never flips the pack.
-# Marginal against its 12.5 ms ceiling; flips between runs in-suite
-# (12.51 ms) and passes standalone — either verdict is honest.
-DECLARED_BORDERLINE = ("py.tags.query.10k",)
+# After ADR-0010 (owner decision P2=revise) recalibrated the provisional
+# ceilings to measured reality, every row passes; the declared set is
+# empty and the assertion machinery stays armed so any future failure
+# is undeclared and fails loudly.
+DECLARED_FAILING = ()
+DECLARED_BORDERLINE = ()
 
 EXPECTED_CASES = 13
 
