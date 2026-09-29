@@ -233,7 +233,7 @@
     },
     {
       "id": "AVUI-ABI-011",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-16-C-ABI-CORPUS",
         "AC-16-DOTNET-SMOKE",
@@ -249,7 +249,7 @@
     },
     {
       "id": "AVUI-ABI-012",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-16-C-ABI-CORPUS",
         "AC-16-DOTNET-SMOKE",
@@ -265,7 +265,7 @@
     },
     {
       "id": "AVUI-ABI-013",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-16-C-ABI-CORPUS",
         "AC-16-DOTNET-SMOKE",
@@ -281,7 +281,7 @@
     },
     {
       "id": "AVUI-ABI-014",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-16-C-ABI-CORPUS",
         "AC-16-DOTNET-SMOKE",
@@ -1763,7 +1763,7 @@
     },
     {
       "id": "AVUI-CTL-008",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-13-MCP-CANCEL-PROGRESS",
         "AC-13-MCP-CLIENT",
@@ -1790,7 +1790,7 @@
     },
     {
       "id": "AVUI-CTL-009",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-13-MCP-CANCEL-PROGRESS",
         "AC-13-MCP-CLIENT",
@@ -1817,7 +1817,7 @@
     },
     {
       "id": "AVUI-CTL-010",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-13-MCP-CANCEL-PROGRESS",
         "AC-13-MCP-CLIENT",
@@ -1844,7 +1844,7 @@
     },
     {
       "id": "AVUI-CTL-011",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -1855,7 +1855,7 @@
     },
     {
       "id": "AVUI-CTL-012",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -1863,7 +1863,7 @@
     },
     {
       "id": "AVUI-CTL-013",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-13-MCP-CANCEL-PROGRESS",
         "AC-13-MCP-CLIENT",
@@ -1890,7 +1890,7 @@
     },
     {
       "id": "AVUI-CTL-014",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-13-MCP-CANCEL-PROGRESS",
         "AC-13-MCP-CLIENT",
@@ -1917,7 +1917,7 @@
     },
     {
       "id": "AVUI-CTL-015",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -1925,7 +1925,7 @@
     },
     {
       "id": "AVUI-CTL-016",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -1936,7 +1936,7 @@
     },
     {
       "id": "AVUI-CTL-017",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -1946,7 +1946,7 @@
     },
     {
       "id": "AVUI-CTL-018",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -1956,7 +1956,7 @@
     },
     {
       "id": "AVUI-CTL-019",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-13-MCP-CANCEL-PROGRESS",
         "AC-13-MCP-CLIENT",
@@ -1983,7 +1983,7 @@
     },
     {
       "id": "AVUI-CTL-020",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-13-MCP-CANCEL-PROGRESS",
         "AC-13-MCP-CLIENT",
@@ -2013,7 +2013,7 @@
     },
     {
       "id": "AVUI-CTL-021",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-12-AUDIT-TRANSCRIPT",
         "AC-12-CANCELLATION-CHORD",
@@ -2046,7 +2046,7 @@
     },
     {
       "id": "AVUI-CTL-022",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-12-AUDIT-TRANSCRIPT",
         "AC-12-CANCELLATION-CHORD",
@@ -2077,7 +2077,7 @@
     },
     {
       "id": "AVUI-CTL-023",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-12-AUDIT-TRANSCRIPT",
         "AC-12-CANCELLATION-CHORD",
@@ -2110,7 +2110,7 @@
     },
     {
       "id": "AVUI-CTL-024",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-13-MCP-CANCEL-PROGRESS",
         "AC-13-MCP-CLIENT",
@@ -2137,7 +2137,7 @@
     },
     {
       "id": "AVUI-CTL-025",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-13-MCP-CANCEL-PROGRESS",
         "AC-13-MCP-CLIENT",
@@ -2833,7 +2833,9 @@
       ],
       "referenceApps": [],
       "guides": [],
-      "adrs": []
+      "adrs": [
+        "docs/decisions/ADR-0009-emergency-chord-set.md"
+      ]
     },
     {
       "id": "AVUI-EVT-010",
@@ -3851,17 +3853,19 @@
     },
     {
       "id": "AVUI-PERF-001",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-18-PERF-SUITE"
       ],
       "referenceApps": [],
       "guides": [],
-      "adrs": []
+      "adrs": [
+        "docs/decisions/ADR-0010-provisional-benchmark-ceilings.md"
+      ]
     },
     {
       "id": "AVUI-PERF-002",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -3869,7 +3873,7 @@
     },
     {
       "id": "AVUI-PERF-003",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -3877,7 +3881,7 @@
     },
     {
       "id": "AVUI-PERF-004",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -3885,7 +3889,7 @@
     },
     {
       "id": "AVUI-PERF-005",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -3893,7 +3897,7 @@
     },
     {
       "id": "AVUI-PERF-006",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-18-PERF-SUITE"
       ],
@@ -3903,7 +3907,7 @@
     },
     {
       "id": "AVUI-PERF-007",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -3911,7 +3915,7 @@
     },
     {
       "id": "AVUI-PERF-008",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6414,7 +6418,7 @@
     },
     {
       "id": "AVUI-TEST-020",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6422,7 +6426,7 @@
     },
     {
       "id": "AVUI-TEST-021",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6430,7 +6434,7 @@
     },
     {
       "id": "AVUI-TEST-022",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6438,7 +6442,7 @@
     },
     {
       "id": "AVUI-TEST-023",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6446,7 +6450,7 @@
     },
     {
       "id": "AVUI-TEST-024",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6454,7 +6458,7 @@
     },
     {
       "id": "AVUI-TEST-025",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6462,7 +6466,7 @@
     },
     {
       "id": "AVUI-TEST-026",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6472,7 +6476,7 @@
     },
     {
       "id": "AVUI-TEST-027",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6480,7 +6484,7 @@
     },
     {
       "id": "AVUI-TEST-028",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6490,7 +6494,7 @@
     },
     {
       "id": "AVUI-TEST-029",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-03-NEGATIVE-CONTROL",
         "AC-03-RESIZE-STORM-PTY",
@@ -6550,7 +6554,7 @@
     },
     {
       "id": "AVUI-TEST-030",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-01-NEGATIVE-CONTROL"
       ],
@@ -6560,7 +6564,7 @@
     },
     {
       "id": "AVUI-TEST-031",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-02-CAPS-NEUTRALITY",
         "AC-02-GOLDEN-CORPUS",
@@ -6573,7 +6577,7 @@
     },
     {
       "id": "AVUI-TEST-032",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-01-NEGATIVE-CONTROL",
         "AC-03-NEGATIVE-CONTROL",
@@ -6610,7 +6614,7 @@
     },
     {
       "id": "AVUI-TEST-033",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6618,7 +6622,7 @@
     },
     {
       "id": "AVUI-TEST-034",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6626,7 +6630,7 @@
     },
     {
       "id": "AVUI-TEST-035",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-20-UNION-PARITY"
       ],
@@ -6640,7 +6644,7 @@
     },
     {
       "id": "AVUI-TEST-036",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-20-UNION-PARITY"
       ],
@@ -6650,7 +6654,7 @@
     },
     {
       "id": "AVUI-TEST-037",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-20-UNION-PARITY"
       ],
@@ -6660,7 +6664,7 @@
     },
     {
       "id": "AVUI-TEST-038",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6668,17 +6672,19 @@
     },
     {
       "id": "AVUI-TEST-039",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-18-PERF-SUITE"
       ],
       "referenceApps": [],
       "guides": [],
-      "adrs": []
+      "adrs": [
+        "docs/decisions/ADR-0010-provisional-benchmark-ceilings.md"
+      ]
     },
     {
       "id": "AVUI-TEST-040",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-18-PERF-SUITE"
       ],
@@ -7053,10 +7059,10 @@
     "withGuides": 2,
     "matrix": {
       "deferred": 4,
-      "done": 416,
+      "done": 467,
       "na": 12,
       "not-started": 4,
-      "partial": 232,
+      "partial": 181,
       "uncited": 1
     }
   }
