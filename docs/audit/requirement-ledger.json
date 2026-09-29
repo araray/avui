@@ -4,7 +4,7 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "6ca7adc125d997587d07bc286d270298621bad2d9404cdf29478f7bc7f63fa2c",
+    "content_sha256": "0129944e51caa1486ffa93b657e08746bc1bb05768592627973820f0dbbc5f86",
     "files": [
       {
         "file": "00-governance.md",
@@ -34,7 +34,7 @@
         "file": "04-rendering-layout-input.md",
         "chapter": 5,
         "chapter_title": "5. Rendering, Text, Layout, Focus, and Input",
-        "sha256": "d0b38d1996a9031ee435dce8ab4d1d18bd1c214d7dbf8a43a19a579300ec3578"
+        "sha256": "0b8eed3af01d97290bad82170af63bc2ac3995f308aa3241410236ad5c3d7af3"
       },
       {
         "file": "05-widget-catalog.md",
@@ -19191,7 +19191,7 @@
     ]
   },
   "keyword_binding": {
-    "units": 23832,
+    "units": 23835,
     "rows": 1100,
     "cross_reference": 7,
     "unbound": [
