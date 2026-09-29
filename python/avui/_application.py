@@ -128,6 +128,7 @@ class Application:
         from avui.commands.registry import (
             CommandRegistry,
             CommandResult,
+            CommandStatus,
             HandlerTier,
         )
         from avui.data.manager import ProviderManager
@@ -310,6 +311,47 @@ class Application:
             None,
             request_quit,
         )
+
+        # Framework-wide Tab/Shift+Tab focus traversal (AVUI-FOC-003).
+        def _focus_traverse(forward: bool):
+            def handler(_context: CommandContext) -> CommandResult:
+                owners = getattr(self, "_owners", None)
+                if owners is None:
+                    return CommandResult(CommandStatus.DISABLED, error="runtime not prepared")
+                if forward:
+                    moved = owners.focus.focus_next("focus.next")
+                else:
+                    moved = owners.focus.focus_previous("focus.previous")
+                if moved:
+                    return CommandResult.completed()
+                return CommandResult(CommandStatus.DISABLED, error="no focusable peer")
+
+            return handler
+
+        for name, description, handler in (
+            (
+                "focus.next",
+                "Move focus to the next focusable widget in traversal order",
+                _focus_traverse(True),
+            ),
+            (
+                "focus.previous",
+                "Move focus to the previous focusable widget in traversal order",
+                _focus_traverse(False),
+            ),
+        ):
+            if self.commands.register_command(name, description):
+                setattr(
+                    self,
+                    f"_focus_handler_{name.replace('.', '_')}",
+                    self.commands.add_handler(
+                        name,
+                        HandlerTier.APPLICATION,
+                        identifier,
+                        None,
+                        handler,
+                    ),
+                )
 
     @property
     def id(self) -> str:

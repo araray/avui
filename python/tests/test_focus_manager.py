@@ -176,21 +176,27 @@ def test_focus_event_order_within_paths_and_cancellable_request() -> None:
     assert harness.event_names() == ["focus.request@b"]
 
 
-def test_focus_relocation_uses_document_anchor_then_reports_exhaustion() -> None:
+def test_focus_relocation_uses_traversal_anchor_then_reports_exhaustion() -> None:
+    # Owner decision 2026-09-28 ("traversal"): relocation follows the
+    # tab-index traversal order, not declaration preorder. Tree order is
+    # a(tab 0), b(tab 2), c(tab 1), group→d(tab 0); the traversal order
+    # is c, b, a, d — so disabling the focused b relocates to a (the
+    # next eligible in traversal order), hiding a moves to d, hiding the
+    # group wraps to c, and hiding c exhausts the scope.
     harness = Harness()
     harness.push()
     manager = harness.manager
     assert manager.request_focus(harness.b, "test")
     harness.b.enablement = Enablement.DISABLED
     manager.reevaluate()
-    assert manager.focused is harness.c
-    harness.c.visibility = Visibility.HIDDEN
+    assert manager.focused is harness.a
+    harness.a.visibility = Visibility.HIDDEN
     manager.reevaluate()
     assert manager.focused is harness.d
     harness.group.visibility = Visibility.HIDDEN
     manager.reevaluate()
-    assert manager.focused is harness.a
-    harness.a.focusable = False
+    assert manager.focused is harness.c
+    harness.c.visibility = Visibility.HIDDEN
     manager.reevaluate()
     assert manager.focused is None
     assert len(harness.diagnostics) == 1

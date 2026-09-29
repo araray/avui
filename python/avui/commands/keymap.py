@@ -128,6 +128,11 @@ class Keymap:
             (make_chord("Z", ("ctrl",)), "app.suspend"),
             (make_chord("Tab", ("ctrl",)), "view.next"),
             (make_chord("Tab", ("ctrl", "shift")), "view.previous"),
+            # Framework-wide focus traversal (AVUI-FOC-003; ADR owner
+            # decision 2026-09-28 "implement"): plain Tab/Shift+Tab move
+            # focus in traversal order as a shadowable framework default.
+            (make_chord("Tab"), "focus.next"),
+            (make_chord("Tab", ("shift",)), "focus.previous"),
         ):
             self.add_binding(
                 KeyBinding(

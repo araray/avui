@@ -42,6 +42,8 @@ Keymap::Keymap() {
     add_default(input::make_chord("\\", {"ctrl"}),
                 "app.diagnostics_dump");
     add_default(input::make_chord("Z", {"ctrl"}), "app.suspend");
+    add_default(input::make_chord("Tab", {}), "focus.next");
+    add_default(input::make_chord("Tab", {"shift"}), "focus.previous");
     add_default(input::make_chord("Tab", {"ctrl"}), "view.next");
     add_default(input::make_chord("Tab", {"ctrl", "shift"}),
                 "view.previous");

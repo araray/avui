@@ -225,20 +225,24 @@ TEST_F(FocusFixture, RelocationNextPreviousDefaultNone) {
 
     w("b").set_enablement(Enablement::DISABLED);
     fm.reevaluate();
-    // Next eligible in traversal order after b (preorder: root a b c group d).
-    EXPECT_EQ(fm.focused()->id(), "c");
-
-    w("c").set_visibility(Visibility::HIDDEN);
-    fm.reevaluate();
-    EXPECT_EQ(fm.focused()->id(), "d"); // next after c
-
-    // d loses eligibility; nothing after → previous eligible (a; b/c out).
-    w("group").set_visibility(Visibility::HIDDEN);
-    fm.reevaluate();
+    // Owner decision 2026-09-28 ("traversal"): next eligible in the
+    // tab-index traversal order (c=1, b=2, then zeros in preorder
+    // a, group, d). After b comes a.
     EXPECT_EQ(fm.focused()->id(), "a");
 
+    w("a").set_visibility(Visibility::HIDDEN);
+    fm.reevaluate();
+    EXPECT_EQ(fm.focused()->id(), "d"); // next after a is d (group not
+                                        // focusable)
+
+    // d loses eligibility; wrap to the first eligible in traversal
+    // order (c).
+    w("group").set_visibility(Visibility::HIDDEN);
+    fm.reevaluate();
+    EXPECT_EQ(fm.focused()->id(), "c");
+
     // Nothing eligible at all → no focus + diagnostic (AVUI-FOC-004).
-    w("a").set_focusable(false);
+    w("c").set_visibility(Visibility::HIDDEN);
     fm.reevaluate();
     EXPECT_EQ(fm.focused(), nullptr);
     ASSERT_EQ(diagnostics.size(), 1u);

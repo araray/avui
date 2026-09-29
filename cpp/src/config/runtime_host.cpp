@@ -2987,6 +2987,35 @@ class DeclarativeRuntimeHost::Impl {
                 return commands::CommandResult::completed();
             });
 
+        // Framework-wide Tab/Shift+Tab focus traversal (AVUI-FOC-003;
+        // owner decision 2026-09-28 "implement").
+        if (!commands_.register_command("focus.next",
+                                        "Focus the next widget")) {
+            fail("/runtime/commands/focus.next",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "focus.next", commands::HandlerTier::Application, "", nullptr,
+            [this](const commands::CommandContext&) {
+                return focus_.focus_next("focus.next")
+                           ? commands::CommandResult::completed()
+                           : commands::CommandResult::failed(
+                                 "no focusable peer");
+            });
+        if (!commands_.register_command("focus.previous",
+                                        "Focus the previous widget")) {
+            fail("/runtime/commands/focus.previous",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "focus.previous", commands::HandlerTier::Application, "",
+            nullptr, [this](const commands::CommandContext&) {
+                return focus_.focus_previous("focus.previous")
+                           ? commands::CommandResult::completed()
+                           : commands::CommandResult::failed(
+                                 "no focusable peer");
+            });
+
         if (!commands_.register_command("app.suspend", "Suspend application")) {
             fail("/runtime/commands/app.suspend",
                  "application command registration failed");

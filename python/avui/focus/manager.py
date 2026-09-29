@@ -548,14 +548,24 @@ class FocusManager:
         root = scope.config.root
         if root is None:
             return None
-        all_nodes = _preorder(root)
-        if from_node is not None and from_node in all_nodes:
-            position = all_nodes.index(from_node)
-            for node in all_nodes[position + 1 :]:
-                if self.eligible_in(node, root):
+        # Owner decision 2026-09-28 ("traversal"): relocation follows the
+        # traversal order (tab-index aware, with wrap), not declaration
+        # preorder. The departing node itself is skipped because it is no
+        # longer eligible; every other node keeps its traversal position.
+        positioned = _preorder(root)
+        positioned.sort(
+            key=lambda node: (
+                0 if node.tab_index > 0 else 1,
+                node.tab_index if node.tab_index > 0 else 0,
+            )
+        )
+        if from_node is not None and from_node in positioned:
+            position = positioned.index(from_node)
+            for node in positioned[position + 1 :]:
+                if node is not from_node and self.eligible_in(node, root):
                     return node
-            for node in reversed(all_nodes[:position]):
-                if self.eligible_in(node, root):
+            for node in positioned[:position]:
+                if node is not from_node and self.eligible_in(node, root):
                     return node
         default = scope.config.default_target
         if default is not None and self.eligible_in(default, root):

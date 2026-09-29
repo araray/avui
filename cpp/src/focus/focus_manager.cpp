@@ -672,15 +672,24 @@ const events::Node* FocusManager::relocate(const ScopeState& scope,
     if (scope.config.root == nullptr) {
         return nullptr;
     }
-    const std::vector<const events::Node*> all =
+    // Owner decision 2026-09-28 ("traversal"): relocation follows the
+    // traversal order (tab_index aware, with wrap), matching the Python
+    // realization. The departing node keeps its traversal position as the
+    // anchor but is skipped (it lost eligibility).
+    std::vector<const events::Node*> all =
         events::preorder(*scope.config.root);
+    std::stable_sort(all.begin(), all.end(),
+                     [](const events::Node* a, const events::Node* b) {
+                         const bool ea = a->tab_index() > 0;
+                         const bool eb = b->tab_index() > 0;
+                         if (ea != eb) {
+                             return ea; // explicit tab_index group first
+                         }
+                         return a->tab_index() < b->tab_index();
+                     });
     const auto still_in_tree =
         std::find(all.begin(), all.end(), from) != all.end();
     if (from != nullptr && still_in_tree) {
-        // Next eligible in traversal order after the old position, then
-        // previous. (`from` is excluded from the eligible list because it
-        // lost eligibility; preorder position is the deterministic anchor —
-        // interpretation: tab_index reordering does not change the anchor.)
         const std::size_t pos = static_cast<std::size_t>(
             std::find(all.begin(), all.end(), from) - all.begin());
         for (std::size_t i = pos + 1; i < all.size(); ++i) {
@@ -688,7 +697,9 @@ const events::Node* FocusManager::relocate(const ScopeState& scope,
                 return all[i];
             }
         }
-        for (std::size_t i = pos; i-- > 0;) {
+        // Wrap to the first eligible in traversal order, not the
+        // previous one (owner decision: traversal semantics).
+        for (std::size_t i = 0; i < pos; ++i) {
             if (eligible_in(*all[i], *scope.config.root)) {
                 return all[i];
             }
