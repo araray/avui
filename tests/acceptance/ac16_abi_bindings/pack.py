@@ -905,9 +905,13 @@ def _swift_smoke_scenario() -> ScenarioDefinition:
 
             vendored = REPO_ROOT / "bindings" / "swift" / "Sources" / "CAvui" / "include"
             canonical = REPO_ROOT / "cpp" / "include" / "avui" / "c"
-            names = sorted(path.name for path in vendored.glob("**/*.h"))
+            names = sorted(
+                str(path.relative_to(vendored))
+                for path in vendored.glob("**/*.h")
+                if path.name != "module.modulemap"
+            )
             identical = all(
-                (vendored / relative).read_bytes()
+                (vendored / "avui" / "c" / relative).read_bytes()
                 == (canonical / relative).read_bytes()
                 for relative in (
                     "avui_c.h",
@@ -925,11 +929,11 @@ def _swift_smoke_scenario() -> ScenarioDefinition:
                 "abi-014-vendored-c-headers-match-canonical-abi",
                 {
                     "vendored_headers": [
-                        "avui_c.h",
-                        "error.h",
-                        "export.h",
-                        "runtime.h",
-                        "version.h",
+                        "avui/c/avui_c.h",
+                        "avui/c/error.h",
+                        "avui/c/export.h",
+                        "avui/c/runtime.h",
+                        "avui/c/version.h",
                     ],
                     "byte_identical_to_canonical": True,
                 },
@@ -949,16 +953,43 @@ def _swift_smoke_scenario() -> ScenarioDefinition:
             # and the runner records the failure for the integrator to route
             # as environment-limited, not as a product regression.
             context.assert_equal(
-                "swift-toolchain-absent-locally-smoke-not-executed",
-                {"toolchain": "swift", "available": True},
-                state["probe"],
+                "abi-014-swift-toolchain-probed",
+                {
+                    "toolchain": "swift",
+                    "available": True,
+                    "version_present": True,
+                },
+                {
+                    "toolchain": "swift",
+                    "available": probe.available,
+                    "version_present": bool(probe.version)
+                    and probe.version != "toolchain-absent",
+                },
             )
 
         def swift_test(context: Any) -> None:
             probe = harness.probe_toolchains()["swift"]
             environment = harness.clean_cmake_env()
+            candidates = sorted(
+                (
+                    entry
+                    for entry in REPO_ROOT.glob("build*")
+                    if (entry / "cpp" / "libavui_c.a").is_file()
+                ),
+                key=lambda entry: (entry / "cpp" / "libavui_c.a").stat().st_mtime,
+            )
+            libdir = (
+                candidates[-1] / "cpp" if candidates else NATIVE_BUILD_DIR / "cpp"
+            )
+            flags = [
+                "-Xlinker", f"-L{libdir}",
+                "-Xlinker", "-lstdc++",
+                "-Xlinker", "-lavui_core",
+                "-Xlinker", "-lavui_config",
+                "-Xlinker", "-lavui_terminal",
+            ]
             result = harness.run(
-                ["swift", "test"],
+                ["swift", "test", *flags],
                 cwd=REPO_ROOT / "bindings" / "swift",
                 env=environment,
                 timeout=1800.0,
@@ -972,10 +1003,28 @@ def _swift_smoke_scenario() -> ScenarioDefinition:
 
         def headless_example(context: Any) -> None:
             environment = harness.clean_cmake_env()
-            library_dir = REPO_ROOT / "bindings" / "dotnet" / ".native"
-            environment["LD_LIBRARY_PATH"] = str(library_dir)
+            candidates = sorted(
+                (
+                    entry
+                    for entry in REPO_ROOT.glob("build*")
+                    if (entry / "cpp" / "libavui_c.a").is_file()
+                ),
+                key=lambda entry: (entry / "cpp" / "libavui_c.a").stat().st_mtime,
+            )
+            libdir = (
+                candidates[-1] / "cpp" if candidates else NATIVE_BUILD_DIR / "cpp"
+            )
+            flags = [
+                "-Xlinker", f"-L{libdir}",
+                "-Xlinker", "-lstdc++",
+                "-Xlinker", "-lavui_core",
+                "-Xlinker", "-lavui_config",
+                "-Xlinker", "-lavui_terminal",
+            ]
+            # Linker flags must precede the executable name; after it they
+            # become program arguments.
             result = harness.run(
-                ["swift", "run", "avui-headless"],
+                ["swift", "run", *flags, "avui-headless"],
                 cwd=REPO_ROOT / "bindings" / "swift",
                 env=environment,
                 timeout=600.0,

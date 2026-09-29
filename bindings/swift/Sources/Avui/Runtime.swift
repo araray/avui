@@ -1,3 +1,4 @@
+import CAvui
 import Foundation
 
 /// Box holding a Swift closure across the C callback boundary. Passed to the
@@ -46,7 +47,7 @@ public final class Runtime {
             logContext = box.toOpaque()
         }
 
-        var handle: avui_runtime_h = nil
+        var handle: avui_runtime_h? = nil
         var err = avuiFreshError()
         let status = withAvuiUTF8(options.appID ?? "") { ptr, len in
             if options.appID != nil {
@@ -82,7 +83,7 @@ public final class Runtime {
     /// owns its subscription registry only; destroying it never destroys the
     /// application.
     public func application() throws -> App {
-        var handle: avui_app_h = nil
+        var handle: avui_app_h? = nil
         var err = avuiFreshError()
         try avuiCheck(avui_runtime_app(self.handle, &handle, &err), err)
         return App(handle: handle!, runtime: self)
@@ -136,7 +137,7 @@ public final class Runtime {
         cOpts.headless_width = options.headlessWidth
         cOpts.headless_height = options.headlessHeight
 
-        var handle: avui_session_h = nil
+        var handle: avui_session_h? = nil
         var err = avuiFreshError()
         try avuiCheck(avui_terminal_acquire(self.handle, &cOpts, &handle, &err), err)
         return TerminalSession(handle: handle!, runtime: self)
