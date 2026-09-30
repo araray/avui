@@ -14,7 +14,8 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
-#include <unistd.h>
+
+#include "../portable_env.hpp"
 #include <string>
 #include <utility>
 #include <vector>
@@ -472,7 +473,7 @@ class TempFile {
     explicit TempFile(const std::string& content) {
         static std::uint64_t counter = 0;
         path_ = (std::filesystem::temp_directory_path() /
-                 ("avui-m3b-" + std::to_string(::getpid()) + "-" +
+                 ("avui-m3b-" + std::to_string(avui_test::current_process_id()) + "-" +
                   std::to_string(++counter)))
                     .string();
         write(content);
@@ -916,7 +917,7 @@ TEST_F(ProvidersFixture, FileReadSelfHealsWhenTheFileAppears) {
     // the slow probe keeps running, and creating the file recovers.
     const std::string path =
         (std::filesystem::temp_directory_path() /
-         ("avui-m3b-missing-" + std::to_string(::getpid())))
+         ("avui-m3b-missing-" + std::to_string(avui_test::current_process_id())))
             .string();
     std::error_code ec;
     std::filesystem::remove(path, ec);

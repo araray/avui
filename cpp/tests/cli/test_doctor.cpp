@@ -16,6 +16,10 @@
 #include <avui/tags/index.hpp>
 #include <avui/tags/predicate.hpp>
 
+#include "../portable_env.hpp"
+
+using avui_test::set_environment;
+
 namespace {
 
 nlohmann::json check_by_id(const nlohmann::json &report,
@@ -27,20 +31,6 @@ nlohmann::json check_by_id(const nlohmann::json &report,
   }
   return nlohmann::json();
 }
-
-#ifdef _WIN32
-void set_environment(const std::string &name, const std::string &value) {
-  if (value.empty()) {
-    ::_putenv_s(name.c_str(), "");
-  } else {
-    ::_putenv_s(name.c_str(), value.c_str());
-  }
-}
-#else
-void set_environment(const std::string &name, const std::string &value) {
-  ::setenv(name.c_str(), value.c_str(), 1);
-}
-#endif
 
 TEST(DoctorReport, DefaultReportHasStableCheckSetAndEnvironment) {
   const nlohmann::json report = avui::cli::build_doctor_report({});

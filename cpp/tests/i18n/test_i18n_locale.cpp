@@ -12,6 +12,11 @@
 #include <avui/i18n/catalog.hpp>
 #include <avui/i18n/locale.hpp>
 
+#include "../portable_env.hpp"
+
+using avui_test::set_environment;
+using avui_test::unset_environment;
+
 namespace avui::i18n {
 namespace {
 
