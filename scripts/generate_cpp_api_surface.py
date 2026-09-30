@@ -1163,7 +1163,7 @@ def main(argv: tuple[str, ...] | None = None) -> int:
                 )
                 return 1
             return 0
-        args.output.write_text(artifact, encoding="utf-8")
+        args.output.write_text(artifact, encoding="utf-8", newline="\n")
         return 0
     except SurfaceError as error:
         print(f"invalid C++ API surface: {error}", file=sys.stderr)

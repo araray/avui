@@ -345,8 +345,14 @@ def test_ipc_corpus_framing_cases() -> None:
 
 def test_ipc_platform_binding_is_declared() -> None:
     # The local-row platform binding is recorded for the capability profile
-    # (AVUI-AHP-013); this build host is the POSIX unix-domain-socket row.
-    assert ahp_ipc_platform_transport() == "unix-domain-socket"
+    # (AVUI-AHP-013): the unix-domain-socket row on POSIX, the
+    # windows-message-port row on Windows.
+    import sys
+
+    expected = "windows-message-port" if sys.platform == "win32" else (
+        "unix-domain-socket"
+    )
+    assert ahp_ipc_platform_transport() == expected
 
 
 def test_ipc_peer_credential_check_gates_accept() -> None:

@@ -388,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
             lines += [f"    {fn['name']};" for fn in functions]
             lines += ["  local:", "    *;", "};", ""]
             args.version_script.parent.mkdir(parents=True, exist_ok=True)
-            args.version_script.write_text("\n".join(lines), encoding="utf-8")
+            args.version_script.write_text("\n".join(lines), encoding="utf-8", newline="\n")
             print(f"wrote {args.version_script}")
             return 0
         if args.stdout:
@@ -409,7 +409,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         output = args.output or OUTPUT_PATH
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(text, encoding="utf-8")
+        output.write_text(text, encoding="utf-8", newline="\n")
         print(f"wrote {output}")
         return 0
     except (ManifestError, OSError, json.JSONDecodeError) as error:

@@ -2566,6 +2566,12 @@
     },
     {
       "apiStability": "stable",
+      "path": "avui/portable/windows.hpp",
+      "symbols": [],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "stable",
       "path": "avui/render/canvas.hpp",
       "symbols": [
         "avui::Canvas",
@@ -3965,12 +3971,12 @@
       "provisional": 841,
       "stable": 1628
     },
-    "headers": 211,
+    "headers": 212,
     "symbols": 2479,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 211,
+      "public-cpp-api": 212,
       "stable-c-abi": 0
     }
   },

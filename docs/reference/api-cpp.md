@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2479 namespace-scope declarations across 211 installed headers: 1628 stable, 841 provisional, 10 internal.
+2479 namespace-scope declarations across 212 installed headers: 1628 stable, 841 provisional, 10 internal.
 
 ## `avui/ahp/channel.hpp`
 

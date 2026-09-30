@@ -267,9 +267,12 @@ def test_fixture_files_exist_match_media_and_are_referenced(
         else:
             assert path.suffix == ".yaml"
             assert yaml.safe_load(path.read_text(encoding="utf-8")) is not None
-        assert not os.access(path, os.X_OK), (
-            f"{entry['id']}: fixture must not be executable"
-        )
+        if os.name != "nt":
+            # Windows has no exec bit: os.access(X_OK) is true for every
+            # readable file there, so the check is POSIX-only.
+            assert not os.access(path, os.X_OK), (
+                f"{entry['id']}: fixture must not be executable"
+            )
         assert not path.read_bytes().startswith(b"#!")
     for path in CORPUS.rglob("*"):
         if path.is_file():

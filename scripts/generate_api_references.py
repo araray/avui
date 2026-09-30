@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
                 drifted.append(name)
         else:
             OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-            target.write_text(body, encoding="utf-8")
+            target.write_text(body, encoding="utf-8", newline="\n")
             print(f"wrote {target}")
     if drifted:
         for name in drifted:

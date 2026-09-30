@@ -790,7 +790,7 @@ def main() -> int:
                 return 1
             return 0
         if args.compare is None:
-            OUTPUT_PATH.write_text(artifact, encoding="utf-8")
+            OUTPUT_PATH.write_text(artifact, encoding="utf-8", newline="\n")
         return 0
     except SurfaceError as error:
         print(f"invalid API surface: {error}", file=sys.stderr)

@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    markdown.write_text(body, encoding="utf-8")
+    markdown.write_text(body, encoding="utf-8", newline="\n")
     print(f"wrote {markdown}")
     if not args.no_docx:
         docx = OUT_DIR / DOCX_NAME

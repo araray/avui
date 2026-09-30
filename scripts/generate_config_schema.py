@@ -938,7 +938,7 @@ def main() -> int:
                     stale.append(output)
                 continue
             output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(artifact, encoding="utf-8")
+            output.write_text(artifact, encoding="utf-8", newline="\n")
     if stale:
         for output in stale:
             print(f"stale generated schema: {output.relative_to(ROOT)}")
