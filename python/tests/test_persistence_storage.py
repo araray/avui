@@ -38,39 +38,49 @@ def _snapshot(identifier: str, *, payload: str = "value") -> SnapshotEnvelope:
 
 
 def test_platform_paths_and_explicit_override_are_exact(tmp_path: Path) -> None:
+    # Platform rows driven with rooted literals from this run's real
+    # absolute root: drive-less POSIX spellings are not absolute under
+    # Windows path semantics.
+    state = str(tmp_path / "state")
+    home = str(tmp_path / "home")
     xdg = resolve_snapshot_paths(
         "demo",
         platform=StoragePlatform.XDG,
-        environment={"XDG_STATE_HOME": "/state"},
-        home="/home/user",
+        environment={"XDG_STATE_HOME": state},
+        home=home,
     )
-    assert xdg.directory == Path("/state/avui/demo")
-    assert xdg.primary == Path("/state/avui/demo/demo.snapshot.json")
+    assert xdg.directory == Path(state) / "avui" / "demo"
+    assert xdg.primary == Path(state) / "avui" / "demo" / "demo.snapshot.json"
     assert xdg.backup.name == "demo.snapshot.json.bak"
     assert xdg.lock.name == "demo.lock"
 
     fallback = resolve_snapshot_paths(
-        "demo", platform=StoragePlatform.XDG, environment={}, home="/home/user"
+        "demo", platform=StoragePlatform.XDG, environment={}, home=home
     )
-    assert fallback.directory == Path("/home/user/.local/state/avui/demo")
+    assert fallback.directory == Path(home) / ".local" / "state" / "avui" / "demo"
+    macos_home = str(tmp_path / "macos")
     macos = resolve_snapshot_paths(
-        "demo", platform=StoragePlatform.MACOS, environment={}, home="/Users/me"
+        "demo", platform=StoragePlatform.MACOS, environment={}, home=macos_home
     )
-    assert macos.directory == Path("/Users/me/Library/Application Support/avui/demo")
+    assert (
+        macos.directory
+        == Path(macos_home) / "Library" / "Application Support" / "avui" / "demo"
+    )
+    local = str(tmp_path / "LocalAppData")
     windows = resolve_snapshot_paths(
         "demo",
         platform=StoragePlatform.WINDOWS,
-        environment={"LOCALAPPDATA": "/LocalAppData"},
+        environment={"LOCALAPPDATA": local},
         home="unused-relative-home",
     )
-    assert windows.directory == Path("/LocalAppData/avui/demo")
+    assert windows.directory == Path(local) / "avui" / "demo"
     xdg_without_home = resolve_snapshot_paths(
         "demo",
         platform=StoragePlatform.XDG,
-        environment={"XDG_STATE_HOME": "/state"},
+        environment={"XDG_STATE_HOME": state},
         home="unused-relative-home",
     )
-    assert xdg_without_home.directory == Path("/state/avui/demo")
+    assert xdg_without_home.directory == Path(state) / "avui" / "demo"
 
     explicit = resolve_snapshot_paths("demo", state_path=tmp_path / "custom.json")
     assert explicit.primary == tmp_path / "custom.json"

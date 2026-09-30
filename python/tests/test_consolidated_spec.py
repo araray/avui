@@ -26,7 +26,10 @@ def test_consolidated_outputs_exist_with_front_matter() -> None:
     head = markdown.read_text(encoding="utf-8")[:800]
     assert "GENERATED" in head
     assert "do not edit" in head
-    assert "pandoc:" in head  # tool version recorded for reproducibility
+    # The pandoc version is recorded per DOCX build (printed by the
+    # generator), not in this byte-compared artifact: hosts without pandoc
+    # would drift it (2026-09-30 Windows bring-up).
+    assert "generated-by:" in head
 
 
 def test_all_seventeen_chapters_are_present() -> None:

@@ -177,7 +177,18 @@ _V1_SUBSHAPES: Final = {
 }
 _MCP_SHAPE: Final = ("present", "baseline", "compat", "transports", "extensions")
 _AHP_SHAPE: Final = ("present", "versions", "transports")
-_DEVIATION_SHAPE: Final = ("id", "statement", "reason")
+# v1 closed shape: required members plus the additive parity members the
+# producers emit (the parity *gate* itself is v2-only, but v1 documents
+# carrying the fields must not be shape-rejected — the frozen contract
+# corpus records both spellings).
+_DEVIATION_SHAPE: Final = (
+    "id",
+    "statement",
+    "reason",
+    "requirementIds",
+    "causeClass",
+    "remediationHorizon",
+)
 
 
 class ContractViolation(Exception):
