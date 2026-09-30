@@ -356,13 +356,14 @@ struct AuditSegmentStore::Impl final {
                               std::system_category(),
                               "cannot acquire audit lock");
     }
+    // flock-faithful: exclusive range far past the empty lock file, so
+    // mutual exclusion works without ever blocking readers (POSIX flock
+    // never blocks reads).
     OVERLAPPED overlapped{};
-    overlapped.Offset = 0;
-    overlapped.OffsetHigh = 0;
+    overlapped.Offset = 0x7F000000;
     if (!LockFileEx(lock_handle, LOCKFILE_EXCLUSIVE_LOCK |
-                                     LOCKFILE_FAIL_IMMEDIATELY, 0,
-                    std::numeric_limits<DWORD>::max(),
-                    std::numeric_limits<DWORD>::max(), &overlapped)) {
+                                     LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
+                    &overlapped)) {
       const DWORD error = GetLastError();
       (void)CloseHandle(lock_handle);
       lock_handle = INVALID_HANDLE_VALUE;

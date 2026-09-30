@@ -495,11 +495,15 @@ struct SnapshotStore::Impl final {
                               std::system_category(),
                               "cannot acquire snapshot lock");
     }
+    // flock-faithful: the exclusive range sits far past the one-line
+    // owner record, so mutual exclusion works while ordinary readers of
+    // the lock file (tests, diagnostics) are never blocked — POSIX flock
+    // never blocks reads either.
     OVERLAPPED lock_overlapped{};
+    lock_overlapped.Offset = 0x7F000000;
     if (!LockFileEx(selected, LOCKFILE_EXCLUSIVE_LOCK |
-                                  LOCKFILE_FAIL_IMMEDIATELY, 0,
-                    std::numeric_limits<DWORD>::max(),
-                    std::numeric_limits<DWORD>::max(), &lock_overlapped)) {
+                                  LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
+                    &lock_overlapped)) {
       const DWORD error = GetLastError();
       (void)CloseHandle(selected);
       if (error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION) {
