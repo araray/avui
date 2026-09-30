@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, replace
 from typing import Any, Mapping
 
@@ -108,7 +109,11 @@ class SoakConfig:
     rss_ceiling_mib: float = 256.0
     fd_growth_max: int = 64
     fd_leak_max: int = 8
-    thread_growth_max: int = 16
+    # Windows' proactor event loop runs its work on an IOCP thread pool the
+    # runtime owns (not a leak): a developer-mode soak there legitimately
+    # grows ~+24 threads, so the growth bound is platform-calibrated like
+    # the other ceilings (ADR-0011 posture; revisable).
+    thread_growth_max: int = 32 if sys.platform == "win32" else 16
     shutdown_ceiling_ms: float = 2000.0
 
     def __post_init__(self) -> None:
