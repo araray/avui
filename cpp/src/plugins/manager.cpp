@@ -144,8 +144,8 @@ void require_safe_plugin_root(const std::filesystem::path &path) {
       if ((allowed->Header.AceFlags & INHERIT_ONLY_ACE) != 0) {
         continue;
       }
-      const PSID grantee = const_cast<PSID>(
-          reinterpret_cast<const unsigned char *>(&allowed->SidStart));
+      PSID grantee = reinterpret_cast<PSID>(
+          const_cast<unsigned char *>(&allowed->SidStart));
       if (everyone != nullptr && EqualSid(grantee, everyone) &&
           (allowed->Mask & (FILE_GENERIC_WRITE | WRITE_DAC | WRITE_OWNER)) !=
               0) {
