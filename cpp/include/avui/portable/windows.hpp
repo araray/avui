@@ -7,12 +7,14 @@
 //
 //   ERROR        vs. Availability::ERROR  (avui/core/state.hpp)
 //   min / max    vs. std::min / std::max  (suppressed via NOMINMAX)
-//   IN / OUT     (empty rpcndr macros)
-//   DELETE       (winnt.h)
 //
 // Include this header instead, inside the usual `#ifdef _WIN32` region; it
-// requests a lean header set, then drops the polluting macros again. The
-// undef list may only grow with build evidence — never speculatively.
+// requests a lean header set, then drops the polluting macros again.
+//
+// The undef list is evidence-grown only: `far`/`near`/`IN`/`OUT` are
+// legacy EMPTY macros the SDK's own headers (in6addr.h & co.) still rely
+// on, so undefining them breaks later SDK includes — they stay defined.
+// `ERROR` is the one observed collision (wingdi.h constant macro).
 #ifndef AVUI_PORTABLE_WINDOWS_HPP_INCLUDED
 #define AVUI_PORTABLE_WINDOWS_HPP_INCLUDED
 
@@ -28,10 +30,5 @@
 #include <windows.h>
 
 #undef ERROR
-#undef IN
-#undef OUT
-#undef DELETE
-#undef far
-#undef near
 
 #endif // AVUI_PORTABLE_WINDOWS_HPP_INCLUDED

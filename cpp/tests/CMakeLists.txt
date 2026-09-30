@@ -189,6 +189,8 @@ add_executable(avui_tests
     ../apps/terminal_recovery.cpp
 )
 add_executable(avui_exec_test_helper data/exec_test_helper.cpp)
+target_include_directories(avui_exec_test_helper PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include)
 avui_set_warnings(avui_exec_test_helper)
 add_library(avui_repl_adapter_test_plugin MODULE
     config/repl_adapter_test_plugin.cpp)
