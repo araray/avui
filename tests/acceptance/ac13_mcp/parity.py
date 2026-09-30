@@ -85,25 +85,7 @@ DECLARED_DIFFERENCES: tuple[dict[str, str], ...] = (
         "semanticEqual": "true",
         "horizon": "AVUI 1.0 conformance corpus normalization pass",
     },
-    {
-        "id": "AC13-WD-2",
-        "site": "resources/subscribe on a class-mismatched target (script main, response id 18)",
-        "statement": (
-            "Python validates the resolver's watch snapshot against the "
-            "target class and answers the structured control error "
-            "address.unresolvable (JSON-RPC -32000, data.code preserved, "
-            "retryable false). The AVUI/C++ resolver throws on the same "
-            "input; the exception escapes the dispatcher and the MCP core's "
-            "fail-closed catch answers JSON-RPC -32603 with the exception "
-            "text in data.reason. Loss-free error mapping (AVUI-MCP-007) and "
-            "bounded structured failure (file 00 invariant 3) diverge on "
-            "this path; reported to the control-plane subsystem owner."
-        ),
-        "cause": "deferred-feature",
-        "semanticEqual": "false",
-        "horizon": "B07 integration scoped repair (control-plane dispatcher exception containment)",
-    },
-)
+    )
 
 _DECLARED_SITES: tuple[dict[str, object], ...] = (
     {"kind": "nested-text", "script": "*", "responseId": None},

@@ -33,7 +33,7 @@
 {"document":{"id":17,"jsonrpc":"2.0","method":"resources/subscribe","params":{"uri":"avui://app/demo/view/main/widget/status"}},"kind":"request","peer":"p1","server":"main"}
 {"document":{"error":{"code":-32602,"message":"resource already subscribed"},"id":17,"jsonrpc":"2.0"},"kind":"response","peer":"p1","server":"main"}
 {"document":{"id":18,"jsonrpc":"2.0","method":"resources/subscribe","params":{"uri":"avui://app/demo/view/main"}},"kind":"request","peer":"p1","server":"main"}
-{"document":{"error":{"code":-32603,"data":{"reason":"avui::control::resolver: watch snapshot address does not identify its object"},"message":"MCP server core failed while handling the request"},"id":18,"jsonrpc":"2.0"},"kind":"response","peer":"p1","server":"main"}
+{"document":{"error":{"code":-32000,"data":{"category":"protocol","code":"address.unresolvable","context":{"class":"view","target":"avui://app/demo/view/main"},"retryable":false},"message":"control target is no longer live"},"id":18,"jsonrpc":"2.0"},"kind":"response","peer":"p1","server":"main"}
 {"document":{"id":19,"jsonrpc":"2.0","method":"resources/unsubscribe","params":{"uri":"avui://app/demo/view/main/widget/status"}},"kind":"request","peer":"p1","server":"main"}
 {"document":{"id":19,"jsonrpc":"2.0","result":{}},"kind":"response","peer":"p1","server":"main"}
 {"document":{"id":20,"jsonrpc":"2.0","method":"resources/unsubscribe","params":{"uri":"avui://app/demo/view/main/widget/status"}},"kind":"request","peer":"p1","server":"main"}

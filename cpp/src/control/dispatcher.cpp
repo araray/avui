@@ -2110,6 +2110,12 @@ void ControlDispatcher::State::poll_watch(const std::string &identifier) {
   std::optional<WatchSnapshot> snapshot;
   try {
     snapshot = selected_resolver->watch_snapshot(envelope.target);
+    if (snapshot.has_value()) {
+      // to_json() revalidates the snapshot's address/class binding; a
+      // mismatched resolver answer must land in the same structured
+      // failure as an unresolvable target (AC13-WD-2), never escape.
+      (void)snapshot->to_json();
+    }
   } catch (const std::exception &) {
     snapshot.reset();
   }
@@ -2235,6 +2241,11 @@ void ControlDispatcher::State::execute_watch(
   std::optional<WatchSnapshot> snapshot;
   try {
     snapshot = resolver->watch_snapshot(envelope.target);
+    if (snapshot.has_value()) {
+      // Same containment as the tick path: validate inside the guard so a
+      // class-mismatched snapshot answers address.unresolvable (AC13-WD-2).
+      (void)snapshot->to_json();
+    }
   } catch (const std::exception &) {
     snapshot.reset();
   }

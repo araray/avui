@@ -69,9 +69,11 @@ def test_every_difference_is_declared(name: str, probe_binary: Path) -> None:
 
 
 def test_declared_catalog_is_the_retained_record() -> None:
+    # AC13-WD-2 was repaired 2026-29-09 — the C++ dispatcher now
+    # contains snapshot revalidation into the structured
+    # address.unresolvable outcome; only WD-1 survives in the register.
     assert [entry["id"] for entry in DECLARED_DIFFERENCES] == [
         "AC13-WD-1",
-        "AC13-WD-2",
     ]
     for entry in DECLARED_DIFFERENCES:
         assert entry["cause"]

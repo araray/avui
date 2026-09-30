@@ -2344,9 +2344,12 @@ def _parity() -> ScenarioDefinition:
             )
             undeclared = document["undeclaredCount"]
             context.assert_equal(f"{name}-undeclared-differences", 0, undeclared)
+        # AC13-WD-2 was repaired 2026-09-29: the C++ dispatcher contains
+        # watch-snapshot revalidation into the structured
+        # address.unresolvable outcome, so only WD-1 remains declared.
         context.assert_equal(
             "declared-catalog-present",
-            ["AC13-WD-1", "AC13-WD-2"],
+            ["AC13-WD-1"],
             [entry["id"] for entry in DECLARED_DIFFERENCES],
         )
         context.assert_equal(
