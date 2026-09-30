@@ -1,6 +1,5 @@
 #include <avui/control/capability_profile.hpp>
 
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -17,60 +16,34 @@ nlohmann::json corpus() {
   if (!stream) {
     throw std::runtime_error("cannot open control capability corpus");
   }
-  nlohmann::json parsed = nlohmann::json::parse(stream, nullptr, true, true);
-  {
-    std::FILE *diag = std::fopen("c:/aaiv/apps/avui/diag.txt", "a");
-    if (diag != nullptr) {
-      std::fprintf(diag, "CORPUS-DIAG path=%s type=%d\n",
-                   path.string().c_str(), static_cast<int>(parsed.type()));
-      std::fclose(diag);
-    }
-  }
-  return parsed;
+  return nlohmann::json::parse(stream, nullptr, true, true);
 }
 
-} // namespace
-
-namespace {
-void diag(const char *message, const char *detail = "") {
-  std::FILE *handle = std::fopen("c:/aaiv/apps/avui/diag.txt", "a");
-  if (handle != nullptr) {
-    std::fprintf(handle, "%s %s\n", message, detail);
-    std::fclose(handle);
-  }
-}
 } // namespace
 
 TEST(ControlCapabilityProfile, SharedValidCorpusRoundTripsExactly) {
-  diag("BEGIN-TEST");
+  // The corpus is a named local (not an unnamed temporary from corpus()):
+  // iterating `corpus().at("valid")` directly binds the loop's iterators
+  // into a returned temporary — legal under lifetime extension, but the
+  // explicit form is unambiguous on every toolchain (observed MSVC-only
+  // failure of the temporary form, 2026-09-30).
   const nlohmann::json corpus_value = corpus();
-  diag("CORPUS-TOP-TYPE-", std::to_string(static_cast<int>(corpus_value.type())).c_str());
-  const nlohmann::json valid = corpus_value.at("valid");
-  diag("VALID-TYPE-", std::to_string(static_cast<int>(valid.type())).c_str());
-  for (const auto &fixture : valid) {
-    const std::string name =
-        fixture.at("name").is_string() ? fixture.at("name").get<std::string>()
-                                       : std::string("<not-a-string>");
-    diag("FIXTURE-", name.c_str());
+  for (const auto &fixture : corpus_value.at("valid")) {
     const nlohmann::json &document = fixture.at("document");
-    diag("DOC-TYPE-", std::to_string(static_cast<int>(document.type())).c_str());
     const auto profile =
         avui::control::ImplementationCapabilityProfile::from_json(document);
-    diag("FROM-JSON-OK");
     EXPECT_EQ(profile.to_json(), document) << fixture.at("name");
-    diag("TO-JSON-COMPARED");
     EXPECT_EQ(avui::control::ImplementationCapabilityProfile::deserialize(
                   profile.serialize())
                   .to_json(),
               document)
         << fixture.at("name");
-    diag("ROUNDTRIP-DONE");
   }
-  diag("END-TEST");
 }
 
 TEST(ControlCapabilityProfile, SharedInvalidCorpusIsRejected) {
-  for (const auto &fixture : corpus().at("invalid")) {
+  const nlohmann::json corpus_local = corpus();
+  for (const auto &fixture : corpus_local.at("invalid")) {
     EXPECT_THROW(
         (void)avui::control::ImplementationCapabilityProfile::from_json(
             fixture.at("document")),

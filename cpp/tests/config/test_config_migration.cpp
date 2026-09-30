@@ -53,6 +53,7 @@ const nlohmann::json &manifest() {
 }
 
 const nlohmann::json *find_fixture(const std::string &id) {
+  // manifest() is a function-local static: pointers into it stay valid.
   for (const auto &fixture : manifest().at("fixtures")) {
     if (fixture.at("id") == id) {
       return &fixture;

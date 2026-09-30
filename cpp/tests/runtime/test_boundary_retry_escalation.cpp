@@ -110,7 +110,8 @@ RetryPolicy policy_from(const nlohmann::json &spec) {
 }
 
 TEST(RetryCorpusTest, DelaySchedulesMatchCorpus) {
-  for (const auto &fixture : corpus()["retry_schedules"]) {
+  const nlohmann::json corpus_local = corpus();
+  for (const auto &fixture : corpus_local[["retry_schedules"]]) {
     const RetryPolicy policy = policy_from(fixture["policy"]);
     std::uint64_t state = policy.seed;
     std::uint32_t index = 1;
@@ -126,7 +127,8 @@ TEST(RetryCorpusTest, DelaySchedulesMatchCorpus) {
 }
 
 TEST(RetryCorpusTest, Full32AttemptSchedulesMatchCorpus) {
-  for (const auto &fixture : corpus()["retry_schedules"]) {
+  const nlohmann::json corpus_local = corpus();
+  for (const auto &fixture : corpus_local[["retry_schedules"]]) {
     const RetryPolicy policy = policy_from(fixture["policy"]);
     std::uint64_t state = policy.seed;
     std::uint32_t index = 1;
@@ -338,7 +340,8 @@ TEST(EscalationCorpusTest, ChainsMatchCorpus) {
       {"disable", BoundaryPolicy::Disable},
       {"retry", BoundaryPolicy::Retry},
   };
-  for (const auto &fixture : corpus()["escalations"]) {
+  const nlohmann::json corpus_local = corpus();
+  for (const auto &fixture : corpus_local[["escalations"]]) {
     // Construct all owned boundaries first so pointers stay valid.
     std::vector<ErrorBoundary> owned;
     const size_t count = fixture["chain"].size();

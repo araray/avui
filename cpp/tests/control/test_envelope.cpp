@@ -22,7 +22,10 @@ nlohmann::json corpus() {
 } // namespace
 
 TEST(ControlEnvelope, SharedValidCorpusNormalizesAndRoundTrips) {
-  for (const auto &fixture : corpus().at("valid")) {
+  // Named corpus local: see test_capability_profile.cpp (MSVC temporary-
+  // lifetime sensitivity of the `corpus().at(...)` range form).
+  const nlohmann::json corpus_value = corpus();
+  for (const auto &fixture : corpus_value.at("valid")) {
     const auto &document = fixture.at("document");
     const auto expected =
         fixture.contains("normalized") ? fixture.at("normalized") : document;
@@ -37,7 +40,8 @@ TEST(ControlEnvelope, SharedValidCorpusNormalizesAndRoundTrips) {
 }
 
 TEST(ControlEnvelope, SharedInvalidCorpusReportsCanonicalErrorCodes) {
-  for (const auto &fixture : corpus().at("invalid")) {
+  const nlohmann::json invalid_corpus = corpus();
+  for (const auto &fixture : invalid_corpus.at("invalid")) {
     try {
       if (fixture.contains("payload")) {
         (void)avui::control::decode_control_envelope(
