@@ -96,9 +96,61 @@ def _fd_count() -> int | None:
         return None
 
 
-def _child_processes() -> tuple[int, int] | None:
-    """Return (live, zombie) direct child counts, or None off Linux."""
+def _windows_child_processes() -> tuple[int, int] | None:
+    """(live, zombie) direct children on Windows via the process snapshot.
 
+    Windows has no zombie state: exited children vanish from the snapshot
+    once reaped, so the zombie count is structurally zero.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class _Entry(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.POINTER(wintypes.ULONG)),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    TH32CS_SNAPPROCESS = 0x2
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.Process32W.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Entry)]
+    kernel32.Process32W.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if snapshot in (None, wintypes.HANDLE(-1)):
+        return None
+    try:
+        entry = _Entry()
+        entry.dwSize = ctypes.sizeof(_Entry)
+        self_pid = os.getpid()
+        live = 0
+        have = kernel32.Process32W(snapshot, ctypes.byref(entry))
+        while have:
+            if entry.th32ParentProcessID == self_pid:
+                live += 1
+            entry = _Entry()
+            entry.dwSize = ctypes.sizeof(_Entry)
+            have = kernel32.Process32W(snapshot, ctypes.byref(entry))
+        return live, 0
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+
+def _child_processes() -> tuple[int, int] | None:
+    """Return (live, zombie) direct child counts, or None when unobservable."""
+
+    if os.name == "nt":
+        return _windows_child_processes()
     try:
         self_pid = os.getpid()
         live = 0
