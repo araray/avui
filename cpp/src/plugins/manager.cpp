@@ -145,6 +145,8 @@ void require_safe_plugin_root(const std::filesystem::path &path) {
     LocalFree(descriptor);
     throw std::runtime_error("plugin directory metadata is unavailable");
   }
+  const auto *user =
+      reinterpret_cast<const TOKEN_USER *>(user_buffer.data());
   // Ownership accepts every real spelling of "the invoking user". On
   // broker-elevated hosts (observed: Avecto privilege guard) every file
   // is BUILTIN\Administrators-owned while the token user is the cloud
