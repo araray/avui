@@ -121,7 +121,8 @@ TEST(PersistenceAuditStorage, AppendOnlySegmentsRecoverAndContinueChains) {
   const nlohmann::json header =
       nlohmann::json::parse(read_bytes(paths.front()).substr(
           0, read_bytes(paths.front()).find('\n')));
-  EXPECT_EQ(header.at("segment").at("schema"), kAuditLogSchema);
+  EXPECT_EQ(header.at("segment").at("schema"),
+            nlohmann::json(kAuditLogSchema));
   EXPECT_EQ(header.at("segment").at("segmentId"),
             "seg_00000000000000000001");
   EXPECT_TRUE(header.at("segment").at("prevSegmentDigest").is_null());
