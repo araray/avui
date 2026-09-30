@@ -1,0 +1,6 @@
+# Byte-faithful checkouts everywhere (2026-09-30 Windows bring-up): the
+# tree carries byte-exact corpora, goldens, and generated artifacts whose
+# comparisons must not depend on host line-ending policy — a CRLF checkout
+# (a global core.autocrlf=true on Windows) silently corrupted them.
+# `-text` disables any conversion in both directions.
+* -text
