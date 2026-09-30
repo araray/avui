@@ -29,15 +29,24 @@ nlohmann::json corpus() {
 
 TEST(ControlCapabilityProfile, SharedValidCorpusRoundTripsExactly) {
   for (const auto &fixture : corpus().at("valid")) {
+    const std::string name =
+        fixture.at("name").is_string() ? fixture.at("name").get<std::string>()
+                                       : std::string("<not-a-string>");
+    std::fprintf(stderr, "CORPUS-DIG2 fixture=%s\n", name.c_str());
     const nlohmann::json &document = fixture.at("document");
+    std::fprintf(stderr, "CORPUS-DIG2 doc-type=%d\n",
+                 static_cast<int>(document.type()));
     const auto profile =
         avui::control::ImplementationCapabilityProfile::from_json(document);
+    std::fprintf(stderr, "CORPUS-DIG2 from_json-ok\n");
     EXPECT_EQ(profile.to_json(), document) << fixture.at("name");
+    std::fprintf(stderr, "CORPUS-DIG2 to_json-compare-done\n");
     EXPECT_EQ(avui::control::ImplementationCapabilityProfile::deserialize(
                   profile.serialize())
                   .to_json(),
               document)
         << fixture.at("name");
+    std::fprintf(stderr, "CORPUS-DIG2 roundtrip-done\n");
   }
 }
 
