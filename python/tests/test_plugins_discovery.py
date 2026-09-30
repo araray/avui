@@ -62,7 +62,9 @@ def _write_plugin(
     directory = root / package
     directory.mkdir(parents=True, mode=0o700)
     module = directory / "plugin.py"
-    module.write_text(source, encoding="utf-8")
+    # newline="" keeps the bytes identical to the hashed source: text-mode
+    # translation would write CRLF on Windows and break the SHA-256 check.
+    module.write_text(source, encoding="utf-8", newline="")
     module.chmod(0o600)
     if entries is None:
         entries = [
@@ -136,11 +138,6 @@ def test_bootstrap_loads_exact_module_and_registers_all_entries(
     _write_plugin(tmp_path)
     manager = PluginManager(admission=_admission())
     report = manager.bootstrap(_options(tmp_path))
-    if not report.loaded:  # WINDOWS-DIAG
-        import sys
-        pass
-        for _d in getattr(report, "diagnostics", ()):
-            print("DIAG:", _d, file=sys.stderr)
     assert report.rolled_back_plugins == ()
     assert [record.plugin.name for record in report.loaded] == [
         "com.example.plugins"
