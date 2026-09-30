@@ -134,8 +134,11 @@ def build() -> str:
         "title: AVUI — General-Purpose Terminal User Interface Framework",
         "subtitle: Consolidated normative specification (files 00–16)",
         "version: 1.0.0-draft.0",
-        f"generated-by: scripts/generate_consolidated_spec.py",
-        f"pandoc: {_pandoc_version()}",
+        "generated-by: scripts/generate_consolidated_spec.py",
+        # The pandoc version is printed at the DOCX conversion step only: a
+        # host-specific tool version cannot live in a byte-compared
+        # artifact (the Windows host has no pandoc; G2 records tool
+        # versions per build instead).
         "---",
         "",
         "# AVUI consolidated specification",
@@ -172,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     markdown.write_text(body, encoding="utf-8", newline="\n")
     print(f"wrote {markdown}")
     if not args.no_docx:
+        print(f"pandoc: {_pandoc_version()}")
         docx = OUT_DIR / DOCX_NAME
         completed = subprocess.run(
             [
