@@ -10,9 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import os
-import resource
 import sys
 import threading
+
+try:  # POSIX rusage; the sampler reports None where unobservable.
+    import resource
+except ImportError:  # pragma: no cover - Windows
+    resource = None
 from dataclasses import dataclass
 
 
@@ -94,6 +98,8 @@ def _child_processes() -> tuple[int, int] | None:
 
 def _ru_maxrss_kib() -> int | None:
     try:
+        if resource is None:
+            return None
         return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     except (OSError, ValueError):  # pragma: no cover - platform dependent
         return None
