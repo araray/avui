@@ -40,8 +40,42 @@ void* operator new(std::size_t size)
     return ptr;
 }
 
+// Every replaceable allocation form routes through std::malloc/std::free
+// consistently. Overriding only the throwing single-object forms left
+// nothrow/array allocations on the default operator new while the
+// overridden deletes freed them with free() — an alloc-dealloc mismatch
+// that ASan flags and that leaves the heap contract of the whole test
+// binary undefined.
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+    long budget = g_alloc_budget.load(std::memory_order_acquire);
+    if (budget == 0) {
+        return nullptr;
+    }
+    if (budget > 0) {
+        g_alloc_budget.fetch_sub(1, std::memory_order_acq_rel);
+    }
+    return std::malloc(size == 0 ? 1 : size);
+}
+void* operator new[](std::size_t size) { return operator new(size); }
+void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
+    return operator new(size, std::nothrow_t());
+}
 void operator delete(void* ptr) noexcept { std::free(ptr); }
 void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
+void operator delete[](void* ptr) noexcept { std::free(ptr); }
+void operator delete[](void* ptr, std::size_t) noexcept { std::free(ptr); }
+void operator delete(void* ptr, const std::nothrow_t&) noexcept {
+    std::free(ptr);
+}
+void operator delete(void* ptr, std::size_t, const std::nothrow_t&) noexcept {
+    std::free(ptr);
+}
+void operator delete[](void* ptr, const std::nothrow_t&) noexcept {
+    std::free(ptr);
+}
+void operator delete[](void* ptr, std::size_t, const std::nothrow_t&) noexcept {
+    std::free(ptr);
+}
 
 namespace {
 

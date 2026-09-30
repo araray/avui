@@ -120,8 +120,25 @@ WidgetTree::~WidgetTree() {
         config_.scheduler->cancel(hook_recovery_timer_);
         hook_recovery_timer_ = 0;
     }
-    for (const auto& batch : active_hook_batches_) {
-        drop_hook_batch(batch, false);
+    // Retired dependent-overlay roots must be disposed HERE, not when the
+    // last shared_ptr copy (held by a queued continuation) dies at queue
+    // destruction. In the managed owners AND the common fixture order the
+    // tree is declared after the router/focus services and is destroyed
+    // first, so disposing now runs widget destructors and their detach()
+    // cleanup while those services are still alive; at queue-destruction
+    // time they are already freed (the order-dependent palette heap
+    // corruption). on_unmount deliveries stay dropped (never invoked from
+    // the destructor); on_dispose is the synchronous bounded contract.
+    // finalize_hook_batch untracks from active_hook_batches_, so iterate a
+    // copy; the vector itself is cleared once below.
+    const std::vector<std::shared_ptr<HookBatch>> batches = active_hook_batches_;
+    for (const auto& batch : batches) {
+        if (!batch->delivering) {
+            std::vector<std::exception_ptr> cleanup_errors;
+            finalize_hook_batch(batch, cleanup_errors);
+        } else {
+            drop_hook_batch(batch, false);
+        }
     }
     pending_hook_batches_.clear();
     active_hook_batches_.clear();
