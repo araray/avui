@@ -78,6 +78,19 @@ inline std::filesystem::path discover_catalog_path() {
     }
     directory = parent;
   }
+#ifdef AVUI_SOURCE_DIR
+  // Out-of-tree builds (the Windows artifacts tree lives beside, not
+  // inside, the checkout): the build defines the source root, and the
+  // repository catalog is authoritative for it.
+  {
+    const std::filesystem::path candidate =
+        std::filesystem::path(AVUI_SOURCE_DIR) / "resources" / "i18n" /
+        "avui.catalog.en.v1.json";
+    if (std::filesystem::exists(candidate)) {
+      return candidate;
+    }
+  }
+#endif
   return std::filesystem::path("resources") / "i18n" / "avui.catalog.en.v1.json";
 }
 

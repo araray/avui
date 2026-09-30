@@ -1,5 +1,6 @@
 #include <avui/control/capability_profile.hpp>
 
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -16,7 +17,12 @@ nlohmann::json corpus() {
   if (!stream) {
     throw std::runtime_error("cannot open control capability corpus");
   }
-  return nlohmann::json::parse(stream, nullptr, true, true);
+  nlohmann::json parsed = nlohmann::json::parse(stream, nullptr, true, true);
+  if (!parsed.is_object()) {
+    std::fprintf(stderr, "CORPUS-DIAG path=%s type=%d\n",
+                 path.string().c_str(), static_cast<int>(parsed.type()));
+  }
+  return parsed;
 }
 
 } // namespace
