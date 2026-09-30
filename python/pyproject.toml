@@ -54,6 +54,7 @@ devtools = []
 compat = []
 dev = [
     "pytest>=8",
+    "pytest-asyncio>=0.23",
     "ruff>=0.6",
     "mypy>=1.10",
     "types-jsonschema>=4.20",

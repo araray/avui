@@ -136,6 +136,12 @@ def test_bootstrap_loads_exact_module_and_registers_all_entries(
     _write_plugin(tmp_path)
     manager = PluginManager(admission=_admission())
     report = manager.bootstrap(_options(tmp_path))
+    if not report.loaded:  # WINDOWS-DIAG
+        import sys
+        for _record in report.refused + report.rolled_back:
+            print("REFUSED:", _record, file=sys.stderr)
+        for _d in getattr(report, "diagnostics", ()):
+            print("DIAG:", _d, file=sys.stderr)
     assert report.rolled_back_plugins == ()
     assert [record.plugin.name for record in report.loaded] == [
         "com.example.plugins"
