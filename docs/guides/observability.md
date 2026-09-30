@@ -151,7 +151,9 @@ is inert: no providers start, no plugins import, no terminal is acquired.
 
 The in-application inspector presents nine synchronized views over the live
 application — **tree** (ids, types, tags, lifecycle states), **tags**
-(per-node tags with provenance, live query plans), **styles** (resolved
+(per-node tags with provenance, live query plans, and the telemetry lane:
+the bounded tag-telemetry overlay labels with their visible omission
+counter, rendered lane-first), **styles** (resolved
 values with source and precedence chain), **layout** (geometry, clipping,
 measure/arrange results), **focus** (path, scopes, tab order), **providers**
 (health), **bindings** (graph, values, freshness, errors), **events**
@@ -204,6 +206,39 @@ The operator audit log records consequential local actions as digest-chained
 [persistence.md](persistence.md) for the storage envelope, retention bounds,
 and the verified on-disk layout. Redaction runs before any audit write;
 `payloadDigest` commits to pre-redaction payloads without storing them.
+
+Both devtools surface the same telemetry projection: the inspector's tags
+view renders it in its telemetry lane, and an embedding host can pass the
+engine's `avui.telemetry/v1` snapshot to `doctor`
+(`build_doctor_report(telemetry=…)` in Python, the `telemetry_snapshot`
+argument of the native `avui::cli::build_doctor_report`) to get the bounded
+`telemetry` check — active queries, overlay labels, omission counter, and
+query-error accounting — next to the runtime diagnostics summary.
+
+### Shipped exporters
+
+Audit export has exactly one extension seam: the unified plugin registry's
+`serializers` kind. AVUI ships one exporter artifact through it, in both
+realizations — the JSONL audit exporter (`serializer:avui.export.audit-jsonl`,
+framework origin `avui-core`):
+
+- Python: `avui.observability.exporters.make_jsonl_audit_sink(path)` builds
+  the sink directly; `register_builtin_exporters(registry,
+  jsonl_destination=path)` registers it through the seam and
+  `avui.observability.export_seam.attach_audit_sink` resolves it like any
+  third-party sink.
+- C++: `avui::observability::make_jsonl_audit_sink(path)`,
+  `register_builtin_audit_exporters(registries, path)`, and
+  `attach_audit_sink(registries, name)` are the parity surface.
+
+The sink appends the canonical serialization of every delivered record as
+one JSON line per record, flushes per batch, and never creates paths — the
+destination's parent directory must exist, and retention of the exported
+file is host policy (it is delivery, not storage: the durable store is the
+digest-chained audit log itself). Destination problems fail fast at sink
+construction or resolution; I/O failures mid-delivery propagate to the
+emitter, whose producer boundary contains them with the bounded
+`observability.audit_write_contained` diagnostics.
 
 ## Crash reports and diagnostics export
 

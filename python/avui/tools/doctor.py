@@ -22,6 +22,9 @@ from typing import Any, Mapping, Sequence, TextIO
 from avui import __version__
 from avui.backend import ActiveProbeResults, TerminfoHints, discover_profile
 from avui.cli_l10n import write_line
+from avui.observability.telemetry_projection import (
+    projection_summary,
+)
 from avui.control import current_implementation_capability_profile
 from avui.core import Size
 from avui.persistence import (
@@ -847,12 +850,66 @@ def _runtime_diagnostics_check(snapshot: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+def _telemetry_check(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+    """Summarize an injected tag-telemetry snapshot (AVUI-OBS-017/TAG-026).
+
+    Projects the bounded query/overlay summary — the same projection the
+    dev-inspector tags view renders — so doctor, the inspector, and the
+    control plane read one projection. Strictly diagnostic-only: nothing is
+    emitted and no engine state is touched.
+    """
+
+    try:
+        summary = projection_summary(snapshot)
+    except Exception:
+        return _check(
+            "telemetry",
+            "warning",
+            "telemetry snapshot is not the canonical avui.telemetry/v1 shape",
+            {"schema": snapshot.get("schema") if isinstance(snapshot, Mapping) else None},
+            (
+                "pass the engine's avui.telemetry/v1 snapshot document",
+            ),
+        )
+    query_errors = summary.get("query_errors")
+    healthy = summary.get("schema") == "avui.telemetry-projection/v1"
+    return _check(
+        "telemetry",
+        "ok" if healthy and not query_errors else "warning",
+        "tag telemetry projection is available"
+        if healthy and not query_errors
+        else "tag telemetry projection reports query errors"
+        if healthy
+        else "tag telemetry projection is unavailable",
+        {
+            "schema": summary.get("schema"),
+            "active_queries": summary.get("active_queries"),
+            "queries_truncated": summary.get("queries_truncated"),
+            "overlay_labels": summary.get("overlay_labels"),
+            "overlay_labels_omitted": summary.get("overlay_labels_omitted"),
+            "query_errors": query_errors,
+            "error_overflow": summary.get("error_overflow"),
+        },
+        ()
+        if healthy and not query_errors
+        else (
+            "inspect the engine's bounded query error history through the "
+            "control plane",
+        )
+        if healthy
+        else (
+            "pass the engine's avui.telemetry/v1 snapshot document",
+        ),
+    )
+
+
 def build_doctor_report(
     plugin_paths: Sequence[Path] = (),
     *,
     runtime_diagnostics: Mapping[str, Any] | None = None,
     registry_inspection: Mapping[str, Any] | None = None,
     secret_providers: Sequence[Mapping[str, Any]] | None = None,
+    telemetry: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Inspect runtime prerequisites without creating or changing any paths.
 
@@ -861,9 +918,11 @@ def build_doctor_report(
     standalone CLI passes none and never constructs a runtime (AVUI-CLI-011).
     ``registry_inspection`` is an injected plugin-registry projection (P2/P3
     inspection surface or the P7 ``avui.registry-inspection/v1`` document);
-    ``secret_providers`` is the host-reported secret-provider status. Both
-    are data only: this function never imports a plugin, starts a provider,
-    or performs any reachability probe with side effects.
+    ``secret_providers`` is the host-reported secret-provider status;
+    ``telemetry`` is an optional ``avui.telemetry/v1`` snapshot projected
+    onto the bounded doctor telemetry summary. All are data only: this
+    function never imports a plugin, starts a provider, or performs any
+    reachability probe with side effects.
     """
 
     terminal, interactive = _terminal_check()
@@ -883,6 +942,8 @@ def build_doctor_report(
         provider_health = _provider_health_check(runtime_diagnostics)
         if provider_health is not None:
             checks.append(provider_health)
+    if telemetry is not None:
+        checks.append(_telemetry_check(telemetry))
     status = (
         "error"
         if any(item["status"] == "error" for item in checks)

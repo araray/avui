@@ -151,6 +151,7 @@ add_executable(avui_tests
     i18n/test_i18n_locale.cpp
     i18n/test_i18n_format.cpp
     observability/test_o3_producers.cpp
+    observability/test_exporters.cpp
     observability/test_overlay.cpp
     observability/test_time_travel.cpp
     runtime/test_runtime_diagnostics.cpp

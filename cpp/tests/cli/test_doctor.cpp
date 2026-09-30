@@ -10,6 +10,12 @@
 
 #include "avui_doctor.hpp"
 
+#include <avui/observability/metrics.hpp>
+#include <avui/observability/telemetry.hpp>
+#include <avui/runtime/scheduler.hpp>
+#include <avui/tags/index.hpp>
+#include <avui/tags/predicate.hpp>
+
 namespace {
 
 nlohmann::json check_by_id(const nlohmann::json &report,
@@ -171,6 +177,59 @@ TEST(DoctorReport, ProviderHealthIsProjectedWhenAttached) {
                                                  {{"schema", "x/v1"}}),
                   "providers.health")
           .is_null());
+}
+
+TEST(DoctorReport, TelemetrySummaryProjectsTheEngineSnapshot) {
+  avui::VirtualClock clock;
+  avui::tags::TagIndex index;
+  index.types().register_type("Panel");
+  avui::observability::MetricRegistry registry{clock};
+  avui::observability::TagTelemetryEngine engine{index, registry};
+
+  // A minimal tagged subject attributed through the live engine.
+  struct HotNode final : avui::tags::TaggableNode {
+    std::string_view id() const override { return "hot"; }
+    std::string_view type_name() const override { return "Panel"; }
+    const std::vector<avui::tags::TagAssignment> &tag_assignments() const
+        override {
+      static const std::vector<avui::tags::TagAssignment> tags{
+          avui::tags::TagAssignment{
+              avui::tags::Tag::parse("prod"),
+              avui::tags::Provenance::Code}};
+      return tags;
+    }
+    bool pseudo_state(std::string_view) const override { return false; }
+    const TaggableNode *parent() const override { return nullptr; }
+    std::size_t child_count() const override { return 0; }
+    const TaggableNode *child(std::size_t) const override { return nullptr; }
+  } hot;
+  index.notify_mounted(hot);
+  ASSERT_TRUE(engine.activate("q1", "prod"));
+  engine.emit_invalidation(hot);
+  engine.emit_event(hot, 2);
+
+  const nlohmann::json report =
+      avui::cli::build_doctor_report({}, nullptr, nlohmann::json(),
+                                     nlohmann::json(), engine.snapshot());
+  const nlohmann::json projected = check_by_id(report, "telemetry");
+  EXPECT_EQ(projected.at("status"), "ok");
+  EXPECT_EQ(projected.at("summary"), "tag telemetry projection is available");
+  EXPECT_EQ(projected.at("details").at("active_queries"), 1U);
+  EXPECT_EQ(projected.at("details").at("overlay_labels"),
+            (nlohmann::json::array({
+                "q1 avui.telemetry.events=2",
+                "q1 avui.telemetry.invalidations=1"})));
+  EXPECT_EQ(projected.at("details").at("query_errors"), 0U);
+  engine.close();
+
+  // Non-canonical injection degrades to a bounded warning; the default
+  // report invents no telemetry check.
+  const nlohmann::json hostile = avui::cli::build_doctor_report(
+      {}, nullptr, nlohmann::json(), nlohmann::json(), {{"schema", "x/v1"}});
+  EXPECT_EQ(check_by_id(hostile, "telemetry").at("status"), "warning");
+  EXPECT_TRUE(check_by_id(avui::cli::build_doctor_report({}, nullptr),
+                          "telemetry")
+                  .is_null());
 }
 
 TEST(DoctorReport, HostileInputsAreBoundedAndNonFatal) {

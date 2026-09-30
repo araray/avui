@@ -1910,6 +1910,18 @@
     },
     {
       "apiStability": "stable",
+      "path": "avui/observability/exporters.hpp",
+      "symbols": [
+        "avui::observability::attach_audit_sink",
+        "avui::observability::kJsonlAuditExporterName",
+        "avui::observability::kMaxExportPathBytes",
+        "avui::observability::make_jsonl_audit_sink",
+        "avui::observability::register_builtin_audit_exporters"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "stable",
       "path": "avui/observability/fields.hpp",
       "symbols": [
         "avui::observability::ObservabilityError",
@@ -3951,14 +3963,14 @@
     "apiStability": {
       "internal": 10,
       "provisional": 841,
-      "stable": 1623
+      "stable": 1628
     },
-    "headers": 210,
-    "symbols": 2474,
+    "headers": 211,
+    "symbols": 2479,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 210,
+      "public-cpp-api": 211,
       "stable-c-abi": 0
     }
   },
@@ -12689,6 +12701,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/observability/exporters.hpp",
+      "kind": "function",
+      "name": "avui::observability::attach_audit_sink"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/observability/metrics.hpp",
       "kind": "function",
       "name": "avui::observability::bucket_profiles"
@@ -12863,6 +12881,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/observability/exporters.hpp",
+      "kind": "value",
+      "name": "avui::observability::kJsonlAuditExporterName"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/observability/logs.hpp",
       "kind": "value",
       "name": "avui::observability::kLogFieldCountMax"
@@ -12896,6 +12920,12 @@
       "header": "avui/observability/metrics.hpp",
       "kind": "value",
       "name": "avui::observability::kMaxDimensionValues"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/observability/exporters.hpp",
+      "kind": "value",
+      "name": "avui::observability::kMaxExportPathBytes"
     },
     {
       "apiStability": "stable",
@@ -13061,6 +13091,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/observability/exporters.hpp",
+      "kind": "function",
+      "name": "avui::observability::make_jsonl_audit_sink"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/observability/traces.hpp",
       "kind": "function",
       "name": "avui::observability::make_sequenced_trace_id_source"
@@ -13136,6 +13172,12 @@
       "header": "avui/observability/telemetry.hpp",
       "kind": "function",
       "name": "avui::observability::query_projection"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/observability/exporters.hpp",
+      "kind": "function",
+      "name": "avui::observability::register_builtin_audit_exporters"
     },
     {
       "apiStability": "stable",

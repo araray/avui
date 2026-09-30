@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2474 namespace-scope declarations across 210 installed headers: 1623 stable, 841 provisional, 10 internal.
+2479 namespace-scope declarations across 211 installed headers: 1628 stable, 841 provisional, 10 internal.
 
 ## `avui/ahp/channel.hpp`
 
@@ -1503,6 +1503,14 @@ with `scripts/generate_api_references.py`.
 - `avui::messages::localization_service` — function (stable)
 - `avui::messages::translate` — function (stable)
 - `avui::messages::translate_with` — function (stable)
+
+## `avui/observability/exporters.hpp`
+
+- `avui::observability::attach_audit_sink` — function (stable)
+- `avui::observability::kJsonlAuditExporterName` — value (stable)
+- `avui::observability::kMaxExportPathBytes` — value (stable)
+- `avui::observability::make_jsonl_audit_sink` — function (stable)
+- `avui::observability::register_builtin_audit_exporters` — function (stable)
 
 ## `avui/observability/fields.hpp`
 

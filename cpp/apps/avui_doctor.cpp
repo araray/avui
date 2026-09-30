@@ -24,6 +24,7 @@
 #include <avui/control/capability_profile.hpp>
 #include <avui/i18n/format.hpp>
 #include <avui/persistence/storage.hpp>
+#include <avui/observability/telemetry.hpp>
 #include <avui/text/unicode_impl.hpp>
 #include <avui/text/utf8.hpp>
 
@@ -860,6 +861,47 @@ nlohmann::json provider_health_check(const nlohmann::json &diagnostics) {
                : std::vector<std::string>{});
 }
 
+// Bounded summary of an injected tag-telemetry snapshot (AVUI-OBS-017 /
+// AVUI-TAG-026): the same projection the dev-inspector tags view renders,
+// so doctor, the inspector, and the control plane read one projection.
+// Strictly diagnostic-only: nothing is emitted and no engine state is
+// touched.
+nlohmann::json telemetry_check(const nlohmann::json &telemetry) {
+  nlohmann::json summary;
+  try {
+    summary = observability::projection_summary(telemetry);
+  } catch (const observability::ObservabilityError &) {
+    return check(
+        "telemetry", "warning",
+        "telemetry snapshot is not the canonical avui.telemetry/v1 shape",
+        {{"schema", telemetry.is_object() ? safe_string(telemetry, "schema")
+                                          : std::string()}},
+        std::vector<std::string>{
+            "pass the engine's avui.telemetry/v1 snapshot document"});
+  }
+  const std::uint64_t query_errors =
+      summary.value("query_errors", nlohmann::json(0))
+          .is_number_unsigned()
+          ? summary.at("query_errors").get<std::uint64_t>()
+          : 0;
+  const bool healthy =
+      summary.value("schema", std::string()) ==
+      "avui.telemetry-projection/v1";
+  return check(
+      "telemetry",
+      healthy && query_errors == 0 ? "ok" : "warning",
+      healthy && query_errors == 0
+          ? "tag telemetry projection is available"
+          : healthy ? "tag telemetry projection reports query errors"
+                    : "tag telemetry projection is unavailable",
+      summary,
+      healthy && query_errors == 0
+          ? std::vector<std::string>{}
+          : std::vector<std::string>{
+                "inspect the engine's bounded query error history through "
+                "the control plane"});
+}
+
 std::string overall_status(const nlohmann::json &checks) {
   for (const auto &item : checks) {
     if (item.at("status") == "error") {
@@ -880,7 +922,8 @@ nlohmann::json
 build_doctor_report(const std::vector<std::filesystem::path> &plugin_paths,
                     std::shared_ptr<secrets::SecretProvider> secret_provider,
                     const nlohmann::json &registry_inspection,
-                    const nlohmann::json &runtime_diagnostics) {
+                    const nlohmann::json &runtime_diagnostics,
+                    const nlohmann::json &telemetry_snapshot) {
 #if AVUI_RUN_HAS_ANSI_VT
   const NativeTerminalInspection inspection =
       backend::ansi_vt::inspect_native_terminal_environment();
@@ -905,6 +948,9 @@ build_doctor_report(const std::vector<std::filesystem::path> &plugin_paths,
         !health.is_null()) {
       checks.push_back(std::move(health));
     }
+  }
+  if (!telemetry_snapshot.is_null()) {
+    checks.push_back(telemetry_check(telemetry_snapshot));
   }
   const std::string status = overall_status(checks);
   return {{"schema", "avui.doctor/v1"},

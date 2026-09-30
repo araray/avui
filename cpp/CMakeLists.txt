@@ -161,6 +161,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/tags/index.cpp
     src/tags/selection.cpp
     src/tags/group_operations.cpp
+    src/observability/exporters.cpp
     src/observability/fields.cpp
     src/observability/frame_stats.cpp
     src/observability/logs.cpp

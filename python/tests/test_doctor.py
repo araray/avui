@@ -375,3 +375,70 @@ def test_report_is_read_only_against_missing_and_hostile_inputs(
     registry = _check(report, "plugins.registry")
     assert registry["details"]["entries"][0]["name"] == "unknown"
     assert sorted(str(path) for path in tmp_path.rglob("*")) == before
+
+
+def test_telemetry_summary_check_projects_the_engine_snapshot() -> None:
+    from avui.observability import MetricRegistry
+    from avui.observability.telemetry import TagTelemetryEngine
+    from avui.runtime import VirtualClock
+    from avui.tags import (
+        Provenance,
+        Tag,
+        TagAssignment,
+        TagIndex,
+        TaggableNode,
+    )
+
+    class _Node(TaggableNode):
+        @property
+        def identifier(self) -> str:
+            return "hot"
+
+        @property
+        def type_name(self) -> str:
+            return "Panel"
+
+        @property
+        def tag_assignments(self) -> list[TagAssignment]:
+            return [TagAssignment(Tag.parse("prod"), Provenance.CODE)]
+
+        def pseudo_state(self, name: str) -> bool:
+            return False
+
+        @property
+        def parent(self) -> object:
+            return None
+
+        @property
+        def children(self) -> tuple[object, ...]:
+            return ()
+
+    index = TagIndex()
+    index.types.register_type("Panel")
+    node = _Node()
+    index.notify_mounted(node)
+    engine = TagTelemetryEngine(index, MetricRegistry(VirtualClock()))
+    assert engine.activate("q1", "prod")
+    engine.emit_invalidation(node)
+    engine.emit_event(node, 2)
+
+    report = build_doctor_report(telemetry=engine.snapshot())
+    projected = _check(report, "telemetry")
+    assert projected["status"] == "ok"
+    assert projected["summary"] == "tag telemetry projection is available"
+    assert projected["details"]["active_queries"] == 1
+    assert projected["details"]["overlay_labels"] == [
+        "q1 avui.telemetry.events=2",
+        "q1 avui.telemetry.invalidations=1",
+    ]
+    assert projected["details"]["query_errors"] == 0
+    engine.close()
+
+
+def test_telemetry_summary_check_degrades_on_noncanonical_snapshot() -> None:
+    report = build_doctor_report(telemetry={"schema": "not-a-schema"})
+    projected = _check(report, "telemetry")
+    assert projected["status"] == "warning"
+    assert report["status"] in ("ok", "degraded")
+    empty = build_doctor_report()
+    assert all(item["id"] != "telemetry" for item in empty["checks"])
