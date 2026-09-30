@@ -776,6 +776,10 @@ if(AVUI_BUILD_TESTS)
         endif()
     endif()
     if(AVUI_INSTALL)
+        # The installed AVUI config find_dependency()s nlohmann_json and
+        # yaml-cpp; forward the resolved package directories so the consumer
+        # configures against the same dependency instances (vcpkg builds
+        # keep them outside any default search path).
         add_test(
             NAME package_cpp_install_consumer
             COMMAND "${CMAKE_COMMAND}"
@@ -783,6 +787,8 @@ if(AVUI_BUILD_TESTS)
                 "-DAVUI_CONSUMER_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/package/consumer"
                 "-DAVUI_PACKAGE_SCRATCH=${CMAKE_CURRENT_BINARY_DIR}/package-consumer"
                 "-DAVUI_INSTALL_CONFIG=$<CONFIG>"
+                "-Dnlohmann_json_DIR=${nlohmann_json_DIR}"
+                "-Dyaml-cpp_DIR=${yaml-cpp_DIR}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/package/test_install_package.cmake")
     endif()
 endif()

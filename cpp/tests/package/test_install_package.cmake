@@ -25,12 +25,21 @@ if(NOT install_result EQUAL 0)
         "AVUI install failed (${install_result})\n${install_output}\n${install_error}")
 endif()
 
+set(consumer_args
+    "-DCMAKE_PREFIX_PATH=${install_prefix}"
+    "-DCMAKE_BUILD_TYPE=Release")
+# Dependency package directories resolved by the producing build (vcpkg
+# keeps them outside default search paths on Windows).
+foreach(forwarded IN ITEMS nlohmann_json_DIR yaml-cpp_DIR)
+    if(DEFINED ${forwarded} AND NOT "${${forwarded}}" STREQUAL "")
+        list(APPEND consumer_args "-D${forwarded}=${${forwarded}}")
+    endif()
+endforeach()
 execute_process(
     COMMAND "${CMAKE_COMMAND}"
         -S "${AVUI_CONSUMER_SOURCE}"
         -B "${consumer_build}"
-        "-DCMAKE_PREFIX_PATH=${install_prefix}"
-        "-DCMAKE_BUILD_TYPE=Release"
+        ${consumer_args}
     RESULT_VARIABLE configure_result
     OUTPUT_VARIABLE configure_output
     ERROR_VARIABLE configure_error)
