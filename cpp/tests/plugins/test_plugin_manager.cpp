@@ -23,6 +23,8 @@
 #include <utility>
 #include <vector>
 
+#include "../make_unsafe_root.hpp"
+
 namespace {
 
 using namespace avui::plugins;
@@ -502,10 +504,7 @@ TEST(PluginManager, DiscoveryRejectsWorldWritableRoots) {
   TempRoot root;
   write_file(root.path() / "one.avui-entry.json",
              entry_document("provider:com.example.one", "providers"));
-  std::filesystem::permissions(root.path(),
-                               std::filesystem::perms::owner_all |
-                                   std::filesystem::perms::group_write |
-                                   std::filesystem::perms::others_write);
+  avui_test::make_world_writable(root.path());
   AdmissionPolicy policy = default_policy();
   policy.trusted_packages = {"org.example.test"};
   PluginManager manager(policy);

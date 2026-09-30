@@ -21,6 +21,8 @@
 #include "cli.hpp"
 #include "tooling.hpp"
 
+#include "../make_unsafe_root.hpp"
+
 #ifndef AVUI_SOURCE_DIR
 #define AVUI_SOURCE_DIR "."
 #endif
@@ -265,10 +267,7 @@ TEST_F(CliDispatcherTest, ValidateEnvFaultExitTwoForMissingFile) {
 TEST_F(CliDispatcherTest, ValidateRejectsUnsafePluginPathBeforeLoading) {
   std::filesystem::path writable = scratch / "world-writable";
   std::filesystem::create_directories(writable);
-  std::filesystem::permissions(writable,
-                               std::filesystem::perms::owner_all |
-                                   std::filesystem::perms::group_write |
-                                   std::filesystem::perms::others_write);
+  avui_test::make_world_writable(writable);
   Capture capture;
   EXPECT_EQ(avui::cli::kExitUsageFailure,
             dispatch_string("validate " + config.string() + " --plugin-path " +
@@ -299,12 +298,15 @@ TEST_F(CliDispatcherTest, NormalizeWritesOutAtomically) {
   Capture capture;
   EXPECT_EQ(avui::cli::kExitSuccess,
             dispatch_string("config normalize " + config.string() + " --out " +
-                            out.string()))
-      << "normalize stderr: [" << capture.err() << "] argv: [config normalize "
-      << config.string() << " --out " << out.string() << "]";
-  std::ifstream stream(out);
-  const nlohmann::json canonical = nlohmann::json::parse(stream);
-  EXPECT_EQ("avui.app/v1", canonical.at("schema").get<std::string>());
+                            out.string()));
+  {
+    std::ifstream stream(out);
+    const nlohmann::json canonical = nlohmann::json::parse(stream);
+    EXPECT_EQ("avui.app/v1", canonical.at("schema").get<std::string>());
+    // Windows cannot replace a destination an open reader holds (POSIX
+    // renames over it), so the verification reader is closed before the
+    // second, overwrite-dispatching run.
+  }
   EXPECT_EQ(avui::cli::kExitSuccess,
             dispatch_string("config normalize " + config.string() + " --out " +
                             out.string()));

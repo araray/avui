@@ -13,10 +13,14 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#include <avui/portable/windows.hpp>
+#include <sddl.h>
 #endif
 
 namespace avui::plugins {
@@ -91,6 +95,69 @@ void require_safe_plugin_root(const std::filesystem::path &path) {
   if ((details.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
     throw std::runtime_error("plugin directory is group- or world-writable");
   }
+#else
+  // Windows equivalent of the POSIX ownership/write- bits rule (spec file
+  // 13 §14.3.2; the check is NOT skipped — ACLs carry the semantics):
+  //   1. the directory owner must be the invoking user;
+  //   2. the DACL must not grant Everyone write access.
+  const std::wstring wide = path.wstring();
+  PSID owner = nullptr;
+  PACL dacl = nullptr;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  const DWORD named = GetNamedSecurityInfoW(
+      wide.c_str(), SE_FILE_OBJECT,
+      OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
+      nullptr, &dacl, nullptr, &descriptor);
+  if (named != ERROR_SUCCESS) {
+    LocalFree(descriptor);
+    throw std::runtime_error("plugin directory metadata is unavailable");
+  }
+  HANDLE token = GetCurrentProcessToken();
+  DWORD user_size = 0;
+  GetTokenInformation(token, TokenUser, nullptr, 0, &user_size);
+  std::vector<std::byte> user_buffer(user_size);
+  if (!GetTokenInformation(token, TokenUser, user_buffer.data(), user_size,
+                           &user_size)) {
+    LocalFree(descriptor);
+    throw std::runtime_error("plugin directory metadata is unavailable");
+  }
+  const auto *user =
+      reinterpret_cast<const TOKEN_USER *>(user_buffer.data());
+  if (!EqualSid(owner, user->User.Sid)) {
+    LocalFree(descriptor);
+    throw std::runtime_error(
+        "plugin directory is not owned by the invoking user");
+  }
+  PSID everyone = nullptr;
+  ConvertStringSidToSidW(L"S-1-1-0", &everyone);
+  const ACL_SIZE_INFORMATION *unused = nullptr;
+  (void)unused;
+  ACL_SIZE_INFORMATION size{};
+  if (dacl != nullptr &&
+      GetAclInformation(dacl, &size, sizeof(size), AclSizeInformation)) {
+    for (DWORD index = 0; index < size.AceCount; ++index) {
+      void *ace = nullptr;
+      if (!GetAce(dacl, index, &ace)) {
+        continue;
+      }
+      const auto *allowed = static_cast<const ACCESS_ALLOWED_ACE *>(ace);
+      if ((allowed->Header.AceFlags & INHERIT_ONLY_ACE) != 0) {
+        continue;
+      }
+      const PSID grantee = const_cast<PSID>(
+          reinterpret_cast<const unsigned char *>(&allowed->SidStart));
+      if (everyone != nullptr && EqualSid(grantee, everyone) &&
+          (allowed->Mask & (FILE_GENERIC_WRITE | WRITE_DAC | WRITE_OWNER)) !=
+              0) {
+        LocalFree(descriptor);
+        LocalFree(everyone);
+        throw std::runtime_error(
+            "plugin directory is group- or world-writable");
+      }
+    }
+  }
+  LocalFree(everyone);
+  LocalFree(descriptor);
 #endif
 }
 
