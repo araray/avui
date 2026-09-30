@@ -345,6 +345,12 @@ if(WIN32)
     target_link_libraries(avui_core PRIVATE iphlpapi psapi)
 endif()
 
+# windows.h discipline for every target on Windows (the backend headers
+# guard themselves locally too): no min/max macros, lean headers.
+if(WIN32)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+
 # --- avui_render: explicit exported component, merged into avui_core ---
 add_library(avui_render INTERFACE)
 add_library(avui::render ALIAS avui_render)

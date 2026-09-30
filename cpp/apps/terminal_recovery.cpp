@@ -14,8 +14,12 @@
 #endif
 
 namespace avui::cli::recovery {
-namespace {
+// The anonymous namespace is opened inside the !_WIN32 guard below: every
+// definition it holds is POSIX-only, and its closing brace lives in the
+// same guarded region (this file's Windows branches were compile-deferred
+// until the 2026-09-30 MSVC bring-up, which caught the imbalance).
 #ifndef _WIN32
+namespace {
 
 // The watched sets: fatal signals restore-then-re-raise; termination
 // signals restore-then-exit. SIGALRM (the watchdog) has its own slot.

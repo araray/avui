@@ -450,7 +450,12 @@ std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
         }
         const std::time_t t = static_cast<std::time_t>(seconds);
         std::tm tm{};
-        if (::gmtime_r(&t, &tm) == nullptr) {
+#ifdef _WIN32
+        if (::gmtime_s(&tm, &t) != 0)
+#else
+        if (::gmtime_r(&t, &tm) == nullptr)
+#endif
+        {
             return TransformResult::failure("transform.value: format_time "
                                             "cannot convert the timestamp");
         }

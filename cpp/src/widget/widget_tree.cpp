@@ -14,6 +14,13 @@
 
 namespace avui {
 
+namespace {
+// Bound of hook deliveries per queue message (one continuation message
+// keeps a bounded slice resident). Namespace-scope so the continuation
+// lambda needs no capture: MSVC flags the function-local constexpr form.
+constexpr std::size_t kHookDeliveriesPerMessage = 64;
+} // namespace
+
 WidgetTree::WidgetTree(Config config)
     : config_(std::move(config)),
       owned_view_scope_(ScopeKind::View, "widget-tree"),
@@ -1056,7 +1063,6 @@ bool WidgetTree::try_post_hook_batch(const std::shared_ptr<HookBatch>& batch) {
     // one lifecycle message resident. Posting the continuation before
     // invoking hooks preserves the old ordering relative to work enqueued by
     // on_mount/on_show callbacks.
-    constexpr std::size_t kDeliveriesPerMessage = 64;
     std::weak_ptr<int> tree_alive = alive_;
     Message message;
     message.lane = Lane::Internal;
@@ -1066,7 +1072,8 @@ bool WidgetTree::try_post_hook_batch(const std::shared_ptr<HookBatch>& batch) {
         }
         const std::size_t begin = batch->next;
         const std::size_t end =
-            std::min(begin + kDeliveriesPerMessage, batch->deliveries.size());
+            std::min(begin + kHookDeliveriesPerMessage,
+                 batch->deliveries.size());
         batch->next = end;
         batch->delivering = true;
         if (end < batch->deliveries.size()) {

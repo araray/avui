@@ -453,7 +453,8 @@ struct AuditSegmentStore::Impl final {
     if (first && selected_previous) {
       previous_segment_digest = selected_previous;
     }
-    if (segment.at("schema") != kAuditLogSchema || selected_id != expected_id ||
+    if (segment.at("schema") != nlohmann::json(kAuditLogSchema) ||
+        selected_id != expected_id ||
         segment.at("app") != config.app || !segment.at("closed_ms").is_null() ||
         selected_previous != previous_segment_digest) {
       fail("audit segment header mismatch: " + path.string());

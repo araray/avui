@@ -18,6 +18,7 @@
 #include <avui/text/sanitize.hpp>
 
 #ifdef _WIN32
+#include <fcntl.h>
 #include <io.h>
 #define AVUI_STDIO_FD_READ ::_read
 #define AVUI_STDIO_IS_EINTR(e) ((e) == EINTR)
