@@ -22,7 +22,7 @@
 #endif
 #include <fcntl.h>
 #include <io.h>
-#include <windows.h>
+#include <avui/portable/windows.hpp>
 #else
 #include <sys/types.h>
 #include <unistd.h>

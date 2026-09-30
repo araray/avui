@@ -16,7 +16,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include <avui/portable/windows.hpp>
 #else
 #include <fcntl.h>
 #include <sys/file.h>

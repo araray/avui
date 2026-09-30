@@ -31,7 +31,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #else
-#include <windows.h>
+#include <avui/portable/windows.hpp>
 #endif
 
 #include "i18n_messages.hpp"

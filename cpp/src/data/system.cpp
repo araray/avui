@@ -312,13 +312,7 @@ PollResult collect_darwin_network() {
 #endif
 
 #ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0601
-#endif
-#include <windows.h>
+#include <avui/portable/windows.hpp>
 #include <iphlpapi.h>
 #include <psapi.h>
 #include <tlhelp32.h>

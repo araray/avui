@@ -32,7 +32,7 @@
 #include <avui/i18n/locale.hpp>
 
 #ifdef _WIN32
-#include <windows.h>
+#include <avui/portable/windows.hpp>
 #endif
 
 namespace avui::cli::l10n {

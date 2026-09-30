@@ -13,7 +13,7 @@
 
 #include <avui/runtime/worker_process.hpp>
 
-#include <windows.h>
+#include <avui/portable/windows.hpp>
 
 #include <algorithm>
 #include <cerrno>
