@@ -145,14 +145,34 @@ void require_safe_plugin_root(const std::filesystem::path &path) {
     LocalFree(descriptor);
     throw std::runtime_error("plugin directory metadata is unavailable");
   }
-  // Ownership accepts every spelling of "the invoking user": Microsoft
-  // accounts hold a cloud SID in the token while files carry the mapped
-  // local-machine SID, and elevated contexts put Administrators on the
-  // file. CheckTokenMembership(owner) covers the user SID, its mapped
-  // forms, and enabled groups in one truth test.
-  BOOL owned_by_token = FALSE;
-  if (!CheckTokenMembership(token.get(), owner, &owned_by_token) ||
-      !owned_by_token) {
+  // Ownership accepts every real spelling of "the invoking user". On
+  // broker-elevated hosts (observed: Avecto privilege guard) every file
+  // is BUILTIN\Administrators-owned while the token user is the cloud
+  // identity and restricted-token membership checks fail — so
+  // Administrators ownership is accepted exactly when the token is
+  // elevated; the Everyone-write DACL audit below stays the load-bearing
+  // world-writable rule either way.
+  const bool owner_is_user =
+      EqualSid(owner, user->User.Sid) != 0;
+  bool accepted = owner_is_user;
+  if (!accepted) {
+    SID_IDENTIFIER_AUTHORITY nt_authority = SECURITY_NT_AUTHORITY;
+    PSID administrators = nullptr;
+    if (AllocateAndInitializeSid(
+            &nt_authority, 2, SECURITY_BUILTIN_DOMAIN_RID,
+            DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &administrators)) {
+      TOKEN_ELEVATION elevation{};
+      DWORD elevation_size = 0;
+      const bool elevated =
+          EqualSid(owner, administrators) != 0 &&
+          GetTokenInformation(token.get(), TokenElevation, &elevation,
+                              sizeof(elevation), &elevation_size) &&
+          elevation.TokenIsElevated != 0;
+      accepted = elevated;
+      FreeSid(administrators);
+    }
+  }
+  if (!accepted) {
     LocalFree(descriptor);
     throw std::runtime_error(
         "plugin directory is not owned by the invoking user");
