@@ -195,6 +195,14 @@ class IncrementalParserSanitizer:
                 elif character == "\n":
                     output.append(character)
                     self._column = 0
+                elif character == "\r" and position + 1 < len(text) and text[
+                    position + 1
+                ] == "\n":
+                    # CRLF is the RFC 4180 record separator: one newline,
+                    # never a control-rendered pair (see text.sanitize).
+                    output.append("\n")
+                    position += 1
+                    self._column = 0
                 elif (
                     codepoint < 0x20
                     or codepoint == 0x7F

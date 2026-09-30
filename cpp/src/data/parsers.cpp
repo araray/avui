@@ -124,6 +124,14 @@ std::string IncrementalParserSanitizer::feed(std::string_view input) {
             } else if (code_point == '\n') {
                 output.push_back('\n');
                 column_ = 0;
+            } else if (code_point == '\r' && offset + length < input.size() &&
+                       input[offset + length] == '\n') {
+                // CRLF is the RFC 4180 record separator: one newline,
+                // never a control-rendered pair (see text::sanitize).
+                output.push_back('\n');
+                offset += length + 1; // CR and LF together
+                column_ = 0;
+                consume = false;      // offset already advanced
             } else if (code_point < 0x20 || code_point == 0x7F ||
                        (code_point >= 0x80 && code_point <= 0x9F) ||
                        (code_point >= 0xD800 && code_point <= 0xDFFF)) {
