@@ -14,6 +14,12 @@
 
 #ifndef _WIN32
 #include <sys/stat.h>
+
+#ifdef _WIN32
+#include <avui/portable/windows.hpp>
+#include <aclapi.h>
+#include <sddl.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -448,7 +454,46 @@ FileSafety inspect_file(const std::filesystem::path& path) {
             (status.st_mode & (S_IWGRP | S_IWOTH)) != 0;
     }
 #else
-    (void)path;
+    // Windows ACL equivalent of the POSIX mode-bit audit (AVUI-SEC-007):
+    // the file/directory is unsafe when the DACL grants Everyone write.
+    // Ownership stays advisory here as on POSIX (knot: broker-elevated
+    // hosts put Administrators on every file).
+    PSID everyone = nullptr;
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (ConvertStringSidToSidW(L"S-1-1-0", &everyone) &&
+        GetNamedSecurityInfoW(path.wstring().c_str(), SE_FILE_OBJECT,
+                              DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                              &dacl, nullptr,
+                              &descriptor) == ERROR_SUCCESS) {
+        ACL_SIZE_INFORMATION size{};
+        if (dacl != nullptr &&
+            GetAclInformation(dacl, &size, sizeof(size),
+                              AclSizeInformation)) {
+            for (DWORD index = 0; index < size.AceCount; ++index) {
+                void* ace = nullptr;
+                if (!GetAce(dacl, index, &ace)) {
+                    continue;
+                }
+                const auto* allowed =
+                    static_cast<const ACCESS_ALLOWED_ACE*>(ace);
+                if ((allowed->Header.AceFlags & INHERIT_ONLY_ACE) != 0) {
+                    continue;
+                }
+                const PSID grantee = const_cast<PSID>(
+                    reinterpret_cast<const void*>(&allowed->SidStart));
+                if (EqualSid(grantee, everyone) &&
+                    (allowed->Mask &
+                     (FILE_GENERIC_WRITE | WRITE_DAC | WRITE_OWNER)) != 0) {
+                    safety.known = true;
+                    safety.group_or_world_writable = true;
+                    break;
+                }
+            }
+        }
+    }
+    LocalFree(descriptor);
+    LocalFree(everyone);
 #endif
     return safety;
 }
