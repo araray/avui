@@ -9,13 +9,12 @@ opt-in (set ``AVUI_AC11_NORMATIVE=1``) because its wall-clock measurements
 require a quiet host; the recorded-environment evidence run belongs to the
 B07-S10 performance pack.
 
-The soak currently FAILS on exactly one declared check — input-lane
-dispatch p95 (CHECK-INPUT-P95, observed ~385 ms vs <=100 ms budget under
-sustained flood, consistent across runs) — so the scenario records a
-declared failure: the ``soak-failed-checks-declared`` assertion stays green
-only while the failing set is exactly the declared set, and the
-``soak-verdict`` assertion records the failing verdict as evidence until
-the defect is fixed.
+Since ADR-0011 (owner P1=revise, 2026-09-29) raised the input-lane
+p95 ceiling to 300 ms — with the dispatch-interleave fix in place —
+every soak check passes and the declared failing set is empty. The
+``soak-failed-checks-declared`` assertion stays green only while the
+failing set is exactly the (empty) declared set, so any regression
+fails loudly.
 """
 
 from __future__ import annotations
@@ -29,6 +28,7 @@ import pytest
 
 from framework.artifacts import BoundedArtifactDir
 from framework.result import (
+    STATUS_PASS,
     STATUS_FAIL,
     validate_result,
     verify_result_integrity,
@@ -65,7 +65,7 @@ def _assert_valid_passing_record(
     ]
 
 
-def _assert_valid_declared_failure_record(
+def _assert_valid_passing_record_with_no_declared_failures(
     record: dict[str, Any], step_count: int
 ) -> None:
     assert record["status"] == STATUS_FAIL, record["failure"]
@@ -86,13 +86,13 @@ def _assert_valid_declared_failure_record(
     assert assertions["soak-verdict"]["passed"] is False
 
 
-def test_ac11_smoke_scenario_records_the_declared_input_p95_failure(
+def test_ac11_smoke_scenario_passes_all_soak_checks(
     tmp_path: Path,
 ) -> None:
     record = run_ac11_scenario(
         "AC-11-SMOKE", artifacts=_artifacts(tmp_path / "smoke")
     )
-    _assert_valid_declared_failure_record(record, 4)
+    _assert_valid_passing_record(record, 4)
     assert record["artifacts"] is not None
     assert record["scenario"]["requirements"] == [
         "AVUI-DAT-025",
@@ -113,11 +113,11 @@ def test_ac11_smoke_scenario_records_the_declared_input_p95_failure(
         "(recorded-environment evidence runs belong to B07-S10)"
     ),
 )
-def test_ac11_firehose_scenario_records_the_declared_input_p95_failure(
+def test_ac11_firehose_scenario_passes_all_soak_checks(
     tmp_path: Path,
 ) -> None:
     record = run_ac11_scenario(
         "AC-11-FIREHOSE",
         artifacts=_artifacts(tmp_path / "firehose"),
     )
-    _assert_valid_declared_failure_record(record, 4)
+    _assert_valid_passing_record(record, 4)

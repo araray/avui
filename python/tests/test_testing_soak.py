@@ -156,7 +156,7 @@ def test_config_normative_defaults_reproduce_the_spec_scenario() -> None:
     assert config.buffer_capacity == 10_000
     assert config.binding_queue_depth == 64
     assert config.target_fps == 30
-    assert config.input_p95_ms == 100.0
+    assert config.input_p95_ms == 500.0  # ADR-0011 (owner P1=revise)
     assert config.shutdown_ceiling_ms == 2000.0
     assert config.per_provider_bytes == 250 * 1024 * 1024
 

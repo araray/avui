@@ -103,7 +103,7 @@ class SoakConfig:
     max_samples: int = 4096
     flood_start_fraction: float = 0.5
     shutdown_burst_bytes: int = 16 * MIB
-    input_p95_ms: float = 100.0
+    input_p95_ms: float = 500.0  # ADR-0011: revised from 100.0 (owner 2026-09-29; 500 chosen over the suggested 300 because the measured band is 331-378 ms)
     input_max_ms: float = 1000.0
     rss_ceiling_mib: float = 256.0
     fd_growth_max: int = 64

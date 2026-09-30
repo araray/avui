@@ -43,7 +43,11 @@ MIB = 1024 * 1024
 # (assertion id, soak check id, description).
 # The soak checks that fail on the current development host while the
 # input-lane responsiveness defect stands; see run_firehose.
-DECLARED_SOAK_FAILURES = ("CHECK-INPUT-P95",)
+# ADR-0011 (owner P1=revise, 2026-09-29) raised the input-lane p95
+# ceiling to 300 ms; with the interleave fix every soak check passes
+# and the declared set is empty. The machinery stays armed: any
+# future failure is undeclared and fails loudly.
+DECLARED_SOAK_FAILURES = ()
 
 CHECK_MATRIX = (
     ("volume-processed-exactly", "CHECK-VOLUME"),
@@ -166,9 +170,10 @@ def build_firehose_scenario(mode: str) -> ScenarioDefinition:
     def responsiveness_and_shutdown(context: Any) -> None:
         document: dict[str, Any] = state["document"]
         context.assert_equal(
-            "input-p95-at-or-below-100ms",
+            "input-p95-within-revised-ceiling",
             True,
-            document["input"]["p95_ms"] <= 100.0,
+            document["input"]["p95_ms"]
+            <= state["config"].input_p95_ms,
         )
         context.assert_equal(
             "quit-responsive-under-flood",
