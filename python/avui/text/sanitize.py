@@ -131,6 +131,15 @@ def sanitize(value: str | bytes, options: SanitizeOptions | None = None) -> str:
         elif codepoint == ord("\n"):
             output.append("\n")
             column = 0
+        elif codepoint == ord("\r") and index < len(data) and data[index] == ord(
+            "\n"
+        ):
+            # CRLF is the RFC 4180 record separator: it passes through as a
+            # single newline (the record parsers split on it) instead of
+            # being control-rendered, which corrupted CRLF-authored files.
+            output.append("\n")
+            index += 1
+            column = 0
         elif codepoint < 0x20 or codepoint == 0x7F or 0x80 <= codepoint <= 0x9F:
             rendered, width = _control_text(codepoint, selected)
             output.append(rendered)

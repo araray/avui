@@ -140,6 +140,15 @@ std::string sanitize(std::string_view bytes, const SanitizeOptions& opts) {
             col = 0;
             continue;
         }
+        if (cp == '\r' && i < bytes.size() && bytes[i] == '\n') {
+            // CRLF is the RFC 4180 record separator: it passes through as a
+            // single newline (the record parsers split on it) instead of
+            // being control-rendered, which corrupted CRLF-authored files.
+            out.push_back('\n');
+            ++i;
+            col = 0;
+            continue;
+        }
         if (cp < 0x20 || cp == 0x7F || (cp >= 0x80 && cp <= 0x9F)) {
             // C0 (other than tab/LF), DEL, C1: render.control_policy
             // (AVUI-TXT-002). '\r' is not structural for display text.
