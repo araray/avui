@@ -74,7 +74,7 @@ def runtime_parts(plan: ConstructionPlan):  # type: ignore[no-untyped-def]
 def test_constructs_every_checked_declarative_application() -> None:
     counts: dict[str, int] = {}
     for path in sorted(EXAMPLES.glob("**/*.yaml")):
-        relative = str(path.relative_to(EXAMPLES))
+        relative = path.relative_to(EXAMPLES).as_posix()  # skip sets are posix-spelled
         if relative in PLUGIN_BACKED or path.name in FIXTURE_DOCS:
             continue
         plan = plan_at(path)
