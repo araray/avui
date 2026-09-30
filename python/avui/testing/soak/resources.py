@@ -123,8 +123,10 @@ def _windows_child_processes() -> tuple[int, int] | None:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-    kernel32.Process32W.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Entry)]
-    kernel32.Process32W.restype = wintypes.BOOL
+    kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Entry)]
+    kernel32.Process32FirstW.restype = wintypes.BOOL
+    kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Entry)]
+    kernel32.Process32NextW.restype = wintypes.BOOL
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if snapshot in (None, wintypes.HANDLE(-1)):
@@ -134,13 +136,13 @@ def _windows_child_processes() -> tuple[int, int] | None:
         entry.dwSize = ctypes.sizeof(_Entry)
         self_pid = os.getpid()
         live = 0
-        have = kernel32.Process32W(snapshot, ctypes.byref(entry))
+        have = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
         while have:
             if entry.th32ParentProcessID == self_pid:
                 live += 1
             entry = _Entry()
             entry.dwSize = ctypes.sizeof(_Entry)
-            have = kernel32.Process32W(snapshot, ctypes.byref(entry))
+            have = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
         return live, 0
     finally:
         kernel32.CloseHandle(snapshot)
