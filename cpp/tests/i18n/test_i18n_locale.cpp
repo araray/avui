@@ -27,13 +27,13 @@ protected:
       const char *value = std::getenv(name);
       if (value != nullptr) {
         saved_[name] = value;
-        unsetenv(name);
+        unset_environment(name);
       }
     }
   }
   void TearDown() override {
     for (const auto &[name, value] : saved_) {
-      setenv(name.c_str(), value.c_str(), 1);
+      set_environment(name.c_str(), value.c_str());
     }
   }
   std::map<std::string, std::string> saved_;
@@ -79,23 +79,23 @@ TEST(I18nLocale, RejectsInvalidTags) {
 }
 
 TEST(I18nLocale, EnvironmentIsReadOnlyAndDegrades) {
-  setenv("LC_ALL", "en_US.UTF-8", 1);
+  set_environment("LC_ALL", "en_US.UTF-8");
   EXPECT_EQ(Locale::from_environment().to_tag(), "en-US");
-  setenv("LC_ALL", "fr_FR", 1);
+  set_environment("LC_ALL", "fr_FR");
   EXPECT_EQ(Locale::from_environment().language(), "fr");
-  setenv("LC_ALL", "C", 1);
+  set_environment("LC_ALL", "C");
   EXPECT_TRUE(Locale::from_environment().is_ascii_degraded());
-  setenv("LC_ALL", "en_US.ISO-8859-1", 1);
+  set_environment("LC_ALL", "en_US.ISO-8859-1");
   EXPECT_TRUE(Locale::from_environment().is_ascii_degraded());
-  setenv("LC_ALL", "@!not-a-locale", 1);
+  set_environment("LC_ALL", "@!not-a-locale");
   EXPECT_TRUE(Locale::from_environment().is_ascii_degraded());
-  unsetenv("LC_ALL");
-  setenv("LC_MESSAGES", "de_DE.UTF-8", 1);
+  unset_environment("LC_ALL");
+  set_environment("LC_MESSAGES", "de_DE.UTF-8");
   EXPECT_EQ(Locale::from_environment().language(), "de");
-  unsetenv("LC_MESSAGES");
-  setenv("LANG", "C", 1);
+  unset_environment("LC_MESSAGES");
+  set_environment("LANG", "C");
   EXPECT_TRUE(Locale::from_environment().is_ascii_degraded());
-  unsetenv("LANG");
+  unset_environment("LANG");
   EXPECT_EQ(Locale::from_environment().to_tag(), "en");
 }
 
