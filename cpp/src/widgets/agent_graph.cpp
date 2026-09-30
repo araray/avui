@@ -916,6 +916,11 @@ AgentGraph::~AgentGraph() {
     *alive_ = 1;
     detach_services();
     model_.remove_observer(model_observer_);
+    // The child panes subscribe to the owned model. Members (including
+    // owned_model_) are destroyed before the base destroys children_, so
+    // the panes must go first or their destructors unsubscribe from a
+    // freed Model (caught by MSVC's poisoned debug heap, 2026-09-30).
+    destroy_children();
 }
 
 const AgentGraphNode* AgentGraph::selected_node() const noexcept {

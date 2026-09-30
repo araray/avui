@@ -361,6 +361,13 @@ class Widget : public tags::TaggableNode,
     }
 
   protected:
+    // Destroy the children immediately. For composite widgets whose child
+    // panes subscribe to models held as DERIVED-class members: members are
+    // destroyed before the base destroys children_, so without this the
+    // panes' destructors run after those models are freed (latent on
+    // POSIX, fatal under MSVC's poisoned debug heap — 2026-09-30
+    // Windows bring-up).
+    void destroy_children() noexcept { children_.clear(); }
     // Child painting extension point. Widget::paint has already selected the
     // content-rect or bordered-box surface according to clips_children().
     virtual void paint_children(Painter& painter) const;

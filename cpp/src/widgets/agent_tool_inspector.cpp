@@ -548,6 +548,9 @@ AgentToolInspector::~AgentToolInspector() {
   *alive_ = 1;
   detach_services();
   model_.remove_observer(model_observer_);
+  // Children subscribe to the owned model; destroy them before the
+  // members (owned_model_) die — see AgentGraph's destructor note.
+  destroy_children();
 }
 
 bool AgentToolInspector::move_cursor(std::int64_t delta) {

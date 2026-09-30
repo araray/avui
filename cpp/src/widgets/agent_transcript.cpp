@@ -999,6 +999,9 @@ AgentTranscript::~AgentTranscript() {
     if (model_observer_ != 0) {
         model_.remove_observer(model_observer_);
     }
+    // Children subscribe to the owned model; destroy them before the
+    // members (owned_model_) die — see AgentGraph's destructor note.
+    destroy_children();
 }
 
 TranscriptTimestampMode AgentTranscript::timestamp_mode() const noexcept {
