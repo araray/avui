@@ -25,11 +25,21 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#ifdef _WIN32
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+
+#ifdef _WIN32
+int current_process_id() { return _getpid(); }
+#else
+int current_process_id() { return ::getpid(); }
+#endif
 
 #ifndef AVUI_SOURCE_DIR
 #define AVUI_SOURCE_DIR "."
@@ -236,7 +246,7 @@ TEST(MigrateCommandMatrix, EverySharedCaseMatchesBothExecutorExpectations) {
     SCOPED_TRACE(id);
     std::filesystem::path directory =
         std::filesystem::temp_directory_path() /
-        ("avui-migrate-matrix-" + std::to_string(::getpid()) + "-" + id);
+        ("avui-migrate-matrix-" + std::to_string(current_process_id()) + "-" + id);
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
 
@@ -365,7 +375,7 @@ TEST(MigrateCommandAdapter, UnreadableSourceIsUsageFault) {
 TEST(MigrateCommandAdapter, InvalidUtf8SourceIsContentFailure) {
   const std::filesystem::path source =
       std::filesystem::temp_directory_path() /
-      ("avui-migrate-adapter-bad-" + std::to_string(::getpid()) + ".yaml");
+      ("avui-migrate-adapter-bad-" + std::to_string(current_process_id()) + ".yaml");
   {
     std::ofstream stream(source, std::ios::binary);
     stream

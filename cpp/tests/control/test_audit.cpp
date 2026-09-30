@@ -198,7 +198,7 @@ TEST(ControlAudit, ConcurrentProducersReceiveOneOrderedSequence) {
   std::vector<std::thread> threads;
   threads.reserve(thread_count);
   for (std::size_t thread = 0; thread < thread_count; ++thread) {
-    threads.emplace_back([&log, thread] {
+    threads.emplace_back([&log, thread, records_per_thread] {
       for (std::size_t record = 0; record < records_per_thread; ++record) {
         log.append(entry(thread * records_per_thread + record, "parallel"));
       }

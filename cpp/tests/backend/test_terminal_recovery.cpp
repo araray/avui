@@ -6,6 +6,10 @@
 // The in-process emergency path deliberately does not restore raw termios
 // (tcsetattr is not async-signal-safe); the explicit reset tool is the
 // documented follow-up and its contract is tested directly on a PTY.
+// Terminal-recovery signal/restore evidence runs against a real POSIX pseudo-terminal; the Windows equivalents are the ConPTY/backend
+// suites of the ansi_vt target, so this file is POSIX-only.
+#if !defined(_WIN32)
+
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -414,3 +418,5 @@ TEST(EmergencyRestore, ShippedRunnerRestoresTerminalOnTermination) {
 
 } // namespace
 } // namespace avui::cli::recovery
+
+#endif // !_WIN32

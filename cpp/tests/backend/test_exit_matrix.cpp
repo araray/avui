@@ -6,6 +6,10 @@
 // every exit path where the in-process restoration owner — the B05 E1
 // RuntimeSession/TerminalSession layer — runs, plus the graceful-shutdown
 // ceiling measurement of Table 15.15.
+// The 24-case exit-recovery matrix runs against a real POSIX pseudo-terminal; the Windows equivalents are the ConPTY/backend
+// suites of the ansi_vt target, so this file is POSIX-only.
+#if !defined(_WIN32)
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -787,3 +791,5 @@ TEST(ExitMatrix, ShutdownStepOrderRestoresWithinCeiling) {
 
 } // namespace
 } // namespace avui::backend::ansi_vt
+
+#endif // !_WIN32

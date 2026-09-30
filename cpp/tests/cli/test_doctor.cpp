@@ -28,6 +28,20 @@ nlohmann::json check_by_id(const nlohmann::json &report,
   return nlohmann::json();
 }
 
+#ifdef _WIN32
+void set_environment(const std::string &name, const std::string &value) {
+  if (value.empty()) {
+    ::_putenv_s(name.c_str(), "");
+  } else {
+    ::_putenv_s(name.c_str(), value.c_str());
+  }
+}
+#else
+void set_environment(const std::string &name, const std::string &value) {
+  ::setenv(name.c_str(), value.c_str(), 1);
+}
+#endif
+
 TEST(DoctorReport, DefaultReportHasStableCheckSetAndEnvironment) {
   const nlohmann::json report = avui::cli::build_doctor_report({});
   EXPECT_EQ(report.at("schema"), "avui.doctor/v1");
@@ -287,9 +301,9 @@ TEST(DoctorReport, ReportIsReadOnly) {
   const std::string previous = ::getenv("XDG_STATE_HOME") == nullptr
                                    ? std::string()
                                    : ::getenv("XDG_STATE_HOME");
-  ::setenv("XDG_STATE_HOME", state_dir.c_str(), 1);
+  set_environment("XDG_STATE_HOME", state_dir.string());
   (void)avui::cli::build_doctor_report({});
-  ::setenv("XDG_STATE_HOME", previous.c_str(), 1);
+  set_environment("XDG_STATE_HOME", previous);
   // Nothing was created under the state root by building the report.
   EXPECT_TRUE(std::filesystem::is_empty(state_dir));
   std::filesystem::remove_all(state_dir);
