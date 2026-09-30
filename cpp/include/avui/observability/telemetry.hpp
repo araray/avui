@@ -74,6 +74,32 @@ struct TelemetryQueryError {
   std::string hint;
 };
 
+// --- query/overlay projections (AVUI-OBS-017/003) --------------------------
+//
+// Parity contract with python/avui/observability/telemetry_projection.py:
+// identical constants, identical aggregation/label semantics, and identical
+// label text over engine-produced snapshots (whose series values are
+// integers). Pure functions over the snapshot document: no engine state is
+// touched and nothing is emitted.
+
+inline constexpr std::string_view kTelemetryProjectionSchema =
+    "avui.telemetry-projection/v1";
+inline constexpr std::size_t kMaxProjectedQueries = 32;
+inline constexpr std::size_t kMaxOverlayLabels = 16;
+inline constexpr std::size_t kMaxOverlayLabelBytes = 96;
+
+// Per active query, per metric aggregated totals over the series carrying
+// the `query` dimension. Throws ObservabilityError when the document is not
+// the canonical snapshot shape.
+nlohmann::json query_projection(const nlohmann::json &snapshot);
+
+// Bounded deterministic overlay labels, sorted (query, metric) ordering —
+// the dev-inspector tags view renders these in its telemetry lane.
+std::vector<std::string> overlay_projection(const nlohmann::json &snapshot);
+
+// The doctor/inspector-facing bounded summary of the telemetry state.
+nlohmann::json projection_summary(const nlohmann::json &snapshot);
+
 // Bounded tag-scoped telemetry attribution over one live tag index. The
 // engine holds no per-event buffers: every emission folds into the
 // fixed-window counter/histogram series of the injected metric registry,

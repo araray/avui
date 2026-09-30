@@ -13,6 +13,7 @@
 #include <avui/data/models.hpp>
 #include <avui/events/node.hpp>
 #include <avui/observability/session.hpp>
+#include <avui/observability/telemetry.hpp>
 #include <avui/render/display_list.hpp>
 #include <avui/render/style.hpp>
 #include <avui/runtime/application.hpp>
@@ -290,6 +291,14 @@ void InspectorSnapshot::validate() const {
   if (query.size() > kMaxInspectorQueryLength) {
     throw InspectorError("inspector query exceeds the query bound");
   }
+  if (telemetry_labels.size() > kMaxInspectorTelemetryLabels) {
+    throw InspectorError("inspector telemetry lane exceeds the label bound");
+  }
+  for (const std::string &label : telemetry_labels) {
+    if (label.size() > kMaxInspectorTelemetryLabelBytes) {
+      throw InspectorError("inspector telemetry label exceeds the text bound");
+    }
+  }
 }
 
 nlohmann::json InspectorSnapshot::to_json() const {
@@ -362,6 +371,8 @@ nlohmann::json InspectorSnapshot::to_json() const {
           {"events", std::move(events_json)},
           {"invalidations", std::move(invalidations_json)},
           {"invalidationsEvicted", invalidations_evicted},
+          {"telemetryLabels", telemetry_labels},
+          {"telemetryLabelsOmitted", telemetry_labels_omitted},
           {"oversight",
            {{"sessions", std::move(sessions_json)},
             {"recentAudit", std::move(records_json)},
@@ -814,6 +825,39 @@ InspectorSnapshot DevInspectorModel::node_views(std::string_view selected_id,
   auto [invalidation_rows, invalidations_truncated, evicted] =
       invalidation_entries();
 
+  // The tags view's telemetry lane (TAG-026): the bounded overlay labels of
+  // the tag-telemetry projection. An absent engine or a failing/degenerate
+  // read projects as the truthfully-empty lane, matching the degraded-source
+  // posture of the other optional sections.
+  std::vector<std::string> telemetry_labels;
+  std::uint64_t telemetry_labels_omitted = 0;
+  if (sources_.telemetry != nullptr) {
+    try {
+      const nlohmann::json summary =
+          observability::projection_summary(sources_.telemetry->snapshot());
+      const auto labels_it = summary.find("overlay_labels");
+      const auto omitted_it = summary.find("overlay_labels_omitted");
+      if (labels_it != summary.end() && labels_it->is_array() &&
+          omitted_it != summary.end() && omitted_it->is_number_unsigned()) {
+        telemetry_labels_omitted = omitted_it->get<std::uint64_t>();
+        for (const auto &label : *labels_it) {
+          if (!label.is_string()) {
+            telemetry_labels.clear();
+            telemetry_labels_omitted = 0;
+            break;
+          }
+          telemetry_labels.push_back(label.get<std::string>());
+        }
+        if (telemetry_labels.size() > kMaxInspectorTelemetryLabels) {
+          telemetry_labels.resize(kMaxInspectorTelemetryLabels);
+        }
+      }
+    } catch (...) {
+      telemetry_labels.clear();
+      telemetry_labels_omitted = 0;
+    }
+  }
+
   InspectorSnapshot snapshot;
   snapshot.selected_id = std::string(selected_id);
   snapshot.query = std::string(query);
@@ -831,6 +875,8 @@ InspectorSnapshot DevInspectorModel::node_views(std::string_view selected_id,
   snapshot.events = std::move(event_rows);
   snapshot.invalidations = std::move(invalidation_rows);
   snapshot.invalidations_evicted = evicted;
+  snapshot.telemetry_labels = std::move(telemetry_labels);
+  snapshot.telemetry_labels_omitted = telemetry_labels_omitted;
   snapshot.counters = {
       {"mountedWidgets", rows.size()},
       {"matchedNodes", matched_count},

@@ -235,6 +235,69 @@ TEST(TagTelemetryTest, CompileFailuresAreBoundedCountedErrors) {
             0U);
 }
 
+// --- query/overlay projections (AVUI-TAG-026 parity with Python) ----------
+
+TEST(TelemetryProjectionTest, QueryProjectionAggregatesSeries) {
+  Harness harness;
+  ASSERT_TRUE(harness.engine.activate("q1", "prod"));
+  for (int round = 0; round < 3; ++round) {
+    harness.engine.emit_invalidation(harness.node("panel-a"));
+    harness.engine.emit_event(harness.node("panel-a"), 2);
+  }
+  harness.engine.emit_invalidation(harness.node("chip-c")); // not @prod
+
+  const nlohmann::json projection =
+      observability::query_projection(harness.engine.snapshot());
+  EXPECT_EQ(projection.at("schema").get<std::string>(),
+            "avui.telemetry-projection/v1");
+  EXPECT_EQ(projection.at("kind").get<std::string>(), "query");
+  EXPECT_EQ(projection.at("truncated").get<std::uint64_t>(), 0U);
+  const nlohmann::json &entry = projection.at("queries").at("q1");
+  EXPECT_EQ(entry.at("text").get<std::string>(), "prod");
+  EXPECT_EQ(entry.at("metrics")
+                .at("avui.telemetry.invalidations")
+                .get<std::int64_t>(),
+            3);
+  EXPECT_EQ(
+      entry.at("metrics").at("avui.telemetry.events").get<std::int64_t>(), 6);
+}
+
+TEST(TelemetryProjectionTest, OverlayProjectionIsBoundedAndDeterministic) {
+  Harness harness;
+  ASSERT_TRUE(harness.engine.activate("q1", "prod"));
+  harness.engine.emit_frame_paint_ms(12, harness.node("panel-a"));
+  harness.engine.emit_invalidation(harness.node("panel-a"));
+
+  const std::vector<std::string> labels =
+      observability::overlay_projection(harness.engine.snapshot());
+  EXPECT_EQ(labels, (std::vector<std::string>{
+                        "q1 avui.telemetry.frame_paint_ms=12",
+                        "q1 avui.telemetry.invalidations=1"}));
+  EXPECT_EQ(labels,
+            observability::overlay_projection(harness.engine.snapshot()));
+  for (const std::string &label : labels) {
+    EXPECT_LE(label.size(), observability::kMaxOverlayLabelBytes);
+  }
+
+  const nlohmann::json summary =
+      observability::projection_summary(harness.engine.snapshot());
+  EXPECT_EQ(summary.at("schema").get<std::string>(),
+            "avui.telemetry-projection/v1");
+  EXPECT_EQ(summary.at("active_queries").get<std::uint64_t>(), 1U);
+  EXPECT_EQ(summary.at("overlay_labels").get<std::vector<std::string>>(),
+            labels);
+  EXPECT_EQ(summary.at("overlay_labels_omitted").get<std::uint64_t>(), 0U);
+  EXPECT_EQ(summary.at("query_errors").get<std::uint64_t>(), 0U);
+}
+
+TEST(TelemetryProjectionTest, ProjectionRejectsInvalidDocuments) {
+  EXPECT_THROW(observability::query_projection(nlohmann::json::object()),
+               ObservabilityError);
+  EXPECT_THROW(observability::overlay_projection(nlohmann::json{
+                   {"activeQueries", nlohmann::json::array()}}),
+               ObservabilityError);
+}
+
 TEST(TagTelemetryTest, DisabledRegistryHasZeroRetentionTelemetryPath) {
   VirtualClock clock;
   TagIndex index;

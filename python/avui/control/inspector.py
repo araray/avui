@@ -24,10 +24,10 @@ hidden failures.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
-import json
 from typing import Any, Final
 
 from avui.core import Point, canonicalize_address
@@ -35,6 +35,11 @@ from avui.core.persistence import JsonValue
 from avui.data import BindingEngine, ModelRegistry, ProviderManager
 from avui.errors import ProtocolError
 from avui.events import hit_test
+from avui.observability.telemetry_projection import (
+    MAX_OVERLAY_LABEL_BYTES,
+    MAX_OVERLAY_LABELS,
+    projection_summary,
+)
 from avui.render import style_to_json
 from avui.runtime import Application
 from avui.tags import TagIndex, compile_query
@@ -685,6 +690,8 @@ class InspectorSnapshot:
     events: tuple[EventViewEntry, ...] = ()
     invalidations: tuple[InvalidationViewEntry, ...] = ()
     invalidations_evicted: int = 0
+    telemetry_labels: tuple[str, ...] = ()
+    telemetry_labels_omitted: int = 0
     oversight_sessions: tuple[SessionOversightEntry, ...] = ()
     oversight_records: tuple[OversightRecord, ...] = ()
     oversight_totals: dict[str, int] = field(default_factory=dict)
@@ -715,6 +722,21 @@ class InspectorSnapshot:
             if not isinstance(entries, tuple) or len(entries) > maximum:
                 raise InspectorError("inspector snapshot exceeds a view bound")
         _nonnegative(self.invalidations_evicted, "snapshot eviction count")
+        if (
+            not isinstance(self.telemetry_labels, tuple)
+            or len(self.telemetry_labels) > MAX_OVERLAY_LABELS
+        ):
+            raise InspectorError(
+                "inspector telemetry lane exceeds the label bound"
+            )
+        for label in self.telemetry_labels:
+            if not isinstance(label, str) or len(label) > MAX_OVERLAY_LABEL_BYTES:
+                raise InspectorError(
+                    "inspector telemetry label exceeds the text bound"
+                )
+        _nonnegative(
+            self.telemetry_labels_omitted, "snapshot telemetry omission count"
+        )
         if not isinstance(self.oversight_totals, dict) or not isinstance(
             self.counters, dict
         ):
@@ -741,6 +763,8 @@ class InspectorSnapshot:
             "events": [entry.to_json() for entry in self.events],
             "invalidations": [entry.to_json() for entry in self.invalidations],
             "invalidationsEvicted": self.invalidations_evicted,
+            "telemetryLabels": list(self.telemetry_labels),
+            "telemetryLabelsOmitted": self.telemetry_labels_omitted,
             "oversight": {
                 "sessions": [entry.to_json() for entry in self.oversight_sessions],
                 "recentAudit": [record.to_json() for record in self.oversight_records],
@@ -786,6 +810,7 @@ class DevInspectorModel:
         "_providers",
         "_sessions",
         "_tags",
+        "_telemetry",
         "_trace_buffer",
         "_tree",
     )
@@ -801,6 +826,7 @@ class DevInspectorModel:
         tags: TagIndex | None = None,
         diagnostics: Any = None,
         observability: Any = None,
+        telemetry: Any = None,
         audit: AuditLog | None = None,
         sessions: SessionRegistry | None = None,
         approvals: ApprovalRegistry | None = None,
@@ -830,6 +856,10 @@ class DevInspectorModel:
             raise InspectorError(
                 "inspector model observability must expose a trace_snapshot() read"
             )
+        if telemetry is not None and not hasattr(telemetry, "snapshot"):
+            raise InspectorError(
+                "inspector model telemetry must expose a snapshot() read"
+            )
         if counters_provider is not None and not callable(counters_provider):
             raise InspectorError("inspector model counters provider must be callable")
         if trace_buffer is not None and not hasattr(trace_buffer, "entries"):
@@ -844,6 +874,7 @@ class DevInspectorModel:
         self._tags = tags
         self._diagnostics = diagnostics
         self._observability = observability
+        self._telemetry = telemetry
         self._audit = audit
         self._sessions = sessions
         self._approvals = approvals
@@ -902,6 +933,35 @@ class DevInspectorModel:
             return False
 
     # --- the nine views ----------------------------------------------------
+
+    def _telemetry_labels(self) -> tuple[tuple[str, ...], int]:
+        """The tags view's telemetry lane: bounded overlay labels (TAG-026).
+
+        An absent engine, a failing read, or a non-conforming snapshot
+        projects as the truthfully-empty lane — the same degraded-source
+        posture as the other optional sections.
+        """
+
+        if self._telemetry is None:
+            return (), 0
+        try:
+            document = self._telemetry.snapshot()
+        except Exception:
+            return (), 0
+        if not isinstance(document, Mapping):
+            return (), 0
+        try:
+            summary = projection_summary(document)
+        except Exception:
+            return (), 0
+        labels = summary.get("overlay_labels")
+        omitted = summary.get("overlay_labels_omitted", 0)
+        if not isinstance(labels, list) or not isinstance(omitted, int):
+            return (), 0
+        return (
+            tuple(str(label) for label in labels[:MAX_OVERLAY_LABELS]),
+            max(0, omitted),
+        )
 
     def node_views(self, selected_id: str, query: str = "") -> InspectorSnapshot:
         selected_id = _bounded_text(selected_id, "inspector selected id")
@@ -964,6 +1024,7 @@ class DevInspectorModel:
         bindings, bindings_truncated = self._binding_entries(matcher)
         events, events_truncated = self._event_entries()
         invalidations, invalidations_truncated = self._invalidation_entries()
+        telemetry_labels, telemetry_labels_omitted = self._telemetry_labels()
         truncated = (
             truncated
             or providers_truncated
@@ -987,6 +1048,8 @@ class DevInspectorModel:
             events=events,
             invalidations=invalidations,
             invalidations_evicted=self._invalidation_evicted(),
+            telemetry_labels=telemetry_labels,
+            telemetry_labels_omitted=telemetry_labels_omitted,
             counters={
                 "mountedWidgets": len(rows),
                 "matchedNodes": matched_count,

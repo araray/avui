@@ -296,7 +296,19 @@ class DevInspectorWidget(Widget):
         if view in {"tree", "all"}:
             rows.extend(_tree_rows(snapshot, budget))
         elif view == "tags":
-            rows.extend(_tag_rows(snapshot, budget))
+            # The telemetry lane renders first so it stays visible under a
+            # full tag view; the per-widget rows fill the remaining budget.
+            rows.append(
+                f"telemetry labels={len(snapshot.telemetry_labels)} "
+                f"omitted={snapshot.telemetry_labels_omitted}"
+            )
+            for label in snapshot.telemetry_labels:
+                if len(rows) >= _MAX_PAINT_ROWS:
+                    break
+                rows.append(label)
+            rows.extend(
+                _tag_rows(snapshot, max(0, _MAX_PAINT_ROWS - len(rows)))
+            )
         elif view == "styles":
             rows.extend(_style_rows(snapshot, budget))
         elif view == "layout":

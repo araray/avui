@@ -53,13 +53,13 @@ from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.observability import ObservabilitySession, TraceStage
 from avui.render import Canvas, Color, Painter
-from avui.style import StylePatch
 from avui.runtime import Application, EventEmitter, VirtualClock
 from avui.runtime.diagnostics import InvalidationDiagnostics
 from avui.style import (
     ClassRule,
     ColorRef,
     StyleEngine,
+    StylePatch,
     TagRule,
     Theme,
     compile_theme,
@@ -683,6 +683,102 @@ class TestWidgetPaintAndBounds:
         assert widget.model is fixture.model
         assert widget._dispose_inert() is True
         assert widget.model is None
+
+
+class TestTelemetryLane:
+    """TAG-026: the tags view renders the tag-telemetry overlay projection."""
+
+    @staticmethod
+    def _engine(fixture: InspectorFixture):
+        from avui.observability import MetricRegistry
+        from avui.observability.telemetry import TagTelemetryEngine
+
+        registry = MetricRegistry(VirtualClock())
+        engine = TagTelemetryEngine(fixture.tags, registry)
+        assert engine.activate("q1", "prod")
+        return engine
+
+    def test_model_projects_telemetry_labels(
+        self, fixture: InspectorFixture
+    ) -> None:
+        engine = self._engine(fixture)
+        model = DevInspectorModel(
+            fixture.application,
+            fixture.tree,
+            telemetry=engine,
+        )
+        child = fixture.tree.base_roots[0].children[0]
+        engine.emit_invalidation(child)
+        engine.emit_event(child, 2)
+        snapshot = model.node_views("child")
+        assert snapshot.telemetry_labels == (
+            "q1 avui.telemetry.events=2",
+            "q1 avui.telemetry.invalidations=1",
+        )
+        assert snapshot.telemetry_labels_omitted == 0
+        document = snapshot.to_json()
+        assert document["telemetryLabels"] == list(snapshot.telemetry_labels)
+        assert document["telemetryLabelsOmitted"] == 0
+        engine.close()
+
+    def test_absent_engine_projects_empty_lane(
+        self, fixture: InspectorFixture
+    ) -> None:
+        snapshot = fixture.model.node_views("child")
+        assert snapshot.telemetry_labels == ()
+        assert snapshot.telemetry_labels_omitted == 0
+
+    def test_degraded_source_projects_empty_lane(
+        self, fixture: InspectorFixture
+    ) -> None:
+        class Hostile:
+            def snapshot(self):
+                raise RuntimeError("boom")
+
+        model = DevInspectorModel(
+            fixture.application, fixture.tree, telemetry=Hostile()
+        )
+        snapshot = model.node_views("child")
+        assert snapshot.telemetry_labels == ()
+
+        class Garbage:
+            def snapshot(self):
+                return {"not": "the canonical document"}
+
+        model = DevInspectorModel(
+            fixture.application, fixture.tree, telemetry=Garbage()
+        )
+        assert model.node_views("child").telemetry_labels == ()
+
+    def test_construction_rejects_non_snapshot_telemetry(
+        self, fixture: InspectorFixture
+    ) -> None:
+        with pytest.raises(InspectorError):
+            DevInspectorModel(  # type: ignore[arg-type]
+                fixture.application,
+                fixture.tree,
+                telemetry=object(),
+            )
+
+    def test_tags_view_paints_the_telemetry_lane(
+        self, fixture: InspectorFixture
+    ) -> None:
+        engine = self._engine(fixture)
+        model = DevInspectorModel(
+            fixture.application,
+            fixture.tree,
+            telemetry=engine,
+        )
+        assert fixture.inspector.set_model(model)
+        assert fixture.inspector.set_view("tags")
+        child = fixture.tree.base_roots[0].children[0]
+        engine.emit_invalidation(child)
+        assert fixture.inspector.refresh()
+        rows = fixture.inspector._paint_rows()
+        assert rows[1] == "telemetry labels=1 omitted=0"
+        assert rows[2] == "q1 avui.telemetry.invalidations=1"
+        assert any(row.startswith("child:") for row in rows)
+        engine.close()
 
 
 class TestModelBounds:

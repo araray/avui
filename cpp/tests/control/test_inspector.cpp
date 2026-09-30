@@ -22,6 +22,7 @@
 #include <avui/events/router.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/observability/session.hpp>
+#include <avui/observability/telemetry.hpp>
 #include <avui/render/style.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/diagnostics.hpp>
@@ -439,6 +440,59 @@ TEST_F(InspectorFixture, OversightActionsViaLifecycleControl) {
   ASSERT_FALSE(quarantined.error.has_value());
   EXPECT_EQ(model->session_oversight().oversight_sessions[0].state,
             "QUARANTINED");
+}
+
+TEST_F(InspectorFixture, TagsViewCarriesTheTelemetryLane) {
+  observability::MetricRegistry registry{clock};
+  observability::TagTelemetryEngine engine{tags, registry};
+  ASSERT_TRUE(engine.activate("q1", "prod"));
+  engine.emit_invalidation(*child_widget);
+  engine.emit_event(*child_widget, 2);
+  control::DevInspectorSources sources;
+  sources.tags = &tags;
+  sources.telemetry = &engine;
+  control::DevInspectorModel scoped_model(application, *tree, sources);
+  const auto snapshot = scoped_model.node_views("child");
+  EXPECT_EQ(snapshot.telemetry_labels,
+            (std::vector<std::string>{
+                "q1 avui.telemetry.events=2",
+                "q1 avui.telemetry.invalidations=1"}));
+  EXPECT_EQ(snapshot.telemetry_labels_omitted, 0U);
+  const nlohmann::json document = snapshot.to_json();
+  EXPECT_EQ(document.at("telemetryLabels").size(), 2U);
+  EXPECT_EQ(document.at("telemetryLabelsOmitted").get<std::uint64_t>(), 0U);
+  engine.close();
+
+  // The fixture model has no engine wired: the lane is truthfully empty.
+  const auto plain = model->node_views("child");
+  EXPECT_TRUE(plain.telemetry_labels.empty());
+  EXPECT_EQ(plain.telemetry_labels_omitted, 0U);
+}
+
+TEST_F(InspectorFixture, TagsViewPaintsTelemetryLaneFirst) {
+  observability::MetricRegistry registry{clock};
+  observability::TagTelemetryEngine engine{tags, registry};
+  ASSERT_TRUE(engine.activate("q1", "prod"));
+  engine.emit_invalidation(*child_widget);
+  control::DevInspectorSources sources;
+  sources.tags = &tags;
+  sources.telemetry = &engine;
+  control::DevInspectorModel scoped_model(application, *tree, sources);
+  ASSERT_TRUE(inspector->set_model(&scoped_model));
+  ASSERT_TRUE(inspector->set_view("tags"));
+  ASSERT_TRUE(inspector->refresh());
+  Size size{80, 24};
+  Rect frame{Point{0, 0}, size};
+  inspector->measure(size);
+  inspector->arrange(frame);
+  Canvas canvas(size);
+  Painter painter(canvas, frame);
+  inspector->paint(painter);
+  const std::string text = canvas_text(canvas, size);
+  EXPECT_NE(text.find("telemetry labels=1 omitted=0"), std::string::npos);
+  EXPECT_NE(text.find("q1 avui.telemetry.invalidations=1"), std::string::npos);
+  EXPECT_NE(text.find("child: label,prod"), std::string::npos);
+  engine.close();
 }
 
 TEST_F(InspectorFixture, WidgetPaintIsBoundedAndDeterministic) {

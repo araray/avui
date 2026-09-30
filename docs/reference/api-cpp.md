@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2464 namespace-scope declarations across 210 installed headers: 1616 stable, 838 provisional, 10 internal.
+2474 namespace-scope declarations across 210 installed headers: 1623 stable, 841 provisional, 10 internal.
 
 ## `avui/ahp/channel.hpp`
 
@@ -624,11 +624,14 @@ with `scripts/generate_api_references.py`.
 - `avui::control::kMaxInspectorQueryLength` — value (provisional)
 - `avui::control::kMaxInspectorSessions` — value (provisional)
 - `avui::control::kMaxInspectorTagEntries` — value (provisional)
+- `avui::control::kMaxInspectorTelemetryLabelBytes` — value (provisional)
+- `avui::control::kMaxInspectorTelemetryLabels` — value (provisional)
 - `avui::control::kMaxInspectorTreeNodes` — value (provisional)
 - `avui::data::BindingEngine` — class (provisional)
 - `avui::data::ModelRegistry` — class (provisional)
 - `avui::data::ProviderManager` — class (provisional)
 - `avui::observability::ObservabilitySession` — class (provisional)
+- `avui::observability::TagTelemetryEngine` — class (provisional)
 - `avui::runtime::RuntimeDiagnostics` — class (provisional)
 - `avui::tags::Matcher` — class (provisional)
 - `avui::tags::TagIndex` — class (provisional)
@@ -1617,12 +1620,19 @@ with `scripts/generate_api_references.py`.
 - `avui::observability::kEventsMetric` — value (stable)
 - `avui::observability::kFramePaintMsMetric` — value (stable)
 - `avui::observability::kInvalidationsMetric` — value (stable)
+- `avui::observability::kMaxOverlayLabelBytes` — value (stable)
+- `avui::observability::kMaxOverlayLabels` — value (stable)
+- `avui::observability::kMaxProjectedQueries` — value (stable)
 - `avui::observability::kMaxTelemetryQueries` — value (stable)
 - `avui::observability::kProviderErrorsMetric` — value (stable)
 - `avui::observability::kQueryErrorHistoryMax` — value (stable)
 - `avui::observability::kQueryIdentityMaxBytes` — value (stable)
 - `avui::observability::kTelemetryMetrics` — value (stable)
+- `avui::observability::kTelemetryProjectionSchema` — value (stable)
 - `avui::observability::kTelemetrySchema` — value (stable)
+- `avui::observability::overlay_projection` — function (stable)
+- `avui::observability::projection_summary` — function (stable)
+- `avui::observability::query_projection` — function (stable)
 
 ## `avui/observability/time_travel.hpp`
 

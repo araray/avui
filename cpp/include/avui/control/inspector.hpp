@@ -50,6 +50,7 @@ class ProviderManager;
 
 namespace observability {
 class ObservabilitySession;
+class TagTelemetryEngine;
 } // namespace observability
 
 namespace runtime {
@@ -83,6 +84,9 @@ inline constexpr std::size_t kMaxInspectorOversightRecords = 100;
 inline constexpr std::size_t kMaxInspectorSessions = 64;
 inline constexpr std::size_t kMaxInspectorQueryLength = 256;
 inline constexpr std::size_t kMaxInspectorPrecedenceSteps = 32;
+// The telemetry lane reuses the projection's closed bounds (TAG-026).
+inline constexpr std::size_t kMaxInspectorTelemetryLabels = 16;
+inline constexpr std::size_t kMaxInspectorTelemetryLabelBytes = 96;
 
 class InspectorError : public std::invalid_argument {
 public:
@@ -273,6 +277,10 @@ struct InspectorSnapshot {
   std::vector<EventViewEntry> events;
   std::vector<InvalidationViewEntry> invalidations;
   std::uint64_t invalidations_evicted = 0;
+  // The tags view's telemetry lane: bounded overlay labels of the tag
+  // telemetry projection (AVUI-TAG-026) with a visible omission counter.
+  std::vector<std::string> telemetry_labels;
+  std::uint64_t telemetry_labels_omitted = 0;
   std::vector<SessionOversightEntry> oversight_sessions;
   std::vector<OversightRecord> oversight_records;
   std::map<std::string, std::uint64_t> oversight_totals;
@@ -291,6 +299,7 @@ struct DevInspectorSources {
   tags::TagIndex *tags = nullptr;
   runtime::RuntimeDiagnostics *diagnostics = nullptr;
   observability::ObservabilitySession *observability = nullptr;
+  const observability::TagTelemetryEngine *telemetry = nullptr;
   AuditLog *audit = nullptr;
   SessionRegistry *sessions = nullptr;
   ApprovalRegistry *approvals = nullptr;

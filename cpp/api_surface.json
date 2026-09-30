@@ -786,11 +786,14 @@
         "avui::control::kMaxInspectorQueryLength",
         "avui::control::kMaxInspectorSessions",
         "avui::control::kMaxInspectorTagEntries",
+        "avui::control::kMaxInspectorTelemetryLabelBytes",
+        "avui::control::kMaxInspectorTelemetryLabels",
         "avui::control::kMaxInspectorTreeNodes",
         "avui::data::BindingEngine",
         "avui::data::ModelRegistry",
         "avui::data::ProviderManager",
         "avui::observability::ObservabilitySession",
+        "avui::observability::TagTelemetryEngine",
         "avui::runtime::RuntimeDiagnostics",
         "avui::tags::Matcher",
         "avui::tags::TagIndex"
@@ -2055,12 +2058,19 @@
         "avui::observability::kEventsMetric",
         "avui::observability::kFramePaintMsMetric",
         "avui::observability::kInvalidationsMetric",
+        "avui::observability::kMaxOverlayLabelBytes",
+        "avui::observability::kMaxOverlayLabels",
+        "avui::observability::kMaxProjectedQueries",
         "avui::observability::kMaxTelemetryQueries",
         "avui::observability::kProviderErrorsMetric",
         "avui::observability::kQueryErrorHistoryMax",
         "avui::observability::kQueryIdentityMaxBytes",
         "avui::observability::kTelemetryMetrics",
-        "avui::observability::kTelemetrySchema"
+        "avui::observability::kTelemetryProjectionSchema",
+        "avui::observability::kTelemetrySchema",
+        "avui::observability::overlay_projection",
+        "avui::observability::projection_summary",
+        "avui::observability::query_projection"
       ],
       "tier": "public-cpp-api"
     },
@@ -3940,11 +3950,11 @@
   "summary": {
     "apiStability": {
       "internal": 10,
-      "provisional": 838,
-      "stable": 1616
+      "provisional": 841,
+      "stable": 1623
     },
     "headers": 210,
-    "symbols": 2464,
+    "symbols": 2474,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
@@ -8685,6 +8695,18 @@
       "apiStability": "provisional",
       "header": "avui/control/inspector.hpp",
       "kind": "value",
+      "name": "avui::control::kMaxInspectorTelemetryLabelBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
+      "name": "avui::control::kMaxInspectorTelemetryLabels"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "value",
       "name": "avui::control::kMaxInspectorTreeNodes"
     },
     {
@@ -12582,6 +12604,12 @@
       "name": "avui::observability::ScrubState"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/control/inspector.hpp",
+      "kind": "class",
+      "name": "avui::observability::TagTelemetryEngine"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/observability/telemetry.hpp",
       "kind": "class",
@@ -12900,6 +12928,24 @@
       "name": "avui::observability::kMaxOverlayLabelBytes"
     },
     {
+      "apiStability": "stable",
+      "header": "avui/observability/telemetry.hpp",
+      "kind": "value",
+      "name": "avui::observability::kMaxOverlayLabelBytes"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/observability/telemetry.hpp",
+      "kind": "value",
+      "name": "avui::observability::kMaxOverlayLabels"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/observability/telemetry.hpp",
+      "kind": "value",
+      "name": "avui::observability::kMaxProjectedQueries"
+    },
+    {
       "apiStability": "provisional",
       "header": "avui/observability/overlay.hpp",
       "kind": "value",
@@ -12975,6 +13021,12 @@
       "apiStability": "stable",
       "header": "avui/observability/telemetry.hpp",
       "kind": "value",
+      "name": "avui::observability::kTelemetryProjectionSchema"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/observability/telemetry.hpp",
+      "kind": "value",
       "name": "avui::observability::kTelemetrySchema"
     },
     {
@@ -13038,6 +13090,12 @@
       "name": "avui::observability::overlay_presentation_for"
     },
     {
+      "apiStability": "stable",
+      "header": "avui/observability/telemetry.hpp",
+      "kind": "function",
+      "name": "avui::observability::overlay_projection"
+    },
+    {
       "apiStability": "provisional",
       "header": "avui/observability/overlay.hpp",
       "kind": "function",
@@ -13066,6 +13124,18 @@
       "header": "avui/observability/traces.hpp",
       "kind": "function",
       "name": "avui::observability::prepare_trace_id"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/observability/telemetry.hpp",
+      "kind": "function",
+      "name": "avui::observability::projection_summary"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/observability/telemetry.hpp",
+      "kind": "function",
+      "name": "avui::observability::query_projection"
     },
     {
       "apiStability": "stable",

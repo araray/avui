@@ -92,6 +92,17 @@ std::vector<std::string> paint_rows(const control::InspectorSnapshot &snapshot,
                      (entry.focused ? " *" : ""));
     }
   } else if (view == "tags") {
+    // The telemetry lane renders first so it stays visible under a full tag
+    // view; the per-widget rows fill the remaining budget.
+    rows.push_back(
+        "telemetry labels=" + std::to_string(snapshot.telemetry_labels.size()) +
+        " omitted=" + std::to_string(snapshot.telemetry_labels_omitted));
+    for (const std::string &label : snapshot.telemetry_labels) {
+      if (rows.size() >= kMaxPaintRows) {
+        break;
+      }
+      rows.push_back(label);
+    }
     for (const auto &entry : snapshot.tags) {
       if (rows.size() >= kMaxPaintRows) {
         break;
