@@ -11,6 +11,7 @@ specification wins and the guide is a bug.
 | [Getting started](getting-started.md) | Choosing between the declarative runner, AVUI/C++, and AVUI/Python; installing (minimal and full); building your first substantial application in each mode |
 | [Concepts](concepts.md) | Architecture and invariants: the Application/View/Widget/Provider/Command model, execution modes, lifecycle state machines, the single-writer rule, bounded ownership, structured failures, determinism, and the trust/capability model |
 | [Usage](usage.md) | Authoring declarative applications, embedding AVUI as a library (C++ and Python), lifecycle and single-writer rules in practice, headless testing, backends and degradation |
+| [Keyboard & input](keyboard-input.md) | Chord grammar, binding layers, focus traversal, pointer input, reserved emergency chords |
 | [CLI reference](cli.md) | The complete command-line surface of both entry points (`avui` and `avui-run`): commands, flags, exit codes, and JSON output shapes |
 | [Troubleshooting](troubleshooting.md) | Common diagnostics, broken terminals, crash reports, degraded environments, and where state lives |
 | [Persistence](persistence.md) | Snapshot/export/record/replay, time travel, and the audit chain |

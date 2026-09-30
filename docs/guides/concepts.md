@@ -205,3 +205,7 @@ The [Usage](usage.md) guide shows these in practice.
 - Declarative pipeline and CLI contract:
   `docs/specs/07-declarative-cli.md`.
 - Trust/capability/security: `docs/specs/14-quality-security-portability.md`.
+
+## Focus traversal
+
+Focusable widgets are walked in traversal order — explicit `tab_index` ascending first, then declaration order — and plain Tab/Shift+Tab are framework default bindings (`focus.next`/`focus.previous`), so every base view traverses without per-surface wiring. When the focused widget loses eligibility, focus relocates to the next eligible widget in the same traversal order with wrap. See the [keyboard & input guide](keyboard-input.md) for the full model, including the F10/F12 reserved emergency chords.

@@ -297,3 +297,7 @@ avui config migrate legacy.yaml --to avui.app/v1 --dry-run --format json
 # environment triage
 avui doctor --format json | jq '.status, [.checks[].id]'
 ```
+
+## Keyboard bindings
+
+The complete chord grammar, binding layer order, framework default bindings (including `focus.next`/`focus.previous` on Tab/Shift+Tab), and the reserved emergency chords (F10/F12 per ADR-0009) live in the [keyboard & input guide](keyboard-input.md); the generated [command reference](../reference/command-reference.md) lists every command's default binding.
