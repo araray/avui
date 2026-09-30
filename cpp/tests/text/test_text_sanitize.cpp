@@ -31,7 +31,9 @@ TEST(TextSanitize, ControlCharReplacementDefault) {
     EXPECT_EQ(sanitize("a\x01" "b"), "a\xEF\xBF\xBD" "b");   // C0 -> U+FFFD
     EXPECT_EQ(sanitize("a\x7F" "b"), "a\xEF\xBF\xBD" "b");   // DEL
     EXPECT_EQ(sanitize("a\xC2\x85" "b"), "a\xEF\xBF\xBD" "b"); // C1 NEL
-    EXPECT_EQ(sanitize("a\r\nb"), "a\xEF\xBF\xBD\nb");        // CR not kept
+    // CRLF collapses to one newline: it is the RFC 4180 record separator
+    // in data files, not a hostile control byte (2026-09-30 Windows fix).
+    EXPECT_EQ(sanitize("a\r\nb"), "a\nb");
 }
 
 TEST(TextSanitize, ControlCharCaretNotation) {
