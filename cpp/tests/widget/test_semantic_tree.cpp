@@ -96,7 +96,7 @@ TEST(SemanticTree, NormalizesWidgetsVirtualContentAndModalRoots) {
 
     SemanticTree semantic(tree);
     const nlohmann::json snapshot = semantic.snapshot();
-    EXPECT_EQ(snapshot["$schema"], kSemanticTreeSchema);
+    EXPECT_EQ(snapshot["$schema"], nlohmann::json(kSemanticTreeSchema));
     EXPECT_EQ(snapshot["address"], nlohmann::json("avui://app/avui/semantree/main"));
     EXPECT_EQ(snapshot["viewAddress"], nlohmann::json("avui://app/avui/view/main"));
     EXPECT_EQ(snapshot["nodeCount"], nlohmann::json(7));

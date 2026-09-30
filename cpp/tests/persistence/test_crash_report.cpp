@@ -3,6 +3,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <iterator>
 #include <stdexcept>
 #include <string>
@@ -114,7 +115,8 @@ TEST(CrashReport, AtomicPrivateRoundTripAndDiagnosticsExport) {
   const std::filesystem::path written =
       avui::persistence::write_diagnostics_export(
           exported, nlohmann::json{{"id", "demo"}},
-          nlohmann::json{{"valid", true}}, loaded);
+          nlohmann::json{{"valid", true}},
+          std::optional<nlohmann::json>(loaded));
   EXPECT_EQ(written, std::filesystem::absolute(exported));
   std::ifstream input(exported, std::ios::binary);
   const std::string payload{std::istreambuf_iterator<char>(input),
