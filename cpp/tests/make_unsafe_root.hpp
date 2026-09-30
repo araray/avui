@@ -11,6 +11,7 @@
 #ifdef _WIN32
 #include <aclapi.h>
 #include <avui/portable/windows.hpp>
+#include <sddl.h>
 #endif
 
 namespace avui_test {
