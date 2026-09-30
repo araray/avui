@@ -18,10 +18,18 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+
+#ifdef _WIN32
+#include <avui/portable/windows.hpp>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 namespace avui::cli {
 namespace {
@@ -164,6 +172,77 @@ void atomic_write_new(const std::filesystem::path &path,
     std::filesystem::create_directories(parent);
   }
   static std::atomic<unsigned long long> sequence{0};
+#ifdef _WIN32
+  // Same contract as the POSIX branch: exclusive create, write, sync, and
+  // no-replace publication through a hard link (an existing report is
+  // never overwritten).
+  const std::filesystem::path temporary =
+      parent / ("." + path.filename().string() + "." +
+                std::to_string(GetCurrentProcessId()) + "-" +
+                std::to_string(sequence.fetch_add(1)) + ".tmp");
+  HANDLE handle = INVALID_HANDLE_VALUE;
+  for (std::size_t attempt = 0; attempt < 128; ++attempt) {
+    handle = CreateFileA(temporary.string().c_str(), GENERIC_WRITE, 0,
+                         nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle != INVALID_HANDLE_VALUE) {
+      break;
+    }
+    if (GetLastError() != ERROR_FILE_EXISTS) {
+      throw std::system_error(static_cast<int>(GetLastError()),
+                              std::system_category(),
+                              "cannot create migration report temporary file");
+    }
+    handle = INVALID_HANDLE_VALUE;
+  }
+  if (handle == INVALID_HANDLE_VALUE) {
+    throw std::runtime_error(
+        "cannot allocate a unique migration report temporary file");
+  }
+  try {
+    std::size_t offset = 0;
+    while (offset < contents.size()) {
+      const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(
+          contents.size() - offset,
+          std::numeric_limits<DWORD>::max()));
+      DWORD written = 0;
+      if (!WriteFile(handle, contents.data() + offset, chunk, &written,
+                     nullptr) ||
+          written == 0) {
+        throw std::system_error(static_cast<int>(GetLastError()),
+                                std::system_category(),
+                                "cannot write migration report temporary file");
+      }
+      offset += written;
+    }
+    if (!FlushFileBuffers(handle)) {
+      throw std::system_error(static_cast<int>(GetLastError()),
+                              std::system_category(),
+                              "cannot sync migration report temporary file");
+    }
+    if (!CloseHandle(handle)) {
+      handle = INVALID_HANDLE_VALUE;
+      throw std::system_error(static_cast<int>(GetLastError()),
+                              std::system_category(),
+                              "cannot close migration report temporary file");
+    }
+    handle = INVALID_HANDLE_VALUE;
+    if (!CreateHardLinkA(path.string().c_str(), temporary.string().c_str(),
+                         nullptr)) {
+      throw std::system_error(static_cast<int>(GetLastError()),
+                              std::system_category(),
+                              "cannot publish migration report");
+    }
+    std::error_code ignored;
+    std::filesystem::remove(temporary, ignored);
+  } catch (...) {
+    if (handle != INVALID_HANDLE_VALUE) {
+      CloseHandle(handle);
+    }
+    std::error_code ignored;
+    std::filesystem::remove(temporary, ignored);
+    throw;
+  }
+#else
   const std::string unique =
       std::to_string(::getpid()) + "-" + std::to_string(sequence.fetch_add(1));
   const std::filesystem::path temporary =
@@ -212,6 +291,7 @@ void atomic_write_new(const std::filesystem::path &path,
     std::filesystem::remove(temporary, ignored);
     throw;
   }
+#endif
 }
 
 // Failure of the inert v1 validation pipeline: the destination was never

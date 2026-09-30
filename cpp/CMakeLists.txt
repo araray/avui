@@ -309,6 +309,12 @@ target_include_directories(avui_c
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_compile_definitions(avui_c PRIVATE AVUI_C_BUILDING_LIBRARY)
+# Static builds publish AVUI_C_STATIC so every consumer of the facade
+# (avui_c_consumer, the language bindings) declares the symbols without
+# dllimport; shared builds keep PRIVATE dllexport + dllimport consumers.
+if(NOT AVUI_BUILD_SHARED)
+    target_compile_definitions(avui_c PUBLIC AVUI_C_STATIC)
+endif()
 target_link_libraries(avui_c PUBLIC avui_core)
 
 # GNU symbol versioning from the checked-in ABI manifest (AVUI-CPP-007).
