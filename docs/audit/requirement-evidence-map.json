@@ -2406,7 +2406,7 @@
     },
     {
       "id": "AVUI-DAT-027",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -2636,7 +2636,9 @@
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
-      "adrs": []
+      "adrs": [
+        "docs/decisions/ADR-0012-v1-ci-and-platform-scope.md"
+      ]
     },
     {
       "id": "AVUI-DOC-013",
@@ -3106,17 +3108,18 @@
     },
     {
       "id": "AVUI-MAINT-001",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
       "adrs": [
-        "docs/decisions/ADR-0005-od01-package-release-naming.md"
+        "docs/decisions/ADR-0005-od01-package-release-naming.md",
+        "docs/decisions/ADR-0012-v1-ci-and-platform-scope.md"
       ]
     },
     {
       "id": "AVUI-MAINT-002",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -3127,7 +3130,7 @@
     },
     {
       "id": "AVUI-MAINT-003",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4192,7 +4195,9 @@
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
-      "adrs": []
+      "adrs": [
+        "docs/decisions/ADR-0012-v1-ci-and-platform-scope.md"
+      ]
     },
     {
       "id": "AVUI-PORT-002",
@@ -4385,7 +4390,7 @@
     },
     {
       "id": "AVUI-PY-010",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4495,7 +4500,7 @@
     },
     {
       "id": "AVUI-PY-023",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4575,7 +4580,7 @@
     },
     {
       "id": "AVUI-PY-030",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -5188,7 +5193,7 @@
     },
     {
       "id": "AVUI-RUN-041",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -5196,7 +5201,7 @@
     },
     {
       "id": "AVUI-RUN-042",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6274,7 +6279,9 @@
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
-      "adrs": []
+      "adrs": [
+        "docs/decisions/ADR-0012-v1-ci-and-platform-scope.md"
+      ]
     },
     {
       "id": "AVUI-TEST-002",
@@ -7065,10 +7072,10 @@
     "withGuides": 4,
     "matrix": {
       "deferred": 5,
-      "done": 496,
+      "done": 505,
       "na": 12,
       "not-started": 4,
-      "partial": 151,
+      "partial": 142,
       "uncited": 1
     }
   }

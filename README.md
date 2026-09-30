@@ -98,7 +98,7 @@ provider→table, C++ example binaries), every command verified.
 | Troubleshoot | [troubleshooting](docs/guides/troubleshooting.md) |
 | Generated references | [docs/reference/](docs/reference/) — config, widgets, data, commands, Python & C++ API surfaces |
 | Normative specification | [docs/specs/](docs/specs/) (files 00–16) · consolidated: [avui-specification.md](docs/consolidated/avui-specification.md) |
-| Design decisions | [docs/decisions/](docs/decisions/) — ADR-0001…0010 |
+| Design decisions | [docs/decisions/](docs/decisions/) — ADR-0001…0012 |
 
 ## Repository layout
 
