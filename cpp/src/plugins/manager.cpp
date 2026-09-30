@@ -77,6 +77,28 @@ Error make_refusal_error(const std::string &message, const std::string &code,
 }
 
 #ifdef _WIN32
+// Elevated contexts (and enterprise privilege brokers) create files owned
+// by the BUILTIN\Administrators group while the token user is the person:
+// that ownership is accepted exactly when the token carries the group.
+bool owner_is_administrators_and_token_members(HANDLE token, PSID owner) {
+  SID_IDENTIFIER_AUTHORITY nt_authority = SECURITY_NT_AUTHORITY;
+  PSID administrators = nullptr;
+  if (!AllocateAndInitializeSid(
+          &nt_authority, 2, SECURITY_BUILTIN_DOMAIN_RID,
+          DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &administrators)) {
+    return false;
+  }
+  const bool matches = EqualSid(owner, administrators) != 0;
+  BOOL member = FALSE;
+  const bool token_has = matches &&
+                         CheckTokenMembership(token, administrators,
+                                              &member) != 0 && member;
+  FreeSid(administrators);
+  return token_has;
+}
+#endif
+
+#ifdef _WIN32
 class WinHandleGuard {
 public:
     explicit WinHandleGuard(HANDLE handle) : handle_(handle) {}
@@ -147,7 +169,8 @@ void require_safe_plugin_root(const std::filesystem::path &path) {
   }
   const auto *user =
       reinterpret_cast<const TOKEN_USER *>(user_buffer.data());
-  if (!EqualSid(owner, user->User.Sid)) {
+  if (!EqualSid(owner, user->User.Sid) &&
+      !owner_is_administrators_and_token_members(token.get(), owner)) {
     LocalFree(descriptor);
     throw std::runtime_error(
         "plugin directory is not owned by the invoking user");
