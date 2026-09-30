@@ -540,9 +540,13 @@ TEST(MigrationPublication, FailedValidationCreatesNoDestination) {
 
 TEST(MigrationPublication, DefaultDestinationFollowsNoClobberNaming) {
   EXPECT_EQ(migration_default_destination("fixtures/legacy.yaml").string(),
-            (std::filesystem::path("fixtures/legacy.avui.yaml")).string());
+            (std::filesystem::path("fixtures/legacy.avui.yaml"))
+                .make_preferred()
+                .string());
   EXPECT_EQ(migration_default_destination("fixtures/legacy.json").string(),
-            (std::filesystem::path("fixtures/legacy.avui.json")).string());
+            (std::filesystem::path("fixtures/legacy.avui.json"))
+                .make_preferred()
+                .string());
 }
 
 // ---------------------------------------------------------------------------

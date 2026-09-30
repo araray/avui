@@ -7,6 +7,8 @@
 // against the prebuilt base libavui_core.a with gtest and pthread.
 #include <avui/plugins/plugin_boundary.hpp>
 
+#include <typeinfo>
+
 #include <gtest/gtest.h>
 
 #include <cstddef>
@@ -152,7 +154,11 @@ TEST(PluginBoundaryTest, ChainDepthStaysWithinTheClosedBound) {
     // The closed depth bound keeps the most recent entries, so the
     // immediate original is always retained.
     EXPECT_EQ(wrapped.causes().size(), Error::kMaxCauseDepth);
-    EXPECT_EQ(wrapped.causes().back().type, "N4avui5ErrorE");
+    // Original-classification spelling is the compiler's typeid name of
+    // the boundary-crossing type; it is not portable text (GCC mangles,
+    // MSVC spells "class avui::Error"), so pin it to this build's own
+    // typeid of the known wrapped type instead of a literal.
+    EXPECT_EQ(wrapped.causes().back().type, typeid(avui::Error).name());
     EXPECT_EQ(wrapped.causes()[0].message, "level 1");
   }
 }

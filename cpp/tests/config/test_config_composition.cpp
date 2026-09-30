@@ -356,7 +356,10 @@ imports: [{from: component/child.yaml}]
     const SourceResult result = load_composed_app(root, options);
     ASSERT_TRUE(result.ok());
     EXPECT_EQ(result.document->value["x-file"], "${arg:answer}");
-    EXPECT_EQ(result.document->location_for("/x-file").file, child.string());
+    EXPECT_EQ(std::filesystem::path(result.document->location_for("/x-file").file)
+                  .make_preferred()
+                  .string(),
+              std::filesystem::path(child).make_preferred().string());
 
     options.max_interpolation_file_bytes = 4;
     const SourceResult bounded = load_composed_app(root, options);
