@@ -111,9 +111,11 @@ TEST(CrashReport, AtomicPrivateRoundTripAndDiagnosticsExport) {
 #endif
 
   const auto exported = tree.root() / "export" / "diagnostics.json";
-  EXPECT_EQ(avui::persistence::write_diagnostics_export(
-                exported, {{"id", "demo"}}, {{"valid", true}}, loaded),
-            std::filesystem::absolute(exported));
+  const std::filesystem::path written =
+      avui::persistence::write_diagnostics_export(
+          exported, nlohmann::json{{"id", "demo"}},
+          nlohmann::json{{"valid", true}}, loaded);
+  EXPECT_EQ(written, std::filesystem::absolute(exported));
   std::ifstream input(exported, std::ios::binary);
   const std::string payload{std::istreambuf_iterator<char>(input),
                             std::istreambuf_iterator<char>()};

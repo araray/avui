@@ -6,6 +6,11 @@
 // built and run with the manual focused-test link (see the P6 worklog
 // report): compile this file together with cpp/src/runtime/stdio.cpp against
 // the prebuilt base libavui_core.a with gtest and pthread.
+// This suite exercises the fd dup2 capture layer of the stdio guard,
+// whose Windows branch is compile-deferred (AVUI-PLG-026); it is
+// POSIX-only until that branch lands.
+#if !defined(_WIN32)
+
 #include <avui/runtime/stdio.hpp>
 
 #include <gtest/gtest.h>
@@ -554,3 +559,5 @@ TEST(StdioGuardTest, ZeroBoundConfigurationIsRejected) {
 }
 
 } // namespace
+
+#endif // !_WIN32

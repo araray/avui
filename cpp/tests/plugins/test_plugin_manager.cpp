@@ -11,7 +11,8 @@
 
 #include <gtest/gtest.h>
 
-#include <unistd.h>
+
+#include "../portable_env.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -91,7 +92,7 @@ class TempRoot {
 public:
   TempRoot() {
     const auto base = std::filesystem::temp_directory_path() /
-                      ("avui-plugins-test-" + std::to_string(::getpid()));
+                      ("avui-plugins-test-" + std::to_string(avui_test::current_process_id()));
     root_ = base / std::to_string(counter_++);
     std::filesystem::create_directories(root_);
     // An administered plugin root is owner-writable only (AVUI-PLG-008);

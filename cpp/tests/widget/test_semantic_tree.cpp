@@ -97,12 +97,12 @@ TEST(SemanticTree, NormalizesWidgetsVirtualContentAndModalRoots) {
     SemanticTree semantic(tree);
     const nlohmann::json snapshot = semantic.snapshot();
     EXPECT_EQ(snapshot["$schema"], kSemanticTreeSchema);
-    EXPECT_EQ(snapshot["address"], "avui://app/avui/semantree/main");
-    EXPECT_EQ(snapshot["viewAddress"], "avui://app/avui/view/main");
-    EXPECT_EQ(snapshot["nodeCount"], 7);
+    EXPECT_EQ(snapshot["address"], nlohmann::json("avui://app/avui/semantree/main"));
+    EXPECT_EQ(snapshot["viewAddress"], nlohmann::json("avui://app/avui/view/main"));
+    EXPECT_EQ(snapshot["nodeCount"], nlohmann::json(7));
 
     const auto& grid = snapshot["roots"][0];
-    EXPECT_EQ(grid["role"], "grid");
+    EXPECT_EQ(grid["role"], nlohmann::json("grid"));
     EXPECT_EQ(grid["relationships"],
               (nlohmann::json{{"labelledBy",
                                nlohmann::json::array({
@@ -116,19 +116,19 @@ TEST(SemanticTree, NormalizesWidgetsVirtualContentAndModalRoots) {
 
     const auto& children = grid["children"];
     ASSERT_EQ(children.size(), 4u);
-    EXPECT_EQ(children[0]["role"], "column-header");
-    EXPECT_EQ(children[0]["table"]["columnIndex"], 1);
-    EXPECT_EQ(children[1]["states"]["selected"], true);
-    EXPECT_EQ(children[1]["children"][0]["states"]["focused"], true);
-    EXPECT_EQ(children[2]["role"], "label");
-    EXPECT_EQ(children[2]["name"], "R\xC3\xA9sum\xC3\xA9");
-    EXPECT_EQ(children[3]["role"], "button");
-    EXPECT_EQ(children[3]["states"]["enabled"], false);
+    EXPECT_EQ(children[0]["role"], nlohmann::json("column-header"));
+    EXPECT_EQ(children[0]["table"]["columnIndex"], nlohmann::json(1));
+    EXPECT_EQ(children[1]["states"]["selected"], nlohmann::json(true));
+    EXPECT_EQ(children[1]["children"][0]["states"]["focused"], nlohmann::json(true));
+    EXPECT_EQ(children[2]["role"], nlohmann::json("label"));
+    EXPECT_EQ(children[2]["name"], nlohmann::json("R\xC3\xA9sum\xC3\xA9"));
+    EXPECT_EQ(children[3]["role"], nlohmann::json("button"));
+    EXPECT_EQ(children[3]["states"]["enabled"], nlohmann::json(false));
 
     const auto& dialog = snapshot["roots"][1];
     EXPECT_EQ(dialog["widgetAddress"],
               "avui://app/avui/overlay/confirm/widget/confirm");
-    EXPECT_EQ(dialog["states"]["modal"], true);
+    EXPECT_EQ(dialog["states"]["modal"], nlohmann::json(true));
     EXPECT_EQ(nlohmann::json::parse(semantic.serialize()), snapshot);
 }
 
@@ -148,10 +148,10 @@ TEST(SemanticTree, ProjectsProgressValueRangeAndBusyState) {
 
     const nlohmann::json snapshot = SemanticTree(tree).snapshot();
     const auto& root = snapshot["roots"][0];
-    EXPECT_EQ(root["value"], 4);
+    EXPECT_EQ(root["value"], nlohmann::json(4));
     EXPECT_EQ(root["valueRange"],
               (nlohmann::json{{"min", 0}, {"max", 10}, {"current", 4}}));
-    EXPECT_EQ(root["states"]["busy"], true);
+    EXPECT_EQ(root["states"]["busy"], nlohmann::json(true));
 }
 
 } // namespace
