@@ -310,6 +310,14 @@ class CapabilityDeviation:
     id: str
     statement: str
     reason: str
+    # Parity fields (Schema 11.3): a deviation naming a requirement in its
+    # statement must declare the requirement ids, the closed cause class,
+    # and the remediation horizon.
+    requirement_ids: tuple[str, ...] = ()
+    cause_class: str | None = None
+    remediation_horizon: str | None = None
+
+    _CAUSE_CLASSES = frozenset({"platform", "backend", "capability", "deferred-feature"})
 
     def __post_init__(self) -> None:
         identifier = _text(self.id, "deviation.id", maximum=64)
@@ -319,12 +327,30 @@ class CapabilityDeviation:
         reason = _text(self.reason, "deviation.reason", maximum=32)
         if reason not in _DEVIATION_REASONS:
             _fail(f"deviation.reason contains unknown value {reason!r}")
+        if self.cause_class is not None and self.cause_class not in self._CAUSE_CLASSES:
+            _fail(f"deviation.causeClass contains unknown value {self.cause_class!r}")
+        for item in self.requirement_ids:
+            _text(item, "deviation.requirementIds entry", maximum=32)
+        if self.remediation_horizon is not None:
+            _text(self.remediation_horizon, "deviation.remediationHorizon", maximum=64)
         object.__setattr__(self, "id", identifier)
         object.__setattr__(self, "statement", statement)
         object.__setattr__(self, "reason", reason)
+        object.__setattr__(self, "requirement_ids", tuple(self.requirement_ids))
 
     def to_json(self) -> dict[str, object]:
-        return {"id": self.id, "statement": self.statement, "reason": self.reason}
+        document: dict[str, object] = {
+            "id": self.id,
+            "statement": self.statement,
+            "reason": self.reason,
+        }
+        if self.requirement_ids:
+            document["requirementIds"] = list(self.requirement_ids)
+        if self.cause_class is not None:
+            document["causeClass"] = self.cause_class
+        if self.remediation_horizon is not None:
+            document["remediationHorizon"] = self.remediation_horizon
+        return document
 
 
 @dataclass(frozen=True, slots=True)
@@ -508,11 +534,32 @@ class ImplementationCapabilityProfile:
 
     @staticmethod
     def _deviation_from_json(value: object) -> CapabilityDeviation:
-        item = _object(value, "deviation", frozenset({"id", "statement", "reason"}))
+        # Base fields are required; the Schema 11.3 parity fields are
+        # optional (present whenever the statement names a requirement).
+        if not isinstance(value, dict):
+            _fail("deviation has an invalid object shape")
+        required = frozenset({"id", "statement", "reason"})
+        allowed = required | frozenset(
+            {"requirementIds", "causeClass", "remediationHorizon"}
+        )
+        if not required <= frozenset(value) or not frozenset(value) <= allowed:
+            _fail("deviation has an invalid object shape")
+        item = value
+        raw_ids = item.get("requirementIds", ())
+        if not isinstance(raw_ids, (list, tuple)):
+            _fail("deviation.requirementIds must be a list")
+        cause = item.get("causeClass")
+        horizon = item.get("remediationHorizon")
         return CapabilityDeviation(
             id=_text(item["id"], "deviation.id", maximum=64),
             statement=_text(item["statement"], "deviation.statement"),
             reason=_text(item["reason"], "deviation.reason", maximum=32),
+            requirement_ids=tuple(
+                _text(entry, "deviation.requirementIds entry", maximum=32)
+                for entry in raw_ids
+            ),
+            cause_class=cause if isinstance(cause, str) else None,
+            remediation_horizon=horizon if isinstance(horizon, str) else None,
         )
 
     @classmethod
@@ -590,6 +637,9 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
                     "mode 0700 have no equivalent on this platform"
                 ),
                 reason="platform",
+                requirement_ids=("AVUI-SER-013",),
+                cause_class="platform",
+                remediation_horizon="post-v1 platform pass",
             ),
         )
     return ImplementationCapabilityProfile(

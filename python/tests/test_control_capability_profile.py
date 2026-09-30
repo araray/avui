@@ -133,6 +133,9 @@ def test_non_posix_profile_records_the_persistence_permission_gap(
                 "mode 0700 have no equivalent on this platform"
             ),
             "reason": "platform",
+            "requirementIds": ["AVUI-SER-013"],
+            "causeClass": "platform",
+            "remediationHorizon": "post-v1 platform pass",
         }
     ]
 
