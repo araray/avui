@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -56,6 +57,8 @@ ID_IN_TEXT = re.compile(r"\bAVUI-[A-Z0-9]+-\d{3}\b")
 
 
 def _pandoc_version() -> str:
+    if shutil.which("pandoc") is None:
+        return "pandoc-unavailable"
     completed = subprocess.run(
         ["pandoc", "--version"], capture_output=True, text=True, check=False
     )
