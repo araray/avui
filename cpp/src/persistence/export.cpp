@@ -104,8 +104,9 @@ public:
                    (L"." + target_.filename().wstring() + L".tmp-" +
                     std::to_wstring(GetCurrentProcessId()) + L"-" +
                     std::to_wstring(++counter));
-      handle_ = CreateFileW(temporary_.c_str(), GENERIC_WRITE, 0, nullptr,
-                            CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+      handle_ = CreateFileW(temporary_.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+                            nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
+                            nullptr);
       if (handle_ != INVALID_HANDLE_VALUE) {
         return;
       }

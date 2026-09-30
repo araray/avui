@@ -1426,13 +1426,16 @@ TEST(GroupOperations, ExportAdmitsMembersSharesTraceAndCompletes) {
     export_config.exports = &exports;
     export_config.operator_audit = &audit;
     export_config.address_prefix = "avui://app/fleet/view/main/widget/";
-    WidgetTree tree{std::move(export_config)};
-    GroupOperations groups{tree};
-
+    // Models before the tree: reverse declaration order would free them
+    // before the tree releases the mounted Tables (their destructors
+    // unsubscribe from the models).
     const auto first_model = group_export_model(
         {{{"id", "a"}, {"name", "alpha"}}, {{"id", "b"}, {"name", "beta"}}});
     const auto second_model =
         group_export_model({{{"id", "c"}, {"name", "gamma"}}});
+    WidgetTree tree{std::move(export_config)};
+    GroupOperations groups{tree};
+
     auto root = make_widget("root");
     auto first_owned = make_export_table("first", "export", *first_model);
     Table* first = first_owned.get();
@@ -1508,10 +1511,13 @@ TEST(GroupOperations, ExportWithoutForceNeverSilentlyOverwrites) {
     export_config.exports = &exports;
     export_config.operator_audit = &audit;
     export_config.address_prefix = "avui://app/fleet/view/main/widget/";
+    // Models before the tree: reverse declaration order would free them
+    // before the tree releases the mounted Tables (their destructors
+    // unsubscribe from the models).
+    const auto model = group_export_model({{{"id", "a"}, {"name", "alpha"}}});
     WidgetTree tree{std::move(export_config)};
     GroupOperations groups{tree};
 
-    const auto model = group_export_model({{{"id", "a"}, {"name", "alpha"}}});
     auto root = make_widget("root");
     root->add_child(make_export_table("solo", "solo", *model));
     tree.mount_root(std::move(root));
@@ -1561,12 +1567,15 @@ TEST(GroupOperations, ExportDestinationRulesAreRequestWide) {
     export_config.exports = &exports;
     export_config.operator_audit = &audit;
     export_config.address_prefix = "avui://app/fleet/view/main/widget/";
-    WidgetTree tree{std::move(export_config)};
-    GroupOperations groups{tree};
-
+    // Models before the tree: reverse declaration order would free them
+    // before the tree releases the mounted Tables (their destructors
+    // unsubscribe from the models).
     const auto model = group_export_model({{{"id", "a"}, {"name", "alpha"}}});
     const auto second_model =
         group_export_model({{{"id", "b"}, {"name", "beta"}}});
+    WidgetTree tree{std::move(export_config)};
+    GroupOperations groups{tree};
+
     auto root = make_widget("root");
     auto plain_owned = make_widget("plain", true);
     root->add_child(make_export_table("first", "export", *model));
@@ -1623,10 +1632,13 @@ TEST(GroupOperations, ExportPreflightsRequestShape) {
     export_config.exports = &exports;
     export_config.operator_audit = &audit;
     export_config.address_prefix = "avui://app/fleet/view/main/widget/";
+    // Models before the tree: reverse declaration order would free them
+    // before the tree releases the mounted Tables (their destructors
+    // unsubscribe from the models).
+    const auto model = group_export_model({{{"id", "a"}, {"name", "alpha"}}});
     WidgetTree tree{std::move(export_config)};
     GroupOperations groups{tree};
 
-    const auto model = group_export_model({{{"id", "a"}, {"name", "alpha"}}});
     auto root = make_widget("root");
     root->add_child(make_export_table("solo", "solo", *model));
     tree.mount_root(std::move(root));

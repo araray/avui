@@ -341,11 +341,27 @@ struct AuditSegmentStore::Impl final {
   void acquire_lock() {
     const std::filesystem::path path = directory / "audit.lock";
 #if defined(_WIN32)
-    lock_handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
-                              nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL,
-                              nullptr);
+    // flock-equivalent: the handle itself is fully shared (readers of the
+    // trail must never be blocked by the lock file); writer exclusivity is
+    // the byte-range lock below, exactly like the POSIX advisory lock.
+    lock_handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (lock_handle == INVALID_HANDLE_VALUE) {
+      throw std::system_error(static_cast<int>(GetLastError()),
+                              std::system_category(),
+                              "cannot acquire audit lock");
+    }
+    OVERLAPPED overlapped{};
+    overlapped.Offset = 0;
+    overlapped.OffsetHigh = 0;
+    if (!LockFileEx(lock_handle, LOCKFILE_EXCLUSIVE_LOCK |
+                                     LOCKFILE_FAIL_IMMEDIATELY, 0,
+                    std::numeric_limits<DWORD>::max(),
+                    std::numeric_limits<DWORD>::max(), &overlapped)) {
       const DWORD error = GetLastError();
+      (void)CloseHandle(lock_handle);
+      lock_handle = INVALID_HANDLE_VALUE;
       if (error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION) {
         fail("audit trail is already owned by another process");
       }

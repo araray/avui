@@ -465,9 +465,16 @@ SourceDocument namespace_contribution(const SourceDocument& source,
 
 std::filesystem::path canonical_path(const std::filesystem::path& path) {
     std::error_code error;
-    const std::filesystem::path canonical =
+    std::filesystem::path canonical =
         std::filesystem::weakly_canonical(path, error);
-    return error ? path.lexically_normal() : canonical;
+    if (error) {
+        canonical = path.lexically_normal();
+    }
+    // Native separators in every recorded origin/diagnostic: on Windows,
+    // weakly_canonical preserves the appended component's forward slashes,
+    // producing mixed-separator path strings in provenance records.
+    canonical.make_preferred();
+    return canonical;
 }
 
 bool is_within(const std::filesystem::path& path,

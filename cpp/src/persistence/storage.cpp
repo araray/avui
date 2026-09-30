@@ -221,8 +221,9 @@ unique_windows_temporary(const std::filesystem::path &target, HANDLE &handle) {
         target.parent_path() / (L"." + target.filename().wstring() + L".tmp-" +
                                 std::to_wstring(GetCurrentProcessId()) + L"-" +
                                 std::to_wstring(++counter));
-    handle = CreateFileW(candidate.c_str(), GENERIC_WRITE, 0, nullptr,
-                         CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    handle = CreateFileW(candidate.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+                         nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
+                         nullptr);
     if (handle != INVALID_HANDLE_VALUE) {
       return candidate;
     }
@@ -484,11 +485,23 @@ struct SnapshotStore::Impl final {
 
   bool acquire_lock(const std::filesystem::path &path) {
 #if defined(_WIN32)
-    HANDLE selected =
-        CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                    OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    // flock-equivalent: shared handle, exclusivity via the byte-range
+    // lock (the share-mode-0 form blocked readers on Windows).
+    HANDLE selected = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                  OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (selected == INVALID_HANDLE_VALUE) {
+      throw std::system_error(static_cast<int>(GetLastError()),
+                              std::system_category(),
+                              "cannot acquire snapshot lock");
+    }
+    OVERLAPPED lock_overlapped{};
+    if (!LockFileEx(selected, LOCKFILE_EXCLUSIVE_LOCK |
+                                  LOCKFILE_FAIL_IMMEDIATELY, 0,
+                    std::numeric_limits<DWORD>::max(),
+                    std::numeric_limits<DWORD>::max(), &lock_overlapped)) {
       const DWORD error = GetLastError();
+      (void)CloseHandle(selected);
       if (error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION) {
         return false;
       }
