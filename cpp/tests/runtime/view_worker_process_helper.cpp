@@ -7,6 +7,8 @@
 #ifdef _WIN32
 #include <io.h>
 #include <process.h>
+
+#include <avui/portable/windows.hpp>
 #else
 #include <unistd.h>
 #endif
@@ -17,7 +19,12 @@ namespace {
 using WorkerConnection = avui::WindowsViewWorkerChildConnection;
 int process_id() { return ::_getpid(); }
 bool descriptor_is_terminal(int descriptor) {
-    return ::_isatty(descriptor) != 0;
+    // _isatty() is true for ANY character device — including the NUL
+    // device this worker's redirected stdio points at. A real console is
+    // identified by GetConsoleMode succeeding.
+    DWORD mode = 0;
+    return ::GetConsoleMode(reinterpret_cast<HANDLE>(::_get_osfhandle(descriptor)),
+                            &mode) != 0;
 }
 #else
 using WorkerConnection = avui::ViewWorkerChildConnection;

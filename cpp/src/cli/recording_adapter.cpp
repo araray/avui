@@ -7,6 +7,11 @@
 
 #include <avui/cli/recording_adapter.hpp>
 
+#ifdef _WIN32
+#include <avui/portable/windows.hpp>
+#include <io.h>
+#endif
+
 #include <avui/config/validation.hpp>
 #include <avui/persistence/replay.hpp>
 
@@ -192,7 +197,11 @@ bool stdin_is_terminal() {
 #if !defined(_WIN32)
   return ::isatty(0) == 1;
 #else
-  return ::_isatty(0) == 1;
+  // _isatty() is true for any character device (NUL included); only a
+  // real console accepts console modes.
+  DWORD mode = 0;
+  return ::GetConsoleMode(
+             reinterpret_cast<HANDLE>(::_get_osfhandle(0)), &mode) != 0;
 #endif
 }
 
@@ -200,7 +209,9 @@ bool stdout_is_terminal() {
 #if !defined(_WIN32)
   return ::isatty(1) == 1;
 #else
-  return ::_isatty(1) == 1;
+  DWORD mode = 0;
+  return ::GetConsoleMode(
+             reinterpret_cast<HANDLE>(::_get_osfhandle(1)), &mode) != 0;
 #endif
 }
 
