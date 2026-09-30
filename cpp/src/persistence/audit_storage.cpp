@@ -225,9 +225,10 @@ void secure_file(const std::filesystem::path &path) {
 void sync_file(const std::filesystem::path &path) {
 #if defined(_WIN32)
   // The share mode must allow what OTHER holders are doing: the active
-  // segment's writer (ofstream) holds GENERIC_WRITE, so a reader that
-  // wants to coexist must share read AND write.
-  HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ,
+  // segment's writer (ofstream) holds GENERIC_WRITE, so this opener must
+  // share read AND write. The access mask needs write too: Windows'
+  // FlushFileBuffers requires it (POSIX fsync works on O_RDONLY).
+  HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
                               FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (handle == INVALID_HANDLE_VALUE) {
