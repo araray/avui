@@ -25,9 +25,17 @@ if(NOT install_result EQUAL 0)
         "AVUI install failed (${install_result})\n${install_output}\n${install_error}")
 endif()
 
+# MSVC cannot mix runtime/iterator-debug levels: the consumer must build
+# the same configuration that was installed (Debug installs -> Debug
+# consumer; single-config generators fall back to the build type).
+if(DEFINED AVUI_INSTALL_CONFIG AND NOT "${AVUI_INSTALL_CONFIG}" STREQUAL "")
+    set(consumer_config "${AVUI_INSTALL_CONFIG}")
+else()
+    set(consumer_config "Release")
+endif()
 set(consumer_args
     "-DCMAKE_PREFIX_PATH=${install_prefix}"
-    "-DCMAKE_BUILD_TYPE=Release")
+    "-DCMAKE_BUILD_TYPE=${consumer_config}")
 # Dependency package directories resolved by the producing build (vcpkg
 # keeps them outside default search paths on Windows).
 foreach(forwarded IN ITEMS nlohmann_json_DIR yaml-cpp_DIR)
@@ -50,7 +58,8 @@ if(NOT configure_result EQUAL 0)
 endif()
 
 execute_process(
-    COMMAND "${CMAKE_COMMAND}" --build "${consumer_build}" --config Release
+    COMMAND "${CMAKE_COMMAND}" --build "${consumer_build}"
+            --config "${consumer_config}"
     RESULT_VARIABLE build_result
     OUTPUT_VARIABLE build_output
     ERROR_VARIABLE build_error)
