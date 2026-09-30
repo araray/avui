@@ -18,36 +18,55 @@ nlohmann::json corpus() {
     throw std::runtime_error("cannot open control capability corpus");
   }
   nlohmann::json parsed = nlohmann::json::parse(stream, nullptr, true, true);
-  if (!parsed.is_object()) {
-    std::fprintf(stderr, "CORPUS-DIAG path=%s type=%d\n",
-                 path.string().c_str(), static_cast<int>(parsed.type()));
+  {
+    std::FILE *diag = std::fopen("c:/aaiv/apps/avui/diag.txt", "a");
+    if (diag != nullptr) {
+      std::fprintf(diag, "CORPUS-DIAG path=%s type=%d\n",
+                   path.string().c_str(), static_cast<int>(parsed.type()));
+      std::fclose(diag);
+    }
   }
   return parsed;
 }
 
 } // namespace
 
+namespace {
+void diag(const char *message, const char *detail = "") {
+  std::FILE *handle = std::fopen("c:/aaiv/apps/avui/diag.txt", "a");
+  if (handle != nullptr) {
+    std::fprintf(handle, "%s %s\n", message, detail);
+    std::fclose(handle);
+  }
+}
+} // namespace
+
 TEST(ControlCapabilityProfile, SharedValidCorpusRoundTripsExactly) {
-  for (const auto &fixture : corpus().at("valid")) {
+  diag("BEGIN-TEST");
+  const nlohmann::json corpus_value = corpus();
+  diag("CORPUS-TOP-TYPE-", std::to_string(static_cast<int>(corpus_value.type())).c_str());
+  const nlohmann::json valid = corpus_value.at("valid");
+  diag("VALID-TYPE-", std::to_string(static_cast<int>(valid.type())).c_str());
+  for (const auto &fixture : valid) {
     const std::string name =
         fixture.at("name").is_string() ? fixture.at("name").get<std::string>()
                                        : std::string("<not-a-string>");
-    std::fprintf(stderr, "CORPUS-DIG2 fixture=%s\n", name.c_str());
+    diag("FIXTURE-", name.c_str());
     const nlohmann::json &document = fixture.at("document");
-    std::fprintf(stderr, "CORPUS-DIG2 doc-type=%d\n",
-                 static_cast<int>(document.type()));
+    diag("DOC-TYPE-", std::to_string(static_cast<int>(document.type())).c_str());
     const auto profile =
         avui::control::ImplementationCapabilityProfile::from_json(document);
-    std::fprintf(stderr, "CORPUS-DIG2 from_json-ok\n");
+    diag("FROM-JSON-OK");
     EXPECT_EQ(profile.to_json(), document) << fixture.at("name");
-    std::fprintf(stderr, "CORPUS-DIG2 to_json-compare-done\n");
+    diag("TO-JSON-COMPARED");
     EXPECT_EQ(avui::control::ImplementationCapabilityProfile::deserialize(
                   profile.serialize())
                   .to_json(),
               document)
         << fixture.at("name");
-    std::fprintf(stderr, "CORPUS-DIG2 roundtrip-done\n");
+    diag("ROUNDTRIP-DONE");
   }
+  diag("END-TEST");
 }
 
 TEST(ControlCapabilityProfile, SharedInvalidCorpusIsRejected) {
