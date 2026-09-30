@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+import pytest
+
+# POSIX-only surfaces (curses/termios/pty backends): the Windows
+# counterparts are the tiered Console/VT/ConPTY tests.
+pytest.importorskip("fcntl")
+pytest.importorskip("termios")
+
 import asyncio
 from collections import deque
 import os
