@@ -1446,7 +1446,9 @@
       "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
-      "guides": [],
+      "guides": [
+        "docs/guides/keyboard-input.md"
+      ],
       "adrs": []
     },
     {
@@ -2921,7 +2923,9 @@
         "AC-05-RELOCATION-DETERMINISTIC"
       ],
       "referenceApps": [],
-      "guides": [],
+      "guides": [
+        "docs/guides/keyboard-input.md"
+      ],
       "adrs": []
     },
     {
@@ -5170,7 +5174,9 @@
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
-      "adrs": []
+      "adrs": [
+        "docs/decisions/ADR-0011-input-lane-p95-ceiling.md"
+      ]
     },
     {
       "id": "AVUI-RUN-040",
@@ -6249,7 +6255,7 @@
     },
     {
       "id": "AVUI-TAG-026",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-17-APP-RECORD-REPLAY",
         "AC-17-AUDIT-CHAIN-ROTATION",
@@ -7056,13 +7062,13 @@
     "ids": 669,
     "withAcceptance": 172,
     "withReference": 23,
-    "withGuides": 2,
+    "withGuides": 4,
     "matrix": {
       "deferred": 5,
-      "done": 495,
+      "done": 496,
       "na": 12,
       "not-started": 4,
-      "partial": 152,
+      "partial": 151,
       "uncited": 1
     }
   }
