@@ -36,6 +36,10 @@ class AuditStorageError(PersistenceError):
 
 AuditClock = Callable[[], int]
 
+# Windows audit-lock byte offset (see _acquire_lock).
+_WINDOWS_LOCK_OFFSET = 0x7F000000
+
+
 
 @dataclass(frozen=True, slots=True)
 class AuditStorageConfig:
@@ -215,6 +219,22 @@ class AuditSegmentStore:
                         "audit trail is already owned by another process"
                     ) from error
                 os.fchmod(stream.fileno(), 0o600)
+            elif os.name == "nt":
+                # flock-equivalent: a 1-byte exclusive range far past the
+                # one-line owner record. msvcrt.locking blocks beyond the
+                # file end only when contended, and never blocks readers
+                # of the owner record (POSIX flock never blocks reads).
+                import msvcrt
+
+                try:
+                    stream.seek(_WINDOWS_LOCK_OFFSET)
+                    msvcrt.locking(
+                        stream.fileno(), msvcrt.LK_NBLCK, 1
+                    )
+                except OSError as error:
+                    raise AuditStorageError(
+                        "audit trail is already owned by another process"
+                    ) from error
             self._lock = stream
         finally:
             if self._lock is not stream:
