@@ -12,9 +12,54 @@
 #include <sys/stat.h>
 #include <utility>
 
+#ifdef _WIN32
+#include <avui/portable/windows.hpp>
+#endif
+
 #include <avui/data/redaction.hpp>
 
 #include "i18n_messages.hpp"
+
+namespace {
+
+// Stable file identity for tail rotation detection. POSIX uses
+// (st_dev, st_ino); Windows' struct stat reports st_ino == 0 for every
+// file, so the identity is the volume serial + file index from the open
+// handle (GetFileInformationByHandle) — the same replacement the
+// framework's Python realization keys on.
+struct FileIdentity {
+    std::uint64_t high = 0;
+    std::uint64_t low = 0;
+};
+
+FileIdentity file_identity(const std::string& path) {
+#ifdef _WIN32
+    const std::wstring wide(path.begin(), path.end());
+    HANDLE handle = CreateFileW(wide.c_str(), GENERIC_READ,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return {};
+    }
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool ok = GetFileInformationByHandle(handle, &info) != 0;
+    CloseHandle(handle);
+    if (!ok) {
+        return {};
+    }
+    return {((std::uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow,
+            info.dwVolumeSerialNumber};
+#else
+    struct stat probe {};
+    if (::stat(path.c_str(), &probe) != 0) {
+        return {};
+    }
+    return {static_cast<std::uint64_t>(probe.st_dev),
+            static_cast<std::uint64_t>(probe.st_ino)};
+#endif
+}
+
+} // namespace
 
 namespace avui::data {
 
@@ -1134,15 +1179,14 @@ PollResult FileAcquisition::poll(const std::atomic<bool>* run_cancel) {
         return cancelled_result;
     }
     bool rotated = false;
-    const std::uint64_t device = static_cast<std::uint64_t>(st.st_dev);
-    const std::uint64_t inode = static_cast<std::uint64_t>(st.st_ino);
+    const FileIdentity identity = file_identity(resolved_path);
     if (tail_identity_known_ &&
-        (tail_device_ != device || tail_inode_ != inode)) {
+        (tail_device_ != identity.high || tail_inode_ != identity.low)) {
         tail_offset_ = 0;
         rotated = true;
     }
-    tail_device_ = device;
-    tail_inode_ = inode;
+    tail_device_ = identity.high;
+    tail_inode_ = identity.low;
     tail_identity_known_ = true;
     if (size < tail_offset_) {
         // Truncate/replace detection via size shrink (mtime/size polling,

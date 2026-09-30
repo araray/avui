@@ -84,6 +84,13 @@ struct CommandFixture : ::testing::Test {
     }
 };
 
+#ifndef AVUI_EXEC_TEST_HELPER
+#define AVUI_EXEC_TEST_HELPER "avui_exec_test_helper"
+#endif
+
+// The real-process tests run the cross-platform helper (binary-mode
+// stdout, LF-clean) instead of /usr/bin/printf, which does not exist on
+// Windows.
 CommandSpec argv_spec(std::initializer_list<const char*> argv) {
     CommandSpec spec;
     for (const char* a : argv) {
@@ -1674,7 +1681,8 @@ TEST(CommandIntegration, RealProcessThroughTheManager) {
     ProviderConfig config;
     config.id = "echo";
     config.jitter = 0.0;
-    CommandSpec spec = argv_spec({"/usr/bin/printf", "{\"a\":1}\n{\"a\":2}\n"});
+    CommandSpec spec =
+        argv_spec({AVUI_EXEC_TEST_HELPER, "echo-args", R"({"a":1})", R"({"a":2})"});
     spec.parser = ParserSpec{"jsonl", nlohmann::json::object(), std::nullopt};
     manager.add(
         std::make_unique<CommandProvider>(std::move(config), std::move(spec)));
@@ -1700,7 +1708,8 @@ TEST(CommandStreamIntegration, RealProcessStreamsThenCompletes) {
     ProviderConfig config;
     config.id = "stream";
     config.jitter = 0.0;
-    CommandSpec spec = argv_spec({"/usr/bin/printf", "one\ntwo\nthree\n"});
+    CommandSpec spec = argv_spec(
+        {AVUI_EXEC_TEST_HELPER, "echo-args", "one", "two", "three"});
     spec.parser = ParserSpec{"lines", nlohmann::json::object(), std::nullopt};
     manager.add(std::make_unique<CommandStreamProvider>(std::move(config),
                                                         std::move(spec)));

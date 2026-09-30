@@ -2010,6 +2010,10 @@ TEST_F(ControlDispatcherFixture,
                    "export-ambiguous", std::nullopt, "internal", "internal"),
           [](ControlOutcome) {}),
       ControlEnvelopeError);
+  // Windows: the still-open export readers block directory deletion (no
+  // FILE_SHARE_DELETE on ordinary streams), so they close first.
+  all_input.close();
+  visible_input.close();
   std::filesystem::remove_all(directory);
 }
 

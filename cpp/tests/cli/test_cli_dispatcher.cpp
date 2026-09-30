@@ -299,7 +299,9 @@ TEST_F(CliDispatcherTest, NormalizeWritesOutAtomically) {
   Capture capture;
   EXPECT_EQ(avui::cli::kExitSuccess,
             dispatch_string("config normalize " + config.string() + " --out " +
-                            out.string()));
+                            out.string()))
+      << "normalize stderr: [" << capture.err() << "] argv: [config normalize "
+      << config.string() << " --out " << out.string() << "]";
   std::ifstream stream(out);
   const nlohmann::json canonical = nlohmann::json::parse(stream);
   EXPECT_EQ("avui.app/v1", canonical.at("schema").get<std::string>());

@@ -224,9 +224,12 @@ void secure_file(const std::filesystem::path &path) {
 
 void sync_file(const std::filesystem::path &path) {
 #if defined(_WIN32)
-  HANDLE handle =
-      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  // The share mode must allow what OTHER holders are doing: the active
+  // segment's writer (ofstream) holds GENERIC_WRITE, so a reader that
+  // wants to coexist must share read AND write.
+  HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (handle == INVALID_HANDLE_VALUE) {
     throw std::system_error(static_cast<int>(GetLastError()),
                             std::system_category(), "cannot open audit file");
@@ -579,7 +582,8 @@ struct AuditSegmentStore::Impl final {
                                    : nlohmann::json(nullptr)}}}};
     const std::string line = header.dump() + "\n";
 #if defined(_WIN32)
-    HANDLE created = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+    HANDLE created = CreateFileW(path.c_str(), GENERIC_WRITE,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE,
                                  nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
                                  nullptr);
     if (created == INVALID_HANDLE_VALUE) {
