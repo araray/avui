@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #else
+#include <aclapi.h>
 #include <avui/portable/windows.hpp>
 #include <sddl.h>
 #endif
@@ -75,6 +76,24 @@ Error make_refusal_error(const std::string &message, const std::string &code,
   return Error(bounded(message), options);
 }
 
+#ifdef _WIN32
+class WinHandleGuard {
+public:
+    explicit WinHandleGuard(HANDLE handle) : handle_(handle) {}
+    ~WinHandleGuard() {
+        if (handle_ != nullptr && handle_ != INVALID_HANDLE_VALUE) {
+            ::CloseHandle(handle_);
+        }
+    }
+    WinHandleGuard(const WinHandleGuard&) = delete;
+    WinHandleGuard& operator=(const WinHandleGuard&) = delete;
+    HANDLE get() const { return handle_; }
+
+private:
+    HANDLE handle_;
+};
+#endif
+
 } // namespace
 
 void require_safe_plugin_root(const std::filesystem::path &path) {
@@ -112,12 +131,17 @@ void require_safe_plugin_root(const std::filesystem::path &path) {
     LocalFree(descriptor);
     throw std::runtime_error("plugin directory metadata is unavailable");
   }
-  HANDLE token = GetCurrentProcessToken();
+  HANDLE raw_token = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw_token)) {
+    LocalFree(descriptor);
+    throw std::runtime_error("plugin directory metadata is unavailable");
+  }
+  WinHandleGuard token(raw_token);
   DWORD user_size = 0;
-  GetTokenInformation(token, TokenUser, nullptr, 0, &user_size);
+  GetTokenInformation(token.get(), TokenUser, nullptr, 0, &user_size);
   std::vector<std::byte> user_buffer(user_size);
-  if (!GetTokenInformation(token, TokenUser, user_buffer.data(), user_size,
-                           &user_size)) {
+  if (!GetTokenInformation(token.get(), TokenUser, user_buffer.data(),
+                           user_size, &user_size)) {
     LocalFree(descriptor);
     throw std::runtime_error("plugin directory metadata is unavailable");
   }
@@ -144,8 +168,8 @@ void require_safe_plugin_root(const std::filesystem::path &path) {
       if ((allowed->Header.AceFlags & INHERIT_ONLY_ACE) != 0) {
         continue;
       }
-      PSID grantee = reinterpret_cast<PSID>(
-          const_cast<unsigned char *>(&allowed->SidStart));
+      PSID grantee = const_cast<PSID>(
+          reinterpret_cast<const void *>(&allowed->SidStart));
       if (everyone != nullptr && EqualSid(grantee, everyone) &&
           (allowed->Mask & (FILE_GENERIC_WRITE | WRITE_DAC | WRITE_OWNER)) !=
               0) {

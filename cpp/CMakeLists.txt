@@ -348,7 +348,7 @@ target_include_directories(avui_core
 )
 avui_set_warnings(avui_core)
 if(WIN32)
-    target_link_libraries(avui_core PRIVATE iphlpapi psapi)
+    target_link_libraries(avui_core PRIVATE iphlpapi psapi advapi32)
 endif()
 
 # windows.h discipline for every target on Windows (the backend headers
