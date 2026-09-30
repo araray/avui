@@ -2426,7 +2426,7 @@ MigrationPublication publish_migrated_document(
 #else
     temporary = parent / ("." + destination.filename().string() + ".tmp");
     const int descriptor =
-        ::_wopen(temporary.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL, _S_IWRITE);
+        ::_wopen(temporary.c_str(), _O_BINARY | _O_WRONLY | _O_CREAT | _O_EXCL, _S_IWRITE);
     if (descriptor < 0) {
       throw std::system_error(errno, std::generic_category(),
                               "cannot create migration temporary file");
