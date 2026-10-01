@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -307,8 +308,15 @@ TEST(PersistenceStorage, LockContentionDisablesOrIsolatesInstance) {
   EXPECT_TRUE(isolated.write(sample("third")).written());
   EXPECT_FALSE(duplicate.active());
   ASSERT_FALSE(duplicate.diagnostics().empty());
-  EXPECT_EQ(duplicate.diagnostics().back().code,
-            StorageDiagnosticCode::PersistenceDisabled);
+  // Windows appends an informational PermissionGap note after the
+  // disable reason, so the reason is located by value, not position.
+  EXPECT_NE(std::find_if(duplicate.diagnostics().begin(),
+                         duplicate.diagnostics().end(),
+                         [](const avui::persistence::StorageDiagnostic &entry) {
+                           return entry.code ==
+                                  StorageDiagnosticCode::PersistenceDisabled;
+                         }),
+            duplicate.diagnostics().end());
 }
 
 TEST(PersistenceStorage, ConfigurationRejectsUnknownPolicyAndUnsafeIds) {
