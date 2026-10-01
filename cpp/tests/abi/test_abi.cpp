@@ -24,10 +24,11 @@ std::atomic<long> g_alloc_budget{-1};
 
 } // namespace
 
-// MSVC allocates exception objects through operator new, so a plain
-// `throw std::bad_alloc()` here re-enters the override and recurses
-// forever (GCC's __cxa path does not re-enter). The guard admits exactly
-// the allocation of the exception object itself, then re-arms.
+// MSVC allocates exception objects (and unwinding state) through
+// operator new, so throwing from a budget-exhausted override re-enters it
+// and recurses forever (GCC's __cxa path does not re-enter). Once the
+// guard is set, every allocation during that exception's lifetime is
+// admitted; the guard re-arms only when the budget is restored.
 thread_local bool g_alloc_throw_in_flight = false;
 
 void* operator new(std::size_t size)
@@ -38,6 +39,7 @@ void* operator new(std::size_t size)
             g_alloc_throw_in_flight = true;
             throw std::bad_alloc();
         }
+    } else {
         g_alloc_throw_in_flight = false;
     }
     if (budget > 0) {
