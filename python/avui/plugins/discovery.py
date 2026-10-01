@@ -115,18 +115,24 @@ def _windows_everyone_writable(path: Path) -> bool:
                 ("SidStart", wintypes.DWORD),
             ]
 
-        count = wintypes.DWORD()
-        revision = wintypes.DWORD()
+        class _AclSize(ctypes.Structure):
+            _fields_ = [
+                ("AceCount", wintypes.DWORD),
+                ("AclBytesInUse", wintypes.DWORD),
+                ("AclBytesFree", wintypes.DWORD),
+            ]
+
+        size = _AclSize()
         if not advapi32.GetAclInformation(
             ctypes.c_void_p(dacl.value),
-            ctypes.byref(count),
-            4,
-            2,  # AclRevisionInformation
+            ctypes.byref(size),
+            ctypes.sizeof(_AclSize),
+            2,  # AclSizeInformation
         ):
             return False
         write_mask = 0x40000000 | 0x10000000 | 0x2 | 0x4 | 0x20 | 0x40
         write_mask |= 0x40000 | 0x80000  # WRITE_DAC | WRITE_OWNER
-        for index in range(count.value):
+        for index in range(size.AceCount):
             ace = ctypes.c_void_p()
             if not advapi32.GetAce(
                 ctypes.c_void_p(dacl.value), index, ctypes.byref(ace)
