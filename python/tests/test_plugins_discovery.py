@@ -56,6 +56,7 @@ def make_dir_world_writable(path):
     from ctypes import wintypes
 
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     everyone = ctypes.c_void_p()
     advapi32.ConvertStringSidToSidW("S-1-1-0", ctypes.byref(everyone))
 
@@ -100,9 +101,9 @@ def make_dir_world_writable(path):
     class _Windows:
         def cleanup(self) -> None:
             if merged.value:
-                advapi32.LocalFree(ctypes.c_void_p(merged.value))
+                kernel32.LocalFree(ctypes.c_void_p(merged.value))
             if everyone.value:
-                advapi32.LocalFree(ctypes.c_void_p(everyone.value))
+                kernel32.LocalFree(ctypes.c_void_p(everyone.value))
 
     return _Windows()
 
