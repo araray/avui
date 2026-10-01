@@ -8,6 +8,16 @@ import sys
 
 from avui.runtime import (
 
+    IpcFrame,
+    IpcHello,
+    IpcMessageType,
+    IpcPeerRole,
+    ViewWorkerChildConnection,
+    WindowsViewWorkerChildConnection,
+    decode_ipc_json,
+    encode_ipc_json,
+    ipc_hello_to_json,
+)
 
 def _descriptor_is_terminal(descriptor: int) -> bool:
     """True only for a real console: Windows os.isatty(NUL) is True."""
@@ -21,17 +31,6 @@ def _descriptor_is_terminal(descriptor: int) -> bool:
     handle = kernel32.GetStdHandle((-10, -11, -12)[descriptor])
     mode = ctypes.c_uint(0)
     return bool(kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
-
-    IpcFrame,
-    IpcHello,
-    IpcMessageType,
-    IpcPeerRole,
-    ViewWorkerChildConnection,
-    WindowsViewWorkerChildConnection,
-    decode_ipc_json,
-    encode_ipc_json,
-    ipc_hello_to_json,
-)
 
 
 def main() -> int:
