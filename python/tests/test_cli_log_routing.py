@@ -435,25 +435,28 @@ def test_repeated_plugin_paths_fail_on_the_first_violation(
     write_config(config, minimal_source())
     plugin_root = tmp_path / "plugins"
     plugin_root.mkdir()
-    plugin_root.chmod(0o755)
     world_writable = tmp_path / "world-writable"
     world_writable.mkdir()
-    world_writable.chmod(0o777)
+    from test_plugins_discovery import make_dir_world_writable
 
-    assert (
-        main(
-            [
-                "validate",
-                str(config),
-                "--plugin-path",
-                str(plugin_root),
-                "--plugin-path",
-                str(world_writable),
-            ]
+    unsafe = make_dir_world_writable(world_writable)
+    try:
+        assert (
+            main(
+                [
+                    "validate",
+                    str(config),
+                    "--plugin-path",
+                    str(plugin_root),
+                    "--plugin-path",
+                    str(world_writable),
+                ]
+            )
+            == 2
         )
-        == 2
-    )
-    assert "world-writable" in capsys.readouterr().err
+        assert "world-writable" in capsys.readouterr().err
+    finally:
+        unsafe.cleanup()
 
 
 def test_plugin_path_hygiene_runs_before_document_validation(

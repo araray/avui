@@ -86,7 +86,7 @@ def test_manifest_is_closed_and_fully_indexed() -> None:
         for step in scenario_doc["steps"]:
             scenario_step_paths.append(step["case"])
     on_disk = sorted(
-        str(path.relative_to(CORPUS))
+        path.relative_to(CORPUS).as_posix()  # manifest paths are posix-spelled
         for path in CORPUS.rglob("*.json")
         if path != manifest_path
     )

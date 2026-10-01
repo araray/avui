@@ -34,6 +34,79 @@ def avui_plugin(api):
     api.register("provider:com.example.echo", lambda config: "echo", )
 """
 
+def make_dir_world_writable(path):
+    """Put the root into the genuinely unsafe state on this platform.
+
+    POSIX: mode 0o777. Windows: an explicit Everyone-write DACL grant
+    (chmod write bits are ACL no-ops there).
+    """
+
+    import os
+
+    if os.name != "nt":
+        path.chmod(0o777)
+
+        class _Posix:
+            def cleanup(self) -> None:
+                path.chmod(0o700)
+
+        return _Posix()
+
+    import ctypes
+    from ctypes import wintypes
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    everyone = ctypes.c_void_p()
+    advapi32.ConvertStringSidToSidW("S-1-1-0", ctypes.byref(everyone))
+
+    class _Trustee(ctypes.Structure):
+        _fields_ = [
+            ("pMultipleTrustee", ctypes.c_void_p),
+            ("MultipleTrusteeOperation", wintypes.DWORD),
+            ("TrusteeForm", wintypes.DWORD),
+            ("TrusteeType", wintypes.DWORD),
+            ("ptstrName", ctypes.c_void_p),
+        ]
+
+    class _ExplicitAccess(ctypes.Structure):
+        _fields_ = [
+            ("grfAccessPermissions", wintypes.DWORD),
+            ("grfAccessMode", wintypes.DWORD),
+            ("grfInheritance", wintypes.DWORD),
+            ("Trustee", _Trustee),
+        ]
+
+    # Directory write set (FILE_GENERIC_WRITE) + inheritance to children.
+    FILE_GENERIC_WRITE = 0x40000000 | 0x10000000 | 0x2 | 0x4 | 0x20 | 0x40
+    entry = _ExplicitAccess()
+    entry.grfAccessPermissions = FILE_GENERIC_WRITE
+    entry.grfAccessMode = 1  # GRANT_ACCESS
+    entry.grfInheritance = 0x3  # SUB_CONTAINERS_AND_OBJECTS_INHERIT
+    entry.Trustee.TrusteeForm = 0  # TRUSTEE_IS_SID
+    entry.Trustee.TrusteeType = 5  # TRUSTEE_IS_WELL_KNOWN_GROUP
+    entry.Trustee.ptstrName = ctypes.cast(everyone, ctypes.c_void_p)
+
+    merged = ctypes.c_void_p()
+    advapi32.SetEntriesInAclW(
+        1, ctypes.byref(entry), None, ctypes.byref(merged)
+    )
+    advapi32.SetNamedSecurityInfoW(
+        ctypes.c_wchar_p(str(path)),
+        1,  # SE_FILE_OBJECT
+        4,  # DACL_SECURITY_INFORMATION
+        None, None, merged, None,
+    )
+
+    class _Windows:
+        def cleanup(self) -> None:
+            if merged.value:
+                advapi32.LocalFree(ctypes.c_void_p(merged.value))
+            if everyone.value:
+                advapi32.LocalFree(ctypes.c_void_p(everyone.value))
+
+    return _Windows()
+
+
 INERT_MODULE = """
 import json
 from pathlib import Path
@@ -278,9 +351,9 @@ def test_untrusted_or_ungranted_or_incompatible_metadata_is_refused(
     manager.close()
 
 
-def test_world_writable_root_is_rejected_posix(tmp_path: Path) -> None:
+def test_world_writable_root_is_rejected(tmp_path: Path) -> None:
     _write_plugin(tmp_path)
-    tmp_path.chmod(0o777)
+    unsafe = make_dir_world_writable(tmp_path)
     try:
         manager = PluginManager(admission=_admission())
         report = manager.bootstrap(_options(tmp_path))
@@ -291,7 +364,7 @@ def test_world_writable_root_is_rejected_posix(tmp_path: Path) -> None:
         )
         manager.close()
     finally:
-        tmp_path.chmod(0o700)
+        unsafe.cleanup()
 
 
 def test_plugin_entrypoint_failure_is_contained_and_wrapped(tmp_path: Path) -> None:
