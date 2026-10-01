@@ -74,6 +74,78 @@ def _diagnostic(
         )
 
 
+def _windows_everyone_writable(path: Path) -> bool:
+    """True when the directory DACL grants Everyone write (the Windows
+    form of the POSIX world-writable bit)."""
+    import ctypes
+    from ctypes import wintypes
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    everyone = ctypes.c_void_p()
+    if not advapi32.ConvertStringSidToSidW("S-1-1-0", ctypes.byref(everyone)):
+        return False
+    try:
+        dacl = ctypes.c_void_p()
+        descriptor = ctypes.c_void_p()
+        result = advapi32.GetNamedSecurityInfoW(
+            ctypes.c_wchar_p(str(path)),
+            1,  # SE_FILE_OBJECT
+            4,  # DACL_SECURITY_INFORMATION
+            None,
+            None,
+            ctypes.byref(dacl),
+            None,
+            ctypes.byref(descriptor),
+        )
+        if result != 0 or not dacl.value:
+            return False
+
+        class _AceHeader(ctypes.Structure):
+            _fields_ = [
+                ("AceType", wintypes.BYTE),
+                ("AceFlags", wintypes.BYTE),
+                ("AceSize", wintypes.WORD),
+            ]
+
+        class _AllowedAce(ctypes.Structure):
+            _fields_ = [
+                ("header", _AceHeader),
+                ("Mask", wintypes.DWORD),
+                ("SidStart", wintypes.DWORD),
+            ]
+
+        count = wintypes.DWORD()
+        revision = wintypes.DWORD()
+        if not advapi32.GetAclInformation(
+            ctypes.c_void_p(dacl.value),
+            ctypes.byref(count),
+            4,
+            2,  # AclRevisionInformation
+        ):
+            return False
+        write_mask = 0x40000000 | 0x10000000 | 0x2 | 0x4 | 0x20 | 0x40
+        write_mask |= 0x40000 | 0x80000  # WRITE_DAC | WRITE_OWNER
+        for index in range(count.value):
+            ace = ctypes.c_void_p()
+            if not advapi32.GetAce(
+                ctypes.c_void_p(dacl.value), index, ctypes.byref(ace)
+            ):
+                continue
+            allowed = ctypes.cast(ace, ctypes.POINTER(_AllowedAce)).contents
+            if allowed.header.AceFlags & 0x8:  # INHERIT_ONLY_ACE
+                continue
+            grantee = ctypes.addressof(allowed) + _AllowedAce.SidStart.offset
+            if kernel32.EqualSid(
+                ctypes.c_void_p(grantee), ctypes.c_void_p(everyone.value)
+            ) and (allowed.Mask & write_mask):
+                return True
+        return False
+    finally:
+        if everyone.value:
+            kernel32.LocalFree(ctypes.c_void_p(everyone.value))
+
+
 def _require_safe_directory(path: Path) -> None:
     status = path.stat()
     if not stat.S_ISDIR(status.st_mode):
@@ -89,6 +161,8 @@ def _require_safe_directory(path: Path) -> None:
             )
         if status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
             raise PermissionError("plugin directory is group- or world-writable")
+    elif _windows_everyone_writable(path):
+        raise PermissionError("plugin directory is group- or world-writable")
 
 
 def _require_safe_file(path: Path) -> None:
@@ -106,6 +180,8 @@ def _require_safe_file(path: Path) -> None:
             )
         if status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
             raise PermissionError("plugin artifact is group- or world-writable")
+    elif _windows_everyone_writable(path):
+        raise PermissionError("plugin artifact is group- or world-writable")
 
 
 def _require_safe_directory_chain(root: Path, directory: Path) -> None:
