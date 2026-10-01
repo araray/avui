@@ -507,6 +507,11 @@ if(AVUI_BUILD_CLI)
         EXPORT_NAME cli
         OUTPUT_NAME avui-run)
     target_include_directories(avui_cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/apps)
+    # Out-of-tree/dev builds resolve the repository i18n catalog through the
+    # source root (installed builds embed it); without this the CLI prints
+    # message-id sentinels when run from the build directory.
+    target_compile_definitions(avui_cli PRIVATE
+        AVUI_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
     if(TARGET avui_terminal)
         target_link_libraries(avui_cli PRIVATE avui_config avui_terminal)
         target_compile_definitions(avui_cli PRIVATE AVUI_RUN_HAS_ANSI_VT=1)
