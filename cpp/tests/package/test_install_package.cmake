@@ -71,7 +71,10 @@ endif()
 
 set(consumer_executable "${consumer_build}/avui-installed-consumer")
 if(WIN32)
-    set(consumer_executable "${consumer_build}/Release/avui-installed-consumer.exe")
+    # Multi-config generators put the binary under the built configuration
+    # (Debug installs build a Debug consumer; MSVC cannot mix levels).
+    set(consumer_executable
+        "${consumer_build}/${consumer_config}/avui-installed-consumer.exe")
 endif()
 execute_process(
     COMMAND "${consumer_executable}"
