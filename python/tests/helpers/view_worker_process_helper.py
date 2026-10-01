@@ -7,6 +7,21 @@ from pathlib import Path
 import sys
 
 from avui.runtime import (
+
+
+def _descriptor_is_terminal(descriptor: int) -> bool:
+    """True only for a real console: Windows os.isatty(NUL) is True."""
+    import sys
+
+    if sys.platform != "win32":
+        return os.isatty(descriptor)
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=False)
+    handle = kernel32.GetStdHandle((-10, -11, -12)[descriptor])
+    mode = ctypes.c_uint(0)
+    return bool(kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
+
     IpcFrame,
     IpcHello,
     IpcMessageType,
@@ -58,9 +73,9 @@ def main() -> int:
                                 {
                                     "$schema": "avui.test.worker-metric/v1",
                                     "stdio_isatty": [
-                                        os.isatty(0),
-                                        os.isatty(1),
-                                        os.isatty(2),
+                                        _descriptor_is_terminal(0),
+                                        _descriptor_is_terminal(1),
+                                        _descriptor_is_terminal(2),
                                     ],
                                     "view": connection.view_id,
                                     "cwd": os.getcwd(),

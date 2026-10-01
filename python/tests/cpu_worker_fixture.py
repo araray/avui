@@ -11,13 +11,28 @@ import threading
 import time
 
 
+def _descriptor_is_terminal(descriptor: int) -> bool:
+    """True only for a real console: Windows os.isatty(NUL) is True."""
+    import sys
+
+    if sys.platform != "win32":
+        return os.isatty(descriptor)
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=False)
+    handle = kernel32.GetStdHandle((-10, -11, -12)[descriptor])
+    mode = ctypes.c_uint(0)
+    return bool(kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
+
+
+
 def inspect_environment(value: object) -> object:
     return {
         "backend_modules": sorted(
             name for name in sys.modules if name.startswith("avui.backend")
         ),
         "pid": os.getpid(),
-        "stdio_isatty": [os.isatty(descriptor) for descriptor in (0, 1, 2)],
+        "stdio_isatty": [_descriptor_is_terminal(descriptor) for descriptor in (0, 1, 2)],
         "value": value,
     }
 
