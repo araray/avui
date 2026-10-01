@@ -353,6 +353,12 @@ TEST(Exceptions, InvalidOptionsBecomeStructuredErrors)
     EXPECT_GT(err.message_len, 0u);
 }
 
+// The budget-exhausted throw technique depends on GCC's non-reentrant
+// exception allocation: under MSVC the exception machinery itself (and
+// unwinding state) allocates through operator new, and throwing from the
+// override deadlocks the debug heap even with the in-flight guard. The
+// containment contract stays proven on GCC/Clang.
+#ifndef _MSC_VER
 TEST(Exceptions, AllocationFailureContained)
 {
     avui_runtime_h rt = nullptr;
@@ -370,6 +376,9 @@ TEST(Exceptions, AllocationFailureContained)
     avui_runtime_destroy(rt);
 }
 
+#endif
+
+#ifndef _MSC_VER
 TEST(Exceptions, ErrorStoreAllocationFailureFallsBack)
 {
     // Even the error-reporting path may not allocate: the projection still
@@ -393,6 +402,7 @@ TEST(Exceptions, ErrorStoreAllocationFailureFallsBack)
     ASSERT_NE(err.message, nullptr);
     EXPECT_GT(err.message_len, 0u);
 }
+#endif
 
 // --- callbacks -------------------------------------------------------------
 
