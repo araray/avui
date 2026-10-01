@@ -20,6 +20,10 @@ class ProviderRegistry;
 
 namespace avui::config {
 
+// True when the path's DACL grants Everyone write (the Windows form of
+// the POSIX world-writable plugin-path rule; false where not applicable).
+bool plugin_path_world_writable(const std::filesystem::path& path);
+
 // Immutable metadata snapshot used by non-executing validation. The core
 // snapshot is derived from AVUI's typed registries; applications may add
 // their own pre-registered metadata without loading plugins during validation.

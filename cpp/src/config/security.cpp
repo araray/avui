@@ -497,6 +497,10 @@ FileSafety inspect_file(const std::filesystem::path& path) {
     return safety;
 }
 
+bool plugin_path_world_writable(const std::filesystem::path& path) {
+    return inspect_file(path).group_or_world_writable;
+}
+
 std::map<std::string, std::string>
 source_files(const SourceDocument& document) {
     std::map<std::string, std::string> files;

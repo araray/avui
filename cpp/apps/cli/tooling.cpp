@@ -205,6 +205,11 @@ void check_plugin_paths(const std::vector<std::filesystem::path> &paths) {
       throw UsageError(translate("cli.plugin_path.group_writable",
                                  {{"path", Argument::text(rendered)}}));
     }
+#else
+    if (config::plugin_path_world_writable(path)) {
+      throw UsageError(translate("cli.plugin_path.group_writable",
+                                 {{"path", Argument::text(rendered)}}));
+    }
 #endif
   }
 }
