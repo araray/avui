@@ -12,14 +12,13 @@
 #include <utility>
 #include <vector>
 
-#ifndef _WIN32
-#include <sys/stat.h>
-
 #ifdef _WIN32
-#include <avui/portable/windows.hpp>
 #include <aclapi.h>
 #include <sddl.h>
-#endif
+
+#include <avui/portable/windows.hpp>
+#else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 

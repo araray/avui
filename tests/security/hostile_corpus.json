@@ -245,7 +245,7 @@
       "threat": "supply-chain",
       "attack": "plugin directory that is group- or world-writable",
       "expected": "rejected as unsafe (POSIX)",
-      "evidence": {"kind": "existing-test", "path": "python/tests/test_plugins_discovery.py", "test": "test_world_writable_root_is_rejected_posix"}
+      "evidence": {"kind": "existing-test", "path": "python/tests/test_plugins_discovery.py", "test": "test_world_writable_root_is_rejected"}
     },
     {
       "id": "sec008-no-untrusted-deserialization",
