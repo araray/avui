@@ -76,6 +76,20 @@ if(WIN32)
     set(consumer_executable
         "${consumer_build}/${consumer_config}/avui-installed-consumer.exe")
 endif()
+# The consumer links the same shared dependencies (vcpkg DLLs) as the
+# producing build; on Windows those DLLs are deployed beside the build's
+# binaries, so the consumer runs with that directory on PATH.
+if(WIN32)
+    # yaml-cppd.dll and peers deploy beside the producing build's binaries.
+    set(_avui_runtime_dir "${AVUI_BUILD_DIR}/cpp/${consumer_config}")
+    if(NOT EXISTS "${_avui_runtime_dir}")
+        get_filename_component(_avui_runtime_dir
+            "${AVUI_BUILD_DIR}/bin/${consumer_config}" ABSOLUTE)
+    endif()
+    if(EXISTS "${_avui_runtime_dir}")
+        set(ENV{PATH} "${_avui_runtime_dir};$ENV{PATH}")
+    endif()
+endif()
 execute_process(
     COMMAND "${consumer_executable}"
     RESULT_VARIABLE run_result
