@@ -82,6 +82,9 @@ def _windows_everyone_writable(path: Path) -> bool:
 
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    equal_sid = ctypes.WINFUNCTYPE(
+        wintypes.BOOL, ctypes.c_void_p, ctypes.c_void_p
+    )(("EqualSid", advapi32))
     everyone = ctypes.c_void_p()
     if not advapi32.ConvertStringSidToSidW("S-1-1-0", ctypes.byref(everyone)):
         return False
@@ -142,7 +145,7 @@ def _windows_everyone_writable(path: Path) -> bool:
             if allowed.header.AceFlags & 0x8:  # INHERIT_ONLY_ACE
                 continue
             grantee = ctypes.addressof(allowed) + _AllowedAce.SidStart.offset
-            if kernel32.EqualSid(
+            if equal_sid(
                 ctypes.c_void_p(grantee), ctypes.c_void_p(everyone.value)
             ) and (allowed.Mask & write_mask):
                 return True
