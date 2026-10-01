@@ -281,14 +281,29 @@ def _plugin_path_hygiene_fault(paths: Sequence[Path]) -> str | None:
         rendered = _safe_cli_text(str(path))
         if not path.is_dir():
             return translate("cli.plugin_path.not_directory", path=rendered)
-        if os.name != "posix":
-            continue
-        details = path.stat()
-        if details.st_uid != os.getuid():
-            return translate("cli.plugin_path.not_owned", path=rendered)
-        if details.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-            return translate("cli.plugin_path.group_writable", path=rendered)
+        if os.name == "posix":
+            details = path.stat()
+            if details.st_uid != os.getuid():
+                return translate(
+                    "cli.plugin_path.not_owned", path=rendered
+                )
+            if details.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+                return translate(
+                    "cli.plugin_path.group_writable", path=rendered
+                )
+        elif _windows_plugin_path_world_writable(path):
+            return translate(
+                "cli.plugin_path.group_writable", path=rendered
+            )
     return None
+
+
+def _windows_plugin_path_world_writable(path: Path) -> bool:
+    """Windows form of the world-writable plugin-path rule (Everyone-write
+    DACL grant), mirroring avui.plugins.discovery."""
+    from avui.plugins.discovery import _windows_everyone_writable
+
+    return _windows_everyone_writable(path)
 
 
 def _require_plugin_path_hygiene(
