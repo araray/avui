@@ -8,6 +8,36 @@ The gallery has two parts:
 
 All commands below are run from the repository root.
 
+## Showcase frame
+
+The deterministic tour of the catalog —
+[`python/showcase.py`](python/showcase.py) renders this byte-identically
+on every host and runtime (synthetic data, no live providers):
+
+```
+                               AVUI showcase — one document model, every surface composed
++ Fleet — keyed table model ------------------------------------------+|+ Rollout — dependency-ordered task graph -----+
+|                                                                     |||                                              |
+| shard   cpu    resident   state                                     |||   [+] succeeded · probe fleet health         |
+| shard-1 34.2   12582912   ready                                     |||   [+] succeeded · draft rollout plan  ← pro… |
+| shard-2 81.7   40263193   ready                                     |||   [?] waiting-approval · plan review  ← plan |
+| shard-3 12.1   9327104    ready                                     |||   [>] running · migrate shard 7  ← review    |
+| shard-4 0.4    7340032    draining                                  |||   [ ] pending · verify dashboards  ← migrate |
+| shard-5 55.5   21233664   ready                                     |||   [ ] pending · rollback window  ← migrate   |
+| shard-6 97.9   44040192   degraded                                  |||                                              |
+| shard-7 62.3   28311552   migrating                                 ||| probe fleet health                           |
+|                                                                     ||| State: [+] succeeded                         |
+|                                                                     ||| Kind: task                                   |
+|                                                                     |||                                              |
+|                                                                     ||+ waiting-approval highlighted · Ctrl-N next … +
+|                                                                     ||------------------------------------------------
++ 7 shards · identity stable across appends --------------------------+|+ Plan change — unified diff review -----------+
+-----------------------------------------------------------------------||                                              |
+```
+
+(The full frame adds the plan-diff review panel below the task graph; run
+it to see all four surfaces.)
+
 ## Declarative gallery
 
 | File | Live command sources | Composition demonstrated |
@@ -84,6 +114,8 @@ Press `Ctrl-X` to quit any interactive example.
 | [`python/foreign_thread_updates.py`](python/foreign_thread_updates.py) | Public `post_to_ui`/`call_in_loop` adapters, weak widget targets, bounded queue admission, and UI-writer result delivery from a simulated native callback thread |
 | [`python/runtime_event_channels.py`](python/runtime_event_channels.py) | Lifecycle-scoped channels consuming declarative runtime events through the public `ChannelHub` |
 | [`python/system_dashboard.py`](python/system_dashboard.py) | Five native system providers composed through Dock, Split, Stack, Frame, ProgressBar, ListView, Label, StatusBar, layout, and transactional headless rendering |
+| [`python/showcase.py`](python/showcase.py) | Deterministic catalog tour: keyed TableModel table, dependency-ordered AgentGraph, AgentDiffView over a real unified diff, gauges, StatusBar — one composed frame, identical on every host |
+| [`python/observability_console.py`](python/observability_console.py) | Tag telemetry engine, the inspector telemetry-lane projection, doctor's telemetry check, and the shipped JSONL audit exporter attached through the unified registry seam |
 | [`python/command_registry.py`](python/command_registry.py) | Typed semantic commands, handlers, invocation, and correlation |
 | [`python/tag_queries.py`](python/tag_queries.py) | Live widget index, query planning, compiled selectors, and dependency-driven read-only derived tags |
 | [`python/agent_diff_review.py`](python/agent_diff_review.py) | Bounded unified-diff model, inline/side projections, changed spans, and inspection |
@@ -102,6 +134,8 @@ PYTHONPATH=python python examples/python/scoped_blocking_work.py
 PYTHONPATH=python python examples/python/scoped_cpu_work.py
 PYTHONPATH=python python examples/python/foreign_thread_updates.py
 PYTHONPATH=python python examples/python/runtime_event_channels.py
+PYTHONPATH=python python examples/python/showcase.py
+PYTHONPATH=python python examples/python/observability_console.py
 PYTHONPATH=python python examples/python/system_dashboard.py
 PYTHONPATH=python python examples/python/command_registry.py
 PYTHONPATH=python python examples/python/tag_queries.py

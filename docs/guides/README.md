@@ -19,6 +19,7 @@ specification wins and the guide is a bug.
 | [Observability](observability.md) | Logs, metrics, traces, doctor, the debug overlay, and the inspector |
 | [Security](security.md) | Threat model and non-protections, trust postures, grants/consent, redaction, resource bounds, and stdio discipline |
 | [Portability](portability.md) | Backend and platform matrix, the color/terminal degradation ladder, and geometry limits |
+| [Windows development](windows-development.md) | The verified Windows setup: VS 2026 + clang-cl toolchains, vcpkg dependencies, the test matrix and its honest remainder, and the porting rules the tree follows |
 | [Migration](migration.md) | Migrating original AVUI and both AVUI2 dialects, unsafe-command quarantine, and manual review |
 | [Embedding C++](embedding-cpp.md) | Linking, the application object, backends and TerminalSession, CMake options |
 | [Python package](python-package.md) | Package topology, typing, async/sync duality, package data, version window |

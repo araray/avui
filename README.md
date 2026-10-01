@@ -44,7 +44,51 @@ app.run()
 | **Deterministic headless testing** | Virtual clocks, golden display lists, record/replay, and 20 acceptance-scenario families run green in CI-free environments |
 | **Agent-native** | Transcript/composer/approval/tool-inspector/diff widgets, the `avui.control/v1` consent plane, and MCP + AHP protocol adapters |
 | **Honest capability truth** | Builds advertise only implemented behavior; capability profiles say what is and isn't in your build |
-| **Portable degradation** | truecolor → 256 → 16 → 8 → mono ladder, `TERM=dumb`/`NO_COLOR` honored, `CLICOLOR_FORCE` supported, render-once everywhere |
+| **Portable degradation** | truecolor → 256 → 16 → 8 → mono ladder, `TERM=dumb`/`NO_COLOR` honored, `CLICOLOR_FORCE` supported, render-once everywhere | 
+| **Three verified hosts** | Linux x86_64 + aarch64 first-class; Windows builds green on MSVC and clang-cl (99.8% of the native suite) with [vcpkg](docs/guides/windows-development.md); macOS post-v1 |
+
+## Showcase
+
+One deterministic frame, every surface composed — keyed table, dependency-ordered
+task graph, unified-diff review, gauges, status bar (from
+[`examples/python/showcase.py`](examples/python/showcase.py); the same
+composition works from a declarative document):
+
+```
+                               AVUI showcase — one document model, every surface composed
++ Fleet — keyed table model ------------------------------------------+|+ Rollout — dependency-ordered task graph -----+
+|                                                                     |||                                              |
+| shard   cpu    resident   state                                     |||   [+] succeeded · probe fleet health         |
+| shard-1 34.2   12582912   ready                                     |||   [+] succeeded · draft rollout plan  ← pro… |
+| shard-2 81.7   40263193   ready                                     |||   [?] waiting-approval · plan review  ← plan |
+| shard-3 12.1   9327104    ready                                     |||   [>] running · migrate shard 7  ← review    |
+| shard-4 0.4    7340032    draining                                  |||   [ ] pending · verify dashboards  ← migrate |
+| shard-5 55.5   21233664   ready                                     |||   [ ] pending · rollback window  ← migrate   |
+| shard-6 97.9   44040192   degraded                                  |||                                              |
+| shard-7 62.3   28311552   migrating                                 ||| probe fleet health                           |
+|                                                                     ||| State: [+] succeeded                         |
+|                                                                     ||| Kind: task                                   |
+|                                                                     |||                                              |
+|                                                                     ||+ waiting-approval highlighted · Ctrl-N next … +
+|                                                                     ||------------------------------------------------
++ 7 shards · identity stable across appends --------------------------+|+ Plan change — unified diff review -----------+
+-----------------------------------------------------------------------||                                              |
++ SLOs ---------------------------------------------------------------+|| hunk 1/1                                     |
+|                                                                     ||| a/rollout/plan.yaml → b/rollout/plan.yaml    |
+| #########################fleet CPU 64% 64#------------------------- ||| @@ -12,9 +12,12 @@ stages:                   |
+|                                                                     |||     12 │     - name: migrate                 |
+|                                                                     |||     13 │       shards: [1, 2, 3]             |
+| ##################served 121k qps (of 180k) 67.2------------------- |||     14 │       verify_after: true            |
+|                                                                     |||        │ +   - name: migrate-canary          |
+| ###################error budget 11% remaining 89###########-------- |||        │ +     shards: [7]                   |
+|                                                                     |||        │ +     observe_ms: 30000             |
+|                                                                     |||                                              |
++---------------------------------------------------------------------+|+ 1 file · +3 −1 · hunk navigation bounded ----+
+mission control 4 model surfaces · 0 live providers                                                 headless transaction
+```
+
+Live-system and agent-console variants — the full gallery with run commands:
+[examples](examples/README.md).
 
 ## Quick start
 
@@ -96,7 +140,9 @@ provider→table, C++ example binaries), every command verified.
 | Portability / degradation | [portability](docs/guides/portability.md) |
 | Migrate legacy configs | [migration](docs/guides/migration.md) |
 | Troubleshoot | [troubleshooting](docs/guides/troubleshooting.md) |
-| Generated references | [docs/reference/](docs/reference/) — config, widgets, data, commands, Python & C++ API surfaces |
+| Generated references | [docs/reference/](docs/reference/) — config, widgets, data, commands, Python & C++ API surfaces | |
+| One-page cheat sheet | [quick reference](docs/reference/quick-reference.md) — commands, keys, schema keys, degradation ladder |
+| Develop on Windows | [windows development](docs/guides/windows-development.md) — toolchains, vcpkg, test matrix |
 | Normative specification | [docs/specs/](docs/specs/) (files 00–16) · consolidated: [avui-specification.md](docs/consolidated/avui-specification.md) |
 | Design decisions | [docs/decisions/](docs/decisions/) — ADR-0001…0012 |
 
@@ -135,10 +181,13 @@ configuration pipeline does not use `confy-cpp`. There is no
 `AVUI_ENABLE_MCP` option; the MCP and AHP adapters (spec 10/11) are
 implemented but opt-in at build time via `AVUI_BUILD_ADAPTERS`.
 
-Verification status (local, CI-free by owner policy): native suite
-2411/2411 · Python suite 3242+ passed · 20 acceptance-scenario packs
-green · all four language bindings compiler-verified (Rust, Go, C#,
-Swift) · shared corpora byte-stable across runtimes.
+Verification status (local, CI-free by owner policy; see
+[the Windows guide](docs/guides/windows-development.md) for the Windows
+matrix): native suite 2207/2207 on Linux x86_64 · 2222/2226 on Windows
+(MSVC) with the remainder documented · Python suite 3160+ passed on both
+· 20 acceptance-scenario packs green · all four language bindings
+compiler-verified (Rust, Go, C#, Swift) · shared corpora byte-stable
+across runtimes.
 
 ## Dependencies (git submodules)
 

@@ -89,12 +89,17 @@ Verified by `doctor` (the `paths.permissions` check) and the probe corpus:
   repository; the degraded-profile probes in `tests/portability/` all pass
   on Linux with the native runner (18/18 behavioral probes, 0 hung, wall-
   clock budgets enforced per probe so the "never hang" contract is measured).
-- **Windows** — the code and tests for the tiered backend
-  (VT-preferred/ConPTY/legacy console, console-event or polled resize) ship
-  in both runtimes, but hosted Windows execution evidence is deferred to the
-  owner (DEFERRED-OWNER: hosted platform conformance).
-- **macOS** — same posture: code present, hosted conformance execution
-  deferred.
+- **Windows (x86_64)** — hosted execution is now verified: the full tree
+  builds on MSVC (VS 2026) and clang-cl against vcpkg, with the native
+  suite at 2222/2226 (the four remaining failures are one ConPTY family
+  with a documented environmental suspect) and the Python suite at
+  3164 passed on CPython 3.13. The [Windows development
+  guide](windows-development.md) records the verified setup, the porting
+  rules the tree follows (flock-faithful locks, Everyone-write DACL
+  audits, LF-locked artifacts), and the honest remainder.
+- **macOS** — out of V1 scope per ADR-0012 (owner decision): the POSIX
+  paths and tiered backend code remain, hosted conformance execution is
+  post-v1.
 
 `avui-run reset-terminal` (native) is the explicit terminal-reset tool for a
 terminal left corrupted when even in-process restoration failed; run from a
