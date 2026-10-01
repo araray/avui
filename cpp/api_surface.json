@@ -601,6 +601,7 @@
         "avui::config::load_resolved_app",
         "avui::config::load_security_validated_app",
         "avui::config::load_semantically_validated_app",
+        "avui::config::plugin_path_world_writable",
         "avui::config::to_string",
         "avui::config::validate_app_references",
         "avui::config::validate_app_registry",
@@ -3969,10 +3970,10 @@
     "apiStability": {
       "internal": 10,
       "provisional": 841,
-      "stable": 1628
+      "stable": 1629
     },
     "headers": 212,
-    "symbols": 2479,
+    "symbols": 2480,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
@@ -7166,6 +7167,12 @@
       "header": "avui/config/source.hpp",
       "kind": "function",
       "name": "avui::config::parse_data_source"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/config/validation.hpp",
+      "kind": "function",
+      "name": "avui::config::plugin_path_world_writable"
     },
     {
       "apiStability": "stable",

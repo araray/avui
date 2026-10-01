@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2479 namespace-scope declarations across 212 installed headers: 1628 stable, 841 provisional, 10 internal.
+2480 namespace-scope declarations across 212 installed headers: 1629 stable, 841 provisional, 10 internal.
 
 ## `avui/ahp/channel.hpp`
 
@@ -467,6 +467,7 @@ with `scripts/generate_api_references.py`.
 - `avui::config::load_resolved_app` — function (stable)
 - `avui::config::load_security_validated_app` — function (stable)
 - `avui::config::load_semantically_validated_app` — function (stable)
+- `avui::config::plugin_path_world_writable` — function (stable)
 - `avui::config::to_string` — function (stable)
 - `avui::config::validate_app_references` — function (stable)
 - `avui::config::validate_app_registry` — function (stable)
