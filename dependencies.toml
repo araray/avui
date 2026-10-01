@@ -88,6 +88,17 @@ securityUpdate = { policy = "pinned-review", note = "Test-only: update on review
 origin = { uri = "https://github.com/google/googletest/releases" }
 
 [[dependency]]
+name = "pytest-asyncio"
+ecosystem = "python-dev"
+purpose = "Asyncio mode for pytest: runs the async runtime/worker/property suites (dev-only)."
+owner = "avui-quality"
+versionRange = ">=0.23"
+license = "Apache-2.0"
+licenseReview = { status = "approved", note = "Apache-2.0; development environment only, excluded from distribution SBOM artifacts." }
+securityUpdate = { policy = "track-releases", note = "Track upstream releases; dev-only blast radius." }
+origin = { uri = "https://pypi.org/project/pytest-asyncio/" }
+
+[[dependency]]
 name = "pytest"
 ecosystem = "python-dev"
 purpose = "Python test runner for the focused and full local suites (dev-only)."

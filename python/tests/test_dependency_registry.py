@@ -283,7 +283,14 @@ def test_drift_is_quiet_when_registry_matches_declarations(
     monkeypatch.setattr(
         TOOL,
         "_pyproject_dev_requirements",
-        lambda: ("pytest", "ruff", "mypy", "types-jsonschema", "types-PyYAML"),
+        lambda: (
+            "pytest",
+            "pytest-asyncio",
+            "ruff",
+            "mypy",
+            "types-jsonschema",
+            "types-PyYAML",
+        ),
     )
     monkeypatch.setattr(
         TOOL,
