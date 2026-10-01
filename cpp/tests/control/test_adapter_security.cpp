@@ -150,7 +150,16 @@ public:
   scroll_to(std::string_view, std::optional<std::uint64_t> row,
             std::uint32_t column,
             std::optional<nlohmann::json> anchor) override {
-    return ScrollResult{row.value_or(0), column, std::move(anchor)};
+    // The explicit value_or keeps this portable across nlohmann 3.11
+    // (system packages on aarch64 hosts): brace-init of the json member
+    // from std::move(optional<json>) compiles only on 3.12+.
+    ScrollResult result;
+    result.row = row.value_or(0);
+    result.column = column;
+    if (anchor.has_value()) {
+      result.anchor = std::move(*anchor);
+    }
+    return result;
   }
   std::optional<SelectionResult>
   selection_apply(std::string_view, const nlohmann::json &ranges) override {
