@@ -1758,10 +1758,21 @@ class AgentGraph(DataWidget):
 
         def graph_key(context: EventContext) -> None:
             selected = owner()
-            if selected is None:
+            if selected is None or selected.detail_focused or context.handled:
                 return
-            payload = context.event.payload
-            key = payload.get("key", "") if isinstance(payload, dict) else ""
+            event = context.event
+            payload = event.payload
+            if not isinstance(payload, dict):
+                return
+            if event.type == "input.text":
+                # Terminals deliver printable shortcuts as individual graphemes.
+                key = payload.get("text")
+                if key == " ":
+                    key = "Space"
+                elif key not in ("c", "r", "a", "l"):
+                    return
+            else:
+                key = payload.get("key", "")
             command: tuple[str, dict[str, int] | None] | None = None
             if key == "Up":
                 command = ("task.cursor.move", {"delta": -1})
@@ -1780,13 +1791,13 @@ class AgentGraph(DataWidget):
             elif key == "Space":
                 command = ("task.selection.toggle", None)
             elif key == "c":
-                command = ("task.cancel", None)
+                command = ("task.cancel", {})
             elif key == "r":
-                command = ("task.retry", None)
+                command = ("task.retry", {})
             elif key == "a":
-                command = ("task.approval.open", None)
+                command = ("task.approval.open", {})
             elif key == "l":
-                command = ("task.log.open", None)
+                command = ("task.log.open", {})
             if command is not None:
                 context.dispatch_command(*command)
                 context.mark_handled()
@@ -1799,6 +1810,9 @@ class AgentGraph(DataWidget):
 
         self._router_handlers.append(
             router.add_handler(self, "input.key.pressed", graph_key)
+        )
+        self._router_handlers.append(
+            router.add_handler(self, "input.text", graph_key)
         )
         self._router_handlers.append(
             router.add_handler(self.detail_view, "input.key.pressed", detail_key)

@@ -439,6 +439,13 @@ def test_commands_recheck_policy_and_keyboard_focuses_detail() -> None:
         is CommandStatus.COMPLETED
     )
     assert actions.approvals == ["approval"]
+    router.dispatch_input(emitter.emit("input.text", {"text": "a"}))
+    assert actions.approvals == ["approval", "approval"]
+    router.dispatch_input(emitter.emit("input.paste", {"text": "a"}))
+    assert actions.approvals == ["approval", "approval"]
+    assert view.focus_detail()
+    router.dispatch_input(emitter.emit("input.text", {"text": "a"}))
+    assert actions.approvals == ["approval", "approval"]
     assert view.inspect()["accessibility"]["role"] == "tree"
 
 
