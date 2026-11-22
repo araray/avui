@@ -570,6 +570,9 @@ class _DialogPanel(Widget):
         selected = weakref.ref(self)
 
         def key_input(context: EventContext) -> None:
+            # Global traversal or a focused action may already have consumed the key.
+            if context.handled:
+                return
             panel = selected()
             dialog = None if panel is None else panel._owner()
             if dialog is None:

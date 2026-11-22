@@ -393,6 +393,44 @@ def test_failed_default_stays_open_then_escape_uses_cancel(harness: Harness) -> 
     assert harness.widget_events[-1].payload["role"] == "cancel"
 
 
+def test_modal_traverses_once_when_the_host_has_global_focus_commands(harness: Harness) -> None:
+    assert harness.commands.register_command("focus.next", "Next focus")
+    assert harness.commands.register_command("focus.previous", "Previous focus")
+
+    def advance(_context: CommandContext) -> CommandResult:
+        assert harness.focus.focus_next()
+        return CommandResult.completed()
+
+    def retreat(_context: CommandContext) -> CommandResult:
+        assert harness.focus.focus_previous()
+        return CommandResult.completed()
+
+    harness.commands.add_handler("focus.next", HandlerTier.APPLICATION, "", None, advance)
+    harness.commands.add_handler("focus.previous", HandlerTier.APPLICATION, "", None, retreat)
+    dialog = Dialog(WidgetConfig("review"))
+    dialog.set_actions(
+        [
+            {"label": "Back", "role": "default"},
+            {"label": "Approve", "role": "ordinary"},
+            {"label": "Deny", "role": "ordinary"},
+        ]
+    )
+    decisions = []
+    dialog.set_close_callback(decisions.append)
+    harness.mount_dialog(dialog)
+
+    approve = harness.tree.find("review/__dialog_overlay/panel/action/1")
+    deny = harness.tree.find("review/__dialog_overlay/panel/action/2")
+    harness.router.dispatch_input(harness.key("Tab"))
+    assert harness.focus.focused is approve
+    harness.router.dispatch_input(harness.key("Tab"))
+    assert harness.focus.focused is deny
+    harness.router.dispatch_input(harness.key("Shift+Tab"))
+    assert harness.focus.focused is approve
+    harness.router.dispatch_input(harness.key("Enter"))
+    assert len(decisions) == 1 and decisions[0].action_index == 1
+
+
 def test_pointer_and_outside_press_paths(harness: Harness) -> None:
     assert harness.commands.register_command("app.run", "Run")
     runs = 0
