@@ -119,6 +119,12 @@
             "default": null,
             "kind": "keyword-only",
             "name": "observability"
+          },
+          {
+            "annotation": "AgentTaskActionService | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "agent_task_action_service"
           }
         ],
         "return": "None"

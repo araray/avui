@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from typing import Any, cast
 
 import pytest
 
 import avui.widgets.agent_graph as agent_graph_module
+from avui import Application as PublicApplication
+from avui.backend import HeadlessBackend
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
 from avui.core import Lifecycle, Rect, Size
 from avui.data import TreeModel
@@ -64,6 +67,28 @@ def task(
         ),
         started_ms=10,
     )
+
+
+@pytest.mark.asyncio
+async def test_public_application_binds_the_hosts_graph_action_service() -> None:
+    actions = Actions()
+    graph = AgentGraph(WidgetConfig("approval-graph"))
+    graph.model.add_node(task("review", "Review patch", AgentTaskState.WAITING_APPROVAL))
+    app = PublicApplication(backend=HeadlessBackend(), agent_task_action_service=actions)
+    app.set_root(graph)
+    running = asyncio.create_task(app.run_until_stopped())
+    try:
+        async with asyncio.timeout(5):
+            while not graph.mounted:
+                await asyncio.sleep(0)
+        result = app.commands.invoke(
+            "task.approval.open", {"task_ids": ["review"]}, CommandContext(target=graph)
+        )
+        assert result.status is CommandStatus.COMPLETED
+        assert actions.approvals == ["review"]
+    finally:
+        app.stop(reason="test complete")
+        assert await running == 0
 
 
 class Actions(AgentTaskActionService):

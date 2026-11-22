@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from avui.style.engine import StyleEngine
     from avui.tags.index import TagIndex
     from avui.widget.tree import WidgetTree
+    from avui.widgets.agent_graph import AgentTaskActionService
 
 
 W = TypeVar("W", bound=Widget)
@@ -113,6 +114,7 @@ class Application:
         strict_stdio: bool = False,
         stdio_diagnostic_sink: Callable[[str], None] | None = None,
         observability: "ObservabilitySession | None" = None,
+        agent_task_action_service: AgentTaskActionService | None = None,
     ) -> None:
         if not isinstance(title, str):
             raise ArgumentError(
@@ -192,6 +194,16 @@ class Application:
                 source="avui.Application",
             )
 
+        if agent_task_action_service is not None:
+            from avui.widgets.agent_graph import AgentTaskActionService
+
+            if not isinstance(agent_task_action_service, AgentTaskActionService):
+                raise ArgumentError(
+                    "Application graph actions require an AgentTaskActionService",
+                    parameter="agent_task_action_service",
+                    source="avui.Application",
+                )
+        self._agent_task_action_service = agent_task_action_service
         self._id = identifier
         self._id_generated = generated
         self._title = title
@@ -854,6 +866,7 @@ class Application:
                     scheduler=self._runtime.scheduler,
                     transform_registry=self._bootstrap.transforms,
                     command_registry=self.commands,
+                    agent_task_action_service=self._agent_task_action_service,
                     focus_manager=focus,
                     router=router,
                     writer_guard=self._runtime.writer_context.assert_current,
