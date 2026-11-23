@@ -109,6 +109,13 @@ EventHandler = Callable[[Event], None]
 _T = TypeVar("_T")
 
 
+@dataclass(slots=True)
+class _Suspension:
+    activity: Callable[[], object]
+    result: asyncio.Future[object]
+    cancelled: bool = False
+
+
 class RuntimeSession:
     """Join lifecycle, input, scheduling, rendering, and restoration."""
 
@@ -150,6 +157,7 @@ class RuntimeSession:
         self._view_previous_full_damage_sink: Callable[[], None] | None = None
         self._closed = False
         self._async_wake: asyncio.Event | None = None
+        self._scheduled_suspension: _Suspension | None = None
         self._pending_async_shutdown_reason: str | None = None
         self._stdio_capture: _TerminalStdioCapture | None = None
         self._stdio_diagnostic_sink = self._config.stdio_diagnostic_sink
@@ -572,6 +580,32 @@ class RuntimeSession:
     ) -> _T:
         if not callable(external_activity):
             raise TypeError("managed suspension activity must be callable")
+        if (wake := self._async_wake) is not None:
+            # Let the run loop finish its pending backend read before release.
+            self._assert_writer("suspend_for")
+            if self._scheduled_suspension is not None or self._suspension_in_progress:
+                raise RuntimeSessionError("managed suspension is already active")
+            if self._app.state is not AppState.RUNNING:
+                raise LifecycleError(
+                    self._app.state, "managed suspension", self._app.app_id
+                )
+            request = _Suspension(
+                external_activity, asyncio.get_running_loop().create_future()
+            )
+            self._scheduled_suspension = request
+            wake.set()
+            try:
+                return cast(_T, await asyncio.shield(request.result))
+            except asyncio.CancelledError:
+                request.cancelled = True
+                if self._scheduled_suspension is request:
+                    self._scheduled_suspension = None
+                    request.result.cancel()
+                wake.set()
+                await asyncio.gather(
+                    asyncio.shield(request.result), return_exceptions=True
+                )
+                raise
         try:
             self._start_managed_suspension()
         except BaseException:
@@ -591,12 +625,58 @@ class RuntimeSession:
         finally:
             self._finish_managed_suspension()
 
+    async def _drive_suspension(
+        self, request: _Suspension, wake: asyncio.Event
+    ) -> None:
+        async def run_activity() -> object:
+            value = request.activity()
+            return await value if inspect.isawaitable(value) else value
+
+        activity = None
+        try:
+            self._start_managed_suspension()
+            activity = asyncio.create_task(
+                run_activity(), name="avui-terminal-activity"
+            )
+            activity.add_done_callback(lambda _: wake.set())
+            while True:
+                wake.clear()
+                # A suspended queue drains only lifecycle work.
+                self._app.drain_once()
+                if (
+                    self._pending_async_shutdown_reason
+                    or activity.done()
+                    or request.cancelled
+                ):
+                    break
+                await wake.wait()
+        finally:
+            try:
+                if activity is not None and not activity.done():
+                    activity.cancel()
+                    await asyncio.gather(activity, return_exceptions=True)
+                if reason := self._pending_async_shutdown_reason:
+                    self._pending_async_shutdown_reason = None
+                    await self._app.run_shutdown_async(reason)
+            finally:
+                self._finish_managed_suspension()
+
+        assert activity is not None
+        if activity.cancelled():
+            request.result.cancel()
+        elif error := activity.exception():
+            request.result.set_exception(error)
+        else:
+            request.result.set_result(activity.result())
+
     def request_shutdown(self, reason: str) -> PostResult:
         if not isinstance(reason, str):
             raise TypeError("shutdown reason must be a string")
 
         def shutdown() -> None:
-            if self._app.requires_async_shutdown:
+            if self._app.requires_async_shutdown or (
+                self._async_wake is not None and self._suspension_in_progress
+            ):
                 if self._pending_async_shutdown_reason is None:
                     self._pending_async_shutdown_reason = reason
                 return
@@ -717,7 +797,7 @@ class RuntimeSession:
         if wake is None:
             raise RuntimeSessionError("async runtime wake channel is not installed")
         wake.clear()
-        if self._app.queue.total_depth:
+        if self._app.queue.total_depth or self._scheduled_suspension is not None:
             return
         backend_waiter = await self._app.async_runtime.create_task(
             self._app.root_scope,
@@ -772,6 +852,20 @@ class RuntimeSession:
                     continue
                 if self._app.state is not AppState.RUNNING:
                     break
+                if (suspension := self._scheduled_suspension) is not None:
+                    self._scheduled_suspension = None
+                    try:
+                        await self._drive_suspension(suspension, wake)
+                    except asyncio.CancelledError:
+                        suspension.result.cancel()
+                        raise
+                    except Exception as error:
+                        suspension.result.set_exception(error)
+                        await self._fail_and_shutdown_async(
+                            "managed suspension failure"
+                        )
+                        raise
+                    continue
                 if not cycle.did_work:
                     try:
                         await self._wait_for_work()
@@ -782,6 +876,9 @@ class RuntimeSession:
             await self._fail_and_shutdown_async("runtime task cancelled")
             raise
         finally:
+            if (suspension := self._scheduled_suspension) is not None:
+                self._scheduled_suspension = None
+                suspension.result.cancel()
             self._app.queue.set_waker(None)
             self._async_wake = None
             await self._app.async_runtime.shutdown(SHUTDOWN_GRACE_MS)

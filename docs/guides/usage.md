@@ -173,6 +173,13 @@ The shape of an embedded application:
    scoped workers (`app.workers.run_blocking`, `app.workers.run_cpu`) or
    by posting results back with the UI-thread adapters.
 
+Use `await app.suspend_for(activity)` on the application loop when another
+activity needs the terminal. AVUI releases the backend, runs the callable or
+awaits the value it returns, then reacquires and repaints the existing
+application. An asynchronous activity should release its resources on
+cancellation. Stopping the application while the terminal is released
+cancels the activity and finishes shutdown after its cleanup.
+
 Working examples, in rough order of usefulness:
 
 - `examples/python/provider_table_app.py` — provider + binding + table +

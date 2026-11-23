@@ -23,6 +23,7 @@ from avui import (
 from avui._bootstrap import bootstrap_builtins
 from avui._command import command_declarations
 from avui.backend import HeadlessBackend
+from avui.backend.capabilities import CapabilityProfile
 from avui.data import (
     BindingError,
     CommandProvider,
@@ -165,6 +166,74 @@ async def test_async_run_and_active_loop_failure_leave_application_reusable() ->
     assert await app.run_until_stopped() == 0
     assert app.state is AppState.TERMINATED
     assert backend.plain_text().splitlines()[0] == "Hello AVUI"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["return", "error", "cancel", "stop"])
+async def test_public_terminal_suspension_restores_or_stops(ending: str) -> None:
+    class Backend(HeadlessBackend):
+        starts = 0
+
+        def initialize(self) -> CapabilityProfile:
+            self.starts += 1
+            return super().initialize()
+
+    backend = Backend()
+    app = Application(id="borrow-terminal", backend=backend)
+    label = Label("Before suspension")
+    app.set_root(label)
+    active, release, cleaned = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def external() -> int:
+        assert app.state is AppState.SUSPENDED and not backend.initialized
+        active.set()
+        try:
+            await release.wait()
+            label.set_text("After suspension")
+            if ending == "error":
+                raise ValueError("external activity failed")
+            return 42
+        finally:
+            await asyncio.sleep(0)
+            cleaned.set()
+
+    with pytest.raises(LifecycleError, match="must be running"):
+        await app.suspend_for(external)
+
+    runner = asyncio.create_task(app.run_until_stopped())
+    try:
+        async with asyncio.timeout(3):
+            while app.state is not AppState.RUNNING:
+                await asyncio.sleep(0.01)
+            request = asyncio.create_task(app.suspend_for(external))
+            await active.wait()
+            with pytest.raises(LifecycleError, match="already active"):
+                await app.suspend_for(external)
+            if ending == "stop":
+                app.stop(reason="test stop while released")
+                assert await runner == 0
+            elif ending == "cancel":
+                request.cancel()
+            else:
+                release.set()
+            if ending in ("stop", "cancel"):
+                with pytest.raises(asyncio.CancelledError):
+                    await request
+            elif ending == "error":
+                with pytest.raises(ValueError, match="external activity failed"):
+                    await request
+            else:
+                assert await request == 42
+            assert cleaned.is_set()
+            if ending == "stop":
+                assert app.state is AppState.TERMINATED and backend.starts == 1
+            else:
+                assert app.state is AppState.RUNNING and backend.starts == 2
+                if ending != "cancel":
+                    assert backend.plain_text().startswith("After suspension")
+    finally:
+        app.stop(reason="test complete")
+        await asyncio.wait_for(runner, timeout=3)
 
 
 def test_sync_and_async_runs_are_observationally_equivalent() -> None:

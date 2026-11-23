@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 import inspect
 from types import TracebackType
@@ -959,6 +959,20 @@ class Application:
         owners = self._owners
         if owners is not None and self._running:
             owners.session.request_shutdown(reason)
+
+    async def suspend_for(self, activity: Callable[[], Awaitable[R] | R], /) -> R:
+        """Release the active backend for an activity, then reacquire and repaint.
+
+        Call on the application's event loop. Awaitable activities should release
+        their terminal resources on cancellation so the application can stop.
+        """
+        owners = self._owners
+        if not self._running or owners is None:
+            raise LifecycleError(
+                "application.suspend_for: application must be running",
+                code="runtime.application_not_running",
+            )
+        return await owners.session.suspend_for_async(activity)
 
     def _ui_target_guard(self) -> Callable[[object], bool]:
         application_prefix = f"avui://app/{quote(self._id, safe='-._~')}/"
