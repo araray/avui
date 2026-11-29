@@ -1195,14 +1195,15 @@ class TextWrapCache:
         self._entries.clear()
         self._layout_invalidations = next_invalidations
 
-    def rows(self, line: TextLine, plain_text: str) -> tuple[WrappedTextRow, ...]:
+    def rows(self, line: TextLine, plain_text: str | None = None) -> tuple[WrappedTextRow, ...]:
+        """Use caller-supplied plain text or sanitize the source on a cache miss."""
         if not isinstance(line, TextLine):
             raise _text_buffer_argument(
                 "text wrap cache requires a TextLine",
                 "line",
                 "avui.widgets.TextWrapCache.rows",
             )
-        if type(plain_text) is not str:
+        if plain_text is not None and type(plain_text) is not str:
             raise _text_buffer_argument(
                 "text wrap cache plain text must be a string",
                 "plain_text",
@@ -1217,7 +1218,7 @@ class TextWrapCache:
             )
             return found.rows
         owned_text = _bounded_text(
-            plain_text,
+            sanitize(line.bytes) if plain_text is None else plain_text,
             "text wrap cache plain text",
             _MAX_TEXT_LINE_BYTES,
             parameter="plain_text",

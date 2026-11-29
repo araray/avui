@@ -22,7 +22,7 @@ from avui.events import EventContext, EventRouter
 from avui._messages import Argument, translate
 from avui.errors import ArgumentError
 from avui.layout import LayoutContext
-from avui.render import Attr, Painter, sanitize_sgr
+from avui.render import Attr, Painter, Style, sanitize_sgr
 from avui.text import (
     grapheme_clusters,
     grapheme_count,
@@ -943,15 +943,19 @@ class TextView(DataWidget):
     def _prepare_wrap_cache(self) -> None:
         self._wrap_cache.set_layout(self._wrap_value, self._text_width())
 
+    def _wrapped_rows(self, index: int) -> tuple[WrappedTextRow, ...]:
+        line = self._buffer.line(index)
+        if type(self._buffer) is TextBuffer:
+            return self._wrap_cache.rows(line)
+        return self._wrap_cache.rows(line, self._buffer.plain_line(index))
+
     def _normalized_anchor(self, anchor: _Anchor) -> _Anchor:
         self._prepare_wrap_cache()
         index = self._line_index(anchor.line_id)
         if index is None:
             index = 0
             anchor = _Anchor(self._buffer.line(0).id)
-        rows = self._wrap_cache.rows(
-            self._buffer.line(index), self._buffer.plain_line(index)
-        )
+        rows = self._wrapped_rows(index)
         return _Anchor(anchor.line_id, min(anchor.wrap_row, len(rows) - 1))
 
     def _step_anchor(self, anchor: _Anchor, direction: int) -> tuple[_Anchor, bool]:
@@ -959,9 +963,7 @@ class TextView(DataWidget):
         index = self._line_index(anchor.line_id)
         assert index is not None
         if direction > 0:
-            rows = self._wrap_cache.rows(
-                self._buffer.line(index), self._buffer.plain_line(index)
-            )
+            rows = self._wrapped_rows(index)
             if anchor.wrap_row + 1 < len(rows):
                 return _Anchor(anchor.line_id, anchor.wrap_row + 1), True
             if index + 1 >= self._buffer.size:
@@ -972,9 +974,7 @@ class TextView(DataWidget):
         if index == 0:
             return anchor, False
         previous = index - 1
-        rows = self._wrap_cache.rows(
-            self._buffer.line(previous), self._buffer.plain_line(previous)
-        )
+        rows = self._wrapped_rows(previous)
         return _Anchor(self._buffer.line(previous).id, len(rows) - 1), True
 
     def _visible_rows(self) -> tuple[_VisibleRow, ...]:
@@ -987,9 +987,7 @@ class TextView(DataWidget):
             index = self._line_index(anchor.line_id)
             if index is None:
                 break
-            rows = self._wrap_cache.rows(
-                self._buffer.line(index), self._buffer.plain_line(index)
-            )
+            rows = self._wrapped_rows(index)
             if anchor.wrap_row < len(rows):
                 output.append(
                     _VisibleRow(index, anchor.wrap_row, rows[anchor.wrap_row])
@@ -1006,18 +1004,13 @@ class TextView(DataWidget):
         last = rows[-1]
         if last.line_index + 1 != self._buffer.size:
             return False
-        wrapped = self._wrap_cache.rows(
-            self._buffer.line(last.line_index),
-            self._buffer.plain_line(last.line_index),
-        )
+        wrapped = self._wrapped_rows(last.line_index)
         return last.wrap_index + 1 >= len(wrapped)
 
     def _scroll_to_bottom(self) -> None:
         self._prepare_wrap_cache()
         last = self._buffer.size - 1
-        rows = self._wrap_cache.rows(
-            self._buffer.line(last), self._buffer.plain_line(last)
-        )
+        rows = self._wrapped_rows(last)
         anchor = _Anchor(self._buffer.line(last).id, len(rows) - 1)
         height = max(1, self.content_rect.size.height)
         for _ in range(min(height - 1, _MAX_SCROLL_STEPS)):
@@ -1186,10 +1179,9 @@ class TextView(DataWidget):
         rows = 0
         width = self._text_width()
         for index in range(self._buffer.size):
-            plain = self._buffer.plain_line(index)
-            rows += len(self._wrap_cache.rows(self._buffer.line(index), plain))
+            rows += len(self._wrapped_rows(index))
             if rows > viewport or (
-                self._wrap_value is TextWrap.NONE and display_width(plain) > width
+                self._wrap_value is TextWrap.NONE and display_width(self._buffer.plain_line(index)) > width
             ):
                 return True
         return False
@@ -1298,9 +1290,7 @@ class TextView(DataWidget):
             self._rebuild_search()
             return False
         self._prepare_wrap_cache()
-        rows = self._wrap_cache.rows(
-            self._buffer.line(line), self._buffer.plain_line(line)
-        )
+        rows = self._wrapped_rows(line)
         wrap_row = len(rows) - 1
         for row_index, row in enumerate(rows):
             if row.grapheme_start <= match.grapheme_start < row.grapheme_end:
@@ -1534,8 +1524,8 @@ class TextView(DataWidget):
             row.row.grapheme_end,
         )
 
-    def _paint_row(self, painter: Painter, row: _VisibleRow, y: int) -> None:
-        source = self._buffer.line(row.line_index)
+    def _line_paint(self, line_index: int) -> tuple[tuple[str, ...], list[Style]]:
+        source = self._buffer.line(line_index)
         base = self.resolved_style()
         decoration = self._line_decorations.get(source.id)
         if decoration is not None:
@@ -1544,7 +1534,7 @@ class TextView(DataWidget):
         value = (
             styled.text
             if styled is not None
-            else self._buffer.plain_line(row.line_index)
+            else self._buffer.plain_line(line_index)
         )
         clusters = grapheme_clusters(value)
         parts = graphemes(value)
@@ -1600,16 +1590,20 @@ class TextView(DataWidget):
             first = self._line_index(selection_start.line_id)
             last = self._line_index(selection_end.line_id)
             assert first is not None and last is not None
-            if first <= row.line_index <= last:
-                begin = selection_start.grapheme if row.line_index == first else 0
+            if first <= line_index <= last:
+                begin = selection_start.grapheme if line_index == first else 0
                 finish = (
-                    selection_end.grapheme if row.line_index == last else len(parts)
+                    selection_end.grapheme if line_index == last else len(parts)
                 )
                 selected = self.resolved_part_style("selection")
                 selected = replace(selected, attrs=selected.attrs | Attr.REVERSE)
                 for index in range(begin, min(finish, len(styles))):
                     styles[index] = styles[index].merge(selected)
+        return parts, styles
 
+    def _paint_row(
+        self, painter: Painter, row: _VisibleRow, y: int, parts: tuple[str, ...], styles: list[Style],
+    ) -> None:
         if self.line_numbers and row.wrap_index == 0:
             number = str(row.line_index + 1)
             gutter = self._gutter_width()
@@ -1644,8 +1638,16 @@ class TextView(DataWidget):
         if content.empty:
             return
         painter.fill(content, self.resolved_style())
+        line_index = -1
+        parts: tuple[str, ...] = ()
+        styles: list[Style] = []
         for row_index, row in enumerate(self._visible_rows()):
-            self._paint_row(painter, row, content.origin.y + row_index)
+            # A wrapped source line keeps the same graphemes and style spans
+            # for consecutive rows in this paint, including when scrolled.
+            if row.line_index != line_index:
+                line_index = row.line_index
+                parts, styles = self._line_paint(line_index)
+            self._paint_row(painter, row, content.origin.y + row_index, parts, styles)
 
     def on_measure(self, context: LayoutContext, available: Size) -> Size:
         del context

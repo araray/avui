@@ -227,6 +227,28 @@ def test_wrap_cache_hits_until_layout_or_line_revision_changes() -> None:
     assert cache.stats.layout_invalidations == 3
 
 
+def test_wrap_cache_sanitizes_source_only_after_invalidation(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = []
+    original = text_buffer_module.sanitize
+
+    def count(value: str) -> str:
+        seen.append(value)
+        return original(value)
+
+    monkeypatch.setattr(text_buffer_module, "sanitize", count)
+    cache = TextWrapCache()
+    cache.set_layout(TextWrap.CHAR, 4)
+    line = TextLine(9, 1, "\x1b[31mhello\x1b[0m")
+    rows = cache.rows(line)
+    assert tuple(row.text for row in rows) == ("hell", "o")
+    assert cache.rows(line) is rows and seen == [line.bytes]
+    cache.set_layout(TextWrap.CHAR, 2)
+    assert tuple(row.text for row in cache.rows(line)) == ("he", "ll", "o")
+    assert seen == [line.bytes, line.bytes]
+    assert cache.rows(TextLine(line.id, 2, "next"))[0].text == "ne"
+    assert seen[-1] == "next"
+
+
 def test_wrap_cache_capacity_evicts_visibly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

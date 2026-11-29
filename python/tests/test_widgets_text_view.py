@@ -309,6 +309,30 @@ def test_sgr_opt_in_styles_safe_text_and_osc_never_survives() -> None:
     assert "secret" not in view.buffer.line(0).bytes
 
 
+def test_wrapped_rows_share_source_segmentation_for_one_paint(monkeypatch: pytest.MonkeyPatch) -> None:
+    from avui.widgets import text_view as module
+
+    seen = []
+    original = module.grapheme_clusters
+
+    def count(text: str):
+        seen.append(text)
+        return original(text)
+
+    monkeypatch.setattr(module, "grapheme_clusters", count)
+    view = TextView(WidgetConfig("wrap-source"))
+    view.set_wrap(TextWrap.CHAR)
+    view.set_parse_ansi(True)
+    view.set_text("1234\x1b[31m5678界!\x1b[0m\nlast")
+    rows, canvas = paint(view, 4, 4)
+    assert seen == ["12345678界!", "last"]
+    assert rows[0:2] == ["1234", "5678"] and rows[-1] == "last"
+    assert canvas.cell(Point(0, 1)).style.fg == Color.named(1)
+    assert canvas.cell(Point(0, 2)).grapheme == "界"
+    assert canvas.cell(Point(2, 2)).style.fg == Color.named(1)
+    assert canvas.cell(Point(0, 3)).style.fg is None
+
+
 def test_ordered_highlights_merge_later_rule_on_overlap() -> None:
     runtime = harness(highlight_engine())
     view = TextView(WidgetConfig("highlighted"))
