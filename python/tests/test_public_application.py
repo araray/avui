@@ -13,6 +13,7 @@ import pytest
 
 from avui import (
     Application,
+    ArgumentError,
     Container,
     LifecycleError,
     Widget,
@@ -23,7 +24,8 @@ from avui import (
 from avui._bootstrap import bootstrap_builtins
 from avui._command import command_declarations
 from avui.backend import HeadlessBackend
-from avui.backend.capabilities import CapabilityProfile
+from avui.backend.capabilities import CapabilityProfile, ColorCapabilities, ColorLevel
+from avui.core import Point
 from avui.data import (
     BindingError,
     CommandProvider,
@@ -43,8 +45,10 @@ from avui.data import (
 )
 from avui.data.providers import CallableProvider
 from avui.layout import Vertical
+from avui.render import Color
 from avui.runtime import AppState, Scope, ScopeKind
 from avui.secrets import SecretError, SecretProbeResult, SecretProvider, SecretResult
+from avui.style import ColorRef, StylePatch, Theme, compile_theme
 from avui.widgets import Label, Stack, Table
 
 
@@ -103,6 +107,51 @@ def test_builtins_are_idempotent_and_isolated_per_application() -> None:
     left = Application(id="left")
     right = Application(id="right")
     assert left.registries is not right.registries
+
+
+@pytest.mark.asyncio
+async def test_public_theme_changes_repaint_idle_application_without_replacing_view() -> None:
+    backend = HeadlessBackend(profile=CapabilityProfile(color=ColorCapabilities(level=ColorLevel.TRUECOLOR)))
+    app = Application(id="themed", backend=backend)
+    text = Label("Keep this label", id="retained")
+    app.set_root(text)
+    original_view = app.view
+
+    def compiled(name: str, color: Color):
+        result = compile_theme(Theme(name=name, version="1", defaults=StylePatch(fg=ColorRef(color=color))))
+        assert result.theme is not None
+        return result.theme
+
+    before = Color.rgb(20, 35, 51)
+    after = Color.rgb(245, 229, 214)
+    initial = compiled("initial", before)
+    replacement = compiled("replacement", after)
+    with pytest.raises(ArgumentError):
+        app.set_theme(Theme(name="uncompiled", version="1"))  # type: ignore[arg-type]
+    app.set_theme(initial)
+    assert app.theme is initial
+    task = asyncio.create_task(app.run_until_stopped())
+
+    async def wait_for(color: Color) -> None:
+        async with asyncio.timeout(3):
+            while backend.committed_canvas.cell(Point()).style.fg != color:
+                assert not task.done()
+                await asyncio.sleep(0.01)
+
+    try:
+        await wait_for(before)
+        with pytest.raises(LifecycleError):
+            await asyncio.to_thread(app.set_theme, replacement)
+        assert app.theme is initial
+        app.set_theme(replacement)
+        await wait_for(after)
+        assert app.theme is replacement and app.view is original_view and app.require("retained") is text
+        assert "Keep this label" in backend.plain_text()
+    finally:
+        app.stop()
+        assert await task == 0
+    with pytest.raises(LifecycleError):
+        app.set_theme(initial)
 
 
 def test_public_construction_lookup_reactive_and_command_metadata() -> None:

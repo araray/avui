@@ -348,6 +348,13 @@ class RuntimeSession:
             self._config.input_modes
         )
 
+    def request_full_repaint(self) -> None:
+        """Invalidate the viewport and wake the active application loop."""
+        self._assert_writer("request_full_repaint")
+        self._pipeline.invalidate_all()
+        if self._async_wake is not None:
+            self._async_wake.set()
+
     def _commit_first_frame(self, application: Application) -> None:
         self._pipeline.invalidate_all()
         first = self._pipeline.render_frame()

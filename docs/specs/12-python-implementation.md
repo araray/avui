@@ -171,6 +171,12 @@ if __name__ == "__main__":
 |---|---|---|---|---|
 | AVUI-PY-015 | `Application.run()` MUST be usable only when no event loop is running in the calling thread; with a running loop it MUST raise a structured `LifecycleError` carrying code, retry-safety, and remediation naming `await app.run_until_stopped()`, and MUST NOT nest, patch, or replace the host loop. The wrapper MUST be observationally equivalent to the asyncio-native form (identical queue semantics, lifecycle transitions, and rendered frames). | Unit or property test (running-loop detection, wrapper/native golden equivalence) | core-1.0 | [SRC-C D-09, N-06]; [SRC-A §11.6] |
 
+#### 13.2.3 Application-owned theme updates
+
+The code-constructed `Application.theme` exposes its current `CompiledTheme`. `Application.set_theme(theme)` selects the theme before startup or changes it on the active application loop. Startup uses the selected theme for its first frame. A live change replaces the style engine inputs, advances the theme epoch and wakes a full repaint. The root view, focus, provider state and widget models retain their identities.
+
+Compile source themes with `avui.style.compile_theme`. A live caller from another thread must use `call_in_loop` or `post_to_ui`. A closing or closed application rejects the change. During a managed suspension, the next frame uses the selected palette when the backend is restored.
+
 ### 13.3 Backend and Provider Realization
 
 #### 13.3.1 Backend shipping order and the no-curses-leakage rule

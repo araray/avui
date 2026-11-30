@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from avui.runtime.session import RuntimeSession
     from avui.runtime.workers import ApplicationWorkers
     from avui.style.engine import StyleEngine
+    from avui.style.theme import CompiledTheme
     from avui.tags.index import TagIndex
     from avui.widget.tree import WidgetTree
     from avui.widgets.agent_graph import AgentTaskActionService
@@ -212,6 +213,7 @@ class Application:
         self._stdio_diagnostic_sink = stdio_diagnostic_sink
         self._stdio_diagnostics: list[str] = []
         self._bootstrap = bootstrap_builtins()
+        self._theme = self._bootstrap.default_theme
         self._runtime: RuntimeApplication = RuntimeApplication(identifier, clock)
         try:
             overflow = BlockingOverflowPolicy(blocking_overflow)
@@ -394,6 +396,35 @@ class Application:
     @property
     def view(self) -> View | None:
         return self._view
+
+    @property
+    def theme(self) -> CompiledTheme:
+        """The current compiled theme, including a choice made before startup."""
+        return self._theme
+
+    def set_theme(self, theme: CompiledTheme) -> None:
+        """Apply a compiled theme before startup or on the active application loop."""
+        from avui.runtime.application import AppState
+        from avui.style.theme import CompiledTheme
+
+        if not isinstance(theme, CompiledTheme):
+            raise self._argument_error("set_theme", "theme", "Application theme must be a CompiledTheme")
+        state = self._runtime.state
+        if self._closed or state not in {AppState.CREATED, AppState.STARTING, AppState.RUNNING, AppState.SUSPENDED}:
+            raise LifecycleError(
+                "application.set_theme: application is closing or closed",
+                code="runtime.application_not_configurable",
+                context={"application_id": self._id, "state": state.value},
+            )
+        owners = self._owners
+        if owners is not None:
+            self._runtime.writer_context.assert_current("application.set_theme")
+        if theme is self._theme:
+            return
+        self._theme = theme
+        if owners is not None:
+            owners.styles.apply_theme_change(theme)
+            owners.session.request_full_repaint()
 
     @property
     def backend(self) -> Backend | None:
@@ -837,7 +868,7 @@ class Application:
 
         backend = self._resolve_backend()
         tags = TagIndex()
-        styles = StyleEngine(self._bootstrap.default_theme, CapabilityProfile())
+        styles = StyleEngine(self._theme, CapabilityProfile())
         pipeline = FramePipeline(backend, self._runtime.clock)
         layout = LayoutEngine(LayoutEngineConfig(min_size=None))
         emitter = EventEmitter(
