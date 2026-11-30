@@ -194,6 +194,35 @@ def test_nonblocking_input_complete_output_and_eof_use_real_pty() -> None:
         transport.release()
 
 
+def test_transport_recovers_when_shared_input_flags_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    with PtyPair() as pair:
+        transport = _make_posix_terminal_transport_for_fds(
+            pair.slave, pair.slave, PosixTerminalConfig(enable_signal_resize=False),
+        )
+        original_read = os.read
+
+        def require_nonblocking(descriptor: int, count: int) -> bytes:
+            if descriptor == pair.slave:
+                assert not os.get_blocking(descriptor)
+            return original_read(descriptor, count)
+
+        monkeypatch.setattr(os, "read", require_nonblocking)
+        transport.acquire()
+        try:
+            shared = os.dup(pair.slave)
+            try:
+                os.set_blocking(shared, True)
+                assert transport.read(32).status is ReadStatus.WOULD_BLOCK
+                os.set_blocking(shared, True)
+                os.write(pair.master, b"x")
+                assert transport.read(32).data == b"x"
+            finally:
+                os.close(shared)
+        finally:
+            transport.release()
+        assert os.get_blocking(pair.slave)
+
+
 def test_sigwinch_handler_only_queues_and_restores_previous_handler() -> None:
     observed = 0
 

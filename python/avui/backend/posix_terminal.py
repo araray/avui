@@ -512,6 +512,10 @@ class _PosixTerminalTransport:
             return ReadResult(ReadStatus.DATA, selected)
         while True:
             try:
+                # A child sharing the terminal's file description can change its flags.
+                flags = fcntl.fcntl(self._input_fd, fcntl.F_GETFL)
+                if not flags & os.O_NONBLOCK:
+                    fcntl.fcntl(self._input_fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
                 selected = os.read(self._input_fd, max_bytes)
             except InterruptedError:
                 continue
