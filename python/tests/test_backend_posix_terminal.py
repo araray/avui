@@ -39,6 +39,7 @@ from avui.backend.posix_terminal import (
 from avui.core import Point, Size
 from avui.render import Cell, Color, Cursor, CursorShape, Style
 from avui.runtime import VirtualClock
+from avui.testing import VtScreen
 
 
 class PtyPair:
@@ -84,62 +85,6 @@ def _drain(descriptor: int) -> bytes:
 
 def _control_value(value: int | bytes) -> int:
     return value if isinstance(value, int) else value[0]
-
-
-class VtScreen:
-    def __init__(self, width: int, height: int) -> None:
-        self.cells = [[" " for _x in range(width)] for _y in range(height)]
-        self.width = width
-        self.height = height
-        self.x = 0
-        self.y = 0
-        self.alternate = False
-        self.cursor_visible = True
-
-    def feed(self, data: bytes) -> None:
-        offset = 0
-        while offset < len(data):
-            if data[offset] != 0x1B:
-                byte = data[offset]
-                offset += 1
-                if (
-                    0x20 <= byte <= 0x7E
-                    and 0 <= self.x < self.width
-                    and 0 <= self.y < self.height
-                ):
-                    self.cells[self.y][self.x] = chr(byte)
-                    self.x += 1
-                continue
-            if offset + 1 >= len(data):
-                return
-            if data[offset + 1] == ord("["):
-                final = offset + 2
-                while final < len(data) and not 0x40 <= data[final] <= 0x7E:
-                    final += 1
-                if final >= len(data):
-                    return
-                self._csi(data[offset + 2 : final], chr(data[final]))
-                offset = final + 1
-                continue
-            if data[offset + 1] == ord("]"):
-                end = data.find(b"\x1b\\", offset + 2)
-                if end < 0:
-                    return
-                offset = end + 2
-                continue
-            offset += 2
-
-    def _csi(self, parameters: bytes, final: str) -> None:
-        if final == "H" and parameters.count(b";") == 1:
-            row, column = parameters.split(b";", 1)
-            self.y = int(row) - 1
-            self.x = int(column) - 1
-        elif final in ("h", "l") and parameters.startswith(b"?"):
-            enabled = final == "h"
-            if parameters == b"?1049":
-                self.alternate = enabled
-            elif parameters == b"?25":
-                self.cursor_visible = enabled
 
 
 def test_transport_is_inert_then_enters_raw_mode_and_restores_exactly() -> None:
@@ -464,7 +409,7 @@ def test_real_backend_pty_transaction_input_resize_and_restoration() -> None:
             clock=clock,
         )
         assert backend.initialize().size == Size(10, 3)
-        screen = VtScreen(10, 3)
+        screen = VtScreen(Size(10, 3))
         screen.feed(_drain(pair.master))
         assert screen.alternate
         assert not screen.cursor_visible
@@ -475,9 +420,20 @@ def test_real_backend_pty_transaction_input_resize_and_restoration() -> None:
         backend.set_cursor(Cursor(Point(4, 2), CursorShape.BAR, True, False))
         assert backend.commit()
         screen.feed(_drain(pair.master))
-        assert screen.cells[1][2:4] == ["h", "i"]
-        assert (screen.x, screen.y) == (4, 2)
+        assert screen.plain_text().splitlines()[1] == "  hi"
+        assert screen.cursor == Point(4, 2)
         assert screen.cursor_visible
+
+        backend.begin_transaction()
+        backend.write_run(Point(0, 0), style, (Cell("x"), Cell("x"), Cell(" "), Cell("猫", width=2),
+                                               Cell.wide_continuation(), Cell("e\u0301")))
+        assert backend.commit()
+        backend.begin_transaction()
+        backend.write_run(Point(0, 0), style, (Cell("o"), Cell("k")))
+        assert backend.commit()
+        for byte in _drain(pair.master):
+            screen.feed(bytes([byte]))
+        assert screen.plain_text().splitlines()[0] == "ok 猫e\u0301"
 
         os.write(pair.master, b"q")
         assert backend.wait_for_event(20)

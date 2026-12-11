@@ -11,6 +11,7 @@ from avui.runtime.event import Event
 
 from .golden import assert_display_list, assert_frame_sequence, assert_plain_text
 from .harness import HeadlessHarness
+from .vt_screen import VtScreen
 
 __all__ = [
     "Event",
@@ -22,6 +23,7 @@ __all__ = [
     "TestStepKind",
     "TrailingSpacePolicy",
     "VirtualClock",
+    "VtScreen",
     "assert_display_list",
     "assert_frame_sequence",
     "assert_plain_text",

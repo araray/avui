@@ -14,8 +14,8 @@
   "summary": {
     "internal": 0,
     "provisional": 218,
-    "stable": 475,
-    "symbols": 693
+    "stable": 476,
+    "symbols": 694
   },
   "symbols": [
     {
@@ -12236,6 +12236,28 @@
         "return": "None"
       },
       "source": "avui.runtime.clock"
+    },
+    {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.testing.VtScreen",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "Size",
+            "kind": "positional-or-keyword",
+            "name": "size"
+          },
+          {
+            "annotation": "TextPolicy | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "text_policy"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.testing.vt_screen"
     },
     {
       "classification": "stable",

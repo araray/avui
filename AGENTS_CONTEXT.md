@@ -1,5 +1,14 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## Python terminal test support · 2026-12-11
+
+`avui.testing.VtScreen` reconstructs visible text from the Python ANSI/VT
+backend's alternate-screen output. It preserves unchanged cells through
+incremental redraws and retains partial control sequences and UTF-8 runs
+across reads. The POSIX transport test feeds two real frames one byte at a
+time and verifies the combined screen. Wairu uses this helper to verify
+visible compaction and replay messages in a real PTY.
+
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
 steps. Last updated: 2026-09-03 (through R116 — B00 batch integration; M0
