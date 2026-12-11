@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from threading import Lock
+from threading import Lock, get_ident
 from typing import Any
 import weakref
 
@@ -1651,6 +1651,9 @@ class AgentComposer(TextArea):
         owner = weakref.ref(self)
         queue = self.tree.queue if self.tree is not None else None
         coalesce_key = f"agent-composer-submission:{self.identifier}"
+        submitting_thread = get_ident()
+        inside_handler = True
+        inline_result: tuple[bool, str] | None = None
 
         def timeout() -> None:
             selected = owner()
@@ -1678,6 +1681,7 @@ class AgentComposer(TextArea):
         )
 
         def done(ok: bool, error: str = "") -> None:
+            nonlocal inline_result
             if type(ok) is not bool or not isinstance(error, str):
                 parameter = "ok" if type(ok) is not bool else "error"
                 raise _composer_argument(
@@ -1692,6 +1696,10 @@ class AgentComposer(TextArea):
                 "avui.widgets.agent_composer.AgentComposer.submission_done",
                 address=self.address,
             )
+            # Settle an inline reply after the handler returns, before another keystroke.
+            if get_ident() == submitting_thread and inside_handler:
+                inline_result = (ok, error)
+                return
             selected = owner()
             if queue is None or selected is None:
                 return
@@ -1729,6 +1737,10 @@ class AgentComposer(TextArea):
                 _safe_failure_digest(error),
             )
             return False
+        finally:
+            inside_handler = False
+        if inline_result is not None:
+            self._finish_submission(request_id, *inline_result)
         return True
 
     def _finish_submission(self, request_id: int, ok: bool, error: str) -> None:

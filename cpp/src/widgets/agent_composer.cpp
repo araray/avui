@@ -4,6 +4,7 @@
 #include <cctype>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 #include <avui/data/transforms.hpp>
@@ -995,6 +996,9 @@ bool AgentComposer::submit() {
     Queue* queue = &tree()->queue();
     const std::string coalesce_key =
         "agent-composer-submission:" + std::string(id());
+    const auto submitting_thread = std::this_thread::get_id();
+    auto inline_result =
+        std::make_shared<std::optional<std::pair<bool, std::string>>>();
     submission_timer_ = scheduler_->call_later(
         submission_timeout_ms_,
         [this, guard, request_id] {
@@ -1018,9 +1022,18 @@ bool AgentComposer::submit() {
     try {
         submission_cancel_ = submission_handler(
             draft, [this, guard, queue, request_id,
-                    coalesce_key](bool ok, std::string error) {
+                    coalesce_key, submitting_thread,
+                    inline_slot = std::weak_ptr{inline_result}](bool ok,
+                                                               std::string error) {
                 if (guard.expired() || queue == nullptr) {
                     return;
+                }
+                // Settle an inline reply after the handler returns, before another keystroke.
+                if (std::this_thread::get_id() == submitting_thread) {
+                    if (auto result = inline_slot.lock()) {
+                        result->emplace(ok, std::move(error));
+                        return;
+                    }
                 }
                 Message message;
                 message.lane = Lane::Provider;
@@ -1040,6 +1053,11 @@ bool AgentComposer::submit() {
     } catch (const std::exception& error) {
         finish_submission(request_id, false, error.what());
         return false;
+    }
+    auto result = std::move(*inline_result);
+    inline_result.reset();
+    if (result) {
+        finish_submission(request_id, result->first, std::move(result->second));
     }
     return true;
 }

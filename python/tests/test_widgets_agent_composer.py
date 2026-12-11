@@ -619,6 +619,21 @@ def test_shutdown_exhausts_composer_and_inherited_text_area_cleanup(
     assert composer.value == "pending draft"
 
 
+def test_inline_submission_retires_the_draft_before_the_next_input() -> None:
+    harness = composer_harness()
+    composer = harness.mount()
+
+    def submit(_draft: str, done: Any) -> None:
+        done(True, "")
+
+    composer.set_submission_handler(submit)
+    assert composer.insert("/tower status") and composer.submit()
+    assert not composer.submission_pending and composer.value == ""
+    assert composer.insert("/tower teardown") and composer.submit()
+    assert composer.history == ("/tower status", "/tower teardown")
+    assert composer.value == ""
+
+
 def test_async_submission_keeps_the_exact_submitted_snapshot_and_never_loses_new_edits() -> (
     None
 ):

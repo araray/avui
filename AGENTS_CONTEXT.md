@@ -1,5 +1,15 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## Composer submission ordering · 2026-12-11
+
+The Python and C++ composers settle a result reported inline on the
+submitting thread before delivering the next input event. The handler
+returns first, so its synchronous edits and cancellation setup keep their
+ordering. Later and cross-thread completions still enter the provider lane.
+The regression submits two commands without draining that lane and checks
+that each gets its own history entry. A genuine pending submission still
+preserves edits made before its completion.
+
 ## Python terminal test support · 2026-12-11
 
 `avui.testing.VtScreen` reconstructs visible text from the Python ANSI/VT

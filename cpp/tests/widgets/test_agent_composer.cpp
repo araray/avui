@@ -357,6 +357,36 @@ TEST(AgentComposer, CommandsAndBuiltinRegistrationAttachAndDetach) {
     EXPECT_NE(dynamic_cast<AgentComposer*>(created.get()), nullptr);
 }
 
+TEST(AgentComposer, InlineSubmissionRetiresDraftBeforeNextInput) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    tree_config.scheduler = &scheduler;
+    WidgetTree tree(std::move(tree_config));
+    auto owner = std::make_unique<AgentComposer>(config("composer"));
+    AgentComposer& composer =
+        static_cast<AgentComposer&>(tree.mount_root(std::move(owner)));
+    queue.drain();
+
+    composer.set_submission_handler([](std::string,
+                                       AgentComposer::SubmissionDone done) {
+        done(true, "");
+        return AgentComposer::SubmissionCancel{};
+    });
+    ASSERT_TRUE(composer.insert("/tower status"));
+    ASSERT_TRUE(composer.submit());
+    EXPECT_FALSE(composer.submission_pending());
+    EXPECT_TRUE(composer.value().empty());
+    ASSERT_TRUE(composer.insert("/tower teardown"));
+    ASSERT_TRUE(composer.submit());
+    ASSERT_EQ(composer.history().size(), 2u);
+    EXPECT_EQ(composer.history()[0], "/tower status");
+    EXPECT_EQ(composer.history()[1], "/tower teardown");
+    EXPECT_TRUE(composer.value().empty());
+}
+
 TEST(AgentComposer, AsyncSubmissionPreservesSnapshotAndNewerEdits) {
     Queue queue;
     VirtualClock clock;
