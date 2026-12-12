@@ -1,12 +1,14 @@
 # AVUI swarm plan
 
-The detailed parallel-development launch pack is maintained in the external
-repository used for AVUI planning materials:
+The detailed parallel-development launch pack lives in the external
+repository used for AVUI planning materials. The B00–B07 program it
+planned is integrated; the pack is now historical:
 
-- current clean planning worktree:
+- repository path: `avui/archive/swarm/` in `araray/av_repos_docs`
+  (moved from `avui/swarm/` on 2026-12-06; see
+  `/av/data/repos/docs/avui/README.md` for the current/historical index)
+- frozen planning worktree at the initial pack commit `9fc6d7a`:
   `/av/data/repos/av_repos_docs_avui_swarm/avui/swarm/`
-- repository path: `avui/swarm/` in `araray/av_repos_docs`
-- initial complete pack commit: `9fc6d7a`
 - start with `README.md`, then `00-current-state.md`,
   `01-execution-model.md`, and the selected file under `batches/`
 
