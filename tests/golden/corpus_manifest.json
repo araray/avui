@@ -10,7 +10,11 @@
     "cpp": "cpp/tests via AVUI_GOLDEN_DIR (CMake) and golden_harness.hpp",
     "python": "tests/test_render_core.py, test_render_pipeline.py, test_debug_overlays.py, tests/acceptance/ac02_render_parity (byte-parity with committed fixtures)"
    },
-   "requirements": ["AVUI-TEST-004", "AVUI-TEST-031", "AVUI-REN-003"],
+   "requirements": [
+    "AVUI-TEST-004",
+    "AVUI-TEST-031",
+    "AVUI-REN-003"
+   ],
    "declaredDifferences": []
   },
   {
@@ -21,7 +25,10 @@
     "cpp": "cpp/tests error contract suites",
     "python": "python/tests/test_errors_contract.py"
    },
-   "requirements": ["AVUI-REL-008", "AVUI-TEST-012"],
+   "requirements": [
+    "AVUI-REL-008",
+    "AVUI-TEST-012"
+   ],
    "declaredDifferences": []
   },
   {
@@ -32,7 +39,10 @@
     "cpp": "cpp/tests control suites",
     "python": "python/tests control suites; tests/acceptance/ac13_mcp wire fixtures"
    },
-   "requirements": ["AVUI-TEST-013", "AVUI-CTL-021"],
+   "requirements": [
+    "AVUI-TEST-013",
+    "AVUI-CTL-021"
+   ],
    "declaredDifferences": [
     "tests/acceptance/ac13_mcp/fixtures/*.wire_diff.json (cause + horizon per entry, AVUI-MCP-015)"
    ]
@@ -45,7 +55,10 @@
     "cpp": "tests/a11y/cpp_corpus_driver.cpp",
     "python": "python/tests a11y suites; tests/acceptance/ac10_degradation reuses the ladder"
    },
-   "requirements": ["AVUI-A11Y-007", "AVUI-STY-004"],
+   "requirements": [
+    "AVUI-A11Y-007",
+    "AVUI-STY-004"
+   ],
    "declaredDifferences": []
   },
   {
@@ -56,7 +69,11 @@
     "cpp": "cpp/tests CLI suites",
     "python": "python/tests CLI suites; tests/acceptance/ac19_cli"
    },
-   "requirements": ["AVUI-TEST-035", "AVUI-TEST-036", "AVUI-TEST-037"],
+   "requirements": [
+    "AVUI-TEST-035",
+    "AVUI-TEST-036",
+    "AVUI-TEST-037"
+   ],
    "declaredDifferences": [
     "tests/acceptance/ac13_mcp/fixtures/*.wire_diff.json",
     "tests/acceptance/ac14_ahp DECLARED_PARITY_DIFFERENCES (driver-side cleanup accounting)"
@@ -70,7 +87,10 @@
     "cpp": "cpp/tests ahp suites; tests/acceptance/ac14_ahp driver",
     "python": "python/tests ahp suites; tests/acceptance/ac14_ahp python leg"
    },
-   "requirements": ["AVUI-AHP-015", "AVUI-TEST-035"],
+   "requirements": [
+    "AVUI-AHP-015",
+    "AVUI-TEST-035"
+   ],
    "declaredDifferences": [
     "tests/acceptance/ac14_ahp/scenarios.py DECLARED_PARITY_DIFFERENCES"
    ]
@@ -83,7 +103,10 @@
     "cpp": "cpp/tests migration suites",
     "python": "python/tests migration suites; tests/acceptance/ac21 via ac19"
    },
-   "requirements": ["AVUI-TEST-013", "AVUI-PY-028"],
+   "requirements": [
+    "AVUI-TEST-013",
+    "AVUI-PY-028"
+   ],
    "declaredDifferences": []
   },
   {
@@ -94,7 +117,9 @@
     "cpp": "cpp/tests/input/test_input_completion.cpp",
     "python": "python/tests/test_input_completion.py"
    },
-   "requirements": ["AVUI-WID-060"],
+   "requirements": [
+    "AVUI-WID-060"
+   ],
    "declaredDifferences": []
   },
   {
@@ -105,7 +130,22 @@
     "cpp": "cpp/tests/widgets/test_agent_composer.cpp",
     "python": "python/tests/test_widgets_agent_composer.py; tests/acceptance/ac23_composer_mention_guard guards the fallback leg"
    },
-   "requirements": ["AVUI-WID-069"],
+   "requirements": [
+    "AVUI-WID-069"
+   ],
+   "declaredDifferences": []
+  },
+  {
+   "domain": "suspend-resume",
+   "path": "tests/golden/suspend-resume",
+   "format": "print-above suspend/resume transcripts (writer lines drain live during suspension; foreign-thread lines queue until resume, then drain before terminal reacquire)",
+   "consumers": {
+    "cpp": "cpp/tests/test_runtime_print_above.cpp",
+    "python": "python/tests/test_runtime_print_above.py"
+   },
+   "requirements": [
+    "AVUI-CMD-007"
+   ],
    "declaredDifferences": []
   }
  ]
