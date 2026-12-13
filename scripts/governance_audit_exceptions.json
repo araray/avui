@@ -507,9 +507,20 @@
       "match": {
         "area": "WID",
         "seq_from": 37,
+        "seq_to": 59
+      },
+      "justification": "AVUI-WID-037…059 are allocated to the DESIGN widget/input/app-framework parts (13/14/15); their defining rows are ratified in later implementation waves. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed or re-scoped in the same change set that lands defining rows (stale-exception rule AUD-EXC-001) — re-scoped from 037…068 when AVUI-WID-060/061 landed (agent-94, R1).",
+      "disposition": "open — defining rows land in later implementation waves",
+      "owner": "design-implementation waves"
+    },
+    {
+      "check": "AUD-ID-004",
+      "match": {
+        "area": "WID",
+        "seq_from": 62,
         "seq_to": 68
       },
-      "justification": "AVUI-WID-037…068 are allocated to the DESIGN widget/input/app-framework parts (13/14/15); their defining rows are ratified in later implementation waves (AVUI-WID-060/061 land in the R1 wave-end change set, re-scoping this entry then). The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed or re-scoped in the same change set that lands defining rows (stale-exception rule AUD-EXC-001).",
+      "justification": "AVUI-WID-062…068 are allocated to the DESIGN widget/input/app-framework parts (13/14/15); their defining rows are ratified in later implementation waves. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed or re-scoped in the same change set that lands defining rows (stale-exception rule AUD-EXC-001) — re-scoped from 037…068 when AVUI-WID-060/061 landed (agent-94, R1).",
       "disposition": "open — defining rows land in later implementation waves",
       "owner": "design-implementation waves"
     },

@@ -2,203 +2,252 @@
   "exceptions": [
     {
       "check": "D-FLD-001",
-      "match": { "file": "19-platform-backends.md" },
+      "match": {
+        "file": "19-platform-backends.md"
+      },
       "justification": "Part 19's requirement table records a five-column shape (ID, normative statement, rationale, acceptance criteria / verification, phase) with no release or provenance role columns; the part's section prose states all rows are PROPOSED targeting core-1.0 unless stated otherwise. Rows are still parsed and their IDs checked; only the canonical-header field check is waived pending normalization at ratification.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-003",
-      "match": { "file": "12-layout-containers.md" },
+      "match": {
+        "file": "12-layout-containers.md"
+      },
       "justification": "Free-form verification-lane descriptions in this part's proposed requirement rows (unregistered spellings also observed in landed sibling specs); normalization at ratification via the TEST-055 (a)–(d) audit per DESIGN 22 amendment 24. Flagged rows return to their authors, never waved through.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-003",
-      "match": { "file": "13-widgets-data-display.md" },
+      "match": {
+        "file": "13-widgets-data-display.md"
+      },
       "justification": "Free-form verification-lane descriptions in this part's proposed requirement rows (unregistered spellings also observed in landed sibling specs); normalization at ratification via the TEST-055 (a)–(d) audit per DESIGN 22 amendment 24. Flagged rows return to their authors, never waved through.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-003",
-      "match": { "file": "14-input-editing-completion.md" },
+      "match": {
+        "file": "14-input-editing-completion.md"
+      },
       "justification": "Free-form verification-lane descriptions in this part's proposed requirement rows (unregistered spellings also observed in landed sibling specs); normalization at ratification via the TEST-055 (a)–(d) audit per DESIGN 22 amendment 24. Flagged rows return to their authors, never waved through.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-003",
-      "match": { "file": "15-app-framework.md" },
+      "match": {
+        "file": "15-app-framework.md"
+      },
       "justification": "Free-form verification-lane descriptions in this part's proposed requirement rows (unregistered spellings also observed in landed sibling specs); normalization at ratification via the TEST-055 (a)–(d) audit per DESIGN 22 amendment 24. Flagged rows return to their authors, never waved through.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-003",
-      "match": { "file": "16-progress-live-output.md" },
+      "match": {
+        "file": "16-progress-live-output.md"
+      },
       "justification": "Free-form verification-lane descriptions in this part's proposed requirement rows (unregistered spellings also observed in landed sibling specs); normalization at ratification via the TEST-055 (a)–(d) audit per DESIGN 22 amendment 24. Flagged rows return to their authors, never waved through.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-003",
-      "match": { "file": "20-next-extensions.md" },
+      "match": {
+        "file": "20-next-extensions.md"
+      },
       "justification": "Free-form verification-lane descriptions in this part's proposed requirement rows (unregistered spellings also observed in landed sibling specs); normalization at ratification via the TEST-055 (a)–(d) audit per DESIGN 22 amendment 24. Flagged rows return to their authors, never waved through.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-003",
-      "match": { "id": "AVUI-STY-012" },
+      "match": {
+        "id": "AVUI-STY-012"
+      },
       "justification": "Unregistered verification phrase 'Failure-injection run (scope overflow; destruction inertness)' — the base 'Failure-injection run' is not in the §1.3.1 registry (the sibling STY-013 passes via the registered 'Unit or property test'); normalization at ratification.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-003",
-      "match": { "id": "AVUI-I18N-006" },
+      "match": {
+        "id": "AVUI-I18N-006"
+      },
       "justification": "'CI-equivalent local matrix entry (LC_ALL=C)' is this part's recorded local-gate spelling — the part's own acceptance prose names it as the accepted local form; the §1.3.1 registry carries only 'CI matrix entry'.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-LAY-017" },
+      "match": {
+        "id": "AVUI-LAY-017"
+      },
       "justification": "Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-WID-045" },
+      "match": {
+        "id": "AVUI-WID-045"
+      },
       "justification": "Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-CMD-006" },
+      "match": {
+        "id": "AVUI-CMD-006"
+      },
       "justification": "Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-WID-064" },
+      "match": {
+        "id": "AVUI-WID-064"
+      },
       "justification": "Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-WID-068" },
+      "match": {
+        "id": "AVUI-WID-068"
+      },
       "justification": "Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-WID-069" },
+      "match": {
+        "id": "AVUI-WID-069"
+      },
       "justification": "Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-AGT-025" },
+      "match": {
+        "id": "AVUI-AGT-025"
+      },
       "justification": "Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-OBS-024" },
+      "match": {
+        "id": "AVUI-OBS-024"
+      },
       "justification": "Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-AGT-027" },
+      "match": {
+        "id": "AVUI-AGT-028"
+      },
       "justification": "Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020).",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-AGT-028" },
+      "match": {
+        "id": "AVUI-AGT-030"
+      },
       "justification": "Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020).",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-FLD-004",
-      "match": { "id": "AVUI-AGT-030" },
+      "match": {
+        "id": "AVUI-AGT-031"
+      },
       "justification": "Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020).",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
-      "check": "D-FLD-004",
-      "match": { "id": "AVUI-AGT-031" },
-      "justification": "Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020).",
-      "disposition": "accepted — normalization at ratification",
-      "owner": "DESIGN set consolidator"
-    },
-    {
       "check": "D-KEY-001",
-      "match": { "file": "12-layout-containers.md" },
+      "match": {
+        "file": "12-layout-containers.md"
+      },
       "justification": "Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-KEY-001",
-      "match": { "file": "13-widgets-data-display.md" },
+      "match": {
+        "file": "13-widgets-data-display.md"
+      },
       "justification": "Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-KEY-001",
-      "match": { "file": "17-async-workers.md" },
+      "match": {
+        "file": "17-async-workers.md"
+      },
       "justification": "Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-KEY-001",
-      "match": { "file": "18-testing-devtools.md" },
+      "match": {
+        "file": "18-testing-devtools.md"
+      },
       "justification": "Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-KEY-001",
-      "match": { "file": "19-platform-backends.md" },
+      "match": {
+        "file": "19-platform-backends.md"
+      },
       "justification": "Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-KEY-001",
-      "match": { "file": "21-quality-invariants.md" },
+      "match": {
+        "file": "21-quality-invariants.md"
+      },
       "justification": "Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-KEY-001",
-      "match": { "file": "22-roadmap.md" },
+      "match": {
+        "file": "22-roadmap.md"
+      },
       "justification": "Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
     },
     {
       "check": "D-KEY-001",
-      "match": { "file": "README.md" },
+      "match": {
+        "file": "README.md"
+      },
       "justification": "Keyword-bearing mechanism/behavior-contract prose in the set's README orientation (the requirement rows live in the numbered parts and remain in scope); recorded deviation pending normalization at ratification.",
       "disposition": "accepted — normalization at ratification",
       "owner": "DESIGN set consolidator"
