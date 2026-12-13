@@ -65,6 +65,17 @@ classification = "provisional"
 source_prefix = "avui.layout.containers"
 classification = "provisional"
 
+# File 09's agent profile re-exports at avui/__init__ (AgentUiProfile
+# and the agent_ui_profile factory, from avui._agent_profile) are new
+# this batch — provisional until the profile's stable-1.0 promotion.
+[[source_rules]]
+source_prefix = "avui.AgentUiProfile"
+classification = "provisional"
+
+[[source_rules]]
+source_prefix = "avui.agent_ui_profile"
+classification = "provisional"
+
 [overrides]
 # The baseline built-in catalog and the core Stack/Dock/Overlay/Scroll
 # containers share modules with staged registrations, so their stable status

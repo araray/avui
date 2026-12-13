@@ -147,6 +147,20 @@
     "AVUI-CMD-007"
    ],
    "declaredDifferences": []
+  },
+  {
+   "domain": "worker-events",
+   "path": "tests/workers",
+   "format": "avui.worker-events/v1 frozen lifecycle-record corpus (cross-runtime byte-identical canonical worker event streams)",
+   "consumers": {
+    "cpp": "cpp/tests/runtime/test_worker_events.cpp",
+    "python": "python/tests/test_widget_worker.py"
+   },
+   "requirements": [
+    "AVUI-RUN-048",
+    "AVUI-RUN-049"
+   ],
+   "declaredDifferences": []
   }
  ]
 }

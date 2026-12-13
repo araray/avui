@@ -33,6 +33,27 @@ declaration_macros = []
 "avui::widgets::Overlay" = "stable"
 "avui::widgets::ScrollView" = "stable"
 
+# Pre-existing stable spellings that share the R1 provisional runtime
+# worker headers (avui/runtime/executor.hpp, avui/runtime/widget_worker.hpp);
+# every symbol each header exposed before the R1 wave stays stable.
+"avui::ThreadExecutor" = "stable"
+"avui::default_executor_pool_size" = "stable"
+"avui::WidgetWorkerCompletion" = "stable"
+"avui::WidgetWorkerCounters" = "stable"
+"avui::WidgetWorkerErrorCode" = "stable"
+"avui::WidgetWorkerFacility" = "stable"
+"avui::WidgetWorkerFunction" = "stable"
+"avui::WidgetWorkerRegistration" = "stable"
+"avui::WidgetWorkerRegistrationResult" = "stable"
+"avui::WidgetWorkerRegistry" = "stable"
+"avui::WidgetWorkerSubmission" = "stable"
+"avui::kWidgetWorkerDefaultCompletionTimeoutMs" = "stable"
+"avui::kWidgetWorkerMaxDepth" = "stable"
+"avui::kWidgetWorkerMaxNodes" = "stable"
+"avui::kWidgetWorkerMaxValueBytes" = "stable"
+"avui::to_string" = "stable"
+"avui::valid_widget_worker_qualified_name" = "stable"
+
 # Framework core: everything installed under avui/ is public C++ API and
 # stable unless a staged family below says otherwise.
 [[header_rules]]
@@ -123,6 +144,30 @@ classification = "provisional"
 
 [[header_rules]]
 path_prefix = "avui/runtime/terminal_session.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# R1 CMD-007 print-above lane (avui/runtime/print_above.hpp) is new this
+# batch — provisional until its stable-1.0 promotion.
+[[header_rules]]
+path_prefix = "avui/runtime/print_above.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# R1 RUN-048/049/050/053 scoped worker facilities: the new handle,
+# lifecycle-record, group, and cancellation symbols in the runtime
+# executor/widget-worker headers are new this batch — provisional until
+# their stable-1.0 promotion; the pre-existing stable spellings that
+# share these headers are pinned by symbol_overrides below. The worker
+# census additions in diagnostics.hpp are class members and ride the
+# stable RuntimeDiagnostics class, so that header needs no rule.
+[[header_rules]]
+path_prefix = "avui/runtime/executor.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/runtime/widget_worker.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
 
