@@ -2,11 +2,11 @@
 
 Tool: `scripts/audit_governance.py` v1.0.0; ledger version 1.0.0; specification version `1.0.0-draft.1`.
 
-Result: **PASS** — 54 finding(s), 54 accepted by explicit data exceptions, 0 uncovered, 0 stale exception(s).
+Result: **PASS** — 59 finding(s), 59 accepted by explicit data exceptions, 0 uncovered, 0 stale exception(s).
 
 ## Corpus
 
-Master set `docs/specs`: 17 files, 676 five-field requirement rows, 676 unique canonical IDs, 676 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
+Master set `docs/specs`: 17 files, 683 five-field requirement rows, 683 unique canonical IDs, 683 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
 
 | file | chapter | title |
 |---|---|---|
@@ -42,7 +42,7 @@ Master set `docs/specs`: 17 files, 676 five-field requirement rows, 676 unique c
 | AUD-ID-001 | error | Requirement-ID grammar | 0 | 0 | 0 |
 | AUD-ID-002 | error | Registered area code | 0 | 0 | 0 |
 | AUD-ID-003 | error | Duplicate definition | 0 | 0 | 0 |
-| AUD-ID-004 | error | Allocated sequence gap | 1 | 1 | 0 |
+| AUD-ID-004 | error | Allocated sequence gap | 6 | 6 | 0 |
 | AUD-ID-005 | error | Tombstone marker validity | 0 | 0 | 0 |
 | AUD-FLD-001 | error | Row field count | 0 | 0 | 0 |
 | AUD-FLD-002 | error | Release applicability domain | 0 | 0 | 0 |
@@ -113,10 +113,15 @@ Master set `docs/specs`: 17 files, 676 five-field requirement rows, 676 unique c
 | 47 | AUD-FLD-004 | AVUI-STY-005 | open — normative fix owned by batch I00 | I00 | Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound. |
 | 48 | AUD-FLD-004 | AVUI-STY-006 | open — normative fix owned by batch I00 | I00 | Provenance field cites only source-draft sections, legacy aliases (DS:*/D01:*), or correction qualifiers. Per file 00 §1.1.2 legacy markers and corrections never satisfy traceability by themselves, and §1.3.1/AVUI-DOC-005 forbid orphan requirements; an approved source (retained item 1-153, N-feature, D-decision, or [RAT §n]) must be added or the row's ID re-bound. |
 | 49 | AUD-ID-004 | area MAINT seqs [4, 15] | accepted-documented-gap | none | The MAINT area intentionally leaves AVUI-MAINT-004..015 unused; the allocation gap is recorded in AGENTS_CONTEXT.md (R42) and docs/progress_matrix.md, and file 15's own version record confirms 631 requirements from files 00-14 plus 38 owned by file 15. |
-| 50 | AUD-REF-001 | 00-governance.md | accepted-convention-example | none | Section 1.1.4 uses 'Table 4.3, Schema 10.2' as illustrations of the numbering convention, not as citations to specific schemas. |
-| 51 | AUD-KEY-001 | 05-widget-catalog.md | open — normative fix owned by batch I00 | I00 | The closing sentence of file 05 §5.2.7 (export-command local argument schema) carries 'MUST NOT' in prose outside any requirement row and without a canonical-ID cross-reference; per file 00 §1.1.1 rule 2 this is a traceability error that needs an explicit requirement ID or binding rewording. |
-| 52 | AUD-KEY-001 | 06-data-command-sources.md | open — normative fix owned by batch I00 | I00 | Table 7.13 (merge semantics) 'upsert' row carries binding 'MUST' statements in a non-requirement table without a canonical-ID cross-reference; per file 00 §1.1.1 rule 2 this needs an explicit requirement ID or cross-reference (e.g. to a DAT/CFG row). |
-| 53 | AUD-KEY-001 | 09-agent-repl-profile.md | open — normative fix owned by batch I00 | I00 | The §10.3.1 approval FSM table 'TIMED_OUT' cleanup cell carries a binding 'MUST' in a non-requirement table without a canonical-ID cross-reference; per file 00 §1.1.1 rule 2 this needs an explicit requirement ID or cross-reference. |
+| 50 | AUD-ID-004 | area AGT seqs [25, 25] | open — defining row lands in a later implementation wave | design-implementation waves | AVUI-AGT-025 is allocated to DESIGN 20 (participant and job controls); its defining row is ratified in a later implementation wave. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001). |
+| 51 | AUD-ID-004 | area AGT seqs [27, 27] | open — defining row lands in a later implementation wave | design-implementation waves | AVUI-AGT-027 is allocated to DESIGN 20 (participant and job controls); its defining row is ratified in a later implementation wave. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001). |
+| 52 | AUD-ID-004 | area AGT seqs [29, 32] | open — defining rows land in a later implementation wave | design-implementation waves | AVUI-AGT-029…032 are allocated to DESIGN 20 (participant and job controls); their defining rows are ratified in a later implementation wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001). |
+| 53 | AUD-ID-004 | area CMD seqs [5, 6] | open — defining rows land in a later implementation wave | design-implementation waves | AVUI-CMD-005/006 are allocated to the DESIGN input/app-framework parts (14/15); their defining rows are ratified in a later implementation wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001). |
+| 54 | AUD-ID-004 | area WID seqs [37, 68] | open — defining rows land in later implementation waves | design-implementation waves | AVUI-WID-037…068 are allocated to the DESIGN widget/input/app-framework parts (13/14/15); their defining rows are ratified in later implementation waves (AVUI-WID-060/061 land in the R1 wave-end change set, re-scoping this entry then). The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed or re-scoped in the same change set that lands defining rows (stale-exception rule AUD-EXC-001). |
+| 55 | AUD-REF-001 | 00-governance.md | accepted-convention-example | none | Section 1.1.4 uses 'Table 4.3, Schema 10.2' as illustrations of the numbering convention, not as citations to specific schemas. |
+| 56 | AUD-KEY-001 | 05-widget-catalog.md | open — normative fix owned by batch I00 | I00 | The closing sentence of file 05 §5.2.7 (export-command local argument schema) carries 'MUST NOT' in prose outside any requirement row and without a canonical-ID cross-reference; per file 00 §1.1.1 rule 2 this is a traceability error that needs an explicit requirement ID or binding rewording. |
+| 57 | AUD-KEY-001 | 06-data-command-sources.md | open — normative fix owned by batch I00 | I00 | Table 7.13 (merge semantics) 'upsert' row carries binding 'MUST' statements in a non-requirement table without a canonical-ID cross-reference; per file 00 §1.1.1 rule 2 this needs an explicit requirement ID or cross-reference (e.g. to a DAT/CFG row). |
+| 58 | AUD-KEY-001 | 09-agent-repl-profile.md | open — normative fix owned by batch I00 | I00 | The §10.3.1 approval FSM table 'TIMED_OUT' cleanup cell carries a binding 'MUST' in a non-requirement table without a canonical-ID cross-reference; per file 00 §1.1.1 rule 2 this needs an explicit requirement ID or cross-reference. |
 
 ## Uncovered findings
 
@@ -128,14 +133,14 @@ None. The audit passes on the current corpus.
 |---|---|---|---|---|---|
 | A11Y | 7 | 001 | 007 | true | — |
 | ABI | 16 | 001 | 016 | true | — |
-| AGT | 24 | 001 | 024 | true | — |
+| AGT | 29 | 001 | 035 | false | 025..025; 027..027; 029..032 |
 | AHP | 15 | 001 | 015 | true | — |
 | API | 6 | 001 | 006 | true | — |
 | ARCH | 8 | 001 | 008 | true | — |
 | BCK | 14 | 001 | 014 | true | — |
 | CFG | 32 | 001 | 032 | true | — |
 | CLI | 15 | 001 | 015 | true | — |
-| CMD | 4 | 001 | 004 | true | — |
+| CMD | 5 | 001 | 007 | false | 005..006 |
 | CPP | 30 | 001 | 030 | true | — |
 | CTL | 25 | 001 | 025 | true | — |
 | DAT | 40 | 001 | 040 | true | — |
@@ -162,6 +167,6 @@ None. The audit passes on the current corpus.
 | TAG | 26 | 001 | 026 | true | — |
 | TEST | 40 | 001 | 040 | true | — |
 | TXT | 7 | 001 | 007 | true | — |
-| WID | 36 | 001 | 036 | true | — |
+| WID | 37 | 001 | 069 | false | 037..068 |
 
 Deterministic output: byte-stable for a given corpus; no timestamps. Regenerate with `python3 scripts/audit_governance.py` after any requirement-row, decision, or correction change (AVUI-TEST-021).

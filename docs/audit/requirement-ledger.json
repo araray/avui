@@ -4,7 +4,7 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "532cad06add1e17b6b4c123f5b4a285d5b4a123121bb15068a83b3d4129f5ca6",
+    "content_sha256": "db6e759d03b03cd0fe76cdcc7eaf10fcc544694aedbecf52c7b0775ca2a738e9",
     "files": [
       {
         "file": "00-governance.md",
@@ -34,13 +34,13 @@
         "file": "04-rendering-layout-input.md",
         "chapter": 5,
         "chapter_title": "5. Rendering, Text, Layout, Focus, and Input",
-        "sha256": "f43bbb010d5aae35aad361c51f9991d0bce3a2721004ee00ecfe663286763d9c"
+        "sha256": "45b040f3ca73ab207c5baa0d614a5d4d9c80b65ac9aaa2579a333113de80f730"
       },
       {
         "file": "05-widget-catalog.md",
         "chapter": 6,
         "chapter_title": "6. Widget and Container Catalog",
-        "sha256": "cda849d874b73fecb22a55be84b24fcdbdae6fbe3c80cb8158d3b0f76d4ea5fd"
+        "sha256": "964a8d7885d5c0ca35123a94c710640938569b62d767611430f7e4ff0ef43bc3"
       },
       {
         "file": "06-data-command-sources.md",
@@ -64,7 +64,7 @@
         "file": "09-agent-repl-profile.md",
         "chapter": 10,
         "chapter_title": "10. Agent Harness and REPL Profile",
-        "sha256": "64c3eae1709776622a46d09c85f815f109bbedb3d6f0b4d6fdd5982ff9b62620"
+        "sha256": "f4f6e962dbfe87a2995ac7cf68345080c2ed3e01fea13e04b7a49e372bab725a"
       },
       {
         "file": "10-agent-control-protocols.md",
@@ -100,7 +100,7 @@
         "file": "15-acceptance-roadmap-migration.md",
         "chapter": 16,
         "chapter_title": "16. Acceptance, Roadmap, and Migration",
-        "sha256": "75541b97e965cf8c4cece6b8b75e9ac119bf3007e6fee377c7d45beb0efdba42"
+        "sha256": "92ce3ab47a006c8dbd1013f1b844aa157f661d180b6183cb00adca32efcc65c6"
       },
       {
         "file": "16-appendices.md",
@@ -394,12 +394,25 @@
     },
     {
       "area": "AGT",
-      "count": 24,
+      "count": 29,
       "min_seq": 1,
-      "max_seq": 24,
-      "contiguous": true,
-      "gaps": [],
-      "accepted_gap_runs": 0
+      "max_seq": 35,
+      "contiguous": false,
+      "gaps": [
+        [
+          25
+        ],
+        [
+          27
+        ],
+        [
+          29,
+          30,
+          31,
+          32
+        ]
+      ],
+      "accepted_gap_runs": 3
     },
     {
       "area": "AHP",
@@ -457,12 +470,17 @@
     },
     {
       "area": "CMD",
-      "count": 4,
+      "count": 5,
       "min_seq": 1,
-      "max_seq": 4,
-      "contiguous": true,
-      "gaps": [],
-      "accepted_gap_runs": 0
+      "max_seq": 7,
+      "contiguous": false,
+      "gaps": [
+        [
+          5,
+          6
+        ]
+      ],
+      "accepted_gap_runs": 1
     },
     {
       "area": "CPP",
@@ -715,12 +733,47 @@
     },
     {
       "area": "WID",
-      "count": 36,
+      "count": 37,
       "min_seq": 1,
-      "max_seq": 36,
-      "contiguous": true,
-      "gaps": [],
-      "accepted_gap_runs": 0
+      "max_seq": 69,
+      "contiguous": false,
+      "gaps": [
+        [
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68
+        ]
+      ],
+      "accepted_gap_runs": 1
     }
   ],
   "requirements": [
@@ -1405,7 +1458,7 @@
       "area": "AGT",
       "seq": 2,
       "file": "09-agent-repl-profile.md",
-      "line": 39,
+      "line": 40,
       "section": "10.1.1",
       "statement": "The `agent-repl` profile MUST be selectable exclusively through the profile mechanism of [file 07, §8.4] (`application.profile` or `--profile`), MUST extend `dashboard` per the profile capability matrix, and MUST gate schema validation and runtime authority identically to every other named profile.",
       "verification": {
@@ -1434,7 +1487,7 @@
       "area": "AGT",
       "seq": 3,
       "file": "09-agent-repl-profile.md",
-      "line": 40,
+      "line": 41,
       "section": "10.1.1",
       "statement": "Every profile widget of Table 10.1 MUST be registered under its stable type name, MUST satisfy the common widget contract of [file 05, §6.1.1] (AVUI-WID-001), and MUST be realized from the listed base widgets or their documented composition; profile-specific rendering paths outside the bounded Painter MUST NOT exist.",
       "verification": {
@@ -1463,7 +1516,7 @@
       "area": "AGT",
       "seq": 4,
       "file": "09-agent-repl-profile.md",
-      "line": 71,
+      "line": 72,
       "section": "10.2.2",
       "statement": "The transcript MUST present an append-only block sequence with role spans from the closed set `user`/`assistant`/`system`/`tool`, virtualized rendering over the bounded buffer of [file 06, §7.5.1], follow/pause/resume per the `text-view` contract, grapheme-domain selection and copy, incremental search with match counts, collapsible blocks, toggleable timestamps, the status markers of Table 10.3, and semantic accessibility roles with non-color status distinction.",
       "verification": {
@@ -1492,7 +1545,7 @@
       "area": "AGT",
       "seq": 5,
       "file": "09-agent-repl-profile.md",
-      "line": 72,
+      "line": 73,
       "section": "10.2.2",
       "statement": "Streaming chunks MUST append to the open block exclusively through the token stream adapter and bounded buffer of [file 06, §7.5], and detected sequence gaps MUST surface as `INTERRUPTED-GAP` marker blocks; direct canvas writes from stream callbacks MUST NOT occur.",
       "verification": {
@@ -1521,7 +1574,7 @@
       "area": "AGT",
       "seq": 6,
       "file": "09-agent-repl-profile.md",
-      "line": 73,
+      "line": 74,
       "section": "10.2.2",
       "statement": "The composer MUST provide grapheme-safe multiline editing, a bounded history ring (default 500), bounded undo, completion and highlight hooks realized only as registered providers/transforms, and named prompt templates expanded as editable text without serialized callables.",
       "verification": {
@@ -1550,7 +1603,7 @@
       "area": "AGT",
       "seq": 7,
       "file": "09-agent-repl-profile.md",
-      "line": 74,
+      "line": 75,
       "section": "10.2.2",
       "statement": "Pasted content MUST pass the composer sanitization of §10.2.2 — control characters stripped except newline/tab, size bounded at a configurable default of 256 KiB with oversized pastes rejected and counted — applied after, and strictly tighter than, the generic bracketed-paste transport cap of [file 04, §5.6.5] (1 MiB, truncate and flag); bracketed paste MUST insert atomically as a marked region; and no paste path MUST trigger submission — submission MUST require the explicit submit chord.",
       "verification": {
@@ -1579,7 +1632,7 @@
       "area": "AGT",
       "seq": 8,
       "file": "09-agent-repl-profile.md",
-      "line": 75,
+      "line": 76,
       "section": "10.2.2",
       "statement": "The external-editor command MUST route through the managed suspension of [file 03, §4.1.6] with full frame repair on resume, and re-read content MUST pass the §10.2.2 paste sanitization before insertion.",
       "verification": {
@@ -1608,7 +1661,7 @@
       "area": "AGT",
       "seq": 9,
       "file": "09-agent-repl-profile.md",
-      "line": 124,
+      "line": 126,
       "section": "10.3.4",
       "statement": "Approval requests MUST be addressable control objects per [file 02, Table 3.9] whose lifecycle is exactly the state machine of Tables 10.5–10.6; transitions outside Table 10.6 MUST be rejected and diagnosed, and every transition MUST emit its declared event with the request trace ID.",
       "verification": {
@@ -1637,7 +1690,7 @@
       "area": "AGT",
       "seq": 10,
       "file": "09-agent-repl-profile.md",
-      "line": 125,
+      "line": 127,
       "section": "10.3.4",
       "statement": "The presented overlay MUST show capability, redacted arguments, diff/preview for mutating operations, origin identity, and a risk label from the closed set `low`/`moderate`/`high`; agent-supplied annotations MUST be treated as presentation hints only and MUST NOT alter the effective policy.",
       "verification": {
@@ -1666,7 +1719,7 @@
       "area": "AGT",
       "seq": 11,
       "file": "09-agent-repl-profile.md",
-      "line": 126,
+      "line": 128,
       "section": "10.3.4",
       "statement": "The overlay MUST be keyboard-complete (allow, deny, remember-scope cycling, detail expansion, diff navigation, `Esc` denies); pointer and keyboard activation MUST converge to the same semantic commands.",
       "verification": {
@@ -1695,7 +1748,7 @@
       "area": "AGT",
       "seq": 12,
       "file": "09-agent-repl-profile.md",
-      "line": 127,
+      "line": 129,
       "section": "10.3.4",
       "statement": "Every approval request MUST carry a bounded timeout (default 60 s) with a visible countdown; the timeout default MUST be deny unless a trusted-profile configuration explicitly selects otherwise; selecting an allow-on-timeout default under a restricted or inspect-only stance MUST be a validation error; remembered grants MUST be offered only where the trust stance permits and MUST be revocable.",
       "verification": {
@@ -1724,7 +1777,7 @@
       "area": "AGT",
       "seq": 13,
       "file": "09-agent-repl-profile.md",
-      "line": 128,
+      "line": 130,
       "section": "10.3.4",
       "statement": "The tool-call inspector MUST present per-call command address, redacted arguments, status, monotonic duration, bounded stdout/stderr/result previews, error digest, and trace ID correlating to transcript blocks and audit records; cancel and retry MUST be ordinary commands with capability checks, and redacted fields MUST be marked distinctly from empty fields.",
       "verification": {
@@ -1753,7 +1806,7 @@
       "area": "AGT",
       "seq": 14,
       "file": "09-agent-repl-profile.md",
-      "line": 129,
+      "line": 131,
       "section": "10.3.4",
       "statement": "The diff viewer MUST provide side-by-side and inline modes with syntax-agnostic highlighting, hunk-index navigation, virtualized rendering bounded independently of diff size, and apply/reject commands routed through the approval overlay; the viewer MUST NOT write content except through an approved command.",
       "verification": {
@@ -1782,7 +1835,7 @@
       "area": "AGT",
       "seq": 15,
       "file": "09-agent-repl-profile.md",
-      "line": 130,
+      "line": 132,
       "section": "10.3.4",
       "statement": "The agent/task graph MUST render nodes with the closed state set `pending`/`running`/`waiting-approval`/`succeeded`/`failed`/`cancelled`, dependency edges, log links, and cancel/retry commands, and MUST interoperate with the tag/selection machinery of [file 08] for batch operations with per-target capability checks.",
       "verification": {
@@ -1811,7 +1864,7 @@
       "area": "AGT",
       "seq": 16,
       "file": "09-agent-repl-profile.md",
-      "line": 155,
+      "line": 167,
       "section": "10.4.1",
       "statement": "The profile MUST implement the chord policy of Table 10.8: the first `Ctrl+C` (no active selection) MUST interrupt the current agent turn or foreground command via scope cancellation, a second press within one monotonic second MUST open a force-quit confirmation, and `Ctrl+C` with an active selection MUST copy and MUST NOT interrupt.",
       "verification": {
@@ -1840,7 +1893,7 @@
       "area": "AGT",
       "seq": 17,
       "file": "09-agent-repl-profile.md",
-      "line": 156,
+      "line": 168,
       "section": "10.4.1",
       "statement": "Every chord of Table 10.8 MUST be rebindable through the keymap layers of [file 04, §5.6.8] with conflict diagnostics; terminal-delivered `SIGINT`/console control events MUST be translated to runtime-queue input events (signal handlers MUST NOT perform rendering or teardown work), and no cancellation path MUST leave the terminal unrestored or the frame pipeline mid-transaction.",
       "verification": {
@@ -1869,7 +1922,7 @@
       "area": "AGT",
       "seq": 18,
       "file": "09-agent-repl-profile.md",
-      "line": 261,
+      "line": 273,
       "section": "10.4.2",
       "statement": "Session persistence MUST implement exactly the field set and sensitivity classes of Table 10.10 inside the `avui.snapshot/v1` envelope per Schema 10.1; transcript content persistence MUST default to off and MUST be opt-in, and the opt-in action MUST be audit-logged.",
       "verification": {
@@ -1898,7 +1951,7 @@
       "area": "AGT",
       "seq": 19,
       "file": "09-agent-repl-profile.md",
-      "line": 262,
+      "line": 274,
       "section": "10.4.2",
       "statement": "Fields classified `sensitive` MUST pass configured secret-pattern redaction before write; fields classified `secret` MUST NOT be persisted in any form and MUST exist only as N-38 secret-provider references; a secret value reaching the serializer MUST be treated as a highest-severity defect.",
       "verification": {
@@ -1927,7 +1980,7 @@
       "area": "AGT",
       "seq": 20,
       "file": "09-agent-repl-profile.md",
-      "line": 263,
+      "line": 275,
       "section": "10.4.2",
       "statement": "Resuming by session ID MUST restore exactly the persisted fields, MUST validate remembered approvals against the current trust stance (ignoring stale grants with a diagnostic), MUST mark absent opt-in content distinctly, and MUST NOT fabricate transcript history.",
       "verification": {
@@ -1956,7 +2009,7 @@
       "area": "AGT",
       "seq": 21,
       "file": "09-agent-repl-profile.md",
-      "line": 299,
+      "line": 311,
       "section": "10.5.4",
       "statement": "Transcript and tool-call widgets MUST be fed exclusively through the streaming primitives and backpressure chain of [file 06, §7.5] — envelope-wrapped chunks with monotonic sequences, token/event adapters, frame-cadence coalescing, bounded buffers with visible drop accounting — and the profile MUST NOT implement private streaming fast paths that bypass any chain stage.",
       "verification": {
@@ -1985,7 +2038,7 @@
       "area": "AGT",
       "seq": 22,
       "file": "09-agent-repl-profile.md",
-      "line": 300,
+      "line": 312,
       "section": "10.5.4",
       "statement": "REPL adapters (line-editing bridges, LSP-like completion sources, shell-history imports, agent protocol event streams) MUST be optional registered providers/plugins subject to [file 13, §14.3] discovery and trust rules; no adapter MUST be a core dependency, and adapter failure MUST degrade to unassisted editing with a diagnostic.",
       "verification": {
@@ -2014,7 +2067,7 @@
       "area": "AGT",
       "seq": 23,
       "file": "09-agent-repl-profile.md",
-      "line": 301,
+      "line": 313,
       "section": "10.5.4",
       "statement": "The command palette MUST search commands, providers, and widgets by tag/ID/name through the shared query engine of [file 08]; MUST display enablement state with reasons for disabled entries; MUST validate typed arguments before invocation; and MUST route capability-gated commands through the approval overlay rather than executing directly.",
       "verification": {
@@ -2043,7 +2096,7 @@
       "area": "AGT",
       "seq": 24,
       "file": "09-agent-repl-profile.md",
-      "line": 302,
+      "line": 314,
       "section": "10.5.4",
       "statement": "On fatal error the runtime MUST restore the terminal before any reporting and MUST then print the crash-report path as a single concise line with no further interactive UI; `--safe-mode` MUST run a static UI that validates configuration but starts no providers, plugins, transports, or command execution.",
       "verification": {
@@ -2064,6 +2117,161 @@
       "release_applicability": "staged-1.0",
       "provenance": {
         "raw": "[SRC-C N-19]; retained items 9, 145"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-AGT-026",
+      "area": "AGT",
+      "seq": 26,
+      "file": "09-agent-repl-profile.md",
+      "line": 77,
+      "section": "10.2.2",
+      "statement": "The transcript model MUST accept optional, frozen speaker metadata on a block — stable `speaker_id` (1…256 bytes), `label` (1…128 bytes), a display-only `kind`, and an optional membership `generation` — sanitized as inert content at construction, with the transport role set (`user`/`assistant`/`system`/`tool`) unchanged and unattributed blocks rendered byte-identically to today; the rendered header MUST show the speaker label with a non-color kind marker, MUST disambiguate duplicate visible labels with a deterministic short-ID suffix, and MUST NOT feed kind or label into any authorization path.",
+      "verification": {
+        "raw": "Headless golden display-list test; Conformance parity suite (shared corpus); Pseudo-terminal test with a VT parser",
+        "phrases": [
+          {
+            "phrase": "Headless golden display-list test",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Conformance parity suite (shared corpus)",
+            "base": "Conformance parity suite",
+            "method": "Test"
+          },
+          {
+            "phrase": "Pseudo-terminal test with a VT parser",
+            "base": "Pseudo-terminal test with a VT parser",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "staged-1.0",
+      "provenance": {
+        "raw": "D-34; NEXT `wairu-participant-controls.md` §Transcript and composer; orchestrator assignment; ratified from DESIGN 20 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-AGT-028",
+      "area": "AGT",
+      "seq": 28,
+      "file": "09-agent-repl-profile.md",
+      "line": 142,
+      "section": "10.3.5",
+      "statement": "A bounded, host-fed participant directory (frozen entries, byte-bounded fields, explicit capacity 1…1,024 with visible drop-oldest overflow counters) MUST back a roster pane composed from the existing `ListView` and a detail pane over the existing TextView-detail pattern — no new registered widget type; every host-unsupplied measurement MUST render through the existing `unavailable` presentation state, private detail MUST appear only from an authorized projection, and participant status, pending jobs, delegated choices, and owner approvals MUST remain visually distinct through the existing graph/approval status vocabulary.",
+      "verification": {
+        "raw": "Headless golden display-list test; Conformance parity suite (shared corpus); Pseudo-terminal test with a VT parser",
+        "phrases": [
+          {
+            "phrase": "Headless golden display-list test",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Conformance parity suite (shared corpus)",
+            "base": "Conformance parity suite",
+            "method": "Test"
+          },
+          {
+            "phrase": "Pseudo-terminal test with a VT parser",
+            "base": "Pseudo-terminal test with a VT parser",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "staged-1.0",
+      "provenance": {
+        "raw": "D-34; NEXT §Participant and job detail; ledger item \"participant list\" (coordination-views:17); ratified from DESIGN 20 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-AGT-033",
+      "area": "AGT",
+      "seq": 33,
+      "file": "09-agent-repl-profile.md",
+      "line": 324,
+      "section": "10.5.5",
+      "statement": "Promoted Python builds MUST carry a non-placeholder, versioned distribution identity with reproducible build metadata attached by release tooling, and the tooling MUST reject ambiguous placeholder versions (e.g. `0.0.0`) for promoted builds; supported consumer constraints MUST be published only after a versioned release exists, and deprecations MUST carry a documented transition path keyed by profile major/minor.",
+      "verification": {
+        "raw": "Acceptance scenario run (local acceptance pack); Specification review",
+        "phrases": [
+          {
+            "phrase": "Acceptance scenario run (local acceptance pack)",
+            "base": "Acceptance scenario run",
+            "method": "Test"
+          },
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; NEXT `wairu-python-profile.md` §Profile requirements; AVUI-PY-026/027 baseline; ratified from DESIGN 20 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-AGT-034",
+      "area": "AGT",
+      "seq": 34,
+      "file": "09-agent-repl-profile.md",
+      "line": 325,
+      "section": "10.5.5",
+      "statement": "An installed wheel MUST answer the profile questions — distribution version and build identity, profile revision, supported widgets, public operations, available terminal backend, bounded-queue and cancellation behavior — through one terminal-free lookup that acquires no terminal, starts no network service, and imports no optional native engine, and that aggregates the existing manifests (widget catalog, api surface, backend availability, profile allowlists) without maintaining a second independent capability catalog.",
+      "verification": {
+        "raw": "API surface inspection; Headless golden display-list test (pipe-run probe)",
+        "phrases": [
+          {
+            "phrase": "API surface inspection",
+            "base": "API surface inspection",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Headless golden display-list test (pipe-run probe)",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; NEXT §Profile requirements; invariant 5; DP-07; ratified from DESIGN 20 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-AGT-035",
+      "area": "AGT",
+      "seq": 35,
+      "file": "09-agent-repl-profile.md",
+      "line": 326,
+      "section": "10.5.5",
+      "statement": "The release gates MUST run locally before any promoted build: clean-checkout build, empty-environment install with the source absent, manifest/resource lookup plus terminal-free profile probe, the five repository reference programs exiting zero on the installed wheel, the consumer event-loop scenario (stream, gap, approval, withdraw, late answer, stop, workers joined), foreign-thread flood bounds including stale widget targets, a PTY mode-restoration case, and an explicitly published supported host/Python matrix; a failing gate MUST hold the default Wairu backend switch while the explicit local preview remains usable.",
+      "verification": {
+        "raw": "Acceptance scenario run (local acceptance pack); Pseudo-terminal test with a VT parser",
+        "phrases": [
+          {
+            "phrase": "Acceptance scenario run (local acceptance pack)",
+            "base": "Acceptance scenario run",
+            "method": "Test"
+          },
+          {
+            "phrase": "Pseudo-terminal test with a VT parser",
+            "base": "Pseudo-terminal test with a VT parser",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; NEXT §Consumer acceptance; ADR-0012 (no CI); ratified from DESIGN 20 (2026-12-13)"
       },
       "tombstone": null
     },
@@ -4600,6 +4808,35 @@
       "release_applicability": "core-1.0",
       "provenance": {
         "raw": "retained item 71; DS:API-020"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-CMD-007",
+      "area": "CMD",
+      "seq": 7,
+      "file": "04-rendering-layout-input.md",
+      "line": 515,
+      "section": "5.6.9",
+      "statement": "An `app.print_above` command MUST emit bounded lines (≤ 64 KiB per line, ≤ 1024 queued, oldest dropped with a report on overflow) above the live region, valid only inside `suspend_for` scopes; elsewhere it MUST no-op and report a structured `wrong-context` failure.",
+      "verification": {
+        "raw": "Headless golden display-list test (suspend/resume transcripts); Unit or property test (over-budget failure corpus)",
+        "phrases": [
+          {
+            "phrase": "Headless golden display-list test (suspend/resume transcripts)",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Unit or property test (over-budget failure corpus)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; r/09 print lane; p/02 StdoutProxy declined; ratified from DESIGN 14 (2026-12-13)"
       },
       "tombstone": null
     },
@@ -7517,7 +7754,7 @@
       "area": "DOC",
       "seq": 12,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 936,
+      "line": 943,
       "section": "16.4.1",
       "statement": "The reference application set of Table 16.14 MUST ship as executable examples in both language realizations and MUST build and run headlessly in CI, per the executable-examples rule AVUI-MAINT-003.",
       "verification": {
@@ -7541,7 +7778,7 @@
       "area": "DOC",
       "seq": 13,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 937,
+      "line": 944,
       "section": "16.4.1",
       "statement": "Each reference application MUST name the scenario families it exercises, and each MUST be cited by at least one acceptance scenario, tutorial, or chapter example so that no reference application is untested documentation.",
       "verification": {
@@ -7565,7 +7802,7 @@
       "area": "DOC",
       "seq": 14,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 938,
+      "line": 945,
       "section": "16.4.1",
       "statement": "The documentation set MUST comprise a README, a usage guide, the widget reference, the declarative schema reference, an extension/plugin guide, a security-posture document, and migration notes — the legacy documentation baseline expanded for C++, Python, bindings, and the agent harness.",
       "verification": {
@@ -7589,7 +7826,7 @@
       "area": "DOC",
       "seq": 15,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 939,
+      "line": 946,
       "section": "16.4.1",
       "statement": "Public API reference documentation MUST be generated from, or checked against, the shipped API surface of each implementation, and divergence between documented and shipped signatures MUST fail the documentation build.",
       "verification": {
@@ -9070,7 +9307,7 @@
       "area": "MAINT",
       "seq": 16,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 902,
+      "line": 909,
       "section": "16.3.1",
       "statement": "The nine-phase roadmap of Table 16.12 MUST be executed in phase order; a phase MUST NOT be declared complete until its exit criteria are evidenced by passing artifacts recorded in the traceability matrix.",
       "verification": {
@@ -9094,7 +9331,7 @@
       "area": "MAINT",
       "seq": 17,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 903,
+      "line": 910,
       "section": "16.3.1",
       "statement": "Each phase-gate review MUST record entry-criteria confirmation, exit-criteria evidence with artifact references, and the affected master files in the release journal.",
       "verification": {
@@ -9118,7 +9355,7 @@
       "area": "MAINT",
       "seq": 18,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 904,
+      "line": 911,
       "section": "16.3.1",
       "statement": "Scope discovered during a phase MUST enter through the inventory/ADR process of [file 00, §1.2.3] with new canonical IDs; it MUST NOT be absorbed silently into existing requirement rows.",
       "verification": {
@@ -9142,7 +9379,7 @@
       "area": "MAINT",
       "seq": 19,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 905,
+      "line": 912,
       "section": "16.3.1",
       "statement": "Phases 1–4 (pure core through models/tables) MUST complete before process-isolation hardening of providers begins, realizing the single-process-first sequencing rationale of [SRC-B §17].",
       "verification": {
@@ -9166,7 +9403,7 @@
       "area": "MAINT",
       "seq": 20,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 906,
+      "line": 913,
       "section": "16.3.1",
       "statement": "Phase 9 (hardening/release) MUST include execution of the release qualification checklist of [file 14, §15.5] in both implementations, with results recorded against requirement IDs per AVUI-TEST-009.",
       "verification": {
@@ -9195,7 +9432,7 @@
       "area": "MAINT",
       "seq": 21,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 993,
+      "line": 1000,
       "section": "16.5.1",
       "statement": "The migration mapping of Table 16.16 MUST be normative for migrations from original AVUI and AVUI2: migration preserves user intent and data where feasible and MUST NOT preserve implementation accidents.",
       "verification": {
@@ -9224,7 +9461,7 @@
       "area": "MAINT",
       "seq": 22,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 994,
+      "line": 1001,
       "section": "16.5.1",
       "statement": "`avui config migrate` MUST recognize both demonstrated AVUI2 YAML dialects — the serialized window-layout form and the runnable system-monitor form — MUST identify the source dialect, and MUST emit `avui.app/v1` output plus a migration report with confidence ratings and enumerated manual actions.",
       "verification": {
@@ -9253,7 +9490,7 @@
       "area": "MAINT",
       "seq": 23,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 995,
+      "line": 1002,
       "section": "16.5.1",
       "statement": "The migrator MUST quarantine commands requiring a shell for manual security review and MUST NOT carry `shell: true` forward silently into migrated documents.",
       "verification": {
@@ -9277,7 +9514,7 @@
       "area": "MAINT",
       "seq": 24,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 996,
+      "line": 1003,
       "section": "16.5.1",
       "statement": "Non-serializable callbacks and unresolved behaviors in legacy documents MUST be reported as manual actions in the migration report; they MUST NOT be silently dropped or serialized as callables.",
       "verification": {
@@ -9301,7 +9538,7 @@
       "area": "MAINT",
       "seq": 25,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 997,
+      "line": 1004,
       "section": "16.5.1",
       "statement": "A compatibility shim (the `avui.compat` package or C++ compatibility header), when provided, MUST emit deprecation warnings, MUST delegate to the replacement mechanisms of Table 16.16, MUST NOT reintroduce the unsafe patterns of Table 16.17, and MUST carry a documented support and removal horizon.",
       "verification": {
@@ -9325,7 +9562,7 @@
       "area": "MAINT",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 998,
+      "line": 1005,
       "section": "16.5.1",
       "statement": "The unsafe legacy patterns of Table 16.17 — widget-owned rendering threads, broadcast events as a substitute for focus routing, serialized callables, shell-by-default execution, and direct curses coupling — MUST NOT be reintroduced by migration tooling, shims, or migrated documents.",
       "verification": {
@@ -9354,7 +9591,7 @@
       "area": "MAINT",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 999,
+      "line": 1006,
       "section": "16.5.1",
       "statement": "Migrated applications MUST be validated through the AC-21 migration fixture set: normalized widget-tree comparison, headless visual snapshots, action/command behavior tests, provider output fixtures, focus and navigation scenarios, a terminal-size matrix, and manual review of shell and process capabilities.",
       "verification": {
@@ -9378,7 +9615,7 @@
       "area": "MAINT",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1000,
+      "line": 1007,
       "section": "16.5.1",
       "statement": "The open-decision register of Table 16.19 MUST be reviewed at every phase gate from phase 7 onward, and OD-01 (package/release naming) MUST be closed before the consolidated Markdown and DOCX deliverables of [file 00, §1.3.2] are produced; OD-01 is recorded Closed per D-35 (ADR-0005), and release qualification re-runs the availability checks with the ADR-0005 §5 fallback rule before first publication.",
       "verification": {
@@ -17721,7 +17958,7 @@
       "area": "TEST",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 761,
+      "line": 768,
       "section": "16.1.2",
       "statement": "Every `core-1.0` and `staged-1.0` requirement MUST satisfy the definition-of-done checklist of Table 16.4 for its requirement class before stable 1.0: implemented in both language realizations or declared absent in the machine-readable capability profile, its conformance verification present and passing in CI, and its documentation updated.",
       "verification": {
@@ -17750,7 +17987,7 @@
       "area": "TEST",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 762,
+      "line": 769,
       "section": "16.1.2",
       "statement": "Every `optional-capability` requirement MUST be verified in every build and capability profile that enables the capability, and the capability profile MUST list optional requirements declared unimplemented so that absence is machine-distinguishable from failure.",
       "verification": {
@@ -17774,7 +18011,7 @@
       "area": "TEST",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 763,
+      "line": 770,
       "section": "16.1.2",
       "statement": "A `deferred` requirement MUST NOT accumulate a partial implementation without an ADR that changes its release applicability, per [file 00, §1.2.3]; deferred design boundaries MUST be re-confirmed at each roadmap phase gate from phase 7 onward.",
       "verification": {
@@ -17798,7 +18035,7 @@
       "area": "TEST",
       "seq": 29,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 828,
+      "line": 835,
       "section": "16.2.1",
       "statement": "Every scenario of Table 16.7 MUST be implemented as a headless, replayable scenario with recorded inputs, deterministic virtual time, and golden display-list or machine-readable outputs, and MUST run unattended in CI for both language realizations.",
       "verification": {
@@ -17827,7 +18064,7 @@
       "area": "TEST",
       "seq": 30,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 829,
+      "line": 836,
       "section": "16.2.1",
       "statement": "Scenario AC-01 MUST exercise the full exit-path matrix — normal exit, cancellation chord, unhandled exception, `SIGTERM`, `SIGHUP`, worker crash, `kill -9` of a worker, and partial backend-initialization failure — asserting complete terminal restoration on every path.",
       "verification": {
@@ -17856,7 +18093,7 @@
       "area": "TEST",
       "seq": 31,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 830,
+      "line": 837,
       "section": "16.2.1",
       "statement": "Scenario AC-02 golden display lists MUST be byte-stable across repeated runs and across implementations within a declared capability profile, and MUST be shared corpus artifacts per [file 14, §15.5.2].",
       "verification": {
@@ -17880,7 +18117,7 @@
       "area": "TEST",
       "seq": 32,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 831,
+      "line": 838,
       "section": "16.2.1",
       "statement": "Every scenario run MUST emit a machine-readable (JSON) result record naming the scenario ID, the requirement IDs it evidences, the environment or profile, and pass/fail with diffs on failure; results MUST be recorded against requirement IDs in the traceability matrix.",
       "verification": {
@@ -17904,7 +18141,7 @@
       "area": "TEST",
       "seq": 33,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 832,
+      "line": 839,
       "section": "16.2.1",
       "statement": "A new acceptance scenario introduced by any chapter MUST be registered in the Table 16.7 catalog — with family, fixture, steps, and expected observable outcomes — in the same change set as the requirement rows that cite it.",
       "verification": {
@@ -17928,7 +18165,7 @@
       "area": "TEST",
       "seq": 34,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 833,
+      "line": 840,
       "section": "16.2.1",
       "statement": "A scenario that fails nondeterministically MUST be quarantined with a tracked defect and MUST NOT be retried silently to green; quarantine beyond one milestone MUST be dispositioned at a phase gate.",
       "verification": {
@@ -17952,7 +18189,7 @@
       "area": "TEST",
       "seq": 35,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 843,
+      "line": 850,
       "section": "16.2.2",
       "statement": "No stable 1.0 release MUST be declared until AVUI/C++ and AVUI/Python both pass the same shared conformance corpus — golden display lists, event and command names, configuration and snapshot schemas, control-plane schemas and capability IDs, and error codes — with differences present only as machine-readably declared capability-profile entries.",
       "verification": {
@@ -17981,7 +18218,7 @@
       "area": "TEST",
       "seq": 36,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 844,
+      "line": 851,
       "section": "16.2.2",
       "statement": "Every declared parity difference MUST name the affected requirement IDs, a cause class (platform, backend, capability, or deferred feature), and a remediation horizon; undocumented divergence MUST fail the parity gate.",
       "verification": {
@@ -18005,7 +18242,7 @@
       "area": "TEST",
       "seq": 37,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 845,
+      "line": 852,
       "section": "16.2.2",
       "statement": "The parity corpus MUST execute as scenario AC-20 on every release candidate and on a scheduled trunk cadence, in the reference environments of Table 16.10, for both build configurations of each implementation.",
       "verification": {
@@ -18034,7 +18271,7 @@
       "area": "TEST",
       "seq": 38,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 872,
+      "line": 879,
       "section": "16.2.3",
       "statement": "The reference environments and terminal profiles of Table 16.10 MUST be recorded — hardware, OS, terminal or multiplexer, implementation build configuration, and measurement-harness version — before any ceiling of [file 14, Table 15.15] becomes a release gate.",
       "verification": {
@@ -18063,7 +18300,7 @@
       "area": "TEST",
       "seq": 39,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 873,
+      "line": 880,
       "section": "16.2.3",
       "statement": "Performance gate runs (AC-18) MUST publish per-metric p50/p95 values, the environment and terminal-profile IDs, and the commit under test, and regressions beyond configured thresholds MUST fail or flag CI per AVUI-PERF-005.",
       "verification": {
@@ -18087,7 +18324,7 @@
       "area": "TEST",
       "seq": 40,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 874,
+      "line": 881,
       "section": "16.2.3",
       "statement": "Source-draft microbenchmark baselines (for example the <2 ms five-widget 80×24 Python frame and <150 ms worker spawn of [SRC-B §4.6]) MUST remain labeled provisional in all published materials until reproduced in a recorded Table 16.10 environment.",
       "verification": {
@@ -19072,7 +19309,7 @@
       "area": "WID",
       "seq": 28,
       "file": "05-widget-catalog.md",
-      "line": 228,
+      "line": 238,
       "section": "6.4.2",
       "statement": "Virtualized widgets MUST render and instantiate fragments in O(visible rows) per frame and per model update; semantic operations (selection, accessibility set size, export) MUST operate on the logical model, not the rendered window.",
       "verification": {
@@ -19101,7 +19338,7 @@
       "area": "WID",
       "seq": 29,
       "file": "05-widget-catalog.md",
-      "line": 229,
+      "line": 239,
       "section": "6.4.2",
       "statement": "Virtualized widgets MUST preserve selection and cursor identity by stable key across sorting, filtering, model replacement, and provider updates, with positional fallback only when no stable key is configured.",
       "verification": {
@@ -19125,7 +19362,7 @@
       "area": "WID",
       "seq": 30,
       "file": "05-widget-catalog.md",
-      "line": 230,
+      "line": 240,
       "section": "6.4.2",
       "statement": "Scroll position MUST be anchored to a stable record key; prepends, evictions, and insertions above the viewport MUST NOT visibly jump the viewport, and eviction of the anchor MUST re-anchor to the nearest surviving key.",
       "verification": {
@@ -19149,7 +19386,7 @@
       "area": "WID",
       "seq": 31,
       "file": "05-widget-catalog.md",
-      "line": 231,
+      "line": 241,
       "section": "6.4.2",
       "statement": "Visible-range computation MUST be a pure function of viewport geometry, item metrics, and model state, exposed for deterministic headless testing; model retention and eviction MUST remain the model's responsibility per [file 06], with dropped-count indicators surfaced by the widget.",
       "verification": {
@@ -19178,7 +19415,7 @@
       "area": "WID",
       "seq": 32,
       "file": "05-widget-catalog.md",
-      "line": 253,
+      "line": 263,
       "section": "6.5.1",
       "statement": "A custom widget MUST register a stable external name with factory, config schema, state version, capability declarations, and origin; after registration the name MUST be usable in declarative configuration and MUST be validated with the same machinery and diagnostics as built-in types.",
       "verification": {
@@ -19207,7 +19444,7 @@
       "area": "WID",
       "seq": 33,
       "file": "05-widget-catalog.md",
-      "line": 254,
+      "line": 264,
       "section": "6.5.1",
       "statement": "Custom widget state MUST round-trip through `avui.snapshot/v1`; a snapshot from a lower state version MUST migrate through the declared migration path, and a snapshot from a higher version MUST be rejected with a log entry and a reset to defaults.",
       "verification": {
@@ -19231,7 +19468,7 @@
       "area": "WID",
       "seq": 34,
       "file": "05-widget-catalog.md",
-      "line": 255,
+      "line": 265,
       "section": "6.5.1",
       "statement": "Custom widget `measure()` and `paint()` MUST be pure and use only the bounded painter; configuration and persisted state MUST NOT contain serialized callables; worker delegation MUST require a function importable by qualified name and MUST reject closures with a clear error.",
       "verification": {
@@ -19265,7 +19502,7 @@
       "area": "WID",
       "seq": 35,
       "file": "05-widget-catalog.md",
-      "line": 256,
+      "line": 266,
       "section": "6.5.1",
       "statement": "Custom widgets MUST participate in inspection, presentation states where declared, persistence migration, and the headless conformance suite identically to built-ins; registration conflicts MUST fail with diagnostics identifying both origins unless an explicit override is requested.",
       "verification": {
@@ -19317,41 +19554,65 @@
         "raw": "retained item 78; [SRC-A §26.12]"
       },
       "tombstone": null
+    },
+    {
+      "id": "AVUI-WID-069",
+      "area": "WID",
+      "seq": 69,
+      "file": "05-widget-catalog.md",
+      "line": 210,
+      "section": "6.3.4",
+      "statement": "Completion interplay with the composer's mention-by-ID flow MUST be preserved when the composer migrates to WID-060 (P1 dependency; Part 02 rank-3 P1).",
+      "verification": {
+        "raw": "Headless golden display-list test (composer completion regression)",
+        "phrases": [
+          {
+            "phrase": "Headless golden display-list test (composer completion regression)",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 priority row 3; AGT mention flow; ratified from DESIGN 14 (2026-12-13)"
+      },
+      "tombstone": null
     }
   ],
   "matrix": {
     "file": "15-acceptance-roadmap-migration.md",
     "table": "Table 16.3",
-    "rows": 676,
+    "rows": 683,
     "missing_ids": [],
     "unknown_ids": [],
     "mismatched": [
       {
         "id": "AVUI-AGT-021",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 402,
+        "line": 404,
         "message": "AVUI-AGT-021: matrix owning section §10.5.1 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 4
       },
       {
         "id": "AVUI-AGT-022",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 403,
+        "line": 405,
         "message": "AVUI-AGT-022: matrix owning section §10.5.2 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 5
       },
       {
         "id": "AVUI-AGT-023",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 404,
+        "line": 406,
         "message": "AVUI-AGT-023: matrix owning section §10.5.3 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 6
       }
     ]
   },
   "keyword_binding": {
-    "units": 24062,
-    "rows": 1110,
+    "units": 24311,
+    "rows": 1122,
     "cross_reference": 9,
     "unbound": [
       {
@@ -19382,32 +19643,32 @@
         "file": "05-widget-catalog.md",
         "line": 148,
         "quote": "order MUST NOT change the command schema.",
-        "accepted_by": 51
+        "accepted_by": 56
       },
       {
         "file": "06-data-command-sources.md",
         "line": 285,
         "quote": "Config-time validation: the target model MUST declare a field, and that field MUST exist in the record schema with a type compatible with equality comparison — violations are config validation errors before terminal mode.",
-        "accepted_by": 52
+        "accepted_by": 57
       },
       {
         "file": "09-agent-repl-profile.md",
-        "line": 101,
+        "line": 103,
         "quote": "Default MUST be deny unless the trusted profile explicitly configures otherwise (see below).",
-        "accepted_by": 53
+        "accepted_by": 58
       }
     ]
   },
   "table_references": {
-    "captions": 261,
-    "references_checked": 648,
-    "affected_id_tokens_checked": 392,
+    "captions": 264,
+    "references_checked": 664,
+    "affected_id_tokens_checked": 399,
     "unresolved": [
       {
         "file": "00-governance.md",
         "line": 90,
         "reference": "Schema 10.2",
-        "accepted_by": 50
+        "accepted_by": 55
       }
     ]
   },
@@ -19462,11 +19723,11 @@
     },
     {
       "file": "04-rendering-layout-input.md",
-      "version": "1.0.0-draft.1",
+      "version": "1.0.0-draft.2",
       "status": "draft",
-      "history_rows": 5,
+      "history_rows": 6,
       "fields": {
-        "last_change": "2026-08-25",
+        "last_change": "2026-12-13",
         "change_summary_source": "bullet",
         "affected_ids_source": "bullet",
         "reviewer_source": "bullet"
@@ -19474,11 +19735,11 @@
     },
     {
       "file": "05-widget-catalog.md",
-      "version": "1.0.0-draft.1",
+      "version": "1.0.0-draft.2",
       "status": "draft",
-      "history_rows": 6,
+      "history_rows": 7,
       "fields": {
-        "last_change": "2026-08-25",
+        "last_change": "2026-12-13",
         "change_summary_source": "bullet",
         "affected_ids_source": "bullet",
         "reviewer_source": "bullet"
@@ -19522,11 +19783,11 @@
     },
     {
       "file": "09-agent-repl-profile.md",
-      "version": "1.0.0-draft.1",
+      "version": "1.0.0-draft.2",
       "status": "draft",
-      "history_rows": 5,
+      "history_rows": 6,
       "fields": {
-        "last_change": "2026-08-25",
+        "last_change": "2026-12-13",
         "change_summary_source": "bullet",
         "affected_ids_source": "bullet",
         "reviewer_source": "bullet"
@@ -19594,9 +19855,9 @@
     },
     {
       "file": "15-acceptance-roadmap-migration.md",
-      "version": "1.0.0-draft.1",
+      "version": "1.0.0-draft.2",
       "status": "draft",
-      "history_rows": 4,
+      "history_rows": 5,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "history",
@@ -20323,6 +20584,91 @@
     },
     {
       "index": 50,
+      "check": "AUD-ID-004",
+      "file": null,
+      "id": null,
+      "quote": null,
+      "area": "AGT",
+      "seqs": [
+        25,
+        25
+      ],
+      "justification": "AVUI-AGT-025 is allocated to DESIGN 20 (participant and job controls); its defining row is ratified in a later implementation wave. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining row lands in a later implementation wave",
+      "owner": "design-implementation waves",
+      "matched_findings": 1,
+      "stale": false
+    },
+    {
+      "index": 51,
+      "check": "AUD-ID-004",
+      "file": null,
+      "id": null,
+      "quote": null,
+      "area": "AGT",
+      "seqs": [
+        27,
+        27
+      ],
+      "justification": "AVUI-AGT-027 is allocated to DESIGN 20 (participant and job controls); its defining row is ratified in a later implementation wave. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining row lands in a later implementation wave",
+      "owner": "design-implementation waves",
+      "matched_findings": 1,
+      "stale": false
+    },
+    {
+      "index": 52,
+      "check": "AUD-ID-004",
+      "file": null,
+      "id": null,
+      "quote": null,
+      "area": "AGT",
+      "seqs": [
+        29,
+        32
+      ],
+      "justification": "AVUI-AGT-029…032 are allocated to DESIGN 20 (participant and job controls); their defining rows are ratified in a later implementation wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in a later implementation wave",
+      "owner": "design-implementation waves",
+      "matched_findings": 1,
+      "stale": false
+    },
+    {
+      "index": 53,
+      "check": "AUD-ID-004",
+      "file": null,
+      "id": null,
+      "quote": null,
+      "area": "CMD",
+      "seqs": [
+        5,
+        6
+      ],
+      "justification": "AVUI-CMD-005/006 are allocated to the DESIGN input/app-framework parts (14/15); their defining rows are ratified in a later implementation wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in a later implementation wave",
+      "owner": "design-implementation waves",
+      "matched_findings": 1,
+      "stale": false
+    },
+    {
+      "index": 54,
+      "check": "AUD-ID-004",
+      "file": null,
+      "id": null,
+      "quote": null,
+      "area": "WID",
+      "seqs": [
+        37,
+        68
+      ],
+      "justification": "AVUI-WID-037…068 are allocated to the DESIGN widget/input/app-framework parts (13/14/15); their defining rows are ratified in later implementation waves (AVUI-WID-060/061 land in the R1 wave-end change set, re-scoping this entry then). The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed or re-scoped in the same change set that lands defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in later implementation waves",
+      "owner": "design-implementation waves",
+      "matched_findings": 1,
+      "stale": false
+    },
+    {
+      "index": 55,
       "check": "AUD-REF-001",
       "file": "00-governance.md",
       "id": null,
@@ -20336,7 +20682,7 @@
       "stale": false
     },
     {
-      "index": 51,
+      "index": 56,
       "check": "AUD-KEY-001",
       "file": "05-widget-catalog.md",
       "id": null,
@@ -20350,7 +20696,7 @@
       "stale": false
     },
     {
-      "index": 52,
+      "index": 57,
       "check": "AUD-KEY-001",
       "file": "06-data-command-sources.md",
       "id": null,
@@ -20364,7 +20710,7 @@
       "stale": false
     },
     {
-      "index": 53,
+      "index": 58,
       "check": "AUD-KEY-001",
       "file": "09-agent-repl-profile.md",
       "id": null,
@@ -20839,7 +21185,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 902,
+      "line": 909,
       "id": "AVUI-MAINT-016",
       "quote": null,
       "area": null,
@@ -20851,7 +21197,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 903,
+      "line": 910,
       "id": "AVUI-MAINT-017",
       "quote": null,
       "area": null,
@@ -20863,7 +21209,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 905,
+      "line": 912,
       "id": "AVUI-MAINT-019",
       "quote": null,
       "area": null,
@@ -20875,13 +21221,73 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 999,
+      "line": 1006,
       "id": "AVUI-MAINT-027",
       "quote": null,
       "area": null,
       "seqs": null,
       "message": "AVUI-MAINT-027: provenance names no approved source (retained item 1-153, N-feature, D-decision, or [RAT §n])",
       "accepted_by": 27
+    },
+    {
+      "code": "AUD-ID-004",
+      "severity": "error",
+      "file": "00-governance.md",
+      "line": 0,
+      "id": null,
+      "quote": null,
+      "area": "AGT",
+      "seqs": [
+        25
+      ],
+      "message": "area AGT: allocated sequence gap 025..025 (no definition row; tombstones must keep the row present)",
+      "accepted_by": 50
+    },
+    {
+      "code": "AUD-ID-004",
+      "severity": "error",
+      "file": "00-governance.md",
+      "line": 0,
+      "id": null,
+      "quote": null,
+      "area": "AGT",
+      "seqs": [
+        27
+      ],
+      "message": "area AGT: allocated sequence gap 027..027 (no definition row; tombstones must keep the row present)",
+      "accepted_by": 51
+    },
+    {
+      "code": "AUD-ID-004",
+      "severity": "error",
+      "file": "00-governance.md",
+      "line": 0,
+      "id": null,
+      "quote": null,
+      "area": "AGT",
+      "seqs": [
+        29,
+        30,
+        31,
+        32
+      ],
+      "message": "area AGT: allocated sequence gap 029..032 (no definition row; tombstones must keep the row present)",
+      "accepted_by": 52
+    },
+    {
+      "code": "AUD-ID-004",
+      "severity": "error",
+      "file": "00-governance.md",
+      "line": 0,
+      "id": null,
+      "quote": null,
+      "area": "CMD",
+      "seqs": [
+        5,
+        6
+      ],
+      "message": "area CMD: allocated sequence gap 005..006 (no definition row; tombstones must keep the row present)",
+      "accepted_by": 53
     },
     {
       "code": "AUD-ID-004",
@@ -20907,6 +21313,51 @@
       ],
       "message": "area MAINT: allocated sequence gap 004..015 (no definition row; tombstones must keep the row present)",
       "accepted_by": 49
+    },
+    {
+      "code": "AUD-ID-004",
+      "severity": "error",
+      "file": "00-governance.md",
+      "line": 0,
+      "id": null,
+      "quote": null,
+      "area": "WID",
+      "seqs": [
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68
+      ],
+      "message": "area WID: allocated sequence gap 037..068 (no definition row; tombstones must keep the row present)",
+      "accepted_by": 54
     },
     {
       "code": "AUD-KEY-001",
@@ -20966,7 +21417,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or canonical-ID cross-reference: order MUST NOT change the command schema.",
-      "accepted_by": 51
+      "accepted_by": 56
     },
     {
       "code": "AUD-KEY-001",
@@ -20978,25 +21429,25 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or canonical-ID cross-reference: Config-time validation: the target model MUST declare a field, and that field MUST exist in the record schema with a type compatible with equality comparison — violations are config validation errors before terminal mode.",
-      "accepted_by": 52
+      "accepted_by": 57
     },
     {
       "code": "AUD-KEY-001",
       "severity": "error",
       "file": "09-agent-repl-profile.md",
-      "line": 101,
+      "line": 103,
       "id": null,
       "quote": "Default MUST be deny unless the trusted profile explicitly configures otherwise (see below).",
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or canonical-ID cross-reference: Default MUST be deny unless the trusted profile explicitly configures otherwise (see below).",
-      "accepted_by": 53
+      "accepted_by": 58
     },
     {
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 402,
+      "line": 404,
       "id": "AVUI-AGT-021",
       "quote": null,
       "area": null,
@@ -21008,7 +21459,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 403,
+      "line": 405,
       "id": "AVUI-AGT-022",
       "quote": null,
       "area": null,
@@ -21020,7 +21471,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 404,
+      "line": 406,
       "id": "AVUI-AGT-023",
       "quote": null,
       "area": null,
@@ -21038,20 +21489,20 @@
       "area": null,
       "seqs": null,
       "message": "'Schema 10.2' resolves to no '**Schema 10.2*' caption in chapter 10 (file 09)",
-      "accepted_by": 50
+      "accepted_by": 55
     }
   ],
   "summary": {
     "master_files": 17,
-    "requirements": 676,
-    "unique_ids": 676,
-    "matrix_rows": 676,
+    "requirements": 683,
+    "unique_ids": 683,
+    "matrix_rows": 683,
     "checks_total": 26,
     "checks_failed": [],
-    "findings_total": 54,
+    "findings_total": 59,
     "findings_uncovered": 0,
-    "accepted_findings": 54,
-    "exceptions_total": 54,
+    "accepted_findings": 59,
+    "exceptions_total": 59,
     "stale_exceptions": 0,
     "result": "pass"
   }

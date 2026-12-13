@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Accepted governance-audit exceptions for the current corpus. Every entry is explicit data with a justification and disposition; silent hard-coded skips are forbidden. A stale entry (one that no longer matches a finding) is an AUD-EXC-001 error. Entries marked 'open' name batch I00 as the owner of the normative fix.",
+  "description": "Accepted governance-audit exceptions for the current corpus. Every entry is explicit data with a justification and disposition; silent hard-coded skips are forbidden. A stale entry (one that no longer matches a finding) is an AUD-EXC-001 error. Entries marked 'open' name the owner of the normative fix: batch I00 for drafting defects, or the later implementation wave for IDs whose defining row is allocated to a DESIGN part but not yet ratified.",
   "exceptions": [
     {
       "check": "AUD-KEY-001",
@@ -457,6 +457,61 @@
       "justification": "The MAINT area intentionally leaves AVUI-MAINT-004..015 unused; the allocation gap is recorded in AGENTS_CONTEXT.md (R42) and docs/progress_matrix.md, and file 15's own version record confirms 631 requirements from files 00-14 plus 38 owned by file 15.",
       "disposition": "accepted-documented-gap",
       "owner": "none"
+    },
+    {
+      "check": "AUD-ID-004",
+      "match": {
+        "area": "AGT",
+        "seq_from": 25,
+        "seq_to": 25
+      },
+      "justification": "AVUI-AGT-025 is allocated to DESIGN 20 (participant and job controls); its defining row is ratified in a later implementation wave. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining row lands in a later implementation wave",
+      "owner": "design-implementation waves"
+    },
+    {
+      "check": "AUD-ID-004",
+      "match": {
+        "area": "AGT",
+        "seq_from": 27,
+        "seq_to": 27
+      },
+      "justification": "AVUI-AGT-027 is allocated to DESIGN 20 (participant and job controls); its defining row is ratified in a later implementation wave. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining row lands in a later implementation wave",
+      "owner": "design-implementation waves"
+    },
+    {
+      "check": "AUD-ID-004",
+      "match": {
+        "area": "AGT",
+        "seq_from": 29,
+        "seq_to": 32
+      },
+      "justification": "AVUI-AGT-029…032 are allocated to DESIGN 20 (participant and job controls); their defining rows are ratified in a later implementation wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in a later implementation wave",
+      "owner": "design-implementation waves"
+    },
+    {
+      "check": "AUD-ID-004",
+      "match": {
+        "area": "CMD",
+        "seq_from": 5,
+        "seq_to": 6
+      },
+      "justification": "AVUI-CMD-005/006 are allocated to the DESIGN input/app-framework parts (14/15); their defining rows are ratified in a later implementation wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in a later implementation wave",
+      "owner": "design-implementation waves"
+    },
+    {
+      "check": "AUD-ID-004",
+      "match": {
+        "area": "WID",
+        "seq_from": 37,
+        "seq_to": 68
+      },
+      "justification": "AVUI-WID-037…068 are allocated to the DESIGN widget/input/app-framework parts (13/14/15); their defining rows are ratified in later implementation waves (AVUI-WID-060/061 land in the R1 wave-end change set, re-scoping this entry then). The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed or re-scoped in the same change set that lands defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in later implementation waves",
+      "owner": "design-implementation waves"
     },
     {
       "check": "AUD-REF-001",
