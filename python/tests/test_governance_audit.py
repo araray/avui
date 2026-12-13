@@ -248,10 +248,11 @@ def test_current_corpus_passes() -> None:
 def test_current_corpus_inventory() -> None:
     ledger = run_audit(SPECS_DIR, EXCEPTIONS)
     assert ledger["summary"]["master_files"] == 17
-    # 669 baseline IDs plus AVUI-SER-029, added by accepted ADR-0003 at B00.
-    assert ledger["summary"]["requirements"] == 670
-    assert ledger["summary"]["unique_ids"] == 670
-    assert ledger["summary"]["matrix_rows"] == 670
+    # 685 ratified rows through the R1 implementation wave plus the five
+    # RUN-048/049/050/053/055 rows of the R1 wave-end ratification.
+    assert ledger["summary"]["requirements"] == 690
+    assert ledger["summary"]["unique_ids"] == 690
+    assert ledger["summary"]["matrix_rows"] == 690
     ids = [r["id"] for r in ledger["requirements"]]
     assert len(ids) == len(set(ids))
     assert "AVUI-DOC-001" in ids and "AVUI-TEST-037" in ids

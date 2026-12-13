@@ -47,11 +47,7 @@ def _menu_argument(
 
 
 def _stable_adapter_name(value: object) -> str:
-    valid = (
-        isinstance(value, str)
-        and (not value or _valid_stable_name(value))
-    )
-    if not valid:
+    if not isinstance(value, str) or (value and not _valid_stable_name(value)):
         raise PropertyError(
             "completion adapter name must be empty or a stable name"
         )

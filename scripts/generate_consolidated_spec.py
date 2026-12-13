@@ -26,7 +26,6 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC_DIR = ROOT / "docs" / "specs"
@@ -111,9 +110,42 @@ def _validate(bodies: list[tuple[str, str]]) -> None:
     unknown = {identifier for identifier in cited if identifier not in ledger_ids}
     # Example/alias IDs the governance chapter itself uses non-canonically
     # (legacy document references and the ID-grammar example) are exempt
-    # exactly as the ledger's own audit tolerates them.
-    exempt = {"AVUI-DS-001", "AVUI-REN-043"}
-    genuinely_unknown = unknown - exempt
+    # exactly as the ledger's own audit tolerates them. AVUI-DOC-021 is
+    # the file 15 allocation-remainder prose (no defining row exists by
+    # design), and AVUI-TXT-014 is a DESIGN forward reference inside the
+    # R2-a STY-009 statement that the R3 wave ratifies (no spec-side
+    # allocation exists yet).
+    exempt = {
+        "AVUI-DS-001",
+        "AVUI-REN-043",
+        "AVUI-DOC-021",
+        "AVUI-TXT-014",
+    }
+    # Forward citations of allocated-but-unratified IDs (e.g. AVUI-STY-014
+    # inside the R2-a STY-011 statement) are tolerated exactly as the
+    # ledger's own audit tolerates them: through the AUD-ID-004 gap
+    # exceptions in the shared governance exception registry.
+    exceptions = json.loads(
+        (ROOT / "scripts" / "governance_audit_exceptions.json").read_text("utf-8")
+    )
+    gaps = [
+        (entry["match"]["area"], entry["match"]["seq_from"], entry["match"]["seq_to"])
+        for entry in exceptions.get("exceptions", [])
+        if entry.get("check") == "AUD-ID-004" and "area" in entry.get("match", {})
+    ]
+
+    def _allocated_but_unratified(identifier: str) -> bool:
+        _, area, sequence = identifier.split("-")
+        return any(
+            gap_area == area and seq_from <= int(sequence) <= seq_to
+            for gap_area, seq_from, seq_to in gaps
+        )
+
+    genuinely_unknown = {
+        identifier
+        for identifier in unknown - exempt
+        if not _allocated_but_unratified(identifier)
+    }
     if genuinely_unknown:
         problems.append(
             "IDs outside the ledger: "

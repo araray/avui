@@ -16,10 +16,9 @@ from .theme import (
     GlyphSet,
     StateIndicator,
     StateOverlay,
-    TokenTable,
     select_glyph_set,
 )
-from .tokens import Diagnostic, DiagnosticSeverity
+from .tokens import Diagnostic, DiagnosticSeverity, TokenTable
 
 
 def _engine_argument(
@@ -332,7 +331,7 @@ class StyleEngine:
                 return  # clearing an unscoped subtree is a no-op
             del self._theme_scopes[key]
         else:
-            if registered and current[1] is theme:
+            if registered and current is not None and current[1] is theme:
                 return  # same scope: nothing changes
             if not registered and len(self._theme_scopes) >= MAX_THEME_SCOPES:
                 # Registry full: drop-newest with visible overflow.

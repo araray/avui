@@ -183,7 +183,9 @@ def _resolve_words(
         if attr is not None:
             style = style.merge(Style(attrs=attr))
         elif tokens.contains(word):
-            style = style.merge(tokens.find(word))
+            found = tokens.find(word)
+            if found is not None:
+                style = style.merge(found)
         elif valid_token_name(word) and "." in word:
             unknown.append(("markup.unknown_token", word))
         else:

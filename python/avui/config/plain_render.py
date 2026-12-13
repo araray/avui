@@ -113,11 +113,13 @@ def _inline_theme_names(document: SourceDocument) -> set[str]:
     themes = document.value.get("themes") if isinstance(document.value, dict) else None
     if not isinstance(themes, list):
         return set()
-    return {
-        candidate.get("name")
-        for candidate in themes
-        if isinstance(candidate, dict) and isinstance(candidate.get("name"), str)
-    }
+    names: set[str] = set()
+    for candidate in themes:
+        if isinstance(candidate, dict):
+            name = candidate.get("name")
+            if isinstance(name, str):
+                names.add(name)
+    return names
 
 
 def compile_initial_theme(

@@ -16,6 +16,7 @@ import shutil
 import os
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from pathlib import Path
 
@@ -60,6 +61,27 @@ def _build_install_venv(venv_dir: Path) -> None:
         ]
     )
     venv_python = venv_dir / "bin" / "python"
+    # A venv created from a venv inherits the base interpreter's
+    # site-packages, not the parent's, so the isolated venv cannot provide
+    # the setuptools build backend. The parent environment builds the
+    # distribution into a wheel first; installing a wheel into the
+    # isolated venv needs no build backend at all.
+    wheel_dir = venv_dir / "wheel"
+    _run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "wheel",
+            "--no-deps",
+            "--no-build-isolation",
+            "--no-index",
+            "-w",
+            str(wheel_dir),
+            str(PYTHON_ROOT),
+        ]
+    )
+    (wheel_path,) = sorted(wheel_dir.glob("avui-*.whl"))
     _run(
         [
             sys.executable,
@@ -69,10 +91,25 @@ def _build_install_venv(venv_dir: Path) -> None:
             str(venv_python),
             "install",
             "--no-deps",
-            "--no-build-isolation",
             "--no-index",
             "--ignore-installed",
-            str(PYTHON_ROOT),
+            str(wheel_path),
+        ]
+    )
+    # A venv created from a venv falls back to the base interpreter's
+    # site-packages, not the parent's, so the distribution's runtime
+    # dependencies would not resolve inside the isolated venv. Expose the
+    # parent environment's site-packages through a .pth so the installed
+    # copy resolves them, mirroring the system-site-packages behaviour this
+    # check was designed around.
+    parent_purelib = sysconfig.get_paths()["purelib"]
+    _run(
+        [
+            str(venv_python),
+            "-c",
+            "import pathlib, sysconfig; "
+            "pathlib.Path(sysconfig.get_paths()['purelib'], "
+            f"'_parent_deps.pth').write_text({parent_purelib!r} + chr(10))",
         ]
     )
     _run(
