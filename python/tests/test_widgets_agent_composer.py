@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import gc
+import json
+import os
+from pathlib import Path
 from typing import Any
 import weakref
 
@@ -797,3 +800,237 @@ def test_managed_editor_close_releases_session_and_callback_owner() -> None:
     gc.collect()
     assert owner_ref() is None
     assert session_ref() is None
+
+
+MENTION_CANDIDATES = (
+    AgentCompletionCandidate("@[ada:p-7f3a] ", "Ada", "persona p-7f3a"),
+    AgentCompletionCandidate("@[grace:p-9c21] ", "Grace (review)", "persona p-9c21"),
+    AgentCompletionCandidate("@[tools.lint:p-0042] ", "lint tool", "tool p-0042"),
+)
+
+MENTION_GOLDEN = (
+    Path(__file__).resolve().parents[2]
+    / "tests/golden/composer-mention/mention_transcript.jsonl"
+)
+
+
+def _canonical(record: dict[str, Any]) -> str:
+    return json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def drive_mention_transcript() -> list[str]:
+    """Replay the mention-by-ID flow (WID-069) against the current
+    AgentCompletionRegistry path and return one canonical JSON record per
+    observable step. C++ replays the identical script against the shared
+    golden file, so every value here must stay runtime-neutral: cursor
+    positions are [line_index, grapheme] (never raw line ids, which differ
+    across runtimes) and no paste_region is recorded."""
+    records: list[dict[str, Any]] = []
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    sequence = 0
+
+    def next_sequence() -> int:
+        nonlocal sequence
+        sequence += 1
+        return sequence
+
+    emitter = EventEmitter(next_sequence, clock, "composer-test")
+    commands = CommandRegistry(emitter)
+    router = EventRouter(emitter, commands)
+    diagnostics: list[str] = []
+    events: list[Any] = []
+    completions = AgentCompletionRegistry()
+    captured: list[AgentCompletionRequest] = []
+    held_sinks: list[Any] = []
+    counters = {"cancel": 0}
+
+    def directory_adapter(
+        request: AgentCompletionRequest, sink: Any
+    ) -> None:
+        captured.append(request)
+        sink(AgentCompletionResult.success(MENTION_CANDIDATES))
+        return None
+
+    def async_adapter(request: AgentCompletionRequest, sink: Any) -> Any:
+        captured.append(request)
+        held_sinks.append(sink)
+
+        def cancel() -> None:
+            counters["cancel"] += 1
+
+        return cancel
+
+    def stall_adapter(request: AgentCompletionRequest, sink: Any) -> Any:
+        captured.append(request)
+
+        def cancel() -> None:
+            counters["cancel"] += 1
+
+        return cancel
+
+    for name, adapter in (
+        ("mention.directory", directory_adapter),
+        ("mention.async", async_adapter),
+        ("mention.stall", stall_adapter),
+    ):
+        completions.add(AgentCompletionRegistration(name, "mention", adapter))
+
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            scheduler=scheduler,
+            command_registry=commands,
+            router=router,
+            diagnostic_sink=diagnostics.append,
+            agent_completion_registry=completions,
+            event_sink=events.append,
+        )
+    )
+    composer = AgentComposer(
+        WidgetConfig("composer"),
+        AgentComposerConfig(
+            completion_adapter="mention.directory",
+            completion_budget_ms=25,
+            completion_candidates=2,
+        ),
+    )
+    tree.mount_root(composer)
+    queue.drain()
+    context = CommandContext(target=composer)
+
+    def invoke(name: str, args: dict[str, Any]) -> bool:
+        return (
+            commands.invoke(name, args, context).status is CommandStatus.COMPLETED
+        )
+
+    def position(location: TextLocation) -> list[int]:
+        return [composer.buffer.find_line(location.line_id), location.grapheme]
+
+    def record_draft() -> None:
+        records.append(
+            {
+                "record": "draft",
+                "value": composer.value,
+                "cursor": position(composer.cursor),
+            }
+        )
+
+    def record_request(ok: bool) -> None:
+        request = captured[-1]
+        records.append(
+            {
+                "record": "request",
+                "ok": ok,
+                "id": request.id,
+                "text": request.text,
+                "cursor": position(request.cursor),
+                "budget_ms": request.budget_ms,
+                "candidate_limit": request.candidate_limit,
+            }
+        )
+
+    # A: mention request, candidate truncation, apply over a selection, submit.
+    composer.insert("@")
+    record_draft()
+    composer.insert("ad")
+    record_draft()
+    record_request(invoke("composer.complete", {}))
+    queue.drain()
+    records.append(
+        {
+            "record": "candidates",
+            "entries": [
+                [c.insert_text, c.display, c.detail]
+                for c in composer._completion_candidates
+            ],
+        }
+    )
+    records.append(
+        {
+            "record": "apply",
+            "index": 9,
+            "ok": invoke("composer.completion.apply", {"index": 9}),
+        }
+    )
+    invoke("text.select", {"mode": "all"})
+    begin, end = composer.selection
+    records.append(
+        {"record": "selection", "begin": position(begin), "end": position(end)}
+    )
+    records.append(
+        {
+            "record": "apply",
+            "index": 0,
+            "ok": invoke("composer.completion.apply", {"index": 0}),
+        }
+    )
+    record_draft()
+    composer.insert(" please run the suite")
+    record_draft()
+    invoke("composer.submit", {})
+    submitted = [e for e in events if e.type == "text.submitted"]
+    records.append({"record": "submitted", "value": submitted[-1].payload["value"]})
+    record_draft()
+
+    # B: an edit after the request cancels it; the late result is stale-dropped.
+    composer.properties.assign_config("completion_adapter", "mention.async")
+    composer.insert("@")
+    record_draft()
+    record_request(invoke("composer.complete", {}))
+    composer.insert("x")
+    record_draft()
+    records.append({"record": "request_cancelled", "count": counters["cancel"]})
+    held_sinks[-1](AgentCompletionResult.success(MENTION_CANDIDATES))
+    queue.drain()
+    state = composer.inspect()["agent_composer"]
+    records.append(
+        {
+            "record": "stale_dropped",
+            "value": composer.value,
+            "pending": state["completion_pending"],
+            "results": state["completion_results"],
+        }
+    )
+
+    # C: a stalled adapter times out at the budget and cancels cleanly.
+    composer.properties.assign_config("completion_adapter", "mention.stall")
+    record_request(invoke("composer.complete", {}))
+    clock.advance_ms(25)
+    scheduler.run_due()
+    queue.drain()
+    records.append({"record": "diagnostic", "message": diagnostics[-1]})
+    records.append({"record": "request_cancelled", "count": counters["cancel"]})
+
+    # D: an unregistered adapter name is diagnosed, never started.
+    composer.properties.assign_config("completion_adapter", "mention.missing")
+    records.append({"record": "request", "ok": invoke("composer.complete", {})})
+    records.append({"record": "diagnostic", "message": diagnostics[-1]})
+
+    # E: final state, minus paste_region (it embeds runtime-specific line ids).
+    state = composer.inspect()["agent_composer"]
+    state.pop("paste_region")
+    records.append({"record": "state", **state})
+
+    return [_canonical(record) for record in records]
+
+
+def test_mention_transcript_is_deterministic_and_matches_shared_golden() -> None:
+    first = drive_mention_transcript()
+    second = drive_mention_transcript()
+    assert first == second, "mention transcript must be byte-stable across runs"
+    assert len(first) >= 20
+
+    actual = "".join(line + "\n" for line in first)
+    if os.environ.get("AVUI_UPDATE_GOLDEN") == "1":
+        MENTION_GOLDEN.parent.mkdir(parents=True, exist_ok=True)
+        MENTION_GOLDEN.write_text(actual, encoding="utf-8")
+    assert MENTION_GOLDEN.exists(), (
+        "missing composer mention golden; regenerate with AVUI_UPDATE_GOLDEN=1"
+    )
+    expected = MENTION_GOLDEN.read_text(encoding="utf-8")
+    assert actual == expected, (
+        "composer mention transcript diverged from the shared golden "
+        f"{MENTION_GOLDEN} (regenerate with AVUI_UPDATE_GOLDEN=1)"
+    )

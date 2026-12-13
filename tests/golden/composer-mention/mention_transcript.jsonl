@@ -1,0 +1,22 @@
+{"cursor":[0,1],"record":"draft","value":"@"}
+{"cursor":[0,3],"record":"draft","value":"@ad"}
+{"budget_ms":25,"candidate_limit":2,"cursor":[0,3],"id":1,"ok":true,"record":"request","text":"@ad"}
+{"entries":[["@[ada:p-7f3a] ","Ada","persona p-7f3a"],["@[grace:p-9c21] ","Grace (review)","persona p-9c21"]],"record":"candidates"}
+{"index":9,"ok":false,"record":"apply"}
+{"begin":[0,0],"end":[0,3],"record":"selection"}
+{"index":0,"ok":true,"record":"apply"}
+{"cursor":[0,14],"record":"draft","value":"@[ada:p-7f3a] "}
+{"cursor":[0,35],"record":"draft","value":"@[ada:p-7f3a]  please run the suite"}
+{"record":"submitted","value":"@[ada:p-7f3a]  please run the suite"}
+{"cursor":[0,0],"record":"draft","value":""}
+{"cursor":[0,1],"record":"draft","value":"@"}
+{"budget_ms":25,"candidate_limit":2,"cursor":[0,1],"id":2,"ok":true,"record":"request","text":"@"}
+{"cursor":[0,2],"record":"draft","value":"@x"}
+{"count":1,"record":"request_cancelled"}
+{"pending":false,"record":"stale_dropped","results":[],"value":"@x"}
+{"budget_ms":25,"candidate_limit":2,"cursor":[0,2],"id":3,"ok":true,"record":"request","text":"@x"}
+{"message":"agent-composer.complete: request timed out","record":"diagnostic"}
+{"count":2,"record":"request_cancelled"}
+{"ok":false,"record":"request"}
+{"message":"agent-composer.complete: unknown registered adapter 'mention.missing'","record":"diagnostic"}
+{"completion_adapter":"mention.missing","completion_budget_ms":25,"completion_candidates_limit":2,"completion_pending":false,"completion_results":[],"draft_restored":false,"dropped_completion_results":0,"dropped_submission_results":0,"external_editor":false,"highlight_transform":"","history_capacity":500,"history_position":null,"history_size":1,"max_paste_bytes":262144,"persist_draft":false,"persist_history":true,"record":"state","redo_depth":0,"rejected_pastes":0,"stripped_paste_codepoints":0,"submission_pending":false,"submission_timeout_ms":30000,"submission_timeouts":0,"template_registry":false,"undo_bytes":8388608,"undo_capacity":100,"undo_depth":7}

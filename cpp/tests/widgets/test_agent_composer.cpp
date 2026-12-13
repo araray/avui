@@ -2,16 +2,31 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <avui/commands/commands.hpp>
 #include <avui/data/transforms.hpp>
+#include <avui/layout/engine.hpp>
+#include <avui/runtime/event.hpp>
 #include <avui/runtime/scheduler.hpp>
+#include <avui/style/engine.hpp>
+#include <avui/style/theme.hpp>
+#include <avui/tags/index.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_composer.hpp>
 #include <avui/widgets/builtins.hpp>
+
+#include "../golden/golden_harness.hpp"
+
+#ifndef AVUI_SOURCE_DIR
+#define AVUI_SOURCE_DIR "../.."
+#endif
 
 namespace avui::widgets::test {
 namespace {
@@ -523,6 +538,345 @@ TEST(AgentComposer, EvictedSubmissionCompletionTimesOutAndRestoresComposer) {
                                       std::string::npos;
                            }),
               diagnostics.end());
+}
+
+// WID-069 migration guard: replay the mention-by-ID flow against the current
+// AgentCompletionRegistry path and byte-compare the canonical record stream
+// against the golden shared with the Python runtime. Cursor positions are
+// recorded as [line_index, grapheme] because raw line ids differ across
+// runtimes, and no paste_region is recorded for the same reason.
+std::vector<AgentCompletionCandidate> mention_candidates() {
+    return {
+        {"@[ada:p-7f3a] ", "Ada", "persona p-7f3a"},
+        {"@[grace:p-9c21] ", "Grace (review)", "persona p-9c21"},
+        {"@[tools.lint:p-0042] ", "lint tool", "tool p-0042"},
+    };
+}
+
+void expect_transcript_golden(const std::vector<std::string>& lines) {
+    std::string actual;
+    for (const std::string& line : lines) {
+        actual += line;
+        actual += '\n';
+    }
+    const std::string path =
+        std::string(AVUI_SOURCE_DIR) +
+        "/tests/golden/composer-mention/mention_transcript.jsonl";
+    const char* update = std::getenv("AVUI_UPDATE_GOLDEN");
+    if (update != nullptr && std::string(update) == "1") {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out.good()) << "cannot write golden file " << path;
+        out << actual;
+        return;
+    }
+    std::ifstream in(path, std::ios::binary);
+    ASSERT_TRUE(in.good()) << "missing golden file " << path
+                           << " (regenerate with AVUI_UPDATE_GOLDEN=1)";
+    std::ostringstream expected;
+    expected << in.rdbuf();
+    EXPECT_EQ(actual, expected.str())
+        << "composer mention transcript diverged from " << path
+        << " (regenerate with AVUI_UPDATE_GOLDEN=1)";
+}
+
+void drive_mention_transcript(std::vector<std::string>& lines) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    std::uint64_t sequence = 0;
+    EventEmitter emitter{[&sequence] { return ++sequence; }, clock,
+                         "composer-test"};
+    commands::CommandRegistry commands(emitter);
+    AgentCompletionRegistry completions;
+    std::vector<AgentCompletionRequest> requests;
+    std::vector<AgentCompletionRegistry::Sink> held_sinks;
+    std::vector<Event> widget_events;
+    std::vector<std::string> diagnostics;
+    int cancelled = 0;
+    const std::vector<AgentCompletionCandidate> candidates = mention_candidates();
+    std::string error;
+
+    ASSERT_TRUE(completions.add(
+        {"mention.directory", "mention",
+         [&requests, &candidates](const AgentCompletionRequest& request,
+                                  AgentCompletionRegistry::Sink sink) {
+             requests.push_back(request);
+             sink(AgentCompletionResult::success(candidates));
+             return AgentCompletionRegistry::Cancel{};
+         }},
+        &error))
+        << error;
+    ASSERT_TRUE(completions.add(
+        {"mention.async", "mention",
+         [&requests, &held_sinks, &cancelled](
+             const AgentCompletionRequest& request,
+             AgentCompletionRegistry::Sink sink) {
+             requests.push_back(request);
+             held_sinks.push_back(std::move(sink));
+             return AgentCompletionRegistry::Cancel(
+                 [&cancelled] { ++cancelled; });
+         }},
+        &error))
+        << error;
+    ASSERT_TRUE(completions.add(
+        {"mention.stall", "mention",
+         [&requests, &cancelled](const AgentCompletionRequest& request,
+                                 AgentCompletionRegistry::Sink) {
+             requests.push_back(request);
+             return AgentCompletionRegistry::Cancel(
+                 [&cancelled] { ++cancelled; });
+         }},
+        &error))
+        << error;
+
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    tree_config.scheduler = &scheduler;
+    tree_config.commands = &commands;
+    tree_config.emitter = &emitter;
+    tree_config.agent_completions = &completions;
+    tree_config.diagnostic_sink = [&diagnostics](std::string message) {
+        diagnostics.push_back(std::move(message));
+    };
+    tree_config.widget_event_sink = [&widget_events](const Event& event) {
+        widget_events.push_back(event);
+    };
+    WidgetTree tree(std::move(tree_config));
+    AgentComposerConfig options;
+    options.completion_adapter = "mention.directory";
+    options.completion_budget_ms = 25;
+    options.completion_candidates = 2;
+    auto owner = std::make_unique<AgentComposer>(config("composer"), options);
+    AgentComposer& composer =
+        static_cast<AgentComposer&>(tree.mount_root(std::move(owner)));
+    queue.drain();
+    commands::CommandContext context;
+    context.target = &composer;
+
+    auto invoke = [&commands, &context](const char* name, nlohmann::json args) {
+        return commands.invoke(name, std::move(args), context).status ==
+               commands::CommandStatus::Completed;
+    };
+    auto position = [&composer](const TextLocation& location) {
+        return nlohmann::json::array(
+            {composer.buffer().find_line(location.line_id).value(),
+             location.grapheme});
+    };
+    auto record_draft = [&] {
+        lines.push_back(nlohmann::json{
+            {"record", "draft"},
+            {"value", composer.value()},
+            {"cursor", position(composer.cursor())},
+        }.dump());
+    };
+    auto record_request = [&](bool ok) {
+        const AgentCompletionRequest& request = requests.back();
+        lines.push_back(nlohmann::json{
+            {"record", "request"},
+            {"ok", ok},
+            {"id", request.id},
+            {"text", request.text},
+            {"cursor", position(request.cursor)},
+            {"budget_ms", request.budget_ms},
+            {"candidate_limit", request.candidate_limit},
+        }.dump());
+    };
+
+    // A: mention request, candidate truncation, apply over a selection, submit.
+    composer.insert("@");
+    record_draft();
+    composer.insert("ad");
+    record_draft();
+    record_request(invoke("composer.complete", nlohmann::json::object()));
+    queue.drain();
+    nlohmann::json entries = nlohmann::json::array();
+    for (const AgentCompletionCandidate& candidate :
+         composer.completion_candidates()) {
+        entries.push_back(nlohmann::json::array(
+            {candidate.insert_text, candidate.display, candidate.detail}));
+    }
+    lines.push_back(nlohmann::json{
+        {"record", "candidates"},
+        {"entries", std::move(entries)},
+    }.dump());
+    lines.push_back(nlohmann::json{
+        {"record", "apply"},
+        {"index", 9},
+        {"ok", invoke("composer.completion.apply", {{"index", 9}})},
+    }.dump());
+    invoke("text.select", {{"mode", "all"}});
+    const std::pair<TextLocation, TextLocation> selection = composer.selection();
+    lines.push_back(nlohmann::json{
+        {"record", "selection"},
+        {"begin", position(selection.first)},
+        {"end", position(selection.second)},
+    }.dump());
+    lines.push_back(nlohmann::json{
+        {"record", "apply"},
+        {"index", 0},
+        {"ok", invoke("composer.completion.apply", {{"index", 0}})},
+    }.dump());
+    record_draft();
+    composer.insert(" please run the suite");
+    record_draft();
+    invoke("composer.submit", nlohmann::json::object());
+    std::string submitted_value;
+    for (const Event& event : widget_events) {
+        if (event.type == "text.submitted") {
+            submitted_value = event.payload.at("value").get<std::string>();
+        }
+    }
+    lines.push_back(nlohmann::json{
+        {"record", "submitted"},
+        {"value", submitted_value},
+    }.dump());
+    record_draft();
+
+    // B: an edit after the request cancels it; the late result is dropped.
+    composer.properties().assign_config("completion_adapter", "mention.async");
+    composer.insert("@");
+    record_draft();
+    record_request(invoke("composer.complete", nlohmann::json::object()));
+    composer.insert("x");
+    record_draft();
+    lines.push_back(nlohmann::json{
+        {"record", "request_cancelled"},
+        {"count", cancelled},
+    }.dump());
+    held_sinks.back()(AgentCompletionResult::success(candidates));
+    queue.drain();
+    nlohmann::json stale_state = composer.inspect().at("agent_composer");
+    lines.push_back(nlohmann::json{
+        {"record", "stale_dropped"},
+        {"value", composer.value()},
+        {"pending", stale_state.at("completion_pending")},
+        {"results", stale_state.at("completion_results")},
+    }.dump());
+
+    // C: a stalled adapter times out at the budget and cancels cleanly.
+    composer.properties().assign_config("completion_adapter", "mention.stall");
+    record_request(invoke("composer.complete", nlohmann::json::object()));
+    clock.advance_ms(25);
+    scheduler.run_due();
+    queue.drain();
+    lines.push_back(nlohmann::json{
+        {"record", "diagnostic"},
+        {"message", diagnostics.back()},
+    }.dump());
+    lines.push_back(nlohmann::json{
+        {"record", "request_cancelled"},
+        {"count", cancelled},
+    }.dump());
+
+    // D: an unregistered adapter name is diagnosed, never started.
+    composer.properties().assign_config("completion_adapter",
+                                        "mention.missing");
+    lines.push_back(nlohmann::json{
+        {"record", "request"},
+        {"ok", invoke("composer.complete", nlohmann::json::object())},
+    }.dump());
+    lines.push_back(nlohmann::json{
+        {"record", "diagnostic"},
+        {"message", diagnostics.back()},
+    }.dump());
+
+    // E: final state, minus paste_region (runtime-specific line ids).
+    nlohmann::json state = composer.inspect().at("agent_composer");
+    state.erase("paste_region");
+    state["record"] = "state";
+    lines.push_back(state.dump());
+}
+
+TEST(AgentComposer, MentionTranscriptMatchesSharedGolden) {
+    std::vector<std::string> first;
+    drive_mention_transcript(first);
+    std::vector<std::string> second;
+    drive_mention_transcript(second);
+    EXPECT_EQ(first, second)
+        << "mention transcript must be byte-stable across runs";
+    ASSERT_GE(first.size(), 20u);
+    expect_transcript_golden(first);
+}
+
+backend::CapabilityProfile composer_golden_caps() {
+    backend::CapabilityProfile profile;
+    profile.color.level = ColorLevel::TrueColor;
+    profile.unicode.utf8 = true;
+    return profile;
+}
+
+TEST(AgentComposerGolden, MentionCompletionHintReachesHeadlessDisplayList) {
+    golden::Harness harness({40, 6});
+    AgentCompletionRegistry completions;
+    const std::vector<AgentCompletionCandidate> candidates = mention_candidates();
+    std::string error;
+    ASSERT_TRUE(completions.add(
+        {"mention.directory", "mention",
+         [&candidates](const AgentCompletionRequest&,
+                        AgentCompletionRegistry::Sink sink) {
+             sink(AgentCompletionResult::success(candidates));
+             return AgentCompletionRegistry::Cancel{};
+         }},
+        &error))
+        << error;
+
+    Scheduler scheduler(harness.clock(), harness.app().queue());
+    tags::TagIndex tag_index;
+    style::Theme theme;
+    theme.name = "agent-composer-golden";
+    theme.version = "1.0.0";
+    theme.defaults.fg =
+        style::ColorRef{Color::rgb(210, 220, 230), std::nullopt};
+    tags::TypeRegistry types;
+    types.register_type("View");
+    types.register_type("AgentComposer");
+    types.register_type("TextArea");
+    style::ThemeCompileResult compiled = style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    style::StyleEngine styles(std::move(*compiled.theme),
+                              composer_golden_caps());
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+
+    WidgetTree::Config tree_config;
+    tree_config.queue = &harness.app().queue();
+    tree_config.tag_index = &tag_index;
+    tree_config.style_engine = &styles;
+    tree_config.pipeline = &harness.pipeline();
+    tree_config.emitter = &harness.emitter();
+    tree_config.scheduler = &scheduler;
+    tree_config.agent_completions = &completions;
+    tree_config.address_prefix = "avui://app/golden/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+    AgentComposerConfig options;
+    options.completion_adapter = "mention.directory";
+    options.completion_budget_ms = 25;
+    options.completion_candidates = 2;
+    auto owner = std::make_unique<AgentComposer>(config("composer"), options);
+    AgentComposer& composer =
+        static_cast<AgentComposer&>(tree.mount_root(std::move(owner)));
+    harness.pipeline().set_style_engine(&styles);
+    harness.pipeline().set_layout_root(&composer, &layout);
+    harness.app().drain(128);
+
+    auto commit_frame = [&] {
+        harness.advance_ms(34);
+        ASSERT_TRUE(harness.render());
+        tree.note_frame_committed();
+        harness.app().drain(128);
+    };
+
+    commit_frame();
+    composer.insert("@");
+    commit_frame();
+    composer.insert("ad");
+    commit_frame();
+    composer.request_completion();
+    harness.app().drain(128);
+    commit_frame();
+    composer.select_all();
+    composer.apply_completion(0);
+    commit_frame();
+    harness.expect_golden("m4_agent_composer_mention");
 }
 
 } // namespace
