@@ -556,6 +556,22 @@ class CpuWorkerFacility:
     ) -> _R:
         """Execute one importable synchronous callable in an isolated process."""
 
+        return await self._run_cpu(
+            function,
+            cast(tuple[object, ...], args),
+            cast(dict[str, object], kwargs),
+        )
+
+    async def _run_cpu(
+        self,
+        function: Callable[..., object],
+        args: tuple[object, ...],
+        kwargs: dict[str, object],
+        *,
+        state_sink: Callable[[], None] | None = None,
+    ) -> object:
+        """Execute one prepared CPU call, optionally notifying on activation."""
+
         loop, scope = self._ensure_active()
         wake_callback = scope.on_cancel(self._wake_capacity_waiters)
         try:
@@ -567,8 +583,8 @@ class CpuWorkerFacility:
         try:
             request = await self._prepare_request(
                 function,
-                cast(tuple[object, ...], args),
-                cast(dict[str, object], kwargs),
+                args,
+                kwargs,
                 self._config.payload_limit,
             )
         except CpuProtocolError as error:
@@ -621,6 +637,8 @@ class CpuWorkerFacility:
                 self._counters,
                 active=self._counters.active + 1,
             )
+            if state_sink is not None:
+                state_sink()
             call.process = await self._spawn()
             payload = await self._exchange(call.process, request)
             result = await self._parse_response(payload, self._config.payload_limit)

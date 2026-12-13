@@ -169,7 +169,7 @@ async def _cancel_active_wait(backend: AnsiVtBackend) -> bool:
     return False
 
 
-def _forced_error_case() -> dict[str, object]:
+async def _forced_error_case() -> dict[str, object]:
     """Input, active-operation cancel, forced error, restoration via VtScreen.
 
     The forced error is injected deterministically: the backend is built

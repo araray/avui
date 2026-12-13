@@ -24,8 +24,13 @@ from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.core import Rect, Size
 from avui.errors import AvuiError, validate_error_record
 from avui.render import FramePipeline, Paintable, Painter
-from avui.runtime import RuntimeSession, RuntimeSessionConfig
-from avui.runtime import RuntimeSuspensionHooks
+from avui.runtime import (
+    Application,
+    RuntimeSession,
+    RuntimeSessionConfig,
+    RuntimeSuspensionHooks,
+    VirtualClock,
+)
 from avui.runtime.print_above import (
     MAX_PRINT_ABOVE_LINE_BYTES,
     MAX_PRINT_ABOVE_QUEUE,

@@ -40,7 +40,6 @@ from .worker_types import (
     WorkerEventCounters,
     WorkerEventObserver,
     WorkerLifecycleRecord,
-    WorkerSnapshot,
     WorkerState,
     worker_group_text,
     worker_name_text,
@@ -650,8 +649,6 @@ class ApplicationWorkers:
                 self._apply_transition(call, WorkerState.FAILED, "error")
             else:
                 self._apply_transition(call, WorkerState.COMPLETED)
-        if call.cancelled:
-            return
         if error is not None:
             if not call.future.done():
                 call.future.set_exception(error)

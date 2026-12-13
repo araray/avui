@@ -1,0 +1,4 @@
+{"line":"queued one","record":"print_above"}
+{"line":"queued two","record":"print_above"}
+{"line":"queued three","record":"print_above"}
+{"height":6,"plain_text":"resumed\n\n\n\n\n","record":"restored_frame","width":24}

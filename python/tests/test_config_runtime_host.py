@@ -102,6 +102,7 @@ from avui.widgets import (
     TranscriptRole,
 )
 import avui.config.runtime_host as runtime_host_module
+from avui.errors import AvuiError
 
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -3291,3 +3292,63 @@ views:
         )
     assert captured.value.environment_error
     assert not backend.initialized
+
+
+def test_print_above_command_emits_through_host_sinks() -> None:
+    loaded = load_fully_validated_app(EXAMPLES / "hello.yaml")
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+
+    written: list[str] = []
+    failures: list[AvuiError] = []
+    hosts: list[DeclarativeRuntimeHost] = []
+
+    def activity() -> None:
+        host = hosts[0]
+        emitted = host.commands.invoke(
+            "app.print_above", {"text": "agent says hello"}, CommandContext()
+        )
+        assert emitted.status is CommandStatus.COMPLETED
+
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        EXAMPLES / "hello.yaml",
+        RuntimeHostConfig(
+            activate_providers=False,
+            force_ascii=True,
+            session=RuntimeSessionConfig(
+                print_above_sink=written.append,
+                print_above_failure_sink=failures.append,
+            ),
+            suspension_activity=activity,
+        ),
+        HeadlessBackend(HeadlessConfig(Size(80, 20))),
+    )
+    hosts.append(host)
+    host.start()
+    assert host.application.state is AppState.RUNNING
+
+    # Outside a managed suspension the command fails structured, performs
+    # zero terminal writes, and reports exactly one failure (AVUI-CMD-007).
+    denied = host.commands.invoke(
+        "app.print_above", {"text": "orphan line"}, CommandContext()
+    )
+    assert denied.status is CommandStatus.FAILED
+    assert written == []
+    assert len(failures) == 1
+    assert failures[0].code == "runtime.print_above.wrong_context"
+    assert any(
+        diagnostic.startswith(
+            "print-above failure runtime.print_above.wrong_context"
+        )
+        for diagnostic in host.diagnostics
+    )
+
+    # Inside the managed suspension the line reaches the injected sink.
+    resumed = host.commands.invoke("app.suspend", None, CommandContext())
+    assert resumed.status is CommandStatus.COMPLETED
+    assert written == ["agent says hello"]
+    assert len(failures) == 1
+    assert host.application.state is AppState.RUNNING
+    host.close()
