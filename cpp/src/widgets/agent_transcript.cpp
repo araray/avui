@@ -37,8 +37,30 @@ std::string bounded_metadata(std::string_view value, std::size_t maximum,
     return safe;
 }
 
+bool valid_speaker_kind(SpeakerKind kind) noexcept {
+    switch (kind) {
+    case SpeakerKind::Owner:
+    case SpeakerKind::Persona:
+    case SpeakerKind::Delegated:
+    case SpeakerKind::Tool: return true;
+    }
+    return false;
+}
+
 std::string status_label(TranscriptStatus status) {
     return std::string(to_string(status));
+}
+
+nlohmann::json speaker_json(const std::optional<TranscriptSpeaker>& speaker) {
+    if (!speaker.has_value()) {
+        return nullptr;
+    }
+    return {{"speaker_id", speaker->speaker_id},
+            {"label", speaker->label},
+            {"kind", to_string(speaker->kind)},
+            {"generation", speaker->generation.has_value()
+                                ? nlohmann::json(*speaker->generation)
+                                : nlohmann::json(nullptr)}};
 }
 
 } // namespace
@@ -98,6 +120,35 @@ transcript_timestamp_mode_from_string(std::string_view value) noexcept {
     if (value == "absolute") return TranscriptTimestampMode::Absolute;
     if (value == "relative") return TranscriptTimestampMode::Relative;
     return std::nullopt;
+}
+
+const char* to_string(SpeakerKind kind) noexcept {
+    switch (kind) {
+    case SpeakerKind::Owner: return "owner";
+    case SpeakerKind::Persona: return "persona";
+    case SpeakerKind::Delegated: return "delegated";
+    case SpeakerKind::Tool: return "tool";
+    }
+    return "persona";
+}
+
+std::optional<SpeakerKind>
+speaker_kind_from_string(std::string_view value) noexcept {
+    if (value == "owner") return SpeakerKind::Owner;
+    if (value == "persona") return SpeakerKind::Persona;
+    if (value == "delegated") return SpeakerKind::Delegated;
+    if (value == "tool") return SpeakerKind::Tool;
+    return std::nullopt;
+}
+
+std::string_view speaker_kind_marker(SpeakerKind kind) noexcept {
+    switch (kind) {
+    case SpeakerKind::Owner: return "[*]";
+    case SpeakerKind::Persona: return "[p]";
+    case SpeakerKind::Delegated: return "[d]";
+    case SpeakerKind::Tool: return "[t]";
+    }
+    return "[p]";
 }
 
 AgentTranscriptModel::AgentTranscriptModel(AgentTranscriptConfig config)
@@ -267,7 +318,8 @@ void AgentTranscriptModel::notify(TranscriptChange change) {
 std::uint64_t AgentTranscriptModel::append_block(
     TranscriptRole role, std::string content, std::int64_t timestamp_ms,
     TranscriptStatus status, std::string tool_name, std::string call_id,
-    std::string error_digest, std::string trace_id) {
+    std::string error_digest, std::string trace_id,
+    std::optional<TranscriptSpeaker> speaker) {
     if (timestamp_ms < 0) {
         throw std::invalid_argument(
             "agent transcript timestamp must be non-negative");
@@ -279,6 +331,16 @@ std::uint64_t AgentTranscriptModel::append_block(
     if (status == TranscriptStatus::InterruptedGap) {
         throw std::invalid_argument(
             "interrupted-gap blocks must be created by append_gap");
+    }
+    if (speaker.has_value()) {
+        if (!valid_speaker_kind(speaker->kind)) {
+            throw std::invalid_argument(
+                "transcript speaker kind must be SpeakerKind");
+        }
+        speaker->speaker_id = bounded_metadata(speaker->speaker_id, 256,
+                                               "transcript speaker ID", false);
+        speaker->label = bounded_metadata(speaker->label, 128,
+                                         "transcript speaker label", false);
     }
     if (role == TranscriptRole::Tool) {
         tool_name = bounded_metadata(tool_name, 256, "tool name", false);
@@ -308,7 +370,9 @@ std::uint64_t AgentTranscriptModel::append_block(
                                       std::move(trace_id),
                                       std::move(error_digest),
                                       std::nullopt,
-                                      std::nullopt});
+                                      std::nullopt,
+                                      true,
+                                      std::move(speaker)});
     retained_bytes_ += blocks_.back().content.size();
     retained_lines_ += line_count(blocks_.back().content);
     if (blocks_.back().truncated) {
@@ -363,7 +427,9 @@ std::uint64_t AgentTranscriptModel::append_gap(
                                       {},
                                       {},
                                       from_sequence,
-                                      to_sequence});
+                                      to_sequence,
+                                      true,
+                                      std::nullopt});
     retained_bytes_ += blocks_.back().content.size();
     retained_lines_ += line_count(blocks_.back().content);
     if (blocks_.back().truncated) {
@@ -514,6 +580,7 @@ nlohmann::json AgentTranscriptModel::inspect() const {
                            ? nlohmann::json(*selected.gap_to)
                            : nlohmann::json(nullptr)},
             {"content_available", selected.content_available},
+            {"speaker", speaker_json(selected.speaker)},
         });
     }
     return {{"capacity", config_.capacity},
@@ -572,7 +639,12 @@ nlohmann::json AgentTranscriptModel::persistence_content() const {
     nlohmann::json content = nlohmann::json::array();
     for (const TranscriptBlock& block : blocks_) {
         if (block.content_available) {
-            content.push_back({{"id", block.id}, {"text", block.content}});
+            nlohmann::json item = {{"id", block.id},
+                                    {"text", block.content}};
+            if (block.speaker.has_value()) {
+                item["speaker"] = speaker_json(block.speaker);
+            }
+            content.push_back(std::move(item));
         }
     }
     return content;
@@ -618,17 +690,27 @@ void AgentTranscriptModel::restore_persistence(
     }
 
     std::map<std::uint64_t, std::string> contents;
+    std::map<std::uint64_t, TranscriptSpeaker> speakers;
     if (!content.is_null()) {
         if (!content.is_array() || content.size() > config_.capacity) {
             throw std::invalid_argument(
                 "agent transcript persistence content has invalid shape");
         }
         for (const nlohmann::json& item : content) {
-            if (!item.is_object() || item.size() != 2 ||
-                !item.contains("id") || !item.contains("text") ||
-                !item.at("text").is_string()) {
+            const bool legacy_shape =
+                item.is_object() && item.size() == 2 &&
+                item.contains("id") && item.contains("text");
+            const bool attributed_shape =
+                item.is_object() && item.size() == 3 &&
+                item.contains("id") && item.contains("text") &&
+                item.contains("speaker");
+            if (!legacy_shape && !attributed_shape) {
                 throw std::invalid_argument(
                     "agent transcript persistence content has invalid shape");
+            }
+            if (!item.at("text").is_string()) {
+                throw std::invalid_argument(
+                    "agent transcript persistence content has invalid entry");
             }
             const std::uint64_t id =
                 unsigned_value(item.at("id"), "content id");
@@ -639,6 +721,54 @@ void AgentTranscriptModel::restore_persistence(
                 throw std::invalid_argument(
                     "agent transcript persistence content has invalid entry");
             }
+            if (!attributed_shape) {
+                continue;
+            }
+            const nlohmann::json& raw_speaker = item.at("speaker");
+            const std::set<std::string> speaker_keys = {
+                "speaker_id", "label", "kind", "generation"};
+            if (!raw_speaker.is_object() ||
+                raw_speaker.size() != speaker_keys.size() ||
+                !std::all_of(speaker_keys.begin(), speaker_keys.end(),
+                              [&raw_speaker](const std::string& key) {
+                                  return raw_speaker.contains(key);
+                              })) {
+                throw std::invalid_argument(
+                    "agent transcript persistence content speaker has invalid shape");
+            }
+            if (!raw_speaker.at("kind").is_string()) {
+                throw std::invalid_argument(
+                    "agent transcript persistence content speaker kind is invalid");
+            }
+            const auto kind = speaker_kind_from_string(
+                raw_speaker.at("kind").get_ref<const std::string&>());
+            if (!kind.has_value()) {
+                throw std::invalid_argument(
+                    "agent transcript persistence content speaker kind is invalid");
+            }
+            std::optional<std::uint64_t> generation;
+            if (!raw_speaker.at("generation").is_null()) {
+                generation = unsigned_value(raw_speaker.at("generation"),
+                                            "content.speaker.generation");
+            }
+            if (!raw_speaker.at("speaker_id").is_string() ||
+                !raw_speaker.at("label").is_string()) {
+                throw std::invalid_argument(
+                    "agent transcript persistence content speaker has invalid shape");
+            }
+            const std::string speaker_id = bounded_metadata(
+                raw_speaker.at("speaker_id").get<std::string>(), 256,
+                "transcript speaker ID", false);
+            const std::string label = bounded_metadata(
+                raw_speaker.at("label").get<std::string>(), 128,
+                "transcript speaker label", false);
+            if (speaker_id != raw_speaker.at("speaker_id").get<std::string>() ||
+                label != raw_speaker.at("label").get<std::string>()) {
+                throw std::invalid_argument(
+                    "agent transcript persistence content speaker is not sanitized");
+            }
+            speakers.emplace(id, TranscriptSpeaker{speaker_id, label, *kind,
+                                                  generation});
         }
     }
 
@@ -757,7 +887,10 @@ void AgentTranscriptModel::restore_persistence(
             std::move(error_digest),
             gap_from,
             gap_to,
-            available});
+            available,
+            available && speakers.count(id) != 0
+                ? speakers.at(id)
+                : std::optional<TranscriptSpeaker>(std::nullopt)});
         ++role_counts[std::string(to_string(*role))];
     }
     for (const auto& [id, value] : contents) {
@@ -815,10 +948,10 @@ AgentTranscriptStream::AgentTranscriptStream(
     AgentTranscriptModel& model, TranscriptRole role,
     std::int64_t timestamp_ms, std::string tool_name, std::string call_id,
     std::int64_t frame_ms, data::StreamSequencer::Config sequencer,
-    std::string trace_id)
+    std::string trace_id, std::optional<TranscriptSpeaker> speaker)
     : model_(model), role_(role), timestamp_ms_(timestamp_ms),
       tool_name_(std::move(tool_name)), call_id_(std::move(call_id)),
-      trace_id_(std::move(trace_id)),
+      trace_id_(std::move(trace_id)), speaker_(std::move(speaker)),
       tokens_(data::RecordBuffer(64), frame_ms), sequencer_(sequencer) {
     if (role_ != TranscriptRole::Assistant && role_ != TranscriptRole::Tool) {
         throw std::invalid_argument(
@@ -826,7 +959,7 @@ AgentTranscriptStream::AgentTranscriptStream(
     }
     active_block_id_ = model_.append_block(
         role_, {}, timestamp_ms_, TranscriptStatus::Streaming, tool_name_,
-        call_id_, {}, trace_id_);
+        call_id_, {}, trace_id_, speaker_);
 }
 
 void AgentTranscriptStream::drain_batches() {
@@ -850,7 +983,7 @@ void AgentTranscriptStream::split_for_gap(const nlohmann::json& marker,
                       marker.at("to").get<std::uint64_t>(), timestamp_ms_);
     active_block_id_ = model_.append_block(
         role_, {}, timestamp_ms_, TranscriptStatus::Streaming, tool_name_,
-        call_id_, {}, trace_id_);
+        call_id_, {}, trace_id_, speaker_);
 }
 
 void AgentTranscriptStream::process(std::vector<nlohmann::json> records,
@@ -1111,6 +1244,19 @@ std::string AgentTranscript::render_header(const TranscriptBlock& block) const {
             header += " trace=" + block.trace_id;
         }
     }
+    if (block.speaker.has_value()) {
+        std::string display = block.speaker->label;
+        if (duplicate_speaker_labels_.count(block.speaker->label) != 0) {
+            const std::string& identifier = block.speaker->speaker_id;
+            display +=
+                "#" + identifier.substr(identifier.size() < 4
+                                            ? 0
+                                            : identifier.size() - 4);
+        }
+        header += " ";
+        header += speaker_kind_marker(block.speaker->kind);
+        header += " " + display;
+    }
     header += " [" + status_label(block.status) + "] " +
               render_timestamp(block.timestamp_ms, timestamp_mode(), origin);
     if (!block.error_digest.empty()) {
@@ -1134,12 +1280,50 @@ std::string AgentTranscript::render_body(const TranscriptBlock& block) const {
            " lines)";
 }
 
+void AgentTranscript::note_speaker_label(std::uint64_t block_id,
+                                          const std::string& label) {
+    const auto previous = speaker_labels_.find(block_id);
+    if (previous != speaker_labels_.end() && previous->second == label) {
+        return;
+    }
+    if (previous != speaker_labels_.end()) {
+        forget_speaker_label(block_id);
+    }
+    speaker_labels_[block_id] = label;
+    const std::size_t count = ++speaker_label_counts_[label];
+    if (count >= 2) {
+        duplicate_speaker_labels_.insert(label);
+    }
+}
+
+void AgentTranscript::forget_speaker_label(std::uint64_t block_id) {
+    const auto recorded = speaker_labels_.find(block_id);
+    if (recorded == speaker_labels_.end()) {
+        return;
+    }
+    const std::string label = recorded->second;
+    speaker_labels_.erase(recorded);
+    const auto counted = speaker_label_counts_.find(label);
+    const std::size_t count = counted->second - 1;
+    if (count != 0) {
+        counted->second = count;
+    } else {
+        speaker_label_counts_.erase(counted);
+    }
+    if (count < 2) {
+        duplicate_speaker_labels_.erase(label);
+    }
+}
+
 void AgentTranscript::append_projection(const TranscriptBlock& block) {
     if (!header_lines_.empty() || !buffer().empty()) {
         buffer().append_bytes("\n");
     }
     const std::uint64_t header = buffer().back().id;
     header_lines_[block.id] = header;
+    if (block.speaker.has_value()) {
+        note_speaker_label(block.id, block.speaker->label);
+    }
     buffer().append_bytes(render_header(block));
     buffer().append_bytes("\n");
     buffer().append_bytes(render_body(block));
@@ -1147,6 +1331,9 @@ void AgentTranscript::append_projection(const TranscriptBlock& block) {
 
 void AgentTranscript::rebuild_projection() {
     header_lines_.clear();
+    speaker_labels_.clear();
+    speaker_label_counts_.clear();
+    duplicate_speaker_labels_.clear();
     buffer().set_text("");
     for (const TranscriptBlock& block : model_.blocks()) {
         append_projection(block);
@@ -1210,6 +1397,7 @@ void AgentTranscript::apply_evictions(
     const std::vector<std::uint64_t>& evicted) {
     for (const std::uint64_t id : evicted) {
         header_lines_.erase(id);
+        forget_speaker_label(id);
     }
     if (evicted.empty() || model_.empty()) {
         return;
@@ -1234,9 +1422,16 @@ void AgentTranscript::note_model_change(const TranscriptChange& change) {
         rebuild_projection();
         return;
     }
+    const bool evicted_speaker =
+        std::any_of(change.evicted_block_ids.begin(),
+                    change.evicted_block_ids.end(),
+                    [this](std::uint64_t id) {
+                        return speaker_labels_.count(id) != 0;
+                    });
     apply_evictions(change.evicted_block_ids);
     if (!change.evicted_block_ids.empty() &&
-        timestamp_mode() == TranscriptTimestampMode::Relative) {
+        (timestamp_mode() == TranscriptTimestampMode::Relative ||
+         evicted_speaker)) {
         update_all_headers();
     }
     if (change.kind == TranscriptChangeKind::BlockAppended) {
@@ -1249,6 +1444,12 @@ void AgentTranscript::note_model_change(const TranscriptChange& change) {
         }
         const TranscriptBlock* selected = model_.block(change.block_id);
         if (selected != nullptr) {
+            if (selected->speaker.has_value()) {
+                note_speaker_label(selected->id, selected->speaker->label);
+                if (speaker_label_counts_[selected->speaker->label] >= 2) {
+                    update_all_headers();
+                }
+            }
             append_projection(*selected);
         }
         return;
@@ -1285,9 +1486,32 @@ std::vector<std::string> AgentTranscript::style_parts() const {
         "role-user",       "role-assistant", "role-system", "role-tool",
         "status-pending",  "status-streaming", "status-complete",
         "status-failed",   "status-cancelled", "status-interrupted-gap",
-        "collapsed"};
+        "collapsed",      "speaker-owner",   "speaker-persona",
+        "speaker-delegated", "speaker-tool"};
     parts.insert(parts.end(), transcript.begin(), transcript.end());
     return parts;
+}
+
+nlohmann::json
+AgentTranscript::accessibility_block(const TranscriptBlock& block) const {
+    nlohmann::json record = {
+        {"role", "article"},
+        {"label", std::string(to_string(block.role)) + " " +
+                  to_string(block.status)},
+        {"block_id", block.id},
+        {"content", block.collapsed || !block.content_available
+                        ? render_body(block)
+                        : block.content},
+        {"content_available", block.content_available},
+    };
+    if (block.speaker.has_value()) {
+        record["label"] = block.speaker->label + " (" +
+                           to_string(block.speaker->kind) + ") " +
+                           to_string(block.role) + " " +
+                           to_string(block.status);
+        record["speaker_id"] = block.speaker->speaker_id;
+    }
+    return record;
 }
 
 nlohmann::json AgentTranscript::inspect() const {
@@ -1296,16 +1520,7 @@ nlohmann::json AgentTranscript::inspect() const {
     out["agent_transcript"]["timestamp_mode"] = timestamp_mode_.get();
     nlohmann::json accessible = nlohmann::json::array();
     for (const TranscriptBlock& block : model_.blocks()) {
-        accessible.push_back({
-            {"role", "article"},
-            {"label", std::string(to_string(block.role)) + " " +
-                          to_string(block.status)},
-            {"block_id", block.id},
-            {"content", block.collapsed || !block.content_available
-                            ? render_body(block)
-                            : block.content},
-            {"content_available", block.content_available},
-        });
+        accessible.push_back(accessibility_block(block));
     }
     out["accessibility"] = {{"role", "log"},
                             {"read_only", true},

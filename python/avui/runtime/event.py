@@ -92,6 +92,7 @@ _TAXONOMY: Final = frozenset(
         "select.chosen",
         "menu.invoked",
         "palette.invoked",
+        "completion.accepted",
         "dialog.opened",
         "dialog.closed",
         "notification.posted",

@@ -173,6 +173,7 @@ _COMMANDS = tuple(
         "app.diagnostics_dump",
         "app.force_quit_confirmation",
         "app.interrupt",
+        "app.print_above",
         "app.quit",
         "app.suspend",
         "dialog.accept",

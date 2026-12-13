@@ -18,6 +18,7 @@
 #include <avui/backend/backend.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/runtime/application.hpp>
+#include <avui/runtime/print_above.hpp>
 
 namespace avui {
 
@@ -50,6 +51,11 @@ struct RuntimeSessionConfig {
                                     true};
     SuspendFramePolicy suspend_frame_policy =
         SuspendFramePolicy::CommitPending;
+    // AVUI-CMD-007 print-above destinations. An empty write sink
+    // writes to the process stdout; an empty failure sink leaves the
+    // structured failures counted on the lane only.
+    runtime::PrintAboveWriteSink print_above_write_sink;
+    runtime::PrintAboveFailureSink print_above_failure_sink;
 };
 
 struct RuntimeCycle {
@@ -118,6 +124,13 @@ public:
     // ordinary work without making the calling thread a terminal writer.
     PostResult request_shutdown(std::string reason);
 
+    // AVUI-CMD-007: emit one bounded line above the live region. Valid
+    // only inside a managed suspension; elsewhere it is a no-op with
+    // zero terminal writes and exactly one structured failure. The UI
+    // writer's accepted lines drain immediately; other threads' lines
+    // stay queued until the resume drain.
+    bool print_above(std::string_view text);
+
     // Release terminal ownership around one blocking external activity and
     // return only after capability/size rediscovery and a successful full
     // repair. The operation is UI-writer-only and non-nestable.
@@ -149,6 +162,7 @@ private:
     EventHandler event_handler_;
     RuntimeSuspensionHooks suspension_hooks_;
     FrameMetricsSink frame_metrics_sink_;
+    runtime::print_above_t print_above_;
     std::deque<Event> deferred_events_;
     const backend::CapabilityProfile* capabilities_ = nullptr;
     backend::InputModes effective_input_modes_;

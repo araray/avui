@@ -189,6 +189,36 @@
     "cli.plugin_path.not_owned": {
       "text": "--plugin-path '{path:text}' is not owned by the invoking user"
     },
+    "cli.profile.backends": {
+      "text": "terminal backends: {names:text}"
+    },
+    "cli.profile.banner": {
+      "comment": "AGT-034 pipe-run probe; the six profile questions render as labeled human lines.",
+      "text": "agent UI profile: {name:text} (revision {revision:number})"
+    },
+    "cli.profile.build": {
+      "comment": "The build identity is release tooling metadata; 'none' is the truthful source-checkout answer.",
+      "text": "build identity: {identity:text}"
+    },
+    "cli.profile.cancellation": {
+      "text": "cancellation: {cancellation:text}"
+    },
+    "cli.profile.claims": {
+      "comment": "Behavior claim proven by the release-gate consumer scenario through the public runtime API.",
+      "text": "bounded queues: {bounded:text}"
+    },
+    "cli.profile.identity": {
+      "text": "distribution version: {version:text}"
+    },
+    "cli.profile.operations": {
+      "text": "public operations: {count:number}"
+    },
+    "cli.profile.widgets": {
+      "text": "supported widgets: {count:number}"
+    },
+    "cli.profile.write_failed": {
+      "text": "cannot write profile report: {reason:text}"
+    },
     "cli.recording.counts": {
       "text": "frames: {frames:number}; input events: {events:number}; provider samples: {samples:number}{truncated:text}"
     },
@@ -517,6 +547,10 @@
     },
     "cli.version.banner": {
       "text": "avui {version:text}"
+    },
+    "cli.version.identity": {
+      "comment": "AGT-033: the identity status is a machine verdict; only the label is a catalog entry.",
+      "text": "distribution identity: {version:text} ({status:text})"
     },
     "cli.version.lint_catalog": {
       "text": "lint catalog: {identifier:text}"

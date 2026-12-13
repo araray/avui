@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from avui.widgets.agent_diff_view import DiffReviewActionService
     from avui.widgets.agent_graph import AgentTaskActionService
     from avui.widgets.agent_approval import ApprovalPreviewService
+    from avui.input.completion import CompletionService
 
 
 WidgetEventFactory = Callable[[str, JsonValue, str], Event]
@@ -126,6 +127,7 @@ class WidgetTreeConfig:
     tool_action_service: ToolActionService | None = None
     diff_review_action_service: DiffReviewActionService | None = None
     agent_task_action_service: AgentTaskActionService | None = None
+    completion_service: CompletionService | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
@@ -259,6 +261,13 @@ class WidgetTreeConfig:
             if not isinstance(self.agent_task_action_service, AgentTaskActionService):
                 raise TypeError(
                     "widget tree agent task action service must own capability routing"
+                )
+        if self.completion_service is not None:
+            from avui.input.completion import CompletionService
+
+            if not isinstance(self.completion_service, CompletionService):
+                raise TypeError(
+                    "widget tree completion service must be a CompletionService"
                 )
         if (
             self.router is not None
@@ -618,6 +627,10 @@ class WidgetTree:
     @property
     def agent_task_action_service(self) -> AgentTaskActionService | None:
         return self._config.agent_task_action_service
+
+    @property
+    def completion_service(self) -> CompletionService | None:
+        return self._config.completion_service
 
     @property
     def approval_registry(self) -> ApprovalRegistry | None:

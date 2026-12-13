@@ -28,6 +28,11 @@ from avui.widgets import (
     TranscriptTimestampMode,
     register_agent_profile_widgets,
 )
+from avui.widgets.agent_transcript import (
+    SpeakerKind,
+    TranscriptSpeaker,
+    speaker_kind_marker,
+)
 
 
 def test_model_enforces_metadata_status_retention_and_sanitization() -> None:
@@ -407,3 +412,331 @@ def test_agent_profile_registration_is_atomic_focusable_and_constructible() -> N
         AgentTranscript,
     )
     assert not register_agent_profile_widgets(registry).ok
+
+
+def test_speaker_kind_markers_and_speaker_validation_bounds() -> None:
+    assert speaker_kind_marker(SpeakerKind.OWNER) == "[*]"
+    assert speaker_kind_marker(SpeakerKind.PERSONA) == "[p]"
+    assert speaker_kind_marker(SpeakerKind.DELEGATED) == "[d]"
+    assert speaker_kind_marker(SpeakerKind.TOOL) == "[t]"
+    with pytest.raises(ValueError, match="SpeakerKind"):
+        speaker_kind_marker("persona")  # type: ignore[arg-type]
+
+    speaker = TranscriptSpeaker("spk-1", "Ada", SpeakerKind.PERSONA, 7)
+    assert speaker.speaker_id == "spk-1"
+    assert speaker.generation == 7
+    assert TranscriptSpeaker("spk-1", "Ada", SpeakerKind.PERSONA).generation is None
+    assert TranscriptSpeaker(
+        "spk-1", "Ada", SpeakerKind.PERSONA, 2**64 - 1
+    ).generation == 2**64 - 1
+
+    hostile = TranscriptSpeaker(
+        "spk-1", "Ada\x1b]52;c;evil\x07X", SpeakerKind.PERSONA
+    )
+    assert hostile.label == "AdaX"
+    assert TranscriptSpeaker("spk-1", "Line1\nLine2", SpeakerKind.PERSONA).label == (
+        "Line1 Line2"
+    )
+    for make in (
+        lambda: TranscriptSpeaker("", "Ada", SpeakerKind.PERSONA),
+        lambda: TranscriptSpeaker("s" * 257, "Ada", SpeakerKind.PERSONA),
+        lambda: TranscriptSpeaker("spk-1", "", SpeakerKind.PERSONA),
+        lambda: TranscriptSpeaker("spk-1", "L" * 129, SpeakerKind.PERSONA),
+        lambda: TranscriptSpeaker("spk-1", "Ada", "persona"),  # type: ignore[arg-type,return-value]
+        lambda: TranscriptSpeaker("spk-1", "Ada", SpeakerKind.PERSONA, -1),
+        lambda: TranscriptSpeaker("spk-1", "Ada", SpeakerKind.PERSONA, 2**64),
+        lambda: TranscriptSpeaker("spk-1", "Ada", SpeakerKind.PERSONA, "7"),  # type: ignore[arg-type,return-value]
+    ):
+        with pytest.raises(ValueError):
+            make()
+
+    model = AgentTranscriptModel()
+    with pytest.raises(ValueError, match="speaker"):
+        model.append_block(TranscriptRole.USER, "x", 1000, speaker="Ada")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="speaker"):
+        AgentTranscriptStream(  # type: ignore[arg-type]
+            model, TranscriptRole.ASSISTANT, 1000, speaker="Ada"
+        )
+
+
+def test_attributed_headers_render_between_tool_info_and_status() -> None:
+    model = AgentTranscriptModel()
+    model.append_block(
+        TranscriptRole.USER,
+        "hello",
+        1000,
+        speaker=TranscriptSpeaker("owner-1", "Owner", SpeakerKind.OWNER),
+    )
+    model.append_block(
+        TranscriptRole.ASSISTANT,
+        "answer",
+        1250,
+        TranscriptStatus.COMPLETE,
+        speaker=TranscriptSpeaker("persona-1", "Ada", SpeakerKind.PERSONA, 3),
+    )
+    model.append_block(
+        TranscriptRole.SYSTEM,
+        "notice",
+        1300,
+        speaker=TranscriptSpeaker("worker-1", "Worker", SpeakerKind.DELEGATED),
+    )
+    model.append_block(
+        TranscriptRole.TOOL,
+        "done",
+        1400,
+        TranscriptStatus.COMPLETE,
+        "shell",
+        "call-9",
+        trace_id="trace-9",
+        speaker=TranscriptSpeaker("tool-1", "Shell", SpeakerKind.TOOL),
+    )
+    model.append_block(
+        TranscriptRole.ASSISTANT,
+        "raw",
+        1500,
+        TranscriptStatus.COMPLETE,
+        speaker=TranscriptSpeaker("persona-2", "Ada\x1b]52;c;evil\x07X", SpeakerKind.PERSONA),
+    )
+    view = AgentTranscript(WidgetConfig("attributed"), model)
+    text = view.export_text
+
+    assert "[1] user [*] Owner [COMPLETE] 1970-01-01T00:00:01.000Z" in text
+    assert "[2] assistant [p] Ada [COMPLETE] 1970-01-01T00:00:01.250Z" in text
+    assert "[3] system [d] Worker [COMPLETE] 1970-01-01T00:00:01.300Z" in text
+    assert (
+        "[4] tool shell#call-9 trace=trace-9 [t] Shell [COMPLETE] "
+        "1970-01-01T00:00:01.400Z" in text
+    )
+    assert "[5] assistant [p] AdaX [COMPLETE] 1970-01-01T00:00:01.500Z" in text
+    assert "\x1b" not in text
+    assert view.inspect()["accessibility"]["blocks"][3]["label"] == (
+        "Shell (tool) tool COMPLETE"
+    )
+
+
+def test_unattributed_transcript_stays_byte_identical() -> None:
+    model = AgentTranscriptModel()
+    model.append_block(TranscriptRole.USER, "hello", 1000)
+    model.append_block(
+        TranscriptRole.ASSISTANT, "answer", 1250, TranscriptStatus.COMPLETE
+    )
+    model.append_block(
+        TranscriptRole.TOOL,
+        "done",
+        1300,
+        TranscriptStatus.COMPLETE,
+        "shell",
+        "call-9",
+        trace_id="trace-9",
+    )
+    view = AgentTranscript(WidgetConfig("plain"), model)
+
+    assert view.export_text == (
+        "[1] user [COMPLETE] 1970-01-01T00:00:01.000Z\n"
+        "hello\n"
+        "[2] assistant [COMPLETE] 1970-01-01T00:00:01.250Z\n"
+        "answer\n"
+        "[3] tool shell#call-9 trace=trace-9 [COMPLETE] "
+        "1970-01-01T00:00:01.300Z\n"
+        "done"
+    )
+
+
+def test_duplicate_visible_labels_gain_retrofitted_shortid_suffixes() -> None:
+    model = AgentTranscriptModel()
+    model.append_block(
+        TranscriptRole.ASSISTANT,
+        "one",
+        1000,
+        speaker=TranscriptSpeaker("persona-aaaa", "Ada", SpeakerKind.PERSONA, 1),
+    )
+    view = AgentTranscript(WidgetConfig("dupes"), model)
+    assert "[1] assistant [p] Ada [COMPLETE]" in view.export_text
+    assert "Ada#" not in view.export_text
+
+    model.append_block(
+        TranscriptRole.ASSISTANT,
+        "two",
+        1100,
+        speaker=TranscriptSpeaker("persona-bbbb", "Ada", SpeakerKind.PERSONA, 2),
+    )
+    text = view.export_text
+    assert text.count("Ada#") == 2
+    assert "[1] assistant [p] Ada#aaaa [COMPLETE]" in text
+    assert "[2] assistant [p] Ada#bbbb [COMPLETE]" in text
+    assert "Ada#aaaa" != "Ada#bbbb"
+
+
+def test_eviction_forgets_speaker_labels_and_dedup_reverts() -> None:
+    model = AgentTranscriptModel(AgentTranscriptConfig(capacity=2))
+    view = AgentTranscript(WidgetConfig("evict"), model)
+    model.append_block(
+        TranscriptRole.ASSISTANT,
+        "one",
+        1000,
+        speaker=TranscriptSpeaker("persona-aaaa", "Ada", SpeakerKind.PERSONA, 1),
+    )
+    model.append_block(
+        TranscriptRole.ASSISTANT,
+        "two",
+        1100,
+        speaker=TranscriptSpeaker("persona-bbbb", "Ada", SpeakerKind.PERSONA, 2),
+    )
+    assert view.export_text.count("Ada#") == 2
+
+    model.append_block(
+        TranscriptRole.ASSISTANT,
+        "three",
+        1200,
+        speaker=TranscriptSpeaker("persona-cccc", "Bob", SpeakerKind.PERSONA, 3),
+    )
+    text = view.export_text
+    assert model.size == 2
+    assert "#aaaa" not in text
+    assert "Ada#" not in text
+    assert "[2] assistant [p] Ada [COMPLETE]" in text
+    assert "[3] assistant [p] Bob [COMPLETE]" in text
+
+
+def test_stream_carries_speaker_across_gap_and_gap_stays_unattributed() -> None:
+    model = AgentTranscriptModel()
+    speaker = TranscriptSpeaker("persona-1", "Ada", SpeakerKind.PERSONA, 2)
+    stream = AgentTranscriptStream(
+        model, TranscriptRole.ASSISTANT, 2000, frame_ms=33, speaker=speaker
+    )
+    stream.feed("hello ", 7, 0)
+    assert stream.flush_due(33)
+    stream.feed("world", 9, 34)
+    stream.finish(67)
+
+    assert [block.speaker for block in model.blocks] == [speaker, None, speaker]
+    assert model.blocks[1].role is TranscriptRole.SYSTEM
+    assert model.blocks[1].gap_from == model.blocks[1].gap_to == 8
+
+
+def test_persistence_round_trips_speaker_and_accepts_legacy_shapes() -> None:
+    source = AgentTranscriptModel()
+    speaker = TranscriptSpeaker("persona-9", "Ada", SpeakerKind.PERSONA, 4)
+    source.append_block(TranscriptRole.USER, "hello", 1000)
+    source.append_block(
+        TranscriptRole.ASSISTANT,
+        "answer",
+        1100,
+        TranscriptStatus.COMPLETE,
+        speaker=speaker,
+    )
+    metadata = source.persistence_metadata()
+    content = source.persistence_content()
+
+    assert all("speaker" not in block for block in metadata["blocks"])
+    assert content[0] == {"id": 1, "text": "hello"}
+    assert content[1] == {
+        "id": 2,
+        "text": "answer",
+        "speaker": {
+            "speaker_id": "persona-9",
+            "label": "Ada",
+            "kind": "persona",
+            "generation": 4,
+        },
+    }
+
+    restored = AgentTranscriptModel()
+    restored.restore_persistence(metadata, content)
+    assert restored.block(1).speaker is None  # type: ignore[union-attr]
+    assert restored.block(2).speaker == speaker  # type: ignore[union-attr]
+
+    legacy = AgentTranscriptModel()
+    legacy.restore_persistence(
+        metadata, [{"id": 1, "text": "hello"}, {"id": 2, "text": "answer"}]
+    )
+    assert legacy.block(2).speaker is None  # type: ignore[union-attr]
+
+    metadata_only = AgentTranscriptModel()
+    metadata_only.restore_persistence(metadata)
+    assert metadata_only.block(2).speaker is None  # type: ignore[union-attr]
+    assert metadata_only.block(2).content_available is False  # type: ignore[union-attr]
+
+    malformed = [{**content[1], "speaker": {"speaker_id": "p", "label": "Ada", "kind": "persona"}}]
+    with pytest.raises(ValueError, match="speaker has invalid shape"):
+        AgentTranscriptModel().restore_persistence(metadata, malformed)
+    unsanitized = [
+        {
+            "id": 1,
+            "text": "hello",
+            "speaker": {
+                "speaker_id": "p",
+                "label": "Ada\x1b",
+                "kind": "persona",
+                "generation": None,
+            },
+        }
+    ]
+    with pytest.raises(ValueError, match="not sanitized"):
+        AgentTranscriptModel().restore_persistence(metadata, unsanitized)
+    bad_kind = [
+        {
+            "id": 1,
+            "text": "hello",
+            "speaker": {
+                "speaker_id": "p",
+                "label": "Ada",
+                "kind": "robot",
+                "generation": None,
+            },
+        }
+    ]
+    with pytest.raises(ValueError, match="kind is invalid"):
+        AgentTranscriptModel().restore_persistence(metadata, bad_kind)
+
+
+def test_accessibility_and_style_parts_expose_speaker_attribution() -> None:
+    model = AgentTranscriptModel()
+    model.append_block(TranscriptRole.USER, "hello", 1000)
+    model.append_block(
+        TranscriptRole.ASSISTANT,
+        "answer",
+        1100,
+        TranscriptStatus.COMPLETE,
+        speaker=TranscriptSpeaker("persona-1", "Ada", SpeakerKind.PERSONA, 1),
+    )
+    view = AgentTranscript(WidgetConfig("a11y"), model)
+    blocks = view.inspect()["accessibility"]["blocks"]
+
+    assert blocks[0] == {
+        "role": "article",
+        "label": "user COMPLETE",
+        "block_id": 1,
+        "content": "hello",
+        "content_available": True,
+    }
+    assert blocks[1] == {
+        "role": "article",
+        "label": "Ada (persona) assistant COMPLETE",
+        "block_id": 2,
+        "content": "answer",
+        "content_available": True,
+        "speaker_id": "persona-1",
+    }
+    for part in (
+        "speaker-owner",
+        "speaker-persona",
+        "speaker-delegated",
+        "speaker-tool",
+    ):
+        assert part in view.style_parts
+
+
+def test_model_inspect_reports_speaker_records() -> None:
+    model = AgentTranscriptModel()
+    speaker = TranscriptSpeaker("owner-1", "Owner", SpeakerKind.OWNER, 9)
+    model.append_block(TranscriptRole.USER, "hello", 1000, speaker=speaker)
+    model.append_block(TranscriptRole.ASSISTANT, "answer", 1100)
+
+    assert model.inspect()["blocks"][0]["speaker"] == {
+        "speaker_id": "owner-1",
+        "label": "Owner",
+        "kind": "owner",
+        "generation": 9,
+    }
+    assert model.inspect()["blocks"][1]["speaker"] is None

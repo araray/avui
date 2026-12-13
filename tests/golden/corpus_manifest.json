@@ -85,6 +85,17 @@
    },
    "requirements": ["AVUI-TEST-013", "AVUI-PY-028"],
    "declaredDifferences": []
+  },
+  {
+   "domain": "completion-staleness",
+   "path": "tests/input",
+   "format": "avui.completion-staleness/v1 adversarial replay scripts (supersession, deadline, over-bound, admission, cancel, coalescing)",
+   "consumers": {
+    "cpp": "cpp/tests/input/test_input_completion.cpp",
+    "python": "python/tests/test_input_completion.py"
+   },
+   "requirements": ["AVUI-WID-060"],
+   "declaredDifferences": []
   }
  ]
 }

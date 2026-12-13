@@ -116,7 +116,17 @@ and mixed registered/restricted-expression transform compilation are now
 side-effect-free native Python services too.
 """
 
-__version__ = "0.0.0"
+from ._release_identity import distribution_version  # noqa: E402
+
+# rich.__version__-style package metadata (AGT-033): the committed
+# pyproject.toml keeps the placeholder 0.0.0 on purpose; an installed
+# wheel reports its real metadata version here, and the
+# AVUI_DISTRIBUTION_VERSION fixture override lets release-gate proofs
+# run against a non-placeholder version without ever bumping the
+# committed one. distribution_version() is stdlib-only, so resolving
+# before the sibling imports below keeps __version__ available during
+# any circular re-entry.
+__version__ = distribution_version()
 
 from ._command import command  # noqa: E402
 from .app import Application  # noqa: E402
@@ -151,8 +161,10 @@ from .typing import (  # noqa: E402
     JsonValue,
     MaybeAwaitable,
 )
+from ._agent_profile import AgentUiProfile, agent_ui_profile  # noqa: E402
 
 __all__ = [
+    "AgentUiProfile",
     "Application",
     "ArgumentError",
     "AsyncCloseable",
@@ -184,6 +196,7 @@ __all__ = [
     "WidgetError",
     "WidgetNotFoundError",
     "__version__",
+    "agent_ui_profile",
     "command",
     "reactive",
 ]

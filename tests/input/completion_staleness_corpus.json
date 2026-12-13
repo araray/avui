@@ -1,0 +1,95 @@
+{
+  "schema": "avui.completion-staleness/v1",
+  "description": "Adversarial completion-service replay corpus (AVUI-WID-060). Each case is a driver script over the shared completion service: at-most-one-in-flight supersession, staleness drop by request id, deadline expiry with a structured completion-deadline failure, provider-exception attribution, over-bound candidate rejection (never truncation), queue-admission rejection counting, cancel-then-deliver, coalesced double delivery, and the budgeted candidate limit. Both runtimes implement the same op vocabulary: request, sink, deliver, advance, cancel, close_admission, expect.",
+  "adapters": {
+    "corpus.hang": "never calls the sink; returns no cancellation",
+    "corpus.raise": "raises immediately",
+    "corpus.capture": "captures the sink and returns no cancellation"
+  },
+  "cases": [
+    {
+      "id": "supersede-then-late-deliver",
+      "intends": "a late superseded result is dropped with observable ordering",
+      "steps": [
+        {"op": "request", "adapter": "corpus.capture", "query": "first", "budget_ms": 5000},
+        {"op": "request", "adapter": "corpus.capture", "query": "second", "budget_ms": 5000},
+        {"op": "expect", "pending_request_id": 2},
+        {"op": "deliver", "request_id": 1, "ok": true, "candidates": [{"text": "late"}]},
+        {"op": "expect", "deliver_accepted": false, "pending_request_id": 2, "outcomes": 0, "rejected_candidates": 0},
+        {"op": "deliver", "request_id": 2, "ok": true, "candidates": [{"text": "fresh"}]},
+        {"op": "expect", "deliver_accepted": true, "pending_request_id": null, "outcomes": 1, "last_ok": true, "last_request_id": 2, "last_candidates": [{"text": "fresh"}]}
+      ]
+    },
+    {
+      "id": "deadline-expiry",
+      "intends": "budget expiry surfaces as a structured completion-deadline failure consumed by the surface",
+      "steps": [
+        {"op": "request", "adapter": "corpus.hang", "query": "prompt", "budget_ms": 50},
+        {"op": "expect", "pending_request_id": 1},
+        {"op": "advance", "ms": 60},
+        {"op": "expect", "pending_request_id": null, "outcomes": 1, "last_ok": false, "last_code": "completion-deadline", "last_context": {"provider_id": "corpus.hang.provider", "budget_ms": 50, "request_id": 1}}
+      ]
+    },
+    {
+      "id": "provider-exception",
+      "intends": "starvation and provider faults surface as a structured failure attributed to the provider",
+      "steps": [
+        {"op": "request", "adapter": "corpus.raise", "query": "prompt", "issued": false},
+        {"op": "expect", "pending_request_id": null, "outcomes": 1, "last_ok": false, "last_code": "completion-provider-failed", "last_context": {"provider_id": "corpus.raise.provider", "request_id": 1}}
+      ]
+    },
+    {
+      "id": "over-bound-candidate-rejected",
+      "intends": "candidates that sanitize to nothing are rejected, never truncated",
+      "steps": [
+        {"op": "request", "adapter": "corpus.capture", "query": "prompt", "budget_ms": 5000},
+        {"op": "deliver", "request_id": 1, "ok": true, "candidates": [{"text": "kept"}, {"text": "\u0007\u0008\u000b"}, {"text": "also kept"}]},
+        {"op": "expect", "deliver_accepted": true, "pending_request_id": null, "outcomes": 1, "last_ok": true, "rejected_candidates": 1, "last_candidates": [{"text": "kept"}, {"text": "also kept"}]}
+      ]
+    },
+    {
+      "id": "admission-rejected",
+      "intends": "a closed queue rejects the posted result and the session counts the drop",
+      "steps": [
+        {"op": "request", "adapter": "corpus.capture", "query": "prompt", "budget_ms": 5000},
+        {"op": "expect", "pending_request_id": 1},
+        {"op": "close_admission", "engaged": true},
+        {"op": "sink", "request_id": 1, "ok": true, "candidates": [{"text": "unseen"}]},
+        {"op": "expect", "pending_request_id": 1, "outcomes": 0, "dropped_results": 1},
+        {"op": "close_admission", "engaged": false},
+        {"op": "cancel"}
+      ]
+    },
+    {
+      "id": "coalesced-double-delivery",
+      "intends": "two posted results for one request coalesce to the latest before the writer loop resumes",
+      "steps": [
+        {"op": "request", "adapter": "corpus.capture", "query": "prompt", "budget_ms": 5000},
+        {"op": "sink", "request_id": 1, "ok": true, "candidates": [{"text": "early"}]},
+        {"op": "sink", "request_id": 1, "ok": true, "candidates": [{"text": "latest"}]},
+        {"op": "advance", "ms": 0},
+        {"op": "expect", "pending_request_id": null, "outcomes": 1, "last_ok": true, "last_candidates": [{"text": "latest"}]}
+      ]
+    },
+    {
+      "id": "cancel-then-deliver",
+      "intends": "a cancelled request drops later deliveries by request id",
+      "steps": [
+        {"op": "request", "adapter": "corpus.capture", "query": "prompt", "budget_ms": 5000},
+        {"op": "cancel"},
+        {"op": "expect", "pending_request_id": null},
+        {"op": "deliver", "request_id": 1, "ok": true, "candidates": [{"text": "dropped"}]},
+        {"op": "expect", "deliver_accepted": false, "pending_request_id": null, "outcomes": 0}
+      ]
+    },
+    {
+      "id": "budgeted-candidate-limit",
+      "intends": "budgeted requests enforce their candidate limit without truncating stored bounds",
+      "steps": [
+        {"op": "request", "adapter": "corpus.capture", "query": "prompt", "budget_ms": 5000, "limit": 3},
+        {"op": "deliver", "request_id": 1, "ok": true, "candidates": [{"text": "one"}, {"text": "two"}, {"text": "three"}, {"text": "four"}]},
+        {"op": "expect", "deliver_accepted": true, "pending_request_id": null, "outcomes": 1, "last_ok": true, "last_candidate_count": 3}
+      ]
+    }
+  ]
+}

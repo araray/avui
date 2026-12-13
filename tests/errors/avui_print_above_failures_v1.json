@@ -1,0 +1,62 @@
+{
+ "$schema": "avui.print-above.failures/v1",
+ "description": "Structured print-above failure records (AVUI-CMD-007). Both runtimes construct these failures through their print-above lanes and must produce records byte-identical to the entries below; the C++ realization (cpp/tests/test_runtime_print_above.cpp) applies the same corpus.",
+ "failures": [
+  {
+   "name": "wrong_context",
+   "record": {
+    "schema": "avui.error/v1",
+    "code": "runtime.print_above.wrong_context",
+    "category": "property",
+    "summary": "app.print_above emitted outside a managed suspension",
+    "detail": "app.print_above emitted outside a managed suspension",
+    "remediation": "Invoke app.print_above only from activity running inside suspend_for or suspend_for_async.",
+    "traceId": "",
+    "retrySafe": false,
+    "sanitized": {
+     "applied": true,
+     "removed": [],
+     "secretsRedacted": false
+    }
+   }
+  },
+  {
+   "name": "over_budget",
+   "case": {"actualBytes": 65537},
+   "record": {
+    "schema": "avui.error/v1",
+    "code": "runtime.print_above.over_budget",
+    "category": "property",
+    "summary": "app.print_above line exceeds the per-line byte bound",
+    "detail": "the line measures 65537 bytes; the bound is 65536 bytes",
+    "remediation": "Split long output into bounded lines of at most 64 KiB each.",
+    "traceId": "",
+    "retrySafe": false,
+    "sanitized": {
+     "applied": true,
+     "removed": [],
+     "secretsRedacted": false
+    }
+   }
+  },
+  {
+   "name": "queue_overflow",
+   "case": {"droppedTotal": 1},
+   "record": {
+    "schema": "avui.error/v1",
+    "code": "runtime.print_above.queue_overflow",
+    "category": "property",
+    "summary": "app.print_above queue is full; the oldest queued line was dropped",
+    "detail": "1 line(s) dropped total; the queue retains 1024 newest lines",
+    "remediation": "Emit fewer lines during one suspension, or resume the runtime so queued lines can drain.",
+    "traceId": "",
+    "retrySafe": false,
+    "sanitized": {
+     "applied": true,
+     "removed": [],
+     "secretsRedacted": false
+    }
+   }
+  }
+ ]
+}

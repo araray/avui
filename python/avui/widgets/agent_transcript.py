@@ -89,6 +89,31 @@ class TranscriptTimestampMode(str, Enum):
     RELATIVE = "relative"
 
 
+class SpeakerKind(str, Enum):
+    OWNER = "owner"
+    PERSONA = "persona"
+    DELEGATED = "delegated"
+    TOOL = "tool"
+
+
+_SPEAKER_KIND_MARKERS = {
+    SpeakerKind.OWNER: "[*]",
+    SpeakerKind.PERSONA: "[p]",
+    SpeakerKind.DELEGATED: "[d]",
+    SpeakerKind.TOOL: "[t]",
+}
+
+
+def speaker_kind_marker(kind: SpeakerKind) -> str:
+    if not isinstance(kind, SpeakerKind):
+        raise _transcript_argument(
+            "speaker kind marker requires SpeakerKind",
+            "kind",
+            "avui.widgets.speaker_kind_marker",
+        )
+    return _SPEAKER_KIND_MARKERS[kind]
+
+
 @dataclass(frozen=True, slots=True)
 class AgentTranscriptConfig:
     capacity: int = DEFAULT_TRANSCRIPT_BLOCKS
@@ -172,6 +197,7 @@ class TranscriptBlock:
     gap_from: int | None = None
     gap_to: int | None = None
     content_available: bool = True
+    speaker: "TranscriptSpeaker | None" = None
 
 
 class TranscriptChangeKind(str, Enum):
@@ -222,6 +248,53 @@ def _metadata(
             context={"maximum_bytes": maximum, "allow_empty": allow_empty},
         )
     return safe
+
+
+@dataclass(frozen=True, slots=True)
+class TranscriptSpeaker:
+    """Frozen, sanitized, display-only speaker attribution (AVUI-AGT-026)."""
+
+    speaker_id: str
+    label: str
+    kind: SpeakerKind
+    generation: int | None = None
+
+    def __post_init__(self) -> None:
+        source = "avui.widgets.TranscriptSpeaker"
+        if not isinstance(self.kind, SpeakerKind):
+            raise _transcript_argument(
+                "transcript speaker kind must be SpeakerKind",
+                "kind",
+                source,
+            )
+        if self.generation is not None and (
+            type(self.generation) is not int
+            or not 0 <= self.generation <= _MAX_UINT64
+        ):
+            raise _transcript_argument(
+                "transcript speaker generation must be an unsigned 64-bit integer",
+                "generation",
+                source,
+                context={"minimum": 0, "maximum": _MAX_UINT64},
+            )
+        speaker_id = _metadata(
+            self.speaker_id,
+            256,
+            "transcript speaker ID",
+            allow_empty=False,
+            parameter="speaker_id",
+            source=source,
+        )
+        label = _metadata(
+            self.label,
+            128,
+            "transcript speaker label",
+            allow_empty=False,
+            parameter="label",
+            source=source,
+        )
+        object.__setattr__(self, "speaker_id", speaker_id)
+        object.__setattr__(self, "label", label)
 
 
 class AgentTranscriptModel:
@@ -411,6 +484,7 @@ class AgentTranscriptModel:
         call_id: str = "",
         error_digest: str = "",
         trace_id: str = "",
+        speaker: TranscriptSpeaker | None = None,
     ) -> int:
         if not isinstance(role, TranscriptRole) or not isinstance(
             status, TranscriptStatus
@@ -419,6 +493,12 @@ class AgentTranscriptModel:
             raise _transcript_argument(
                 "agent transcript role and status must be typed",
                 parameter,
+                "avui.widgets.AgentTranscriptModel.append_block",
+            )
+        if speaker is not None and not isinstance(speaker, TranscriptSpeaker):
+            raise _transcript_argument(
+                "agent transcript speaker must be TranscriptSpeaker",
+                "speaker",
                 "avui.widgets.AgentTranscriptModel.append_block",
             )
         if type(timestamp_ms) is not int or timestamp_ms < 0:
@@ -491,6 +571,7 @@ class AgentTranscriptModel:
             call_id=call_id,
             trace_id=trace_id,
             error_digest=error_digest,
+            speaker=speaker,
         )
         self._blocks.append(block)
         self._retained_bytes += len(bounded.encode())
@@ -728,6 +809,14 @@ class AgentTranscriptModel:
                     "gap_from": item.gap_from,
                     "gap_to": item.gap_to,
                     "content_available": item.content_available,
+                    "speaker": None
+                    if item.speaker is None
+                    else {
+                        "speaker_id": item.speaker.speaker_id,
+                        "label": item.speaker.label,
+                        "kind": item.speaker.kind.value,
+                        "generation": item.speaker.generation,
+                    },
                 }
                 for item in self._blocks
             ],
@@ -771,11 +860,20 @@ class AgentTranscriptModel:
     def persistence_content(self) -> list[dict[str, object]]:
         """Return only available block text for the sensitive opt-in field."""
 
-        return [
-            {"id": block.id, "text": block.content}
-            for block in self._blocks
-            if block.content_available
-        ]
+        output: list[dict[str, object]] = []
+        for block in self._blocks:
+            if not block.content_available:
+                continue
+            item: dict[str, object] = {"id": block.id, "text": block.content}
+            if block.speaker is not None:
+                item["speaker"] = {
+                    "speaker_id": block.speaker.speaker_id,
+                    "label": block.speaker.label,
+                    "kind": block.speaker.kind.value,
+                    "generation": block.speaker.generation,
+                }
+            output.append(item)
+        return output
 
     def restore_persistence(
         self,
@@ -832,6 +930,7 @@ class AgentTranscriptModel:
             )
 
         contents: dict[int, str] = {}
+        speakers: dict[int, TranscriptSpeaker] = {}
         if content is not None:
             if not isinstance(content, list) or len(content) > self._config.capacity:
                 raise invalid(
@@ -839,8 +938,12 @@ class AgentTranscriptModel:
                     "content",
                     context={"maximum_items": self._config.capacity},
                 )
+            speaker_keys = {"speaker_id", "label", "kind", "generation"}
             for item in content:
-                if not isinstance(item, dict) or set(item) != {"id", "text"}:
+                if not isinstance(item, dict) or set(item) not in (
+                    {"id", "text"},
+                    {"id", "text", "speaker"},
+                ):
                     raise invalid(
                         "agent transcript persistence content has invalid shape",
                         "content",
@@ -859,6 +962,69 @@ class AgentTranscriptModel:
                         "content",
                     )
                 contents[block_id] = text
+                raw_speaker = item.get("speaker")
+                if raw_speaker is None:
+                    continue
+                if (
+                    not isinstance(raw_speaker, dict)
+                    or set(raw_speaker) != speaker_keys
+                ):
+                    raise invalid(
+                        "agent transcript persistence content speaker has invalid shape",
+                        "content.speaker",
+                    )
+                if not isinstance(raw_speaker["kind"], str):
+                    raise invalid(
+                        "agent transcript persistence content speaker kind is invalid",
+                        "content.speaker.kind",
+                    )
+                try:
+                    kind = SpeakerKind(raw_speaker["kind"])
+                except (TypeError, ValueError) as error:
+                    raise invalid(
+                        "agent transcript persistence content speaker kind is invalid",
+                        "content.speaker.kind",
+                    ) from error
+                generation = raw_speaker["generation"]
+                if generation is not None and (
+                    type(generation) is not int
+                    or not 0 <= generation <= _MAX_UINT64
+                ):
+                    raise invalid(
+                        "agent transcript persistence content speaker generation is invalid",
+                        "content.speaker.generation",
+                        context={"minimum": 0, "maximum": _MAX_UINT64},
+                    )
+                normalized_id = _metadata(
+                    raw_speaker["speaker_id"],
+                    256,
+                    "transcript speaker ID",
+                    allow_empty=False,
+                    parameter="content.speaker.speaker_id",
+                    source=source,
+                )
+                normalized_label = _metadata(
+                    raw_speaker["label"],
+                    128,
+                    "transcript speaker label",
+                    allow_empty=False,
+                    parameter="content.speaker.label",
+                    source=source,
+                )
+                if (
+                    normalized_id != raw_speaker["speaker_id"]
+                    or normalized_label != raw_speaker["label"]
+                ):
+                    raise invalid(
+                        "agent transcript persistence content speaker is not sanitized",
+                        "content.speaker",
+                    )
+                speakers[block_id] = TranscriptSpeaker(
+                    normalized_id,
+                    normalized_label,
+                    kind,
+                    generation,
+                )
 
         block_keys = {
             "id",
@@ -990,6 +1156,7 @@ class AgentTranscriptModel:
                     gap_from,
                     gap_to,
                     available,
+                    speakers.get(block_id) if available else None,
                 )
             )
             role_counts[role.value] += 1
@@ -1052,6 +1219,7 @@ class AgentTranscriptStream:
         frame_ms: int = TokenStreamAdapter.DEFAULT_FRAME_MS,
         sequencer_config: StreamSequencerConfig | None = None,
         trace_id: str = "",
+        speaker: TranscriptSpeaker | None = None,
     ) -> None:
         if not isinstance(model, AgentTranscriptModel):
             raise _transcript_argument(
@@ -1068,12 +1236,19 @@ class AgentTranscriptStream:
                 "role",
                 "avui.widgets.AgentTranscriptStream",
             )
+        if speaker is not None and not isinstance(speaker, TranscriptSpeaker):
+            raise _transcript_argument(
+                "agent transcript speaker must be TranscriptSpeaker",
+                "speaker",
+                "avui.widgets.AgentTranscriptStream",
+            )
         self._model = model
         self._role = role
         self._timestamp_ms = timestamp_ms
         self._tool_name = tool_name
         self._call_id = call_id
         self._trace_id = trace_id
+        self._speaker = speaker
         self._tokens = TokenStreamAdapter(streaming_buffer(64), frame_ms)
         self._sequencer = StreamSequencer(sequencer_config)
         self._active_block_id = model.append_block(
@@ -1084,6 +1259,7 @@ class AgentTranscriptStream:
             tool_name,
             call_id,
             trace_id=trace_id,
+            speaker=speaker,
         )
         self._finished = False
 
@@ -1124,6 +1300,7 @@ class AgentTranscriptStream:
             self._tool_name,
             self._call_id,
             trace_id=self._trace_id,
+            speaker=self._speaker,
         )
 
     def _process(self, records: list[dict[str, Any]], now_ms: int) -> None:
@@ -1269,6 +1446,9 @@ class AgentTranscript(TextView):
             ),
         )
         self._header_lines: dict[int, int] = {}
+        self._speaker_labels: dict[int, str] = {}
+        self._speaker_label_counts: dict[str, int] = {}
+        self._duplicate_speaker_labels: set[str] = set()
         self._transcript_command_handlers: list[int] = []
         self._persist_content_audited = False
         self._persist_content_audit_sequence = 0
@@ -1414,6 +1594,11 @@ class AgentTranscript(TextView):
             header += f" {block.tool_name}#{block.call_id}"
             if block.trace_id:
                 header += f" trace={block.trace_id}"
+        if block.speaker is not None:
+            display = block.speaker.label
+            if block.speaker.label in self._duplicate_speaker_labels:
+                display = f"{display}#{block.speaker.speaker_id[-4:]}"
+            header += f" {speaker_kind_marker(block.speaker.kind)} {display}"
         header += f" [{block.status.value}] {self._render_timestamp(block.timestamp_ms, self.timestamp_mode, origin)}"
         if block.error_digest:
             header += f" — {block.error_digest}"
@@ -1427,17 +1612,46 @@ class AgentTranscript(TextView):
             return block.content
         return f"… collapsed ({len(block.content.encode())} bytes, {_line_count(block.content)} lines)"
 
+    def _note_speaker_label(self, block_id: int, label: str) -> None:
+        previous = self._speaker_labels.get(block_id)
+        if previous == label:
+            return
+        if previous is not None:
+            self._forget_speaker_label(block_id)
+        self._speaker_labels[block_id] = label
+        count = self._speaker_label_counts.get(label, 0) + 1
+        self._speaker_label_counts[label] = count
+        if count >= 2:
+            self._duplicate_speaker_labels.add(label)
+
+    def _forget_speaker_label(self, block_id: int) -> None:
+        label = self._speaker_labels.pop(block_id, None)
+        if label is None:
+            return
+        count = self._speaker_label_counts.get(label, 1) - 1
+        if count:
+            self._speaker_label_counts[label] = count
+        else:
+            del self._speaker_label_counts[label]
+        if count < 2:
+            self._duplicate_speaker_labels.discard(label)
+
     def _append_projection(self, block: TranscriptBlock) -> None:
         if self._header_lines or not self.buffer.empty:
             self.buffer.append_bytes("\n")
         header = self.buffer.back.id
         self._header_lines[block.id] = header
+        if block.speaker is not None:
+            self._note_speaker_label(block.id, block.speaker.label)
         self.buffer.append_bytes(self._render_header(block))
         self.buffer.append_bytes("\n")
         self.buffer.append_bytes(self._render_body(block))
 
     def _rebuild_projection(self) -> None:
         self._header_lines.clear()
+        self._speaker_labels.clear()
+        self._speaker_label_counts.clear()
+        self._duplicate_speaker_labels.clear()
         self.buffer.set_text("")
         for block in self._model.blocks:
             self._append_projection(block)
@@ -1492,6 +1706,7 @@ class AgentTranscript(TextView):
     def _apply_evictions(self, evicted: tuple[int, ...]) -> None:
         for block_id in evicted:
             self._header_lines.pop(block_id, None)
+            self._forget_speaker_label(block_id)
         if not evicted or self._model.empty:
             return
         for retained in self._model.blocks:
@@ -1507,10 +1722,14 @@ class AgentTranscript(TextView):
         if change.kind is TranscriptChangeKind.RESET:
             self._rebuild_projection()
             return
+        evicted_speaker = any(
+            block_id in self._speaker_labels
+            for block_id in change.evicted_block_ids
+        )
         self._apply_evictions(change.evicted_block_ids)
-        if (
-            change.evicted_block_ids
-            and self.timestamp_mode is TranscriptTimestampMode.RELATIVE
+        if change.evicted_block_ids and (
+            self.timestamp_mode is TranscriptTimestampMode.RELATIVE
+            or evicted_speaker
         ):
             self._update_all_headers()
         if change.kind is TranscriptChangeKind.BLOCK_APPENDED:
@@ -1521,8 +1740,13 @@ class AgentTranscript(TextView):
                 self._rebuild_projection()
                 return
             selected = self._model.block(change.block_id)
-            if selected is not None:
-                self._append_projection(selected)
+            if selected is None:
+                return
+            if selected.speaker is not None:
+                self._note_speaker_label(selected.id, selected.speaker.label)
+                if self._speaker_label_counts[selected.speaker.label] >= 2:
+                    self._update_all_headers()
+            self._append_projection(selected)
             return
         if change.kind is TranscriptChangeKind.HEADER_UPDATED:
             self._update_header(change.block_id)
@@ -1560,6 +1784,10 @@ class AgentTranscript(TextView):
             "status-cancelled",
             "status-interrupted-gap",
             "collapsed",
+            "speaker-owner",
+            "speaker-persona",
+            "speaker-delegated",
+            "speaker-tool",
         )
 
     def _register_transcript_commands(self) -> None:
@@ -1691,19 +1919,29 @@ class AgentTranscript(TextView):
             "role": "log",
             "read_only": True,
             "blocks": [
-                {
-                    "role": "article",
-                    "label": f"{block.role.value} {block.status.value}",
-                    "block_id": block.id,
-                    "content": self._render_body(block)
-                    if block.collapsed or not block.content_available
-                    else block.content,
-                    "content_available": block.content_available,
-                }
-                for block in self._model.blocks
+                self._accessibility_block(block) for block in self._model.blocks
             ],
         }
         return output
+
+    def _accessibility_block(self, block: TranscriptBlock) -> dict[str, object]:
+        label = f"{block.role.value} {block.status.value}"
+        record: dict[str, object] = {
+            "role": "article",
+            "label": label,
+            "block_id": block.id,
+            "content": self._render_body(block)
+            if block.collapsed or not block.content_available
+            else block.content,
+            "content_available": block.content_available,
+        }
+        if block.speaker is not None:
+            record["label"] = (
+                f"{block.speaker.label} ({block.speaker.kind.value}) "
+                f"{block.role.value} {block.status.value}"
+            )
+            record["speaker_id"] = block.speaker.speaker_id
+        return record
 
 
 __all__ = [
@@ -1715,10 +1953,13 @@ __all__ = [
     "DEFAULT_TRANSCRIPT_BLOCKS",
     "DEFAULT_TRANSCRIPT_TOTAL_BYTES",
     "DEFAULT_TRANSCRIPT_TOTAL_LINES",
+    "SpeakerKind",
     "TranscriptBlock",
     "TranscriptChange",
     "TranscriptChangeKind",
     "TranscriptRole",
+    "TranscriptSpeaker",
     "TranscriptStatus",
     "TranscriptTimestampMode",
+    "speaker_kind_marker",
 ]

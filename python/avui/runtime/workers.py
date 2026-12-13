@@ -28,7 +28,23 @@ from .executor import (
     ThreadWorkState,
     default_executor_pool_size,
 )
+from .queue import Lane, Message, PostResult
 from .scope import Scope
+from .worker_types import (
+    MAX_WORKER_CENSUS,
+    MAX_WORKER_OBSERVERS,
+    WORKER_ADMISSION_STATES,
+    WORKER_EXCEPTION_KINDS,
+    WORKER_TERMINAL_STATES,
+    WORKER_TRANSITIONS,
+    WorkerEventCounters,
+    WorkerEventObserver,
+    WorkerLifecycleRecord,
+    WorkerSnapshot,
+    WorkerState,
+    worker_group_text,
+    worker_name_text,
+)
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -111,10 +127,40 @@ class BlockingWorkRejectedError(CommandError):
         )
 
 
+class WorkerCancelRefusedError(CommandError):
+    """A handle of a foreign scope is not addressable from this scope."""
+
+    def __init__(
+        self,
+        worker_id: int,
+        current_kind: str,
+        current_name: str,
+    ) -> None:
+        super().__init__(
+            "worker handle belongs to another scope",
+            code="runtime.worker_cancel_scope_refused",
+            retry_safe=True,
+            context={
+                "worker_id": worker_id,
+                "current_scope_kind": current_kind,
+                "current_scope_name": current_name,
+            },
+            remediation=(
+                "Cancel the handle from its own scope, or end the owning scope."
+            ),
+        )
+
+
 @dataclass(slots=True, eq=False)
 class _BlockingCall:
     scope: Scope
     future: asyncio.Future[Any]
+    worker_id: int = 0
+    name: str = ""
+    group: str = ""
+    tracked: bool = False
+    state: WorkerState | None = None
+    exception_kind: str = ""
     submission: ThreadExecutorSubmission | None = None
     cancel_callback: int = 0
     abandon_timer: asyncio.TimerHandle | None = None
@@ -122,6 +168,95 @@ class _BlockingCall:
     cancelled: bool = False
     abandoned: bool = False
     done: bool = False
+
+
+@dataclass(slots=True, eq=False)
+class _CpuWorkerCall:
+    scope: Scope
+    worker_id: int
+    name: str
+    group: str
+    task: asyncio.Task[Any] | None = None
+    tracked: bool = True
+    state: WorkerState | None = None
+    exception_kind: str = ""
+    started: bool = False
+    cancelled: bool = False
+    done: bool = False
+
+
+class WorkerHandle:
+    """Public per-call identity for one scoped worker submission (RUN-048).
+
+    Awaiting the handle returns exactly what the value-returning form
+    (:meth:`ApplicationWorkers.run_blocking` / :meth:`run_cpu`) returns
+    today, including its exception behavior.
+    """
+
+    __slots__ = ("_service", "_call")
+
+    def __init__(
+        self,
+        service: "ApplicationWorkers",
+        call: _BlockingCall | _CpuWorkerCall,
+    ) -> None:
+        self._service = service
+        self._call = call
+
+    def __repr__(self) -> str:
+        return (
+            f"WorkerHandle(id={self.id}, name={self.name!r}, "
+            f"state={self.state.value})"
+        )
+
+    @property
+    def id(self) -> int:
+        return self._call.worker_id
+
+    @property
+    def name(self) -> str:
+        return self._call.name
+
+    @property
+    def group(self) -> str:
+        return self._call.group
+
+    @property
+    def scope(self) -> Scope:
+        return self._call.scope
+
+    @property
+    def state(self) -> WorkerState:
+        with self._service._state_lock:
+            state = self._call.state
+        return WorkerState.PENDING if state is None else state
+
+    @property
+    def done(self) -> bool:
+        return self.state in WORKER_TERMINAL_STATES
+
+    @property
+    def exception_kind(self) -> str:
+        with self._service._state_lock:
+            return self._call.exception_kind
+
+    def __await__(self):
+        call = self._call
+        if isinstance(call, _BlockingCall):
+            return call.future.__await__()
+        task = call.task
+        if task is None:
+            raise LifecycleError(
+                "worker handle lost its driver task",
+                code="runtime.worker_driver_missing",
+                context={"worker_id": call.worker_id},
+            )
+        return task.__await__()
+
+    def cancel(self) -> bool:
+        """End this call's work; True iff this call ended it (RUN-053)."""
+
+        return self._service._cancel_handle(self._call)
 
 
 class ApplicationWorkers:
@@ -152,7 +287,13 @@ class ApplicationWorkers:
         self._capacity_event: asyncio.Event | None = None
         self._all_done: asyncio.Event | None = None
         self._calls: set[_BlockingCall] = set()
+        self._cpu_calls: set[_CpuWorkerCall] = set()
         self._counters = BlockingWorkerCounters()
+        self._state_lock = threading.Lock()
+        self._next_worker_id = 0
+        self._worker_observers: dict[int, WorkerEventObserver] = {}
+        self._next_observer_id = 0
+        self._event_counters = WorkerEventCounters()
         self._closing = False
         self._closed = False
         self._cpu = CpuWorkerFacility(
@@ -203,6 +344,28 @@ class ApplicationWorkers:
     @property
     def cpu_process_ids(self) -> tuple[int, ...]:
         return self._cpu.process_ids
+
+    @property
+    def event_counters(self) -> WorkerEventCounters:
+        with self._state_lock:
+            return self._event_counters
+
+    @property
+    def live_worker_count(self) -> int:
+        """Live tracked, non-terminal handles across both facilities."""
+
+        with self._state_lock:
+            calls: tuple[_BlockingCall | _CpuWorkerCall, ...] = (
+                *self._calls,
+                *self._cpu_calls,
+            )
+        return sum(
+            1
+            for call in calls
+            if call.tracked
+            and (call.state or WorkerState.PENDING)
+            not in WORKER_TERMINAL_STATES
+        )
 
     def _ensure_active(self) -> tuple[asyncio.AbstractEventLoop, Scope]:
         loop = asyncio.get_running_loop()
@@ -281,10 +444,11 @@ class ApplicationWorkers:
                 self._available_slots -= 1
                 return
             if self._config.overflow is BlockingOverflowPolicy.FAIL_FAST:
-                self._counters = replace(
-                    self._counters,
-                    rejected=self._counters.rejected + 1,
-                )
+                with self._state_lock:
+                    self._counters = replace(
+                        self._counters,
+                        rejected=self._counters.rejected + 1,
+                    )
                 raise BlockingWorkRejectedError(self._config)
             event.clear()
             if self._available_slots > 0:
@@ -315,11 +479,141 @@ class ApplicationWorkers:
         timer, call.abandon_timer = call.abandon_timer, None
         if timer is not None:
             timer.cancel()
-        self._calls.discard(call)
+        with self._state_lock:
+            self._calls.discard(call)
         self._release_slot()
         all_done = self._all_done
         if not self._calls and all_done is not None:
             all_done.set()
+
+    # --- worker lifecycle events (RUN-049) --------------------------------
+
+    def add_worker_observer(self, observer: WorkerEventObserver) -> int:
+        """Register one lifecycle-record observer; return its removal token."""
+
+        if not callable(observer):
+            raise TypeError("worker event observer must be callable")
+        with self._state_lock:
+            if len(self._worker_observers) >= MAX_WORKER_OBSERVERS:
+                raise CommandError(
+                    "worker observer capacity is exhausted",
+                    code="runtime.worker_observer_capacity_exhausted",
+                    retry_safe=True,
+                    context={"maximum": MAX_WORKER_OBSERVERS},
+                    remediation="Remove an observer before adding another.",
+                )
+            self._next_observer_id += 1
+            identifier = self._next_observer_id
+            self._worker_observers[identifier] = observer
+            return identifier
+
+    def remove_worker_observer(self, identifier: int) -> bool:
+        """Remove one observer by token; False for unknown tokens."""
+
+        if type(identifier) is not int or identifier <= 0:
+            return False
+        with self._state_lock:
+            return self._worker_observers.pop(identifier, None) is not None
+
+    def _apply_transition(
+        self,
+        call: _BlockingCall | _CpuWorkerCall,
+        new_state: WorkerState,
+        exception_kind: str = "",
+    ) -> None:
+        """Apply one validated transition and post its record (RUN-049).
+
+        Stale or duplicate transitions are dropped silently: the winner of
+        a race (for example RUNNING versus CANCELLED) has already
+        recorded, and the loser must not double-count. The record is
+        posted on the provider lane; observers are never invoked inline.
+        """
+
+        if exception_kind and exception_kind not in WORKER_EXCEPTION_KINDS:
+            raise ValueError(
+                "worker exception kind is outside the closed domain"
+            )
+        with self._state_lock:
+            prior = call.state
+            if prior is None:
+                allowed: frozenset[WorkerState] = WORKER_ADMISSION_STATES
+            else:
+                allowed = WORKER_TRANSITIONS[prior]
+            if new_state is prior or new_state not in allowed:
+                return
+            call.state = new_state
+            call.exception_kind = exception_kind
+            record = WorkerLifecycleRecord(
+                worker_id=call.worker_id,
+                name=call.name,
+                group=call.group,
+                scope_kind=call.scope.kind.value,
+                scope_name=call.scope.name,
+                prior_state=prior,
+                new_state=new_state,
+                exception_kind=exception_kind,
+            )
+        self._emit_worker_event(record)
+
+    def _emit_worker_event(self, record: WorkerLifecycleRecord) -> None:
+        def deliver_observers() -> None:
+            self._deliver_worker_event(record)
+
+        if (
+            self._application.queue.post(
+                Message(Lane.PROVIDER, deliver_observers)
+            )
+            is PostResult.REJECTED
+        ):
+            with self._state_lock:
+                self._event_counters = replace(
+                    self._event_counters,
+                    overflow=self._event_counters.overflow + 1,
+                )
+            return
+        with self._state_lock:
+            self._event_counters = replace(
+                self._event_counters,
+                emitted=self._event_counters.emitted + 1,
+            )
+
+    def _deliver_worker_event(self, record: WorkerLifecycleRecord) -> None:
+        with self._state_lock:
+            observers = tuple(self._worker_observers.values())
+        for observer in observers:
+            try:
+                observer(record)
+            except BaseException:
+                with self._state_lock:
+                    self._event_counters = replace(
+                        self._event_counters,
+                        observer_failures=(
+                            self._event_counters.observer_failures + 1
+                        ),
+                    )
+
+    def _cancel_exclusive(
+        self, call: _BlockingCall | _CpuWorkerCall
+    ) -> None:
+        """End same-group, same-scope live predecessors (RUN-050)."""
+
+        selected_group = call.group
+        if not selected_group:
+            return
+        scope = call.scope
+        with self._state_lock:
+            others: tuple[_BlockingCall | _CpuWorkerCall, ...] = (
+                *self._calls,
+                *self._cpu_calls,
+            )
+        for other in others:
+            if other is call or not other.tracked:
+                continue
+            if other.group != selected_group or other.scope is not scope:
+                continue
+            self._cancel_handle(other)
+
+    # --- blocking calls --------------------------------------------------
 
     def _finish_call(
         self,
@@ -330,26 +624,39 @@ class ApplicationWorkers:
         if call.done:
             return
         call.done = True
-        counters = replace(
-            self._counters,
-            active=max(0, self._counters.active - 1),
-        )
-        if call.cancelled:
-            self._counters = replace(
-                counters,
-                late_results=counters.late_results + 1,
+        with self._state_lock:
+            counters = replace(
+                self._counters,
+                active=max(0, self._counters.active - 1),
             )
-        elif error is not None:
-            self._counters = replace(counters, failed=counters.failed + 1)
+            if call.cancelled:
+                # A late result after cancellation is counted and discarded,
+                # never delivered (RUN-048).
+                self._counters = replace(
+                    counters,
+                    late_results=counters.late_results + 1,
+                )
+            elif error is not None:
+                self._counters = replace(counters, failed=counters.failed + 1)
+            else:
+                self._counters = replace(
+                    counters,
+                    completed=counters.completed + 1,
+                )
+        if call.tracked:
+            if call.cancelled:
+                pass
+            elif error is not None:
+                self._apply_transition(call, WorkerState.FAILED, "error")
+            else:
+                self._apply_transition(call, WorkerState.COMPLETED)
+        if call.cancelled:
+            return
+        if error is not None:
             if not call.future.done():
                 call.future.set_exception(error)
-        else:
-            self._counters = replace(
-                counters,
-                completed=counters.completed + 1,
-            )
-            if not call.future.done():
-                call.future.set_result(result)
+        elif not call.future.done():
+            call.future.set_result(result)
         self._remove_call(call)
 
     def _mark_abandoned(self, call: _BlockingCall) -> None:
@@ -357,29 +664,36 @@ class ApplicationWorkers:
         if call.done or call.abandoned:
             return
         call.abandoned = True
-        self._counters = replace(
-            self._counters,
-            abandoned=self._counters.abandoned + 1,
-        )
+        with self._state_lock:
+            self._counters = replace(
+                self._counters,
+                abandoned=self._counters.abandoned + 1,
+            )
+        if call.tracked:
+            self._apply_transition(call, WorkerState.ABANDONED)
 
     def _cancel_on_loop(self, call: _BlockingCall) -> None:
         if call.done:
             return
         if not call.cancelled:
             call.cancelled = True
-            self._counters = replace(
-                self._counters,
-                cancelled=self._counters.cancelled + 1,
-            )
+            with self._state_lock:
+                self._counters = replace(
+                    self._counters,
+                    cancelled=self._counters.cancelled + 1,
+                )
+            if call.tracked:
+                self._apply_transition(call, WorkerState.CANCELLED)
         if not call.future.done():
             call.future.cancel()
         submission = call.submission
         if submission is not None and submission.cancel():
             call.done = True
-            self._counters = replace(
-                self._counters,
-                active=max(0, self._counters.active - 1),
-            )
+            with self._state_lock:
+                self._counters = replace(
+                    self._counters,
+                    active=max(0, self._counters.active - 1),
+                )
             self._remove_call(call)
             return
         if (
@@ -416,30 +730,50 @@ class ApplicationWorkers:
             return
         self._post_to_loop(lambda: self._cancel_on_loop(call))
 
-    async def run_blocking(
+    async def _admit_blocking(
         self,
-        function: Callable[_P, _R],
-        /,
-        *args: _P.args,
-        **kwargs: _P.kwargs,
-    ) -> _R:
-        """Run one synchronous callable off-loop under the current AVUI scope."""
-
-        if not callable(function):
-            raise TypeError("run_blocking function must be callable")
-        if inspect.iscoroutinefunction(function):
-            raise TypeError("run_blocking requires a synchronous callable")
-        loop, scope = self._ensure_active()
+        function: Callable[..., Any],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        loop: asyncio.AbstractEventLoop,
+        scope: Scope,
+        *,
+        record: bool,
+        name: str | None,
+        group: str,
+    ) -> _BlockingCall:
         wake_callback = scope.on_cancel(self._wake_capacity_waiters)
         try:
             await self._acquire_slot(scope)
         finally:
             scope.remove_cancel_callback(wake_callback)
 
+        selected_name = (
+            worker_name_text(
+                name
+                if name is not None
+                else (getattr(function, "__qualname__", "") or "")
+            )
+            if record
+            else ""
+        )
+        selected_group = worker_group_text(group) if record else ""
         future: asyncio.Future[Any] = loop.create_future()
-        call = _BlockingCall(scope, future)
+        call = _BlockingCall(scope, future, tracked=record)
+        if record:
+            with self._state_lock:
+                self._next_worker_id += 1
+                call.worker_id = self._next_worker_id
+            call.name = selected_name
+            call.group = selected_group
 
         def execute() -> None:
+            if call.tracked:
+                self._post_to_loop(
+                    lambda: self._apply_transition(
+                        call, WorkerState.RUNNING
+                    )
+                )
             try:
                 if threading.get_ident() == self._application.writer_context.thread_id:
                     raise CommandError(
@@ -479,31 +813,125 @@ class ApplicationWorkers:
         submission = executor.submit(execute)
         if submission is None:
             self._release_slot()
-            self._counters = replace(
-                self._counters,
-                rejected=self._counters.rejected + 1,
-            )
+            with self._state_lock:
+                self._counters = replace(
+                    self._counters,
+                    rejected=self._counters.rejected + 1,
+                )
             raise BlockingWorkRejectedError(self._config)
         call.submission = submission
-        self._calls.add(call)
+        with self._state_lock:
+            self._calls.add(call)
+            self._counters = replace(
+                self._counters,
+                submitted=self._counters.submitted + 1,
+                active=self._counters.active + 1,
+            )
         all_done = self._all_done
         assert all_done is not None
         all_done.clear()
-        self._counters = replace(
-            self._counters,
-            submitted=self._counters.submitted + 1,
-            active=self._counters.active + 1,
-        )
         cancel_callback = scope.on_cancel(lambda: self._request_cancel(call))
         call.cancel_callback = cancel_callback
         if call.done:
             scope.remove_cancel_callback(cancel_callback)
             call.cancel_callback = 0
+        if call.tracked:
+            self._apply_transition(call, WorkerState.PENDING)
+
+            def future_done(selected: asyncio.Future[Any]) -> None:
+                if selected.cancelled():
+                    self._request_cancel(call)
+
+            future.add_done_callback(future_done)
+        return call
+
+    async def _run_blocking_internal(
+        self,
+        function: Callable[..., Any],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        *,
+        record: bool,
+        name: str | None = None,
+        group: str = "",
+        exclusive: bool = False,
+    ) -> Any:
+        """Shared blocking admission; ``record=False`` keeps calls untracked."""
+
+        loop, scope = self._ensure_active()
+        call = await self._admit_blocking(
+            function,
+            args,
+            kwargs,
+            loop,
+            scope,
+            record=record,
+            name=name,
+            group=group,
+        )
+        if record:
+            if exclusive:
+                self._cancel_exclusive(call)
+            return WorkerHandle(self, call)
         try:
-            return cast(_R, await future)
+            return await call.future
         except asyncio.CancelledError:
             self._cancel_on_loop(call)
             raise
+
+    async def run_blocking(
+        self,
+        function: Callable[_P, _R],
+        /,
+        *args: _P.args,
+        **kwargs: _P.kwargs,
+    ) -> _R:
+        """Run one synchronous callable off-loop under the current AVUI scope."""
+
+        if not callable(function):
+            raise TypeError("run_blocking function must be callable")
+        if inspect.iscoroutinefunction(function):
+            raise TypeError("run_blocking requires a synchronous callable")
+        return await self._run_blocking_internal(
+            function,
+            cast(tuple[Any, ...], args),
+            cast(dict[str, Any], kwargs),
+            record=False,
+        )
+
+    async def start_blocking(
+        self,
+        function: Callable[_P, _R],
+        /,
+        *args: _P.args,
+        name: str | None = None,
+        group: str = "",
+        exclusive: bool = False,
+        **kwargs: _P.kwargs,
+    ) -> WorkerHandle:
+        """Start one blocking call and return its per-call handle (RUN-048)."""
+
+        if not callable(function):
+            raise TypeError("start_blocking function must be callable")
+        if inspect.iscoroutinefunction(function):
+            raise TypeError("start_blocking requires a synchronous callable")
+        if name is not None and not isinstance(name, str):
+            raise TypeError("worker name must be a string or None")
+        if not isinstance(group, str):
+            raise TypeError("worker group must be a string")
+        if type(exclusive) is not bool:
+            raise TypeError("worker exclusive flag must be a boolean")
+        return await self._run_blocking_internal(
+            function,
+            cast(tuple[Any, ...], args),
+            cast(dict[str, Any], kwargs),
+            record=True,
+            name=name,
+            group=group,
+            exclusive=exclusive,
+        )
+
+    # --- CPU calls -------------------------------------------------------
 
     async def _prepare_cpu_request(
         self,
@@ -534,6 +962,230 @@ class ApplicationWorkers:
 
         return await self._cpu.run_cpu(function, *args, **kwargs)
 
+    async def start_cpu(
+        self,
+        function: Callable[_P, _R],
+        /,
+        *args: _P.args,
+        name: str | None = None,
+        group: str = "",
+        exclusive: bool = False,
+        **kwargs: _P.kwargs,
+    ) -> WorkerHandle:
+        """Start one CPU call and return its per-call handle (RUN-048)."""
+
+        if not callable(function):
+            raise TypeError("start_cpu function must be callable")
+        if name is not None and not isinstance(name, str):
+            raise TypeError("worker name must be a string or None")
+        if not isinstance(group, str):
+            raise TypeError("worker group must be a string")
+        if type(exclusive) is not bool:
+            raise TypeError("worker exclusive flag must be a boolean")
+        loop, scope = self._ensure_active()
+        with self._state_lock:
+            self._next_worker_id += 1
+            worker_id = self._next_worker_id
+        call = _CpuWorkerCall(
+            scope,
+            worker_id,
+            worker_name_text(
+                name
+                if name is not None
+                else (getattr(function, "__qualname__", "") or "")
+            ),
+            worker_group_text(group),
+        )
+        with self._state_lock:
+            self._cpu_calls.add(call)
+        self._apply_transition(call, WorkerState.PENDING)
+        if exclusive:
+            self._cancel_exclusive(call)
+
+        def state_sink() -> None:
+            # Fires when the CPU facility marks the call active; the
+            # driver-entry RUNNING application below wins any race and the
+            # dedupe here is a no-op.
+            self._apply_transition(call, WorkerState.RUNNING)
+
+        async def drive() -> _R:
+            call.started = True
+            self._apply_transition(call, WorkerState.RUNNING)
+            try:
+                result = await self._cpu._run_cpu(
+                    function,
+                    cast(tuple[Any, ...], args),
+                    cast(dict[str, Any], kwargs),
+                    state_sink=state_sink,
+                )
+            except asyncio.CancelledError:
+                self._apply_transition(call, WorkerState.CANCELLED)
+                self._finish_cpu_call(call)
+                raise
+            except BaseException:
+                self._apply_transition(call, WorkerState.FAILED, "error")
+                self._finish_cpu_call(call)
+                raise
+            self._apply_transition(call, WorkerState.COMPLETED)
+            self._finish_cpu_call(call)
+            return result
+
+        coordinator = self._application.async_runtime
+        try:
+            task = await coordinator.create_task(
+                scope,
+                drive(),
+                name=f"cpu-worker-{worker_id}",
+            )
+        except BaseException:
+            self._apply_transition(call, WorkerState.FAILED, "error")
+            self._finish_cpu_call(call)
+            raise
+        call.task = task
+        task.add_done_callback(lambda done: self._cpu_task_done(call, done))
+        return WorkerHandle(self, call)
+
+    def _finish_cpu_call(self, call: _CpuWorkerCall) -> None:
+        call.done = True
+        with self._state_lock:
+            self._cpu_calls.discard(call)
+
+    def _cpu_task_done(
+        self, call: _CpuWorkerCall, task: asyncio.Task[Any]
+    ) -> None:
+        if call.done:
+            return
+        # The driver ended without recording a terminal transition — it was
+        # cancelled before entering drive() (scope teardown). Record the
+        # cooperative cancel (RUN-048).
+        self._apply_transition(call, WorkerState.CANCELLED)
+        self._finish_cpu_call(call)
+
+    def _cancel_cpu_on_loop(self, call: _CpuWorkerCall) -> None:
+        task = call.task
+        if not call.started and not call.done:
+            # The driver coroutine has not entered drive(); cancelling the
+            # task now means its handlers will never run.
+            self._apply_transition(call, WorkerState.CANCELLED)
+            self._finish_cpu_call(call)
+        if task is not None and not task.done():
+            task.cancel()
+
+    def _request_cpu_cancel(self, call: _CpuWorkerCall) -> None:
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            self._cancel_cpu_on_loop(call)
+            return
+        self._post_to_loop(lambda: self._cancel_cpu_on_loop(call))
+
+    # --- public cancellation surface (RUN-053) -------------------------
+
+    def _cancel_handle(
+        self, call: _BlockingCall | _CpuWorkerCall
+    ) -> bool:
+        """Claim and request one call's cancellation (RUN-053).
+
+        Returns True iff this call ended the work. Handles of foreign
+        scopes raise a typed refusal instead of a silent miss.
+        """
+
+        current = self._application.async_runtime.current_scope
+        if current is not call.scope and current is not None:
+            raise WorkerCancelRefusedError(
+                call.worker_id,
+                current.kind.value,
+                current.name,
+            )
+        with self._state_lock:
+            if call.cancelled or call.done:
+                return False
+            call.cancelled = True
+        if isinstance(call, _BlockingCall):
+            with self._state_lock:
+                self._counters = replace(
+                    self._counters,
+                    cancelled=self._counters.cancelled + 1,
+                )
+            self._request_cancel(call)
+        else:
+            self._request_cpu_cancel(call)
+        return True
+
+    def cancel_group(self, group: str) -> int:
+        """End same-group members of the calling scope (RUN-053/050).
+
+        Returns how many members this call ended; unknown or empty groups
+        return 0 with no error.
+        """
+
+        if not isinstance(group, str):
+            raise TypeError("worker group must be a string")
+        if not group:
+            return 0
+        _loop, scope = self._ensure_active()
+        selected_group = worker_group_text(group)
+        with self._state_lock:
+            calls: tuple[_BlockingCall | _CpuWorkerCall, ...] = (
+                *self._calls,
+                *self._cpu_calls,
+            )
+        ended = 0
+        for call in calls:
+            if not call.tracked:
+                continue
+            if call.group != selected_group or call.scope is not scope:
+                continue
+            if self._cancel_handle(call):
+                ended += 1
+        return ended
+
+    def worker_census(self) -> dict[str, Any]:
+        """Project live tracked workers for diagnostics (RUN-055)."""
+
+        with self._state_lock:
+            calls: tuple[_BlockingCall | _CpuWorkerCall, ...] = (
+                *self._calls,
+                *self._cpu_calls,
+            )
+        entries: list[dict[str, Any]] = []
+        for call in sorted(calls, key=lambda item: item.worker_id):
+            if not call.tracked:
+                continue
+            state = call.state or WorkerState.PENDING
+            if state in WORKER_TERMINAL_STATES:
+                continue
+            entries.append(
+                {
+                    "group": call.group,
+                    "id": call.worker_id,
+                    "name": call.name,
+                    "state": state.value,
+                }
+            )
+            if len(entries) >= MAX_WORKER_CENSUS:
+                break
+        return {
+            "blocking": {
+                "config": {
+                    "queueCapacity": self._config.queue_capacity,
+                    "cancelGraceMs": self._config.cancel_grace_ms,
+                    "overflow": self._config.overflow.value,
+                },
+                "counters": _blocking_counter_document(self._counters),
+            },
+            "cpu": {
+                "config": _cpu_config_document(self._cpu.config),
+                "counters": _cpu_counter_document(self._cpu.counters),
+            },
+            "entries": entries,
+        }
+
     async def shutdown(self) -> None:
         """Cancel CPU/thread calls and apply their bounded teardown policies."""
 
@@ -548,6 +1200,8 @@ class ApplicationWorkers:
         self._wake_capacity_waiters()
         for call in tuple(self._calls):
             self._cancel_on_loop(call)
+        for call in tuple(self._cpu_calls):
+            self._request_cpu_cancel(call)
         # Let results already posted by completed workers settle before deciding
         # which genuinely running calls still own a cancellation grace.
         await asyncio.sleep(0)
@@ -573,6 +1227,13 @@ class ApplicationWorkers:
                 except TimeoutError:
                     for call in tuple(self._calls):
                         self._mark_abandoned(call)
+        for call in tuple(self._cpu_calls):
+            task = call.task
+            if not call.done:
+                self._apply_transition(call, WorkerState.CANCELLED)
+                self._finish_cpu_call(call)
+            if task is not None and not task.done():
+                task.cancel()
         executor = self._executor
         if executor is not None:
             executor.shutdown(wait=False)
@@ -594,12 +1255,57 @@ class ApplicationWorkers:
         for call in tuple(self._calls):
             self._cancel_on_loop(call)
             self._mark_abandoned(call)
+        for call in tuple(self._cpu_calls):
+            task = call.task
+            if not call.done:
+                self._apply_transition(call, WorkerState.CANCELLED)
+                self._finish_cpu_call(call)
+            if task is not None and not task.done():
+                task.cancel()
         executor = self._executor
         if executor is not None:
             executor.shutdown(wait=False)
         self._closed = True
         if cpu_failure is not None:
             raise cpu_failure
+
+
+def _blocking_counter_document(counters: BlockingWorkerCounters) -> dict[str, int]:
+    return {
+        "submitted": counters.submitted,
+        "rejected": counters.rejected,
+        "active": counters.active,
+        "completed": counters.completed,
+        "failed": counters.failed,
+        "cancelled": counters.cancelled,
+        "abandoned": counters.abandoned,
+        "lateResults": counters.late_results,
+    }
+
+
+def _cpu_config_document(config: CpuWorkerConfig) -> dict[str, Any]:
+    return {
+        "queueCapacity": config.queue_capacity,
+        "cancelGraceMs": config.cancel_grace_ms,
+        "payloadLimit": config.payload_limit,
+        "overflow": config.overflow.value,
+    }
+
+
+def _cpu_counter_document(counters: CpuWorkerCounters) -> dict[str, int]:
+    return {
+        "submitted": counters.submitted,
+        "rejected": counters.rejected,
+        "active": counters.active,
+        "spawned": counters.spawned,
+        "completed": counters.completed,
+        "failed": counters.failed,
+        "cancelled": counters.cancelled,
+        "terminated": counters.terminated,
+        "killed": counters.killed,
+        "protocolFailures": counters.protocol_failures,
+        "validationFailures": counters.validation_failures,
+    }
 
 
 __all__ = [
@@ -610,4 +1316,6 @@ __all__ = [
     "BlockingWorkRejectedError",
     "BlockingWorkerConfig",
     "BlockingWorkerCounters",
+    "WorkerCancelRefusedError",
+    "WorkerHandle",
 ]

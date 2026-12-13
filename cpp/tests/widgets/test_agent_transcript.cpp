@@ -281,5 +281,330 @@ TEST(AgentTranscript, BuiltinRegistrationIsFocusableAndConstructible) {
     EXPECT_NE(dynamic_cast<AgentTranscript*>(created.get()), nullptr);
 }
 
+std::size_t count_occurrences(const std::string& haystack,
+                             const std::string& needle) {
+    std::size_t total = 0;
+    for (std::size_t at = haystack.find(needle); at != std::string::npos;
+         at = haystack.find(needle, at + needle.size())) {
+        ++total;
+    }
+    return total;
+}
+
+TEST(AgentTranscriptModel, SpeakerKindMarkersAndValidationBounds) {
+    EXPECT_EQ(speaker_kind_marker(SpeakerKind::Owner), "[*]");
+    EXPECT_EQ(speaker_kind_marker(SpeakerKind::Persona), "[p]");
+    EXPECT_EQ(speaker_kind_marker(SpeakerKind::Delegated), "[d]");
+    EXPECT_EQ(speaker_kind_marker(SpeakerKind::Tool), "[t]");
+    EXPECT_FALSE(speaker_kind_from_string("robot").has_value());
+
+    AgentTranscriptModel model;
+    EXPECT_THROW(
+        (model.append_block(TranscriptRole::User, "x", 1000,
+                            TranscriptStatus::Complete, {}, {}, {}, {},
+                            TranscriptSpeaker{{}, "Ada",
+                                              SpeakerKind::Persona,
+                                              std::nullopt})),
+        std::invalid_argument);
+    EXPECT_THROW(
+        (model.append_block(TranscriptRole::User, "x", 1000,
+                            TranscriptStatus::Complete, {}, {}, {}, {},
+                            TranscriptSpeaker{std::string(257, 's'), "Ada",
+                                              SpeakerKind::Persona,
+                                              std::nullopt})),
+        std::invalid_argument);
+    EXPECT_THROW(
+        (model.append_block(TranscriptRole::User, "x", 1000,
+                            TranscriptStatus::Complete, {}, {}, {}, {},
+                            TranscriptSpeaker{"spk-1", {},
+                                              SpeakerKind::Persona,
+                                              std::nullopt})),
+        std::invalid_argument);
+    EXPECT_THROW(
+        (model.append_block(TranscriptRole::User, "x", 1000,
+                            TranscriptStatus::Complete, {}, {}, {}, {},
+                            TranscriptSpeaker{"spk-1", std::string(129, 'L'),
+                                              SpeakerKind::Persona,
+                                              std::nullopt})),
+        std::invalid_argument);
+    EXPECT_THROW(
+        (model.append_block(TranscriptRole::User, "x", 1000,
+                            TranscriptStatus::Complete, {}, {}, {}, {},
+                            TranscriptSpeaker{"spk-1", "Ada",
+                                              static_cast<SpeakerKind>(99),
+                                              std::nullopt})),
+        std::invalid_argument);
+
+    const std::uint64_t attributed = model.append_block(
+        TranscriptRole::User, "hello", 1000, TranscriptStatus::Complete, {},
+        {}, {}, {},
+        TranscriptSpeaker{"spk-1", "Ada\x1b]52;c;evil\x07X",
+                          SpeakerKind::Persona, 7});
+    ASSERT_NE(model.block(attributed), nullptr);
+    EXPECT_EQ(model.block(attributed)->speaker->label, "AdaX");
+    EXPECT_EQ(model.block(attributed)->speaker->speaker_id, "spk-1");
+    EXPECT_EQ(model.block(attributed)->speaker->generation, 7u);
+
+    const std::uint64_t unattributed = model.append_block(
+        TranscriptRole::Assistant, "answer", 1100);
+    ASSERT_NE(model.block(unattributed), nullptr);
+    EXPECT_FALSE(model.block(unattributed)->speaker.has_value());
+    EXPECT_EQ(model.inspect()["blocks"][0]["speaker"],
+              (nlohmann::json{{"speaker_id", "spk-1"},
+                               {"label", "AdaX"},
+                               {"kind", "persona"},
+                               {"generation", 7}}));
+    EXPECT_TRUE(model.inspect()["blocks"][1]["speaker"].is_null());
+}
+
+TEST(AgentTranscriptStream, CarriesSpeakerAcrossGapAndGapStaysUnattributed) {
+    AgentTranscriptModel model;
+    const TranscriptSpeaker speaker{"persona-1", "Ada", SpeakerKind::Persona,
+                                    2};
+    AgentTranscriptStream stream(model, TranscriptRole::Assistant, 2000, {}, {},
+                                33, {}, {}, speaker);
+    stream.feed("hello ", 7, 0);
+    EXPECT_TRUE(stream.flush_due(33));
+    stream.feed("world", 9, 34);
+    stream.finish(67);
+
+    ASSERT_EQ(model.size(), 3u);
+    ASSERT_TRUE(model.blocks()[0].speaker.has_value());
+    EXPECT_EQ(model.blocks()[0].speaker->label, "Ada");
+    EXPECT_FALSE(model.blocks()[1].speaker.has_value());
+    ASSERT_TRUE(model.blocks()[2].speaker.has_value());
+    EXPECT_EQ(model.blocks()[2].speaker->label, "Ada");
+    EXPECT_EQ(model.blocks()[1].status, TranscriptStatus::InterruptedGap);
+}
+
+TEST(AgentTranscript, RendersAttributedHeadersBetweenToolInfoAndStatus) {
+    AgentTranscriptModel model;
+    model.append_block(
+        TranscriptRole::User, "hello", 1000, TranscriptStatus::Complete, {},
+        {}, {}, {},
+        TranscriptSpeaker{"owner-1", "Owner", SpeakerKind::Owner,
+                          std::nullopt});
+    model.append_block(
+        TranscriptRole::Assistant, "answer", 1250, TranscriptStatus::Complete,
+        {}, {}, {}, {},
+        TranscriptSpeaker{"persona-1", "Ada", SpeakerKind::Persona, 3});
+    model.append_block(
+        TranscriptRole::System, "notice", 1300, TranscriptStatus::Complete,
+        {}, {}, {}, {},
+        TranscriptSpeaker{"worker-1", "Worker", SpeakerKind::Delegated,
+                          std::nullopt});
+    model.append_block(
+        TranscriptRole::Tool, "done", 1400, TranscriptStatus::Complete,
+        "shell", "call-9", {}, "trace-9",
+        TranscriptSpeaker{"tool-1", "Shell", SpeakerKind::Tool, std::nullopt});
+    model.append_block(
+        TranscriptRole::Assistant, "raw", 1500, TranscriptStatus::Complete,
+        {}, {}, {}, {},
+        TranscriptSpeaker{"persona-2", "Ada\x1b]52;c;evil\x07X",
+                          SpeakerKind::Persona, std::nullopt});
+    AgentTranscript view(config("attributed"), model);
+    const std::string text = view.export_text();
+
+    EXPECT_NE(text.find("[1] user [*] Owner [COMPLETE] "
+                        "1970-01-01T00:00:01.000Z"),
+              std::string::npos);
+    EXPECT_NE(text.find("[2] assistant [p] Ada [COMPLETE] "
+                        "1970-01-01T00:00:01.250Z"),
+              std::string::npos);
+    EXPECT_NE(text.find("[3] system [d] Worker [COMPLETE] "
+                        "1970-01-01T00:00:01.300Z"),
+              std::string::npos);
+    EXPECT_NE(text.find("[4] tool shell#call-9 trace=trace-9 [t] Shell "
+                        "[COMPLETE] 1970-01-01T00:00:01.400Z"),
+              std::string::npos);
+    EXPECT_NE(text.find("[5] assistant [p] AdaX [COMPLETE] "
+                        "1970-01-01T00:00:01.500Z"),
+              std::string::npos);
+    EXPECT_EQ(text.find('\x1b'), std::string::npos);
+    EXPECT_EQ(view.inspect()["accessibility"]["blocks"][3]["label"],
+              "Shell (tool) tool COMPLETE");
+}
+
+TEST(AgentTranscript, UnattributedTranscriptStaysByteIdentical) {
+    AgentTranscriptModel model;
+    model.append_block(TranscriptRole::User, "hello", 1000);
+    model.append_block(TranscriptRole::Assistant, "answer", 1250,
+                      TranscriptStatus::Complete);
+    model.append_block(TranscriptRole::Tool, "done", 1300,
+                       TranscriptStatus::Complete, "shell", "call-9", {},
+                       "trace-9");
+    AgentTranscript view(config("plain"), model);
+
+    EXPECT_EQ(view.export_text(),
+              "[1] user [COMPLETE] 1970-01-01T00:00:01.000Z\n"
+              "hello\n"
+              "[2] assistant [COMPLETE] 1970-01-01T00:00:01.250Z\n"
+              "answer\n"
+              "[3] tool shell#call-9 trace=trace-9 [COMPLETE] "
+              "1970-01-01T00:00:01.300Z\n"
+              "done");
+}
+
+TEST(AgentTranscript, DuplicateLabelsGainRetrofittedShortidSuffixes) {
+    AgentTranscriptModel model;
+    model.append_block(
+        TranscriptRole::Assistant, "one", 1000, TranscriptStatus::Complete,
+        {}, {}, {}, {},
+        TranscriptSpeaker{"persona-aaaa", "Ada", SpeakerKind::Persona, 1});
+    AgentTranscript view(config("dupes"), model);
+    EXPECT_NE(view.export_text().find("[1] assistant [p] Ada [COMPLETE]"),
+              std::string::npos);
+    EXPECT_EQ(view.export_text().find("Ada#"), std::string::npos);
+
+    model.append_block(
+        TranscriptRole::Assistant, "two", 1100, TranscriptStatus::Complete,
+        {}, {}, {}, {},
+        TranscriptSpeaker{"persona-bbbb", "Ada", SpeakerKind::Persona, 2});
+    const std::string text = view.export_text();
+    EXPECT_EQ(count_occurrences(text, "Ada#"), 2u);
+    EXPECT_NE(text.find("[1] assistant [p] Ada#aaaa [COMPLETE]"),
+              std::string::npos);
+    EXPECT_NE(text.find("[2] assistant [p] Ada#bbbb [COMPLETE]"),
+              std::string::npos);
+}
+
+TEST(AgentTranscript, EvictionForgetsSpeakerLabelsAndDedupReverts) {
+    AgentTranscriptConfig limits;
+    limits.capacity = 2;
+    AgentTranscript view(config("evict"), limits);
+    view.model().append_block(
+        TranscriptRole::Assistant, "one", 1000, TranscriptStatus::Complete,
+        {}, {}, {}, {},
+        TranscriptSpeaker{"persona-aaaa", "Ada", SpeakerKind::Persona, 1});
+    view.model().append_block(
+        TranscriptRole::Assistant, "two", 1100, TranscriptStatus::Complete,
+        {}, {}, {}, {},
+        TranscriptSpeaker{"persona-bbbb", "Ada", SpeakerKind::Persona, 2});
+    EXPECT_EQ(count_occurrences(view.export_text(), "Ada#"), 2u);
+
+    view.model().append_block(
+        TranscriptRole::Assistant, "three", 1200, TranscriptStatus::Complete,
+        {}, {}, {}, {},
+        TranscriptSpeaker{"persona-cccc", "Bob", SpeakerKind::Persona, 3});
+    const std::string text = view.export_text();
+    EXPECT_EQ(view.model().size(), 2u);
+    EXPECT_EQ(text.find("#aaaa"), std::string::npos);
+    EXPECT_EQ(text.find("Ada#"), std::string::npos);
+    EXPECT_NE(text.find("[2] assistant [p] Ada [COMPLETE]"),
+              std::string::npos);
+    EXPECT_NE(text.find("[3] assistant [p] Bob [COMPLETE]"),
+              std::string::npos);
+}
+
+TEST(AgentTranscriptModel, PersistenceRoundTripsSpeakerAndLegacyShapes) {
+    AgentTranscriptModel source;
+    source.append_block(TranscriptRole::User, "hello", 1000);
+    source.append_block(
+        TranscriptRole::Assistant, "answer", 1100, TranscriptStatus::Complete,
+        {}, {}, {}, {},
+        TranscriptSpeaker{"persona-9", "Ada", SpeakerKind::Persona, 4});
+    const nlohmann::json metadata = source.persistence_metadata();
+    const nlohmann::json content = source.persistence_content();
+
+    EXPECT_EQ(content[0], (nlohmann::json{{"id", 1}, {"text", "hello"}}));
+    nlohmann::json expected = nlohmann::json{{"id", 2}, {"text", "answer"}};
+    expected["speaker"] = nlohmann::json{{"speaker_id", "persona-9"},
+                                         {"label", "Ada"},
+                                         {"kind", "persona"},
+                                         {"generation", 4}};
+    EXPECT_EQ(content[1], expected);
+    for (const nlohmann::json& block : metadata.at("blocks")) {
+        EXPECT_FALSE(block.contains("speaker"));
+    }
+
+    AgentTranscriptModel restored;
+    restored.restore_persistence(metadata, content);
+    ASSERT_EQ(restored.blocks().size(), 2u);
+    EXPECT_FALSE(restored.blocks()[0].speaker.has_value());
+    ASSERT_TRUE(restored.blocks()[1].speaker.has_value());
+    EXPECT_EQ(restored.blocks()[1].speaker->label, "Ada");
+    EXPECT_EQ(restored.blocks()[1].speaker->kind, SpeakerKind::Persona);
+    EXPECT_EQ(restored.blocks()[1].speaker->generation, 4u);
+
+    nlohmann::json legacy = nlohmann::json::array();
+    legacy.push_back({{"id", 1}, {"text", "hello"}});
+    legacy.push_back({{"id", 2}, {"text", "answer"}});
+    AgentTranscriptModel legacy_model;
+    legacy_model.restore_persistence(metadata, legacy);
+    ASSERT_EQ(legacy_model.blocks().size(), 2u);
+    EXPECT_FALSE(legacy_model.blocks()[1].speaker.has_value());
+
+    AgentTranscriptModel metadata_only;
+    metadata_only.restore_persistence(metadata);
+    ASSERT_EQ(metadata_only.blocks().size(), 2u);
+    EXPECT_FALSE(metadata_only.blocks()[1].speaker.has_value());
+    EXPECT_FALSE(metadata_only.blocks()[1].content_available);
+
+    nlohmann::json malformed = nlohmann::json::array();
+    const nlohmann::json short_speaker =
+        nlohmann::json{{"speaker_id", "p"}, {"label", "Ada"},
+                        {"kind", "persona"}};
+    malformed.push_back({{"id", 1},
+                         {"text", "hello"},
+                         {"speaker", short_speaker}});
+    EXPECT_THROW((AgentTranscriptModel().restore_persistence(metadata,
+                                                             malformed)),
+                 std::invalid_argument);
+
+    nlohmann::json bad_kind = nlohmann::json::array();
+    const nlohmann::json robot_speaker =
+        nlohmann::json{{"speaker_id", "p"}, {"label", "Ada"},
+                        {"kind", "robot"}, {"generation", nullptr}};
+    bad_kind.push_back({{"id", 1},
+                        {"text", "hello"},
+                        {"speaker", robot_speaker}});
+    EXPECT_THROW((AgentTranscriptModel().restore_persistence(metadata,
+                                                             bad_kind)),
+                 std::invalid_argument);
+
+    nlohmann::json unsanitized = nlohmann::json::array();
+    const nlohmann::json escape_speaker =
+        nlohmann::json{{"speaker_id", "p"}, {"label", "Ada\x1b"},
+                        {"kind", "persona"}, {"generation", nullptr}};
+    unsanitized.push_back({{"id", 1},
+                           {"text", "hello"},
+                           {"speaker", escape_speaker}});
+    EXPECT_THROW((AgentTranscriptModel().restore_persistence(metadata,
+                                                             unsanitized)),
+                 std::invalid_argument);
+}
+
+TEST(AgentTranscript, AccessibilityAndStylePartsExposeSpeakerAttribution) {
+    AgentTranscriptModel model;
+    model.append_block(TranscriptRole::User, "hello", 1000);
+    model.append_block(
+        TranscriptRole::Assistant, "answer", 1100, TranscriptStatus::Complete,
+        {}, {}, {}, {},
+        TranscriptSpeaker{"persona-1", "Ada", SpeakerKind::Persona, 1});
+    AgentTranscript view(config("a11y"), model);
+    const nlohmann::json blocks = view.inspect()["accessibility"]["blocks"];
+
+    EXPECT_EQ(blocks[0],
+              (nlohmann::json{{"role", "article"},
+                               {"label", "user COMPLETE"},
+                               {"block_id", 1},
+                               {"content", "hello"},
+                               {"content_available", true}}));
+    EXPECT_EQ(blocks[1],
+              (nlohmann::json{{"role", "article"},
+                               {"label", "Ada (persona) assistant COMPLETE"},
+                               {"block_id", 2},
+                               {"content", "answer"},
+                               {"content_available", true},
+                               {"speaker_id", "persona-1"}}));
+    const std::vector<std::string> parts = view.style_parts();
+    const std::vector<std::string> speaker_parts = {
+        "speaker-owner", "speaker-persona", "speaker-delegated",
+        "speaker-tool"};
+    for (const std::string& part : speaker_parts) {
+        EXPECT_NE(std::find(parts.begin(), parts.end(), part), parts.end());
+    }
+}
+
 } // namespace
 } // namespace avui::widgets::test

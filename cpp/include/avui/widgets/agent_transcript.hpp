@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,6 +51,21 @@ const char* to_string(TranscriptTimestampMode mode) noexcept;
 std::optional<TranscriptTimestampMode>
 transcript_timestamp_mode_from_string(std::string_view value) noexcept;
 
+enum class SpeakerKind : std::uint8_t { Owner, Persona, Delegated, Tool };
+const char* to_string(SpeakerKind kind) noexcept;
+std::optional<SpeakerKind>
+speaker_kind_from_string(std::string_view value) noexcept;
+std::string_view speaker_kind_marker(SpeakerKind kind) noexcept;
+
+// Frozen, sanitized, display-only speaker attribution (AVUI-AGT-026). Kind
+// and label never reach authorization; only the rendering path consumes them.
+struct TranscriptSpeaker {
+    std::string speaker_id;
+    std::string label;
+    SpeakerKind kind = SpeakerKind::Persona;
+    std::optional<std::uint64_t> generation;
+};
+
 struct AgentTranscriptConfig {
     std::size_t capacity = kDefaultTranscriptBlocks;
     std::size_t max_block_bytes = kDefaultTranscriptBlockBytes;
@@ -73,6 +89,7 @@ struct TranscriptBlock {
     std::optional<std::uint64_t> gap_from;
     std::optional<std::uint64_t> gap_to;
     bool content_available = true;
+    std::optional<TranscriptSpeaker> speaker;
 };
 
 enum class TranscriptChangeKind : std::uint8_t {
@@ -121,7 +138,9 @@ class AgentTranscriptModel {
                                std::string tool_name = {},
                                std::string call_id = {},
                                std::string error_digest = {},
-                               std::string trace_id = {});
+                               std::string trace_id = {},
+                               std::optional<TranscriptSpeaker> speaker =
+                                   std::nullopt);
     std::uint64_t append_gap(std::uint64_t from_sequence,
                              std::uint64_t to_sequence,
                              std::int64_t timestamp_ms);
@@ -188,7 +207,9 @@ class AgentTranscriptStream {
                           std::int64_t frame_ms =
                               data::TokenStreamAdapter::kDefaultFrameMs,
                           data::StreamSequencer::Config sequencer = {},
-                          std::string trace_id = {});
+                          std::string trace_id = {},
+                          std::optional<TranscriptSpeaker> speaker =
+                              std::nullopt);
 
     void feed(std::string_view chunk, std::uint64_t sequence,
               std::int64_t now_ms);
@@ -216,6 +237,7 @@ class AgentTranscriptStream {
     std::string tool_name_;
     std::string call_id_;
     std::string trace_id_;
+    std::optional<TranscriptSpeaker> speaker_;
     data::TokenStreamAdapter tokens_;
     data::StreamSequencer sequencer_;
     std::uint64_t active_block_id_ = 0;
@@ -257,6 +279,8 @@ class AgentTranscript final : public TextView {
                                         std::int64_t origin_ms);
     std::string render_header(const TranscriptBlock& block) const;
     std::string render_body(const TranscriptBlock& block) const;
+    void note_speaker_label(std::uint64_t block_id, const std::string& label);
+    void forget_speaker_label(std::uint64_t block_id);
     void rebuild_projection();
     void append_projection(const TranscriptBlock& block);
     void update_header(std::uint64_t block_id);
@@ -267,11 +291,15 @@ class AgentTranscript final : public TextView {
     void register_transcript_commands();
     void detach_transcript_commands();
     void audit_persist_content_enabled();
+    nlohmann::json accessibility_block(const TranscriptBlock& block) const;
 
     std::shared_ptr<AgentTranscriptModel> owned_model_;
     AgentTranscriptModel& model_;
     std::uint64_t model_observer_ = 0;
     std::map<std::uint64_t, std::uint64_t> header_lines_;
+    std::map<std::uint64_t, std::string> speaker_labels_;
+    std::map<std::string, std::size_t> speaker_label_counts_;
+    std::set<std::string> duplicate_speaker_labels_;
     Property<std::string> timestamp_mode_;
     Property<bool> persist_content_;
     bool persist_content_audited_ = false;

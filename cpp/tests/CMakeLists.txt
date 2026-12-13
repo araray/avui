@@ -42,6 +42,7 @@ add_executable(avui_tests
     test_worker_process.cpp
     test_worker_process_windows.cpp
     test_runtime_session.cpp
+    test_runtime_print_above.cpp
     test_render_style.cpp
     test_render_cell_canvas.cpp
     test_render_display_list.cpp
@@ -302,6 +303,10 @@ target_compile_definitions(avui_tests
 # Shared structured error conformance corpus (Schema 15.1 avui.error/v1).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_ERROR_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/errors")
+# Suspend/resume print-above golden transcripts (AVUI-CMD-007, V6;
+# regenerate with AVUI_UPDATE_GOLDEN=1).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_SUSPEND_RESUME_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/golden/suspend-resume")
 target_compile_definitions(avui_tests
     PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
 target_compile_definitions(avui_tests PRIVATE

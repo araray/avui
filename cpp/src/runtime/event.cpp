@@ -95,6 +95,7 @@ constexpr std::array<const char*, 72> kTaxonomy = {
     "select.chosen",
     "menu.invoked",
     "palette.invoked",
+    "completion.accepted",
     "dialog.opened",
     "dialog.closed",
     "notification.posted",

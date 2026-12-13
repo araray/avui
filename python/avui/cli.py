@@ -14,7 +14,9 @@ from typing import Any, Sequence, TextIO, cast
 
 import yaml  # type: ignore[import-untyped]
 
-from avui import __version__
+from avui import agent_ui_profile
+from avui._agent_profile import release_identity_verdict
+from avui._release_identity import distribution_version
 from avui.backend import BackendError
 from avui.config_schema import (
     app_schema,
@@ -776,9 +778,19 @@ def _schema(args: argparse.Namespace) -> int:
 
 
 def _version_report() -> dict[str, Any]:
+    version = distribution_version()
+    build_identity = agent_ui_profile().build_identity
+    verdict = release_identity_verdict(version, build_identity)
     return {
         "schema": _VERSION_SCHEMA,
-        "tool": {"name": "avui", "version": __version__},
+        "tool": {"name": "avui", "version": version},
+        "identity": {
+            "version": version,
+            "buildIdentity": build_identity,
+            "status": verdict.status,
+            "promotable": verdict.promotable,
+            "reasons": list(verdict.reasons),
+        },
         "artifacts": {
             "app": _artifact_identifier("app", app_schema()),
             "profiles": _artifact_identifier("profiles", profile_matrix()),
@@ -801,8 +813,15 @@ def _version(args: argparse.Namespace) -> int:
             return 0
         artifacts = report["artifacts"]
         abi = report["abi"]
+        identity = report["identity"]
         write_line(
             sys.stdout, "cli.version.banner", version=str(report["tool"]["version"])
+        )
+        write_line(
+            sys.stdout,
+            "cli.version.identity",
+            version=str(identity["version"]),
+            status=str(identity["status"]),
         )
         write_line(
             sys.stdout, "cli.version.application_schema", identifier=str(artifacts["app"])
@@ -819,6 +838,59 @@ def _version(args: argparse.Namespace) -> int:
     except (OSError, UnicodeError) as error:
         _stderr_fault(
             router, translate("cli.version.write_failed", reason=_safe_cli_text(error))
+        )
+        return 2
+    return 0
+
+
+def _profile(args: argparse.Namespace) -> int:
+    """AGT-034: the pipe-runnable, terminal-free profile probe."""
+
+    router = getattr(args, "log_router", None)
+    profile = agent_ui_profile()
+    try:
+        if args.output_format == "json":
+            json.dump(
+                profile.to_json(), sys.stdout, ensure_ascii=False, indent=2, sort_keys=True
+            )
+            sys.stdout.write("\n")
+            return 0
+        write_line(
+            sys.stdout,
+            "cli.profile.banner",
+            name=profile.profile_name,
+            revision=profile.profile_revision,
+        )
+        write_line(
+            sys.stdout, "cli.profile.identity", version=profile.distribution_version
+        )
+        write_line(
+            sys.stdout,
+            "cli.profile.build",
+            identity=profile.build_identity if profile.build_identity else "none",
+        )
+        write_line(sys.stdout, "cli.profile.widgets", count=len(profile.widgets))
+        write_line(
+            sys.stdout, "cli.profile.operations", count=len(profile.operations)
+        )
+        write_line(
+            sys.stdout, "cli.profile.backends", names=", ".join(profile.backends)
+        )
+        write_line(
+            sys.stdout,
+            "cli.profile.claims",
+            bounded="supported (test-backed)" if profile.bounded_queues
+            else "unsupported",
+        )
+        write_line(
+            sys.stdout,
+            "cli.profile.cancellation",
+            cancellation="supported (test-backed)" if profile.cancellation
+            else "unsupported",
+        )
+    except (OSError, UnicodeError) as error:
+        _stderr_fault(
+            router, translate("cli.profile.write_failed", reason=_safe_cli_text(error))
         )
         return 2
     return 0
@@ -1946,6 +2018,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--format", dest="output_format", choices=("text", "json"), default="text"
     )
     version.set_defaults(handler=_version)
+
+    profile = commands.add_parser("profile")
+    _add_log_flags(profile)
+    profile.add_argument(
+        "--format", dest="output_format", choices=("text", "json"), default="text"
+    )
+    profile.set_defaults(handler=_profile)
 
     inspect = commands.add_parser("inspect")
     _add_log_flags(inspect)

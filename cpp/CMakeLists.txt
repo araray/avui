@@ -146,6 +146,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/runtime/application.cpp
     src/runtime/interrupt.cpp
     src/runtime/session.cpp
+    src/runtime/print_above.cpp
     src/runtime/event.cpp
     src/runtime/ipc.cpp
     src/runtime/view.cpp

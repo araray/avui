@@ -12,7 +12,9 @@ RuntimeSession::RuntimeSession(Application& application,
                                render::FramePipeline& pipeline,
                                RuntimeSessionConfig config)
     : app_(application), backend_(backend), pipeline_(pipeline),
-      config_(std::move(config)) {
+      config_(std::move(config)),
+      print_above_(std::move(config_.print_above_write_sink),
+                   std::move(config_.print_above_failure_sink)) {
     if (config_.max_backend_events_per_cycle == 0 ||
         config_.max_backend_events_per_cycle > lane_capacity(Lane::Input)) {
         throw std::invalid_argument(
@@ -144,6 +146,9 @@ void RuntimeSession::prepare_suspend_frame() {
 }
 
 void RuntimeSession::resume_from_suspension() {
+    // Queued print-above lines reach the released terminal before the
+    // backend re-enters the alternate screen (AVUI-CMD-007).
+    print_above_.drain_on_resume();
     backend_touched_ = true;
     capabilities_ = &backend_.initialize();
     backend_started_ = true;
@@ -245,6 +250,20 @@ PostResult RuntimeSession::request_shutdown(std::string reason) {
         application->run_shutdown(std::move(reason));
     };
     return app_.queue().post(std::move(message));
+}
+
+bool RuntimeSession::print_above(std::string_view text) {
+    if (!suspension_in_progress_) {
+        print_above_.report_failure(runtime::print_above_wrong_context_failure());
+        return false;
+    }
+    if (!print_above_.emit(text)) {
+        return false;
+    }
+    if (writer_bound_ && std::this_thread::get_id() == writer_thread_) {
+        print_above_.drain_on_resume();
+    }
+    return true;
 }
 
 std::optional<Event> RuntimeSession::post_event(Event event) {

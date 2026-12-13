@@ -2632,8 +2632,20 @@ class DeclarativeRuntimeHost::Impl {
     }
 
     void initialize_runtime() {
+        RuntimeSessionConfig session_config = config_.session;
+        const runtime::PrintAboveFailureSink configured_print_above_failure =
+            config_.session.print_above_failure_sink;
+        session_config.print_above_failure_sink =
+            [this, configured_print_above_failure](
+                const avui::Error& failure) {
+                diagnose("print-above failure " + failure.code() + ": " +
+                         failure.summary());
+                if (configured_print_above_failure) {
+                    configured_print_above_failure(failure);
+                }
+            };
         session_ = std::make_unique<RuntimeSession>(app_, backend_, *pipeline_,
-                                                    config_.session);
+                                                    session_config);
         session_->set_event_handler(
             [this](Event& event) { router_.dispatch_input(std::move(event)); });
         session_->set_suspension_hooks(RuntimeSuspensionHooks{
@@ -3030,6 +3042,34 @@ class DeclarativeRuntimeHost::Impl {
                 session_->suspend_for(config_.suspension_activity
                                           ? config_.suspension_activity
                                           : default_suspension_activity);
+                return commands::CommandResult::completed();
+            });
+
+        if (!commands_.register_command(
+                "app.print_above", "Print one line above the live region",
+                {commands::ArgField{"text", commands::ArgKind::String, true}})) {
+            fail("/runtime/commands/app.print_above",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "app.print_above", commands::HandlerTier::Application, "",
+            nullptr,
+            [this](const commands::CommandContext& context) {
+                if (session_ == nullptr) {
+                    return commands::CommandResult::failed(
+                        "runtime session is unavailable");
+                }
+                if (!context.args.contains("text") ||
+                    !context.args.at("text").is_string()) {
+                    return commands::CommandResult::failed(
+                        "app.print_above requires a text argument");
+                }
+                if (!session_->print_above(
+                        context.args.at("text").get<std::string>())) {
+                    return commands::CommandResult::failed(
+                        "app.print_above rejected the line; a structured "
+                        "failure was delivered");
+                }
                 return commands::CommandResult::completed();
             });
 

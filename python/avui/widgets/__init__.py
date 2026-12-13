@@ -146,6 +146,10 @@ from .canvas_widget import (
     CanvasRendererRegistry,
     CanvasWidget,
 )
+from .completion_menu import (
+    CompletionMenu,
+    CompletionMenuConfig,
+)
 from .choice_surfaces import (
     MAX_CHOICE_FILTER_BYTES,
     MAX_CHOICE_LABEL_BYTES,
@@ -388,6 +392,8 @@ __all__ = [
     "CanvasRendererRegistry",
     "CanvasWidget",
     "CallbackComposerExternalEditor",
+    "CompletionMenu",
+    "CompletionMenuConfig",
     "CELL_ERROR_GLYPH",
     "CHOICE_SURFACE_WIDGET_NAMES",
     "DIALOG_WIDGET_NAMES",

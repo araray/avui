@@ -15,7 +15,7 @@ from typing import NoReturn
 from urllib.parse import quote
 import weakref
 
-from avui.errors import ConfigurationError
+from avui.errors import AvuiError, ConfigurationError
 from avui.backend import (
     AnsiVtConfig,
     Backend,
@@ -24,6 +24,8 @@ from avui.backend import (
     DiscoveryOptions,
 )
 from avui.commands import (
+    ArgField,
+    ArgKind,
     CommandContext,
     CommandRegistry,
     CommandResult,
@@ -1431,11 +1433,28 @@ class DeclarativeRuntimeHost:
             if configured_stdio_sink is not None:
                 configured_stdio_sink(message)
 
+        configured_print_above_failure_sink = (
+            self.config.session.print_above_failure_sink
+        )
+
+        def record_print_above_failure(failure: AvuiError) -> None:
+            host = host_ref()
+            if host is not None:
+                host.diagnose(
+                    f"print-above failure {failure.code}: {failure.summary}"
+                )
+            if configured_print_above_failure_sink is not None:
+                configured_print_above_failure_sink(failure)
+
+        session_config = replace(
+            self.config.session,
+            print_above_failure_sink=record_print_above_failure,
+        )
         self.session = RuntimeSession(
             self.application,
             self.backend,
             self.pipeline,
-            self.config.session,
+            session_config,
         )
         self.session.set_stdio_diagnostic_sink(record_stdio_diagnostic)
 
@@ -3004,6 +3023,13 @@ class DeclarativeRuntimeHost:
             if not self.commands.register_command(identifier, title):
                 _fail("/runtime/commands", f"cannot register {identifier!r}")
 
+        if not self.commands.register_command(
+            "app.print_above",
+            "Print one line above the live region",
+            (ArgField("text", ArgKind.STRING, required=True),),
+        ):
+            _fail("/runtime/commands", "cannot register 'app.print_above'")
+
         def request_shutdown(_context: CommandContext) -> CommandResult:
             result = self.session.request_shutdown("command: app.quit")
             if result is PostResult.REJECTED:
@@ -3034,6 +3060,14 @@ class DeclarativeRuntimeHost:
             )
             return CommandResult.completed()
 
+        def print_above(context: CommandContext) -> CommandResult:
+            if not self.session.print_above(context.args["text"]):
+                return CommandResult.failed(
+                    "app.print_above rejected the line; a structured "
+                    "failure was delivered"
+                )
+            return CommandResult.completed()
+
         def agent_session_enabled(_context: CommandContext) -> bool:
             return _application_value(self.plan, "profile") == "agent-repl"
 
@@ -3046,6 +3080,7 @@ class DeclarativeRuntimeHost:
             ("app.quit", request_shutdown),
             ("app.diagnostics_dump", dump_diagnostics),
             ("app.suspend", suspend),
+            ("app.print_above", print_above),
         ):
             self._application_command_handlers.append(
                 self.commands.add_handler(

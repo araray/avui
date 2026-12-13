@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from enum import Enum
 import inspect
+import threading
 from types import TracebackType
 from typing import TypeVar, cast
 import weakref
@@ -15,7 +16,7 @@ import weakref
 from avui.backend.base import Backend, InputModes
 from avui.backend.capabilities import CapabilityProfile, MouseMode
 from avui.core import Point, Rect
-from avui.errors import LifecycleError as StructuredLifecycleError
+from avui.errors import AvuiError, LifecycleError as StructuredLifecycleError
 from avui.messages import translate
 from avui.render.pipeline import FrameMetrics, FramePipeline
 from avui.render.style import Style
@@ -23,6 +24,7 @@ from avui.render.style import Style
 from .application import SHUTDOWN_GRACE_MS, AppState, Application, LifecycleError
 from .asyncio_runtime import WriterContextError
 from .event import Event
+from .print_above import PrintAboveLane, wrong_context_failure
 from .queue import Lane, Message, PostResult, lane_batch_cap, lane_capacity
 from .stdio import _TerminalStdioCapture
 
@@ -63,6 +65,8 @@ class RuntimeSessionConfig:
     capture_stdio: bool = True
     strict_stdio: bool = False
     stdio_diagnostic_sink: Callable[[str], None] | None = None
+    print_above_sink: Callable[[str], None] | None = None
+    print_above_failure_sink: Callable[[AvuiError], None] | None = None
 
     def __post_init__(self) -> None:
         if type(
@@ -85,6 +89,12 @@ class RuntimeSessionConfig:
             self.stdio_diagnostic_sink
         ):
             raise TypeError("stdio diagnostic sink must be callable or None")
+        if self.print_above_sink is not None and not callable(self.print_above_sink):
+            raise TypeError("print-above write sink must be callable or None")
+        if self.print_above_failure_sink is not None and not callable(
+            self.print_above_failure_sink
+        ):
+            raise TypeError("print-above failure sink must be callable or None")
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +172,10 @@ class RuntimeSession:
         self._stdio_capture: _TerminalStdioCapture | None = None
         self._stdio_diagnostic_sink = self._config.stdio_diagnostic_sink
         self._pending_stdio_failure: StructuredLifecycleError | None = None
+        self._print_above = PrintAboveLane(
+            write_sink=self._config.print_above_sink,
+            failure_sink=self._config.print_above_failure_sink,
+        )
 
         if not self._app._claim_runtime_session():
             raise RuntimeSessionError(translate("runtime.session.live_exists"))
@@ -355,6 +369,34 @@ class RuntimeSession:
         if self._async_wake is not None:
             self._async_wake.set()
 
+    @property
+    def print_above_lane(self) -> PrintAboveLane:
+        return self._print_above
+
+    def print_above(self, text: str) -> bool:
+        """Emit one bounded line above the live region (AVUI-CMD-007).
+
+        Valid only inside a managed suspension: the UI writer's lines reach
+        the released terminal immediately; other threads' lines stay queued
+        until the resume drain. Outside a suspension this is a no-op that
+        performs zero terminal writes and delivers exactly one structured
+        failure.
+        """
+
+        if not isinstance(text, str):
+            raise TypeError("print_above text must be a string")
+        if not self._suspension_in_progress:
+            self._print_above.report_failure(wrong_context_failure())
+            return False
+        if not self._print_above.emit(text):
+            return False
+        if (
+            self._writer_thread is not None
+            and threading.get_ident() == self._writer_thread
+        ):
+            self._print_above.drain()
+        return True
+
     def _commit_first_frame(self, application: Application) -> None:
         self._pipeline.invalidate_all()
         first = self._pipeline.render_frame()
@@ -490,6 +532,9 @@ class RuntimeSession:
             self._notify_frame_metrics(frame)
 
     def _resume_from_suspension(self) -> None:
+        # Queued print-above lines reach the released terminal before the
+        # backend re-enters the alternate screen (AVUI-CMD-007).
+        self._print_above.drain()
         self._backend_touched = True
         self._capabilities = self._backend.initialize()
         self._backend_started = True
@@ -650,6 +695,9 @@ class RuntimeSession:
                 wake.clear()
                 # A suspended queue drains only lifecycle work.
                 self._app.drain_once()
+                # Foreign-thread print-above emissions flush live while the
+                # writer idles in this loop (AVUI-CMD-007).
+                self._print_above.drain()
                 if (
                     self._pending_async_shutdown_reason
                     or activity.done()
