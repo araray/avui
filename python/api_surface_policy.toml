@@ -49,6 +49,15 @@ classification = "provisional"
 source_prefix = "avui.widgets.form_controls"
 classification = "provisional"
 
+# R2-b WID-044/045 markdown wave: avui.widgets.markdown_view is a new
+# file-05 staged widget family this batch — provisional until its
+# stable-1.0 promotion. The wave's registrations that live in
+# avui.widgets.builtins (MARKDOWN_WIDGET_NAMES, register_markdown_widgets,
+# markdown_widget_registrations) already ride the builtins rule above.
+[[source_rules]]
+source_prefix = "avui.widgets.markdown_view"
+classification = "provisional"
+
 [[source_rules]]
 source_prefix = "avui.widgets.operations_palette"
 classification = "provisional"

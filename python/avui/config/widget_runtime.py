@@ -27,6 +27,7 @@ from avui.widgets import (
     Dialog,
     Dock,
     ListView,
+    MarkdownView,
     Menu,
     Overlay,
     ProgressBar,
@@ -52,6 +53,7 @@ from avui.widgets.builtins import (
     flex_grid_widget_registrations,
     form_control_widget_registrations,
     frame_widget_registrations,
+    markdown_widget_registrations,
     split_widget_registrations,
     status_surface_widget_registrations,
     tabs_widget_registrations,
@@ -145,6 +147,7 @@ _REGISTRATION_GROUPS = (
     baseline_widget_registrations,
     form_control_widget_registrations,
     tree_widget_registrations,
+    markdown_widget_registrations,
     choice_surface_widget_registrations,
     dialog_widget_registrations,
     status_surface_widget_registrations,
@@ -338,6 +341,21 @@ def _create_widget(
                     "text-view requires a stream model",
                 )
             return TextView(widget_config), True
+        elif type_name == "markdown-view" and "source" in config:
+            require_core(
+                "MarkdownView",
+                "overridden markdown-view factory exposes no model-binding adapter",
+            )
+            model = _referenced_model(
+                config, "source", models, widget_id, object_path
+            )
+            if not isinstance(model, StreamModel):
+                _fail(
+                    widget_id,
+                    f"{object_path}/source",
+                    "markdown-view requires a stream model",
+                )
+            return MarkdownView(widget_config), True
         elif type_name == "list-view" and (
             "model" in config or "items" in config
         ):
@@ -681,7 +699,9 @@ def _apply_special_config(
     consumed: set[str],
 ) -> None:
     _apply_container_config(widget, config, widget_id, object_path, consumed)
-    if isinstance(widget, (TextArea, TextView)):
+    if isinstance(widget, (TextArea, TextView)) and not isinstance(
+        widget, MarkdownView
+    ):
         try:
             widget.set_highlights(
                 _highlight_rules(
@@ -785,6 +805,11 @@ def _apply_special_config(
             consumed.add("model")
         else:
             reject_reference("model")
+    elif type_name == "markdown-view":
+        if injected and "source" in config:
+            consumed.add("source")
+        else:
+            reject_reference("source")
     elif type_name == "progress-bar":
         if injected and "model" in config:
             consumed.add("model")

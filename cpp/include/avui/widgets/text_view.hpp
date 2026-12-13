@@ -155,6 +155,19 @@ class TextView : public DataWidget {
   protected:
     void paint_content(Painter& painter) const override;
     void on_enter_presentation_state(PresentationState state) override;
+    // Incremental upsert for subclass projections (WID-044): each entry
+    // is validated exactly as set_line_decorations validates it, then
+    // upserted by retained line id; the combined map respects the
+    // decoration cap. Returns false with an error message and changes
+    // nothing when any entry is invalid.
+    bool add_line_decorations(
+        const std::vector<TextLineDecoration>& decorations,
+        std::string* error = nullptr);
+    // Selective removal for subclass projections (WID-044): erases the
+    // decorations of every listed line id that is currently decorated.
+    // Returns whether any entry was removed; invalidates Style only then.
+    bool remove_line_decorations(
+        const std::vector<std::uint64_t>& line_ids);
 
   private:
     struct Anchor {

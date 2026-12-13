@@ -701,6 +701,7 @@ def generated_profiles() -> Json:
     staged_form_widgets = ["checkbox", "radio-group", "toggle"]
     staged_dashboard_widgets = [
         "canvas",
+        "markdown-view",
         "notification-center",
         "status-bar",
         "tree-view",

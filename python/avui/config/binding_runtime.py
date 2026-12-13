@@ -37,6 +37,7 @@ from avui.runtime import Application
 from avui.widget import PropertyAssignStatus, Widget
 from avui.widgets import (
     Dock,
+    MarkdownView,
     Overlay,
     ScrollView,
     Stack,
@@ -259,8 +260,33 @@ class _StreamTextProjection:
         )
 
 
+class _MarkdownStreamProjection(_StreamTextProjection):
+    """Incrementally project a bounded StreamModel snapshot into MarkdownView."""
+
+    def __init__(self, view: MarkdownView) -> None:
+        super().__init__(view)
+        self._markdown_view = view
+
+    def _append(self, records: list[_StreamTextRecord]) -> None:
+        for record in records:
+            self._markdown_view.append_markdown(text=record.text)
+
+    def _rebuild(self, records: list[_StreamTextRecord]) -> None:
+        dropped_before = self._markdown_view.buffer.dropped_lines
+        self._markdown_view.set_markdown(text="")
+        self._append(records)
+        self._incremental_safe = (
+            self._markdown_view.buffer.dropped_lines == dropped_before
+        )
+
+
 def _stream_text_adapter(view: TextView) -> PropertyAdapter:
     projection = _StreamTextProjection(view)
+    return PropertyAdapter("object", projection.assign, lambda: None)
+
+
+def _markdown_stream_adapter(view: MarkdownView) -> PropertyAdapter:
+    projection = _MarkdownStreamProjection(view)
     return PropertyAdapter("object", projection.assign, lambda: None)
 
 
@@ -761,7 +787,13 @@ def _expose_widget_properties(
                         make_property_adapter(property),
                     )
             _expose_builtin_write_adapters(graph.widgets, identifier, widget)
-            if isinstance(widget, TextView):
+            if isinstance(widget, MarkdownView):
+                graph.widgets.expose(
+                    identifier,
+                    "__model_stream",
+                    _markdown_stream_adapter(widget),
+                )
+            elif isinstance(widget, TextView):
                 graph.widgets.expose(
                     identifier,
                     "__model_stream",
@@ -874,11 +906,12 @@ def instantiate_binding_graph(
             ):
                 _fail("", plan_path, "planned widget/config must be objects")
             config = planned_widget["config"]
-            if "model" not in config:
+            member = "model" if "model" in config else "source"
+            if member not in config:
                 continue
             widget_id = planned_widget.get("id")
             type_name = planned_widget.get("type")
-            source = config.get("model")
+            source = config.get(member)
             if (
                 not isinstance(widget_id, str)
                 or not widget_id
@@ -886,7 +919,9 @@ def instantiate_binding_graph(
                 or not isinstance(source, str)
             ):
                 _fail("", plan_path, "model-bound widget plan is malformed")
-            if type_name not in {"progress-bar", "text-view"}:
+            if type_name not in {"progress-bar", "text-view", "markdown-view"}:
+                continue
+            if member == "source" and type_name != "markdown-view":
                 continue
             object_path = planned_widget.get("object_path", plan_path)
             if not isinstance(object_path, str):

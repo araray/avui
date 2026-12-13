@@ -276,6 +276,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/widgets/text_input.cpp
     src/widgets/text_buffer.cpp
     src/widgets/text_view.cpp
+    src/widgets/markdown_view.cpp
     src/widgets/text_area.cpp
     src/widgets/list_view.cpp
     src/widgets/tree_view.cpp

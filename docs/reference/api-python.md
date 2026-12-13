@@ -5,7 +5,7 @@ shipped inside the wheel and verified by the classification gate).
 Do not edit by hand; regenerate with
 `scripts/generate_api_references.py`.
 
-716 exported spellings across 6 curated modules: 488 stable, 228 provisional, 0 internal.
+732 exported spellings across 6 curated modules: 488 stable, 244 provisional, 0 internal.
 
 ## `avui`
 
@@ -495,6 +495,8 @@ Do not edit by hand; regenerate with
 - `avui.widgets.DEFAULT_COMPOSER_UNDO_BYTES` — value (provisional)
 - `avui.widgets.DEFAULT_COMPOSER_UNDO_CAPACITY` — value (provisional)
 - `avui.widgets.DEFAULT_FRAMEWORK_VERSION` — value (provisional)
+- `avui.widgets.DEFAULT_MARKDOWN_BLOCKS` — value (provisional)
+- `avui.widgets.DEFAULT_MARKDOWN_BLOCK_BYTES` — value (provisional)
 - `avui.widgets.DEFAULT_OPERATIONS_CATALOG_ITEMS` — value (provisional)
 - `avui.widgets.DEFAULT_OPERATIONS_RECENT_CAPACITY` — value (provisional)
 - `avui.widgets.DEFAULT_PARTICIPANT_CAPACITY` — value (provisional)
@@ -537,6 +539,7 @@ Do not edit by hand; regenerate with
 - `avui.widgets.ListSelectionMode` — class (stable)(values)
 - `avui.widgets.ListSortMode` — class (stable)(values)
 - `avui.widgets.ListView` — class (stable)(config: WidgetConfig, model: KeyedListModel | None)
+- `avui.widgets.MARKDOWN_WIDGET_NAMES` — value (provisional)
 - `avui.widgets.MAX_APPROVAL_PREVIEW_BYTES` — value (provisional)
 - `avui.widgets.MAX_APPROVAL_PREVIEW_TITLE_BYTES` — value (provisional)
 - `avui.widgets.MAX_BRANCH_MESSAGE_BYTES` — value (provisional)
@@ -588,6 +591,13 @@ Do not edit by hand; regenerate with
 - `avui.widgets.MAX_TREE_LABEL_BYTES` — value (provisional)
 - `avui.widgets.MENU_TYPEAHEAD_RESET_MS` — value (provisional)
 - `avui.widgets.ManagedComposerExternalEditor` — class (provisional)(session: RuntimeSession, callback: Callable[[str], str | None])
+- `avui.widgets.MarkdownBlock` — class (provisional)(ordinal: int, kind: MarkdownBlockKind, lines: tuple[str, ...], heading_level: int = 0, list_items: tuple[tuple[int, str, str], ...] = {"tuple": []}, language: str = "", table_rows: tuple[tuple[str, ...], ...] = {"tuple": []}, truncated: bool = false, slug: str = "", byte_length: int = 0, quote_depth: int = 0)
+- `avui.widgets.MarkdownBlockKind` — class (provisional)(values)
+- `avui.widgets.MarkdownBlockRegistry` — class (provisional)()
+- `avui.widgets.MarkdownLink` — class (provisional)(ordinal: int, label: str, url: str, line_id: int)
+- `avui.widgets.MarkdownRegistryResult` — class (provisional)(ok: bool, diagnostic: str = "")
+- `avui.widgets.MarkdownTocEntry` — class (provisional)(ordinal: int, level: int, title: str, slug: str)
+- `avui.widgets.MarkdownView` — class (provisional)(config: WidgetConfig, buffer: TextBuffer | None)
 - `avui.widgets.MarqueeMode` — class (stable)(values)
 - `avui.widgets.Menu` — class (provisional)(config: WidgetConfig, model: KeyedListModel | None)
 - `avui.widgets.NotificationCenter` — class (provisional)(config: WidgetConfig)
@@ -706,6 +716,8 @@ Do not edit by hand; regenerate with
 - `avui.widgets.flex_grid_widget_registrations` — function (provisional)()
 - `avui.widgets.form_control_widget_registrations` — function (provisional)()
 - `avui.widgets.frame_widget_registrations` — function (provisional)()
+- `avui.widgets.markdown_widget_registrations` — function (provisional)()
+- `avui.widgets.parse_markdown_append` — function (provisional)(payload: object)
 - `avui.widgets.register_agent_profile_widgets` — function (provisional)(registry: WidgetRegistry | None)
 - `avui.widgets.register_baseline_widgets` — function (stable)(registry: WidgetRegistry | None)
 - `avui.widgets.register_canvas_widgets` — function (provisional)(registry: WidgetRegistry | None)
@@ -714,6 +726,10 @@ Do not edit by hand; regenerate with
 - `avui.widgets.register_flex_grid_widgets` — function (provisional)(registry: WidgetRegistry | None)
 - `avui.widgets.register_form_control_widgets` — function (provisional)(registry: WidgetRegistry | None)
 - `avui.widgets.register_frame_widgets` — function (provisional)(registry: WidgetRegistry | None)
+- `avui.widgets.register_markdown_block` — function (provisional)(kind: MarkdownBlockKind, renderer: str, max_bytes: int = 65536, override_existing: bool = false, registry: MarkdownBlockRegistry | None)
+- `avui.widgets.register_markdown_highlight_adapter` — function (provisional)(language: str, renderer: str, override_existing: bool = false, registry: MarkdownBlockRegistry | None)
+- `avui.widgets.register_markdown_renderer` — function (provisional)(name: str, render: Callable[[MarkdownBlock], object], override_existing: bool = false, registry: MarkdownBlockRegistry | None)
+- `avui.widgets.register_markdown_widgets` — function (provisional)(registry: WidgetRegistry | None)
 - `avui.widgets.register_split_widgets` — function (provisional)(registry: WidgetRegistry | None)
 - `avui.widgets.register_status_surface_widgets` — function (provisional)(registry: WidgetRegistry | None)
 - `avui.widgets.register_tabs_widgets` — function (provisional)(registry: WidgetRegistry | None)

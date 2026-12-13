@@ -119,6 +119,7 @@ add_executable(avui_tests
     widgets/test_agent_participants.cpp
     widgets/test_text_area.cpp
     widgets/test_list_view.cpp
+    widgets/test_markdown_view.cpp
     widgets/test_tree_view.cpp
     widgets/test_table.cpp
     widgets/test_virtualization.cpp
@@ -294,6 +295,13 @@ target_compile_definitions(avui_tests
 # Style conformance corpora (AVUI-STY-008/009; cross-runtime parity).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_STYLE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/style/data")
+# Shared markdown block corpus + module source scan (AVUI-WID-044/045).
+target_compile_definitions(avui_tests
+    PRIVATE
+    AVUI_MARKDOWN_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/widgets/data")
+target_compile_definitions(avui_tests
+    PRIVATE
+    AVUI_MARKDOWN_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
 # Bundled theme catalog (AVUI-STY-010; manifest + shared theme files).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_THEME_CATALOG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../resources/themes")

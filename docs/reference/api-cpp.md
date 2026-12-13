@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2564 namespace-scope declarations across 217 installed headers: 1661 stable, 893 provisional, 10 internal.
+2608 namespace-scope declarations across 218 installed headers: 1661 stable, 937 provisional, 10 internal.
 
 ## `avui/ahp/channel.hpp`
 
@@ -3076,6 +3076,53 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::kMaxListIndexTextBytes` — value (stable)
 - `avui::widgets::kMaxListRenderedItemBytes` — value (stable)
 - `avui::widgets::kMaxListTypeaheadBytes` — value (stable)
+
+## `avui/widgets/markdown_view.hpp`
+
+- `avui::widgets::default_markdown_registry` — function (provisional)
+- `avui::widgets::kDefaultMarkdownBlockBytes` — value (provisional)
+- `avui::widgets::kDefaultMarkdownBlocks` — value (provisional)
+- `avui::widgets::kMarkdownHeadTruncatedMarker` — value (provisional)
+- `avui::widgets::kMarkdownUnhighlightedSuffix` — value (provisional)
+- `avui::widgets::kMarkdownUnknownPrefix` — value (provisional)
+- `avui::widgets::kMaxMarkdownBlockBytes` — value (provisional)
+- `avui::widgets::kMaxMarkdownBlockLines` — value (provisional)
+- `avui::widgets::kMaxMarkdownBlocks` — value (provisional)
+- `avui::widgets::kMaxMarkdownDiagnostics` — value (provisional)
+- `avui::widgets::kMaxMarkdownHeadingLevel` — value (provisional)
+- `avui::widgets::kMaxMarkdownHighlightAdapters` — value (provisional)
+- `avui::widgets::kMaxMarkdownHighlightThemeBytes` — value (provisional)
+- `avui::widgets::kMaxMarkdownInlineDepth` — value (provisional)
+- `avui::widgets::kMaxMarkdownLanguageBytes` — value (provisional)
+- `avui::widgets::kMaxMarkdownLinks` — value (provisional)
+- `avui::widgets::kMaxMarkdownListDepth` — value (provisional)
+- `avui::widgets::kMaxMarkdownOccupiedSlugs` — value (provisional)
+- `avui::widgets::kMaxMarkdownPendingBytes` — value (provisional)
+- `avui::widgets::kMaxMarkdownQuoteDepth` — value (provisional)
+- `avui::widgets::kMaxMarkdownRenderers` — value (provisional)
+- `avui::widgets::kMaxMarkdownSlugBytes` — value (provisional)
+- `avui::widgets::kMaxMarkdownTocEntries` — value (provisional)
+- `avui::widgets::kMinMarkdownBlockBytes` — value (provisional)
+- `avui::widgets::kMinMarkdownBlocks` — value (provisional)
+- `avui::widgets::markdown_binding_entry` — struct (provisional)
+- `avui::widgets::markdown_block` — struct (provisional)
+- `avui::widgets::markdown_block_kind` — enum (provisional)
+- `avui::widgets::markdown_block_kind_from_string` — function (provisional)
+- `avui::widgets::markdown_block_registry` — class (provisional)
+- `avui::widgets::markdown_link` — struct (provisional)
+- `avui::widgets::markdown_list_item` — struct (provisional)
+- `avui::widgets::markdown_parser` — class (provisional)
+- `avui::widgets::markdown_registry_result` — struct (provisional)
+- `avui::widgets::markdown_rendered_line` — struct (provisional)
+- `avui::widgets::markdown_renderer` — alias (provisional)
+- `avui::widgets::markdown_renderer_entry` — struct (provisional)
+- `avui::widgets::markdown_renderer_name` — function (provisional)
+- `avui::widgets::markdown_toc_entry` — struct (provisional)
+- `avui::widgets::markdown_view` — class (provisional)
+- `avui::widgets::register_markdown_block` — function (provisional)
+- `avui::widgets::register_markdown_highlight_adapter` — function (provisional)
+- `avui::widgets::register_markdown_renderer` — function (provisional)
+- `avui::widgets::to_string` — function (provisional)
 
 ## `avui/widgets/model_export.hpp`
 

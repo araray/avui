@@ -3896,6 +3896,57 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/widgets/markdown_view.hpp",
+      "symbols": [
+        "avui::widgets::default_markdown_registry",
+        "avui::widgets::kDefaultMarkdownBlockBytes",
+        "avui::widgets::kDefaultMarkdownBlocks",
+        "avui::widgets::kMarkdownHeadTruncatedMarker",
+        "avui::widgets::kMarkdownUnhighlightedSuffix",
+        "avui::widgets::kMarkdownUnknownPrefix",
+        "avui::widgets::kMaxMarkdownBlockBytes",
+        "avui::widgets::kMaxMarkdownBlockLines",
+        "avui::widgets::kMaxMarkdownBlocks",
+        "avui::widgets::kMaxMarkdownDiagnostics",
+        "avui::widgets::kMaxMarkdownHeadingLevel",
+        "avui::widgets::kMaxMarkdownHighlightAdapters",
+        "avui::widgets::kMaxMarkdownHighlightThemeBytes",
+        "avui::widgets::kMaxMarkdownInlineDepth",
+        "avui::widgets::kMaxMarkdownLanguageBytes",
+        "avui::widgets::kMaxMarkdownLinks",
+        "avui::widgets::kMaxMarkdownListDepth",
+        "avui::widgets::kMaxMarkdownOccupiedSlugs",
+        "avui::widgets::kMaxMarkdownPendingBytes",
+        "avui::widgets::kMaxMarkdownQuoteDepth",
+        "avui::widgets::kMaxMarkdownRenderers",
+        "avui::widgets::kMaxMarkdownSlugBytes",
+        "avui::widgets::kMaxMarkdownTocEntries",
+        "avui::widgets::kMinMarkdownBlockBytes",
+        "avui::widgets::kMinMarkdownBlocks",
+        "avui::widgets::markdown_binding_entry",
+        "avui::widgets::markdown_block",
+        "avui::widgets::markdown_block_kind",
+        "avui::widgets::markdown_block_kind_from_string",
+        "avui::widgets::markdown_block_registry",
+        "avui::widgets::markdown_link",
+        "avui::widgets::markdown_list_item",
+        "avui::widgets::markdown_parser",
+        "avui::widgets::markdown_registry_result",
+        "avui::widgets::markdown_rendered_line",
+        "avui::widgets::markdown_renderer",
+        "avui::widgets::markdown_renderer_entry",
+        "avui::widgets::markdown_renderer_name",
+        "avui::widgets::markdown_toc_entry",
+        "avui::widgets::markdown_view",
+        "avui::widgets::register_markdown_block",
+        "avui::widgets::register_markdown_highlight_adapter",
+        "avui::widgets::register_markdown_renderer",
+        "avui::widgets::to_string"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/widgets/model_export.hpp",
       "symbols": [
@@ -4088,15 +4139,15 @@
   "summary": {
     "apiStability": {
       "internal": 10,
-      "provisional": 893,
+      "provisional": 937,
       "stable": 1661
     },
-    "headers": 217,
-    "symbols": 2564,
+    "headers": 218,
+    "symbols": 2608,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 217,
+      "public-cpp-api": 218,
       "stable-c-abi": 0
     }
   },
@@ -18778,6 +18829,12 @@
       "name": "avui::widgets::compute_visible_range"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "function",
+      "name": "avui::widgets::default_markdown_registry"
+    },
+    {
       "apiStability": "internal",
       "header": "avui/widgets/containers.hpp",
       "kind": "function",
@@ -18935,6 +18992,18 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kDefaultMarkdownBlockBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kDefaultMarkdownBlocks"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/widgets/operations_palette.hpp",
       "kind": "value",
       "name": "avui::widgets::kDefaultOperationsCatalogItems"
@@ -19016,6 +19085,24 @@
       "header": "avui/widgets/virtualization.hpp",
       "kind": "value",
       "name": "avui::widgets::kEvictionMarkerText"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMarkdownHeadTruncatedMarker"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMarkdownUnhighlightedSuffix"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMarkdownUnknownPrefix"
     },
     {
       "apiStability": "provisional",
@@ -19154,6 +19241,108 @@
       "header": "avui/widgets/list_view.hpp",
       "kind": "value",
       "name": "avui::widgets::kMaxListTypeaheadBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownBlockBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownBlockLines"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownBlocks"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownDiagnostics"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownHeadingLevel"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownHighlightAdapters"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownHighlightThemeBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownInlineDepth"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownLanguageBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownLinks"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownListDepth"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownOccupiedSlugs"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownPendingBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownQuoteDepth"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownRenderers"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownSlugBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxMarkdownTocEntries"
     },
     {
       "apiStability": "provisional",
@@ -19313,6 +19502,18 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMinMarkdownBlockBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMinMarkdownBlocks"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/widgets/agent_participants.hpp",
       "kind": "value",
       "name": "avui::widgets::kParticipantDetailMaxLines"
@@ -19328,6 +19529,96 @@
       "header": "avui/widgets/text_buffer.hpp",
       "kind": "value",
       "name": "avui::widgets::kTextLineTruncated"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::markdown_binding_entry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::markdown_block"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "enum",
+      "name": "avui::widgets::markdown_block_kind"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "function",
+      "name": "avui::widgets::markdown_block_kind_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "class",
+      "name": "avui::widgets::markdown_block_registry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::markdown_link"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::markdown_list_item"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "class",
+      "name": "avui::widgets::markdown_parser"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::markdown_registry_result"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::markdown_rendered_line"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "alias",
+      "name": "avui::widgets::markdown_renderer"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::markdown_renderer_entry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "function",
+      "name": "avui::widgets::markdown_renderer_name"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::markdown_toc_entry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "class",
+      "name": "avui::widgets::markdown_view"
     },
     {
       "apiStability": "stable",
@@ -19358,6 +19649,24 @@
       "header": "avui/widgets/builtins.hpp",
       "kind": "function",
       "name": "avui::widgets::register_builtin_widgets"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "function",
+      "name": "avui::widgets::register_markdown_block"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "function",
+      "name": "avui::widgets::register_markdown_highlight_adapter"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
+      "kind": "function",
+      "name": "avui::widgets::register_markdown_renderer"
     },
     {
       "apiStability": "stable",
@@ -19410,6 +19719,12 @@
     {
       "apiStability": "provisional",
       "header": "avui/widgets/agent_transcript.hpp",
+      "kind": "function",
+      "name": "avui::widgets::to_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/markdown_view.hpp",
       "kind": "function",
       "name": "avui::widgets::to_string"
     },

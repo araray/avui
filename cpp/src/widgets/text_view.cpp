@@ -448,6 +448,79 @@ void TextView::clear_line_decorations() {
     mark_invalidated(InvalidationClass::Style);
 }
 
+bool TextView::add_line_decorations(
+    const std::vector<TextLineDecoration>& decorations, std::string* error) {
+    if (decorations.empty()) {
+        return true;
+    }
+    for (const TextLineDecoration& decoration : decorations) {
+        const std::optional<std::size_t> line_index =
+            buffer_->find_line(decoration.line_id);
+        if (!valid_highlight_name(decoration.line_class) ||
+            !line_index.has_value()) {
+            if (error != nullptr) {
+                *error =
+                    "line decoration requires a retained line and valid class";
+            }
+            return false;
+        }
+        if (decoration.spans.size() > kMaxDecorationSpansPerLine) {
+            if (error != nullptr) {
+                *error = "at most 256 decoration spans are allowed per line";
+            }
+            return false;
+        }
+        const std::size_t count =
+            text::grapheme_count(buffer_->plain_line(*line_index));
+        for (const TextDecorationSpan& span : decoration.spans) {
+            if (!valid_highlight_name(span.style_part) ||
+                span.grapheme_start >= span.grapheme_end ||
+                span.grapheme_end > count) {
+                if (error != nullptr) {
+                    *error =
+                        "decoration span must be a valid in-line grapheme "
+                        "range";
+                }
+                return false;
+            }
+        }
+    }
+    std::size_t combined = line_decorations_.size();
+    for (const TextLineDecoration& decoration : decorations) {
+        if (line_decorations_.find(decoration.line_id) ==
+            line_decorations_.end()) {
+            ++combined;
+        }
+    }
+    if (combined > kMaxLineDecorations) {
+        if (error != nullptr) {
+            *error = "at most 100000 line decorations are allowed";
+        }
+        return false;
+    }
+    for (const TextLineDecoration& decoration : decorations) {
+        line_decorations_[decoration.line_id] = decoration;
+    }
+    mark_invalidated(InvalidationClass::Style);
+    return true;
+}
+
+bool TextView::remove_line_decorations(
+    const std::vector<std::uint64_t>& line_ids) {
+    bool removed = false;
+    for (const std::uint64_t line_id : line_ids) {
+        const auto entry = line_decorations_.find(line_id);
+        if (entry != line_decorations_.end()) {
+            line_decorations_.erase(entry);
+            removed = true;
+        }
+    }
+    if (removed) {
+        mark_invalidated(InvalidationClass::Style);
+    }
+    return removed;
+}
+
 std::optional<std::size_t> TextView::line_index(std::uint64_t line_id) const {
     for (std::size_t i = 0; i < buffer_->size(); ++i) {
         if (buffer_->line(i).id == line_id) {
@@ -816,7 +889,11 @@ void TextView::note_buffer_change(const TextBufferChange& change) {
         top_line_id_ = anchor.line_id;
         top_wrap_row_ = anchor.wrap_row;
     }
-    prune_line_decorations();
+    if (change.kind == TextBufferChangeKind::Reset ||
+        change.kind == TextBufferChangeKind::LineErased ||
+        change.kind == TextBufferChangeKind::LinesEvicted) {
+        prune_line_decorations();
+    }
     search_revision_ = std::numeric_limits<std::uint64_t>::max();
     if (following()) {
         scroll_to_bottom();

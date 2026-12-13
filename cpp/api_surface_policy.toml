@@ -314,3 +314,15 @@ classification = "provisional"
 path_prefix = "avui/secrets/value.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
+
+# R2-b WID-044/045 markdown wave: avui/widgets/markdown_view.hpp is new
+# this batch (MarkdownView, block registry/parser, renderer and highlight
+# adapter registries, TOC/anchors, inert link intents) — provisional
+# until its stable-1.0 promotion. The header is entirely new, so every
+# symbol it exposes is new and no stable spellings share it; the new
+# avui::widgets::to_string(markdown_block_kind) overload rides this
+# header rule per-symbol, so no symbol_overrides pinning is needed.
+[[header_rules]]
+path_prefix = "avui/widgets/markdown_view.hpp"
+tier = "public-cpp-api"
+classification = "provisional"

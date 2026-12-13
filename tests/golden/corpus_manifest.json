@@ -176,6 +176,20 @@
     "AVUI-STY-011"
    ],
    "declaredDifferences": []
+  },
+  {
+   "domain": "markdown-blocks",
+   "path": "cpp/tests/widgets/data",
+   "format": "shared markdown block corpus (16 JSONL cases incl. hostile/nested/unterminated constructs) — one home, both runtimes replay the same JSONL",
+   "consumers": {
+    "cpp": "cpp/tests/widgets/test_markdown_view.cpp",
+    "python": "python/tests/test_widgets_markdown_view.py"
+   },
+   "requirements": [
+    "AVUI-WID-044",
+    "AVUI-WID-045"
+   ],
+   "declaredDifferences": []
   }
  ]
 }

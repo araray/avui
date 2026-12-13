@@ -247,6 +247,22 @@ json text_view_schema() {
          {"buffer", {{"type", {"string", "object"}}}}});
 }
 
+json markdown_view_schema() {
+    return widget_schema(
+        "markdown-view",
+        {{"source", nonempty_string()},
+         {"wrap", bindable(enum_rule({"none", "char", "word"}, "word"))},
+         {"max_blocks",
+          bindable(defaulted({{"type", "integer"},
+                             {"minimum", 16},
+                             {"maximum", 4096}},
+                          256))},
+         {"toc", bindable(boolean_rule(false))},
+         {"anchors", bindable(boolean_rule(true))},
+         {"follow", bindable(boolean_rule(true))},
+         {"highlight_theme", bindable(defaulted(string_rule(), ""))}});
+}
+
 json agent_transcript_schema() {
     return widget_schema(
         "agent-transcript",
@@ -757,6 +773,7 @@ const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
         {"text-area", text_area_schema()},
         {"text-input", text_input_schema()},
         {"text-view", text_view_schema()},
+        {"markdown-view", markdown_view_schema()},
         {"toggle", boolean_form_schema("toggle")},
         {"tree-view", tree_view_schema()},
     };

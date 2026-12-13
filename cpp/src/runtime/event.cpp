@@ -40,7 +40,7 @@ bool require_bool(const nlohmann::json& j, const char* key) {
 
 // Exact Table 5.9 names (AVUI-EVT-003). `focus.scope.*` and `user.*` are
 // prefixes and handled separately.
-constexpr std::array<const char*, 73> kTaxonomy = {
+constexpr std::array<const char*, 74> kTaxonomy = {
     "app.lifecycle.changed",
     "view.state.changed",
     "view.activated",
@@ -80,6 +80,7 @@ constexpr std::array<const char*, 73> kTaxonomy = {
     "view.searched",
     "view.follow_paused",
     "view.follow_resumed",
+    "markdown.link_activated",
     "list.selection_changed",
     "list.item_activated",
     "list.filter_changed",

@@ -77,6 +77,7 @@ _TAXONOMY: Final = frozenset(
         "view.searched",
         "view.follow_paused",
         "view.follow_resumed",
+        "markdown.link_activated",
         "list.selection_changed",
         "list.item_activated",
         "list.filter_changed",

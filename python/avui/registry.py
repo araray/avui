@@ -82,6 +82,9 @@ _WIDGETS = (
     WidgetRegistration(
         "list-view", focusable=True, config_schema=_SCHEMAS["list-view"]
     ),
+    WidgetRegistration(
+        "markdown-view", focusable=True, config_schema=_SCHEMAS["markdown-view"]
+    ),
     WidgetRegistration("menu", focusable=True, config_schema=_SCHEMAS["menu"]),
     WidgetRegistration(
         "notification-center", config_schema=_SCHEMAS["notification-center"]
@@ -201,6 +204,8 @@ _COMMANDS = tuple(
         "list.select_clear",
         "list.select_toggle",
         "list.sort_cycle",
+        "markdown.activate_link",
+        "markdown.goto_anchor",
         "model.export",
         "menu.invoke",
         "notifications.dismiss",

@@ -334,6 +334,8 @@ class TextBuffer:
         "_escape_state",
         "_ignore_lf",
         "_line_byte_lengths",
+        "_line_index_map",
+        "_line_index_valid",
         "_lines",
         "_next_line_id",
         "_next_observer_id",
@@ -355,6 +357,8 @@ class TextBuffer:
         self._config = TextBufferConfig() if config is None else config
         self._lines: deque[TextLine] = deque()
         self._line_byte_lengths: dict[int, int] = {}
+        self._line_index_map: dict[int, int] = {}
+        self._line_index_valid = False
         self._decoder = Utf8Decoder()
         self._escape_state = _EscapeState.NORMAL
         self._pending_escape = ""
@@ -412,10 +416,12 @@ class TextBuffer:
             parameter="line_id",
             source="avui.widgets.TextBuffer.find_line",
         )
-        for index, line in enumerate(self._lines):
-            if line.id == line_id:
-                return index
-        return None
+        if not self._line_index_valid:
+            self._line_index_map = {
+                line.id: index for index, line in enumerate(self._lines)
+            }
+            self._line_index_valid = True
+        return self._line_index_map.get(line_id)
 
     def plain_line(self, index: int) -> str:
         return sanitize(self.line(index).bytes)
@@ -478,6 +484,7 @@ class TextBuffer:
         removed = min(count, len(self._lines) - 1)
         if removed == 0:
             return 0
+        self._line_index_valid = False
         first_id = self._lines[0].id
         for _ in range(removed):
             removed_line = self._lines.popleft()
@@ -620,6 +627,8 @@ class TextBuffer:
 
         erased_begin = begin_index + 1
         erased_count = end_index - begin_index
+        if erased_count > 0 or len(replacement) > 1:
+            self._line_index_valid = False
         for _ in range(erased_count):
             erased_id = self._lines[erased_begin].id
             del self._lines[erased_begin]
@@ -700,6 +709,7 @@ class TextBuffer:
         while len(self._lines) > self._config.max_lines:
             evicted = self._lines.popleft()
             del self._line_byte_lengths[evicted.id]
+            self._line_index_valid = False
             self._dropped_lines = _add_counter(
                 self._dropped_lines,
                 1,
@@ -766,6 +776,7 @@ class TextBuffer:
         line = TextLine(self._take_line_id())
         self._lines.clear()
         self._line_byte_lengths.clear()
+        self._line_index_valid = False
         self._lines.append(line)
         self._line_byte_lengths[line.id] = 0
         self._decoder = Utf8Decoder()
@@ -972,6 +983,7 @@ class TextBuffer:
         if len(self._lines) == self._config.max_lines:
             evicted = self._lines.popleft()
             del self._line_byte_lengths[evicted.id]
+            self._line_index_valid = False
             self._dropped_lines = _next_counter(
                 self._dropped_lines,
                 "text buffer dropped-lines counter",
@@ -988,6 +1000,8 @@ class TextBuffer:
             )
         self._lines.append(line)
         self._line_byte_lengths[line.id] = 0
+        if self._line_index_valid:
+            self._line_index_map[line.id] = len(self._lines) - 1
         self._bump_revision()
         current = self._lines[-1]
         self._notify(

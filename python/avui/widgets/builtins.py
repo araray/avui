@@ -35,6 +35,7 @@ from .dialog import Dialog
 from .form_controls import Checkbox, RadioGroup, Toggle
 from .label import Label
 from .list_view import ListView
+from .markdown_view import MarkdownView
 from .progress_bar import ProgressBar
 from .status_surfaces import NotificationCenter, StatusBar
 from .table import Table
@@ -65,6 +66,8 @@ FORM_CONTROL_WIDGET_NAMES = (
 )
 
 TREE_WIDGET_NAMES = ("tree-view",)
+
+MARKDOWN_WIDGET_NAMES = ("markdown-view",)
 
 CHOICE_SURFACE_WIDGET_NAMES = (
     "command-palette",
@@ -131,6 +134,11 @@ def form_control_widget_registrations() -> tuple[WidgetRegistration, ...]:
 
 def tree_widget_registrations() -> tuple[WidgetRegistration, ...]:
     definitions = (("tree-view", "TreeView", TreeView, False, True),)
+    return _registrations(definitions)
+
+
+def markdown_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    definitions = (("markdown-view", "MarkdownView", MarkdownView, False, True),)
     return _registrations(definitions)
 
 
@@ -277,6 +285,18 @@ def register_tree_widgets(
     )
 
 
+def register_markdown_widgets(
+    registry: WidgetRegistry | None = None,
+) -> RegistrationResult:
+    target = registry if registry is not None else default_widget_registry()
+    return _register_atomically(
+        target,
+        MARKDOWN_WIDGET_NAMES,
+        markdown_widget_registrations(),
+        "markdown",
+    )
+
+
 def register_choice_surface_widgets(
     registry: WidgetRegistry | None = None,
 ) -> RegistrationResult:
@@ -394,6 +414,7 @@ __all__ = [
     "FORM_CONTROL_WIDGET_NAMES",
     "FLEX_GRID_WIDGET_NAMES",
     "FRAME_WIDGET_NAMES",
+    "MARKDOWN_WIDGET_NAMES",
     "STATUS_SURFACE_WIDGET_NAMES",
     "SPLIT_WIDGET_NAMES",
     "TABS_WIDGET_NAMES",
@@ -406,6 +427,7 @@ __all__ = [
     "form_control_widget_registrations",
     "flex_grid_widget_registrations",
     "frame_widget_registrations",
+    "markdown_widget_registrations",
     "split_widget_registrations",
     "tabs_widget_registrations",
     "register_baseline_widgets",
@@ -416,6 +438,7 @@ __all__ = [
     "register_form_control_widgets",
     "register_flex_grid_widgets",
     "register_frame_widgets",
+    "register_markdown_widgets",
     "register_split_widgets",
     "register_tabs_widgets",
     "register_status_surface_widgets",

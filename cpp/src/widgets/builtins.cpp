@@ -17,6 +17,7 @@
 #include <avui/widgets/form_controls.hpp>
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/list_view.hpp>
+#include <avui/widgets/markdown_view.hpp>
 #include <avui/widgets/progress_bar.hpp>
 #include <avui/widgets/status_surfaces.hpp>
 #include <avui/widgets/table.hpp>
@@ -47,6 +48,7 @@ WidgetRegistration registration(std::string name, std::string type_name) {
     value.focusable =
         value.name == "button" || value.name == "checkbox" ||
         value.name == "command-palette" || value.name == "list-view" ||
+        value.name == "markdown-view" ||
         value.name == "menu" || value.name == "radio-group" ||
         value.name == "select" || value.name == "table" ||
         value.name == "text-area" || value.name == "text-input" ||
@@ -77,6 +79,7 @@ const std::vector<std::string>& builtin_widget_names() {
         "agent-approval", "agent-composer", "agent-diff-view", "agent-graph", "agent-tool-inspector", "agent-transcript", "button",       "canvas",       "checkbox",
         "command-palette", "dialog",       "dock",            "flex",
         "frame",           "grid",         "label",           "list-view",
+        "markdown-view",
         "menu",
         "notification-center", "overlay",  "progress-bar",    "radio-group",
         "scroll-view",     "select",       "split",           "stack",
@@ -123,6 +126,8 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
     registrations.push_back(registration<Grid>("grid", "Grid"));
     registrations.push_back(registration<Label>("label", "Label"));
     registrations.push_back(registration<ListView>("list-view", "ListView"));
+    registrations.push_back(
+        registration<markdown_view>("markdown-view", "MarkdownView"));
     registrations.push_back(registration<Menu>("menu", "Menu"));
     registrations.push_back(registration<NotificationCenter>(
         "notification-center", "NotificationCenter"));

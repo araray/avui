@@ -617,6 +617,22 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
                 "buffer": {"type": ["string", "object"]},
             },
         ),
+        "markdown-view": _widget_schema(
+            "markdown-view",
+            {
+                "source": _nonempty_string(),
+                "wrap": _bindable(_enum(["none", "char", "word"], "word")),
+                "max_blocks": _bindable(
+                    _defaulted(
+                        {"type": "integer", "minimum": 16, "maximum": 4096}, 256
+                    )
+                ),
+                "toc": _bindable(_boolean(False)),
+                "anchors": _bindable(_boolean(True)),
+                "follow": _bindable(_boolean(True)),
+                "highlight_theme": _bindable(_defaulted(_string(), "")),
+            },
+        ),
         "progress-bar": _widget_schema(
             "progress-bar",
             {

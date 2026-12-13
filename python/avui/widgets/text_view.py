@@ -69,6 +69,13 @@ _MAX_UNSIGNED_32 = 2**32 - 1
 _MAX_SCROLL_COLUMN = 1_000_000
 _MAX_TEXT_STYLE_PART_BYTES = 256
 _MAX_TEXT_QUERY_SCAN_BYTES = 4 * MAX_TEXT_SEARCH_BYTES
+_DECORATION_DEATH_KINDS = frozenset(
+    {
+        TextBufferChangeKind.RESET,
+        TextBufferChangeKind.LINE_ERASED,
+        TextBufferChangeKind.LINES_EVICTED,
+    }
+)
 
 
 def _text_view_argument(
@@ -1221,11 +1228,12 @@ class TextView(DataWidget):
             )
             self._top_line_id = anchor.line_id
             self._top_wrap_row = anchor.wrap_row
-        self._line_decorations = {
-            line_id: decoration
-            for line_id, decoration in self._line_decorations.items()
-            if self._buffer.find_line(line_id) is not None
-        }
+        if change.kind in _DECORATION_DEATH_KINDS:
+            self._line_decorations = {
+                line_id: decoration
+                for line_id, decoration in self._line_decorations.items()
+                if self._buffer.find_line(line_id) is not None
+            }
         if not self._selection_is_retained():
             self.clear_selection()
         self._search_revision = -1

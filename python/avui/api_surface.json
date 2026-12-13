@@ -13,9 +13,9 @@
   "package": "avui",
   "summary": {
     "internal": 0,
-    "provisional": 228,
+    "provisional": 244,
     "stable": 488,
-    "symbols": 716
+    "symbols": 732
   },
   "symbols": [
     {
@@ -14102,6 +14102,18 @@
     {
       "classification": "provisional",
       "kind": "value",
+      "name": "avui.widgets.DEFAULT_MARKDOWN_BLOCKS",
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "value",
+      "name": "avui.widgets.DEFAULT_MARKDOWN_BLOCK_BYTES",
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "value",
       "name": "avui.widgets.DEFAULT_OPERATIONS_CATALOG_ITEMS",
       "source": "avui.widgets.operations_palette"
     },
@@ -14734,6 +14746,12 @@
     {
       "classification": "provisional",
       "kind": "value",
+      "name": "avui.widgets.MARKDOWN_WIDGET_NAMES",
+      "source": "avui.widgets.builtins"
+    },
+    {
+      "classification": "provisional",
+      "kind": "value",
       "name": "avui.widgets.MAX_APPROVAL_PREVIEW_BYTES",
       "source": "avui.widgets.agent_approval"
     },
@@ -15051,6 +15069,214 @@
         "return": "None"
       },
       "source": "avui.widgets.agent_composer"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.MarkdownBlock",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "int",
+            "kind": "positional-or-keyword",
+            "name": "ordinal"
+          },
+          {
+            "annotation": "MarkdownBlockKind",
+            "kind": "positional-or-keyword",
+            "name": "kind"
+          },
+          {
+            "annotation": "tuple[str, ...]",
+            "kind": "positional-or-keyword",
+            "name": "lines"
+          },
+          {
+            "annotation": "int",
+            "default": 0,
+            "kind": "positional-or-keyword",
+            "name": "heading_level"
+          },
+          {
+            "annotation": "tuple[tuple[int, str, str], ...]",
+            "default": {
+              "tuple": []
+            },
+            "kind": "positional-or-keyword",
+            "name": "list_items"
+          },
+          {
+            "annotation": "str",
+            "default": "",
+            "kind": "positional-or-keyword",
+            "name": "language"
+          },
+          {
+            "annotation": "tuple[tuple[str, ...], ...]",
+            "default": {
+              "tuple": []
+            },
+            "kind": "positional-or-keyword",
+            "name": "table_rows"
+          },
+          {
+            "annotation": "bool",
+            "default": false,
+            "kind": "positional-or-keyword",
+            "name": "truncated"
+          },
+          {
+            "annotation": "str",
+            "default": "",
+            "kind": "positional-or-keyword",
+            "name": "slug"
+          },
+          {
+            "annotation": "int",
+            "default": 0,
+            "kind": "positional-or-keyword",
+            "name": "byte_length"
+          },
+          {
+            "annotation": "int",
+            "default": 0,
+            "kind": "positional-or-keyword",
+            "name": "quote_depth"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.MarkdownBlockKind",
+      "signature": {
+        "parameters": [
+          {
+            "kind": "var-positional",
+            "name": "values"
+          }
+        ]
+      },
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.MarkdownBlockRegistry",
+      "signature": {
+        "parameters": [],
+        "return": "None"
+      },
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.MarkdownLink",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "int",
+            "kind": "positional-or-keyword",
+            "name": "ordinal"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "label"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "url"
+          },
+          {
+            "annotation": "int",
+            "kind": "positional-or-keyword",
+            "name": "line_id"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.MarkdownRegistryResult",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "bool",
+            "kind": "positional-or-keyword",
+            "name": "ok"
+          },
+          {
+            "annotation": "str",
+            "default": "",
+            "kind": "positional-or-keyword",
+            "name": "diagnostic"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.MarkdownTocEntry",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "int",
+            "kind": "positional-or-keyword",
+            "name": "ordinal"
+          },
+          {
+            "annotation": "int",
+            "kind": "positional-or-keyword",
+            "name": "level"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "title"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "slug"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.MarkdownView",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "WidgetConfig",
+            "kind": "positional-or-keyword",
+            "name": "config"
+          },
+          {
+            "annotation": "TextBuffer | None",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "buffer"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.markdown_view"
     },
     {
       "classification": "stable",
@@ -17769,6 +17995,33 @@
     {
       "classification": "provisional",
       "kind": "function",
+      "name": "avui.widgets.markdown_widget_registrations",
+      "signature": {
+        "parameters": [],
+        "return": "tuple[WidgetRegistration, ...]"
+      },
+      "source": "avui.widgets.builtins"
+    },
+    {
+      "classification": "provisional",
+      "kind": "function",
+      "name": "avui.widgets.parse_markdown_append",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "object",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "payload"
+          }
+        ],
+        "return": "dict[str, object]"
+      },
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "function",
       "name": "avui.widgets.register_agent_profile_widgets",
       "signature": {
         "parameters": [
@@ -17889,6 +18142,128 @@
       "classification": "provisional",
       "kind": "function",
       "name": "avui.widgets.register_frame_widgets",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "WidgetRegistry | None",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "registry"
+          }
+        ],
+        "return": "RegistrationResult"
+      },
+      "source": "avui.widgets.builtins"
+    },
+    {
+      "classification": "provisional",
+      "kind": "function",
+      "name": "avui.widgets.register_markdown_block",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "MarkdownBlockKind",
+            "kind": "positional-or-keyword",
+            "name": "kind"
+          },
+          {
+            "annotation": "str",
+            "kind": "keyword-only",
+            "name": "renderer"
+          },
+          {
+            "annotation": "int",
+            "default": 65536,
+            "kind": "keyword-only",
+            "name": "max_bytes"
+          },
+          {
+            "annotation": "bool",
+            "default": false,
+            "kind": "keyword-only",
+            "name": "override_existing"
+          },
+          {
+            "annotation": "MarkdownBlockRegistry | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "registry"
+          }
+        ],
+        "return": "MarkdownRegistryResult"
+      },
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "function",
+      "name": "avui.widgets.register_markdown_highlight_adapter",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "language"
+          },
+          {
+            "annotation": "str",
+            "kind": "keyword-only",
+            "name": "renderer"
+          },
+          {
+            "annotation": "bool",
+            "default": false,
+            "kind": "keyword-only",
+            "name": "override_existing"
+          },
+          {
+            "annotation": "MarkdownBlockRegistry | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "registry"
+          }
+        ],
+        "return": "MarkdownRegistryResult"
+      },
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "function",
+      "name": "avui.widgets.register_markdown_renderer",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "name"
+          },
+          {
+            "annotation": "Callable[[MarkdownBlock], object]",
+            "kind": "keyword-only",
+            "name": "render"
+          },
+          {
+            "annotation": "bool",
+            "default": false,
+            "kind": "keyword-only",
+            "name": "override_existing"
+          },
+          {
+            "annotation": "MarkdownBlockRegistry | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "registry"
+          }
+        ],
+        "return": "MarkdownRegistryResult"
+      },
+      "source": "avui.widgets.markdown_view"
+    },
+    {
+      "classification": "provisional",
+      "kind": "function",
+      "name": "avui.widgets.register_markdown_widgets",
       "signature": {
         "parameters": [
           {
