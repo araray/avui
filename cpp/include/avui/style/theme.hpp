@@ -237,6 +237,10 @@ struct CompiledTheme {
 
     std::vector<GlyphSet> glyph_sets;
     GlyphSetKind requested_glyph_set = GlyphSetKind::Light;
+    // Semantic token definitions the theme compiled against (AVUI-STY-012):
+    // markup consumers and future token-dependent surfaces read the active
+    // theme's vocabulary through this table.
+    TokenTable tokens;
 };
 
 struct ThemeCompileResult {
@@ -277,5 +281,23 @@ std::vector<std::string> builtin_theme_names();
 CompiledTheme load_builtin_theme(std::string_view name,
                                 const tags::TypeRegistry* types = nullptr,
                                 bool force_ascii = false);
+
+// --- Programmatic theme derivation (AVUI-STY-011; file 11 §F5) ---
+// MIRRORS the user-observable contract of textual's ColorSystem.generate
+// (seed → complete, installable theme) over AVUI's fixed token
+// vocabulary; recorded differences: the shade ladder walks Lab lightness
+// (CIE76 truth, not HSL) and no string colors in or out. Pure and
+// deterministic; the derived document is all-ASCII (ASCII glyph set,
+// attribute-only indicators), so both runtimes serialize it byte-for-byte
+// identically (shared derivation corpus, tests/style/data/).
+
+// One ladder step = this fraction of the full Lab lightness range
+// (textual's luminosity spread; §F5 provenance).
+inline constexpr double kLuminositySpread = 0.15;
+
+// Seed → complete, installable theme. NAMED and INDEXED seeds resolve
+// through the active 16-color profile table first; a DEFAULT seed throws
+// avui::Error (code "style.invalid_seed_color").
+Theme derive_theme(std::string_view name, const Color& seed, bool dark = true);
 
 } // namespace avui::style

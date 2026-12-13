@@ -3,6 +3,8 @@
 #include <avui/style/theme.hpp>
 #include <avui/style/theme_catalog_artifacts.generated.hpp>
 
+#include <array>
+#include <cmath>
 #include <stdexcept>
 
 namespace avui::style {
@@ -649,6 +651,7 @@ ThemeCompileResult compile_theme(const Theme& theme,
               "assumes UTF-8");
     ct.glyph_sets = theme.glyph_sets;
     ct.requested_glyph_set = theme.requested_glyph_set;
+    ct.tokens = theme.tokens;
 
     if (!failed)
         result.theme = std::move(ct);
@@ -737,6 +740,200 @@ CompiledTheme load_builtin_theme(std::string_view name,
                 "' failed to compile");
     }
     return *compiled.theme;
+}
+
+// --- Programmatic theme derivation (AVUI-STY-011; file 11 §F5) ---
+
+namespace {
+
+constexpr std::size_t kMaxDeriveNameBytes = 4096;
+
+// Neutral lightness anchors: [dark, light] x [surface, surface-alt,
+// text, text-muted].
+constexpr double kNeutralLightness[2][4] = {
+    {12.0, 19.0, 93.0, 64.0},
+    {96.0, 90.0, 17.0, 45.0},
+};
+constexpr double kNeutralChroma = 0.15;
+
+// State anchors: [dark, light] x [error, stale, disabled] x [r, g, b].
+constexpr std::uint8_t kStateAnchors[2][3][3] = {
+    {{215, 95, 95}, {94, 104, 117}, {108, 108, 108}},
+    {{175, 40, 40}, {110, 118, 129}, {152, 152, 152}},
+};
+
+struct DeriveLab {
+    double l, a, b;
+};
+
+// sRGB -> CIE L*a*b* (D65), in the pow form the Python twin uses so the
+// derivation corpus pins bit-identical ladder values across runtimes.
+DeriveLab derive_seed_lab(std::uint8_t ri, std::uint8_t gi,
+                         std::uint8_t bi) {
+    auto lin = [](std::uint8_t c) {
+        const double v = static_cast<double>(c) / 255.0;
+        return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+    };
+    const double r = lin(ri), g = lin(gi), b = lin(bi);
+    const double x = (r * 0.4124 + g * 0.3576 + b * 0.1805) * 100.0;
+    const double y = (r * 0.2126 + g * 0.7152 + b * 0.0722) * 100.0;
+    const double z = (r * 0.0193 + g * 0.1192 + b * 0.9505) * 100.0;
+    auto f = [](double t) {
+        return t > 0.008856 ? std::pow(t, 1.0 / 3.0)
+                            : 7.787 * t + 16.0 / 116.0;
+    };
+    const double fx = f(x / 95.047), fy = f(y / 100.0), fz = f(z / 108.883);
+    return DeriveLab{116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)};
+}
+
+// Lab -> sRGB (the inverse of the transform above), channel-rounded with the
+// same floor(+0.5) the Python twin uses.
+std::array<std::uint8_t, 3> derive_lab_to_rgb(double lightness, double a,
+                                             double b) {
+    const double fy = (lightness + 16.0) / 116.0;
+    const double fx = fy + a / 500.0;
+    const double fz = fy - b / 200.0;
+    auto inv = [](double v) {
+        const double cube = v * v * v;
+        return cube > 0.008856 ? cube : (v - 16.0 / 116.0) / 7.787;
+    };
+    const double x = inv(fx) * 95.047;
+    const double y = inv(fy) * 100.0;
+    const double z = inv(fz) * 108.883;
+    const double linear[3] = {
+        (x * 3.2406 + y * -1.5372 + z * -0.4986) / 100.0,
+        (x * -0.9689 + y * 1.8758 + z * 0.0415) / 100.0,
+        (x * 0.0557 + y * -0.2040 + z * 1.0570) / 100.0,
+    };
+    std::array<std::uint8_t, 3> out{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        const double v = linear[i];
+        const double scaled =
+            v <= 0.0031308
+                ? 12.92 * v
+                : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
+        double channel = std::floor(scaled * 255.0 + 0.5);
+        if (channel < 0.0)
+            channel = 0.0;
+        if (channel > 255.0)
+            channel = 255.0;
+        out[i] = static_cast<std::uint8_t>(channel);
+    }
+    return out;
+}
+
+std::array<std::uint8_t, 3> derive_shade(const DeriveLab& lab,
+                                       double lightness,
+                                       double chroma_scale) {
+    double target = lightness;
+    if (target < 0.0)
+        target = 0.0;
+    if (target > 100.0)
+        target = 100.0;
+    return derive_lab_to_rgb(target, lab.a * chroma_scale,
+                           lab.b * chroma_scale);
+}
+
+Error derive_argument_error(std::string code, std::string parameter,
+                          std::string message) {
+    nlohmann::json context = nlohmann::json::object();
+    context["parameter"] = std::move(parameter);
+    context["source"] = "avui.style.derive_theme";
+    Error::Options options;
+    options.code = std::move(code);
+    options.context = std::move(context);
+    options.retry_safe = true;
+    return Error(std::move(message), options);
+}
+
+} // namespace
+
+Theme derive_theme(std::string_view name, const Color& seed, bool dark) {
+    if (name.empty() || name.size() > kMaxDeriveNameBytes)
+        throw derive_argument_error(
+            "style.invalid_theme_name", "name",
+            "derive_theme name must be non-empty bounded text");
+    if (seed.kind == Color::Kind::Default)
+        throw derive_argument_error(
+            "style.invalid_seed_color", "seed",
+            "derive_theme seed color must not be DEFAULT");
+    std::uint8_t r = 0, g = 0, b = 0;
+    switch (seed.kind) {
+    case Color::Kind::Named:
+    case Color::Kind::Indexed:
+        // The active 16-color profile table resolves the seed first
+        // (STY-014 will make the table selectable; today it is the
+        // hardcoded system-16 table).
+        xterm_256_rgb(seed.index, r, g, b);
+        break;
+    default:
+        r = seed.r;
+        g = seed.g;
+        b = seed.b;
+        break;
+    }
+
+    const DeriveLab lab = derive_seed_lab(r, g, b);
+    const double step = kLuminositySpread * 100.0;
+    const std::size_t mode = dark ? 0 : 1;
+    Theme t;
+    t.name = std::string(name);
+    t.version = "1.0.0";
+    const auto put = [&t](const std::string& token, std::uint8_t cr,
+                        std::uint8_t cg, std::uint8_t cb) {
+        Style s;
+        s.fg = Color::rgb(cr, cg, cb);
+        (void)t.tokens.define(token, s);
+    };
+
+    // The 7-shade accent ladder (§F5: lighten-3..1, seed, darken-1..3).
+    put("accent", r, g, b);
+    for (int rung = 1; rung <= 3; ++rung) {
+        const std::array<std::uint8_t, 3> lighter =
+            derive_shade(lab, lab.l + rung * step, 1.0);
+        const std::array<std::uint8_t, 3> darker =
+            derive_shade(lab, lab.l - rung * step, 1.0);
+        put("accent.lighten-" + std::to_string(rung),
+            lighter[0], lighter[1], lighter[2]);
+        put("accent.darken-" + std::to_string(rung),
+            darker[0], darker[1], darker[2]);
+    }
+
+    // Neutrals: fixed lightness anchors carrying a fraction of the chroma,
+    // so surfaces read as faint tints of the accent instead of grays.
+    const char* const neutral_names[4] = {
+        "surface", "surface-alt", "text", "text-muted",
+    };
+    for (std::size_t i = 0; i < 4; ++i) {
+        const std::array<std::uint8_t, 3> neutral = derive_shade(
+            lab, kNeutralLightness[mode][i], kNeutralChroma);
+        put(neutral_names[i], neutral[0], neutral[1], neutral[2]);
+    }
+
+    // State roles: fixed anchors plus the seed-adjacent selection/cursor.
+    const char* const state_names[3] = {"error", "stale", "disabled"};
+    for (std::size_t i = 0; i < 3; ++i)
+        put(state_names[i], kStateAnchors[mode][i][0],
+            kStateAnchors[mode][i][1], kStateAnchors[mode][i][2]);
+    const Style* selection =
+        t.tokens.find(dark ? "accent.lighten-1" : "accent.darken-1");
+    const Style* cursor = t.tokens.find("text");
+    if (selection != nullptr && selection->fg.has_value())
+        put("selection", selection->fg->r, selection->fg->g,
+            selection->fg->b);
+    if (cursor != nullptr && cursor->fg.has_value())
+        put("cursor", cursor->fg->r, cursor->fg->g, cursor->fg->b);
+
+    ColorRef fg_ref;
+    fg_ref.token = "text";
+    ColorRef bg_ref;
+    bg_ref.token = "surface";
+    t.defaults.fg = fg_ref;
+    t.defaults.bg = bg_ref;
+    // All-ASCII by construction: byte-identical serialization in both
+    // runtimes, and no theme assumes UTF-8 (AVUI-STY-006).
+    t.requested_glyph_set = GlyphSetKind::Ascii;
+    return t;
 }
 
 } // namespace avui::style

@@ -10,13 +10,23 @@ brackets untouched.
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
+import os
 from pathlib import Path
 
 import pytest
 
+from avui.core import Point, Size
 from avui.errors import ArgumentError
-from avui.render import Attr, Color, Style
+from avui.render import (
+    Attr,
+    Cell,
+    Canvas,
+    Color,
+    Style,
+    display_list_from_canvas,
+)
 from avui.style import (
     MAX_MARKUP_DEPTH,
     MAX_MARKUP_DIAGNOSTICS,
@@ -28,6 +38,7 @@ from avui.text import sanitize
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _MARKUP_CORPUS = _REPO_ROOT / "cpp/tests/style/data/markup_corpus.jsonl"
+_GOLDEN_DIR = _REPO_ROOT / "tests" / "golden" / "display-lists"
 
 
 def _attrs_from_words(words: list[str]) -> Attr:
@@ -168,3 +179,55 @@ def test_markup_corpus_replays() -> None:
             assert diagnostic.context == expected["context"], entry["comment"]
             assert diagnostic.message == expected["message"], entry["comment"]
             assert diagnostic.hint == expected["hint"], entry["comment"]
+
+
+_MARKUP_TOKENS = {
+    "text.primary": Style(fg=Color.rgb(94, 129, 172)),
+    "status.error": Style(bg=Color.rgb(175, 40, 40)),
+}
+_MARKUP_INPUTS = (
+    "plain [bold]b[/] [italic dim]id[/] [text.primary]tok[/] tail",
+    "esc \\[ok\\] [status.error]err[/] [nosuchword]x[/] end",
+)
+
+
+def _markup_frames() -> list[str]:
+    """Render each parsed markup line into a golden display-list frame.
+
+    Position ``x`` folds every covering span through ``Style.merge`` (the
+    spans in these inputs never overlap, so the fold order is moot), and
+    the emitted cells pin the byte-domain span semantics across runtimes.
+    """
+
+    table = TokenTable()
+    for name, style in _MARKUP_TOKENS.items():
+        assert table.define(name, style)
+    lines: list[str] = []
+    for seq, raw in enumerate(_MARKUP_INPUTS, start=1):
+        result = parse_markup(raw, table)
+        canvas = Canvas(Size(len(result.text), 1))
+        for x, grapheme in enumerate(result.text):
+            style = Style()
+            for span in result.spans:
+                if span.start <= x < span.end:
+                    style = style.merge(span.style)
+            canvas.set_cell(Point(x, 0), Cell(grapheme=grapheme, style=style))
+        frame = replace(display_list_from_canvas(canvas), seq=seq, epoch=0)
+        lines.append(frame.serialize())
+    return lines
+
+
+def test_markup_golden_frames() -> None:
+    expected = "".join(line + "\n" for line in _markup_frames())
+    path = _GOLDEN_DIR / "sty_markup.jsonl"
+    if os.environ.get("AVUI_UPDATE_GOLDEN") == "1":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(expected, encoding="utf-8")
+        return
+    assert path.exists(), (
+        f"missing golden file {path} (regenerate with AVUI_UPDATE_GOLDEN=1)"
+    )
+    assert path.read_text(encoding="utf-8") == expected, (
+        f"markup frame stream diverged from {path} "
+        f"(regenerate with AVUI_UPDATE_GOLDEN=1)"
+    )

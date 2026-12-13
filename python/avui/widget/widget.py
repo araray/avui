@@ -32,7 +32,6 @@ from avui.layout import (
     resolve_box,
 )
 from avui.render import Cursor, Paintable, Painter, Style, style_to_json
-from avui.style import CompiledTheme
 from avui.tags import (
     Provenance,
     Tag,
@@ -52,6 +51,7 @@ from .property import (
 
 if TYPE_CHECKING:
     from avui.runtime.scope import Scope
+    from avui.style import CompiledTheme
     from .tree import WidgetTree
 
 
@@ -1102,6 +1102,11 @@ class Widget(Paintable):
         subtree re-resolves from the scoped theme until the scope is
         released with None.
         """
+        # Function-local: importing avui.style at module level would pull the
+        # backend family into every bare `import avui` (backend-inert top
+        # level, test_public_testing).
+        from avui.style import CompiledTheme
+
         if theme is not None and not isinstance(theme, CompiledTheme):
             raise self._public_argument_failure(
                 "set_theme_scope",

@@ -666,6 +666,28 @@ void Widget::clear_instance_style() {
     mark_invalidated(InvalidationClass::Style);
 }
 
+bool Widget::set_theme_scope(
+    std::shared_ptr<const style::CompiledTheme> theme) {
+    style::StyleEngine* engine =
+        tree_ != nullptr ? tree_->style_engine() : nullptr;
+    if (engine == nullptr) {
+        // Unmounted: record the choice; WidgetTree materializes it at
+        // mount (STY-012).
+        if (theme == theme_scope_) {
+            return false;
+        }
+        theme_scope_ = std::move(theme);
+        return true;
+    }
+    if (theme == theme_scope_ && engine->theme_scope(*this) == theme) {
+        return false; // same scope: nothing changes
+    }
+    theme_scope_ = theme;
+    engine->set_theme_scope(*this, std::move(theme));
+    mark_invalidated(InvalidationClass::Style);
+    return true;
+}
+
 void Widget::set_stale_projection(bool v) {
     if (v == stale_projection_) {
         return;

@@ -57,6 +57,9 @@ namespace avui {
 class Scope;
 class Widget;
 class WidgetTree;
+namespace style {
+struct CompiledTheme;
+}
 
 // Typed widget-contract error (AVUI-WID-003 illegal lifecycle transitions,
 // multi-mount, AVUI-WID-004 interaction-dimension violations).
@@ -279,6 +282,18 @@ class Widget : public tags::TaggableNode,
     // engine is wired or the part carries no rule.
     const Style& resolved_part_style(std::string_view part) const;
 
+    // --- theme scopes (AVUI-STY-012; file 11 §F6) ---
+    // Pin this widget's subtree to an alternate theme (a null theme
+    // releases the scope). Writer-only while mounted; unmounted widgets
+    // record the choice and WidgetTree materializes it at mount. The
+    // shared pointer is the scope's identity: re-pinning the same theme
+    // object is a no-op returning false.
+    bool set_theme_scope(std::shared_ptr<const style::CompiledTheme> theme);
+    // The widget's own scope choice, registered or pending (STY-012).
+    const std::shared_ptr<const style::CompiledTheme>& theme_scope() const {
+        return theme_scope_;
+    }
+
     // --- inspection (AVUI-WID-005): read-only, never invalidates ---
     virtual nlohmann::json inspect() const;
 
@@ -459,6 +474,7 @@ class Widget : public tags::TaggableNode,
     std::string activation_command_;
     std::optional<Style> instance_style_;
     bool stale_projection_ = false;
+    std::shared_ptr<const style::CompiledTheme> theme_scope_;
 
     PropertyCoordinator property_host_;
     std::vector<PersistenceField> persistence_fields_;

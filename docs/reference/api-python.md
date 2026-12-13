@@ -5,7 +5,7 @@ shipped inside the wheel and verified by the classification gate).
 Do not edit by hand; regenerate with
 `scripts/generate_api_references.py`.
 
-714 exported spellings across 6 curated modules: 488 stable, 226 provisional, 0 internal.
+716 exported spellings across 6 curated modules: 488 stable, 228 provisional, 0 internal.
 
 ## `avui`
 
@@ -383,6 +383,7 @@ Do not edit by hand; regenerate with
 - `avui.style.DiagnosticSeverity` — class (stable)(values)
 - `avui.style.GlyphSet` — class (stable)(kind: GlyphSetKind, top_left: str, top_right: str, bottom_left: str, bottom_right: str, horizontal: str, vertical: str, error_mark: str, stale_mark: str, selected_mark: str, disabled_mark: str, unavailable_mark: str, busy_mark: str, progress_fill: str, progress_track: str, password_mask: str)
 - `avui.style.GlyphSetKind` — class (stable)(values)
+- `avui.style.LUMINOSITY_SPREAD` — value (provisional)
 - `avui.style.MAX_MARKUP_DEPTH` — value (stable)
 - `avui.style.MAX_MARKUP_DIAGNOSTICS` — value (stable)
 - `avui.style.MAX_THEME_SCOPES` — value (stable)
@@ -405,6 +406,7 @@ Do not edit by hand; regenerate with
 - `avui.style.builtin_theme_names` — function (stable)()
 - `avui.style.compile_selector` — function (stable)(text: str, types: TypeRegistry | None)
 - `avui.style.compile_theme` — function (stable)(theme: Theme, types: TypeRegistry | None)
+- `avui.style.derive_theme` — function (provisional)(name: str, seed: Color, dark: bool = true)
 - `avui.style.load_builtin_theme` — function (stable)(name: str, force_ascii: bool = false)
 - `avui.style.normalize_token_name` — function (stable)(name: str)
 - `avui.style.overlay_holds` — function (stable)(overlay: StateOverlay, node: TaggableNode)

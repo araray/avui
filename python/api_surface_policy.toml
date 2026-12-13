@@ -84,3 +84,11 @@ classification = "provisional"
 "avui.layout.OverlayPlacement" = "stable"
 "avui.layout.ScrollLayout" = "stable"
 "avui.layout.StackLayout" = "stable"
+
+# R2-a STY-008..012 styling wave: the deterministic derive_theme function
+# and its luminosity-spread constant are new this batch — provisional
+# until their stable-1.0 promotion. The rest of the wave's Python
+# additions (markup grammar, theme catalog, scope API) landed with earlier
+# checkpoints and already carry their curated-module classifications.
+"avui.style.derive_theme" = "provisional"
+"avui.style.LUMINOSITY_SPREAD" = "provisional"

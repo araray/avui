@@ -54,6 +54,32 @@ declaration_macros = []
 "avui::to_string" = "stable"
 "avui::valid_widget_worker_qualified_name" = "stable"
 
+# Pre-existing stable spellings that share the R2-a provisional style
+# headers (avui/style/engine.hpp, avui/style/theme.hpp); every symbol
+# each header exposed before the R2-a wave stays stable.
+"avui::style::StyleEngine" = "stable"
+"avui::style::BorderWeight" = "stable"
+"avui::style::ClassRule" = "stable"
+"avui::style::CompiledTheme" = "stable"
+"avui::style::GlyphSet" = "stable"
+"avui::style::GlyphSetKind" = "stable"
+"avui::style::StateIndicator" = "stable"
+"avui::style::StateOverlay" = "stable"
+"avui::style::TagRule" = "stable"
+"avui::style::Theme" = "stable"
+"avui::style::ThemeCompileResult" = "stable"
+"avui::style::border_weight_from_name" = "stable"
+"avui::style::border_weight_name" = "stable"
+"avui::style::builtin_theme_names" = "stable"
+"avui::style::compile_theme" = "stable"
+"avui::style::glyph_set_kind_from_name" = "stable"
+"avui::style::glyph_set_kind_name" = "stable"
+"avui::style::kStateOverlayCount" = "stable"
+"avui::style::load_builtin_theme" = "stable"
+"avui::style::select_glyph_set" = "stable"
+"avui::style::state_overlay_from_name" = "stable"
+"avui::style::state_overlay_name" = "stable"
+
 # Framework core: everything installed under avui/ is public C++ API and
 # stable unless a staged family below says otherwise.
 [[header_rules]]
@@ -168,6 +194,24 @@ classification = "provisional"
 
 [[header_rules]]
 path_prefix = "avui/runtime/widget_worker.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+# R2-a STY-008..012 styling wave: the theme-scope machinery constants in
+# avui/style/engine.hpp and the derive_theme/luminosity-spread pair in
+# avui/style/theme.hpp are new this batch — provisional until their
+# stable-1.0 promotion; the pre-existing stable spellings that share these
+# headers are pinned by symbol_overrides below. The new
+# Widget::set_theme_scope/theme_scope members ride the stable avui::Widget
+# class and CompiledTheme::tokens rides the stable CompiledTheme class
+# (the diagnostics.hpp precedent), so avui/widget/widget.hpp needs no rule.
+[[header_rules]]
+path_prefix = "avui/style/engine.hpp"
+tier = "public-cpp-api"
+classification = "provisional"
+
+[[header_rules]]
+path_prefix = "avui/style/theme.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
 

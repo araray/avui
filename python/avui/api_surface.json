@@ -13,9 +13,9 @@
   "package": "avui",
   "summary": {
     "internal": 0,
-    "provisional": 226,
+    "provisional": 228,
     "stable": 488,
-    "symbols": 714
+    "symbols": 716
   },
   "symbols": [
     {
@@ -11490,6 +11490,12 @@
       "source": "avui.style.theme"
     },
     {
+      "classification": "provisional",
+      "kind": "value",
+      "name": "avui.style.LUMINOSITY_SPREAD",
+      "source": "avui.style.theme"
+    },
+    {
       "classification": "stable",
       "kind": "value",
       "name": "avui.style.MAX_MARKUP_DEPTH",
@@ -11932,6 +11938,33 @@
           }
         ],
         "return": "ThemeCompileResult"
+      },
+      "source": "avui.style.theme"
+    },
+    {
+      "classification": "provisional",
+      "kind": "function",
+      "name": "avui.style.derive_theme",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "name"
+          },
+          {
+            "annotation": "Color",
+            "kind": "positional-or-keyword",
+            "name": "seed"
+          },
+          {
+            "annotation": "bool",
+            "default": true,
+            "kind": "keyword-only",
+            "name": "dark"
+          }
+        ],
+        "return": "Theme"
       },
       "source": "avui.style.theme"
     },

@@ -226,6 +226,13 @@ void WidgetTree::register_subtree(Widget& root) {
         config_.tag_index->notify_mounted(root);
     }
     if (config_.style_engine != nullptr) {
+        // Materialize any scope chosen before mounting (STY-012): the
+        // engine registry is the resolution authority once mounted.
+        for (Widget* w : all) {
+            if (w->theme_scope() != nullptr) {
+                config_.style_engine->set_theme_scope(*w, w->theme_scope());
+            }
+        }
         config_.style_engine->invalidate_tree(); // ancestor chains changed
     }
 }
@@ -265,6 +272,11 @@ WidgetTree::unregister_subtree(Widget& root, bool hooks_now,
         config_.tag_index->notify_unmounted(root);
     }
     if (config_.style_engine != nullptr) {
+        // Destruction clears scope registrations idempotently (STY-012);
+        // the wholesale cache drop below covers resolution.
+        for (Widget* w : all) {
+            config_.style_engine->release_theme_scope(*w);
+        }
         config_.style_engine->invalidate_tree();
     }
     return batch;

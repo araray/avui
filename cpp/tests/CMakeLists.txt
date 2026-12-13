@@ -74,6 +74,8 @@ add_executable(avui_tests
     style/test_style_attributes.cpp
     style/test_style_markup.cpp
     style/test_style_catalog.cpp
+    style/test_style_derivation.cpp
+    style/test_style_scopes.cpp
     layout/test_layout_units.cpp
     layout/test_layout_distribute.cpp
     layout/test_layout_containers.cpp

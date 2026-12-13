@@ -161,6 +161,21 @@
     "AVUI-RUN-049"
    ],
    "declaredDifferences": []
+  },
+  {
+   "domain": "style-corpora",
+   "path": "cpp/tests/style/data",
+   "format": "shared style corpora (attribute degradation, markup grammar, theme derivation) — one home, both runtimes replay the same JSONL",
+   "consumers": {
+    "cpp": "cpp/tests style suites (test_style_attributes.cpp, test_style_markup.cpp, test_style_derivation.cpp)",
+    "python": "python/tests/test_style_attributes.py, test_style_markup.py, test_style_derivation.py"
+   },
+   "requirements": [
+    "AVUI-STY-008",
+    "AVUI-STY-009",
+    "AVUI-STY-011"
+   ],
+   "declaredDifferences": []
   }
  ]
 }

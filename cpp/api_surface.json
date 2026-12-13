@@ -3150,10 +3150,13 @@
       "tier": "public-cpp-api"
     },
     {
-      "apiStability": "stable",
+      "apiStability": "provisional",
       "path": "avui/style/engine.hpp",
       "symbols": [
-        "avui::style::StyleEngine"
+        "avui::style::StyleEngine",
+        "avui::style::kMaxScopeOverflowDiagnostics",
+        "avui::style::kMaxThemeScopeDepth",
+        "avui::style::kMaxThemeScopes"
       ],
       "tier": "public-cpp-api"
     },
@@ -3192,7 +3195,7 @@
       "tier": "public-cpp-api"
     },
     {
-      "apiStability": "stable",
+      "apiStability": "provisional",
       "path": "avui/style/theme.hpp",
       "symbols": [
         "avui::style::BorderWeight",
@@ -3209,8 +3212,10 @@
         "avui::style::border_weight_name",
         "avui::style::builtin_theme_names",
         "avui::style::compile_theme",
+        "avui::style::derive_theme",
         "avui::style::glyph_set_kind_from_name",
         "avui::style::glyph_set_kind_name",
+        "avui::style::kLuminositySpread",
         "avui::style::kStateOverlayCount",
         "avui::style::load_builtin_theme",
         "avui::style::select_glyph_set",
@@ -3518,7 +3523,8 @@
         "avui::Widget",
         "avui::WidgetConfig",
         "avui::WidgetError",
-        "avui::WidgetTree"
+        "avui::WidgetTree",
+        "avui::style::CompiledTheme"
       ],
       "tier": "public-cpp-api"
     },
@@ -4082,11 +4088,11 @@
   "summary": {
     "apiStability": {
       "internal": 10,
-      "provisional": 888,
-      "stable": 1660
+      "provisional": 893,
+      "stable": 1661
     },
     "headers": 217,
-    "symbols": 2558,
+    "symbols": 2564,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
@@ -16319,6 +16325,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/widget/widget.hpp",
+      "kind": "struct",
+      "name": "avui::style::CompiledTheme"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/style/tokens.hpp",
       "kind": "enum",
       "name": "avui::style::DiagSeverity"
@@ -16456,6 +16468,12 @@
       "name": "avui::style::compile_theme"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/style/theme.hpp",
+      "kind": "function",
+      "name": "avui::style::derive_theme"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/style/theme.hpp",
       "kind": "function",
@@ -16468,6 +16486,12 @@
       "name": "avui::style::glyph_set_kind_name"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/style/theme.hpp",
+      "kind": "value",
+      "name": "avui::style::kLuminositySpread"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/style/markup.hpp",
       "kind": "value",
@@ -16478,6 +16502,12 @@
       "header": "avui/style/markup.hpp",
       "kind": "value",
       "name": "avui::style::kMaxMarkupDiagnostics"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/style/engine.hpp",
+      "kind": "value",
+      "name": "avui::style::kMaxScopeOverflowDiagnostics"
     },
     {
       "apiStability": "stable",
@@ -16508,6 +16538,18 @@
       "header": "avui/style/tokens.hpp",
       "kind": "value",
       "name": "avui::style::kMaxStyleTokens"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/style/engine.hpp",
+      "kind": "value",
+      "name": "avui::style::kMaxThemeScopeDepth"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/style/engine.hpp",
+      "kind": "value",
+      "name": "avui::style::kMaxThemeScopes"
     },
     {
       "apiStability": "stable",

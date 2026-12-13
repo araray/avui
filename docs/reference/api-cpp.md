@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2558 namespace-scope declarations across 217 installed headers: 1660 stable, 888 provisional, 10 internal.
+2564 namespace-scope declarations across 217 installed headers: 1661 stable, 893 provisional, 10 internal.
 
 ## `avui/ahp/channel.hpp`
 
@@ -2502,6 +2502,9 @@ with `scripts/generate_api_references.py`.
 ## `avui/style/engine.hpp`
 
 - `avui::style::StyleEngine` — class (stable)
+- `avui::style::kMaxScopeOverflowDiagnostics` — value (provisional)
+- `avui::style::kMaxThemeScopeDepth` — value (provisional)
+- `avui::style::kMaxThemeScopes` — value (provisional)
 
 ## `avui/style/markup.hpp`
 
@@ -2541,8 +2544,10 @@ with `scripts/generate_api_references.py`.
 - `avui::style::border_weight_name` — function (stable)
 - `avui::style::builtin_theme_names` — function (stable)
 - `avui::style::compile_theme` — function (stable)
+- `avui::style::derive_theme` — function (provisional)
 - `avui::style::glyph_set_kind_from_name` — function (stable)
 - `avui::style::glyph_set_kind_name` — function (stable)
+- `avui::style::kLuminositySpread` — value (provisional)
 - `avui::style::kStateOverlayCount` — value (stable)
 - `avui::style::load_builtin_theme` — function (stable)
 - `avui::style::select_glyph_set` — function (stable)
@@ -2779,6 +2784,7 @@ with `scripts/generate_api_references.py`.
 - `avui::WidgetConfig` — struct (stable)
 - `avui::WidgetError` — class (stable)
 - `avui::WidgetTree` — class (stable)
+- `avui::style::CompiledTheme` — struct (stable)
 
 ## `avui/widget/widget_tree.hpp`
 

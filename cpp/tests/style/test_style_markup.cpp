@@ -6,8 +6,11 @@
 // purity, type guards, and the opt-in property that non-markup call
 // sites leave literal brackets untouched.
 
+#include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,13 +19,21 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <avui/render/canvas.hpp>
+#include <avui/render/cell.hpp>
 #include <avui/render/display_list.hpp>
 #include <avui/style/markup.hpp>
+#include <avui/text/grapheme.hpp>
 #include <avui/text/sanitize.hpp>
 
 namespace {
 
+using avui::Canvas;
+using avui::Cell;
 using avui::Color;
+using avui::DisplayList;
+using avui::Point;
+using avui::Size;
 using avui::Style;
 using avui::style::Diagnostic;
 using avui::style::DiagSeverity;
@@ -96,6 +107,40 @@ std::string repeat(std::string_view piece, std::size_t times) {
 
 std::string data_path(const std::string& name) {
     return std::string(AVUI_STYLE_DATA_DIR) + "/" + name;
+}
+
+#ifndef AVUI_GOLDEN_DIR
+#define AVUI_GOLDEN_DIR "../../tests/golden/display-lists"
+#endif
+
+std::string read_file(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    EXPECT_TRUE(in.good()) << "cannot read " << path;
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    return buffer.str();
+}
+
+void expect_golden_stream(const std::string& name,
+                         const std::vector<std::string>& frames) {
+    std::string actual;
+    for (const std::string& frame : frames) {
+        actual += frame;
+        actual += '\n';
+    }
+    const std::string path =
+        std::string(AVUI_GOLDEN_DIR) + "/" + name + ".jsonl";
+    const char* update = std::getenv("AVUI_UPDATE_GOLDEN");
+    if (update != nullptr && std::string(update) == "1") {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out.good()) << "cannot write golden file " << path;
+        out << actual;
+        return;
+    }
+    const std::string expected = read_file(path);
+    EXPECT_EQ(actual, expected)
+        << "DisplayList stream diverged from " << path
+        << " (regenerate with AVUI_UPDATE_GOLDEN=1)";
 }
 
 TEST(StyleMarkup, NamedBounds) {
@@ -218,6 +263,52 @@ TEST(StyleMarkup, MarkupCorpus) {
         }
     }
     EXPECT_GT(cases, 0u);
+}
+
+std::vector<std::string> markup_frames() {
+    TokenTable table;
+    Style primary;
+    primary.fg = Color::rgb(94, 129, 172);
+    EXPECT_TRUE(table.define("text.primary", primary));
+    Style error;
+    error.bg = Color::rgb(175, 40, 40);
+    EXPECT_TRUE(table.define("status.error", error));
+    const std::vector<std::string> inputs = {
+        "plain [bold]b[/] [italic dim]id[/] [text.primary]tok[/] tail",
+        "esc \\[ok\\] [status.error]err[/] [nosuchword]x[/] end",
+    };
+    std::vector<std::string> lines;
+    std::uint64_t seq = 0;
+    for (const std::string& raw : inputs) {
+        ++seq;
+        const MarkupResult result = parse_markup(raw, table);
+        Canvas canvas(Size{static_cast<int>(result.text.size()), 1});
+        int x = 0;
+        for (const std::string_view grapheme :
+             avui::text::graphemes(result.text)) {
+            Style style;
+            for (const auto& span : result.spans) {
+                if (span.start <= static_cast<std::size_t>(x)
+                    && static_cast<std::size_t>(x) < span.end) {
+                    style = style.merge(span.style);
+                }
+            }
+            Cell cell;
+            cell.grapheme = std::string(grapheme);
+            cell.style = style;
+            canvas.set_cell(Point{x, 0}, cell);
+            ++x;
+        }
+        DisplayList frame = display_list_from_canvas(canvas);
+        frame.seq = seq;
+        frame.epoch = 0;
+        lines.push_back(frame.serialize());
+    }
+    return lines;
+}
+
+TEST(StyleMarkup, GoldenFramesMatchPython) {
+    expect_golden_stream("sty_markup", markup_frames());
 }
 
 } // namespace

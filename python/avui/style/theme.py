@@ -6,13 +6,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 import json
+import math
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
 from avui.backend.capabilities import CapabilityProfile
 from avui.errors import ArgumentError
-from avui.render import Attr, Style
+from avui.render import Attr, Color, ColorKind, Style, xterm_256_rgb
 from avui.render.display_list import color_from_json, color_to_json
+from avui.render.style import _rgb_to_lab
 from avui.tags import DiagnosticSeverity as PredicateDiagnosticSeverity
 from avui.tags import TypeRegistry
 
@@ -1728,3 +1730,153 @@ def load_builtin_theme(name: str, *, force_ascii: bool = False) -> CompiledTheme
         )
     _BUILTIN_THEME_CACHE[key] = compiled.theme
     return compiled.theme
+
+
+# --- Programmatic theme derivation (AVUI-STY-011; file 11 §F5) ---
+# MIRRORS the user-observable contract of textual's ColorSystem.generate
+# (seed → complete, installable theme) over AVUI's fixed token
+# vocabulary; recorded differences: no ~120 CSS variables, the shade ladder
+# walks Lab lightness (CIE76 truth, not HSL), and no string colors in or
+# out. The derived document is all-ASCII (ASCII glyph set, attribute-only
+# indicators), so both runtimes serialize it byte-identically.
+
+# One ladder step = this fraction of the full Lab lightness range
+# (textual's luminosity spread; §F5 provenance).
+LUMINOSITY_SPREAD = 0.15
+
+# Neutral roles carry this fraction of the seed's chroma at fixed lightness
+# anchors, so surfaces read as faint tints of the accent instead of
+# pure grays. Anchors are (dark, light) per role.
+_NEUTRAL_CHROMA = 0.15
+_NEUTRAL_LIGHTNESS = {
+    True: {"surface": 12.0, "surface-alt": 19.0, "text": 93.0,
+           "text-muted": 64.0},
+    False: {"surface": 96.0, "surface-alt": 90.0, "text": 17.0,
+           "text-muted": 45.0},
+}
+
+# Fixed state anchors (identical literals in the C++ twin).
+_STATE_ANCHORS = {
+    True: {"error": (215, 95, 95), "stale": (94, 104, 117),
+           "disabled": (108, 108, 108)},
+    False: {"error": (175, 40, 40), "stale": (110, 118, 129),
+           "disabled": (152, 152, 152)},
+}
+
+_DERIVED_VERSION = "1.0.0"
+
+
+def _lab_to_rgb(
+    lightness: float, a: float, b: float
+) -> tuple[int, int, int]:
+    """Inverse of render's CIE76 Lab conversion (D65), channel-rounded."""
+
+    fy = (lightness + 16.0) / 116.0
+    fx = fy + a / 500.0
+    fz = fy - b / 200.0
+
+    def inverse(value: float) -> float:
+        cube = value * value * value
+        return cube if cube > 0.008856 else (value - 16.0 / 116.0) / 7.787
+
+    x = inverse(fx) * 95.047
+    y = inverse(fy) * 100.0
+    z = inverse(fz) * 108.883
+    linear_r = (x * 3.2406 + y * -1.5372 + z * -0.4986) / 100.0
+    linear_g = (x * -0.9689 + y * 1.8758 + z * 0.0415) / 100.0
+    linear_b = (x * 0.0557 + y * -0.2040 + z * 1.0570) / 100.0
+    channels = []
+    for value in (linear_r, linear_g, linear_b):
+        scaled = (
+            12.92 * value
+            if value <= 0.0031308
+            else 1.055 * value ** (1.0 / 2.4) - 0.055
+        )
+        channels.append(min(255, max(0, math.floor(scaled * 255.0 + 0.5))))
+    return channels[0], channels[1], channels[2]
+
+
+def _lab_shade(lab: tuple[float, float, float], lightness: float,
+              chroma_scale: float = 1.0) -> tuple[int, int, int]:
+    """One Lab-lightness shift of `lab` (chroma scaled by `chroma_scale`)."""
+
+    _, a, b = lab
+    target = min(100.0, max(0.0, lightness))
+    return _lab_to_rgb(target, a * chroma_scale, b * chroma_scale)
+
+
+def derive_theme(name: str, seed: Color, *, dark: bool = True) -> Theme:
+    """Derive a complete theme from one seed color (AVUI-STY-011; §F5).
+
+    Pure and deterministic: the same ``(name, seed, dark)`` always produces
+    the same document, and ``serialize()`` is byte-stable. NAMED and
+    INDEXED seeds resolve through the active 16-color profile table first;
+    a DEFAULT seed fails with ``style.invalid_seed_color``.
+    """
+
+    source = "avui.style.derive_theme"
+    _theme_text(name, "name", source, allow_empty=False)
+    if not isinstance(seed, Color):
+        raise _theme_argument(
+            "derive_theme seed must be a Color", "seed", source,
+        )
+    if type(dark) is not bool:
+        raise _theme_argument(
+            "derive_theme dark must be a boolean", "dark", source,
+        )
+    if seed.kind is ColorKind.DEFAULT:
+        raise _theme_argument(
+            "seed color must not be DEFAULT",
+            "seed",
+            source,
+            context={"code": "style.invalid_seed_color", "kind": "default"},
+        )
+    if seed.kind is ColorKind.NAMED or seed.kind is ColorKind.INDEXED:
+        # The active 16-color profile table resolves the seed first (STY-014
+        # will make the table selectable; today it is _SYSTEM_16).
+        red, green, blue = xterm_256_rgb(seed.index)
+    else:
+        red, green, blue = seed.red, seed.green, seed.blue
+
+    lab = _rgb_to_lab(red, green, blue)
+    step = LUMINOSITY_SPREAD * 100.0
+    tokens: dict[str, tuple[int, int, int]] = {}
+
+    # The 7-shade accent ladder (§F5: lighten-3..1, seed, darken-1..3).
+    tokens["accent"] = (red, green, blue)
+    for rung in (1, 2, 3):
+        tokens[f"accent.lighten-{rung}"] = _lab_shade(lab, lab[0] + rung * step)
+        tokens[f"accent.darken-{rung}"] = _lab_shade(lab, lab[0] - rung * step)
+
+    # Neutrals: fixed lightness anchors carrying a fraction of the chroma.
+    for role, target in _NEUTRAL_LIGHTNESS[dark].items():
+        tokens[role] = _lab_shade(lab, target, _NEUTRAL_CHROMA)
+
+    # State roles: fixed anchors plus the seed-adjacent selection/cursor.
+    tokens.update(_STATE_ANCHORS[dark])
+    tokens["selection"] = tokens[
+        "accent.lighten-1" if dark else "accent.darken-1"
+    ]
+    tokens["cursor"] = tokens["text"]
+
+    table = TokenTable()
+    for token_name, (channel_r, channel_g, channel_b) in tokens.items():
+        if not table.define(
+            token_name, Style(fg=Color.rgb(channel_r, channel_g, channel_b))
+        ):
+            raise _theme_argument(
+                f"derived token {token_name!r} was rejected",
+                "tokens",
+                source,
+                context={"code": "style.invalid_seed_color", "name": token_name},
+            )
+    return Theme(
+        name=name,
+        version=_DERIVED_VERSION,
+        tokens=table,
+        defaults=StylePatch(
+            fg=ColorRef(token="text"),
+            bg=ColorRef(token="surface"),
+        ),
+        requested_glyph_set=GlyphSetKind.ASCII,
+    )

@@ -13,6 +13,10 @@
 //   - capability change → set_capabilities(): the degradation ladder
 //     (AVUI-STY-004) and glyph-set selection (AVUI-STY-006) re-run.
 //
+// Theme scopes (AVUI-STY-012; file 11 §F6): a subtree may pin an alternate
+// compiled theme (set_theme_scope); resolution then answers from the
+// nearest scoped ancestor's theme, falling back to the global theme.
+//
 // Theme changes are one runtime-queue transaction (Lane::Internal): swap
 // theme + drop the style cache + bump the theme epoch + promote the
 // DamageSet to full frame, atomically from the pipeline's point of view
@@ -34,6 +38,14 @@
 #include <avui/style/resolve.hpp>
 
 namespace avui::style {
+
+// --- Theme scopes (AVUI-STY-012; file 11 §F6) ---
+// Closed bounds: the scope registry is capped with visible overflow
+// (drop-newest, diagnostic + counter), and the ancestor walk is
+// depth-bounded so a malformed parent chain cannot spin.
+inline constexpr std::size_t kMaxThemeScopes = 1024;
+inline constexpr std::size_t kMaxThemeScopeDepth = 64;
+inline constexpr std::size_t kMaxScopeOverflowDiagnostics = 64;
 
 class StyleEngine {
 public:
@@ -82,6 +94,42 @@ public:
     PostResult post_theme_change(Queue& queue, CompiledTheme theme,
                                  DamageSet* damage);
 
+    // --- theme scopes (AVUI-STY-012; file 11 §F6) ---
+    // Pin (non-null) or release (null) a subtree's theme: writer-side. The
+    // nearest scoped ancestor wins on resolution; releasing an unscoped
+    // subtree is an inert no-op. Registry growth beyond kMaxThemeScopes
+    // is refused drop-newest with a visible diagnostic and counter. Every
+    // effective change invalidates the node's subtree and promotes
+    // `damage` (when given) to full frame. The shared pointer is the
+    // scope's identity: re-pinning the same theme object is a no-op.
+    void set_theme_scope(const tags::TaggableNode& node,
+                        std::shared_ptr<const CompiledTheme> theme,
+                        DamageSet* damage = nullptr);
+    // Registry-only removal for destruction; idempotent, no side effects.
+    void release_theme_scope(const tags::TaggableNode& node);
+    // The node's own scope registration, if any.
+    std::shared_ptr<const CompiledTheme>
+    theme_scope(const tags::TaggableNode& node) const;
+    // Registered scope count (bounded by kMaxThemeScopes).
+    std::size_t theme_scope_count() const noexcept {
+        return theme_scopes_.size();
+    }
+    // The retained overflow diagnostics, most recent last (cap
+    // kMaxScopeOverflowDiagnostics).
+    const std::vector<Diagnostic>& scope_overflow_diagnostics() const {
+        return scope_overflow_diagnostics_;
+    }
+    // The same as one runtime-queue transaction (Lane::Internal) — the
+    // production path (single-writer discipline, P-1), with the STY-007
+    // alive/damage token idiom: a destroyed engine makes an accepted
+    // callback inert; a destroyed optional damage target is skipped.
+    PostResult post_theme_scope_change(Queue& queue,
+                                      const tags::TaggableNode& node,
+                                      std::shared_ptr<const CompiledTheme> theme,
+                                      DamageSet* damage = nullptr);
+    // The global theme's token vocabulary (markup consumers, STY-012).
+    const TokenTable& tokens() const noexcept { return theme_.tokens; }
+
     // Capability-gated glyph set of the current theme (AVUI-STY-006).
     const GlyphSet& glyphs(bool force_ascii = false) const;
     // The state's non-color indicator (AVUI-STY-005): the theme's indicator
@@ -94,6 +142,7 @@ public:
         std::uint64_t misses = 0;
         std::uint64_t subtree_invalidations = 0;
         std::uint64_t full_invalidations = 0;
+        std::uint64_t scope_overflows = 0;
     };
     const CacheStats& stats() const noexcept { return stats_; }
     std::size_t cached_nodes() const noexcept { return cache_.size(); }
@@ -114,6 +163,11 @@ private:
 
     void erase_subtree(const tags::TaggableNode& node);
     Style apply_motion_policy(Style style) const;
+    // Nearest scoped ancestor's theme (STY-012 §F6), depth-bounded;
+    // null when no ancestor holds a scope.
+    const CompiledTheme* scoped_theme_for(const tags::TaggableNode& node) const;
+    const CompiledTheme& theme_for(const tags::TaggableNode& node) const;
+    void record_scope_overflow(const tags::TaggableNode& node);
 
     CompiledTheme theme_;
     backend::CapabilityProfile caps_;
@@ -121,6 +175,10 @@ private:
     std::uint64_t theme_epoch_ = 0;
     std::unordered_map<const tags::TaggableNode*, CacheEntry> cache_;
     CacheStats stats_;
+    std::unordered_map<const tags::TaggableNode*,
+                       std::shared_ptr<const CompiledTheme>>
+        theme_scopes_;
+    std::vector<Diagnostic> scope_overflow_diagnostics_;
     // Queue callbacks must become inert before any other member is destroyed.
     // Declared last so its weak observers expire first during destruction.
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
