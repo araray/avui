@@ -328,7 +328,7 @@ class Application:
         )
 
         # Framework-wide Tab/Shift+Tab focus traversal (AVUI-FOC-003).
-        def _focus_traverse(forward: bool):
+        def _focus_traverse(forward: bool) -> Callable[[CommandContext], CommandResult]:
             def handler(_context: CommandContext) -> CommandResult:
                 owners = getattr(self, "_owners", None)
                 if owners is None:
