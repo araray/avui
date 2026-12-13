@@ -1,5 +1,47 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## DESIGN R3 wave — rendering/text/layout/styling docs-only ratification · 2026-12-13
+
+R3 ratified 24 DESIGN rows (10-rendering/11-styling/12-layout) as a
+docs-only wave — no runtime code changed; commit 058ddfe. The 24 rows
+(REN-015/016, TXT-008…014, LAY-012…021, STY-013…017) entered
+spec 04 draft.4 (Tables 5.4/5.5/5.7/5.8, statements verbatim from DESIGN,
+verification normalized against file-00 §1.3.1, provenance "D-34; …;
+ratified from DESIGN 10/11/12 (2026-12-13)", applicability core-1.0 —
+STY-017/LAY-020 normalized per the DAT-010 precedent) with file-15
+mirrors draft.5 (verification/provenance string-identical, MTX-002).
+Artifacts routed by first-matching-phrase: REN-015→AC-RENDER (family),
+REN-016/TXT-008→AC-SEC (AC-08), TXT-009/012/013/014→AC-RENDER,
+TXT-010→AC-PERF (AC-18), TXT-011→AC-PARITY (AC-20), STY-013/015/017
+→AC-RENDER, STY-014/STY-016→AC-PARITY, LAY-012/015/016→AC-PARITY,
+LAY-013/014/017…021→AC-LAYOUT (STY-014 decided by
+first-phrase-with-a-scenario-home: its verification phrase names no
+scenario home, so parity fires). STY-013's `patch | None` pipe escaped
+in table cells. The matrix gained one row per status group — the LAY
+family split into 5 rows per the uniform-status grouping rule, with
+LAY-013/015/016 Partial ("Remaining: engineering symbols … discharge
+in R5 Phase 2") and the TXT row carrying the 43a69e5 wrapped-text-paint
+PERF-011 stage-attribution precedent note. Both code pins retired:
+generate_consolidated_spec.py's TXT-014 exempt-set entry and the
+STY-013…017 local_gaps block (the RUN-044..047 JSON exception stays
+until R4). Counts: matrix 697→721 unique / 27→51 ratified / 540 Done
+/ 158 Partial / 74.9% (gap-2 pattern preserved: 540+158+4+5+12=719);
+test_governance_audit asserts 721 ×3. Auditors at 058ddfe: main
+PASS (721 requirements, 64 findings, 64 accepted, 0 uncovered, 0 stale),
+DESIGN PASS (179 proposed, 426 findings, 258 accepted, 168 routed);
+consolidated spec + docx regenerated, --check green. Battery run 7 at
+058ddfe: 1 failed, 3439 passed, 30 skipped — the single red (workers
+timing test test_handle_cancel_after_grace_decays_to_abandoned) is
+adjudicated environmental, not R3-caused: external non-avui jobs were
+competing for CPU during the run, the runtime/workers code is
+byte-identical to the last-green battery sha c9a73c7 (the c9a73c7..058ddfe
+diff touches only docs, governance-test asserts and the spec generator),
+the full workers file re-ran 16/16 green in the battery worktree, both
+flaked tests pass in isolation, and whole-file re-runs flake different
+tests per run. FMT_EXIT=1 pre-existing repo-wide; TYPING/CORPUS green;
+regen snapshot clean except the known docx byproduct. The R4∥R5
+wave-end battery re-proves the full suite at its own sha.
+
 ## DESIGN R2-b wave — markdown-view/block-registry landing · 2026-12-13
 
 agent-102 landed WID-044/045 in both runtimes (scope commit 71500dd):
