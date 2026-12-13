@@ -181,6 +181,8 @@ class CompletionSession {
     void close();
 
   private:
+    using Sink = CompletionRegistry::Sink;
+
     bool finish(std::uint64_t request_id, const CompletionResult& result,
                std::optional<Error> failure);
     Sink make_sink(std::uint64_t request_id);

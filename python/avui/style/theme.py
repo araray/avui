@@ -1244,6 +1244,8 @@ _ATTR_NAMES = (
     ("reverse", Attr.REVERSE),
     ("blink", Attr.BLINK),
     ("strike", Attr.STRIKE),
+    ("underline-double", Attr.UNDERLINE_DOUBLE),
+    ("conceal", Attr.CONCEAL),
 )
 
 

@@ -104,17 +104,24 @@ Color color_from_json(const nlohmann::json& j) {
 }
 
 nlohmann::json style_to_json(const Style& s) {
+    nlohmann::json attrs{
+        {"bold", s.attrs.has(Attr::Bold)},
+        {"dim", s.attrs.has(Attr::Dim)},
+        {"italic", s.attrs.has(Attr::Italic)},
+        {"underline", s.attrs.has(Attr::Underline)},
+        {"reverse", s.attrs.has(Attr::Reverse)},
+        {"blink", s.attrs.has(Attr::Blink)},
+        {"strike", s.attrs.has(Attr::Strike)}};
+    if (s.attrs.has(Attr::UnderlineDouble)) {
+        attrs["underline-double"] = true;
+    }
+    if (s.attrs.has(Attr::Conceal)) {
+        attrs["conceal"] = true;
+    }
     return nlohmann::json{
         {"fg", s.fg.has_value() ? color_to_json(*s.fg) : nlohmann::json(nullptr)},
         {"bg", s.bg.has_value() ? color_to_json(*s.bg) : nlohmann::json(nullptr)},
-        {"attrs",
-         {{"bold", s.attrs.has(Attr::Bold)},
-          {"dim", s.attrs.has(Attr::Dim)},
-          {"italic", s.attrs.has(Attr::Italic)},
-          {"underline", s.attrs.has(Attr::Underline)},
-          {"reverse", s.attrs.has(Attr::Reverse)},
-          {"blink", s.attrs.has(Attr::Blink)},
-          {"strike", s.attrs.has(Attr::Strike)}}}};
+        {"attrs", attrs}};
 }
 
 Style style_from_json(const nlohmann::json& j) {
@@ -153,6 +160,12 @@ Style style_from_json(const nlohmann::json& j) {
     }
     if (require_bool(a, "strike")) {
         attrs = attrs | Attr::Strike;
+    }
+    if (a.contains("underline-double") && require_bool(a, "underline-double")) {
+        attrs = attrs | Attr::UnderlineDouble;
+    }
+    if (a.contains("conceal") && require_bool(a, "conceal")) {
+        attrs = attrs | Attr::Conceal;
     }
     s.attrs = attrs;
     return s;

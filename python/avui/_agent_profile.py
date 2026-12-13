@@ -178,8 +178,9 @@ def consumer_constraints_verdict(version: str) -> tuple[bool, str]:
     """Whether supported-consumer constraints may be published yet.
 
     AGT-033: constraints are published only after a versioned release
-    exists, so a placeholder identity holds publication with the
-    recorded reason.
+    exists, so a placeholder identity holds publication with the recorded
+    reason; a PEP 440 local build is installable but is never a
+    release, so it holds publication too.
     """
 
     rejection = placeholder_rejection_reason(version)
@@ -187,6 +188,11 @@ def consumer_constraints_verdict(version: str) -> tuple[bool, str]:
         return False, (
             "supported consumer constraints are not published: no "
             "versioned release exists (placeholder distribution identity)"
+        )
+    if has_local_segment(version):
+        return False, (
+            "supported consumer constraints are not published: "
+            "PEP 440 local builds are never releases"
         )
     return True, ""
 

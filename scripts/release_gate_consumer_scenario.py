@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import asyncio
 import gc
-from pathlib import Path
 import json
 import sys
 from threading import Thread

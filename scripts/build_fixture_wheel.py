@@ -234,63 +234,72 @@ def _wheel_content_digest(wheel: Path) -> str:
 def build_fixture_wheel(
     version: str, output_dir: Path
 ) -> dict[str, Any]:
-    """Build the fixture wheel twice; return the reproducibility record."""
+    """Build the fixture wheel twice; return the reproducibility record.
+
+    Each build runs in its own scratch tree, but the produced wheels are
+    staged outside those trees — a scratch tree is removed as soon as its
+    build finishes, and the two wheels must still exist for the
+    byte/content comparison.
+    """
 
     build_identity: str | None = None
+    staging = Path(tempfile.mkdtemp(prefix="avui-fixture-out"))
     wheels: list[Path] = []
-    for _attempt in (1, 2):
-        scratch_root = Path(tempfile.mkdtemp(prefix="avui-fixture-"))
-        scratch = scratch_root / "python"
-        try:
-            shutil.copytree(PYTHON_ROOT, scratch, ignore=SCRATCH_IGNORE)
-            _rewrite_placeholder_version(scratch, version)
-            profile_name, profile_revision = _profile_identity_from_source(
-                scratch
-            )
-            current_identity = _tree_digest(scratch)
-            if build_identity is None:
-                build_identity = current_identity
-            elif build_identity != current_identity:
-                raise SystemExit(
-                    "the scratch tree digest is not stable across builds; "
-                    "the fixture build is not reproducible"
+    try:
+        for _attempt in (1, 2):
+            scratch_root = Path(tempfile.mkdtemp(prefix="avui-fixture-"))
+            scratch = scratch_root / "python"
+            try:
+                shutil.copytree(PYTHON_ROOT, scratch, ignore=SCRATCH_IGNORE)
+                _rewrite_placeholder_version(scratch, version)
+                profile_name, profile_revision = _profile_identity_from_source(
+                    scratch
                 )
-            _write_identity_artifact(
-                scratch,
-                profile_name,
-                profile_revision,
-                version,
-                build_identity,
+                current_identity = _tree_digest(scratch)
+                if build_identity is None:
+                    build_identity = current_identity
+                elif build_identity != current_identity:
+                    raise SystemExit(
+                        "the scratch tree digest is not stable across "
+                        "builds; the fixture build is not reproducible"
+                    )
+                _write_identity_artifact(
+                    scratch,
+                    profile_name,
+                    profile_revision,
+                    version,
+                    build_identity,
+                )
+                wheels.append(_build_wheel(scratch, staging / str(_attempt)))
+            finally:
+                shutil.rmtree(scratch_root, ignore_errors=True)
+
+        first, second = wheels
+        byte_reproducible = first.read_bytes() == second.read_bytes()
+        content_first = _wheel_content_digest(first)
+        content_second = _wheel_content_digest(second)
+        content_reproducible = content_first == content_second
+        if not content_reproducible:
+            raise SystemExit(
+                "two fixture builds disagree on wheel content; the fixture "
+                "build is not reproducible"
             )
-            wheel_dir = scratch_root / "out" / str(_attempt)
-            wheels.append(_build_wheel(scratch, wheel_dir))
-        finally:
-            shutil.rmtree(scratch_root, ignore_errors=True)
 
-    first, second = wheels
-    byte_reproducible = first.read_bytes() == second.read_bytes()
-    content_first = _wheel_content_digest(first)
-    content_second = _wheel_content_digest(second)
-    content_reproducible = content_first == content_second
-    if not content_reproducible:
-        raise SystemExit(
-            "two fixture builds disagree on wheel content; the fixture "
-            "build is not reproducible"
-        )
-
-    output_dir.mkdir(parents=True, exist_ok=True)
-    target = output_dir / second.name
-    shutil.copyfile(second, target)
-    return {
-        "wheel": str(target),
-        "wheelName": target.name,
-        "distributionVersion": version,
-        "buildIdentity": build_identity,
-        "byteReproducible": byte_reproducible,
-        "contentReproducible": content_reproducible,
-        "contentDigest": content_first,
-        "sourceDateEpoch": SOURCE_DATE_EPOCH,
-    }
+        output_dir.mkdir(parents=True, exist_ok=True)
+        target = output_dir / second.name
+        shutil.copyfile(second, target)
+        return {
+            "wheel": str(target),
+            "wheelName": target.name,
+            "distributionVersion": version,
+            "buildIdentity": build_identity,
+            "byteReproducible": byte_reproducible,
+            "contentReproducible": content_reproducible,
+            "contentDigest": content_first,
+            "sourceDateEpoch": SOURCE_DATE_EPOCH,
+        }
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def main(argv: list[str] | None = None) -> int:

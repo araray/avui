@@ -102,18 +102,23 @@ def color_from_json(value: Any) -> Color:
 
 
 def style_to_json(style: Style) -> dict[str, Any]:
+    attrs: dict[str, bool] = {
+        "bold": bool(style.attrs & Attr.BOLD),
+        "dim": bool(style.attrs & Attr.DIM),
+        "italic": bool(style.attrs & Attr.ITALIC),
+        "underline": bool(style.attrs & Attr.UNDERLINE),
+        "reverse": bool(style.attrs & Attr.REVERSE),
+        "blink": bool(style.attrs & Attr.BLINK),
+        "strike": bool(style.attrs & Attr.STRIKE),
+    }
+    if style.attrs & Attr.UNDERLINE_DOUBLE:
+        attrs["underline-double"] = True
+    if style.attrs & Attr.CONCEAL:
+        attrs["conceal"] = True
     return {
         "fg": color_to_json(style.fg) if style.fg is not None else None,
         "bg": color_to_json(style.bg) if style.bg is not None else None,
-        "attrs": {
-            "bold": bool(style.attrs & Attr.BOLD),
-            "dim": bool(style.attrs & Attr.DIM),
-            "italic": bool(style.attrs & Attr.ITALIC),
-            "underline": bool(style.attrs & Attr.UNDERLINE),
-            "reverse": bool(style.attrs & Attr.REVERSE),
-            "blink": bool(style.attrs & Attr.BLINK),
-            "strike": bool(style.attrs & Attr.STRIKE),
-        },
+        "attrs": attrs,
     }
 
 
@@ -132,6 +137,12 @@ def style_from_json(value: Any) -> Style:
     ):
         if _boolean(attrs_json.get(name), name):
             attrs |= attr
+    if "underline-double" in attrs_json:
+        if _boolean(attrs_json["underline-double"], "underline-double"):
+            attrs |= Attr.UNDERLINE_DOUBLE
+    if "conceal" in attrs_json:
+        if _boolean(attrs_json["conceal"], "conceal"):
+            attrs |= Attr.CONCEAL
     return Style(
         fg=(
             None

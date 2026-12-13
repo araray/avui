@@ -28,7 +28,7 @@ from avui.widgets import (
     TranscriptTimestampMode,
     register_agent_profile_widgets,
 )
-from avui.widgets.agent_transcript import (
+from avui.widgets import (
     SpeakerKind,
     TranscriptSpeaker,
     speaker_kind_marker,

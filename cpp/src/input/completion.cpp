@@ -14,8 +14,8 @@ namespace {
 
 bool stable_name(std::string_view value) {
     if (value.empty() || value.size() > 128 ||
-        !(std::isalpha(static_cast<unsigned char>(value.front())) &&
-              value.front() != '_') {
+        !(std::isalpha(static_cast<unsigned char>(value.front())) ||
+          value.front() == '_')) {
         return false;
     }
     return std::all_of(value.begin() + 1, value.end(), [](char item) {

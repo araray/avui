@@ -242,6 +242,7 @@ def _leg_fixture_build(context: _GateContext) -> dict[str, Any]:
         agent_ui_profile,
         assert_promotable_release,
         consumer_constraints_verdict,
+        release_identity_verdict,
     )
 
     try:
@@ -253,20 +254,16 @@ def _leg_fixture_build(context: _GateContext) -> dict[str, Any]:
             {"step": "fixture_not_promotable", "error": str(error)}
         )
 
-    placeholder_rejected = False
-    placeholder_reasons: list[str] = []
-    try:
-        assert_promotable_release("0.0.0", record["buildIdentity"])
-    except ReleaseIdentityError as error:
-        placeholder_rejected = True
-        placeholder_reasons = list(error.context.get("reasons", []))
-    if not placeholder_rejected or not any(
-        "placeholder" in reason for reason in placeholder_reasons
+    placeholder_verdict = release_identity_verdict(
+        "0.0.0", record["buildIdentity"]
+    )
+    if placeholder_verdict.promotable or not any(
+        "placeholder" in reason for reason in placeholder_verdict.reasons
     ):
         return _failed(
             {
                 "step": "placeholder_must_never_promote",
-                "reasons": placeholder_reasons,
+                "reasons": list(placeholder_verdict.reasons),
             }
         )
 
@@ -608,7 +605,7 @@ def _leg_host_python_matrix(context: _GateContext) -> dict[str, Any]:
         backend_module_ok = platform_key == "nt"
 
     try:
-        import unicodedataplus
+        import unicodedataplus  # type: ignore[import-not-found]
 
         unicode_version = unicodedataplus.unidata_version
     except ImportError:

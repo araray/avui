@@ -47,12 +47,15 @@ from .agent_transcript import (
     DEFAULT_TRANSCRIPT_BLOCKS,
     DEFAULT_TRANSCRIPT_TOTAL_BYTES,
     DEFAULT_TRANSCRIPT_TOTAL_LINES,
+    SpeakerKind,
     TranscriptBlock,
     TranscriptChange,
     TranscriptChangeKind,
     TranscriptRole,
+    TranscriptSpeaker,
     TranscriptStatus,
     TranscriptTimestampMode,
+    speaker_kind_marker,
 )
 from .agent_approval import (
     APPROVAL_PRESENTER_RETRY_MS,
@@ -132,6 +135,13 @@ from .agent_graph import (
     AgentTaskActionService,
     AgentTaskState,
     agent_task_state_marker,
+)
+from .agent_participants import (
+    DEFAULT_PARTICIPANT_CAPACITY,
+    MAX_PARTICIPANT_CAPACITY,
+    ParticipantDirectory,
+    ParticipantEntry,
+    ParticipantPane,
 )
 from .button import Button, ButtonVariant
 from .canvas_widget import (
@@ -349,6 +359,11 @@ __all__ = [
     "AgentGraphNodeKind",
     "AgentTaskActionService",
     "AgentTaskState",
+    "ParticipantDirectory",
+    "ParticipantEntry",
+    "ParticipantPane",
+    "MAX_PARTICIPANT_CAPACITY",
+    "DEFAULT_PARTICIPANT_CAPACITY",
     "AgentTranscript",
     "AgentTranscriptConfig",
     "AgentTranscriptModel",
@@ -570,8 +585,11 @@ __all__ = [
     "TranscriptChange",
     "TranscriptChangeKind",
     "TranscriptRole",
+    "TranscriptSpeaker",
     "TranscriptStatus",
     "TranscriptTimestampMode",
+    "SpeakerKind",
+    "speaker_kind_marker",
     "TreeBranchState",
     "TreeView",
     "VisibleTreeNode",

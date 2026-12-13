@@ -282,6 +282,7 @@ class Application:
             provider_manager=self.providers,
             observability=observability,
             invalidations=InvalidationDiagnostics(),
+            application_workers=self.workers,
         )
 
         async def run_provider_blocking(work: Callable[[], object]) -> object:

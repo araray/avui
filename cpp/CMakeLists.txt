@@ -180,6 +180,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/events/channels.cpp
     src/input/keys.cpp
     src/input/normalizer.cpp
+    src/input/completion.cpp
     src/focus/focus_manager.cpp
     src/commands/commands.cpp
     src/commands/keymap.cpp
@@ -232,6 +233,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/widgets/dialog.cpp
     src/widgets/form_controls.cpp
     src/widgets/choice_surfaces.cpp
+    src/widgets/completion_menu.cpp
     src/widgets/operations_palette.cpp
     src/widgets/model_export.cpp
     src/widgets/progress_bar.cpp

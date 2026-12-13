@@ -13,6 +13,7 @@ import yaml  # type: ignore[import-untyped]
 
 import avui
 import avui.cli as cli
+from avui._agent_profile import release_identity_verdict
 from avui.backend import CapabilityProfile
 from avui.cli import main
 from avui.config_schema import published_schema_text
@@ -59,12 +60,29 @@ def test_schema_defaults_to_app_and_has_human_summary(
 
 def test_version_reports_all_owned_versions_without_inventing_an_abi(
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.delenv("AVUI_DISTRIBUTION_VERSION", raising=False)
+    profile = avui.agent_ui_profile()
+    verdict = release_identity_verdict(
+        profile.distribution_version, profile.build_identity
+    )
+    # In the clean development environment the metadata version,0.0.0,
+    # resolves identically at import time and per lookup.
+    assert profile.distribution_version == avui.__version__
+
     assert main(["version", "--format", "json"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report == {
         "schema": "avui.version/v1",
-        "tool": {"name": "avui", "version": avui.__version__},
+        "tool": {"name": "avui", "version": profile.distribution_version},
+        "identity": {
+            "version": profile.distribution_version,
+            "buildIdentity": profile.build_identity,
+            "status": verdict.status,
+            "promotable": verdict.promotable,
+            "reasons": list(verdict.reasons),
+        },
         "artifacts": {
             "app": "avui.app/v1",
             "profiles": "avui.profiles/v1",
@@ -72,10 +90,17 @@ def test_version_reports_all_owned_versions_without_inventing_an_abi(
         },
         "abi": {"status": "not-published", "version": None},
     }
+    # AGT-033: the placeholder source checkout is never promotable.
+    assert report["identity"]["status"] == "placeholder"
+    assert report["identity"]["promotable"] is False
 
     assert main(["version"]) == 0
     text = capsys.readouterr().out
-    assert f"avui {avui.__version__}\n" in text
+    assert f"avui {profile.distribution_version}\n" in text
+    assert (
+        "distribution identity: "
+        f"{profile.distribution_version} ({verdict.status})\n"
+    ) in text
     assert "application schema: avui.app/v1\n" in text
     assert "profile matrix: avui.profiles/v1\n" in text
     assert "lint catalog: avui.lints/v1\n" in text

@@ -72,6 +72,8 @@ class Attr(IntFlag):
     REVERSE = 1 << 4
     BLINK = 1 << 5
     STRIKE = 1 << 6
+    UNDERLINE_DOUBLE = 1 << 7
+    CONCEAL = 1 << 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,3 +247,21 @@ def degrade_style(style: Style, level: ColorLevel) -> Style:
         bg=degrade_color(style.bg, level) if style.bg is not None else None,
         attrs=style.attrs,
     )
+
+
+def degrade_attrs(attrs: Attr, *, double_underline_supported: bool) -> Attr:
+    """Degrade an attribute set against underline capability (AVUI-STY-008).
+
+    Terminals without SGR 21 render ``UNDERLINE_DOUBLE`` as plain
+    ``UNDERLINE`` (bit swap). ``CONCEAL`` never degrades: masking the
+    glyphs is a widget/render-side discipline, so the attribute survives
+    every capability level.
+    """
+
+    if not isinstance(attrs, Attr):
+        raise TypeError("degrade_attrs requires an Attr set")
+    if type(double_underline_supported) is not bool:
+        raise TypeError("double_underline_supported must be a bool")
+    if double_underline_supported or not attrs & Attr.UNDERLINE_DOUBLE:
+        return attrs
+    return (attrs & ~Attr.UNDERLINE_DOUBLE) | Attr.UNDERLINE

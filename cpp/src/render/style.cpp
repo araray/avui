@@ -162,4 +162,11 @@ Style degrade_style(const Style& s, ColorLevel level) {
     return out;
 }
 
+Attrs degrade_attrs(Attrs attrs, bool double_underline_supported) {
+    if (double_underline_supported || !attrs.has(Attr::UnderlineDouble)) {
+        return attrs;
+    }
+    return attrs.without(Attr::UnderlineDouble).with(Attr::Underline);
+}
+
 } // namespace avui

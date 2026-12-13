@@ -65,8 +65,9 @@ inline bool operator==(const Color& a, const Color& b) {
 }
 inline bool operator!=(const Color& a, const Color& b) { return !(a == b); }
 
-// Text attribute set of §5.5.1 as bitflags (AVUI-STY-001).
-enum class Attr : std::uint8_t {
+// Text attribute set of §5.5.1 as bitflags (AVUI-STY-001); the double
+// underline and conceal attributes join the set with AVUI-STY-008.
+enum class Attr : std::uint16_t {
     Bold = 1u << 0,
     Dim = 1u << 1,
     Italic = 1u << 2,
@@ -74,29 +75,34 @@ enum class Attr : std::uint8_t {
     Reverse = 1u << 4,
     Blink = 1u << 5,
     Strike = 1u << 6,
+    UnderlineDouble = 1u << 7,
+    Conceal = 1u << 8,
 };
 
+static_assert(static_cast<std::uint16_t>(Attr::UnderlineDouble) == (1u << 7));
+static_assert(static_cast<std::uint16_t>(Attr::Conceal) == (1u << 8));
+
 struct Attrs {
-    std::uint8_t bits = 0;
+    std::uint16_t bits = 0;
 
     constexpr bool has(Attr a) const {
-        return (bits & static_cast<std::uint8_t>(a)) != 0;
+        return (bits & static_cast<std::uint16_t>(a)) != 0;
     }
     constexpr Attrs with(Attr a) const {
-        return Attrs{static_cast<std::uint8_t>(bits | static_cast<std::uint8_t>(a))};
+        return Attrs{static_cast<std::uint16_t>(bits | static_cast<std::uint16_t>(a))};
     }
     constexpr Attrs without(Attr a) const {
-        return Attrs{static_cast<std::uint8_t>(bits & ~static_cast<std::uint8_t>(a))};
+        return Attrs{static_cast<std::uint16_t>(bits & ~static_cast<std::uint16_t>(a))};
     }
 };
 
 constexpr Attrs operator|(Attr a, Attr b) {
-    return Attrs{static_cast<std::uint8_t>(static_cast<std::uint8_t>(a) |
-                                           static_cast<std::uint8_t>(b))};
+    return Attrs{static_cast<std::uint16_t>(static_cast<std::uint16_t>(a) |
+                                           static_cast<std::uint16_t>(b))};
 }
 constexpr Attrs operator|(Attrs a, Attr b) { return a.with(b); }
 constexpr Attrs operator|(Attrs a, Attrs b) {
-    return Attrs{static_cast<std::uint8_t>(a.bits | b.bits)};
+    return Attrs{static_cast<std::uint16_t>(a.bits | b.bits)};
 }
 
 inline bool operator==(const Attrs& a, const Attrs& b) { return a.bits == b.bits; }
@@ -155,5 +161,11 @@ Color degrade_color(Color c, ColorLevel level);
 // Degrade a resolved style: colors walk the ladder; at Mono all colors are
 // dropped and only attributes remain (AVUI-STY-004, "attributes only").
 Style degrade_style(const Style& s, ColorLevel level);
+
+// Degrade an attribute set against underline capability (AVUI-STY-008):
+// terminals without SGR 21 render UnderlineDouble as plain Underline
+// (bit swap). Conceal never degrades; masking glyphs is a widget/render
+// side discipline, so the attribute survives every capability level.
+Attrs degrade_attrs(Attrs attrs, bool double_underline_supported);
 
 } // namespace avui

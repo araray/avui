@@ -16,11 +16,25 @@ from types import FunctionType
 from typing import Final, cast
 import weakref
 
-from avui.errors import ValidationError
+from avui.errors import CommandError, ValidationError
 
 from .queue import Lane, Message, PostResult, RuntimeQueue
 from .scheduler import Scheduler
 from .scope import Scope
+from .worker_types import (
+    MAX_WORKER_CENSUS,
+    MAX_WORKER_OBSERVERS,
+    WORKER_EXCEPTION_KINDS,
+    WORKER_TERMINAL_STATES,
+    WORKER_TRANSITIONS,
+    WorkerEventCounters,
+    WorkerEventObserver,
+    WorkerLifecycleRecord,
+    WorkerSnapshot,
+    WorkerState,
+    worker_group_text,
+    worker_name_text,
+)
 
 
 WIDGET_WORKER_MAX_VALUE_BYTES: Final = 1024 * 1024
@@ -310,6 +324,51 @@ class WidgetWorkerCounters:
     outstanding: int = 0
 
 
+@dataclass(slots=True)
+class _WidgetWorkerEntry:
+    """One tracked widget-worker call (RUN-048/050).
+
+    Entries persist past their terminal transition so ``snapshot`` can
+    project the full lifecycle; the census counts only live states.
+    ``pending_emitted`` guards the lazy admission record: whichever
+    thread first moves the entry away from PENDING posts the admission
+    record first, so a worker thread that starts before ``submit``
+    finishes cannot strand the entry without its PENDING record.
+    """
+
+    task_id: int
+    name: str
+    group: str
+    scope: Scope | None
+    state: WorkerState = WorkerState.PENDING
+    exception_kind: str = ""
+    pending_emitted: bool = False
+
+
+def _entry_record(
+    entry: _WidgetWorkerEntry,
+    prior_state: WorkerState | None,
+    new_state: WorkerState,
+    exception_kind: str = "",
+) -> WorkerLifecycleRecord:
+    if entry.scope is None:
+        scope_kind = ""
+        scope_name = ""
+    else:
+        scope_kind = entry.scope.kind.value
+        scope_name = entry.scope.name
+    return WorkerLifecycleRecord(
+        worker_id=entry.task_id,
+        name=entry.name,
+        group=entry.group,
+        scope_kind=scope_kind,
+        scope_name=scope_name,
+        prior_state=prior_state,
+        new_state=new_state,
+        exception_kind=exception_kind,
+    )
+
+
 class _BoundedExecutor:
     def __init__(self, max_workers: int, max_pending: int) -> None:
         self._max_pending = max_pending
@@ -355,6 +414,12 @@ class _WorkerState:
         self.outstanding: set[int] = set()
         self.deadlines: dict[int, int] = {}
         self.callbacks: dict[int, WidgetWorkerCompletionCallback] = {}
+        self.workers: dict[int, _WidgetWorkerEntry] = {}
+        self.event_observers: dict[int, WorkerEventObserver] = {}
+        self.next_observer_id = 0
+        self.events_emitted = 0
+        self.events_rejected = 0
+        self.event_observer_failures = 0
         self.submitted = 0
         self.rejected = 0
         self.completed = 0
@@ -399,6 +464,7 @@ class WidgetWorkerFacility:
             )
         self.registry = WidgetWorkerRegistry()
         self._state = _WorkerState(queue, scheduler)
+        self._queue = queue
         self._max_workers = workers
         self._max_pending = max_pending
         self._completion_timeout_ms = completion_timeout_ms
@@ -418,6 +484,121 @@ class WidgetWorkerFacility:
             self._state.rejected += 1
         return WidgetWorkerSubmission(False, 0, error, diagnostic)
 
+    # --- worker lifecycle events (RUN-049) -------------------------------
+
+    def _apply_entry_state(
+        self,
+        task_id: int,
+        new_state: WorkerState,
+        exception_kind: str = "",
+    ) -> None:
+        """Apply one validated transition and post its record (RUN-049).
+
+        Stale or duplicate transitions drop silently. The admission
+        (PENDING) record is emitted lazily by whichever thread first
+        moves the entry, so a worker thread that starts before ``submit``
+        finishes still yields an ordered pending-then-target pair. Records
+        are posted while the state lock is held, which keeps one entry's
+        records ordered across threads; observers never run inline.
+        """
+
+        if exception_kind and exception_kind not in WORKER_EXCEPTION_KINDS:
+            raise ValueError(
+                "worker exception kind is outside the closed domain"
+            )
+        pending_record: WorkerLifecycleRecord | None = None
+        record: WorkerLifecycleRecord | None = None
+        with self._state.lock:
+            entry = self._state.workers.get(task_id)
+            if entry is None:
+                return
+            prior = entry.state
+            if new_state is prior:
+                if (
+                    new_state is WorkerState.PENDING
+                    and not entry.pending_emitted
+                ):
+                    entry.pending_emitted = True
+                    pending_record = _entry_record(
+                        entry, None, WorkerState.PENDING
+                    )
+            elif new_state in WORKER_TRANSITIONS[prior]:
+                if prior is WorkerState.PENDING and not entry.pending_emitted:
+                    entry.pending_emitted = True
+                    pending_record = _entry_record(
+                        entry, None, WorkerState.PENDING
+                    )
+                entry.state = new_state
+                entry.exception_kind = exception_kind
+                record = _entry_record(
+                    entry, prior, new_state, exception_kind
+                )
+        if pending_record is not None:
+            self._emit_worker_event_locked(pending_record)
+        if record is not None:
+            self._emit_worker_event_locked(record)
+
+    def _emit_worker_event_locked(
+        self, record: WorkerLifecycleRecord
+    ) -> None:
+        """Post one record to the provider lane; the state lock is held."""
+
+        def deliver_observers() -> None:
+            self._deliver_worker_event(record)
+
+        if self._queue.post(
+            Message(Lane.PROVIDER, deliver_observers)
+        ) is PostResult.REJECTED:
+            self._state.events_rejected += 1
+            return
+        self._state.events_emitted += 1
+
+    def _deliver_worker_event(self, record: WorkerLifecycleRecord) -> None:
+        with self._state.lock:
+            observers = tuple(self._state.event_observers.values())
+        for observer in observers:
+            try:
+                observer(record)
+            except BaseException:
+                with self._state.lock:
+                    self._state.event_observer_failures += 1
+
+    def add_worker_observer(self, observer: WorkerEventObserver) -> int:
+        """Register one lifecycle-record observer; return its token."""
+
+        if not callable(observer):
+            raise TypeError("worker event observer must be callable")
+        with self._state.lock:
+            if len(self._state.event_observers) >= MAX_WORKER_OBSERVERS:
+                raise CommandError(
+                    "worker observer capacity is exhausted",
+                    code="runtime.worker_observer_capacity_exhausted",
+                    retry_safe=True,
+                    context={"maximum": MAX_WORKER_OBSERVERS},
+                    remediation="Remove an observer before adding another.",
+                )
+            self._state.next_observer_id += 1
+            identifier = self._state.next_observer_id
+            self._state.event_observers[identifier] = observer
+            return identifier
+
+    def remove_worker_observer(self, identifier: int) -> bool:
+        """Remove one observer by token; False for unknown tokens."""
+
+        if type(identifier) is not int or identifier <= 0:
+            return False
+        with self._state.lock:
+            return self._state.event_observers.pop(identifier, None) is not None
+
+    @property
+    def event_counters(self) -> WorkerEventCounters:
+        with self._state.lock:
+            return WorkerEventCounters(
+                self._state.events_emitted,
+                self._state.events_rejected,
+                self._state.event_observer_failures,
+            )
+
     def submit(
         self,
         function_name: str,
@@ -425,6 +606,9 @@ class WidgetWorkerFacility:
         callback: WidgetWorkerCompletionCallback,
         *,
         scope: Scope | None = None,
+        group: str = "",
+        exclusive: bool = False,
+        name: str = "",
     ) -> WidgetWorkerSubmission:
         if not callable(callback):
             raise TypeError("widget worker completion callback must be callable")
@@ -449,6 +633,14 @@ class WidgetWorkerFacility:
             )
         if scope is not None and not isinstance(scope, Scope):
             raise TypeError("widget worker scope must be a Scope or None")
+        if not isinstance(group, str):
+            raise TypeError("widget worker group must be a string")
+        if type(exclusive) is not bool:
+            raise TypeError("widget worker exclusive flag must be a boolean")
+        if not isinstance(name, str):
+            raise TypeError("widget worker name must be a string")
+        selected_group = worker_group_text(group)
+        selected_display = worker_name_text(name if name else selected_name)
         if scope is not None and (scope.cancel_requested or scope.torn_down):
             return self._reject(
                 WidgetWorkerErrorCode.CLOSED,
@@ -467,11 +659,16 @@ class WidgetWorkerFacility:
             task_id = self._state.next_task_id
             self._state.outstanding.add(task_id)
             self._state.callbacks[task_id] = callback
+            entry = _WidgetWorkerEntry(
+                task_id, selected_display, selected_group, scope
+            )
+            self._state.workers[task_id] = entry
             scheduler = self._state.scheduler
         if scheduler is None:
             with self._state.lock:
                 self._state.outstanding.discard(task_id)
                 self._state.callbacks.pop(task_id, None)
+                self._state.workers.pop(task_id, None)
             raise RuntimeError("active widget worker lost its scheduler")
         state_ref = weakref.ref(self._state)
         scope_ref = None if scope is None else weakref.ref(scope)
@@ -480,6 +677,7 @@ class WidgetWorkerFacility:
             state = state_ref()
             if state is None:
                 return
+            self._apply_entry_state(task_id, WorkerState.RUNNING)
             try:
                 function = _resolve_qualified_name(selected_name)
                 try:
@@ -554,6 +752,19 @@ class WidgetWorkerFacility:
                     )
                 if deadline and scheduler is not None:
                     scheduler.cancel(deadline)
+                if completion.ok:
+                    self._apply_entry_state(
+                        task_id,
+                        WorkerState.COMPLETED
+                        if should_deliver
+                        else WorkerState.CANCELLED,
+                    )
+                elif should_deliver:
+                    self._apply_entry_state(
+                        task_id, WorkerState.FAILED, "error"
+                    )
+                else:
+                    self._apply_entry_state(task_id, WorkerState.CANCELLED)
                 if not should_deliver or completion_callback is None:
                     return
                 try:
@@ -579,11 +790,13 @@ class WidgetWorkerFacility:
             with self._state.lock:
                 self._state.outstanding.discard(task_id)
                 self._state.callbacks.pop(task_id, None)
+                self._state.workers.pop(task_id, None)
             raise
         with self._state.lock:
             if not accepted:
                 self._state.outstanding.discard(task_id)
                 self._state.callbacks.pop(task_id, None)
+                self._state.workers.pop(task_id, None)
                 self._state.rejected += 1
                 return WidgetWorkerSubmission(
                     False,
@@ -592,12 +805,32 @@ class WidgetWorkerFacility:
                     "widget worker executor is saturated or stopping",
                 )
             self._state.submitted += 1
+        self._apply_entry_state(task_id, WorkerState.PENDING)
+        if exclusive and selected_group:
+            with self._state.lock:
+                predecessor_ids = tuple(
+                    other.task_id
+                    for other in sorted(
+                        self._state.workers.values(),
+                        key=lambda entry: entry.task_id,
+                    )
+                    if other.task_id != task_id
+                    and other.group == selected_group
+                    and other.state not in WORKER_TERMINAL_STATES
+                    and (
+                        (other.scope is None and scope is None)
+                        or other.scope is scope
+                    )
+                )
+            for predecessor_id in predecessor_ids:
+                self.cancel(predecessor_id)
         def timeout() -> None:
             state = state_ref()
             if state is None:
                 return
             selected_scope = None if scope_ref is None else scope_ref()
             completion_callback: WidgetWorkerCompletionCallback | None = None
+            scope_cancelled = False
             with state.lock:
                 state.deadlines.pop(task_id, None)
                 if not state.active or task_id not in state.outstanding:
@@ -610,11 +843,15 @@ class WidgetWorkerFacility:
                 )
                 if scope_cancelled:
                     state.cancelled += 1
-                    return
-                if completion_callback is None:
-                    return
-                state.timed_out += 1
-                state.late_discarded += 1
+                elif completion_callback is not None:
+                    state.timed_out += 1
+                    state.late_discarded += 1
+            if scope_cancelled:
+                self._apply_entry_state(task_id, WorkerState.CANCELLED)
+                return
+            self._apply_entry_state(task_id, WorkerState.FAILED, "timeout")
+            if completion_callback is None:
+                return
             completion = WidgetWorkerCompletion(
                 task_id,
                 selected_name,
@@ -641,6 +878,9 @@ class WidgetWorkerFacility:
             with self._state.lock:
                 self._state.outstanding.discard(task_id)
                 self._state.callbacks.pop(task_id, None)
+            self._apply_entry_state(task_id, WorkerState.FAILED, "error")
+            with self._state.lock:
+                self._state.workers.pop(task_id, None)
             raise
         with self._state.lock:
             if self._state.active and task_id in self._state.outstanding:
@@ -662,6 +902,7 @@ class WidgetWorkerFacility:
             self._state.cancelled += 1
         if deadline and scheduler is not None:
             scheduler.cancel(deadline)
+        self._apply_entry_state(task_id, WorkerState.CANCELLED)
         return True
 
     def close(self) -> None:
@@ -670,6 +911,13 @@ class WidgetWorkerFacility:
                 return
             self._state.active = False
             self._state.cancelled += len(self._state.outstanding)
+            live_ids = tuple(
+                sorted(
+                    entry.task_id
+                    for entry in self._state.workers.values()
+                    if entry.state not in WORKER_TERMINAL_STATES
+                )
+            )
             self._state.outstanding.clear()
             deadlines = tuple(self._state.deadlines.values())
             self._state.deadlines.clear()
@@ -677,6 +925,8 @@ class WidgetWorkerFacility:
             scheduler, self._state.scheduler = self._state.scheduler, None
             self._state.queue = None
             executor, self._executor = self._executor, None
+        for live_id in live_ids:
+            self._apply_entry_state(live_id, WorkerState.CANCELLED)
         errors: list[BaseException] = []
         for deadline in deadlines:
             if scheduler is None:
@@ -717,6 +967,117 @@ class WidgetWorkerFacility:
                 self._state.late_discarded,
                 len(self._state.outstanding),
             )
+
+    def snapshot(self, task_id: int) -> WorkerSnapshot | None:
+        """Project one tracked call's current identity and state."""
+
+        if type(task_id) is not int or task_id <= 0:
+            return None
+        with self._state.lock:
+            entry = self._state.workers.get(task_id)
+            if entry is None:
+                return None
+            return WorkerSnapshot(
+                entry.task_id, entry.name, entry.group, entry.state
+            )
+
+    def cancel_group(self, group: str, *, scope: Scope | None = None) -> int:
+        """End same-group live members of one scope (RUN-050/053).
+
+        Returns how many members this call ended; unknown or empty groups
+        return 0 with no error.
+        """
+
+        if not isinstance(group, str):
+            raise TypeError("widget worker group must be a string")
+        if not group:
+            return 0
+        selected_group = worker_group_text(group)
+        with self._state.lock:
+            member_ids = tuple(
+                entry.task_id
+                for entry in sorted(
+                    self._state.workers.values(),
+                    key=lambda candidate: candidate.task_id,
+                )
+                if entry.group == selected_group
+                and entry.state not in WORKER_TERMINAL_STATES
+                and (
+                    (entry.scope is None and scope is None)
+                    or entry.scope is scope
+                )
+            )
+        ended = 0
+        for member_id in member_ids:
+            if self.cancel(member_id):
+                ended += 1
+        return ended
+
+    @property
+    def live_worker_count(self) -> int:
+        with self._state.lock:
+            return sum(
+                1
+                for entry in self._state.workers.values()
+                if entry.state not in WORKER_TERMINAL_STATES
+            )
+
+    def worker_census(self) -> dict[str, object]:
+        """Deterministic live-worker projection for diagnostics (RUN-055)."""
+
+        with self._state.lock:
+            live = sorted(
+                (
+                    entry
+                    for entry in self._state.workers.values()
+                    if entry.state not in WORKER_TERMINAL_STATES
+                ),
+                key=lambda entry: entry.task_id,
+            )
+            entries = [
+                {
+                    "group": entry.group,
+                    "id": entry.task_id,
+                    "name": entry.name,
+                    "state": entry.state.value,
+                }
+                for entry in live[:MAX_WORKER_CENSUS]
+            ]
+            counters = WidgetWorkerCounters(
+                self._state.submitted,
+                self._state.rejected,
+                self._state.completed,
+                self._state.delivered,
+                self._state.function_failures,
+                self._state.invalid_results,
+                self._state.queue_rejected,
+                self._state.cancelled,
+                self._state.callback_failures,
+                self._state.timed_out,
+                self._state.late_discarded,
+                len(self._state.outstanding),
+            )
+        return {
+            "config": {
+                "completionTimeoutMs": self._completion_timeout_ms,
+                "maxPending": self._max_pending,
+            },
+            "counters": {
+                "submitted": counters.submitted,
+                "rejected": counters.rejected,
+                "completed": counters.completed,
+                "delivered": counters.delivered,
+                "functionFailures": counters.function_failures,
+                "invalidResults": counters.invalid_results,
+                "queueRejected": counters.queue_rejected,
+                "cancelled": counters.cancelled,
+                "callbackFailures": counters.callback_failures,
+                "timedOut": counters.timed_out,
+                "lateDiscarded": counters.late_discarded,
+                "outstanding": counters.outstanding,
+            },
+            "entries": entries,
+        }
 
     def inspect(self) -> dict[str, object]:
         counters = self.counters

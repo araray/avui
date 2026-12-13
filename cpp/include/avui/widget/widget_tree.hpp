@@ -63,6 +63,10 @@ class BindingEngine;
 class ProviderManager;
 class TransformRegistry;
 } // namespace data
+namespace input {
+class CompletionService;
+} // namespace input
+
 namespace widgets {
 class ApprovalPreviewService;
 class ModalConfirmationService;
@@ -145,6 +149,10 @@ class WidgetTree {
         // (AVUI-AGT-015). Logical task targets remain ordinary mounted
         // tag-query members; this service owns external effects.
         widgets::AgentTaskActionService* agent_task_actions = nullptr;
+        // Shared completion service consumed by completion-capable widgets
+        // (AVUI-WID-060). Non-owning; must outlive the tree.
+        const input::CompletionService* completion_service = nullptr;
+
         // Widget diagnostics (long-running commands, missing runtime
         // services, formatting failures). Messages are display-safe digests.
         std::function<void(std::string)> diagnostic_sink;
@@ -238,6 +246,10 @@ class WidgetTree {
     widgets::AgentTaskActionService* agent_task_action_service() const {
         return config_.agent_task_actions;
     }
+    const input::CompletionService* completion_service() const {
+        return config_.completion_service;
+    }
+
     control::ApprovalRegistry* approval_registry() const {
         return approval_registry_;
     }

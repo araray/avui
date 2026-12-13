@@ -207,7 +207,8 @@ const std::pair<std::string_view, Attr> kAttrNames[] = {
     {"bold", Attr::Bold},       {"dim", Attr::Dim},
     {"italic", Attr::Italic},   {"underline", Attr::Underline},
     {"reverse", Attr::Reverse}, {"blink", Attr::Blink},
-    {"strike", Attr::Strike},
+    {"strike", Attr::Strike},   {"underline-double", Attr::UnderlineDouble},
+    {"conceal", Attr::Conceal},
 };
 
 nlohmann::json attrs_to_json(Attrs a) {

@@ -92,6 +92,16 @@ class ChoiceSurface : public DataWidget {
     }
     const nlohmann::json& menu_submenus() const { return submenu_defs_; }
 
+    // Post-invocation hook (AVUI-WID-061): fires after the primitive's
+    // chosen event and popup dismissal, so a subclass can layer its own
+    // semantic event on a completed invocation.
+    virtual void on_invoked(const nlohmann::json& key,
+                            const std::string& label) {
+        (void)key;
+        (void)label;
+    }
+
+
   private:
     friend class ChoicePopupLayer;
     friend class ChoicePopupPanel;
@@ -223,7 +233,9 @@ class Select final : public ChoiceSurface {
     Select(WidgetConfig config, data::KeyedListModel& model);
 };
 
-class Menu final : public ChoiceSurface {
+// Subclassable by design: the completion menu (AVUI-WID-061) layers
+// completion sourcing on the Menu primitive, mirroring the Python port.
+class Menu : public ChoiceSurface {
   public:
     explicit Menu(WidgetConfig config);
     Menu(WidgetConfig config, data::KeyedListModel& model);

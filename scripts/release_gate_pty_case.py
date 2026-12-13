@@ -304,33 +304,36 @@ async def _scenario() -> dict[str, object]:
 
 
 def _checks(summary: dict[str, object]) -> dict[str, bool]:
+    def flag(name: str) -> bool:
+        return bool(summary[name])
+
     return {
-        "alternate_screen_entered": summary["alternate_screen_entered"],
-        "transaction_committed": summary["transaction_committed"],
-        "text_painted": summary["text_painted"],
-        "cursor_placed": summary["cursor_placed"],
-        "input_delivered": summary["input_delivered"],
-        "primary_screen_restored": summary["primary_screen_restored"],
-        "termios_restored": summary["termios_restored"],
+        "alternate_screen_entered": flag("alternate_screen_entered"),
+        "transaction_committed": flag("transaction_committed"),
+        "text_painted": flag("text_painted"),
+        "cursor_placed": flag("cursor_placed"),
+        "input_delivered": flag("input_delivered"),
+        "primary_screen_restored": flag("primary_screen_restored"),
+        "termios_restored": flag("termios_restored"),
         "orderly_shutdown_clean": summary["cleanup_errors"] == 0,
-        "pty_input_delivered": summary["input_delivered"],
-        "active_operation_cancelled": summary["active_wait_cancelled"],
-        "functional_after_cancel": summary["functional_after_cancel"],
-        "forced_error_raised": summary["forced_commit_failed"],
-        "full_damage_requested": summary["full_damage_requested"],
-        "failure_accounted": summary["failure_accounted"],
-        "modes_restored_after_forced_error": (
+        "pty_input_delivered": flag("input_delivered"),
+        "active_operation_cancelled": flag("active_wait_cancelled"),
+        "functional_after_cancel": flag("functional_after_cancel"),
+        "forced_error_raised": flag("forced_commit_failed"),
+        "full_damage_requested": flag("full_damage_requested"),
+        "failure_accounted": flag("failure_accounted"),
+        "modes_restored_after_forced_error": bool(
             summary["primary_screen_restored_after_failure"]
             and summary["termios_restored_after_forced_error"]
         ),
         "forced_error_shutdown_clean": summary["cleanup_errors"] == 0,
-        "dead_terminal_contained": (
+        "dead_terminal_contained": bool(
             summary["dead_commit_failed_loudly"]
             and summary["dead_shutdown_reached"]
         ),
-        "dead_terminal_failures_accounted": summary[
+        "dead_terminal_failures_accounted": flag(
             "dead_cleanup_failures_accounted"
-        ],
+        ),
     }
 
 

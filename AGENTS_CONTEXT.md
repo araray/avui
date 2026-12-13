@@ -18271,3 +18271,33 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   class-mismatched input exercises; the declaration is accurate, not
   stale. It remains a routed control-plane repair (exception containment
   at the subscribe admission/resolver seam).
+
+## Python version identity and release gates · 2026-12-13
+
+AGT-033/034/035 (DESIGN 20-next §D8) land as Python-only surfaces;
+the committed `python/pyproject.toml` version stays the placeholder
+`0.0.0` on purpose. `avui.__version__` resolves through
+`avui._release_identity.distribution_version()` (the
+`AVUI_DISTRIBUTION_VERSION` fixture override, then installed package
+metadata, then the source placeholder), so an installed wheel reports its
+real metadata version without ever rewriting the committed field. The
+`avui version` report gained an `identity` block (version, build
+identity, status `placeholder`/`local`/`unbuilt`/`promotable`,
+reasons), and a new pipe-runnable `avui profile` subcommand answers the
+six agent-UI profile questions (profile name/revision, distribution
+version + build identity, widgets, public operations, terminal backends,
+bounded-queue/cancellation claims) by aggregating the existing
+registries and shipped catalogs — `avui.agent_ui_profile()` /
+`avui.AgentUiProfile` are the library surface. Release tooling:
+`scripts/build_fixture_wheel.py` stamps a fixture version into scratch
+builds (default `0.1.0`, `AVUI_FIXTURE_VERSION`) with a reproducible
+`sha256:` build identity and a shipped `avui.agent-profile/v1`
+artifact; `scripts/release_gates.py` runs the §D8 legs locally
+(fixture build + promotion verdicts, clean-environment install probe,
+five reference programs, consumer scenario, pty mode-restoration case,
+host/Python matrix) and holds the default Wairu backend switch on any
+red leg while the explicit local preview stays usable. Consumer
+constraints stay unpublished until a versioned release exists. The
+generated `api_surface.json` drift from the new exports is expected
+until the next regeneration; D8 invariant 10 keeps these requirements
+Python-only (no C++ parity obligation).

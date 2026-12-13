@@ -3,9 +3,10 @@
 One schema-versioned, bounded snapshot of live runtime state — per-lane queue
 admission/rejection/eviction counters, scope census and task/timer counts,
 application and per-view lifecycle state with transition history, worker
-health, provider state/latency/errors/staleness/retries, per-frame stage
-durations and damage sizes, and the bounded invalidation class/call-site
-history — readable by ``doctor``, the CLI ``inspect`` surface, and the
+health, the live application/widget worker census, provider
+state/latency/errors/staleness/retries, per-frame stage durations and
+damage sizes, and the bounded invalidation class/call-site history —
+readable by ``doctor``, the CLI ``inspect`` surface, and the
 control-plane resolver through this neutral API only. There is no privileged
 side channel (AVUI-OBS-014): the same structures the debug overlay would read
 are the ones this module projects.
@@ -32,6 +33,7 @@ from avui.render.pipeline import FrameMetrics
 from .application import Application
 from .queue import Lane
 from .scope import Scope
+from .worker_types import MAX_WORKER_CENSUS
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from avui.data.manager import ProviderManager
@@ -239,6 +241,7 @@ class RuntimeDiagnostics:
 
     __slots__ = (
         "_application",
+        "_application_workers",
         "_collection_failures",
         "_invalidations",
         "_lifecycle_evicted",
@@ -258,6 +261,7 @@ class RuntimeDiagnostics:
         provider_manager: "ProviderManager | None" = None,
         observability: "ObservabilitySession | None" = None,
         invalidations: InvalidationDiagnostics | None = None,
+        application_workers: "ApplicationWorkers | None" = None,
     ) -> None:
         if not isinstance(application, Application):
             raise ArgumentError(
@@ -306,11 +310,22 @@ class RuntimeDiagnostics:
                 parameter="invalidations",
                 source="avui.runtime.diagnostics",
             )
+        from avui.runtime.workers import ApplicationWorkers as _ApplicationWorkers
+
+        if application_workers is not None and not isinstance(
+            application_workers, _ApplicationWorkers
+        ):
+            raise ArgumentError(
+                "application workers must be an ApplicationWorkers or None",
+                parameter="application_workers",
+                source="avui.runtime.diagnostics",
+            )
         self._application = application
         self._worker_supervisor = worker_supervisor
         self._provider_manager = provider_manager
         self._observability = observability
         self._invalidations = invalidations
+        self._application_workers = application_workers
         self._lifecycle_history: list[dict[str, Any]] = []
         self._lifecycle_evicted = 0
         self._lifecycle_sequence = 0
@@ -524,6 +539,7 @@ class RuntimeDiagnostics:
             "views": self._view_entries(),
             "providerManager": self._provider_section(),
             "workers": self._worker_section(),
+            "workerCensus": self._worker_census_section(),
             "invalidations": (
                 self._invalidations.snapshot()
                 if self._invalidations is not None
@@ -665,6 +681,29 @@ class RuntimeDiagnostics:
                 "stateCallbackFailures": raw.state_callback_failures,
                 "stateObserverFailures": raw.state_observer_failures,
             },
+        }
+
+    def _worker_census_section(self) -> dict[str, Any]:
+        """Project the live worker census of both facilities (RUN-055)."""
+
+        widget_facility = self._application.widget_workers
+        widget_section = widget_facility.worker_census()
+        widget_live = widget_facility.live_worker_count
+        application_section: dict[str, Any] | None = None
+        application_live = 0
+        workers = self._application_workers
+        if workers is not None:
+            application_section = workers.worker_census()
+            application_live = workers.live_worker_count
+        return {
+            "bound": MAX_WORKER_CENSUS,
+            "truncated": (
+                application_live > MAX_WORKER_CENSUS
+                or widget_live > MAX_WORKER_CENSUS
+            ),
+            "total": application_live + widget_live,
+            "applicationWorkers": application_section,
+            "widgetWorkers": widget_section,
         }
 
     def _worker_section(self) -> dict[str, Any] | None:

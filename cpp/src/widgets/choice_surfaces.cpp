@@ -1209,6 +1209,7 @@ bool ChoiceSurface::invoke_item(const Item& item, nlohmann::json arguments) {
                 {"previous", previous},
                 {"correlation", result.correlation_id}});
     dismiss_popup();
+    on_invoked(item.key, item.label);
     mark_invalidated(InvalidationClass::Paint);
     return true;
 }
