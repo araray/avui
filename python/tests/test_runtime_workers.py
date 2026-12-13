@@ -564,7 +564,7 @@ async def test_exclusive_cancel_is_scoped_to_one_group_and_scope() -> None:
     assert first.state is WorkerState.RUNNING, "foreign scope is isolated"
 
     async def cancel_group_call() -> int:
-        return await workers.cancel_group("refresh")
+        return workers.cancel_group("refresh")
 
     ended = await asyncio.wait_for(
         await runtime.async_runtime.create_task(
@@ -622,6 +622,11 @@ async def test_handle_cancel_from_foreign_scope_is_refused() -> None:
         ),
         timeout=2,
     )
+    for _ in range(200):
+        if handle.state is WorkerState.RUNNING:
+            break
+        await asyncio.sleep(0.001)
+    assert handle.state is WorkerState.RUNNING
 
     async def foreign_cancel() -> bool:
         return handle.cancel()

@@ -71,6 +71,8 @@ add_executable(avui_tests
     style/test_style_resolve.cpp
     style/test_style_theme.cpp
     style/test_style_engine.cpp
+    style/test_style_attributes.cpp
+    style/test_style_markup.cpp
     layout/test_layout_units.cpp
     layout/test_layout_distribute.cpp
     layout/test_layout_containers.cpp
@@ -78,6 +80,7 @@ add_executable(avui_tests
     layout/test_layout_oscillation.cpp
     layout/test_layout_inspect.cpp
     input/test_input_normalizer.cpp
+    input/test_input_completion.cpp
     focus/test_focus_manager.cpp
     commands/test_commands.cpp
     commands/test_keymap.cpp
@@ -95,6 +98,7 @@ add_executable(avui_tests
     widgets/test_button.cpp
     widgets/test_form_controls.cpp
     widgets/test_choice_surfaces.cpp
+    widgets/test_completion_menu.cpp
     widgets/test_operations_palette.cpp
     widgets/test_dialog.cpp
     widgets/test_progress_bar.cpp
@@ -147,6 +151,7 @@ add_executable(avui_tests
     golden/test_golden_m3d.cpp
     golden/test_golden_m3e.cpp
     golden/test_golden_overlays.cpp
+    golden/test_golden_completion_menu.cpp
     observability/test_observability.cpp
     i18n/test_i18n_catalog.cpp
     i18n/test_i18n_locale.cpp
@@ -279,6 +284,9 @@ target_compile_definitions(avui_tests
 # Tag algebra conformance corpora (AVUI-TAG-003/007/011).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_TAGS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tags/data")
+# Style conformance corpora (AVUI-STY-008/009; cross-runtime parity).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_STYLE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/style/data")
 # Parser conformance corpus (AVUI-DAT-023/024).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_PARSER_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/parsers")

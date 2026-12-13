@@ -23,7 +23,6 @@ constexpr std::size_t kMaxTypeaheadBytes = 128;
 constexpr std::size_t kMaxSubmenuItems = 4096;
 constexpr std::size_t kMaxMenuDepth = 8;
 constexpr std::size_t kPopupWidthSample = 1000;
-constexpr std::int32_t kMaxPopupRows = 12;
 constexpr std::int64_t kTypeaheadResetMs = 1000;
 
 std::optional<commands::ArgKind> argument_kind(std::string_view value) {

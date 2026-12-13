@@ -57,8 +57,9 @@ struct MarkupResult {
 };
 
 // Parse bounded inline markup into sanitized text and byte-domain spans.
-// Throws std::invalid_argument when `text`/`tokens` have the wrong
-// types (the ArgumentError analogue); malformed markup never throws.
+// The entry point is type-safe by construction (string_view + const
+// TokenTable&); malformed markup never throws — it renders literally
+// with structured diagnostics.
 MarkupResult parse_markup(std::string_view text, const TokenTable& tokens);
 
 } // namespace avui::style

@@ -167,6 +167,7 @@ class _BlockingCall:
     cancelled: bool = False
     abandoned: bool = False
     done: bool = False
+    cancel_claimed: bool = False
 
 
 @dataclass(slots=True, eq=False)
@@ -182,6 +183,7 @@ class _CpuWorkerCall:
     started: bool = False
     cancelled: bool = False
     done: bool = False
+    cancel_claimed: bool = False
 
 
 class WorkerHandle:
@@ -1088,8 +1090,12 @@ class ApplicationWorkers:
     ) -> bool:
         """Claim and request one call's cancellation (RUN-053).
 
-        Returns True iff this call ended the work. Handles of foreign
-        scopes raise a typed refusal instead of a silent miss.
+        Returns True iff this call claimed the cancel rights. Handles of
+        foreign scopes raise a typed refusal instead of a silent miss.
+        The state transition, counter bump, and future resolution all
+        happen on the loop in :meth:`_cancel_on_loop` /
+        :meth:`_cancel_cpu_on_loop`, which stay idempotent through
+        ``call.cancelled`` / ``call.done``.
         """
 
         current = self._application.async_runtime.current_scope
@@ -1100,15 +1106,10 @@ class ApplicationWorkers:
                 current.name,
             )
         with self._state_lock:
-            if call.cancelled or call.done:
+            if call.cancel_claimed or call.cancelled or call.done:
                 return False
-            call.cancelled = True
+            call.cancel_claimed = True
         if isinstance(call, _BlockingCall):
-            with self._state_lock:
-                self._counters = replace(
-                    self._counters,
-                    cancelled=self._counters.cancelled + 1,
-                )
             self._request_cancel(call)
         else:
             self._request_cpu_cancel(call)
