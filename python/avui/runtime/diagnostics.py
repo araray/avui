@@ -39,6 +39,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from avui.data.manager import ProviderManager
     from avui.observability.session import ObservabilitySession
     from avui.runtime.worker_supervisor import ViewWorkerSupervisor
+    from avui.runtime.workers import ApplicationWorkers
 
 RUNTIME_DIAGNOSTICS_SCHEMA = "avui.runtime.diagnostics/v1"
 
