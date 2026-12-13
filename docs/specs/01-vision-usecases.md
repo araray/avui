@@ -1,6 +1,6 @@
 ## 2. Vision, Use Cases, and Product Scope
 
-**Document control:** version `1.0.0-draft.0`; status: draft; master file `01-vision-usecases.md` of the 17-file Markdown master set; depends on file 00; feeds files 02–16, which cite this chapter's scope statements as rationale.
+**Document control:** version `1.0.0-draft.1`; status: draft; master file `01-vision-usecases.md` of the 17-file Markdown master set; depends on file 00; feeds files 02–16, which cite this chapter's scope statements as rationale.
 
 This chapter fixes what AVUI is, whom it serves, what it must do, and where its boundaries lie. It uses the canonical terminology (Application, View, Overlay, Widget, Container, Provider, Model, Binding, Command, Backend, Canvas, Cell, DisplayList, DamageSet, FocusManager, Theme, Registry) as defined in [file 02] without redefining it. Mechanism requirements — protocol mechanics, API signatures, configuration keys, layout algorithms, security policy — are owned by files 03 through 14 and only cross-referenced here. This chapter owns the normative product-scope requirements in Tables 2.2, 2.6, 2.7, and 2.9; other capability statements are scope claims whose testable requirements live in the cited owning chapter.
 
@@ -210,3 +210,4 @@ Linux, macOS, and Windows are first-class platforms; the legacy POSIX-first and 
 | Version | Date | Change summary | Affected canonical requirement IDs | Reviewer / approver |
 |---|---|---|---|---|
 | 1.0.0-draft.0 | 2026-09-01 | Stage 4 integration consistency pass: version-history block added per AVUI-DOC-007 (this chapter previously carried none), and verification-method fields normalized to the [file 00, §1.3.1] registry (7 rows: case variants capitalized; `failure-injection run` → `Soak, fuzz, or failure-injection run`; `Specification review of [file NN]` → `Specification review (cross-check against [file NN])`; non-parenthesized qualifiers parenthesized). No normative statement, applicability, or provenance changed. | AVUI-ARCH-001, AVUI-ARCH-004, AVUI-ARCH-007, AVUI-AGT-001, AVUI-CTL-001, AVUI-ABI-001, AVUI-PORT-002 | integration swarm / orchestrator |
+| 1.0.0-draft.1 | 2026-12-12 | Version bump to 1.0.0-draft.1 (R0 governance batch); no normative change in this file. | (none — version bump only) | R0 governance batch / orchestrator |

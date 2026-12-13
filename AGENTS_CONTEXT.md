@@ -1,5 +1,50 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## DESIGN R0 governance wave · 2026-12-12
+
+The commissioned DESIGN set (17 parts at `/av/data/repos/docs/avui/DESIGN`,
+179 PROPOSED requirement IDs) now drives implementation, in roadmap batches
+R0 → R1 → (R2∥R3) → (R4∥R5) → R6 → R7 (`DESIGN/22-roadmap.md`). R0
+(governance and ratification, no code motion) is complete:
+
+- **ADR-0013** (`docs/decisions/ADR-0013-style-cascade-boundary.md`)
+  accepted: bounded selector compounds, declaration-order-only, six-tier cascade
+  `defaults → class_rules → tag_rules → instance_style → overlays`, TokenTable
+  as sole value indirection; CSS property language/specificity/`!important`/
+  `$variables` rejected. STY-011 engineering lands at R3, not R2.
+- **ADR-0011 errata**: 500 ms is the operative input-lane p95 ceiling
+  (soak `python/avui/testing/soak/config.py:107`; no C++ mirror exists).
+- **Ratified into the corpus**: DOC-016…020 → `docs/specs/00-governance.md`
+  §1.3.1; API-006 → `docs/specs/11-cpp-implementation.md` (allocation
+  note covers remaining AVUI-API numbers); file-15 matrix rows anchored;
+  all 17 spec control lines bumped to `1.0.0-draft.1`; six "CI MUST"
+  rows reworded to local-equivalent evidence (file 14: TEST-019/010/011,
+  PERF-005, PORT-005, I18N-004).
+- **Auditor**: DESIGN mode added (`scripts/audit_governance.py --design
+  /av/data/repos/docs/avui/DESIGN`; exceptions in
+  `scripts/design_audit_exceptions.json`; generated ledgers under
+  `docs/audit/`). Both modes PASS: corpus 676 requirements/54 findings;
+  DESIGN 179 IDs/427 findings/168 routed to authors (TEST-055 shrinks as
+  parts ratify in later batches).
+- **DESIGN/02-gap-matrix.md renumbered** per the 25 roadmap amendments
+  (both tables now own by on-disk parts 10–21; row 38 OSC52 claim
+  corrected — no producer today, BCK-020 proposed; proposed row 41
+  "Prompt UX" is defer-to-ratification). **DESIGN/22** dispositions
+  annotated (13 executed, 5 owner-act; amendment 19 + risk rows 2/4
+  closed/annotated 2026-12-12). **docs/progress_matrix.md** rows
+  PORT-001/RUN-024/SER-021/SER-025…026 reconciled to the recorded
+  dispositions.
+- No commits were made anywhere (the parallel commit process owns VCS).
+  Deliberate residuals: agent-91's CI-phrase leftovers (PORT-003/006/009,
+  A11Y-007, TEST-002, CPP-013/024/028, PY-001, DOC-012 phrase,
+  §15.5.2 heading, Table 15.21 caption) and the 168 routed TEST-055
+  findings — both close as parts ratify.
+
+Next batch: **R1 — Wairu-critical unblock** (completion service/menus,
+composer interplay, print-above, worker handles→records/census, exclusive
+groups + public cancel-by-ID; P20 gates AGT-033…035 on a fixture
+version; `pyproject.toml` stays 0.0.0).
+
 ## Composer submission ordering · 2026-12-11
 
 The Python and C++ composers settle a result reported inline on the

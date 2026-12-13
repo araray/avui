@@ -1,12 +1,12 @@
 # AVUI governance and traceability audit — summary
 
-Tool: `scripts/audit_governance.py` v1.0.0; ledger version 1.0.0; specification version `1.0.0-draft.0`.
+Tool: `scripts/audit_governance.py` v1.0.0; ledger version 1.0.0; specification version `1.0.0-draft.1`.
 
 Result: **PASS** — 54 finding(s), 54 accepted by explicit data exceptions, 0 uncovered, 0 stale exception(s).
 
 ## Corpus
 
-Master set `docs/specs`: 17 files, 670 five-field requirement rows, 670 unique canonical IDs, 670 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
+Master set `docs/specs`: 17 files, 676 five-field requirement rows, 676 unique canonical IDs, 676 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
 
 | file | chapter | title |
 |---|---|---|
@@ -130,7 +130,7 @@ None. The audit passes on the current corpus.
 | ABI | 16 | 001 | 016 | true | — |
 | AGT | 24 | 001 | 024 | true | — |
 | AHP | 15 | 001 | 015 | true | — |
-| API | 5 | 001 | 005 | true | — |
+| API | 6 | 001 | 006 | true | — |
 | ARCH | 8 | 001 | 008 | true | — |
 | BCK | 14 | 001 | 014 | true | — |
 | CFG | 32 | 001 | 032 | true | — |
@@ -139,7 +139,7 @@ None. The audit passes on the current corpus.
 | CPP | 30 | 001 | 030 | true | — |
 | CTL | 25 | 001 | 025 | true | — |
 | DAT | 40 | 001 | 040 | true | — |
-| DOC | 15 | 001 | 015 | true | — |
+| DOC | 20 | 001 | 020 | true | — |
 | DOM | 9 | 001 | 009 | true | — |
 | EVT | 13 | 001 | 013 | true | — |
 | FOC | 8 | 001 | 008 | true | — |

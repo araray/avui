@@ -26,9 +26,25 @@ finding) is itself an error.
 Usage:
     python3 scripts/audit_governance.py [--specs DIR] [--exceptions FILE]
         [--output-json PATH] [--output-summary PATH] [--no-write] [--quiet]
+    python3 scripts/audit_governance.py --design DIR [--design-exceptions FILE]
+        [--output-json PATH] [--output-summary PATH] [--no-write] [--quiet]
+
+With --design DIR the tool audits the DESIGN authoring corpus (16
+numbered parts 00, 01, 02, 10-22 plus README.md; parts 03-09
+reserved-absent) under the D-* check family instead of docs/specs, per
+DESIGN/21-quality-invariants.md AVUI-D-21.10. Registries (area codes,
+verification phrases, release-applicability domain, provenance bounds)
+are read in-process from docs/specs/00-governance.md. TEST-055
+(DESIGN/18-testing-devtools.md) semantics: (a) registered verification
+vocabulary only, enforced mechanically by D-FLD-003; (b) acceptance-plan
+gates must be local, reproducible commands (no CI, ADR-0012); (c) every
+row joins/extends an AC family or mints a pack. (b)/(c) findings carry
+severity "routed": they return to the owning author and never fail the
+run. The emitted ledger must equal part 22's global requirement-ID
+ledger (AGT-032).
 
 Exit codes: 0 audit pass, 1 usage/IO error, 2 audit failure (uncovered
-findings or stale exceptions).
+error-severity findings or stale exceptions; routed findings never fail).
 """
 
 from __future__ import annotations
@@ -50,9 +66,14 @@ DEFAULT_SPECS = REPO_ROOT / "docs" / "specs"
 DEFAULT_EXCEPTIONS = REPO_ROOT / "scripts" / "governance_audit_exceptions.json"
 DEFAULT_LEDGER = REPO_ROOT / "docs" / "audit" / "requirement-ledger.json"
 DEFAULT_SUMMARY = REPO_ROOT / "docs" / "audit" / "governance-summary.md"
+DEFAULT_DESIGN_EXCEPTIONS = REPO_ROOT / "scripts" / "design_audit_exceptions.json"
+DEFAULT_DESIGN_LEDGER = REPO_ROOT / "docs" / "audit" / "design-requirement-ledger.json"
+DEFAULT_DESIGN_SUMMARY = REPO_ROOT / "docs" / "audit" / "design-governance-summary.md"
 
 FILE_00 = "00-governance.md"
 FILE_15 = "15-acceptance-roadmap-migration.md"
+FILE_22_DESIGN = "22-roadmap.md"
+DESIGN_README = "README.md"
 
 FIVE_FIELD_HEADER = (
     "canonical id",
@@ -143,6 +164,81 @@ CHECKS: tuple[tuple[str, str, str, str], ...] = (
      "docs/specs/15-acceptance-roadmap-migration.md §16.1.1; AVUI-TEST-023"),
     ("AUD-EXC-001", "error", "Stale accepted exception",
      "scripts/governance_audit_exceptions.json (explicit-data contract)"),
+)
+
+# DESIGN-mode constants. Corpus composition per the DESIGN README: 16 numbered
+# parts (00, 01, 02, 10-22); parts 03-09 are reserved-absent.
+DESIGN_PART_NUMBERS = (0, 1, 2) + tuple(range(10, 23))
+DESIGN_RESERVED_PARTS = tuple(
+    f"{n:02d}" for n in range(23) if n not in DESIGN_PART_NUMBERS
+)
+
+# DESIGN-mode check registry (AVUI-D-21.10; AVUI-TEST-055; AGT-032). The
+# D-T055 severity "routed" never fails the run: findings return to authors.
+DESIGN_CHECKS: tuple[tuple[str, str, str, str], ...] = (
+    ("D-SET-001", "error", "DESIGN-set composition",
+     "DESIGN/README.md corpus map; docs/specs/00-governance.md §1.1.4; "
+     "AVUI-DOC-008"),
+    ("D-ID-001", "error", "Proposed-ID grammar",
+     "docs/specs/00-governance.md §1.1.3; AVUI-DOC-002"),
+    ("D-ID-002", "error", "Registered area code",
+     "docs/specs/00-governance.md §1.1.3 (area registry)"),
+    ("D-ID-003", "error", "Duplicate proposed ID",
+     "docs/specs/00-governance.md §1.1.3; AVUI-DOC-002"),
+    ("D-ID-004", "error", "Proposed sequence gap",
+     "docs/specs/00-governance.md §1.1.3"),
+    ("D-FLD-001", "error", "Row field shape",
+     "docs/specs/00-governance.md §1.1.4; AVUI-DOC-003"),
+    ("D-FLD-002", "error", "Release applicability domain",
+     "docs/specs/00-governance.md §1.1.4; AVUI-DOC-004"),
+    ("D-FLD-003", "error", "Verification-phrase registry",
+     "docs/specs/00-governance.md §1.3.1; AVUI-DOC-011; AVUI-TEST-055(a)"),
+    ("D-FLD-004", "error", "Provenance traceability",
+     "docs/specs/00-governance.md §1.3.1; AVUI-DOC-005"),
+    ("D-KEY-001", "error", "Unbound normative keyword",
+     "docs/specs/00-governance.md §1.1.1; AVUI-DOC-001"),
+    ("D-LED-001", "error", "Global requirement-ID ledger parity",
+     "DESIGN/22-roadmap.md §Global requirement-ID ledger; AGT-032"),
+    ("D-T055", "routed", "TEST-055 acceptance-routing audit",
+     "DESIGN/18-testing-devtools.md AVUI-TEST-055; ADR-0012"),
+    ("D-EXC-001", "error", "Stale accepted exception",
+     "scripts/design_audit_exceptions.json (explicit-data contract)"),
+)
+
+# DESIGN-mode regexes.
+DESIGN_ROW_ID_RE = re.compile(r"(?:AVUI-)?([A-Z][A-Z0-9]{1,4})-(\d{3})")
+DESIGN_ID_XREF_RE = re.compile(r"\b(?:AVUI-)?[A-Z][A-Z0-9]{1,4}-\d{3}\b")
+DESIGN_SHORT_ID_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,4})-(\d{3})\b")
+DESIGN_LEDGER_TOKEN_RE = re.compile(
+    r"(?:AVUI-)?([A-Z][A-Z0-9]{1,4})-(\d{3})(?:[…/](\d{3}))?"
+)
+DESIGN_COMMAND_START_RE = re.compile(
+    r"^\s*(?:\$ )?(?:python|pytest|scripts/|avui-|make|cmake|cargo|pip"
+    r"|git|\./)\S*"
+)
+DESIGN_CI_RE = re.compile(r"\bCI\b", re.I)
+DESIGN_CI_STANCE_RE = re.compile(
+    r"no CI|no-CI|ADR-0012|CI-equivalent|local equivalent of CI"
+    r"|CI exists|CI jobs|without CI",
+    re.I,
+)
+DESIGN_AC_TOKEN_RE = re.compile(
+    r"\bAC-?\d{1,2}\b|\bAC\d{2}-WD-\d\b|\bpacks?\s+ac\d|\bacceptance pack\b",
+    re.I,
+)
+# Approved external-evidence forms for DESIGN provenance candidates, in
+# addition to the registered retained/N/D/[RAT §n] forms.
+DESIGN_PROVENANCE_RES = (
+    re.compile(r"\[?RAT\s*§\d+"),
+    re.compile(r"\[?SRC-[AB]\s*§"),
+    re.compile(r"\b[rpt]/\d{1,2}\b"),
+    re.compile(r"\b(?:rich|ptk|textual)/\d{1,2}\b"),
+    re.compile(r"\bADR-\d{4}\b"),
+    re.compile(r"\bspec\s?\d{2}\b"),
+    re.compile(r"`[^`]*[./][^`]*`"),
+    re.compile(r"\binvariants?\s+\d+\b"),
+    re.compile(r"\bAC-?\d{1,2}\b"),
+    re.compile(r"\bAC\d{2}-WD-\d\b"),
 )
 
 
@@ -301,6 +397,40 @@ def split_cells(line: str) -> list[str]:
             i += 2
             continue
         if ch == "|":
+            cells.append("".join(current).strip())
+            current = []
+            i += 1
+            continue
+        current.append(ch)
+        i += 1
+    cells.append("".join(current).strip())
+    return cells
+
+
+def split_code_aware(line: str) -> list[str]:
+    """Split a table row, treating ``|`` inside backticks as literal.
+
+    DESIGN-mode tables embed raw pipes in inline code (for example
+    ``CompiledTheme | None)``); the default ``\\|``-honoring splitter
+    stays untouched for the docs/specs corpus.
+    """
+    body = line.strip()[1:-1]
+    cells: list[str] = []
+    current: list[str] = []
+    i = 0
+    in_code = False
+    while i < len(body):
+        ch = body[i]
+        if ch == "`":
+            in_code = not in_code
+            current.append(ch)
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < len(body) and body[i + 1] == "|":
+            current.append("|")
+            i += 2
+            continue
+        if ch == "|" and not in_code:
             cells.append("".join(current).strip())
             current = []
             i += 1
@@ -1136,9 +1266,11 @@ def sentence_units(line: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def load_exceptions(path: Path, findings: list[Finding]) -> list[ExceptionRule]:
+def load_exceptions(path: Path, findings: list[Finding],
+                    missing_code: str = "AUD-SET-001",
+                    missing_file: str = FILE_00) -> list[ExceptionRule]:
     if not path.exists():
-        findings.append(Finding("AUD-SET-001", FILE_00, 0,
+        findings.append(Finding(missing_code, missing_file, 0,
                                 f"exceptions data file not found: {path}"))
         return []
     raw = json.loads(path.read_text(encoding="utf-8"))
@@ -1163,7 +1295,8 @@ def load_exceptions(path: Path, findings: list[Finding]) -> list[ExceptionRule]:
 
 def apply_exceptions(findings: list[Finding],
                      rules: list[ExceptionRule],
-                     exceptions_file: str) -> tuple[int, list[Finding]]:
+                     exceptions_file: str,
+                     stale_code: str = "AUD-EXC-001") -> tuple[int, list[Finding]]:
     """Accept findings matched by explicit exception data; flag stale rules."""
     for finding in findings:
         for rule in rules:
@@ -1174,7 +1307,7 @@ def apply_exceptions(findings: list[Finding],
         if not any(f.accepted_by == rule.index for f in findings):
             stale += 1
             findings.append(Finding(
-                "AUD-EXC-001", exceptions_file, 0,
+                stale_code, exceptions_file, 0,
                 f"stale accepted exception #{rule.index} (check {rule.check}):"
                 " no current finding matches it; remove or update the entry in"
                 " the exceptions data file",
@@ -1540,6 +1673,976 @@ def render_summary(ledger: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------
+# DESIGN-mode audit (AVUI-D-21.10; AVUI-TEST-055; AGT-032)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class DesignPart:
+    name: str
+    number: int  # -1 for README.md
+    sha256: str
+    lines: list[str]
+    masked: list[str]
+
+
+@dataclass
+class DesignRow:
+    ident: str
+    area: str
+    seq: int
+    file: str
+    line: int
+    statement: str
+    verification_raw: str
+    applicability: str
+    provenance_raw: str
+    fields_complete: bool
+
+
+def design_severity(code: str) -> str:
+    return next((s for c, s, _, _ in DESIGN_CHECKS if c == code), "error")
+
+
+def parse_design_set(design_dir: Path,
+                    findings: list[Finding]) -> list[DesignPart]:
+    paths = sorted(design_dir.glob("*.md"))
+    names = {p.name for p in paths}
+    for number in DESIGN_PART_NUMBERS:
+        if not any(re.fullmatch(rf"{number:02d}-[a-z0-9-]+\.md", name)
+                 for name in names):
+            findings.append(Finding(
+                "D-SET-001", f"{number:02d}-*.md", 0,
+                f"missing DESIGN part file matching {number:02d}-*.md"))
+    if DESIGN_README not in names:
+        findings.append(Finding("D-SET-001", DESIGN_README, 0,
+                                "missing DESIGN README.md"))
+    parts: list[DesignPart] = []
+    for path in paths:
+        number = -1
+        if re.fullmatch(r"\d{2}-[a-z0-9-]+\.md", path.name):
+            number = int(path.name[:2])
+            if number not in DESIGN_PART_NUMBERS:
+                findings.append(Finding(
+                    "D-SET-001", path.name, 0,
+                    f"part number {number:02d} is outside the DESIGN "
+                    "composition (00, 01, 02, 10-22); parts 03-09 are "
+                    "reserved-absent"))
+                continue
+        elif path.name != DESIGN_README:
+            findings.append(Finding(
+                "D-SET-001", path.name, 0,
+                "file name does not match the NN-name.md or README.md "
+                "convention"))
+            continue
+        raw_lines = path.read_text(encoding="utf-8").splitlines()
+        parts.append(DesignPart(
+            name=path.name,
+            number=number,
+            sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+            lines=raw_lines,
+            masked=mask_fenced_blocks(raw_lines),
+        ))
+    return parts
+
+
+def map_design_header(lowered: list[str]) -> dict[str, int]:
+    """Map a DESIGN requirement-table header onto the five-field roles."""
+    roles: dict[str, int] = {}
+    for idx, cell in enumerate(lowered):
+        if idx == 0:
+            continue
+        if "normative statement" in cell or "requirement" in cell:
+            roles.setdefault("statement", idx)
+        elif "verification" in cell or "acceptance criteria" in cell:
+            roles.setdefault("verification", idx)
+        elif ("release" in cell or "applicability" in cell
+              or cell == "target"):
+            roles.setdefault("release", idx)
+        elif "provenance" in cell:
+            roles.setdefault("provenance", idx)
+    return roles
+
+
+def parse_design_rows(parts: list[DesignPart],
+                      findings: list[Finding]) -> list[DesignRow]:
+    """Parse proposed requirement rows, accepting the corpus's recorded
+    header variants (Canonical ID/ID, five- or six-column shapes with an
+    annotation column, full/short/bold ID spellings)."""
+    rows: list[DesignRow] = []
+    for part in sorted(parts, key=lambda p: p.number):
+        table_kind: str | None = None
+        roles: dict[str, int] = {}
+        expected_cols = 0
+        for lineno, line in enumerate(part.masked, 1):
+            if not line.startswith("|"):
+                table_kind = None
+                continue
+            cells = [normalize_ws(c) for c in split_code_aware(line)]
+            lowered = [c.lower() for c in cells]
+            if lowered[0] in ("canonical id", "id") and len(lowered) >= 3:
+                mapped = map_design_header(lowered)
+                if {"statement", "verification"} <= set(mapped):
+                    expected_cols = len(cells)
+                    roles = mapped
+                    if {"release", "provenance"} <= set(mapped):
+                        table_kind = "requirements"
+                    else:
+                        table_kind = "partial"
+                        findings.append(Finding(
+                            "D-FLD-001", part.name, lineno,
+                            "requirement table header lacks the canonical "
+                            "five-field shape (no release/provenance role "
+                            "column): " + " | ".join(lowered),
+                            quote=normalize_ws(line),
+                        ))
+                else:
+                    table_kind = None
+                    roles = {}
+                continue
+            if table_kind is None:
+                continue
+            if all(set(c) <= {"-", ":", " "} for c in cells):
+                continue
+            first = cells[0].strip("*").strip()
+            if not first:
+                continue
+            m = DESIGN_ROW_ID_RE.fullmatch(first)
+            if not m:
+                findings.append(Finding(
+                    "D-ID-001", part.name, lineno,
+                    f"requirement-row first cell {first!r} does not match "
+                    "the AVUI-<AREA>-<NNN> grammar of docs/specs/00 "
+                    "§1.1.3 (short AREA-NNN and bold forms normalize)",
+                    ident=first, quote=first,
+                ))
+                continue
+            ident = f"AVUI-{m.group(1)}-{m.group(2)}"
+            if len(cells) != expected_cols:
+                findings.append(Finding(
+                    "D-FLD-001", part.name, lineno,
+                    f"{ident}: expected {expected_cols} table fields "
+                    f"(header shape), found {len(cells)}",
+                    ident=ident,
+                ))
+                continue
+            rows.append(DesignRow(
+                ident=ident,
+                area=m.group(1),
+                seq=int(m.group(2)),
+                file=part.name,
+                line=lineno,
+                statement=cells[roles["statement"]],
+                verification_raw=cells[roles["verification"]],
+                applicability=(cells[roles["release"]]
+                                if "release" in roles else ""),
+                provenance_raw=(cells[roles["provenance"]]
+                                if "provenance" in roles else ""),
+                fields_complete=table_kind == "requirements",
+            ))
+    return rows
+
+
+def check_design_ids(rows: list[DesignRow], governance: Governance,
+                     findings: list[Finding]) -> None:
+    seen: dict[str, DesignRow] = {}
+    for row in rows:
+        if row.area not in governance.areas:
+            findings.append(Finding(
+                "D-ID-002", row.file, row.line,
+                f"{row.ident}: area code '{row.area}' is not in the "
+                "docs/specs file 00 §1.1.3 registry",
+                ident=row.ident,
+            ))
+        if row.ident in seen:
+            findings.append(Finding(
+                "D-ID-003", row.file, row.line,
+                f"{row.ident}: duplicate proposed ID (first at "
+                f"{seen[row.ident].file}:{seen[row.ident].line})",
+                ident=row.ident,
+            ))
+        else:
+            seen[row.ident] = row
+    by_area: dict[str, list[int]] = {}
+    for row in rows:
+        by_area.setdefault(row.area, []).append(row.seq)
+    for area in sorted(by_area):
+        seqs = sorted(set(by_area[area]))
+        missing = [n for n in range(min(seqs), max(seqs) + 1)
+                   if n not in set(seqs)]
+        for run in contiguous_runs(missing):
+            findings.append(Finding(
+                "D-ID-004", FILE_22_DESIGN, 0,
+                f"area {area}: proposed sequence gap {run[0]:03d}.."
+                f"{run[-1]:03d} inside the allocated range (no defining row)",
+                area=area, seqs=tuple(run),
+            ))
+
+
+def check_design_provenance(row: DesignRow, governance: Governance,
+                          ratified: dict[str, RequirementRow],
+                          findings: list[Finding]) -> None:
+    text = row.provenance_raw
+    approved = False
+    retained_max = governance.bounds.get("retained", 153)
+    n_max = governance.bounds.get("n_feature", 62)
+    d_max = max(governance.bounds.get("decision", 0), 35)
+    for m in re.finditer(r"retained items?\s+([\d,\s–-]+)", text):
+        for token in re.findall(r"\d+", m.group(1)):
+            if 1 <= int(token) <= retained_max:
+                approved = True
+    for pattern, hi in ((r"\bN-(\d{2,})\b", n_max), (r"\bD-(\d{2,})\b", d_max)):
+        for m in re.finditer(pattern, text):
+            if 1 <= int(m.group(1)) <= hi:
+                approved = True
+    for pattern in DESIGN_PROVENANCE_RES:
+        if pattern.search(text):
+            approved = True
+    for m in DESIGN_SHORT_ID_RE.finditer(text):
+        full = f"AVUI-{m.group(1)}-{m.group(2)}"
+        if full in ratified:
+            approved = True
+    if not approved:
+        findings.append(Finding(
+            "D-FLD-004", row.file, row.line,
+            f"{row.ident}: provenance names no approved source (retained "
+            "item, N-feature, D-decision, [RAT §n], recorded survey "
+            "pointer, ratified spec ID, ADR, spec citation, external "
+            "artifact, or AC family)",
+            ident=row.ident, quote=normalize_ws(text),
+        ))
+
+
+def check_design_fields(rows: list[DesignRow], governance: Governance,
+                       ratified: dict[str, RequirementRow],
+                       findings: list[Finding]) -> None:
+    applicability_set = set(governance.applicability)
+    phrase_bases = set(governance.phrases)
+    for row in rows:
+        if not row.fields_complete:
+            continue
+        for label, value in (
+            ("normative statement", row.statement),
+            ("verification field", row.verification_raw),
+            ("release applicability", row.applicability),
+            ("provenance", row.provenance_raw),
+        ):
+            if not value:
+                findings.append(Finding(
+                    "D-FLD-001", row.file, row.line,
+                    f"{row.ident}: empty {label} field", ident=row.ident))
+        release = strip_parens(row.applicability)
+        if release not in applicability_set:
+            findings.append(Finding(
+                "D-FLD-002", row.file, row.line,
+                f"{row.ident}: release applicability '{row.applicability}' "
+                f"is not one of {', '.join(governance.applicability)} "
+                "(parenthetical qualifiers are accepted)",
+                ident=row.ident,
+            ))
+        for phrase in split_top_level(row.verification_raw):
+            base = strip_parens(phrase)
+            if base not in phrase_bases:
+                findings.append(Finding(
+                    "D-FLD-003", row.file, row.line,
+                    f"{row.ident}: verification phrase '{phrase}' (base "
+                    f"'{base}') is not registered in docs/specs/00 §1.3.1 "
+                    "(TEST-055(a))",
+                    ident=row.ident, quote=phrase,
+                ))
+        check_design_provenance(row, governance, ratified, findings)
+
+
+def check_design_keywords(parts: list[DesignPart],
+                          findings: list[Finding]) -> dict[str, int]:
+    stats = {"units": 0, "rows": 0, "cross_reference": 0, "unbound": 0}
+    for part in sorted(parts, key=lambda p: p.number):
+        in_requirements = False
+        for lineno, line in enumerate(part.masked, 1):
+            if not line.startswith("|"):
+                in_requirements = False
+                segments = [line]
+            else:
+                cells = [normalize_ws(c) for c in split_code_aware(line)]
+                lowered = [c.lower() for c in cells]
+                if lowered[0] in ("canonical id", "id") and len(lowered) >= 3:
+                    mapped = map_design_header(lowered)
+                    in_requirements = (
+                        {"statement", "verification"} <= set(mapped)
+                    )
+                segments = cells
+            for segment in segments:
+                for unit in sentence_units(segment):
+                    stats["units"] += 1
+                    if not KEYWORD_RE.search(unit):
+                        continue
+                    if in_requirements:
+                        stats["rows"] += 1
+                    elif DESIGN_ID_XREF_RE.search(unit):
+                        stats["cross_reference"] += 1
+                    else:
+                        stats["unbound"] += 1
+                        findings.append(Finding(
+                            "D-KEY-001", part.name, lineno,
+                            "uppercase RFC 2119 keyword without a binding "
+                            "requirement row or ID cross-reference: "
+                            f"{normalize_ws(unit)}",
+                            quote=normalize_ws(unit),
+                        ))
+    return stats
+
+
+def parse_global_ledger(parts: list[DesignPart], findings: list[Finding]
+                        ) -> tuple[dict[int, dict[str, Any]], int | None,
+                                       int | None]:
+    """Parse part 22's global requirement-ID ledger table (AGT-032)."""
+    part22 = next((p for p in parts if p.number == 22), None)
+    ledger: dict[int, dict[str, Any]] = {}
+    total_count: int | None = None
+    claimed_area_codes: int | None = None
+    if part22 is None:
+        findings.append(Finding(
+            "D-LED-001", FILE_22_DESIGN, 0,
+            "part 22 not found; the global requirement-ID ledger is unreadable"))
+        return ledger, total_count, claimed_area_codes
+    header_seen = False
+    for lineno, line in enumerate(part22.masked, 1):
+        if not line.startswith("|"):
+            if header_seen:
+                break
+            continue
+        cells = [normalize_ws(c) for c in split_code_aware(line)]
+        if not header_seen:
+            if cells[:1] == ["Part"] and "Area(s) minted" in cells:
+                header_seen = True
+            continue
+        if all(set(c) <= {"-", ":", " "} for c in cells):
+            continue
+        first = cells[0].strip("*").strip()
+        if first.lower() == "total":
+            digits = re.sub(r"\D", "", cells[3])
+            total_count = int(digits) if digits else None
+            m = re.search(r"(\d+)\s*area codes?", cells[1])
+            claimed_area_codes = int(m.group(1)) if m else None
+            continue
+        m = re.match(r"^(\d{2})\b", first)
+        if not m or int(m.group(1)) not in DESIGN_PART_NUMBERS:
+            findings.append(Finding(
+                "D-LED-001", part22.name, lineno,
+                f"unparsable global-ledger row: {normalize_ws(line)}",
+                quote=normalize_ws(line),
+            ))
+            continue
+        num = int(m.group(1))
+        ids: list[str] = []
+        for token in cells[2].split(";"):
+            token = token.strip()
+            if not token:
+                continue
+            tm = DESIGN_LEDGER_TOKEN_RE.fullmatch(token)
+            if not tm:
+                findings.append(Finding(
+                    "D-LED-001", part22.name, lineno,
+                    f"part {num:02d}: unparsable ledger range token "
+                    f"{token!r}",
+                    quote=token,
+                ))
+                continue
+            first_seq = int(tm.group(2))
+            last_seq = int(tm.group(3)) if tm.group(3) else first_seq
+            ids.extend(f"AVUI-{tm.group(1)}-{n:03d}"
+                       for n in range(first_seq, last_seq + 1))
+        digits = re.sub(r"\D", "", cells[3])
+        ledger[num] = {
+            "ids": ids,
+            "count": int(digits) if digits else None,
+            "line": lineno,
+        }
+    return ledger, total_count, claimed_area_codes
+
+
+def check_design_ledger(rows: list[DesignRow],
+                        ledger22: dict[int, dict[str, Any]],
+                        total22: int | None,
+                        ratified: dict[str, RequirementRow],
+                        findings: list[Finding]) -> None:
+    emitted_by_part: dict[int, set[str]] = {}
+    for row in rows:
+        emitted_by_part.setdefault(int(row.file[:2]), set()).add(row.ident)
+    for num in sorted(set(ledger22) | set(emitted_by_part)):
+        entry = ledger22.get(num)
+        emitted_ids = emitted_by_part.get(num, set())
+        ledger_ids = set(entry["ids"]) if entry else set()
+        line = entry["line"] if entry else 0
+        for ident in sorted(ledger_ids - emitted_ids):
+            findings.append(Finding(
+                "D-LED-001", FILE_22_DESIGN, line,
+                f"part {num:02d}: the global ledger assigns {ident} to this "
+                "part but the part defines no such row",
+                ident=ident,
+            ))
+        for row in sorted(rows, key=lambda r: r.ident):
+            if row.ident in emitted_ids - ledger_ids:
+                findings.append(Finding(
+                    "D-LED-001", row.file, row.line,
+                    f"{row.ident}: defined in part {num:02d} but the part "
+                    "22 global ledger assigns it elsewhere or nowhere",
+                    ident=row.ident,
+                ))
+        if entry is not None and entry["count"] is not None:
+            if len(emitted_ids) != entry["count"]:
+                findings.append(Finding(
+                    "D-LED-001", FILE_22_DESIGN, line,
+                    f"part {num:02d}: corpus defines {len(emitted_ids)} "
+                    "proposed row(s) but the global ledger count says "
+                    f"{entry['count']}",
+                ))
+    if total22 is not None and len(rows) != total22:
+        findings.append(Finding(
+            "D-LED-001", FILE_22_DESIGN, 0,
+            f"corpus defines {len(rows)} proposed rows but the ledger "
+            f"Total row says {total22}",
+        ))
+    for row in sorted(rows, key=lambda r: r.ident):
+        ratified_row = ratified.get(row.ident)
+        if (ratified_row is not None
+                and "DESIGN" not in ratified_row.provenance_raw):
+            findings.append(Finding(
+                "D-LED-001", row.file, row.line,
+                f"{row.ident}: also defined in docs/specs "
+                f"({ratified_row.file}:{ratified_row.line}) without a DESIGN "
+                "ratification marker in its provenance",
+                ident=row.ident,
+            ))
+
+
+def check_test055(parts: list[DesignPart], rows: list[DesignRow],
+                  findings: list[Finding]) -> dict[str, Any]:
+    """AVUI-TEST-055 routing audit. (a) is enforced mechanically by
+    D-FLD-003; (b) and (c) findings are severity "routed" and never
+    fail the run."""
+    b_stats = {"acceptance_sections": 0, "candidate_lines": 0,
+               "flagged_lines": 0}
+    b_findings: list[Finding] = []
+    for part in sorted(parts, key=lambda p: p.number):
+        in_acceptance = False
+        in_fence = False
+        for lineno, line in enumerate(part.lines, 1):
+            if line.lstrip().startswith("```"):
+                in_fence = not in_fence
+            if re.match(r"^## ", line):
+                in_acceptance = line.startswith("## Acceptance")
+                if in_acceptance:
+                    b_stats["acceptance_sections"] += 1
+                continue
+            if not in_acceptance:
+                continue
+            candidate = (in_fence
+                          or bool(DESIGN_COMMAND_START_RE.match(line))
+                          or "gate" in line.lower()
+                          or "matrix entry" in line.lower())
+            if not candidate:
+                continue
+            b_stats["candidate_lines"] += 1
+            if (DESIGN_CI_RE.search(line)
+                    and not DESIGN_CI_STANCE_RE.search(line)):
+                b_stats["flagged_lines"] += 1
+                finding = Finding(
+                    "D-T055", part.name, lineno,
+                    "TEST-055(b): gate/command line names 'CI' — gates "
+                    "must be local, reproducible commands (ADR-0012; no CI)",
+                    quote=normalize_ws(line),
+                )
+                findings.append(finding)
+                b_findings.append(finding)
+    c_stats = {"rows_checked": len(rows), "satisfied": 0, "routed_rows": 0}
+    c_findings: list[Finding] = []
+    notes: dict[tuple[str, str], list[str]] = {}
+    for part in parts:
+        for line in part.masked:
+            for m in DESIGN_SHORT_ID_RE.finditer(line):
+                key = (part.name, f"{m.group(1)}-{m.group(2)}")
+                notes.setdefault(key, []).append(line)
+    for row in sorted(rows, key=lambda r: r.ident):
+        key = (row.file, f"{row.area}-{row.seq:03d}")
+        note_lines = notes.get(key, [])
+        if any(DESIGN_AC_TOKEN_RE.search(note) for note in note_lines):
+            c_stats["satisfied"] += 1
+        else:
+            c_stats["routed_rows"] += 1
+            finding = Finding(
+                "D-T055", row.file, row.line,
+                "TEST-055(c): acceptance notes name no AC family or minted "
+                "pack for this row (join/extend an AC family or mint a "
+                "pack; routed to author)",
+                ident=row.ident,
+            )
+            findings.append(finding)
+            c_findings.append(finding)
+    return {"b": b_stats, "c": c_stats,
+            "b_findings": b_findings, "c_findings": c_findings}
+
+
+def load_spec_governance(findings: list[Finding]) -> tuple[
+        Governance, dict[str, RequirementRow]]:
+    """Read docs/specs registries and ratified rows in-process. The passed
+    findings list is a throwaway: docs/specs defects never pollute
+    DESIGN-mode findings (the corpus is validated by the default mode)."""
+    specs_dir = DEFAULT_SPECS
+    if not specs_dir.is_dir():
+        raise SystemExit(f"docs/specs not found at {specs_dir}; the DESIGN "
+                         "audit reads its registries from there")
+    path00 = specs_dir / FILE_00
+    raw00 = path00.read_text(encoding="utf-8").splitlines()
+    masked00 = mask_fenced_blocks(raw00)
+    doc00 = DocFile(name=FILE_00, number=0, chapter=1, chapter_title="",
+                   sha256=hashlib.sha256(path00.read_bytes()).hexdigest())
+    for line in masked00:
+        m = CONTROL_LINE_RE.search(line)
+        if m:
+            doc00.control_version = m.group(1)
+            break
+    governance = parse_governance(doc00, masked00, findings)
+    docs: list[DocFile] = []
+    masked: dict[str, list[str]] = {}
+    for path in sorted(specs_dir.glob("*.md")):
+        if not re.fullmatch(r"\d{2}-[a-z0-9-]+\.md", path.name):
+            continue
+        raw = path.read_text(encoding="utf-8").splitlines()
+        docs.append(DocFile(
+            name=path.name, number=int(path.name[:2]),
+            chapter=int(path.name[:2]) + 1, chapter_title="",
+            sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        ))
+        masked[path.name] = mask_fenced_blocks(raw)
+    requirements, _matrix = parse_requirement_rows(docs, masked, findings)
+    return governance, {r.ident: r for r in requirements}
+
+
+def design_area_ledger(rows: list[DesignRow],
+                       findings: list[Finding]) -> list[dict[str, object]]:
+    rows_out: list[dict[str, object]] = []
+    by_area: dict[str, set[int]] = {}
+    for r in rows:
+        by_area.setdefault(r.area, set()).add(r.seq)
+    for area in sorted(by_area):
+        seqs = by_area[area]
+        gaps = sorted(set(range(min(seqs), max(seqs) + 1)) - seqs)
+        accepted = [f for f in findings
+                   if f.code == "D-ID-004" and f.area == area
+                   and f.accepted_by is not None]
+        rows_out.append({
+            "area": area,
+            "count": len(seqs),
+            "min_seq": min(seqs),
+            "max_seq": max(seqs),
+            "contiguous": not gaps,
+            "gaps": [list(run) for run in contiguous_runs(gaps)],
+            "accepted_gap_runs": len(accepted),
+        })
+    return rows_out
+
+
+def build_design_ledger(design_dir: Path, parts: list[DesignPart],
+                        rows: list[DesignRow], governance: Governance,
+                        findings: list[Finding], rules: list[ExceptionRule],
+                        keyword_stats: dict[str, int],
+                        ledger22: dict[int, dict[str, Any]],
+                        total22: int | None, claimed_areas: int | None,
+                        t055: dict[str, Any],
+                        stale_count: int) -> dict[str, Any]:
+    rows_by_file: dict[str, int] = {}
+    for row in rows:
+        rows_by_file[row.file] = rows_by_file.get(row.file, 0) + 1
+    emitted_by_part: dict[int, set[str]] = {}
+    for row in rows:
+        emitted_by_part.setdefault(int(row.file[:2]), set()).add(row.ident)
+    ledger: dict[str, Any] = {
+        "ledger_version": LEDGER_VERSION,
+        "tool": "scripts/audit_governance.py",
+        "tool_version": TOOL_VERSION,
+        "mode": "design",
+        "design_set": {
+            "directory": str(design_dir),
+            "content_sha256": hashlib.sha256("".join(sorted(
+                f"{p.name}:{p.sha256}\n" for p in parts)
+            ).encode("utf-8")).hexdigest(),
+            "files": [
+                {"file": p.name, "part": p.number, "sha256": p.sha256,
+                 "proposed_ids": rows_by_file.get(p.name, 0)}
+                for p in sorted(
+                    parts, key=lambda p: (p.number if p.number >= 0 else 99,
+                                          p.name))
+            ],
+            "reserved_absent_parts": list(DESIGN_RESERVED_PARTS),
+        },
+        "governance": {
+            "source": "docs/specs/00-governance.md",
+            "version": governance.version,
+            "areas": sorted(governance.areas),
+            "area_registry_lines": {
+                a: governance.areas[a] for a in sorted(governance.areas)
+            },
+            "verification_registry": [
+                {
+                    "phrase": p.phrase,
+                    "base": p.base,
+                    "method": p.method,
+                    "file": p.file,
+                    "line": p.line,
+                }
+                for _, p in sorted(governance.phrases.items())
+            ],
+            "release_applicability": list(governance.applicability),
+            "provenance_bounds": dict(sorted(governance.bounds.items())),
+        },
+        "requirements": [
+            {
+                "id": r.ident,
+                "area": r.area,
+                "seq": r.seq,
+                "status": "PROPOSED",
+                "file": r.file,
+                "line": r.line,
+                "statement": r.statement,
+                "verification": {
+                    "raw": r.verification_raw,
+                    "phrases": [
+                        {
+                            "phrase": p,
+                            "base": strip_parens(p),
+                            "method": governance.phrases[
+                                strip_parens(p)
+                            ].method,
+                        }
+                        for p in split_top_level(r.verification_raw)
+                        if strip_parens(p) in governance.phrases
+                    ],
+                },
+                "release_applicability": r.applicability,
+                "provenance": {"raw": r.provenance_raw},
+                "fields_complete": r.fields_complete,
+            }
+            for r in sorted(rows, key=lambda r: r.ident)
+        ],
+        "per_part_counts": {
+            f"{num:02d}": len(emitted_by_part[num])
+            for num in sorted(emitted_by_part)
+        },
+        "global_ledger_22": {
+            "per_part_counts": {
+                f"{num:02d}": ledger22[num]["count"]
+                for num in sorted(ledger22)
+            },
+            "total": total22,
+            "claimed_area_codes": claimed_areas,
+            "area_codes_observed": len({r.area for r in rows}),
+        },
+        "areas": design_area_ledger(rows, findings),
+        "keyword_binding": {
+            **keyword_stats,
+            "unbound": [
+                {
+                    "file": f.file,
+                    "line": f.line,
+                    "quote": f.quote,
+                    "accepted_by": f.accepted_by,
+                }
+                for f in sorted(findings, key=Finding.key)
+                if f.code == "D-KEY-001"
+            ],
+        },
+        "test055": {
+            "gate": "AVUI-TEST-055 (DESIGN/18-testing-devtools.md); ADR-0012",
+            "a_registered_vocabulary": {
+                "enforced_by": "D-FLD-003",
+                "findings": sum(1 for f in findings
+                               if f.code == "D-FLD-003"),
+                "accepted": sum(1 for f in findings
+                               if f.code == "D-FLD-003"
+                               and f.accepted_by is not None),
+            },
+            "b_local_gates": {
+                **t055["b"],
+                "findings": [
+                    {"file": f.file, "line": f.line, "quote": f.quote,
+                     "accepted_by": f.accepted_by}
+                    for f in t055["b_findings"]
+                ],
+            },
+            "c_acceptance_routing": {
+                **t055["c"],
+                "routed": [
+                    {"id": f.ident, "file": f.file, "line": f.line,
+                     "accepted_by": f.accepted_by}
+                    for f in t055["c_findings"]
+                ],
+            },
+            "severity": "routed",
+            "note": "Routed findings return to the owning part's author and "
+                    "never fail the run (TEST-055(d) renders them in the "
+                    "summary).",
+        },
+        "exceptions": [
+            {
+                "index": rule.index,
+                "check": rule.check,
+                "file": rule.file,
+                "id": rule.ident,
+                "quote": rule.quote,
+                "area": rule.area,
+                "seqs": [rule.seq_from, rule.seq_to] if rule.area else None,
+                "justification": rule.justification,
+                "disposition": rule.disposition,
+                "owner": rule.owner,
+                "matched_findings": sum(
+                    1 for f in findings if f.accepted_by == rule.index
+                ),
+                "stale": not any(
+                    f.accepted_by == rule.index for f in findings
+                ),
+            }
+            for rule in rules
+        ],
+        "findings": [
+            {
+                "code": f.code,
+                "severity": design_severity(f.code),
+                "file": f.file,
+                "line": f.line,
+                "id": f.ident,
+                "quote": f.quote,
+                "area": f.area,
+                "seqs": list(f.seqs) if f.seqs else None,
+                "message": f.message,
+                "accepted_by": f.accepted_by,
+            }
+            for f in sorted(findings, key=Finding.key)
+        ],
+    }
+    uncovered_errors = [f for f in findings
+                        if f.accepted_by is None
+                        and design_severity(f.code) == "error"]
+    routed = [f for f in findings
+              if f.accepted_by is None and design_severity(f.code) == "routed"]
+    ledger["summary"] = {
+        "design_files": len(parts),
+        "proposed_ids": len(rows),
+        "unique_ids": len({r.ident for r in rows}),
+        "checks_total": len(DESIGN_CHECKS),
+        "checks_failed": sorted({f.code for f in uncovered_errors}),
+        "findings_total": len(findings),
+        "findings_uncovered": len(uncovered_errors),
+        "routed_to_author": len(routed),
+        "accepted_findings": len(findings) - len(uncovered_errors)
+                              - len(routed),
+        "exceptions_total": len(rules),
+        "stale_exceptions": stale_count,
+        "result": ("pass" if not uncovered_errors and stale_count == 0
+                   else "fail"),
+    }
+    return ledger
+
+
+def render_design_summary(ledger: dict[str, Any]) -> str:
+    summary = ledger["summary"]
+    design_set = ledger["design_set"]
+    lines: list[str] = []
+    lines.append("# AVUI DESIGN-set governance audit — summary")
+    lines.append("")
+    lines.append(
+        f"Tool: `scripts/audit_governance.py` v{TOOL_VERSION}; "
+        f"ledger version {LEDGER_VERSION}; DESIGN corpus "
+        f"`{design_set['directory']}`; registries read in-process from "
+        f"`docs/specs/00-governance.md` (specification version "
+        f"`{ledger['governance']['version']}`)."
+    )
+    lines.append("")
+    lines.append(
+        f"Result: **{summary['result'].upper()}** — "
+        f"{summary['findings_total']} finding(s), "
+        f"{summary['accepted_findings']} accepted by explicit data "
+        f"exceptions, {summary['findings_uncovered']} uncovered, "
+        f"{summary['routed_to_author']} routed to authors "
+        "(AVUI-TEST-055 review gate; routed findings never fail the run), "
+        f"{summary['stale_exceptions']} stale exception(s)."
+    )
+    lines.append("")
+    lines.append("## Corpus")
+    lines.append("")
+    claimed = ledger["global_ledger_22"]["claimed_area_codes"]
+    observed = ledger["global_ledger_22"]["area_codes_observed"]
+    lines.append(
+        f"DESIGN set: {summary['design_files']} files — 16 numbered parts "
+        "(00, 01, 02, 10-22; parts 03-09 reserved-absent per the README) "
+        f"plus README.md — {summary['proposed_ids']} proposed IDs "
+        f"({summary['unique_ids']} unique) across {observed} area codes. "
+        f"Part 22's ledger total row claims {claimed} area codes; the "
+        "difference is recorded here as data, not checked."
+    )
+    lines.append("")
+    lines.append("| file | part | proposed IDs |")
+    lines.append("|---|---|---|")
+    for entry in design_set["files"]:
+        part = f"{entry['part']:02d}" if entry["part"] >= 0 else "—"
+        lines.append(f"| {entry['file']} | {part} | {entry['proposed_ids']} |")
+    lines.append("")
+    lines.append("## Check results")
+    lines.append("")
+    lines.append(
+        "| code | severity | title | findings | accepted | routed | "
+        "uncovered |")
+    lines.append("|---|---|---|---|---|---|---|")
+    findings = ledger["findings"]
+    for code, severity, title, _citation in DESIGN_CHECKS:
+        total = sum(1 for f in findings if f["code"] == code)
+        accepted = sum(1 for f in findings if f["code"] == code
+                       and f["accepted_by"] is not None)
+        routed = sum(1 for f in findings if f["code"] == code
+                     and f["accepted_by"] is None
+                     and severity == "routed")
+        uncovered = sum(1 for f in findings if f["code"] == code
+                         and f["accepted_by"] is None
+                         and severity != "routed")
+        lines.append(
+            f"| {code} | {severity} | {title} | {total} | {accepted} "
+            f"| {routed} | {uncovered} |"
+        )
+    lines.append("")
+    lines.append("## Routed to authors (AVUI-TEST-055 review gate)")
+    lines.append("")
+    lines.append(
+        "Routed findings never fail the audit. TEST-055(a) is enforced "
+        "mechanically by D-FLD-003 above; the findings below are the (b) "
+        "gates naming 'CI' (ADR-0012: gates are local, reproducible "
+        "commands) and (c) rows whose acceptance notes name neither an AC "
+        "family nor a minted pack. DESIGN 22 amendment 24: flagged rows "
+        "return to their authors, never waved through."
+    )
+    lines.append("")
+    routed_rows = [f for f in findings
+                   if f["accepted_by"] is None and f["severity"] == "routed"]
+    if not routed_rows:
+        lines.append(
+            "None. Every gate is local and every row carries an AC family "
+            "or pack citation.")
+    else:
+        lines.append("| file:line | id | message |")
+        lines.append("|---|---|---|")
+        for f in sorted(routed_rows,
+                       key=lambda f: (f["file"], f["line"], f["id"] or "")):
+            lines.append(
+                f"| {f['file']}:{f['line']} | {f['id'] or ''} "
+                f"| {f['message']} |"
+            )
+    lines.append("")
+    lines.append("## Accepted exceptions (explicit data, never silent)")
+    lines.append("")
+    lines.append(
+        "| # | check | location | disposition | owner | justification |")
+    lines.append("|---|---|---|---|---|---|")
+    for exc in ledger["exceptions"]:
+        location = exc["file"] or exc["id"] or exc["area"] or ""
+        if exc["area"]:
+            location = f"area {exc['area']} seqs {exc['seqs']}"
+        lines.append(
+            f"| {exc['index']} | {exc['check']} | {location} "
+            f"| {exc['disposition']} | {exc['owner']} "
+            f"| {exc['justification']} |"
+        )
+    lines.append("")
+    lines.append("## Uncovered findings")
+    lines.append("")
+    raw = [f for f in findings
+          if f["accepted_by"] is None and f["severity"] != "routed"]
+    if not raw:
+        lines.append("None. The audit passes on the current corpus.")
+    else:
+        lines.append("| code | file:line | id | message |")
+        lines.append("|---|---|---|---|")
+        for f in raw[:40]:
+            lines.append(
+                f"| {f['code']} | {f['file']}:{f['line']} "
+                f"| {f['id'] or ''} | {f['message']} |"
+            )
+        if len(raw) > 40:
+            lines.append(f"| … | | | {len(raw) - 40} more finding(s) |")
+    lines.append("")
+    lines.append(
+        "## Per-part proposed-ID counts vs the part 22 global ledger")
+    lines.append("")
+    lines.append("| part | corpus rows | ledger count | match |")
+    lines.append("|---|---|---|---|")
+    emitted = ledger["per_part_counts"]
+    ledger_counts = ledger["global_ledger_22"]["per_part_counts"]
+    for key in sorted(set(emitted) | set(ledger_counts)):
+        corpus_n = emitted.get(key)
+        ledger_n = ledger_counts.get(key)
+        if corpus_n is None:
+            match = "no rows in corpus"
+        elif ledger_n is None:
+            match = "no ledger row"
+        else:
+            match = "true" if corpus_n == ledger_n else "false"
+        lines.append(
+            f"| {key} | {corpus_n if corpus_n is not None else '—'} "
+            f"| {ledger_n if ledger_n is not None else '—'} | {match} |")
+    total22 = ledger["global_ledger_22"]["total"]
+    lines.append(
+        f"| **Total** | {summary['proposed_ids']} | {total22} | "
+        f"{'true' if summary['proposed_ids'] == total22 else 'false'} |")
+    lines.append("")
+    lines.append("## Per-area sequence ledger")
+    lines.append("")
+    lines.append("| area | count | min | max | contiguous | gaps |")
+    lines.append("|---|---|---|---|---|---|")
+    for area in ledger["areas"]:
+        gaps = ("; ".join(f"{run[0]:03d}..{run[-1]:03d}"
+                            for run in area["gaps"]) or "—")
+        lines.append(
+            f"| {area['area']} | {area['count']} | {area['min_seq']:03d} "
+            f"| {area['max_seq']:03d} | {str(area['contiguous']).lower()} "
+            f"| {gaps} |"
+        )
+    lines.append("")
+    lines.append(
+        "Deterministic output: byte-stable for a given corpus and "
+        "docs/specs registry state; no timestamps. Regenerate with "
+        "`python3 scripts/audit_governance.py --design <DIR>` after any "
+        "DESIGN requirement-row change (AVUI-D-21.10; AGT-032)."
+    )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def audit_design(design_dir: Path,
+                exceptions_path: Path) -> tuple[dict[str, Any], str]:
+    findings: list[Finding] = []
+    if not design_dir.is_dir():
+        raise SystemExit(f"DESIGN directory not found: {design_dir}")
+    parts = parse_design_set(design_dir, findings)
+    spec_findings: list[Finding] = []
+    governance, ratified = load_spec_governance(spec_findings)
+    rows = parse_design_rows(parts, findings)
+    check_design_ids(rows, governance, findings)
+    check_design_fields(rows, governance, ratified, findings)
+    keyword_stats = check_design_keywords(parts, findings)
+    ledger22, total22, claimed_areas = parse_global_ledger(parts, findings)
+    check_design_ledger(rows, ledger22, total22, ratified, findings)
+    t055 = check_test055(parts, rows, findings)
+    rules = load_exceptions(exceptions_path, findings,
+                           missing_code="D-EXC-001",
+                           missing_file=exceptions_path.name)
+    stale_count, findings = apply_exceptions(findings, rules,
+                                             exceptions_path.name,
+                                             stale_code="D-EXC-001")
+    ledger = build_design_ledger(design_dir, parts, rows, governance, findings,
+                               rules, keyword_stats, ledger22, total22,
+                               claimed_areas, t055, stale_count)
+    return ledger, render_design_summary(ledger)
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
@@ -1581,40 +2684,83 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--specs", type=Path, default=DEFAULT_SPECS,
                         help="specification master-set directory")
-    parser.add_argument("--exceptions", type=Path, default=DEFAULT_EXCEPTIONS,
-                        help="accepted-exceptions data file (JSON)")
-    parser.add_argument("--output-json", type=Path, default=DEFAULT_LEDGER,
-                        help="machine-readable requirement ledger output path")
-    parser.add_argument("--output-summary", type=Path, default=DEFAULT_SUMMARY,
-                        help="human-readable summary output path")
+    parser.add_argument("--design", type=Path, default=None, metavar="DIR",
+                        help="audit the DESIGN authoring corpus at DIR "
+                             "instead of the docs/specs master set")
+    parser.add_argument("--exceptions", type=Path, default=None,
+                        help="accepted-exceptions data file (default: "
+                             "scripts/governance_audit_exceptions.json; "
+                             "scripts/design_audit_exceptions.json with "
+                             "--design)")
+    parser.add_argument("--design-exceptions", type=Path, default=None,
+                        help="accepted-exceptions data file for DESIGN mode "
+                             "(default: scripts/design_audit_exceptions"
+                             ".json)")
+    parser.add_argument("--output-json", type=Path, default=None,
+                        help="machine-readable ledger output path "
+                             "(default: docs/audit/requirement-ledger.json; "
+                             "docs/audit/design-requirement-ledger.json "
+                             "with --design)")
+    parser.add_argument("--output-summary", type=Path, default=None,
+                        help="human-readable summary output path "
+                             "(default: docs/audit/governance-summary.md; "
+                             "docs/audit/design-governance-summary.md "
+                             "with --design)")
     parser.add_argument("--no-write", action="store_true",
                         help="do not write outputs; audit only")
     parser.add_argument("--quiet", action="store_true",
                         help="print nothing on success")
     args = parser.parse_args(argv)
 
-    ledger, summary = audit(args.specs, args.exceptions)
+    if args.design is not None:
+        exceptions = (args.design_exceptions or args.exceptions
+                      or DEFAULT_DESIGN_EXCEPTIONS)
+        output_json = args.output_json or DEFAULT_DESIGN_LEDGER
+        output_summary = args.output_summary or DEFAULT_DESIGN_SUMMARY
+        ledger, summary = audit_design(args.design, exceptions)
+        mode = "design"
+    else:
+        exceptions = args.exceptions or DEFAULT_EXCEPTIONS
+        output_json = args.output_json or DEFAULT_LEDGER
+        output_summary = args.output_summary or DEFAULT_SUMMARY
+        ledger, summary = audit(args.specs, exceptions)
+        mode = "default"
+
     result = ledger["summary"]["result"]
     if not args.no_write:
-        args.output_json.parent.mkdir(parents=True, exist_ok=True)
-        args.output_summary.parent.mkdir(parents=True, exist_ok=True)
-        args.output_json.write_text(
+        output_json.parent.mkdir(parents=True, exist_ok=True)
+        output_summary.parent.mkdir(parents=True, exist_ok=True)
+        output_json.write_text(
             json.dumps(ledger, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
-        args.output_summary.write_text(summary, encoding="utf-8")
-    uncovered_list = uncovered_in(ledger)
+        output_summary.write_text(summary, encoding="utf-8")
+    uncovered_list = uncovered_in(ledger, include_routed=mode != "design")
+    prefix = ("design governance audit" if mode == "design"
+              else "governance audit")
     if result == "pass":
         if not args.quiet:
-            print(f"governance audit: PASS "
-                  f"({ledger['summary']['requirements']} requirements, "
-                  f"{ledger['summary']['findings_total']} findings, "
-                  f"{ledger['summary']['accepted_findings']} accepted by "
-                  f"explicit exceptions)")
+            if mode == "design":
+                print(f"design governance audit: PASS "
+                      f"({ledger['summary']['proposed_ids']} proposed "
+                      "IDs, "
+                      f"{ledger['summary']['findings_total']} findings, "
+                      f"{ledger['summary']['accepted_findings']} accepted "
+                      "by explicit exceptions, "
+                      f"{ledger['summary']['routed_to_author']} routed "
+                      "to authors)")
+            else:
+                print(f"governance audit: PASS "
+                      f"({ledger['summary']['requirements']} "
+                      "requirements, "
+                      f"{ledger['summary']['findings_total']} findings, "
+                      f"{ledger['summary']['accepted_findings']} accepted "
+                      "by explicit exceptions)")
         return 0
-    print(f"governance audit: FAIL "
-          f"({ledger['summary']['findings_uncovered']} uncovered finding(s), "
-          f"{ledger['summary']['stale_exceptions']} stale exception(s))",
+    print(f"{prefix}: FAIL "
+          f"({ledger['summary']['findings_uncovered']} uncovered "
+          f"finding(s), {ledger['summary']['stale_exceptions']} stale "
+          "exception(s))",
           file=sys.stderr)
     for finding in uncovered_list[:40]:
         location = f"{finding['file']}:{finding['line']}"
@@ -1626,10 +2772,12 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
-def uncovered_in(ledger: dict[str, Any]) -> list[dict[str, Any]]:
+def uncovered_in(ledger: dict[str, Any],
+                 include_routed: bool = True) -> list[dict[str, Any]]:
     return [
         f for f in ledger["findings"]
         if f["accepted_by"] is None
+        and (include_routed or f.get("severity") != "routed")
     ]
 
 

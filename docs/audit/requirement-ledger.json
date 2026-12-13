@@ -4,114 +4,114 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "0129944e51caa1486ffa93b657e08746bc1bb05768592627973820f0dbbc5f86",
+    "content_sha256": "532cad06add1e17b6b4c123f5b4a285d5b4a123121bb15068a83b3d4129f5ca6",
     "files": [
       {
         "file": "00-governance.md",
         "chapter": 1,
         "chapter_title": "1. Governance, Conventions, and Requirement Traceability",
-        "sha256": "70ab4884018750590a9c7a83b218f634b2ff8e3b1ec383a8ca71b5630e88e5f5"
+        "sha256": "a1c58447313987258d7b055da7780829a13f2c174c86fd6ca222072a86189aee"
       },
       {
         "file": "01-vision-usecases.md",
         "chapter": 2,
         "chapter_title": "2. Vision, Use Cases, and Product Scope",
-        "sha256": "fedde5bc743df698ae50f0e62eb3594ca58bb16bf9394c5b0a06f51e4258076a"
+        "sha256": "bb4e74f7d98f4a161110537d6d006bbf1efb59e049a1810e36e7baf9b7398a64"
       },
       {
         "file": "02-concepts-model.md",
         "chapter": 3,
         "chapter_title": "3. Terminology and Conceptual Model",
-        "sha256": "99842967d6d65f8bf66b57e48f1d8df447d6700d48d7dd6e75ac8e3b271636ab"
+        "sha256": "1cb1047393e8901e146eb67ea2d6dc99caba1916550c2f0c09606e9b554c31a8"
       },
       {
         "file": "03-runtime-architecture.md",
         "chapter": 4,
         "chapter_title": "4. Runtime Architecture, Lifecycle, and Concurrency",
-        "sha256": "500eb4cec50de31912d0e9286cc51319f1fb485d8b5853b8227716f1d68ae3cd"
+        "sha256": "c1469c869f38462af071ba081fc56f81fba18518c2ba1f4ce6c1fa1ceb6081a4"
       },
       {
         "file": "04-rendering-layout-input.md",
         "chapter": 5,
         "chapter_title": "5. Rendering, Text, Layout, Focus, and Input",
-        "sha256": "0b8eed3af01d97290bad82170af63bc2ac3995f308aa3241410236ad5c3d7af3"
+        "sha256": "f43bbb010d5aae35aad361c51f9991d0bce3a2721004ee00ecfe663286763d9c"
       },
       {
         "file": "05-widget-catalog.md",
         "chapter": 6,
         "chapter_title": "6. Widget and Container Catalog",
-        "sha256": "ed9f2a7ae6dc042e66c3de5f28c37ceed9b41d285eb167744772e35f29d293aa"
+        "sha256": "cda849d874b73fecb22a55be84b24fcdbdae6fbe3c80cb8158d3b0f76d4ea5fd"
       },
       {
         "file": "06-data-command-sources.md",
         "chapter": 7,
         "chapter_title": "7. Data Sources, Command Integration, Models, and Bindings",
-        "sha256": "11ec483f9c9704f3a4a1dc7ab6e480cbd93db7db14ddc0799a1fffe8b15ed261"
+        "sha256": "57193b2dbd2630d27b307644c9dd988ecf9584cf63813b5765ee89095e79e335"
       },
       {
         "file": "07-declarative-cli.md",
         "chapter": 8,
         "chapter_title": "8. Declarative YAML/JSON Schema and CLI",
-        "sha256": "4ad0c90772639af9b61119e7f062ccb962b14c21929ba07a8b4d57df77ccb20f"
+        "sha256": "f490e798119000060746a1ca475ec986e6440e229071849bc6d8fd98b25e0a36"
       },
       {
         "file": "08-tags-selectors.md",
         "chapter": 9,
         "chapter_title": "9. Tags, Selectors, and Group Operations",
-        "sha256": "ee6657d37d3f9e89fc69fd73a6c748686880d06df5597c4d2d2dc712f4a6b9ed"
+        "sha256": "89747b12cc985fc170337a14deb244ec4dd719aca617fb1c9a3cecc69ef05ebc"
       },
       {
         "file": "09-agent-repl-profile.md",
         "chapter": 10,
         "chapter_title": "10. Agent Harness and REPL Profile",
-        "sha256": "d62412d25cb5c98d61ebc18617b8f794d243ef043ea3897ce75d9938df3b025c"
+        "sha256": "64c3eae1709776622a46d09c85f815f109bbedb3d6f0b4d6fdd5982ff9b62620"
       },
       {
         "file": "10-agent-control-protocols.md",
         "chapter": 11,
         "chapter_title": "11. External Agent Control: MCP and AHP",
-        "sha256": "80150b485d2dd0b0386e2ce5c956dc8993c7b1443a7acbe8d246c37afc094b2b"
+        "sha256": "0dc765619407f6c4302667092de4f09c850f99f30cbc3c90bd601ba2b7f47a17"
       },
       {
         "file": "11-cpp-implementation.md",
         "chapter": 12,
         "chapter_title": "12. C++17+ Implementation Specification",
-        "sha256": "5461f5b0ec6eb7bd29d56ab512457643265ab854fd2587dfd81144b1c7de2fe2"
+        "sha256": "3cd6c3f55def6d27cf2020535be023dc19f5124e20b8ddd45e3e3885ed394b11"
       },
       {
         "file": "12-python-implementation.md",
         "chapter": 13,
         "chapter_title": "13. Python 3.11+ Implementation Specification",
-        "sha256": "cb2128d113d921746d5210beecd4d72b8d76134bb1eb6bc8a99aeffa5442f8a8"
+        "sha256": "d9c399dcca6c54274edcb8fa605a54e0e281fd54a54324ad56e5a9579742df54"
       },
       {
         "file": "13-persistence-plugins-observability.md",
         "chapter": 14,
         "chapter_title": "14. Persistence, Plugins, Observability, and Developer Experience",
-        "sha256": "721f53318cf69b781aff69be056a4e6b691e520381ff0bd6f4a84feee486727e"
+        "sha256": "38ebbddea088af07a2e84d986ed1f51fb7f14a80e097c0c089a0b929fc5cbebb"
       },
       {
         "file": "14-quality-security-portability.md",
         "chapter": 15,
         "chapter_title": "15. Quality Attributes, Security, Accessibility, and Portability",
-        "sha256": "b8ff0b1bb6f9d34cc919634288ded38e047489dff05a4c587b30f956a94fa2df"
+        "sha256": "c27ee08b265ed2b0d7caa1edc06ff0da7efa498f07dd784f94208c12dadb36b6"
       },
       {
         "file": "15-acceptance-roadmap-migration.md",
         "chapter": 16,
         "chapter_title": "16. Acceptance, Roadmap, and Migration",
-        "sha256": "9bfe816fc640b8193154c90e68c87458f275d7b7049d23b1144a48dceaa06bef"
+        "sha256": "75541b97e965cf8c4cece6b8b75e9ac119bf3007e6fee377c7d45beb0efdba42"
       },
       {
         "file": "16-appendices.md",
         "chapter": 17,
         "chapter_title": "17. Appendices",
-        "sha256": "cffbf37246e129c257ebf624db2371a315b10b10edf8c4efcb9e3220ff4ad466"
+        "sha256": "16684c8df6a3c6269d87ca1039254be7538c6b29f491a33d57d70bfa4203327f"
       }
     ]
   },
   "governance": {
-    "version": "1.0.0-draft.0",
+    "version": "1.0.0-draft.1",
     "areas": [
       "A11Y",
       "ABI",
@@ -412,9 +412,9 @@
     },
     {
       "area": "API",
-      "count": 5,
+      "count": 6,
       "min_seq": 1,
-      "max_seq": 5,
+      "max_seq": 6,
       "contiguous": true,
       "gaps": [],
       "accepted_gap_runs": 0
@@ -493,9 +493,9 @@
     },
     {
       "area": "DOC",
-      "count": 15,
+      "count": 20,
       "min_seq": 1,
-      "max_seq": 15,
+      "max_seq": 20,
       "contiguous": true,
       "gaps": [],
       "accepted_gap_runs": 0
@@ -1212,7 +1212,7 @@
       "area": "ABI",
       "seq": 11,
       "file": "11-cpp-implementation.md",
-      "line": 206,
+      "line": 207,
       "section": "12.3.2",
       "statement": "The Rust binding MUST be delivered as a generated `avui-sys` FFI crate plus a safe wrapper encoding handle ownership in types, with all `unsafe` code confined to the FFI crate.",
       "verification": {
@@ -1241,7 +1241,7 @@
       "area": "ABI",
       "seq": 12,
       "file": "11-cpp-implementation.md",
-      "line": 207,
+      "line": 208,
       "section": "12.3.2",
       "statement": "The Go binding MUST offer both a cgo in-process module and a pure-Go module over `avui-host`, and MUST document the pure-Go host binding as the recommended default for isolation-sensitive applications.",
       "verification": {
@@ -1270,7 +1270,7 @@
       "area": "ABI",
       "seq": 13,
       "file": "11-cpp-implementation.md",
-      "line": 208,
+      "line": 209,
       "section": "12.3.2",
       "statement": "The C# binding MUST bind over `avui_c` via P/Invoke with `SafeHandle`-based handle ownership and MUST map structured error objects to typed exceptions.",
       "verification": {
@@ -1294,7 +1294,7 @@
       "area": "ABI",
       "seq": 14,
       "file": "11-cpp-implementation.md",
-      "line": 209,
+      "line": 210,
       "section": "12.3.2",
       "statement": "The Swift binding MUST bind via C interop over the generated C header with ARC-managed wrappers, and MUST NOT require consumers to call raw destroy functions.",
       "verification": {
@@ -1318,7 +1318,7 @@
       "area": "ABI",
       "seq": 15,
       "file": "11-cpp-implementation.md",
-      "line": 221,
+      "line": 222,
       "section": "12.3.3",
       "statement": "`avui-host` MUST use the framed envelope of [file 03, Schema 4.1] verbatim and MUST carry control-plane operation envelopes of [file 10, Schema 11.1] in `HOST_OP` frames; it MUST NOT define additional framing, envelope fields, or wire formats, and MUST NOT tunnel MCP/AHP wire formats.",
       "verification": {
@@ -1347,7 +1347,7 @@
       "area": "ABI",
       "seq": 16,
       "file": "11-cpp-implementation.md",
-      "line": 222,
+      "line": 223,
       "section": "12.3.3",
       "statement": "On `avui-host` crash or protocol violation the embedding side MUST receive structured `host.lost` errors on all outstanding operations with its own process state unaffected; on transport closure `avui-host` MUST shut down and restore any owned terminal within the worker-join shutdown grace of [file 03, §4.3.3] (default 3 s), a lifecycle grace distinct from the RAT §10 post-cancellation-grace shutdown ceiling (≤ 2 s).",
       "verification": {
@@ -2584,6 +2584,35 @@
       "release_applicability": "core-1.0",
       "provenance": {
         "raw": "[SRC-C C-01, D-34, N-07]"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-API-006",
+      "area": "API",
+      "seq": 6,
+      "file": "11-cpp-implementation.md",
+      "line": 185,
+      "section": "12.3.1",
+      "statement": "Every new public symbol introduced by a DESIGN-ratified feature MUST enter its runtime's api-surface manifest classified provisional in the same change set, with reference documents regenerated; promotion to stable MUST require both-runtime evidence; a feature whose manifest, profile-allowlist, or doctor/inspector surface is not updated in the same change set MUST NOT be marked Done.",
+      "verification": {
+        "raw": "API surface inspection; Specification review",
+        "phrases": [
+          {
+            "phrase": "API surface inspection",
+            "base": "API surface inspection",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "retained item 153; D-05; ratified from DESIGN 01 (2026-12-12)"
       },
       "tombstone": null
     },
@@ -5110,7 +5139,7 @@
       "area": "CPP",
       "seq": 20,
       "file": "11-cpp-implementation.md",
-      "line": 252,
+      "line": 253,
       "section": "12.4.2",
       "statement": "The C++ runtime MUST expose explicit `run_loop`, `post_to_ui`, and `spawn_worker` primitives with no hidden global event loop and no implicitly started threads; `post_to_ui` MUST be the only cross-thread path into UI state and MUST be bounded with explicit overflow policy.",
       "verification": {
@@ -5139,7 +5168,7 @@
       "area": "CPP",
       "seq": 21,
       "file": "11-cpp-implementation.md",
-      "line": 253,
+      "line": 254,
       "section": "12.4.2",
       "statement": "Worker lifetimes MUST attach to the scope/cancellation tree of [file 03, §4.4.2–4.4.3], and asynchronous completions (futures at C++17, coroutines where available) MUST complete on the runtime queue via `post_to_ui`, never directly on a worker.",
       "verification": {
@@ -5168,7 +5197,7 @@
       "area": "CPP",
       "seq": 22,
       "file": "11-cpp-implementation.md",
-      "line": 254,
+      "line": 255,
       "section": "12.4.2",
       "statement": "The C++ API MUST enforce the single-writer invariant by construction (output transaction reachable only from runtime-context objects) and MUST assert writer-thread affinity on canvas/output access in debug and test builds; widget-owned terminal threads MUST NOT be expressible through the public API.",
       "verification": {
@@ -5202,7 +5231,7 @@
       "area": "CPP",
       "seq": 23,
       "file": "11-cpp-implementation.md",
-      "line": 255,
+      "line": 256,
       "section": "12.4.2",
       "statement": "The C++ build MUST ship headless, direct ANSI/VT, and Windows Console/ConPTY/VT backends plus an optional ncurses/terminfo backend, all consuming the same DisplayList diff transaction and all exposing the capability profile of [file 04, Schema 5.1] as `avui.caps/v1`.",
       "verification": {
@@ -5231,7 +5260,7 @@
       "area": "CPP",
       "seq": 24,
       "file": "11-cpp-implementation.md",
-      "line": 256,
+      "line": 257,
       "section": "12.4.2",
       "statement": "The Windows backend MUST prefer VT processing with a documented legacy-console fallback, MUST use job objects for process-tree supervision and console input events for resize/mouse, and MUST NOT assume POSIX signal semantics.",
       "verification": {
@@ -5260,7 +5289,7 @@
       "area": "CPP",
       "seq": 25,
       "file": "11-cpp-implementation.md",
-      "line": 257,
+      "line": 258,
       "section": "12.4.2",
       "statement": "The ncurses/terminfo backend MUST be a separate build option; no core, render, or config target MUST link curses, and no other backend MUST require curses state.",
       "verification": {
@@ -5289,7 +5318,7 @@
       "area": "CPP",
       "seq": 26,
       "file": "11-cpp-implementation.md",
-      "line": 275,
+      "line": 276,
       "section": "12.5.2",
       "statement": "The MCP and AHP adapters MUST be delivered as separate C++ build targets (`avui_mcp`, `avui_ahp`) depending only on the protocol-neutral control-plane API, and MUST be disabled by default at runtime.",
       "verification": {
@@ -5318,7 +5347,7 @@
       "area": "CPP",
       "seq": 27,
       "file": "11-cpp-implementation.md",
-      "line": 276,
+      "line": 277,
       "section": "12.5.2",
       "statement": "A minimal embedded build MUST exclude `avui_mcp` and `avui_ahp` entirely at link time, and the remaining targets MUST build and pass the full parity corpus and ABI conformance with the adapters absent.",
       "verification": {
@@ -5347,7 +5376,7 @@
       "area": "CPP",
       "seq": 28,
       "file": "11-cpp-implementation.md",
-      "line": 277,
+      "line": 278,
       "section": "12.5.2",
       "statement": "The C++ implementation MUST execute the shared parity suite — identical headless scenarios, config files, golden display lists, Unicode corpus, parser corpus, and acceptance scenarios as AVUI/Python — from the shared artifact set, reporting results against the same scenario identifiers.",
       "verification": {
@@ -5376,7 +5405,7 @@
       "area": "CPP",
       "seq": 29,
       "file": "11-cpp-implementation.md",
-      "line": 278,
+      "line": 279,
       "section": "12.5.2",
       "statement": "Any behavioral difference between the C++ and Python parity runs MUST be declared as a capability difference in the capability profile (and the file 10 cross-language profile where applicable); an undocumented divergence MUST be treated as a conformance failure.",
       "verification": {
@@ -5405,7 +5434,7 @@
       "area": "CPP",
       "seq": 30,
       "file": "11-cpp-implementation.md",
-      "line": 279,
+      "line": 280,
       "section": "12.5.2",
       "statement": "Parity-suite agreement (same control model, schemas, capability IDs, errors, and conformance results across both implementations) MUST gate the stable 1.0 release, and CI MUST block changes that reduce agreement.",
       "verification": {
@@ -7488,7 +7517,7 @@
       "area": "DOC",
       "seq": 12,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 930,
+      "line": 936,
       "section": "16.4.1",
       "statement": "The reference application set of Table 16.14 MUST ship as executable examples in both language realizations and MUST build and run headlessly in CI, per the executable-examples rule AVUI-MAINT-003.",
       "verification": {
@@ -7512,7 +7541,7 @@
       "area": "DOC",
       "seq": 13,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 931,
+      "line": 937,
       "section": "16.4.1",
       "statement": "Each reference application MUST name the scenario families it exercises, and each MUST be cited by at least one acceptance scenario, tutorial, or chapter example so that no reference application is untested documentation.",
       "verification": {
@@ -7536,7 +7565,7 @@
       "area": "DOC",
       "seq": 14,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 932,
+      "line": 938,
       "section": "16.4.1",
       "statement": "The documentation set MUST comprise a README, a usage guide, the widget reference, the declarative schema reference, an extension/plugin guide, a security-posture document, and migration notes — the legacy documentation baseline expanded for C++, Python, bindings, and the agent harness.",
       "verification": {
@@ -7560,7 +7589,7 @@
       "area": "DOC",
       "seq": 15,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 933,
+      "line": 939,
       "section": "16.4.1",
       "statement": "Public API reference documentation MUST be generated from, or checked against, the shipped API surface of each implementation, and divergence between documented and shipped signatures MUST fail the documentation build.",
       "verification": {
@@ -7581,6 +7610,141 @@
       "release_applicability": "staged-1.0",
       "provenance": {
         "raw": "retained item 141"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-DOC-016",
+      "area": "DOC",
+      "seq": 16,
+      "file": "00-governance.md",
+      "line": 223,
+      "section": "1.3.1",
+      "statement": "Every avui/DESIGN feature part MUST state, before its gap analysis, which parity layer each proposed capability is benchmarked against — rendering/text against rich, input/editing against python-prompt-toolkit, app-framework against textual, per the cross-layer assignments of DESIGN 01 — and MUST cite the upstream version pins in its header.",
+      "verification": {
+        "raw": "Specification review",
+        "phrases": [
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "retained item 153; D-34; ratified from DESIGN 01 (2026-12-12)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-DOC-017",
+      "area": "DOC",
+      "seq": 17,
+      "file": "00-governance.md",
+      "line": 224,
+      "section": "1.3.1",
+      "statement": "For every proposed capability, the owning part MUST record a MIRROR or INVENT decision naming the mirrored reference contract or the native justification, a dual-runtime cost line, the ten-invariant filter check, and the deterministic-testability consequence; an INVENT decision MUST cite one of: an invariant violated by the upstream shape, a documented upstream wart, parity-proof difficulty across runtimes, or consumer demand.",
+      "verification": {
+        "raw": "Specification review; Traceability-matrix audit",
+        "phrases": [
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Traceability-matrix audit",
+            "base": "Traceability-matrix audit",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "retained item 153; D-34; ratified from DESIGN 01 (2026-12-12)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-DOC-018",
+      "area": "DOC",
+      "seq": 18,
+      "file": "00-governance.md",
+      "line": 225,
+      "section": "1.3.1",
+      "statement": "Every deliberate non-adoption MUST be recorded in the owning part with its reason and a revisit trigger; a non-goal silently dropped from a part's scope MUST be treated as a drafting defect.",
+      "verification": {
+        "raw": "Specification review",
+        "phrases": [
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "retained item 153; ratified from DESIGN 01 (2026-12-12)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-DOC-019",
+      "area": "DOC",
+      "seq": 19,
+      "file": "00-governance.md",
+      "line": 226,
+      "section": "1.3.1",
+      "statement": "A DESIGN-proposed feature MUST satisfy all twelve quality-bar rows of DESIGN 01 before its progress-matrix row may become Done: both-runtime tests, byte-stable shared corpora, headless goldens, record/replay where the feature touches data streams, regenerated references, an accurate per-ID matrix row, ADR-0010/0011 ceilings, degradation-ladder rows, keyboard-only operability, enumerated structured failures with fatal-propagation and teardown tests, capability-truth manifest/profile/doctor updates, and local-only verification.",
+      "verification": {
+        "raw": "Traceability-matrix audit; Specification review",
+        "phrases": [
+          {
+            "phrase": "Traceability-matrix audit",
+            "base": "Traceability-matrix audit",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "retained items 4, 27, 151, 153; D-34; ratified from DESIGN 01 (2026-12-12)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-DOC-020",
+      "area": "DOC",
+      "seq": 20,
+      "file": "00-governance.md",
+      "line": 227,
+      "section": "1.3.1",
+      "statement": "Ratification of a DESIGN part MUST assign provenance to every proposed row (orphan rows MUST NOT merge, per AVUI-DOC-005) and MUST be preceded by an accepted ADR for any change that reopens a ratified decision or correction, revises a performance ceiling, adds a new public API family, extends the requirement-area registry, or changes platform or verification scope; semantic changes deprecate affected IDs in place and issue new IDs per the governance lifecycle.",
+      "verification": {
+        "raw": "Specification review; Traceability-matrix audit",
+        "phrases": [
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Traceability-matrix audit",
+            "base": "Traceability-matrix audit",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "retained item 153; [RAT §1]; ratified from DESIGN 01 (2026-12-12)"
       },
       "tombstone": null
     },
@@ -8495,11 +8659,11 @@
       "section": "15.3.2",
       "statement": "Under `LC_ALL=C` and non-UTF-8 locales the framework MUST run correctly with ASCII-degraded glyphs and fallback messages.",
       "verification": {
-        "raw": "CI matrix entry (`LC_ALL=C`); Acceptance scenario run",
+        "raw": "Backend conformance suite (`LC_ALL=C` entry); Acceptance scenario run",
         "phrases": [
           {
-            "phrase": "CI matrix entry (`LC_ALL=C`)",
-            "base": "CI matrix entry",
+            "phrase": "Backend conformance suite (`LC_ALL=C` entry)",
+            "base": "Backend conformance suite",
             "method": "Test"
           },
           {
@@ -8906,7 +9070,7 @@
       "area": "MAINT",
       "seq": 16,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 896,
+      "line": 902,
       "section": "16.3.1",
       "statement": "The nine-phase roadmap of Table 16.12 MUST be executed in phase order; a phase MUST NOT be declared complete until its exit criteria are evidenced by passing artifacts recorded in the traceability matrix.",
       "verification": {
@@ -8930,7 +9094,7 @@
       "area": "MAINT",
       "seq": 17,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 897,
+      "line": 903,
       "section": "16.3.1",
       "statement": "Each phase-gate review MUST record entry-criteria confirmation, exit-criteria evidence with artifact references, and the affected master files in the release journal.",
       "verification": {
@@ -8954,7 +9118,7 @@
       "area": "MAINT",
       "seq": 18,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 898,
+      "line": 904,
       "section": "16.3.1",
       "statement": "Scope discovered during a phase MUST enter through the inventory/ADR process of [file 00, §1.2.3] with new canonical IDs; it MUST NOT be absorbed silently into existing requirement rows.",
       "verification": {
@@ -8978,7 +9142,7 @@
       "area": "MAINT",
       "seq": 19,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 899,
+      "line": 905,
       "section": "16.3.1",
       "statement": "Phases 1–4 (pure core through models/tables) MUST complete before process-isolation hardening of providers begins, realizing the single-process-first sequencing rationale of [SRC-B §17].",
       "verification": {
@@ -9002,7 +9166,7 @@
       "area": "MAINT",
       "seq": 20,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 900,
+      "line": 906,
       "section": "16.3.1",
       "statement": "Phase 9 (hardening/release) MUST include execution of the release qualification checklist of [file 14, §15.5] in both implementations, with results recorded against requirement IDs per AVUI-TEST-009.",
       "verification": {
@@ -9031,7 +9195,7 @@
       "area": "MAINT",
       "seq": 21,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 987,
+      "line": 993,
       "section": "16.5.1",
       "statement": "The migration mapping of Table 16.16 MUST be normative for migrations from original AVUI and AVUI2: migration preserves user intent and data where feasible and MUST NOT preserve implementation accidents.",
       "verification": {
@@ -9060,7 +9224,7 @@
       "area": "MAINT",
       "seq": 22,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 988,
+      "line": 994,
       "section": "16.5.1",
       "statement": "`avui config migrate` MUST recognize both demonstrated AVUI2 YAML dialects — the serialized window-layout form and the runnable system-monitor form — MUST identify the source dialect, and MUST emit `avui.app/v1` output plus a migration report with confidence ratings and enumerated manual actions.",
       "verification": {
@@ -9089,7 +9253,7 @@
       "area": "MAINT",
       "seq": 23,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 989,
+      "line": 995,
       "section": "16.5.1",
       "statement": "The migrator MUST quarantine commands requiring a shell for manual security review and MUST NOT carry `shell: true` forward silently into migrated documents.",
       "verification": {
@@ -9113,7 +9277,7 @@
       "area": "MAINT",
       "seq": 24,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 990,
+      "line": 996,
       "section": "16.5.1",
       "statement": "Non-serializable callbacks and unresolved behaviors in legacy documents MUST be reported as manual actions in the migration report; they MUST NOT be silently dropped or serialized as callables.",
       "verification": {
@@ -9137,7 +9301,7 @@
       "area": "MAINT",
       "seq": 25,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 991,
+      "line": 997,
       "section": "16.5.1",
       "statement": "A compatibility shim (the `avui.compat` package or C++ compatibility header), when provided, MUST emit deprecation warnings, MUST delegate to the replacement mechanisms of Table 16.16, MUST NOT reintroduce the unsafe patterns of Table 16.17, and MUST carry a documented support and removal horizon.",
       "verification": {
@@ -9161,7 +9325,7 @@
       "area": "MAINT",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 992,
+      "line": 998,
       "section": "16.5.1",
       "statement": "The unsafe legacy patterns of Table 16.17 — widget-owned rendering threads, broadcast events as a substitute for focus routing, serialized callables, shell-by-default execution, and direct curses coupling — MUST NOT be reintroduced by migration tooling, shims, or migrated documents.",
       "verification": {
@@ -9190,7 +9354,7 @@
       "area": "MAINT",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 993,
+      "line": 999,
       "section": "16.5.1",
       "statement": "Migrated applications MUST be validated through the AC-21 migration fixture set: normalized widget-tree comparison, headless visual snapshots, action/command behavior tests, provider output fixtures, focus and navigation scenarios, a terminal-size matrix, and manual review of shell and process capabilities.",
       "verification": {
@@ -9214,7 +9378,7 @@
       "area": "MAINT",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 994,
+      "line": 1000,
       "section": "16.5.1",
       "statement": "The open-decision register of Table 16.19 MUST be reviewed at every phase gate from phase 7 onward, and OD-01 (package/release naming) MUST be closed before the consolidated Markdown and DOCX deliverables of [file 00, §1.3.2] are produced; OD-01 is recorded Closed per D-35 (ADR-0005), and release qualification re-runs the availability checks with the ADR-0005 §5 fallback rule before first publication.",
       "verification": {
@@ -10350,7 +10514,7 @@
       "file": "14-quality-security-portability.md",
       "line": 290,
       "section": "15.4.1",
-      "statement": "The frame pipeline MUST emit per-stage durations over a bounded sliding window (AVUI-OBS-008), and CI MUST flag or fail regressions beyond configured thresholds.",
+      "statement": "The frame pipeline MUST emit per-stage durations over a bounded sliding window (AVUI-OBS-008), and the local performance-gate run MUST flag or fail regressions beyond configured thresholds, with no CI dependency (per ADR-0012 local-equivalent evidence).",
       "verification": {
         "raw": "Performance gate; Delivery-pipeline inspection",
         "phrases": [
@@ -11359,13 +11523,13 @@
       "file": "14-quality-security-portability.md",
       "line": 318,
       "section": "15.4.2",
-      "statement": "Under `TERM=dumb` the runtime MUST refuse interactive mode or offer render-once/plain-text mode, and this path MUST be exercised in CI.",
+      "statement": "Under `TERM=dumb` the runtime MUST refuse interactive mode or offer render-once/plain-text mode, and this path MUST be exercised by the local verification suite (a headless `TERM=dumb` run), with no CI dependency (per ADR-0012 local-equivalent evidence).",
       "verification": {
-        "raw": "CI matrix entry (`TERM=dumb`); Acceptance scenario run (CLI acceptance scenarios)",
+        "raw": "Backend conformance suite (`TERM=dumb` entry); Acceptance scenario run (CLI acceptance scenarios)",
         "phrases": [
           {
-            "phrase": "CI matrix entry (`TERM=dumb`)",
-            "base": "CI matrix entry",
+            "phrase": "Backend conformance suite (`TERM=dumb` entry)",
+            "base": "Backend conformance suite",
             "method": "Test"
           },
           {
@@ -11907,7 +12071,7 @@
       "area": "PY",
       "seq": 16,
       "file": "12-python-implementation.md",
-      "line": 188,
+      "line": 194,
       "section": "13.3.1",
       "statement": "AVUI/Python MUST ship the curses (POSIX) and headless backends first, both conforming to the [file 04, §5.1] contract and both passing the shared backend conformance suite.",
       "verification": {
@@ -11936,7 +12100,7 @@
       "area": "PY",
       "seq": 17,
       "file": "12-python-implementation.md",
-      "line": 189,
+      "line": 195,
       "section": "13.3.1",
       "statement": "AVUI/Python MUST ship the direct ANSI/VT and Windows backends after the first tier; the Windows backend MUST follow the [file 04, §5.1.5] tiering (Console API with VT processing, ConPTY-hosted child sessions where appropriate, job objects, console input events, polling fallback, no fake SIGWINCH), and backend availability MUST be reported in the capability profile.",
       "verification": {
@@ -11965,7 +12129,7 @@
       "area": "PY",
       "seq": 18,
       "file": "12-python-implementation.md",
-      "line": 190,
+      "line": 196,
       "section": "13.3.1",
       "statement": "Only `avui.backend.curses_backend` MUST import `curses`, and no curses object, constant, or error type MUST cross the backend boundary into any other package or the public API; the core and test corpus MUST be importable and runnable without `curses` present.",
       "verification": {
@@ -11994,7 +12158,7 @@
       "area": "PY",
       "seq": 19,
       "file": "12-python-implementation.md",
-      "line": 191,
+      "line": 197,
       "section": "13.3.1",
       "statement": "The curses backend MUST render the composed canvas into one physical window (never one subwindow per widget), MUST batch commits via `noutrefresh`/`doupdate` or an equivalent, MUST use a bounded color-pair cache, MUST integrate nonblocking input with the event loop, and MUST translate all backend failures into typed `BackendError` diagnostics with operation and capability context.",
       "verification": {
@@ -12023,7 +12187,7 @@
       "area": "PY",
       "seq": 20,
       "file": "12-python-implementation.md",
-      "line": 192,
+      "line": 198,
       "section": "13.3.1",
       "statement": "The headless backend MUST implement the full normalized backend interface and MUST expose the committed frame as a cell matrix, plain text with configurable trailing-space treatment, styled runs, and the canonical serialized display-list snapshot of [file 04, §5.2.3].",
       "verification": {
@@ -12047,7 +12211,7 @@
       "area": "PY",
       "seq": 21,
       "file": "12-python-implementation.md",
-      "line": 204,
+      "line": 210,
       "section": "13.3.2",
       "statement": "AVUI/Python MUST realize the full [file 06] provider contract natively on the §13.2.1 runtime: providers in asyncio provider scopes; argv-list subprocess execution with no shell by default; [file 03, §4.2.5] supervision under isolation; and parsers passing the shared parser corpus with identical malformed-record classification.",
       "verification": {
@@ -12076,7 +12240,7 @@
       "area": "PY",
       "seq": 22,
       "file": "12-python-implementation.md",
-      "line": 205,
+      "line": 211,
       "section": "13.3.2",
       "statement": "The Python declarative loader MUST validate against the same published JSON Schema artifacts as AVUI/C++, MUST accept YAML 1.2 and JSON as equal serializations, MUST run the [file 07, §8.5.1] pipeline, and MUST produce identical verdicts, canonical normalizations, and diagnostic codes/source locations for the shared config corpus, with any difference declared in the capability profile.",
       "verification": {
@@ -12105,7 +12269,7 @@
       "area": "PY",
       "seq": 23,
       "file": "12-python-implementation.md",
-      "line": 206,
+      "line": 212,
       "section": "13.3.2",
       "statement": "The distribution MUST install an `avui` console entry point implementing the stable-1.0 command set of [file 07, §8.6] with `--format json` where [RAT §9] requires it, and the tooling commands MUST honor the non-execution posture of AVUI-CFG-028.",
       "verification": {
@@ -12134,7 +12298,7 @@
       "area": "PY",
       "seq": 24,
       "file": "12-python-implementation.md",
-      "line": 236,
+      "line": 242,
       "section": "13.4.1",
       "statement": "MCP and AHP MUST ship as optional extras/plugins per Table 13.9, MUST be excluded from minimal installs, and the core distribution MUST have no install-time or import-time dependency on either adapter; installation of an extra MUST NOT by itself enable the adapter at runtime.",
       "verification": {
@@ -12163,7 +12327,7 @@
       "area": "PY",
       "seq": 25,
       "file": "12-python-implementation.md",
-      "line": 237,
+      "line": 243,
       "section": "13.4.1",
       "statement": "Declaring or enabling an MCP/AHP adapter whose extra is absent MUST raise a structured `CapabilityError` naming the missing extra and the installation remediation, and MUST NOT surface a bare `ImportError`.",
       "verification": {
@@ -12187,7 +12351,7 @@
       "area": "PY",
       "seq": 26,
       "file": "12-python-implementation.md",
-      "line": 238,
+      "line": 244,
       "section": "13.4.1",
       "statement": "Mandatory dependencies MUST be limited to correctness-justified libraries (display width/grapheme, JSON Schema validation, YAML 1.2 parsing); every dependency MUST carry a published purpose, version range, license review, security-update policy, and boundary tests; and CI MUST install from a pinned lockfile.",
       "verification": {
@@ -12216,7 +12380,7 @@
       "area": "PY",
       "seq": 27,
       "file": "12-python-implementation.md",
-      "line": 239,
+      "line": 245,
       "section": "13.4.1",
       "statement": "Packaging MUST use PEP 621 metadata declaring `requires-python`, the Table 13.9 extras, and the `avui` console script, and MUST publish sdist and pure-Python wheel artifacts install-tested in CI.",
       "verification": {
@@ -12245,7 +12409,7 @@
       "area": "PY",
       "seq": 28,
       "file": "12-python-implementation.md",
-      "line": 253,
+      "line": 259,
       "section": "13.4.2",
       "statement": "AVUI/Python MUST pass the identical parity suite as AVUI/C++ per [file 11, §12.5.2] — same headless scenarios, config corpus, golden display lists, Unicode corpus, parser corpus, and acceptance scenarios — with differences existing only as declared capability-profile entries.",
       "verification": {
@@ -12269,7 +12433,7 @@
       "area": "PY",
       "seq": 29,
       "file": "12-python-implementation.md",
-      "line": 254,
+      "line": 260,
       "section": "13.4.2",
       "statement": "CI MUST cover the supported CPython window on Linux, macOS, and Windows; MUST include packaging/install legs for the minimal install and each Table 13.9 extra, a curses-free leg, and free-threaded (PEP 703) builds allowed-to-fail initially and mandatory before their covered window is declared stable.",
       "verification": {
@@ -12293,7 +12457,7 @@
       "area": "PY",
       "seq": 30,
       "file": "12-python-implementation.md",
-      "line": 255,
+      "line": 261,
       "section": "13.4.2",
       "statement": "The Python test infrastructure MUST include property-based tests over parsers/geometry/damage/selectors/bindings, headless golden display-list tests from the shared corpus, pseudo-terminal tests with a VT parser for terminal backends, and benchmark gates against the Python column of the [RAT §10] target table.",
       "verification": {
@@ -17125,13 +17289,13 @@
       "file": "14-quality-security-portability.md",
       "line": 386,
       "section": "15.5.2",
-      "statement": "CI MUST include `TERM=dumb` and `LC_ALL=C` entries exercising the degradation paths of Table 15.17.",
+      "statement": "The local verification matrix MUST include `TERM=dumb` and `LC_ALL=C` entries exercising the degradation paths of Table 15.17, with no CI dependency (per ADR-0012 local-equivalent evidence).",
       "verification": {
-        "raw": "CI matrix entry; Delivery-pipeline inspection",
+        "raw": "Backend conformance suite (degradation sweep); Delivery-pipeline inspection",
         "phrases": [
           {
-            "phrase": "CI matrix entry",
-            "base": "CI matrix entry",
+            "phrase": "Backend conformance suite (degradation sweep)",
+            "base": "Backend conformance suite",
             "method": "Test"
           },
           {
@@ -17154,15 +17318,10 @@
       "file": "14-quality-security-portability.md",
       "line": 387,
       "section": "15.5.2",
-      "statement": "CI MUST cover the axis values of Table 15.21 for both implementations, including Windows first-class entries and mono-color profiles.",
+      "statement": "The local build-and-test matrix MUST cover the axis values of Table 15.21 for both implementations, including Windows first-class entries and mono-color profiles, with no CI dependency (per ADR-0012 local-equivalent evidence).",
       "verification": {
-        "raw": "CI matrix entry; Build-matrix verification",
+        "raw": "Build-matrix verification",
         "phrases": [
-          {
-            "phrase": "CI matrix entry",
-            "base": "CI matrix entry",
-            "method": "Test"
-          },
           {
             "phrase": "Build-matrix verification",
             "base": "Build-matrix verification",
@@ -17376,9 +17535,9 @@
       "file": "14-quality-security-portability.md",
       "line": 363,
       "section": "15.5.1",
-      "statement": "CI MUST run static gates for both implementations on every change — typing, lint, architecture (dependency-layering and import/include rules), coverage against declared thresholds, and schema validation of shipped schemas, goldens, and corpus artifacts — and a gate failure MUST fail the pipeline.",
+      "statement": "A local static-gate run MUST execute for both implementations on every change — typing, lint, architecture (dependency-layering and import/include rules), coverage against declared thresholds, and schema validation of shipped schemas, goldens, and corpus artifacts — and a gate failure MUST fail the local pipeline run, with no CI dependency (per ADR-0012 local-equivalent evidence).",
       "verification": {
-        "raw": "Delivery-pipeline inspection; CI matrix entry",
+        "raw": "Delivery-pipeline inspection; Schema validation test (gate corpus)",
         "phrases": [
           {
             "phrase": "Delivery-pipeline inspection",
@@ -17386,8 +17545,8 @@
             "method": "Inspection"
           },
           {
-            "phrase": "CI matrix entry",
-            "base": "CI matrix entry",
+            "phrase": "Schema validation test (gate corpus)",
+            "base": "Schema validation test",
             "method": "Test"
           }
         ]
@@ -17562,7 +17721,7 @@
       "area": "TEST",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 755,
+      "line": 761,
       "section": "16.1.2",
       "statement": "Every `core-1.0` and `staged-1.0` requirement MUST satisfy the definition-of-done checklist of Table 16.4 for its requirement class before stable 1.0: implemented in both language realizations or declared absent in the machine-readable capability profile, its conformance verification present and passing in CI, and its documentation updated.",
       "verification": {
@@ -17591,7 +17750,7 @@
       "area": "TEST",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 756,
+      "line": 762,
       "section": "16.1.2",
       "statement": "Every `optional-capability` requirement MUST be verified in every build and capability profile that enables the capability, and the capability profile MUST list optional requirements declared unimplemented so that absence is machine-distinguishable from failure.",
       "verification": {
@@ -17615,7 +17774,7 @@
       "area": "TEST",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 757,
+      "line": 763,
       "section": "16.1.2",
       "statement": "A `deferred` requirement MUST NOT accumulate a partial implementation without an ADR that changes its release applicability, per [file 00, §1.2.3]; deferred design boundaries MUST be re-confirmed at each roadmap phase gate from phase 7 onward.",
       "verification": {
@@ -17639,7 +17798,7 @@
       "area": "TEST",
       "seq": 29,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 822,
+      "line": 828,
       "section": "16.2.1",
       "statement": "Every scenario of Table 16.7 MUST be implemented as a headless, replayable scenario with recorded inputs, deterministic virtual time, and golden display-list or machine-readable outputs, and MUST run unattended in CI for both language realizations.",
       "verification": {
@@ -17668,7 +17827,7 @@
       "area": "TEST",
       "seq": 30,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 823,
+      "line": 829,
       "section": "16.2.1",
       "statement": "Scenario AC-01 MUST exercise the full exit-path matrix — normal exit, cancellation chord, unhandled exception, `SIGTERM`, `SIGHUP`, worker crash, `kill -9` of a worker, and partial backend-initialization failure — asserting complete terminal restoration on every path.",
       "verification": {
@@ -17697,7 +17856,7 @@
       "area": "TEST",
       "seq": 31,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 824,
+      "line": 830,
       "section": "16.2.1",
       "statement": "Scenario AC-02 golden display lists MUST be byte-stable across repeated runs and across implementations within a declared capability profile, and MUST be shared corpus artifacts per [file 14, §15.5.2].",
       "verification": {
@@ -17721,7 +17880,7 @@
       "area": "TEST",
       "seq": 32,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 825,
+      "line": 831,
       "section": "16.2.1",
       "statement": "Every scenario run MUST emit a machine-readable (JSON) result record naming the scenario ID, the requirement IDs it evidences, the environment or profile, and pass/fail with diffs on failure; results MUST be recorded against requirement IDs in the traceability matrix.",
       "verification": {
@@ -17745,7 +17904,7 @@
       "area": "TEST",
       "seq": 33,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 826,
+      "line": 832,
       "section": "16.2.1",
       "statement": "A new acceptance scenario introduced by any chapter MUST be registered in the Table 16.7 catalog — with family, fixture, steps, and expected observable outcomes — in the same change set as the requirement rows that cite it.",
       "verification": {
@@ -17769,7 +17928,7 @@
       "area": "TEST",
       "seq": 34,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 827,
+      "line": 833,
       "section": "16.2.1",
       "statement": "A scenario that fails nondeterministically MUST be quarantined with a tracked defect and MUST NOT be retried silently to green; quarantine beyond one milestone MUST be dispositioned at a phase gate.",
       "verification": {
@@ -17793,7 +17952,7 @@
       "area": "TEST",
       "seq": 35,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 837,
+      "line": 843,
       "section": "16.2.2",
       "statement": "No stable 1.0 release MUST be declared until AVUI/C++ and AVUI/Python both pass the same shared conformance corpus — golden display lists, event and command names, configuration and snapshot schemas, control-plane schemas and capability IDs, and error codes — with differences present only as machine-readably declared capability-profile entries.",
       "verification": {
@@ -17822,7 +17981,7 @@
       "area": "TEST",
       "seq": 36,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 838,
+      "line": 844,
       "section": "16.2.2",
       "statement": "Every declared parity difference MUST name the affected requirement IDs, a cause class (platform, backend, capability, or deferred feature), and a remediation horizon; undocumented divergence MUST fail the parity gate.",
       "verification": {
@@ -17846,7 +18005,7 @@
       "area": "TEST",
       "seq": 37,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 839,
+      "line": 845,
       "section": "16.2.2",
       "statement": "The parity corpus MUST execute as scenario AC-20 on every release candidate and on a scheduled trunk cadence, in the reference environments of Table 16.10, for both build configurations of each implementation.",
       "verification": {
@@ -17875,7 +18034,7 @@
       "area": "TEST",
       "seq": 38,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 866,
+      "line": 872,
       "section": "16.2.3",
       "statement": "The reference environments and terminal profiles of Table 16.10 MUST be recorded — hardware, OS, terminal or multiplexer, implementation build configuration, and measurement-harness version — before any ceiling of [file 14, Table 15.15] becomes a release gate.",
       "verification": {
@@ -17904,7 +18063,7 @@
       "area": "TEST",
       "seq": 39,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 867,
+      "line": 873,
       "section": "16.2.3",
       "statement": "Performance gate runs (AC-18) MUST publish per-metric p50/p95 values, the environment and terminal-profile IDs, and the commit under test, and regressions beyond configured thresholds MUST fail or flag CI per AVUI-PERF-005.",
       "verification": {
@@ -17928,7 +18087,7 @@
       "area": "TEST",
       "seq": 40,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 868,
+      "line": 874,
       "section": "16.2.3",
       "statement": "Source-draft microbenchmark baselines (for example the <2 ms five-widget 80×24 Python frame and <150 ms worker spawn of [SRC-B §4.6]) MUST remain labeled provisional in all published materials until reproduced in a recorded Table 16.10 environment.",
       "verification": {
@@ -19163,37 +19322,37 @@
   "matrix": {
     "file": "15-acceptance-roadmap-migration.md",
     "table": "Table 16.3",
-    "rows": 670,
+    "rows": 676,
     "missing_ids": [],
     "unknown_ids": [],
     "mismatched": [
       {
         "id": "AVUI-AGT-021",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 397,
+        "line": 402,
         "message": "AVUI-AGT-021: matrix owning section §10.5.1 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 4
       },
       {
         "id": "AVUI-AGT-022",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 398,
+        "line": 403,
         "message": "AVUI-AGT-022: matrix owning section §10.5.2 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 5
       },
       {
         "id": "AVUI-AGT-023",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 399,
+        "line": 404,
         "message": "AVUI-AGT-023: matrix owning section §10.5.3 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 6
       }
     ]
   },
   "keyword_binding": {
-    "units": 23835,
-    "rows": 1100,
-    "cross_reference": 7,
+    "units": 24062,
+    "rows": 1110,
+    "cross_reference": 9,
     "unbound": [
       {
         "file": "00-governance.md",
@@ -19241,7 +19400,7 @@
   },
   "table_references": {
     "captions": 261,
-    "references_checked": 646,
+    "references_checked": 648,
     "affected_id_tokens_checked": 392,
     "unresolved": [
       {
@@ -19255,9 +19414,9 @@
   "document_control": [
     {
       "file": "00-governance.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 1,
+      "history_rows": 2,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "history",
@@ -19267,9 +19426,9 @@
     },
     {
       "file": "01-vision-usecases.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 1,
+      "history_rows": 2,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "history",
@@ -19279,9 +19438,9 @@
     },
     {
       "file": "02-concepts-model.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 5,
+      "history_rows": 6,
       "fields": {
         "last_change": "2026-08-25",
         "change_summary_source": "bullet",
@@ -19291,19 +19450,7 @@
     },
     {
       "file": "03-runtime-architecture.md",
-      "version": "1.0.0-draft.0",
-      "status": "draft",
-      "history_rows": 3,
-      "fields": {
-        "last_change": "2026-08-25",
-        "change_summary_source": "bullet",
-        "affected_ids_source": "bullet",
-        "reviewer_source": "bullet"
-      }
-    },
-    {
-      "file": "04-rendering-layout-input.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
       "history_rows": 4,
       "fields": {
@@ -19314,8 +19461,8 @@
       }
     },
     {
-      "file": "05-widget-catalog.md",
-      "version": "1.0.0-draft.0",
+      "file": "04-rendering-layout-input.md",
+      "version": "1.0.0-draft.1",
       "status": "draft",
       "history_rows": 5,
       "fields": {
@@ -19326,10 +19473,22 @@
       }
     },
     {
-      "file": "06-data-command-sources.md",
-      "version": "1.0.0-draft.0",
+      "file": "05-widget-catalog.md",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 3,
+      "history_rows": 6,
+      "fields": {
+        "last_change": "2026-08-25",
+        "change_summary_source": "bullet",
+        "affected_ids_source": "bullet",
+        "reviewer_source": "bullet"
+      }
+    },
+    {
+      "file": "06-data-command-sources.md",
+      "version": "1.0.0-draft.1",
+      "status": "draft",
+      "history_rows": 4,
       "fields": {
         "last_change": "2026-08-25",
         "change_summary_source": "bullet",
@@ -19339,9 +19498,9 @@
     },
     {
       "file": "07-declarative-cli.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 7,
+      "history_rows": 8,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "bullet",
@@ -19351,9 +19510,9 @@
     },
     {
       "file": "08-tags-selectors.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 3,
+      "history_rows": 4,
       "fields": {
         "last_change": "2026-08-25",
         "change_summary_source": "bullet",
@@ -19363,9 +19522,9 @@
     },
     {
       "file": "09-agent-repl-profile.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 4,
+      "history_rows": 5,
       "fields": {
         "last_change": "2026-08-25",
         "change_summary_source": "bullet",
@@ -19375,9 +19534,9 @@
     },
     {
       "file": "10-agent-control-protocols.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 3,
+      "history_rows": 4,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "bullet",
@@ -19387,9 +19546,9 @@
     },
     {
       "file": "11-cpp-implementation.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 2,
+      "history_rows": 3,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "bullet",
@@ -19399,9 +19558,9 @@
     },
     {
       "file": "12-python-implementation.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 4,
+      "history_rows": 5,
       "fields": {
         "last_change": "2026-09-02",
         "change_summary_source": "bullet",
@@ -19411,9 +19570,9 @@
     },
     {
       "file": "13-persistence-plugins-observability.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
-      "history_rows": 7,
+      "history_rows": 8,
       "fields": {
         "last_change": "2026-08-31",
         "change_summary_source": "bullet",
@@ -19423,19 +19582,7 @@
     },
     {
       "file": "14-quality-security-portability.md",
-      "version": "1.0.0-draft.0",
-      "status": "draft",
-      "history_rows": 2,
-      "fields": {
-        "last_change": "2026-09-01",
-        "change_summary_source": "history",
-        "affected_ids_source": "history",
-        "reviewer_source": "history"
-      }
-    },
-    {
-      "file": "15-acceptance-roadmap-migration.md",
-      "version": "1.0.0-draft.0",
+      "version": "1.0.0-draft.1",
       "status": "draft",
       "history_rows": 3,
       "fields": {
@@ -19446,10 +19593,22 @@
       }
     },
     {
-      "file": "16-appendices.md",
-      "version": "1.0.0-draft.0",
+      "file": "15-acceptance-roadmap-migration.md",
+      "version": "1.0.0-draft.1",
       "status": "draft",
       "history_rows": 4,
+      "fields": {
+        "last_change": "2026-09-01",
+        "change_summary_source": "history",
+        "affected_ids_source": "history",
+        "reviewer_source": "history"
+      }
+    },
+    {
+      "file": "16-appendices.md",
+      "version": "1.0.0-draft.1",
+      "status": "draft",
+      "history_rows": 5,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "history",
@@ -20632,7 +20791,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "12-python-implementation.md",
-      "line": 188,
+      "line": 194,
       "id": "AVUI-PY-016",
       "quote": null,
       "area": null,
@@ -20644,7 +20803,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "12-python-implementation.md",
-      "line": 190,
+      "line": 196,
       "id": "AVUI-PY-018",
       "quote": null,
       "area": null,
@@ -20656,7 +20815,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "12-python-implementation.md",
-      "line": 191,
+      "line": 197,
       "id": "AVUI-PY-019",
       "quote": null,
       "area": null,
@@ -20668,7 +20827,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "12-python-implementation.md",
-      "line": 192,
+      "line": 198,
       "id": "AVUI-PY-020",
       "quote": null,
       "area": null,
@@ -20680,7 +20839,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 896,
+      "line": 902,
       "id": "AVUI-MAINT-016",
       "quote": null,
       "area": null,
@@ -20692,7 +20851,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 897,
+      "line": 903,
       "id": "AVUI-MAINT-017",
       "quote": null,
       "area": null,
@@ -20704,7 +20863,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 899,
+      "line": 905,
       "id": "AVUI-MAINT-019",
       "quote": null,
       "area": null,
@@ -20716,7 +20875,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 993,
+      "line": 999,
       "id": "AVUI-MAINT-027",
       "quote": null,
       "area": null,
@@ -20837,7 +20996,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 397,
+      "line": 402,
       "id": "AVUI-AGT-021",
       "quote": null,
       "area": null,
@@ -20849,7 +21008,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 398,
+      "line": 403,
       "id": "AVUI-AGT-022",
       "quote": null,
       "area": null,
@@ -20861,7 +21020,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 399,
+      "line": 404,
       "id": "AVUI-AGT-023",
       "quote": null,
       "area": null,
@@ -20884,9 +21043,9 @@
   ],
   "summary": {
     "master_files": 17,
-    "requirements": 670,
-    "unique_ids": 670,
-    "matrix_rows": 670,
+    "requirements": 676,
+    "unique_ids": 676,
+    "matrix_rows": 676,
     "checks_total": 26,
     "checks_failed": [],
     "findings_total": 54,
