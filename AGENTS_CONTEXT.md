@@ -1,5 +1,58 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## DESIGN R2-a wave — styling/theming landing · 2026-12-13
+
+R2-a (nine-member attribute set STY-008, inline markup grammar
+STY-009, curated theme catalog STY-010, deterministic derive_theme
+STY-011, widget theme scopes STY-012) is complete in both runtimes:
+
+- **STY-008**: attribute set widened to nine members (BOLD, DIM, ITALIC,
+  UNDERLINE, REVERSE, BLINK, STRIKE, UNDERLINE_DOUBLE, CONCEAL); C++
+  representation `std::uint16_t`; UNDERLINE_DOUBLE degrades to UNDERLINE
+  without SGR-21, CONCEAL never degrades to visible text.
+- **STY-009**: opt-in bounded markup grammar at `avui.style.markup`
+  (`[` word-list `]` opens, `[/]` innermost close, `\[` escape);
+  vocabulary = nine attribute words + TokenTable token names; sanitize-first
+  parsing, ASCII-only word split, bounded diagnostics, golden
+  `tests/golden/display-lists/sty_markup.jsonl`.
+- **STY-010**: ten curated themes (avui-default, avui-light,
+  avui-high-contrast, solarized-dark/light, gruvbox-dark, nord, dracula,
+  monokai, flexoki) embedded + manifest-pinned, byte-stable in both
+  runtimes via `builtin_theme_names()`/`load_builtin_theme()`.
+- **STY-011**: `derive_theme(name, seed, *, dark=True)` pure deterministic
+  Lab-ladder (LUMINOSITY_SPREAD/kLuminositySpread); shared derivation
+  corpus pins cross-runtime byte parity; flexoki/avui-light palettes are
+  sanctioned interpretations.
+- **STY-012**: `set_theme_scope(CompiledTheme | None)` pins a widget
+  subtree; registry capped with visible overflow; nearest-scope-root
+  resolution; epoch bump invalidates scoped entries in the same pass;
+  writer-only lane; idempotent destruction clear. C++ scope identity =
+  `shared_ptr` pointer equality (deliberately no `operator==` cascades);
+  mount-time scope materialization added (the §F6 seam the DESIGN row left
+  open).
+- **Backend-inertness regression fixed**: top-level `import avui` no longer
+  reaches `avui.backend` via `avui/widget/widget.py` (TYPE_CHECKING +
+  function-local import in `set_theme_scope`).
+- **Evidence**: Python style suites 91 passed + golden regen 40
+  zero-drift; C++ style family ctest 64/64 (incl. GoldenFramesMatchPython
+  for sty_markup/sty_theme_scope), widget battery 105/105; scope commit
+  8603409; parent re-verified in-tree and the first fully green battery
+  (3423 passed, 0 failed at 0f0581a, repair batch).
+- **Repair batch (0f0581a)**: first full-suite battery surfaced pre-existing
+  reds — consolidated validator gap-consult + AVUI-DOC-021/TXT-014
+  exemptions, governance inventory 670→690, pyright 4 code fixes + baseline
+  +5, mypy TokenTable re-export fix + baseline +8, consumer-typing
+  wheel-install + parent .pth for uv venvs; battery script pinned to the
+  3.12 interpreter.
+- **Ratification**: STY-008..012 into spec 04 Table 5.8 (draft.3); file-15
+  mirrors (STY-008→AC-PARITY AC-20, STY-012→AC-SEC AC-08, others
+  AC-RENDER); STY-013..017 allocated-gap exception → R3; matrix
+  690→695 (aggregate 517 Done/155 Partial/74.4%); R1 rows flipped Done
+  (9cfd537); consolidated spec regenerated.
+
+Next batch: **R2-b** (markdown-view WID-044/045) → **R3** (docs-only
+TXT/REN/STY-013…017/LAY contracts) → **R4∥R5** per DESIGN/22.
+
 ## DESIGN R1 wave — Wairu-critical unblock · 2026-12-13
 
 R1 (completion service/menus WID-060/061/069, composer print-above

@@ -124,7 +124,15 @@ def _validate(bodies: list[tuple[str, str]]) -> None:
     # Forward citations of allocated-but-unratified IDs (e.g. AVUI-STY-014
     # inside the R2-a STY-011 statement) are tolerated exactly as the
     # ledger's own audit tolerates them: through the AUD-ID-004 gap
-    # exceptions in the shared governance exception registry.
+    # exceptions in the shared governance exception registry. Ranges the
+    # governance auditor cannot carry (its AUD-EXC-001 stale rule drops
+    # any accepted exception without a live auditor finding, and the
+    # auditor does not scan citations inside requirement-row statements)
+    # are held here instead: AVUI-STY-013…017 are allocated to the R3
+    # docs-only ratification wave (DESIGN parts 11/10/12), are never
+    # reused (AVUI-DOC-002), and must leave this table in the same
+    # change set that lands their defining rows.
+    local_gaps = [("STY", 13, 17)]
     exceptions = json.loads(
         (ROOT / "scripts" / "governance_audit_exceptions.json").read_text("utf-8")
     )
@@ -132,7 +140,7 @@ def _validate(bodies: list[tuple[str, str]]) -> None:
         (entry["match"]["area"], entry["match"]["seq_from"], entry["match"]["seq_to"])
         for entry in exceptions.get("exceptions", [])
         if entry.get("check") == "AUD-ID-004" and "area" in entry.get("match", {})
-    ]
+    ] + local_gaps
 
     def _allocated_but_unratified(identifier: str) -> bool:
         _, area, sequence = identifier.split("-")
