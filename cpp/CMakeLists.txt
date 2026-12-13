@@ -189,6 +189,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/style/theme.cpp
     src/style/resolve.cpp
     src/style/engine.cpp
+    src/style/markup.cpp
     src/layout/units.cpp
     src/layout/distribute.cpp
     src/layout/overflow.cpp

@@ -27,6 +27,8 @@ class OperationsPaletteBinding;
 inline constexpr std::size_t kMaxPaletteArgumentFields = 64;
 inline constexpr std::size_t kMaxPaletteArgumentValueBytes = 16 * 1024;
 inline constexpr std::size_t kMaxPaletteArgumentTotalBytes = 64 * 1024;
+// Popup window height bound shared by every choice surface (AVUI-WID-024).
+inline constexpr std::int32_t kMaxPopupRows = 12;
 
 enum class ChoiceSurfaceKind : std::uint8_t { Select, Menu, CommandPalette };
 

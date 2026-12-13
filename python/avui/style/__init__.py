@@ -1,6 +1,13 @@
 """Semantic tokens, bounded selectors, themes, and style resolution."""
 
 from .engine import CacheStats, StyleEngine
+from .markup import (
+    MAX_MARKUP_DEPTH,
+    MAX_MARKUP_DIAGNOSTICS,
+    MarkupResult,
+    MarkupSpan,
+    parse_markup,
+)
 from .resolve import overlay_holds, resolve_base, resolve_part
 from .selector import SelectorResult, StyleSelector, compile_selector
 from .theme import (
@@ -48,6 +55,10 @@ __all__ = [
     "DiagnosticSeverity",
     "GlyphSet",
     "GlyphSetKind",
+    "MAX_MARKUP_DEPTH",
+    "MAX_MARKUP_DIAGNOSTICS",
+    "MarkupResult",
+    "MarkupSpan",
     "SelectorResult",
     "StateIndicator",
     "StateOverlay",
@@ -62,6 +73,7 @@ __all__ = [
     "compile_theme",
     "normalize_token_name",
     "overlay_holds",
+    "parse_markup",
     "resolve_base",
     "resolve_part",
     "resolve_patch",
