@@ -1,5 +1,27 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## DESIGN R2-b wave — markdown-view/block-registry landing · 2026-12-13
+
+agent-102 landed WID-044/045 in both runtimes (scope commit 71500dd):
+`markdown-view` as a bounded block projection over the TextView pipeline
+(16–4096 blocks, head-truncation marker, streaming tail-parse,
+unknown-block fallback, TOC ≤256 with stable slug anchors, inert links
+emitting `markdown.link_activated` intents only) and the markdown
+block registry (`register_markdown_block` with per-block byte caps,
+duplicate/override diagnostics, adapter-name-only code-fence
+highlighting, missing-adapter plain-text fallback, no grammar linkage in
+either runtime); shared byte-parity corpus
+`cpp/tests/widgets/data/markdown_block_corpus.jsonl` (16 cases) claimed
+as the `markdown-blocks` manifest domain; TextView/TextBuffer gained the
+O(1) find_line map and the erase-eviction marker redesign. New markdown
+symbols are provisional on both surfaces (API-006) with references
+regenerated in the scope commit. Ratified into spec 05 §6.5.3 +
+Table 6.11 (draft.4) and file-15 mirrors (WID-044 → AC-SEC (AC-08) per
+the fuzz-phrase clause, WID-045 → AC-RENDER (family)); matrix 695→697
+(aggregate 517 Done/157 Partial/74.2%); consolidated spec regenerated;
+battery run 6 confirms at the ratification sha before the R2 wave-end
+Done flips (with R2-a's STY row) close the wave.
+
 ## DESIGN R2-a wave — styling/theming landing · 2026-12-13
 
 R2-a (nine-member attribute set STY-008, inline markup grammar

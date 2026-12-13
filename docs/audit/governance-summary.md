@@ -2,11 +2,11 @@
 
 Tool: `scripts/audit_governance.py` v1.0.0; ledger version 1.0.0; specification version `1.0.0-draft.1`.
 
-Result: **PASS** — 63 finding(s), 63 accepted by explicit data exceptions, 0 uncovered, 0 stale exception(s).
+Result: **PASS** — 64 finding(s), 64 accepted by explicit data exceptions, 0 uncovered, 0 stale exception(s).
 
 ## Corpus
 
-Master set `docs/specs`: 17 files, 695 five-field requirement rows, 695 unique canonical IDs, 695 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
+Master set `docs/specs`: 17 files, 697 five-field requirement rows, 697 unique canonical IDs, 697 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
 
 | file | chapter | title |
 |---|---|---|
@@ -42,7 +42,7 @@ Master set `docs/specs`: 17 files, 695 five-field requirement rows, 695 unique c
 | AUD-ID-001 | error | Requirement-ID grammar | 0 | 0 | 0 |
 | AUD-ID-002 | error | Registered area code | 0 | 0 | 0 |
 | AUD-ID-003 | error | Duplicate definition | 0 | 0 | 0 |
-| AUD-ID-004 | error | Allocated sequence gap | 10 | 10 | 0 |
+| AUD-ID-004 | error | Allocated sequence gap | 11 | 11 | 0 |
 | AUD-ID-005 | error | Tombstone marker validity | 0 | 0 | 0 |
 | AUD-FLD-001 | error | Row field count | 0 | 0 | 0 |
 | AUD-FLD-002 | error | Release applicability domain | 0 | 0 | 0 |
@@ -171,6 +171,6 @@ None. The audit passes on the current corpus.
 | TAG | 26 | 001 | 026 | true | — |
 | TEST | 40 | 001 | 040 | true | — |
 | TXT | 7 | 001 | 007 | true | — |
-| WID | 39 | 001 | 069 | false | 037..059; 062..068 |
+| WID | 41 | 001 | 069 | false | 037..043; 046..059; 062..068 |
 
 Deterministic output: byte-stable for a given corpus; no timestamps. Regenerate with `python3 scripts/audit_governance.py` after any requirement-row, decision, or correction change (AVUI-TEST-021).
