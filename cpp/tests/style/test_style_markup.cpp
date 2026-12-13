@@ -81,7 +81,7 @@ Style style_from_spec(const nlohmann::json& spec) {
 TokenTable table_from_spec(const nlohmann::json& spec) {
     TokenTable table;
     for (auto it = spec.begin(); it != spec.end(); ++it) {
-        ASSERT_TRUE(table.define(it.key(), style_from_spec(it.value())));
+        EXPECT_TRUE(table.define(it.key(), style_from_spec(it.value())));
     }
     return table;
 }

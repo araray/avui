@@ -341,8 +341,8 @@ TEST(CompletionMenu, CarriesCandidateDetailRecords) {
 }
 
 TEST(CompletionMenu, StaysClosedOnDeadlineFailure) {
-    auto harness = menu_harness(
-        hang_adapter(), CompletionMenuConfig{"corpus.menu", 50});
+    auto harness = menu_harness(hang_adapter(), nullptr,
+                                CompletionMenuConfig{"corpus.menu", 50});
     CompletionMenu& menu = *harness->menu;
     EXPECT_TRUE(menu.request_completion("slow"));
     harness->drain();
@@ -386,7 +386,7 @@ TEST(CompletionMenu, StaysClosedWithoutCandidates) {
 
 TEST(CompletionMenu, RequiresServiceAndRegisteredAdapter) {
     // An empty service mounts cleanly but accepts no requests.
-    auto harness = menu_harness(std::nullopt, nullptr, std::nullopt,
+    auto harness = menu_harness(nullptr, nullptr, std::nullopt,
                                 CompletionService());
     CompletionMenu& menu = *harness->menu;
     EXPECT_NE(menu.completion_session(), nullptr);

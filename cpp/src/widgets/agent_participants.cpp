@@ -191,16 +191,16 @@ bool ParticipantDirectory::apply_snapshot(
         }
     };
 
-    bool changed = false;
+    bool mutated = false;
     for (const ParticipantEntry& item : owned) {
         const auto found = staged_index.find(item.speaker_id);
         if (found == staged_index.end()) {
             staged_index.emplace(item.speaker_id, staged.size());
             staged.push_back(item);
-            changed = true;
+            mutated = true;
         } else if (!same_entry(staged[found->second], item)) {
             staged[found->second] = item;
-            changed = true;
+            mutated = true;
         }
     }
 
@@ -219,7 +219,7 @@ bool ParticipantDirectory::apply_snapshot(
     if (retained.size() != staged.size()) {
         staged = std::move(retained);
         reindex();
-        changed = true;
+        mutated = true;
     }
 
     // Overflow evicts drop-oldest and is counted, saturating at the counter
@@ -231,7 +231,7 @@ bool ParticipantDirectory::apply_snapshot(
     }
     if (dropped != 0) {
         reindex();
-        changed = true;
+        mutated = true;
     }
 
     std::optional<std::string> clamped;
@@ -239,9 +239,9 @@ bool ParticipantDirectory::apply_snapshot(
         clamped = cursor;
     }
     if (clamped != cursor_) {
-        changed = true;
+        mutated = true;
     }
-    if (!changed) {
+    if (!mutated) {
         return false;
     }
 
@@ -736,6 +736,11 @@ void ParticipantPane::on_mount() {
 }
 
 void ParticipantPane::detach_services() {
+    const bool owned_runtime = commands_ != nullptr || router_ != nullptr ||
+                              focus_ != nullptr ||
+                              !command_handlers_.empty() ||
+                              !router_handlers_.empty() ||
+                              detail_focused_ || detail_view_->focusable();
     if (commands_ != nullptr) {
         for (const auto id : command_handlers_)
             commands_->remove_handler(id);
@@ -746,10 +751,14 @@ void ParticipantPane::detach_services() {
     }
     command_handlers_.clear();
     router_handlers_.clear();
-    detail_view_->set_focusable(false);
     commands_ = nullptr;
     router_ = nullptr;
     focus_ = nullptr;
+    detail_focused_ = false;
+    if (owned_runtime) {
+        detail_view_->set_focusable(false);
+        set_interaction("detail", "inactive");
+    }
 }
 
 void ParticipantPane::on_unmount() { detach_services(); }

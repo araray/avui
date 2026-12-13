@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,9 @@ from avui.runtime import (
     MAX_CPU_PAYLOAD_LIMIT,
     MAX_CPU_WORKERS,
     ScopeKind,
+    WorkerHandle,
+    WorkerLifecycleRecord,
+    WorkerState,
     default_cpu_worker_count,
 )
 from avui.runtime.cpu_protocol import prepare_cpu_request
@@ -306,3 +310,133 @@ async def test_cpu_cancellation_force_kills_uncooperative_process_after_grace(
     counters = app.workers.cpu_counters
     assert (counters.cancelled, counters.terminated, counters.killed) == (1, 1, 1)
     await _stop_application(app, running)
+
+
+@pytest.mark.asyncio
+async def test_start_cpu_round_trips_value_and_census(tmp_path: Path) -> None:
+    app, running = await _start_application(cpu_workers=1)
+    started = tmp_path / "handle-started"
+    release = tmp_path / "handle-release"
+    handle = await app.workers.start_cpu(
+        wait_for_release,
+        str(started),
+        str(release),
+        name="probe",
+        group="cpu-probe",
+    )
+    assert isinstance(handle, WorkerHandle)
+    assert handle.name == "probe"
+    assert handle.group == "cpu-probe"
+    await _wait_for_path(started)
+    assert handle.state is WorkerState.RUNNING
+    assert app.workers.live_worker_count == 1
+    census = app.workers.worker_census()
+    assert census["entries"] == [
+        {"group": "cpu-probe", "id": handle.id, "name": "probe",
+         "state": "running"}
+    ]
+
+    release.touch()
+    value = await asyncio.wait_for(handle, timeout=3)
+    assert isinstance(value, int) and value > 0
+    assert value != os.getpid()
+    reference = await app.workers.run_cpu(
+        wait_for_release, str(started), str(release)
+    )
+    assert isinstance(reference, int) and reference != os.getpid()
+    assert handle.state is WorkerState.COMPLETED
+    assert handle.done
+    assert app.workers.live_worker_count == 0
+    assert app.workers.worker_census()["entries"] == []
+    await _stop_application(app, running)
+
+
+@pytest.mark.asyncio
+async def test_start_cpu_cancel_terminates_and_never_rewrites_state(
+    tmp_path: Path,
+) -> None:
+    app, running = await _start_application(cpu_workers=1)
+    started = tmp_path / "cancel-started"
+    release = tmp_path / "cancel-release"
+    handle = await app.workers.start_cpu(
+        wait_for_release,
+        str(started),
+        str(release),
+        name="cancellable",
+    )
+    await _wait_for_path(started)
+    assert handle.state is WorkerState.RUNNING
+    assert handle.cancel() is True
+    assert not handle.cancel(), "second cancel is a no-op"
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(handle, timeout=3)
+    assert handle.state is WorkerState.CANCELLED
+
+    release.touch()
+    async with asyncio.timeout(3):
+        while app.workers.cpu_counters.cancelled != 1:
+            await asyncio.sleep(0.005)
+    await asyncio.sleep(0.05)
+    assert handle.state is WorkerState.CANCELLED, "late result never rewrites"
+    assert app.workers.live_worker_count == 0
+    await _stop_application(app, running)
+
+
+@pytest.mark.asyncio
+async def test_start_cpu_prepare_failure_is_terminal_failed() -> None:
+    app, running = await _start_application(cpu_workers=1)
+    offset = 1
+
+    def closure(value: int) -> int:
+        return value + offset
+
+    handle = await app.workers.start_cpu(closure, 1, name="unpicklable")
+    assert handle.state is WorkerState.PENDING or (
+        handle.state is WorkerState.FAILED
+    )
+    with pytest.raises(CpuWorkerError) as error:
+        await asyncio.wait_for(handle, timeout=3)
+    assert error.value.code == "runtime.cpu_worker_callable_not_importable"
+    assert handle.state is WorkerState.FAILED
+    assert handle.done
+    assert app.workers.cpu_counters.validation_failures == 1
+    assert app.workers.live_worker_count == 0
+    await _stop_application(app, running)
+
+
+@pytest.mark.asyncio
+async def test_start_cpu_task_creation_failure_decays_from_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = RuntimeApplication("cpu-task-failure")
+    loop = asyncio.get_running_loop()
+    runtime.writer_context.bind(loop)
+    await runtime.async_runtime.start(loop)
+    workers = ApplicationWorkers(
+        runtime,
+        cpu_config=CpuWorkerConfig(workers=1, queue_capacity=1),
+    )
+    records: list[WorkerLifecycleRecord] = []
+    workers.add_worker_observer(records.append)
+
+    async def broken_create_task(*args: object, **kwargs: object) -> None:
+        for candidate in args:
+            if inspect.iscoroutine(candidate):
+                candidate.close()
+        raise RuntimeError("task creation failed")
+
+    monkeypatch.setattr(runtime.async_runtime, "create_task", broken_create_task)
+    with pytest.raises(RuntimeError):
+        await workers.start_cpu(inspect_environment, None, name="orphan")
+    runtime.queue.drain(64)
+    assert [(r.prior_state, r.new_state) for r in records] == [
+        (None, WorkerState.PENDING),
+        (WorkerState.PENDING, WorkerState.FAILED),
+    ]
+    assert records[1].exception_kind == "error"
+    assert records[1].name == "orphan"
+    assert workers.live_worker_count == 0
+
+    await workers.shutdown()
+    await runtime.async_runtime.shutdown(1000)
+    runtime.writer_context.unbind()

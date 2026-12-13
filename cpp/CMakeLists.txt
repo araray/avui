@@ -231,6 +231,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/widgets/agent_tool_inspector.cpp
     src/widgets/agent_diff_view.cpp
     src/widgets/agent_graph.cpp
+    src/widgets/agent_participants.cpp
     src/widgets/dialog.cpp
     src/widgets/form_controls.cpp
     src/widgets/choice_surfaces.cpp
