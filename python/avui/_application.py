@@ -992,6 +992,12 @@ class Application:
         if owners is not None and self._running:
             owners.session.request_shutdown(reason)
 
+    @overload
+    async def suspend_for(self, activity: Callable[[], Awaitable[R]], /) -> R: ...
+
+    @overload
+    async def suspend_for(self, activity: Callable[[], R], /) -> R: ...
+
     async def suspend_for(self, activity: Callable[[], Awaitable[R] | R], /) -> R:
         """Release the active backend for an activity, then reacquire and repaint.
 
