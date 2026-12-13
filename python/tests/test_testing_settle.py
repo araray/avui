@@ -88,9 +88,12 @@ async def test_settle_timeout_raises_typed_record_with_lane_counts() -> None:
     queue = harness.application._runtime.queue
     release = asyncio.Event()
 
+    async def hold() -> None:
+        await release.wait()
+
     async with harness:
-        suspension = asyncio.create_task(
-            harness.application.suspend_for(release.wait)
+        suspension: asyncio.Task[None] = asyncio.create_task(
+            harness.application.suspend_for(hold)
         )
         await harness.wait_until(
             lambda: harness.application.state is AppState.SUSPENDED,
