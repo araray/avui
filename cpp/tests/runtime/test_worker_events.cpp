@@ -232,8 +232,11 @@ TEST(WorkerEvents, CorpusGrammarIsClosed) {
     probe.name = "grammar";
     probe.group = "probe";
     probe.new_state = WorkerState::Pending;
+    // items() borrows the document, so it must be materialized first:
+    // iterating a temporary leaves the proxy dangling.
+    const nlohmann::json document = worker_event_document(probe);
     std::vector<std::string> record_keys;
-    for (const auto &entry : worker_event_document(probe).items()) {
+    for (const auto &entry : document.items()) {
         record_keys.push_back(entry.key());
     }
     std::sort(record_keys.begin(), record_keys.end());

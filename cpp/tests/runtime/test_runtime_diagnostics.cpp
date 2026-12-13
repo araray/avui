@@ -577,9 +577,13 @@ TEST(RuntimeDiagnostics, WorkerCensusSectionMatchesTheFixtureKeys) {
 
   const nlohmann::json &facility = section["widgetWorkers"];
   ASSERT_TRUE(facility.is_object());
+  // The widget facility projection keeps its entries inline (unlike the
+  // application-side facility shape in workerCensusFacility, which the
+  // native runtime has no twin of); parity with the Python assertion.
   EXPECT_EQ(sorted_object_keys(facility),
-            corpus["sectionKeys"]["workerCensusFacility"]
-                .get<std::vector<std::string>>());
+            std::vector<std::string>({"config", "counters", "entries"}));
+  EXPECT_TRUE(facility["entries"].is_array());
+  EXPECT_TRUE(facility["entries"].empty());
   EXPECT_EQ(sorted_object_keys(facility["config"]),
             corpus["sectionKeys"]["widgetWorkersConfig"]
                 .get<std::vector<std::string>>());

@@ -72,6 +72,41 @@ bool wait_for_provider_depth(Queue& queue, std::size_t depth) {
     return queue.depth(Lane::Provider) >= depth;
 }
 
+bool wait_for_worker_state(WidgetWorkerFacility& facility,
+                           Queue& queue, std::uint64_t task_id,
+                           WorkerState state) {
+    // Poll the snapshot while draining so every observed state is already
+    // backed by a queued record before the next drain collects it.
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+        (void)queue.drain(256);
+        const auto snapshot = facility.snapshot(task_id);
+        if (snapshot.has_value() && snapshot->state == state) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+std::vector<std::string> sorted_keys(const nlohmann::json& object) {
+    std::vector<std::string> keys;
+    for (auto it = object.begin(); it != object.end(); ++it) {
+        keys.push_back(it.key());
+    }
+    std::sort(keys.begin(), keys.end());
+    return keys;
+}
+
+// One record posted mid-drain (e.g. by a timer callback running inside the
+// same drain cycle) is only delivered by a second pass — the corpus
+// driver drains twice per drain op for exactly this reason.
+void drain_all(Queue& queue) {
+    (void)queue.drain(256);
+    (void)queue.drain(256);
+}
+
 TEST(WidgetWorker, RegistryRequiresQualifiedFreeFunctionsAndBothOrigins) {
     WidgetWorkerRegistry registry;
     EXPECT_FALSE(
@@ -119,9 +154,21 @@ TEST(WidgetWorker, WorkRunsOffWriterAndCompletionReturnsThroughLaneTwo) {
             completions.push_back(completion);
         });
     ASSERT_TRUE(submission.accepted);
+    // The provider lane also carries the lifecycle records, so exact drain
+    // counts are not deterministic; what is deterministic is that nothing
+    // delivers before a drain and the completion only appears once the
+    // executor thread has run the work.
     ASSERT_TRUE(wait_for_provider_depth(queue, 1));
     EXPECT_TRUE(completions.empty());
-    EXPECT_EQ(queue.drain(), 1u);
+    const auto completion_deadline = std::chrono::steady_clock::now() +
+                                    std::chrono::seconds(5);
+    while (completions.empty() &&
+           std::chrono::steady_clock::now() < completion_deadline) {
+        (void)queue.drain(256);
+        if (completions.empty()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
     ASSERT_EQ(completions.size(), 1u);
     EXPECT_TRUE(delivered_on_writer);
     EXPECT_TRUE(completions[0].ok);
@@ -162,8 +209,17 @@ TEST(WidgetWorker, FailuresAreTypedAndCancelledScopesSuppressDelivery) {
                                 completions.push_back(value);
                             })
                     .accepted);
-    ASSERT_TRUE(wait_for_provider_depth(queue, 2));
-    EXPECT_EQ(queue.drain(), 2u);
+    // Drain until both typed completions arrive; exact drain counts are not
+    // deterministic because the lifecycle records share the provider lane.
+    const auto completion_deadline = std::chrono::steady_clock::now() +
+                                    std::chrono::seconds(5);
+    while (completions.size() < 2 &&
+           std::chrono::steady_clock::now() < completion_deadline) {
+        (void)queue.drain(256);
+        if (completions.size() < 2) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
     ASSERT_EQ(completions.size(), 2u);
     EXPECT_EQ(completions[0].error,
               WidgetWorkerErrorCode::FunctionFailure);
@@ -231,22 +287,27 @@ TEST(WidgetWorker, SubmissionIsBoundedAndApplicationOwnsShutdown) {
 }
 
 TEST(WidgetWorker, EvictedCompletionDeliversTypedTimeoutAndClearsTask) {
+    reset_blocker();
     Queue queue;
     VirtualClock clock;
     Scheduler scheduler(clock, queue);
     auto executor = std::make_shared<ThreadExecutor>(1, 2);
     WidgetWorkerFacility facility(queue, scheduler, executor, 0, 2, 25);
     ASSERT_TRUE(facility.registry()
-                    .add<double_payload>("test::double_payload", "test")
+                    .add<blocking_payload>("test::blocking_payload", "test")
                     .ok);
     std::vector<WidgetWorkerCompletion> completions;
     const WidgetWorkerSubmission submission = facility.submit(
-        "test::double_payload", {{"value", 21}},
+        "test::blocking_payload", nullptr,
         [&](const WidgetWorkerCompletion& completion) {
             completions.push_back(completion);
         });
     ASSERT_TRUE(submission.accepted);
-    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    // Park the executor thread inside the payload before saturating the
+    // lane, so the real completion cannot be posted before the deadline.
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, submission.task_id,
+                                     WorkerState::Running));
+    drain_all(queue);
 
     for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
          ++index) {
@@ -257,56 +318,36 @@ TEST(WidgetWorker, EvictedCompletionDeliversTypedTimeoutAndClearsTask) {
         filler.fn = [] {};
         EXPECT_NE(queue.post(std::move(filler)), PostResult::Rejected);
     }
+
+    // The late completion post is rejected by the saturated lane, so only
+    // the deadline timer can deliver the typed timeout.
+    release_blocker();
+    const auto rejected_deadline = std::chrono::steady_clock::now() +
+                                  std::chrono::seconds(5);
+    while (facility.counters().queue_rejected < 1 &&
+           std::chrono::steady_clock::now() < rejected_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(facility.counters().queue_rejected, 1u);
     EXPECT_TRUE(completions.empty());
 
     clock.advance_ms(25);
     scheduler.run_due();
-    queue.drain();
+    // run_due only posts the timer callback to the timer lane; the typed
+    // completion is delivered while draining that message.
+    drain_all(queue);
     ASSERT_EQ(completions.size(), 1u);
     EXPECT_FALSE(completions[0].ok);
     EXPECT_EQ(completions[0].error,
               WidgetWorkerErrorCode::CompletionTimeout);
+    EXPECT_EQ(facility.snapshot(submission.task_id)->state,
+              WorkerState::Failed);
     EXPECT_EQ(facility.counters().timed_out, 1u);
     EXPECT_EQ(facility.counters().late_discarded, 1u);
     EXPECT_EQ(facility.counters().delivered, 1u);
     EXPECT_EQ(facility.counters().outstanding, 0u);
     facility.close();
     executor->shutdown();
-}
-
-bool wait_for_worker_state(WidgetWorkerFacility& facility,
-                           Queue& queue, std::uint64_t task_id,
-                           WorkerState state) {
-    // Poll the snapshot while draining so every observed state is already
-    // backed by a queued record before the next drain collects it.
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::seconds(5);
-    while (std::chrono::steady_clock::now() < deadline) {
-        (void)queue.drain(256);
-        const auto snapshot = facility.snapshot(task_id);
-        if (snapshot.has_value() && snapshot->state == state) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return false;
-}
-
-std::vector<std::string> sorted_keys(const nlohmann::json& object) {
-    std::vector<std::string> keys;
-    for (auto it = object.begin(); it != object.end(); ++it) {
-        keys.push_back(it.key());
-    }
-    std::sort(keys.begin(), keys.end());
-    return keys;
-}
-
-// One record posted mid-drain (e.g. by a timer callback running inside the
-// same drain cycle) is only delivered by a second pass — the corpus
-// driver drains twice per drain op for exactly this reason.
-void drain_all(Queue& queue) {
-    (void)queue.drain(256);
-    (void)queue.drain(256);
 }
 
 TEST(WidgetWorker, LifecycleRecordsStreamOnTheProviderLane) {
@@ -344,12 +385,12 @@ TEST(WidgetWorker, LifecycleRecordsStreamOnTheProviderLane) {
     EXPECT_EQ(canonical_worker_event(records[1]),
               "{\"exceptionKind\":\"\",\"group\":\"probe\",\"name\":"
               "\"worker-1\",\"newState\":\"running\",\"priorState\":"
-              "\"pending\",\"scopeKind\":\"\",\"scopeName\":"
+              "\"pending\",\"scopeKind\":\"\",\"scopeName\":\"\","
               "\"workerId\":1}");
     EXPECT_EQ(canonical_worker_event(records[2]),
               "{\"exceptionKind\":\"\",\"group\":\"probe\",\"name\":"
               "\"worker-1\",\"newState\":\"completed\",\"priorState\":"
-              "\"running\",\"scopeKind\":\"\",\"scopeName\":"
+              "\"running\",\"scopeKind\":\"\",\"scopeName\":\"\","
               "\"workerId\":1}");
     EXPECT_EQ(facility.event_counters().emitted, 3u);
     EXPECT_EQ(facility.event_counters().overflow, 0u);
@@ -366,7 +407,7 @@ TEST(WidgetWorker, LifecycleRecordsStreamOnTheProviderLane) {
     EXPECT_EQ(canonical_worker_event(records[5]),
               "{\"exceptionKind\":\"error\",\"group\":\"\",\"name\":"
               "\"worker-2\",\"newState\":\"failed\",\"priorState\":"
-              "\"running\",\"scopeKind\":\"\",\"scopeName\":"
+              "\"running\",\"scopeKind\":\"\",\"scopeName\":\"\","
               "\"workerId\":2}");
     EXPECT_EQ(facility.event_counters().emitted, 6u);
     EXPECT_TRUE(facility.remove_worker_observer(token));
@@ -481,6 +522,12 @@ TEST(WidgetWorker, ExclusiveSubmissionCancelsGroupPredecessors) {
 
     const auto first = facility.submit("test::blocking_payload", nullptr,
                                        ignore, nullptr, "refresh");
+    ASSERT_TRUE(first.accepted);
+    // Park the executor thread inside the first payload before the rest are
+    // submitted, so the exclusive submission deterministically cancels a
+    // RUNNING member and its still-queued group predecessor.
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, first.task_id,
+                                     WorkerState::Running));
     const auto second = facility.submit("test::blocking_payload",
                                        nullptr, ignore, nullptr, "refresh");
     const auto elsewhere = facility.submit("test::blocking_payload",
@@ -489,12 +536,9 @@ TEST(WidgetWorker, ExclusiveSubmissionCancelsGroupPredecessors) {
     const auto exclusive = facility.submit("test::blocking_payload",
                                           nullptr, ignore, nullptr, "refresh",
                                           true);
-    ASSERT_TRUE(first.accepted);
     ASSERT_TRUE(second.accepted);
     ASSERT_TRUE(elsewhere.accepted);
     ASSERT_TRUE(exclusive.accepted);
-    ASSERT_TRUE(wait_for_worker_state(facility, queue, first.task_id,
-                                     WorkerState::Running));
 
     ASSERT_TRUE(wait_for_worker_state(facility, queue, first.task_id,
                                      WorkerState::Cancelled));
@@ -562,7 +606,19 @@ TEST(WidgetWorker, CompletionTimeoutFailsTheWorkerWithTimeoutKind) {
     ASSERT_TRUE(submission.accepted);
     ASSERT_TRUE(wait_for_worker_state(facility, queue, submission.task_id,
                                      WorkerState::Running));
-    drain_all(queue);
+    // Both the admission and the running record must have been observed
+    // before the clock advances: the running record is posted by the
+    // executor thread microseconds after the state flips, so a fixed
+    // number of drains can still miss it.
+    const auto running_records_deadline = std::chrono::steady_clock::now() +
+                                        std::chrono::seconds(5);
+    while (records.size() < 2 &&
+           std::chrono::steady_clock::now() < running_records_deadline) {
+        drain_all(queue);
+        if (records.size() < 2) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
     ASSERT_EQ(records.size(), 2u);
 
     clock.advance_ms(25);
@@ -574,7 +630,7 @@ TEST(WidgetWorker, CompletionTimeoutFailsTheWorkerWithTimeoutKind) {
     EXPECT_EQ(canonical_worker_event(records[2]),
               "{\"exceptionKind\":\"timeout\",\"group\":\"\",\"name\":"
               "\"worker-1\",\"newState\":\"failed\",\"priorState\":"
-              "\"running\",\"scopeKind\":\"\",\"scopeName\":"
+              "\"running\",\"scopeKind\":\"\",\"scopeName\":\"\","
               "\"workerId\":1}");
     EXPECT_EQ(facility.counters().timed_out, 1u);
     EXPECT_EQ(facility.counters().late_discarded, 1u);
