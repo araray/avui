@@ -90,6 +90,7 @@ location (AVUI-WID-002).
 | [`grid`](#grid) | yes | yes | yes | yes | yes | yes |
 | [`label`](#label) | yes | yes | yes | yes | yes | yes |
 | [`list-view`](#list-view) | yes | yes | yes | yes | yes | yes |
+| [`markdown-view`](#markdown-view) | yes | · | yes | · | · | yes |
 | [`menu`](#menu) | yes | · | · | · | · | yes |
 | [`notification-center`](#notification-center) | yes | · | yes | · | · | yes |
 | [`overlay`](#overlay) | yes | yes | yes | yes | yes | yes |
@@ -876,6 +877,51 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
   row_key: label
   selection: single
   filter_mode: substring
+```
+
+### `markdown-view`
+
+**Purpose.** Bounded block-projected read-only markdown over `text-view`.
+
+| Field | Value |
+|---|---|
+| Family / release | baseline — staged-1.0 |
+| Focusable | yes |
+| Container | no |
+| Interaction dimensions | `FOLLOWING` |
+| Data widget | yes |
+| Events | `markdown.link_activated` |
+| Commands | `markdown.goto_anchor`, `markdown.activate_link` |
+| Style role | `markdown-view` (sub-targets per-kind `line-md-heading`…`line-md-unknown`, inline `span-md-bold`…`span-md-link`) |
+| Persistence | scroll anchor key, follow flag (inherited `text-view` behavior) |
+| Accessibility | `log` role per `text-view`; heading anchors exposed as text, links inert |
+| Failure states | malformed or unterminated blocks render as `unknown` with a visible marker; renderer failures fall back and count instead of failing the frame |
+| Specification | [file 13, §13.3] |
+
+#### Config properties (`avui.widget/markdown-view.config/v1`)
+
+Type-specific keys below; common keys follow the contract above.
+
+| Key | Type | Default | Limits / values | Binding | Notes |
+|---|---|---|---|---|---|
+| `source` | string | — | minLength: `1` | — | — |
+| `wrap` | enum | `"word"` | one of: `none`, `char`, `word` | `read-write` | — |
+| `max_blocks` | integer | `256` | minimum: `16`; maximum: `4096` | `read-write` | — |
+| `toc` | boolean | `false` | — | `read-write` | — |
+| `anchors` | boolean | `true` | — | `read-write` | — |
+| `follow` | boolean | `true` | — | `read-write` | — |
+| `highlight_theme` | string | `""` | — | `read-write` | — |
+
+Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
+
+#### Example
+
+```yaml
+- type: markdown-view
+  id: answer
+  source: model:agent.reply
+  wrap: word
+  toc: true
 ```
 
 ### `menu`

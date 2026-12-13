@@ -529,12 +529,12 @@ allowlist/grant), `denied`.
 
 | Profile | Extends | Widgets | Providers | control.ahp | control.mcp | network.http | packages.load | plugins.load | process.execute | process.shell | secrets.read | Defaults |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| `agent-repl` | dashboard | 31 types | 9 types | allowlisted | allowlisted | denied | denied | denied | allowlisted | denied | granted | target_fps=30, unknown_keys="error" |
+| `agent-repl` | dashboard | 32 types | 9 types | allowlisted | allowlisted | denied | denied | denied | allowlisted | denied | granted | target_fps=30, unknown_keys="error" |
 | `core` | embedded-minimal | 17 types | 9 types | denied | denied | denied | denied | denied | allowlisted | denied | granted | target_fps=30, unknown_keys="error" |
-| `dashboard` | core | 21 types | 9 types | denied | denied | denied | denied | denied | allowlisted | denied | granted | target_fps=30, unknown_keys="error" |
+| `dashboard` | core | 22 types | 9 types | denied | denied | denied | denied | denied | allowlisted | denied | granted | target_fps=30, unknown_keys="error" |
 | `embedded-minimal` | — | 17 types | 7 types | denied | denied | denied | denied | denied | denied | denied | denied | target_fps=30, unknown_keys="error" |
 | `restricted` | embedded-minimal | 17 types | 7 types | denied | denied | denied | denied | denied | denied | denied | denied | target_fps=30, unknown_keys="error" |
-| `trusted` | dashboard | 34 types | 11 types | allowlisted | allowlisted | allowlisted | allowlisted | allowlisted | allowlisted | allowlisted | allowlisted | target_fps=30, unknown_keys="error" |
+| `trusted` | dashboard | 35 types | 11 types | allowlisted | allowlisted | allowlisted | allowlisted | allowlisted | allowlisted | allowlisted | allowlisted | target_fps=30, unknown_keys="error" |
 
 ### Per-profile widget allowlists
 
@@ -557,6 +557,7 @@ allowlist/grant), `denied`.
 | `grid` | yes | yes | yes | yes | yes | yes |
 | `label` | yes | yes | yes | yes | yes | yes |
 | `list-view` | yes | yes | yes | yes | yes | yes |
+| `markdown-view` | yes | · | yes | · | · | yes |
 | `menu` | yes | · | · | · | · | yes |
 | `notification-center` | yes | · | yes | · | · | yes |
 | `overlay` | yes | yes | yes | yes | yes | yes |

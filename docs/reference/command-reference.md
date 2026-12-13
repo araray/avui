@@ -17,7 +17,7 @@ exit codes and flags are owned by [file 07, §8.6].
 
 ## Semantic command set
 
-121 registered commands, grouped by namespace.
+123 registered commands, grouped by namespace.
 Default bindings are the framework layer of [file 16, Table 17.15];
 `keymaps:` layers shadow them per scope. Reserved emergency chords
 (`Ctrl-Q`/`F10` → `app.quit`, `Ctrl-\` → `app.diagnostics_dump`)
@@ -159,6 +159,15 @@ Tree expansion and navigation ([file 05] tree contract)
 | `tree.select_clear` | none | selection non-empty | `Esc` |
 | `tree.select_toggle` | `{ key? }` | selection mode admits it | `Space` |
 | `tree.toggle` | `{ node }` | node expandable | disclosure click |
+
+### `markdown.*`
+
+Markdown TOC anchor navigation and inert link activation ([file 05, §6.5.3])
+
+| Command | Arguments | Enablement | Default binding |
+|---|---|---|---|
+| `markdown.activate_link` | `{ ordinal? }` | markdown view focused with a live link near the viewport | `Enter` |
+| `markdown.goto_anchor` | `{ slug }` | markdown view with `anchors` enabled and the slug present | host TOC surface |
 
 ### `form.*`
 
