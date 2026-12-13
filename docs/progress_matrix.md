@@ -1,12 +1,13 @@
 # AVUI implementation progress matrix
 
-**Status date:** 2026-12-13 (DESIGN R0 governance + R1 complete, R2-a and R2-b ratified)
+**Status date:** 2026-12-13 (DESIGN R0 governance + R1 complete, R2-a, R2-b, and R3 ratified)
 **Scope:** the complete normative set in `docs/specs/00-governance.md` through
 `docs/specs/16-appendices.md`.
 
-The checked-in specification contains **697 unique canonical requirements in
-38 areas** (670 restored plus 27 ratified from the DESIGN program — 6 at R0,
-2026-12-12, all 14 at R1 and the first 5 at R2-a plus 2 at R2-b, 2026-12-13; the DESIGN-proposed
+The checked-in specification contains **721 unique canonical requirements in
+38 areas** (670 restored plus 51 ratified from the DESIGN program — 6 at R0,
+2026-12-12, all 14 at R1, the first 5 at R2-a plus 2 at R2-b, and all 24 at R3,
+2026-12-13; the DESIGN-proposed
 remainder ratifies as its waves land). The original detailed rows below account for the 342 requirements
 from files 00–09; the recovered-chapter reconciliation table accounts for the
 328 additional requirements introduced by files 10–15 (327 restored plus
@@ -21,8 +22,8 @@ covered by the current automated suite in both realizations when the
 requirement applies to both.
 
 Current aggregate (post-ADR-0012 recount, N/A-aware combination):
-**519 Done**, **155 Partial**, **4 Not started**, **5 Deferred /
-optional**, and **12 not applicable**. That is 74.5% strictly closed;
+**540 Done**, **158 Partial**, **4 Not started**, **5 Deferred /
+optional**, and **12 not applicable**. That is 74.9% strictly closed;
 weighted practical completion ≈ 88%. All owner decisions are executed
 (perf ceilings recalibrated per ADR-0010; input-lane p95 ceiling revised
 per ADR-0011; Swift verified; Tab traversal and relocation-order
@@ -299,6 +300,11 @@ lands; capability truth is preserved until then.
 | AVUI-RUN-048…050/053/055 | Worker handles, lifecycle records, group exclusivity, public cancellation, diagnostics census | Done | Done | Both halves landed (agent-97, R1): Python 61/61 fresh (runtime_workers 16, runtime_cpu_workers 12, widget_worker 18, runtime_diagnostics 15) + acceptance pack ac23_worker_controls 2/2 (AC-RUN-STOP-ONE-WORKER STATUS_PASS, validate_result==[], integrity True); C++ 36/36 in a fresh Debug tree (ThreadExecutor 9, WidgetWorker 12, WorkerEvents 2, RuntimeDiagnostics 13) with the frozen worker-events corpus (`tests/workers/avui_worker_events_v1.json`) replaying byte-identical to Python; parent re-verified both this window (ctest 36/36 + pytest 2/2). Worker-handle/lifecycle symbols classified provisional with pre-existing executor/widget-worker spellings pinned stable, and the worker-events corpus domain claimed in the manifest (8ba965b). |
 | AVUI-STY-008…012 | Attribute set + inline markup grammar + builtin theme catalog + derive_theme + theme scopes | Done | Done | Both runtimes landed (agent-100, R2-a; scope commit 8603409): Python style suites 91 passed (attributes, markup, catalog, engine, scopes, derivation, boundary, public_testing, semantic_tree) plus golden regen 40 passed with zero drift on tracked goldens; C++ style family ctest 64/64 in a fresh Debug tree (StyleScopes/StyleEngine/StyleCatalog/StyleDerivation/StyleMarkup/StyleAttributes/StyleResolve/StyleTheme/StyleSelector) including GoldenFramesMatchPython byte-identical replay of the sty_markup and sty_theme_scope goldens; C++ widget battery 105/105 confirms the widget_tree mount/unmount changes are inert; parent re-verified the 17 Python style suites green in-tree and the first fully green full battery (3423 passed, 0 failed) at wave end. New style symbols classified provisional (API-006) with the pre-existing theme.hpp spellings pinned stable; the style-corpora manifest domain claimed. |
 | AVUI-WID-044/045 | markdown-view widget + markdown block registry, both runtimes | Done | Done | Both runtimes landed (agent-102, R2-b; scope commit 71500dd): Python test_widgets_markdown_view.py 17/17 fresh (block parse/render registry, streaming tail-parse, head-truncation marker, unknown-block fallback, TOC/anchor navigation, inert link intents, hostile/nested/unterminated corpus replay); C++ Markdown ctest 16/16 fresh (same 16-case shared byte-parity corpus cpp/tests/widgets/data/markdown_block_corpus.jsonl replayed byte-identical); registry duplicate/override diagnostics, schema validation, adapter-only highlighting with missing-adapter plain-text fallback, and the no-grammar linkage gate hold in both suites. TextView/TextBuffer gained the O(1) find_line map and the erase-eviction marker redesign with neighbor suites green (TextView 11, TextBuffer 16, BackendEvent 12). New markdown symbols classified provisional on both surfaces (API-006) with references regenerated; markdown-blocks corpus domain claimed. |
+| AVUI-REN-015/016 | Docs-only ratification: escape-emission catalog + capability gating; pipeline diagnostics counters | Done | Done | INVENT-class (documents + gating over existing surfaces, no new symbols); auditor PASS at R3 ratification (2026-12-13). |
+| AVUI-TXT-008…014 | Docs-only ratification: pinned Unicode version + bump discipline, wrap-cache counters, VS15/VS16 selectors, shared extent primitives, span-domain conversion API | Done | Done | INVENT-class: TXT-009 (bump discipline), TXT-012 (wrap algorithm); wrapped-text-paint regression cited as the PERF-011 paint-stage attribution precedent (43a69e5, TextWrapCache one-paint preparation; Python landed, C++ TXT rows already Done); auditor PASS at R3 ratification (2026-12-13). |
+| AVUI-STY-013…017 | Docs-only ratification: instance part-style tier, palette-profile registry, partial BorderEdges, shared Attr↔SGR table, Style.link field | Done | Done | STY-017's Part-14 markdown adoption gate is satisfied by WID-044 (markdown-view, landed R2-b, commit 71500dd); auditor PASS at R3 ratification (2026-12-13). |
+| AVUI-LAY-012, 014, 017…021 | Docs-only ratification: scroll-indicator geometry + keyboard operability, nested scroll composition, invalidation dispatch, Visibility, virtualization bounds, sizing-unit register | Done | Done | LAY-020's virtualization primitives exist (AVUI-DAT-026 evidence); LAY-021's sizing-unit register is the standing matrix row 11 non-adoption record; auditor PASS at R3 ratification (2026-12-13). |
+| AVUI-LAY-013/015/016 | Scroll-view engineering symbols: scroll_bars property, scroll_into_view_offset, fit_popup_rect | Partial | Partial | Remaining: engineering symbols (scroll_bars, scroll_into_view_offset, fit_popup_rect) discharge in R5 Phase 2; auditor PASS at R3 ratification (2026-12-13). |
 
 ## Recovered-chapter reconciliation
 

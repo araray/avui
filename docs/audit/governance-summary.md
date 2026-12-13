@@ -6,7 +6,7 @@ Result: **PASS** — 64 finding(s), 64 accepted by explicit data exceptions, 0 u
 
 ## Corpus
 
-Master set `docs/specs`: 17 files, 697 five-field requirement rows, 697 unique canonical IDs, 697 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
+Master set `docs/specs`: 17 files, 721 five-field requirement rows, 721 unique canonical IDs, 721 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
 
 | file | chapter | title |
 |---|---|---|
@@ -153,7 +153,7 @@ None. The audit passes on the current corpus.
 | EVT | 13 | 001 | 013 | true | — |
 | FOC | 8 | 001 | 008 | true | — |
 | I18N | 4 | 001 | 004 | true | — |
-| LAY | 11 | 001 | 011 | true | — |
+| LAY | 21 | 001 | 021 | true | — |
 | MAINT | 16 | 001 | 028 | false | 004..015 |
 | MCP | 15 | 001 | 015 | true | — |
 | OBS | 21 | 001 | 021 | true | — |
@@ -162,15 +162,15 @@ None. The audit passes on the current corpus.
 | PORT | 9 | 001 | 009 | true | — |
 | PY | 30 | 001 | 030 | true | — |
 | REL | 15 | 001 | 015 | true | — |
-| REN | 14 | 001 | 014 | true | — |
+| REN | 16 | 001 | 016 | true | — |
 | RUN | 48 | 001 | 055 | false | 044..047; 051..052; 054..054 |
 | SEC | 25 | 001 | 025 | true | — |
 | SER | 29 | 001 | 029 | true | — |
 | STA | 6 | 001 | 006 | true | — |
-| STY | 12 | 001 | 012 | true | — |
+| STY | 17 | 001 | 017 | true | — |
 | TAG | 26 | 001 | 026 | true | — |
 | TEST | 40 | 001 | 040 | true | — |
-| TXT | 7 | 001 | 007 | true | — |
+| TXT | 14 | 001 | 014 | true | — |
 | WID | 41 | 001 | 069 | false | 037..043; 046..059; 062..068 |
 
 Deterministic output: byte-stable for a given corpus; no timestamps. Regenerate with `python3 scripts/audit_governance.py` after any requirement-row, decision, or correction change (AVUI-TEST-021).
