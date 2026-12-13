@@ -18,9 +18,15 @@ symbols are provisional on both surfaces (API-006) with references
 regenerated in the scope commit. Ratified into spec 05 §6.5.3 +
 Table 6.11 (draft.4) and file-15 mirrors (WID-044 → AC-SEC (AC-08) per
 the fuzz-phrase clause, WID-045 → AC-RENDER (family)); matrix 695→697
-(aggregate 517 Done/157 Partial/74.2%); consolidated spec regenerated;
-battery run 6 confirms at the ratification sha before the R2 wave-end
-Done flips (with R2-a's STY row) close the wave.
+(aggregate 517 Done/157 Partial/74.2%); consolidated spec regenerated.
+Battery run 6 at dd3977a surfaced one red — the command-reference
+generator missing the new markdown namespace — fixed in c9a73c7
+(generator namespace entry + widget/command/config reference regen);
+run 6b at c9a73c7 fully green: 3440 passed, 30 skipped, 0 failed
+(run 5's 3423 + the 17 new markdown legs), TYPING/CORPUS green,
+regen snapshot clean except the known docx byproduct, FMT_EXIT=1
+pre-existing repo-wide. The R2 wave-end flips (this row + R2-a's STY
+row to Done, aggregate 519 Done/155 Partial/74.5%) close the wave.
 
 ## DESIGN R2-a wave — styling/theming landing · 2026-12-13
 
