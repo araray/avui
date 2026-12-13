@@ -4,7 +4,7 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "a77cdd634c1c81ef574756a198bcfac4e9ccd37c020464bdebb844d99773653f",
+    "content_sha256": "9ba50558b6e7b03eb78076a9d6336d9812846ab49be8e73f76297b1d90c77c13",
     "files": [
       {
         "file": "00-governance.md",
@@ -28,7 +28,7 @@
         "file": "03-runtime-architecture.md",
         "chapter": 4,
         "chapter_title": "4. Runtime Architecture, Lifecycle, and Concurrency",
-        "sha256": "c1469c869f38462af071ba081fc56f81fba18518c2ba1f4ce6c1fa1ceb6081a4"
+        "sha256": "ee85476e287bd6cedcf49da975937eaec88da7e98602daf917b609d01832408e"
       },
       {
         "file": "04-rendering-layout-input.md",
@@ -100,7 +100,7 @@
         "file": "15-acceptance-roadmap-migration.md",
         "chapter": 16,
         "chapter_title": "16. Acceptance, Roadmap, and Migration",
-        "sha256": "d2c8f3e67c2fde8083fc8d55ed647f9f37048e42aafb76886aecef63dcba3dfd"
+        "sha256": "aeaad60a031e4c995e63d94f53827ce9949649cbce66c4a5ce17ea7f80642cfb"
       },
       {
         "file": "16-appendices.md",
@@ -661,12 +661,26 @@
     },
     {
       "area": "RUN",
-      "count": 43,
+      "count": 48,
       "min_seq": 1,
-      "max_seq": 43,
-      "contiguous": true,
-      "gaps": [],
-      "accepted_gap_runs": 0
+      "max_seq": 55,
+      "contiguous": false,
+      "gaps": [
+        [
+          44,
+          45,
+          46,
+          47
+        ],
+        [
+          51,
+          52
+        ],
+        [
+          54
+        ]
+      ],
+      "accepted_gap_runs": 3
     },
     {
       "area": "SEC",
@@ -7754,7 +7768,7 @@
       "area": "DOC",
       "seq": 12,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 945,
+      "line": 950,
       "section": "16.4.1",
       "statement": "The reference application set of Table 16.14 MUST ship as executable examples in both language realizations and MUST build and run headlessly in CI, per the executable-examples rule AVUI-MAINT-003.",
       "verification": {
@@ -7778,7 +7792,7 @@
       "area": "DOC",
       "seq": 13,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 946,
+      "line": 951,
       "section": "16.4.1",
       "statement": "Each reference application MUST name the scenario families it exercises, and each MUST be cited by at least one acceptance scenario, tutorial, or chapter example so that no reference application is untested documentation.",
       "verification": {
@@ -7802,7 +7816,7 @@
       "area": "DOC",
       "seq": 14,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 947,
+      "line": 952,
       "section": "16.4.1",
       "statement": "The documentation set MUST comprise a README, a usage guide, the widget reference, the declarative schema reference, an extension/plugin guide, a security-posture document, and migration notes — the legacy documentation baseline expanded for C++, Python, bindings, and the agent harness.",
       "verification": {
@@ -7826,7 +7840,7 @@
       "area": "DOC",
       "seq": 15,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 948,
+      "line": 953,
       "section": "16.4.1",
       "statement": "Public API reference documentation MUST be generated from, or checked against, the shipped API surface of each implementation, and divergence between documented and shipped signatures MUST fail the documentation build.",
       "verification": {
@@ -9307,7 +9321,7 @@
       "area": "MAINT",
       "seq": 16,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 911,
+      "line": 916,
       "section": "16.3.1",
       "statement": "The nine-phase roadmap of Table 16.12 MUST be executed in phase order; a phase MUST NOT be declared complete until its exit criteria are evidenced by passing artifacts recorded in the traceability matrix.",
       "verification": {
@@ -9331,7 +9345,7 @@
       "area": "MAINT",
       "seq": 17,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 912,
+      "line": 917,
       "section": "16.3.1",
       "statement": "Each phase-gate review MUST record entry-criteria confirmation, exit-criteria evidence with artifact references, and the affected master files in the release journal.",
       "verification": {
@@ -9355,7 +9369,7 @@
       "area": "MAINT",
       "seq": 18,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 913,
+      "line": 918,
       "section": "16.3.1",
       "statement": "Scope discovered during a phase MUST enter through the inventory/ADR process of [file 00, §1.2.3] with new canonical IDs; it MUST NOT be absorbed silently into existing requirement rows.",
       "verification": {
@@ -9379,7 +9393,7 @@
       "area": "MAINT",
       "seq": 19,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 914,
+      "line": 919,
       "section": "16.3.1",
       "statement": "Phases 1–4 (pure core through models/tables) MUST complete before process-isolation hardening of providers begins, realizing the single-process-first sequencing rationale of [SRC-B §17].",
       "verification": {
@@ -9403,7 +9417,7 @@
       "area": "MAINT",
       "seq": 20,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 915,
+      "line": 920,
       "section": "16.3.1",
       "statement": "Phase 9 (hardening/release) MUST include execution of the release qualification checklist of [file 14, §15.5] in both implementations, with results recorded against requirement IDs per AVUI-TEST-009.",
       "verification": {
@@ -9432,7 +9446,7 @@
       "area": "MAINT",
       "seq": 21,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1002,
+      "line": 1007,
       "section": "16.5.1",
       "statement": "The migration mapping of Table 16.16 MUST be normative for migrations from original AVUI and AVUI2: migration preserves user intent and data where feasible and MUST NOT preserve implementation accidents.",
       "verification": {
@@ -9461,7 +9475,7 @@
       "area": "MAINT",
       "seq": 22,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1003,
+      "line": 1008,
       "section": "16.5.1",
       "statement": "`avui config migrate` MUST recognize both demonstrated AVUI2 YAML dialects — the serialized window-layout form and the runnable system-monitor form — MUST identify the source dialect, and MUST emit `avui.app/v1` output plus a migration report with confidence ratings and enumerated manual actions.",
       "verification": {
@@ -9490,7 +9504,7 @@
       "area": "MAINT",
       "seq": 23,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1004,
+      "line": 1009,
       "section": "16.5.1",
       "statement": "The migrator MUST quarantine commands requiring a shell for manual security review and MUST NOT carry `shell: true` forward silently into migrated documents.",
       "verification": {
@@ -9514,7 +9528,7 @@
       "area": "MAINT",
       "seq": 24,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1005,
+      "line": 1010,
       "section": "16.5.1",
       "statement": "Non-serializable callbacks and unresolved behaviors in legacy documents MUST be reported as manual actions in the migration report; they MUST NOT be silently dropped or serialized as callables.",
       "verification": {
@@ -9538,7 +9552,7 @@
       "area": "MAINT",
       "seq": 25,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1006,
+      "line": 1011,
       "section": "16.5.1",
       "statement": "A compatibility shim (the `avui.compat` package or C++ compatibility header), when provided, MUST emit deprecation warnings, MUST delegate to the replacement mechanisms of Table 16.16, MUST NOT reintroduce the unsafe patterns of Table 16.17, and MUST carry a documented support and removal horizon.",
       "verification": {
@@ -9562,7 +9576,7 @@
       "area": "MAINT",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1007,
+      "line": 1012,
       "section": "16.5.1",
       "statement": "The unsafe legacy patterns of Table 16.17 — widget-owned rendering threads, broadcast events as a substitute for focus routing, serialized callables, shell-by-default execution, and direct curses coupling — MUST NOT be reintroduced by migration tooling, shims, or migrated documents.",
       "verification": {
@@ -9591,7 +9605,7 @@
       "area": "MAINT",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1008,
+      "line": 1013,
       "section": "16.5.1",
       "statement": "Migrated applications MUST be validated through the AC-21 migration fixture set: normalized widget-tree comparison, headless visual snapshots, action/command behavior tests, provider output fixtures, focus and navigation scenarios, a terminal-size matrix, and manual review of shell and process capabilities.",
       "verification": {
@@ -9615,7 +9629,7 @@
       "area": "MAINT",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1009,
+      "line": 1014,
       "section": "16.5.1",
       "statement": "The open-decision register of Table 16.19 MUST be reviewed at every phase gate from phase 7 onward, and OD-01 (package/release naming) MUST be closed before the consolidated Markdown and DOCX deliverables of [file 00, §1.3.2] are produced; OD-01 is recorded Closed per D-35 (ADR-0005), and release qualification re-runs the availability checks with the ADR-0005 §5 fallback rule before first publication.",
       "verification": {
@@ -14667,6 +14681,151 @@
       "tombstone": null
     },
     {
+      "id": "AVUI-RUN-048",
+      "area": "RUN",
+      "seq": 48,
+      "file": "03-runtime-architecture.md",
+      "line": 402,
+      "section": "4.6.1",
+      "statement": "The scoped worker facilities MUST expose per-call handles: Python `start_blocking`/`start_cpu` return an awaitable `WorkerHandle` whose awaited value equals today's `run_blocking`/`run_cpu` result, carrying `id`/`name`/`group`/`state`/`done`/`exception_kind` over the monotonic lifecycle PENDING→RUNNING→{COMPLETED, FAILED, CANCELLED, ABANDONED}; late results after cancellation MUST be counted and discarded, never delivered; C++ MUST reach the same surface via `WidgetWorkerFacility` handles plus a new `ThreadExecutor` submission handle with queued-cancel; `run_blocking`/`run_cpu` value-returning forms MUST remain unchanged.",
+      "verification": {
+        "raw": "API surface inspection; Unit or property test",
+        "phrases": [
+          {
+            "phrase": "API surface inspection",
+            "base": "API surface inspection",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Unit or property test",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; 02/30; t/12 §2 (Worker/WorkerState); RUN-040 ●, WID-034 ●; `workers.py:127`, `widget_worker.hpp:109-137`, `executor.py:53-68` vs `executor.hpp:52`; ADR-0009; ratified from DESIGN 17 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-RUN-049",
+      "area": "RUN",
+      "seq": 49,
+      "file": "03-runtime-architecture.md",
+      "line": 403,
+      "section": "4.6.1",
+      "statement": "Worker lifecycle transitions MUST be observable as structured records on a bounded observer channel — one record per transition with worker id, name, group, scope kind/name, prior and new state, and exception kind (type only, never message or traceback); records MUST be bounded per application with visible overflow and MUST NOT carry result payloads; observers MUST be posted on runtime queue lanes, never invoked inline from worker threads.",
+      "verification": {
+        "raw": "Specification review; Unit or property test",
+        "phrases": [
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Unit or property test",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; 02/30; t/12 §2 (StateChanged); RUN-042 ●; DP-06; provider `worker_*` counters precedent (`api_surface.json:2378-2420`); ratified from DESIGN 17 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-RUN-050",
+      "area": "RUN",
+      "seq": 50,
+      "file": "03-runtime-architecture.md",
+      "line": 404,
+      "section": "4.6.1",
+      "statement": "Worker submissions MUST accept a scope-local `group` name and an explicit `exclusive` flag: an exclusive submission MUST remove still-queued same-group predecessors of the same scope (recorded CANCELLED) and request cooperative cancellation of running ones; exclusivity MUST NOT cross scope boundaries; no entry point MAY default exclusivity differently from another (textual's `add_worker`/`run_worker` asymmetry is the recorded counter-example).",
+      "verification": {
+        "raw": "Unit or property test; Specification review",
+        "phrases": [
+          {
+            "phrase": "Unit or property test",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; 02/30; t/12 §2; RUN-035/036 ●; p/05 abort-on-change precedent; NEXT `wairu-participant-controls.md`; ratified from DESIGN 17 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-RUN-053",
+      "area": "RUN",
+      "seq": 53,
+      "file": "03-runtime-architecture.md",
+      "line": 405,
+      "section": "4.6.1",
+      "statement": "Cancellation MUST be publicly addressable: `WorkerHandle.cancel()` MUST remove queued work immediately and request cooperative cancellation of running work, be idempotent, and return whether this call ended the work; `cancel_group(group)` MUST apply the same semantics to every same-group member of the calling scope, returning a count with no error for unknown/empty groups; handles of foreign scopes MUST be refused with a typed record, never silently missed.",
+      "verification": {
+        "raw": "API surface inspection; Unit or property test",
+        "phrases": [
+          {
+            "phrase": "API surface inspection",
+            "base": "API surface inspection",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Unit or property test",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; 02/30; t/12 §5 (cancel_group/cancel_node); RUN-035/036 ●; NEXT `wairu-participant-controls.md:29`, `wairu-coordination-views.md:26`; ADR-0009; ratified from DESIGN 17 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-RUN-055",
+      "area": "RUN",
+      "seq": 55,
+      "file": "03-runtime-architecture.md",
+      "line": 390,
+      "section": "4.5.1",
+      "statement": "The `avui.runtime.diagnostics/v1` adapter MUST gain a worker census: per facility the config bounds and counters, plus live per-worker {id, name, group, state} projections capped at a documented census bound with visible truncation; the adapter MUST remain byte-identical across runtimes and MUST NOT expose payload values or foreign exception text.",
+      "verification": {
+        "raw": "API surface inspection; Conformance parity suite",
+        "phrases": [
+          {
+            "phrase": "API surface inspection",
+            "base": "API surface inspection",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Conformance parity suite",
+            "base": "Conformance parity suite",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; RUN-041/042 ●; 02/30; `worker_supervisor.hpp:113` inspect precedent; `docs/python_workers.md` (no-payload counters); DP-07; ratified from DESIGN 17 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
       "id": "AVUI-SEC-001",
       "area": "SEC",
       "seq": 1,
@@ -17958,7 +18117,7 @@
       "area": "TEST",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 770,
+      "line": 775,
       "section": "16.1.2",
       "statement": "Every `core-1.0` and `staged-1.0` requirement MUST satisfy the definition-of-done checklist of Table 16.4 for its requirement class before stable 1.0: implemented in both language realizations or declared absent in the machine-readable capability profile, its conformance verification present and passing in CI, and its documentation updated.",
       "verification": {
@@ -17987,7 +18146,7 @@
       "area": "TEST",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 771,
+      "line": 776,
       "section": "16.1.2",
       "statement": "Every `optional-capability` requirement MUST be verified in every build and capability profile that enables the capability, and the capability profile MUST list optional requirements declared unimplemented so that absence is machine-distinguishable from failure.",
       "verification": {
@@ -18011,7 +18170,7 @@
       "area": "TEST",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 772,
+      "line": 777,
       "section": "16.1.2",
       "statement": "A `deferred` requirement MUST NOT accumulate a partial implementation without an ADR that changes its release applicability, per [file 00, §1.2.3]; deferred design boundaries MUST be re-confirmed at each roadmap phase gate from phase 7 onward.",
       "verification": {
@@ -18035,7 +18194,7 @@
       "area": "TEST",
       "seq": 29,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 837,
+      "line": 842,
       "section": "16.2.1",
       "statement": "Every scenario of Table 16.7 MUST be implemented as a headless, replayable scenario with recorded inputs, deterministic virtual time, and golden display-list or machine-readable outputs, and MUST run unattended in CI for both language realizations.",
       "verification": {
@@ -18064,7 +18223,7 @@
       "area": "TEST",
       "seq": 30,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 838,
+      "line": 843,
       "section": "16.2.1",
       "statement": "Scenario AC-01 MUST exercise the full exit-path matrix — normal exit, cancellation chord, unhandled exception, `SIGTERM`, `SIGHUP`, worker crash, `kill -9` of a worker, and partial backend-initialization failure — asserting complete terminal restoration on every path.",
       "verification": {
@@ -18093,7 +18252,7 @@
       "area": "TEST",
       "seq": 31,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 839,
+      "line": 844,
       "section": "16.2.1",
       "statement": "Scenario AC-02 golden display lists MUST be byte-stable across repeated runs and across implementations within a declared capability profile, and MUST be shared corpus artifacts per [file 14, §15.5.2].",
       "verification": {
@@ -18117,7 +18276,7 @@
       "area": "TEST",
       "seq": 32,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 840,
+      "line": 845,
       "section": "16.2.1",
       "statement": "Every scenario run MUST emit a machine-readable (JSON) result record naming the scenario ID, the requirement IDs it evidences, the environment or profile, and pass/fail with diffs on failure; results MUST be recorded against requirement IDs in the traceability matrix.",
       "verification": {
@@ -18141,7 +18300,7 @@
       "area": "TEST",
       "seq": 33,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 841,
+      "line": 846,
       "section": "16.2.1",
       "statement": "A new acceptance scenario introduced by any chapter MUST be registered in the Table 16.7 catalog — with family, fixture, steps, and expected observable outcomes — in the same change set as the requirement rows that cite it.",
       "verification": {
@@ -18165,7 +18324,7 @@
       "area": "TEST",
       "seq": 34,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 842,
+      "line": 847,
       "section": "16.2.1",
       "statement": "A scenario that fails nondeterministically MUST be quarantined with a tracked defect and MUST NOT be retried silently to green; quarantine beyond one milestone MUST be dispositioned at a phase gate.",
       "verification": {
@@ -18189,7 +18348,7 @@
       "area": "TEST",
       "seq": 35,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 852,
+      "line": 857,
       "section": "16.2.2",
       "statement": "No stable 1.0 release MUST be declared until AVUI/C++ and AVUI/Python both pass the same shared conformance corpus — golden display lists, event and command names, configuration and snapshot schemas, control-plane schemas and capability IDs, and error codes — with differences present only as machine-readably declared capability-profile entries.",
       "verification": {
@@ -18218,7 +18377,7 @@
       "area": "TEST",
       "seq": 36,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 853,
+      "line": 858,
       "section": "16.2.2",
       "statement": "Every declared parity difference MUST name the affected requirement IDs, a cause class (platform, backend, capability, or deferred feature), and a remediation horizon; undocumented divergence MUST fail the parity gate.",
       "verification": {
@@ -18242,7 +18401,7 @@
       "area": "TEST",
       "seq": 37,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 854,
+      "line": 859,
       "section": "16.2.2",
       "statement": "The parity corpus MUST execute as scenario AC-20 on every release candidate and on a scheduled trunk cadence, in the reference environments of Table 16.10, for both build configurations of each implementation.",
       "verification": {
@@ -18271,7 +18430,7 @@
       "area": "TEST",
       "seq": 38,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 881,
+      "line": 886,
       "section": "16.2.3",
       "statement": "The reference environments and terminal profiles of Table 16.10 MUST be recorded — hardware, OS, terminal or multiplexer, implementation build configuration, and measurement-harness version — before any ceiling of [file 14, Table 15.15] becomes a release gate.",
       "verification": {
@@ -18300,7 +18459,7 @@
       "area": "TEST",
       "seq": 39,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 882,
+      "line": 887,
       "section": "16.2.3",
       "statement": "Performance gate runs (AC-18) MUST publish per-metric p50/p95 values, the environment and terminal-profile IDs, and the commit under test, and regressions beyond configured thresholds MUST fail or flag CI per AVUI-PERF-005.",
       "verification": {
@@ -18324,7 +18483,7 @@
       "area": "TEST",
       "seq": 40,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 883,
+      "line": 888,
       "section": "16.2.3",
       "statement": "Source-draft microbenchmark baselines (for example the <2 ms five-widget 80×24 Python frame and <150 ms worker spawn of [SRC-B §4.6]) MUST remain labeled provisional in all published materials until reproduced in a recorded Table 16.10 environment.",
       "verification": {
@@ -19636,36 +19795,36 @@
   "matrix": {
     "file": "15-acceptance-roadmap-migration.md",
     "table": "Table 16.3",
-    "rows": 685,
+    "rows": 690,
     "missing_ids": [],
     "unknown_ids": [],
     "mismatched": [
       {
         "id": "AVUI-AGT-021",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 406,
+        "line": 411,
         "message": "AVUI-AGT-021: matrix owning section §10.5.1 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 4
       },
       {
         "id": "AVUI-AGT-022",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 407,
+        "line": 412,
         "message": "AVUI-AGT-022: matrix owning section §10.5.2 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 5
       },
       {
         "id": "AVUI-AGT-023",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 408,
+        "line": 413,
         "message": "AVUI-AGT-023: matrix owning section §10.5.3 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 6
       }
     ]
   },
   "keyword_binding": {
-    "units": 24365,
-    "rows": 1124,
+    "units": 24528,
+    "rows": 1139,
     "cross_reference": 9,
     "unbound": [
       {
@@ -19696,32 +19855,32 @@
         "file": "05-widget-catalog.md",
         "line": 148,
         "quote": "order MUST NOT change the command schema.",
-        "accepted_by": 57
+        "accepted_by": 60
       },
       {
         "file": "06-data-command-sources.md",
         "line": 285,
         "quote": "Config-time validation: the target model MUST declare a field, and that field MUST exist in the record schema with a type compatible with equality comparison — violations are config validation errors before terminal mode.",
-        "accepted_by": 58
+        "accepted_by": 61
       },
       {
         "file": "09-agent-repl-profile.md",
         "line": 103,
         "quote": "Default MUST be deny unless the trusted profile explicitly configures otherwise (see below).",
-        "accepted_by": 59
+        "accepted_by": 62
       }
     ]
   },
   "table_references": {
-    "captions": 264,
-    "references_checked": 668,
-    "affected_id_tokens_checked": 400,
+    "captions": 265,
+    "references_checked": 674,
+    "affected_id_tokens_checked": 405,
     "unresolved": [
       {
         "file": "00-governance.md",
         "line": 90,
         "reference": "Schema 10.2",
-        "accepted_by": 56
+        "accepted_by": 59
       }
     ]
   },
@@ -19764,11 +19923,11 @@
     },
     {
       "file": "03-runtime-architecture.md",
-      "version": "1.0.0-draft.1",
+      "version": "1.0.0-draft.2",
       "status": "draft",
-      "history_rows": 4,
+      "history_rows": 5,
       "fields": {
-        "last_change": "2026-08-25",
+        "last_change": "2026-12-13",
         "change_summary_source": "bullet",
         "affected_ids_source": "bullet",
         "reviewer_source": "bullet"
@@ -20709,6 +20868,57 @@
       "file": null,
       "id": null,
       "quote": null,
+      "area": "RUN",
+      "seqs": [
+        44,
+        47
+      ],
+      "justification": "AVUI-RUN-044…047 are allocated to the DESIGN app-framework/async-workers parts (15/17) and land in implementation wave R4; their defining rows are ratified in that wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in wave R4",
+      "owner": "design-implementation waves",
+      "matched_findings": 1,
+      "stale": false
+    },
+    {
+      "index": 55,
+      "check": "AUD-ID-004",
+      "file": null,
+      "id": null,
+      "quote": null,
+      "area": "RUN",
+      "seqs": [
+        51,
+        52
+      ],
+      "justification": "AVUI-RUN-051/052 (worker progress reporting, per-call deadline_ms) are allocated to DESIGN 17 §F3/F4 and land in implementation wave R6 (engineering); their defining rows are ratified in that wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in wave R6",
+      "owner": "design-implementation waves",
+      "matched_findings": 1,
+      "stale": false
+    },
+    {
+      "index": 56,
+      "check": "AUD-ID-004",
+      "file": null,
+      "id": null,
+      "quote": null,
+      "area": "RUN",
+      "seqs": [
+        54,
+        54
+      ],
+      "justification": "AVUI-RUN-054 (landed self-submission writer-guard formalization) is a DESIGN 17 Phase A docs-only row (:248/:283) routed to R6's docs pass; its defining row is ratified there. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining row lands in R6's docs pass",
+      "owner": "design-implementation waves",
+      "matched_findings": 1,
+      "stale": false
+    },
+    {
+      "index": 57,
+      "check": "AUD-ID-004",
+      "file": null,
+      "id": null,
+      "quote": null,
       "area": "WID",
       "seqs": [
         37,
@@ -20721,7 +20931,7 @@
       "stale": false
     },
     {
-      "index": 55,
+      "index": 58,
       "check": "AUD-ID-004",
       "file": null,
       "id": null,
@@ -20738,7 +20948,7 @@
       "stale": false
     },
     {
-      "index": 56,
+      "index": 59,
       "check": "AUD-REF-001",
       "file": "00-governance.md",
       "id": null,
@@ -20752,7 +20962,7 @@
       "stale": false
     },
     {
-      "index": 57,
+      "index": 60,
       "check": "AUD-KEY-001",
       "file": "05-widget-catalog.md",
       "id": null,
@@ -20766,7 +20976,7 @@
       "stale": false
     },
     {
-      "index": 58,
+      "index": 61,
       "check": "AUD-KEY-001",
       "file": "06-data-command-sources.md",
       "id": null,
@@ -20780,7 +20990,7 @@
       "stale": false
     },
     {
-      "index": 59,
+      "index": 62,
       "check": "AUD-KEY-001",
       "file": "09-agent-repl-profile.md",
       "id": null,
@@ -21255,7 +21465,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 911,
+      "line": 916,
       "id": "AVUI-MAINT-016",
       "quote": null,
       "area": null,
@@ -21267,7 +21477,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 912,
+      "line": 917,
       "id": "AVUI-MAINT-017",
       "quote": null,
       "area": null,
@@ -21279,7 +21489,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 914,
+      "line": 919,
       "id": "AVUI-MAINT-019",
       "quote": null,
       "area": null,
@@ -21291,7 +21501,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1008,
+      "line": 1013,
       "id": "AVUI-MAINT-027",
       "quote": null,
       "area": null,
@@ -21391,6 +21601,52 @@
       "line": 0,
       "id": null,
       "quote": null,
+      "area": "RUN",
+      "seqs": [
+        44,
+        45,
+        46,
+        47
+      ],
+      "message": "area RUN: allocated sequence gap 044..047 (no definition row; tombstones must keep the row present)",
+      "accepted_by": 54
+    },
+    {
+      "code": "AUD-ID-004",
+      "severity": "error",
+      "file": "00-governance.md",
+      "line": 0,
+      "id": null,
+      "quote": null,
+      "area": "RUN",
+      "seqs": [
+        51,
+        52
+      ],
+      "message": "area RUN: allocated sequence gap 051..052 (no definition row; tombstones must keep the row present)",
+      "accepted_by": 55
+    },
+    {
+      "code": "AUD-ID-004",
+      "severity": "error",
+      "file": "00-governance.md",
+      "line": 0,
+      "id": null,
+      "quote": null,
+      "area": "RUN",
+      "seqs": [
+        54
+      ],
+      "message": "area RUN: allocated sequence gap 054..054 (no definition row; tombstones must keep the row present)",
+      "accepted_by": 56
+    },
+    {
+      "code": "AUD-ID-004",
+      "severity": "error",
+      "file": "00-governance.md",
+      "line": 0,
+      "id": null,
+      "quote": null,
       "area": "WID",
       "seqs": [
         37,
@@ -21418,7 +21674,7 @@
         59
       ],
       "message": "area WID: allocated sequence gap 037..059 (no definition row; tombstones must keep the row present)",
-      "accepted_by": 54
+      "accepted_by": 57
     },
     {
       "code": "AUD-ID-004",
@@ -21438,7 +21694,7 @@
         68
       ],
       "message": "area WID: allocated sequence gap 062..068 (no definition row; tombstones must keep the row present)",
-      "accepted_by": 55
+      "accepted_by": 58
     },
     {
       "code": "AUD-KEY-001",
@@ -21498,7 +21754,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or canonical-ID cross-reference: order MUST NOT change the command schema.",
-      "accepted_by": 57
+      "accepted_by": 60
     },
     {
       "code": "AUD-KEY-001",
@@ -21510,7 +21766,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or canonical-ID cross-reference: Config-time validation: the target model MUST declare a field, and that field MUST exist in the record schema with a type compatible with equality comparison — violations are config validation errors before terminal mode.",
-      "accepted_by": 58
+      "accepted_by": 61
     },
     {
       "code": "AUD-KEY-001",
@@ -21522,13 +21778,13 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or canonical-ID cross-reference: Default MUST be deny unless the trusted profile explicitly configures otherwise (see below).",
-      "accepted_by": 59
+      "accepted_by": 62
     },
     {
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 406,
+      "line": 411,
       "id": "AVUI-AGT-021",
       "quote": null,
       "area": null,
@@ -21540,7 +21796,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 407,
+      "line": 412,
       "id": "AVUI-AGT-022",
       "quote": null,
       "area": null,
@@ -21552,7 +21808,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 408,
+      "line": 413,
       "id": "AVUI-AGT-023",
       "quote": null,
       "area": null,
@@ -21570,20 +21826,20 @@
       "area": null,
       "seqs": null,
       "message": "'Schema 10.2' resolves to no '**Schema 10.2*' caption in chapter 10 (file 09)",
-      "accepted_by": 56
+      "accepted_by": 59
     }
   ],
   "summary": {
     "master_files": 17,
-    "requirements": 685,
-    "unique_ids": 685,
-    "matrix_rows": 685,
+    "requirements": 690,
+    "unique_ids": 690,
+    "matrix_rows": 690,
     "checks_total": 26,
     "checks_failed": [],
-    "findings_total": 60,
+    "findings_total": 63,
     "findings_uncovered": 0,
-    "accepted_findings": 60,
-    "exceptions_total": 60,
+    "accepted_findings": 63,
+    "exceptions_total": 63,
     "stale_exceptions": 0,
     "result": "pass"
   }

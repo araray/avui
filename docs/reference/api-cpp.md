@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2480 namespace-scope declarations across 212 installed headers: 1629 stable, 841 provisional, 10 internal.
+2558 namespace-scope declarations across 217 installed headers: 1660 stable, 888 provisional, 10 internal.
 
 ## `avui/ahp/channel.hpp`
 
@@ -1264,6 +1264,29 @@ with `scripts/generate_api_references.py`.
 
 - `avui::i18n::Locale` — class (provisional)
 
+## `avui/input/completion.hpp`
+
+- `avui::input::CompletionCandidate` — struct (stable)
+- `avui::input::CompletionOutcome` — struct (stable)
+- `avui::input::CompletionRegistry` — class (stable)
+- `avui::input::CompletionRequest` — struct (stable)
+- `avui::input::CompletionResult` — struct (stable)
+- `avui::input::CompletionService` — class (stable)
+- `avui::input::CompletionSession` — class (stable)
+- `avui::input::kCompletionDeadlineCode` — value (stable)
+- `avui::input::kCompletionProviderFailedCode` — value (stable)
+- `avui::input::kDefaultCompletionBudgetMs` — value (stable)
+- `avui::input::kDefaultCompletionLimit` — value (stable)
+- `avui::input::kMaxCompletionBudgetMs` — value (stable)
+- `avui::input::kMaxCompletionDetailBytes` — value (stable)
+- `avui::input::kMaxCompletionLimit` — value (stable)
+- `avui::input::kMaxCompletionOwnerIdBytes` — value (stable)
+- `avui::input::kMaxCompletionProviderIdBytes` — value (stable)
+- `avui::input::kMaxCompletionQueryBytes` — value (stable)
+- `avui::input::kMaxCompletionRequestId` — value (stable)
+- `avui::input::kMaxCompletionResultCandidates` — value (stable)
+- `avui::input::kMaxCompletionTextBytes` — value (stable)
+
 ## `avui/input/keys.hpp`
 
 - `avui::input::KeyChord` — struct (stable)
@@ -2103,6 +2126,7 @@ with `scripts/generate_api_references.py`.
 - `avui::Color` — struct (stable)
 - `avui::ColorLevel` — enum (stable)
 - `avui::Style` — struct (stable)
+- `avui::degrade_attrs` — function (stable)
 - `avui::degrade_color` — function (stable)
 - `avui::degrade_style` — function (stable)
 - `avui::nearest_system_16` — function (stable)
@@ -2201,6 +2225,9 @@ with `scripts/generate_api_references.py`.
 ## `avui/runtime/executor.hpp`
 
 - `avui::ThreadExecutor` — class (stable)
+- `avui::ThreadExecutorSubmission` — class (provisional)
+- `avui::ThreadExecutorWork` — struct (provisional)
+- `avui::ThreadWorkState` — enum (provisional)
 - `avui::default_executor_pool_size` — function (stable)
 
 ## `avui/runtime/interrupt.hpp`
@@ -2262,6 +2289,20 @@ with `scripts/generate_api_references.py`.
 - `avui::make_ipc_vm_full` — function (stable)
 - `avui::negotiate_ipc_hello` — function (stable)
 - `avui::to_string` — function (stable)
+
+## `avui/runtime/print_above.hpp`
+
+- `avui::runtime::PrintAboveFailureSink` — alias (provisional)
+- `avui::runtime::PrintAboveWriteSink` — alias (provisional)
+- `avui::runtime::kMaxPrintAboveLineBytes` — value (provisional)
+- `avui::runtime::kMaxPrintAboveQueue` — value (provisional)
+- `avui::runtime::kPrintAboveOverBudgetCode` — value (provisional)
+- `avui::runtime::kPrintAboveQueueOverflowCode` — value (provisional)
+- `avui::runtime::kPrintAboveWrongContextCode` — value (provisional)
+- `avui::runtime::print_above_over_budget_failure` — function (provisional)
+- `avui::runtime::print_above_queue_overflow_failure` — function (provisional)
+- `avui::runtime::print_above_t` — class (provisional)
+- `avui::runtime::print_above_wrong_context_failure` — function (provisional)
 
 ## `avui/runtime/queue.hpp`
 
@@ -2369,12 +2410,26 @@ with `scripts/generate_api_references.py`.
 - `avui::WidgetWorkerRegistrationResult` — struct (stable)
 - `avui::WidgetWorkerRegistry` — class (stable)
 - `avui::WidgetWorkerSubmission` — struct (stable)
+- `avui::WorkerEventCounters` — struct (provisional)
+- `avui::WorkerEventObserver` — alias (provisional)
+- `avui::WorkerLifecycleRecord` — struct (provisional)
+- `avui::WorkerSnapshot` — struct (provisional)
+- `avui::WorkerState` — enum (provisional)
+- `avui::canonical_worker_event` — function (provisional)
+- `avui::kMaxWorkerGroupChars` — value (provisional)
+- `avui::kMaxWorkerNameChars` — value (provisional)
+- `avui::kMaxWorkerObservers` — value (provisional)
 - `avui::kWidgetWorkerDefaultCompletionTimeoutMs` — value (stable)
 - `avui::kWidgetWorkerMaxDepth` — value (stable)
 - `avui::kWidgetWorkerMaxNodes` — value (stable)
 - `avui::kWidgetWorkerMaxValueBytes` — value (stable)
+- `avui::kWorkerCensusBound` — value (provisional)
 - `avui::to_string` — function (stable)
+- `avui::truncated_worker_text` — function (provisional)
 - `avui::valid_widget_worker_qualified_name` — function (stable)
+- `avui::worker_event_document` — function (provisional)
+- `avui::worker_state_terminal` — function (provisional)
+- `avui::worker_transition_allowed` — function (provisional)
 
 ## `avui/runtime/worker_process.hpp`
 
@@ -2448,6 +2503,14 @@ with `scripts/generate_api_references.py`.
 
 - `avui::style::StyleEngine` — class (stable)
 
+## `avui/style/markup.hpp`
+
+- `avui::style::MarkupResult` — struct (stable)
+- `avui::style::MarkupSpan` — struct (stable)
+- `avui::style::kMaxMarkupDepth` — value (stable)
+- `avui::style::kMaxMarkupDiagnostics` — value (stable)
+- `avui::style::parse_markup` — function (stable)
+
 ## `avui/style/resolve.hpp`
 
 - `avui::style::overlay_holds` — function (stable)
@@ -2476,10 +2539,12 @@ with `scripts/generate_api_references.py`.
 - `avui::style::ThemeCompileResult` — struct (stable)
 - `avui::style::border_weight_from_name` — function (stable)
 - `avui::style::border_weight_name` — function (stable)
+- `avui::style::builtin_theme_names` — function (stable)
 - `avui::style::compile_theme` — function (stable)
 - `avui::style::glyph_set_kind_from_name` — function (stable)
 - `avui::style::glyph_set_kind_name` — function (stable)
 - `avui::style::kStateOverlayCount` — value (stable)
+- `avui::style::load_builtin_theme` — function (stable)
 - `avui::style::select_glyph_set` — function (stable)
 - `avui::style::state_overlay_from_name` — function (stable)
 - `avui::style::state_overlay_name` — function (stable)
@@ -2725,6 +2790,7 @@ with `scripts/generate_api_references.py`.
 - `avui::data::BindingEngine` — class (stable)
 - `avui::data::ProviderManager` — class (stable)
 - `avui::data::TransformRegistry` — class (stable)
+- `avui::input::CompletionService` — class (stable)
 - `avui::kWidgetHookRecoveryBacklog` — value (stable)
 - `avui::kWidgetHookRecoveryMs` — value (stable)
 - `avui::persistence::ExportService` — class (stable)
@@ -2825,6 +2891,23 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::kMaxAgentGraphTotalBytes` — value (provisional)
 - `avui::widgets::to_string` — function (provisional)
 
+## `avui/widgets/agent_participants.hpp`
+
+- `avui::events::Router` — class (provisional)
+- `avui::focus::FocusManager` — class (provisional)
+- `avui::widgets::ParticipantDirectory` — class (provisional)
+- `avui::widgets::ParticipantEntry` — struct (provisional)
+- `avui::widgets::ParticipantPane` — class (provisional)
+- `avui::widgets::kDefaultParticipantCapacity` — value (provisional)
+- `avui::widgets::kMaxParticipantCapacity` — value (provisional)
+- `avui::widgets::kMaxParticipantContextNoteBytes` — value (provisional)
+- `avui::widgets::kMaxParticipantFieldBytes` — value (provisional)
+- `avui::widgets::kMaxParticipantLabelBytes` — value (provisional)
+- `avui::widgets::kMaxParticipantObservers` — value (provisional)
+- `avui::widgets::kMaxSpeakerIdBytes` — value (provisional)
+- `avui::widgets::kParticipantDetailMaxLines` — value (provisional)
+- `avui::widgets::kParticipantDetailMinLineBytes` — value (provisional)
+
 ## `avui/widgets/agent_tool_inspector.hpp`
 
 - `avui::widgets::AgentToolInspector` — class (provisional)
@@ -2847,16 +2930,20 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::AgentTranscriptConfig` — struct (provisional)
 - `avui::widgets::AgentTranscriptModel` — class (provisional)
 - `avui::widgets::AgentTranscriptStream` — class (provisional)
+- `avui::widgets::SpeakerKind` — enum (provisional)
 - `avui::widgets::TranscriptBlock` — struct (provisional)
 - `avui::widgets::TranscriptChange` — struct (provisional)
 - `avui::widgets::TranscriptChangeKind` — enum (provisional)
 - `avui::widgets::TranscriptRole` — enum (provisional)
+- `avui::widgets::TranscriptSpeaker` — struct (provisional)
 - `avui::widgets::TranscriptStatus` — enum (provisional)
 - `avui::widgets::TranscriptTimestampMode` — enum (provisional)
 - `avui::widgets::kDefaultTranscriptBlockBytes` — value (provisional)
 - `avui::widgets::kDefaultTranscriptBlocks` — value (provisional)
 - `avui::widgets::kDefaultTranscriptTotalBytes` — value (provisional)
 - `avui::widgets::kDefaultTranscriptTotalLines` — value (provisional)
+- `avui::widgets::speaker_kind_from_string` — function (provisional)
+- `avui::widgets::speaker_kind_marker` — function (provisional)
 - `avui::widgets::to_string` — function (provisional)
 - `avui::widgets::transcript_role_from_string` — function (provisional)
 - `avui::widgets::transcript_status_from_string` — function (provisional)
@@ -2905,6 +2992,12 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::kMaxPaletteArgumentFields` — value (provisional)
 - `avui::widgets::kMaxPaletteArgumentTotalBytes` — value (provisional)
 - `avui::widgets::kMaxPaletteArgumentValueBytes` — value (provisional)
+- `avui::widgets::kMaxPopupRows` — value (provisional)
+
+## `avui/widgets/completion_menu.hpp`
+
+- `avui::widgets::CompletionMenu` — class (stable)
+- `avui::widgets::CompletionMenuConfig` — struct (stable)
 
 ## `avui/widgets/containers.hpp`
 

@@ -4829,163 +4829,163 @@
         "file": "12-layout-containers.md",
         "line": 543,
         "quote": "**Design additions (proposals, not current behavior).** One SHOULD-level",
-        "accepted_by": 21
+        "accepted_by": 20
       },
       {
         "file": "12-layout-containers.md",
         "line": 795,
         "quote": "The subtree-skip SHOULD becoming premature optimization",
-        "accepted_by": 21
+        "accepted_by": 20
       },
       {
         "file": "13-widgets-data-display.md",
         "line": 110,
         "quote": ": 15-char template grammar, REQUIRED flags, separator-skipping cursor, shift-selection bindings broken (documented API mismatch)",
-        "accepted_by": 22
+        "accepted_by": 21
       },
       {
         "file": "17-async-workers.md",
         "line": 267,
         "quote": "The managed AVUI runtime MUST own its loop;",
-        "accepted_by": 23
+        "accepted_by": 22
       },
       {
         "file": "18-testing-devtools.md",
         "line": 496,
         "quote": "MUST NOT read wall clocks or how waits relate to virtual time.",
-        "accepted_by": 24
+        "accepted_by": 23
       },
       {
         "file": "18-testing-devtools.md",
         "line": 677,
         "quote": "therefore cover, plus one upstream lesson worth a SHOULD: textual's",
-        "accepted_by": 24
+        "accepted_by": 23
       },
       {
         "file": "18-testing-devtools.md",
         "line": 692,
         "quote": "toolchain MUST NOT grow an external devtools console package or an",
-        "accepted_by": 24
+        "accepted_by": 23
       },
       {
         "file": "19-platform-backends.md",
         "line": 574,
         "quote": "(a) all tiers MUST implement the full contract (writer",
-        "accepted_by": 25
+        "accepted_by": 24
       },
       {
         "file": "19-platform-backends.md",
         "line": 576,
         "quote": "legacy MUST stamp truecolor/hyperlinks/synchronized-output/etc.",
-        "accepted_by": 25
+        "accepted_by": 24
       },
       {
         "file": "19-platform-backends.md",
         "line": 609,
         "quote": "**Behavior contract.** Every row MUST carry a wall-clock ceiling;",
-        "accepted_by": 25
+        "accepted_by": 24
       },
       {
         "file": "19-platform-backends.md",
         "line": 610,
         "quote": "Both runtimes MUST publish",
-        "accepted_by": 25
+        "accepted_by": 24
       },
       {
         "file": "21-quality-invariants.md",
         "line": 283,
         "quote": "**Behavior contract.** A surface with no declared bound MUST NOT ratify",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 284,
         "quote": "overflow MUST be visible per C4 within the same change set;",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 285,
         "quote": "counters MUST saturate at their integer domains rather than wrap (the",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 292,
         "quote": "**Parity notes.** Bound values, policy names, and counter semantics MUST be",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 458,
         "quote": "**Behavior contract.** Thresholds MUST be labeled provisional until measured",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 460,
         "quote": "declared-failure set MUST stay empty after any recalibration (ADR-0010",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 534,
         "quote": "MUST match exactly.",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 762,
         "quote": "MUST either redesign or record the invariant conflict that justifies the",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 863,
         "quote": "all statements are MUST-strong",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 985,
         "quote": "Advisory SHOULD-level gates (rejected: the DESIGN 01 quality bar is",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 986,
         "quote": "MUST-strong;",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "21-quality-invariants.md",
         "line": 986,
         "quote": "a SHOULD gate re-creates \"someone notices months later\").",
-        "accepted_by": 26
+        "accepted_by": 25
       },
       {
         "file": "22-roadmap.md",
         "line": 43,
         "quote": "ADR-0013 first, then the ADR-0011 and \"CI MUST\" errata, then the",
-        "accepted_by": 27
+        "accepted_by": 26
       },
       {
         "file": "22-roadmap.md",
         "line": 232,
         "quote": "the ADR-0011 errata + the \"CI MUST\" errata batch;",
-        "accepted_by": 27
+        "accepted_by": 26
       },
       {
         "file": "22-roadmap.md",
         "line": 371,
         "quote": "\"CI MUST\" spec-text drift (six rows) vs ADR-0012 local evidence",
-        "accepted_by": 27
+        "accepted_by": 26
       },
       {
         "file": "README.md",
         "line": 74,
         "quote": "ADR-0011 errata and the \"CI MUST\" spec-text drift), and the per-part",
-        "accepted_by": 28
+        "accepted_by": 27
       }
     ]
   },
@@ -6263,7 +6263,7 @@
       "index": 17,
       "check": "D-FLD-004",
       "file": null,
-      "id": "AVUI-AGT-027",
+      "id": "AVUI-AGT-028",
       "quote": null,
       "area": null,
       "seqs": null,
@@ -6277,7 +6277,7 @@
       "index": 18,
       "check": "D-FLD-004",
       "file": null,
-      "id": "AVUI-AGT-028",
+      "id": "AVUI-AGT-030",
       "quote": null,
       "area": null,
       "seqs": null,
@@ -6291,20 +6291,6 @@
       "index": 19,
       "check": "D-FLD-004",
       "file": null,
-      "id": "AVUI-AGT-030",
-      "quote": null,
-      "area": null,
-      "seqs": null,
-      "justification": "Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020).",
-      "disposition": "accepted — normalization at ratification",
-      "owner": "DESIGN set consolidator",
-      "matched_findings": 1,
-      "stale": false
-    },
-    {
-      "index": 20,
-      "check": "D-FLD-004",
-      "file": null,
       "id": "AVUI-AGT-031",
       "quote": null,
       "area": null,
@@ -6316,7 +6302,7 @@
       "stale": false
     },
     {
-      "index": 21,
+      "index": 20,
       "check": "D-KEY-001",
       "file": "12-layout-containers.md",
       "id": null,
@@ -6330,7 +6316,7 @@
       "stale": false
     },
     {
-      "index": 22,
+      "index": 21,
       "check": "D-KEY-001",
       "file": "13-widgets-data-display.md",
       "id": null,
@@ -6344,7 +6330,7 @@
       "stale": false
     },
     {
-      "index": 23,
+      "index": 22,
       "check": "D-KEY-001",
       "file": "17-async-workers.md",
       "id": null,
@@ -6358,7 +6344,7 @@
       "stale": false
     },
     {
-      "index": 24,
+      "index": 23,
       "check": "D-KEY-001",
       "file": "18-testing-devtools.md",
       "id": null,
@@ -6372,7 +6358,7 @@
       "stale": false
     },
     {
-      "index": 25,
+      "index": 24,
       "check": "D-KEY-001",
       "file": "19-platform-backends.md",
       "id": null,
@@ -6386,7 +6372,7 @@
       "stale": false
     },
     {
-      "index": 26,
+      "index": 25,
       "check": "D-KEY-001",
       "file": "21-quality-invariants.md",
       "id": null,
@@ -6400,7 +6386,7 @@
       "stale": false
     },
     {
-      "index": 27,
+      "index": 26,
       "check": "D-KEY-001",
       "file": "22-roadmap.md",
       "id": null,
@@ -6414,7 +6400,7 @@
       "stale": false
     },
     {
-      "index": 28,
+      "index": 27,
       "check": "D-KEY-001",
       "file": "README.md",
       "id": null,
@@ -9169,25 +9155,13 @@
       "code": "D-FLD-004",
       "severity": "error",
       "file": "20-next-extensions.md",
-      "line": 755,
-      "id": "AVUI-AGT-027",
-      "quote": "NEXT §Transcript and composer; Part 14 AGT-025 + WID-060/063/064 dependency chain",
-      "area": null,
-      "seqs": null,
-      "message": "AVUI-AGT-027: provenance names no approved source (retained item, N-feature, D-decision, [RAT §n], recorded survey pointer, ratified spec ID, ADR, spec citation, external artifact, or AC family)",
-      "accepted_by": 17
-    },
-    {
-      "code": "D-FLD-004",
-      "severity": "error",
-      "file": "20-next-extensions.md",
       "line": 756,
       "id": "AVUI-AGT-028",
       "quote": "NEXT §Participant and job detail; ledger item \"participant list\" (coordination-views:17)",
       "area": null,
       "seqs": null,
       "message": "AVUI-AGT-028: provenance names no approved source (retained item, N-feature, D-decision, [RAT §n], recorded survey pointer, ratified spec ID, ADR, spec citation, external artifact, or AC family)",
-      "accepted_by": 18
+      "accepted_by": 17
     },
     {
       "code": "D-FLD-004",
@@ -9199,7 +9173,7 @@
       "area": null,
       "seqs": null,
       "message": "AVUI-AGT-030: provenance names no approved source (retained item, N-feature, D-decision, [RAT §n], recorded survey pointer, ratified spec ID, ADR, spec citation, external artifact, or AC family)",
-      "accepted_by": 19
+      "accepted_by": 18
     },
     {
       "code": "D-FLD-004",
@@ -9211,7 +9185,7 @@
       "area": null,
       "seqs": null,
       "message": "AVUI-AGT-031: provenance names no approved source (retained item, N-feature, D-decision, [RAT §n], recorded survey pointer, ratified spec ID, ADR, spec citation, external artifact, or AC family)",
-      "accepted_by": 20
+      "accepted_by": 19
     },
     {
       "code": "D-KEY-001",
@@ -9223,7 +9197,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: **Design additions (proposals, not current behavior).** One SHOULD-level",
-      "accepted_by": 21
+      "accepted_by": 20
     },
     {
       "code": "D-KEY-001",
@@ -9235,7 +9209,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: The subtree-skip SHOULD becoming premature optimization",
-      "accepted_by": 21
+      "accepted_by": 20
     },
     {
       "code": "D-KEY-001",
@@ -9247,7 +9221,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: : 15-char template grammar, REQUIRED flags, separator-skipping cursor, shift-selection bindings broken (documented API mismatch)",
-      "accepted_by": 22
+      "accepted_by": 21
     },
     {
       "code": "D-KEY-001",
@@ -9259,7 +9233,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: The managed AVUI runtime MUST own its loop;",
-      "accepted_by": 23
+      "accepted_by": 22
     },
     {
       "code": "D-KEY-001",
@@ -9271,7 +9245,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: MUST NOT read wall clocks or how waits relate to virtual time.",
-      "accepted_by": 24
+      "accepted_by": 23
     },
     {
       "code": "D-KEY-001",
@@ -9283,7 +9257,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: therefore cover, plus one upstream lesson worth a SHOULD: textual's",
-      "accepted_by": 24
+      "accepted_by": 23
     },
     {
       "code": "D-KEY-001",
@@ -9295,7 +9269,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: toolchain MUST NOT grow an external devtools console package or an",
-      "accepted_by": 24
+      "accepted_by": 23
     },
     {
       "code": "D-KEY-001",
@@ -9307,7 +9281,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: (a) all tiers MUST implement the full contract (writer",
-      "accepted_by": 25
+      "accepted_by": 24
     },
     {
       "code": "D-KEY-001",
@@ -9319,7 +9293,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: legacy MUST stamp truecolor/hyperlinks/synchronized-output/etc.",
-      "accepted_by": 25
+      "accepted_by": 24
     },
     {
       "code": "D-KEY-001",
@@ -9331,7 +9305,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: **Behavior contract.** Every row MUST carry a wall-clock ceiling;",
-      "accepted_by": 25
+      "accepted_by": 24
     },
     {
       "code": "D-KEY-001",
@@ -9343,7 +9317,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: Both runtimes MUST publish",
-      "accepted_by": 25
+      "accepted_by": 24
     },
     {
       "code": "D-KEY-001",
@@ -9355,7 +9329,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: **Behavior contract.** A surface with no declared bound MUST NOT ratify",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9367,7 +9341,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: overflow MUST be visible per C4 within the same change set;",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9379,7 +9353,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: counters MUST saturate at their integer domains rather than wrap (the",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9391,7 +9365,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: **Parity notes.** Bound values, policy names, and counter semantics MUST be",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9403,7 +9377,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: **Behavior contract.** Thresholds MUST be labeled provisional until measured",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9415,7 +9389,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: declared-failure set MUST stay empty after any recalibration (ADR-0010",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9427,7 +9401,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: MUST match exactly.",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9439,7 +9413,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: MUST either redesign or record the invariant conflict that justifies the",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9451,7 +9425,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: all statements are MUST-strong",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9463,7 +9437,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: Advisory SHOULD-level gates (rejected: the DESIGN 01 quality bar is",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9475,7 +9449,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: MUST-strong;",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9487,7 +9461,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: a SHOULD gate re-creates \"someone notices months later\").",
-      "accepted_by": 26
+      "accepted_by": 25
     },
     {
       "code": "D-KEY-001",
@@ -9499,7 +9473,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: ADR-0013 first, then the ADR-0011 and \"CI MUST\" errata, then the",
-      "accepted_by": 27
+      "accepted_by": 26
     },
     {
       "code": "D-KEY-001",
@@ -9511,7 +9485,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: the ADR-0011 errata + the \"CI MUST\" errata batch;",
-      "accepted_by": 27
+      "accepted_by": 26
     },
     {
       "code": "D-KEY-001",
@@ -9523,7 +9497,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: \"CI MUST\" spec-text drift (six rows) vs ADR-0012 local evidence",
-      "accepted_by": 27
+      "accepted_by": 26
     },
     {
       "code": "D-KEY-001",
@@ -9535,7 +9509,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or ID cross-reference: ADR-0011 errata and the \"CI MUST\" spec-text drift), and the per-part",
-      "accepted_by": 28
+      "accepted_by": 27
     },
     {
       "code": "D-T055",
@@ -11560,11 +11534,11 @@
     "unique_ids": 179,
     "checks_total": 13,
     "checks_failed": [],
-    "findings_total": 427,
+    "findings_total": 426,
     "findings_uncovered": 0,
     "routed_to_author": 168,
-    "accepted_findings": 259,
-    "exceptions_total": 29,
+    "accepted_findings": 258,
+    "exceptions_total": 28,
     "stale_exceptions": 0,
     "result": "pass"
   }

@@ -505,6 +505,39 @@
     {
       "check": "AUD-ID-004",
       "match": {
+        "area": "RUN",
+        "seq_from": 44,
+        "seq_to": 47
+      },
+      "justification": "AVUI-RUN-044…047 are allocated to the DESIGN app-framework/async-workers parts (15/17) and land in implementation wave R4; their defining rows are ratified in that wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in wave R4",
+      "owner": "design-implementation waves"
+    },
+    {
+      "check": "AUD-ID-004",
+      "match": {
+        "area": "RUN",
+        "seq_from": 51,
+        "seq_to": 52
+      },
+      "justification": "AVUI-RUN-051/052 (worker progress reporting, per-call deadline_ms) are allocated to DESIGN 17 §F3/F4 and land in implementation wave R6 (engineering); their defining rows are ratified in that wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in wave R6",
+      "owner": "design-implementation waves"
+    },
+    {
+      "check": "AUD-ID-004",
+      "match": {
+        "area": "RUN",
+        "seq_from": 54,
+        "seq_to": 54
+      },
+      "justification": "AVUI-RUN-054 (landed self-submission writer-guard formalization) is a DESIGN 17 Phase A docs-only row (:248/:283) routed to R6's docs pass; its defining row is ratified there. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining row lands in R6's docs pass",
+      "owner": "design-implementation waves"
+    },
+    {
+      "check": "AUD-ID-004",
+      "match": {
         "area": "WID",
         "seq_from": 37,
         "seq_to": 59

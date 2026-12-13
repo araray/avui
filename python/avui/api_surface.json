@@ -13,11 +13,67 @@
   "package": "avui",
   "summary": {
     "internal": 0,
-    "provisional": 218,
-    "stable": 476,
-    "symbols": 694
+    "provisional": 226,
+    "stable": 488,
+    "symbols": 714
   },
   "symbols": [
+    {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.AgentUiProfile",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "profile_name"
+          },
+          {
+            "annotation": "int",
+            "kind": "positional-or-keyword",
+            "name": "profile_revision"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "distribution_version"
+          },
+          {
+            "annotation": "str | None",
+            "kind": "positional-or-keyword",
+            "name": "build_identity"
+          },
+          {
+            "annotation": "tuple[str, ...]",
+            "kind": "positional-or-keyword",
+            "name": "widgets"
+          },
+          {
+            "annotation": "tuple[str, ...]",
+            "kind": "positional-or-keyword",
+            "name": "operations"
+          },
+          {
+            "annotation": "tuple[str, ...]",
+            "kind": "positional-or-keyword",
+            "name": "backends"
+          },
+          {
+            "annotation": "bool",
+            "kind": "positional-or-keyword",
+            "name": "bounded_queues"
+          },
+          {
+            "annotation": "bool",
+            "kind": "positional-or-keyword",
+            "name": "cancellation"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui._agent_profile"
+    },
     {
       "classification": "stable",
       "kind": "class",
@@ -2204,6 +2260,16 @@
       "kind": "value",
       "name": "avui.__version__",
       "source": "avui"
+    },
+    {
+      "classification": "stable",
+      "kind": "function",
+      "name": "avui.agent_ui_profile",
+      "signature": {
+        "parameters": [],
+        "return": "AgentUiProfile"
+      },
+      "source": "avui._agent_profile"
     },
     {
       "classification": "stable",
@@ -11106,6 +11172,12 @@
             "default": 0,
             "kind": "positional-or-keyword",
             "name": "full_invalidations"
+          },
+          {
+            "annotation": "int",
+            "default": 0,
+            "kind": "positional-or-keyword",
+            "name": "scope_overflows"
           }
         ],
         "return": "None"
@@ -11248,6 +11320,14 @@
             "annotation": "GlyphSetKind",
             "kind": "positional-or-keyword",
             "name": "requested_glyph_set"
+          },
+          {
+            "annotation": "TokenTable",
+            "default": {
+              "repr": "<factory>"
+            },
+            "kind": "positional-or-keyword",
+            "name": "tokens"
           }
         ],
         "return": "None"
@@ -11408,6 +11488,82 @@
         ]
       },
       "source": "avui.style.theme"
+    },
+    {
+      "classification": "stable",
+      "kind": "value",
+      "name": "avui.style.MAX_MARKUP_DEPTH",
+      "source": "avui.style.markup"
+    },
+    {
+      "classification": "stable",
+      "kind": "value",
+      "name": "avui.style.MAX_MARKUP_DIAGNOSTICS",
+      "source": "avui.style.markup"
+    },
+    {
+      "classification": "stable",
+      "kind": "value",
+      "name": "avui.style.MAX_THEME_SCOPES",
+      "source": "avui.style.engine"
+    },
+    {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.style.MarkupResult",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "text"
+          },
+          {
+            "annotation": "tuple[MarkupSpan, ...]",
+            "default": {
+              "tuple": []
+            },
+            "kind": "positional-or-keyword",
+            "name": "spans"
+          },
+          {
+            "annotation": "tuple[Diagnostic, ...]",
+            "default": {
+              "tuple": []
+            },
+            "kind": "positional-or-keyword",
+            "name": "diagnostics"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.style.markup"
+    },
+    {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.style.MarkupSpan",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "int",
+            "kind": "positional-or-keyword",
+            "name": "start"
+          },
+          {
+            "annotation": "int",
+            "kind": "positional-or-keyword",
+            "name": "end"
+          },
+          {
+            "annotation": "Style",
+            "kind": "positional-or-keyword",
+            "name": "style"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.style.markup"
     },
     {
       "classification": "stable",
@@ -11728,6 +11884,16 @@
     {
       "classification": "stable",
       "kind": "function",
+      "name": "avui.style.builtin_theme_names",
+      "signature": {
+        "parameters": [],
+        "return": "tuple[str, ...]"
+      },
+      "source": "avui.style.theme"
+    },
+    {
+      "classification": "stable",
+      "kind": "function",
       "name": "avui.style.compile_selector",
       "signature": {
         "parameters": [
@@ -11772,6 +11938,28 @@
     {
       "classification": "stable",
       "kind": "function",
+      "name": "avui.style.load_builtin_theme",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "name"
+          },
+          {
+            "annotation": "bool",
+            "default": false,
+            "kind": "keyword-only",
+            "name": "force_ascii"
+          }
+        ],
+        "return": "CompiledTheme"
+      },
+      "source": "avui.style.theme"
+    },
+    {
+      "classification": "stable",
+      "kind": "function",
       "name": "avui.style.normalize_token_name",
       "signature": {
         "parameters": [
@@ -11805,6 +11993,27 @@
         "return": "bool"
       },
       "source": "avui.style.resolve"
+    },
+    {
+      "classification": "stable",
+      "kind": "function",
+      "name": "avui.style.parse_markup",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "text"
+          },
+          {
+            "annotation": "TokenTable",
+            "kind": "positional-or-keyword",
+            "name": "tokens"
+          }
+        ],
+        "return": "MarkupResult"
+      },
+      "source": "avui.style.markup"
     },
     {
       "classification": "stable",
@@ -13280,6 +13489,12 @@
             "default": "",
             "kind": "positional-or-keyword",
             "name": "trace_id"
+          },
+          {
+            "annotation": "TranscriptSpeaker | None",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "speaker"
           }
         ],
         "return": "None"
@@ -13693,6 +13908,63 @@
       "source": "avui.widgets.choice_surfaces"
     },
     {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.widgets.CompletionMenu",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "WidgetConfig",
+            "kind": "positional-or-keyword",
+            "name": "config"
+          },
+          {
+            "annotation": "KeyedListModel | None",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "model"
+          },
+          {
+            "annotation": "CompletionMenuConfig | None",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "menu_config"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.completion_menu"
+    },
+    {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.widgets.CompletionMenuConfig",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "default": "",
+            "kind": "positional-or-keyword",
+            "name": "completion_adapter"
+          },
+          {
+            "annotation": "int",
+            "default": 200,
+            "kind": "positional-or-keyword",
+            "name": "completion_budget_ms"
+          },
+          {
+            "annotation": "int",
+            "default": 200,
+            "kind": "positional-or-keyword",
+            "name": "completion_candidates"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.completion_menu"
+    },
+    {
       "classification": "provisional",
       "kind": "class",
       "name": "avui.widgets.ComposerExternalEditorService",
@@ -13805,6 +14077,12 @@
       "kind": "value",
       "name": "avui.widgets.DEFAULT_OPERATIONS_RECENT_CAPACITY",
       "source": "avui.widgets.operations_palette"
+    },
+    {
+      "classification": "provisional",
+      "kind": "value",
+      "name": "avui.widgets.DEFAULT_PARTICIPANT_CAPACITY",
+      "source": "avui.widgets.agent_participants"
     },
     {
       "classification": "stable",
@@ -14603,6 +14881,12 @@
     {
       "classification": "provisional",
       "kind": "value",
+      "name": "avui.widgets.MAX_PARTICIPANT_CAPACITY",
+      "source": "avui.widgets.agent_participants"
+    },
+    {
+      "classification": "provisional",
+      "kind": "value",
       "name": "avui.widgets.MAX_POPUP_ROWS",
       "source": "avui.widgets.choice_surfaces"
     },
@@ -15150,6 +15434,120 @@
       "source": "avui.widgets.status_surfaces"
     },
     {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.ParticipantDirectory",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "int",
+            "default": 256,
+            "kind": "positional-or-keyword",
+            "name": "capacity"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.agent_participants"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.ParticipantEntry",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "speaker_id"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "label"
+          },
+          {
+            "annotation": "SpeakerKind",
+            "kind": "positional-or-keyword",
+            "name": "kind"
+          },
+          {
+            "annotation": "int",
+            "kind": "positional-or-keyword",
+            "name": "generation"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "state"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "speech_mode"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "authority_label"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "memory_scope_label"
+          },
+          {
+            "annotation": "str",
+            "default": "",
+            "kind": "positional-or-keyword",
+            "name": "engine"
+          },
+          {
+            "annotation": "str",
+            "default": "",
+            "kind": "positional-or-keyword",
+            "name": "model_route"
+          },
+          {
+            "annotation": "str",
+            "default": "",
+            "kind": "positional-or-keyword",
+            "name": "budget_note"
+          },
+          {
+            "annotation": "str",
+            "default": "",
+            "kind": "positional-or-keyword",
+            "name": "context_note"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.agent_participants"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.ParticipantPane",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "WidgetConfig",
+            "kind": "positional-or-keyword",
+            "name": "config"
+          },
+          {
+            "annotation": "ParticipantDirectory | None",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "directory"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.agent_participants"
+    },
+    {
       "classification": "stable",
       "kind": "class",
       "name": "avui.widgets.ProgressBar",
@@ -15653,6 +16051,20 @@
         "return": "None"
       },
       "source": "avui.widgets.virtualization"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.SpeakerKind",
+      "signature": {
+        "parameters": [
+          {
+            "kind": "var-positional",
+            "name": "values"
+          }
+        ]
+      },
+      "source": "avui.widgets.agent_transcript"
     },
     {
       "classification": "provisional",
@@ -16829,6 +17241,12 @@
             "default": true,
             "kind": "positional-or-keyword",
             "name": "content_available"
+          },
+          {
+            "annotation": "'TranscriptSpeaker | None'",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "speaker"
           }
         ],
         "return": "None"
@@ -16899,6 +17317,38 @@
             "name": "values"
           }
         ]
+      },
+      "source": "avui.widgets.agent_transcript"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.TranscriptSpeaker",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "speaker_id"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "label"
+          },
+          {
+            "annotation": "SpeakerKind",
+            "kind": "positional-or-keyword",
+            "name": "kind"
+          },
+          {
+            "annotation": "int | None",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "generation"
+          }
+        ],
+        "return": "None"
       },
       "source": "avui.widgets.agent_transcript"
     },
@@ -17486,6 +17936,22 @@
         "return": "RegistrationResult"
       },
       "source": "avui.widgets.builtins"
+    },
+    {
+      "classification": "provisional",
+      "kind": "function",
+      "name": "avui.widgets.speaker_kind_marker",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "SpeakerKind",
+            "kind": "positional-or-keyword",
+            "name": "kind"
+          }
+        ],
+        "return": "str"
+      },
+      "source": "avui.widgets.agent_transcript"
     },
     {
       "classification": "provisional",

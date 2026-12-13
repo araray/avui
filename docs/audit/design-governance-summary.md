@@ -2,7 +2,7 @@
 
 Tool: `scripts/audit_governance.py` v1.0.0; ledger version 1.0.0; DESIGN corpus `/av/data/repos/docs/avui/DESIGN`; registries read in-process from `docs/specs/00-governance.md` (specification version `1.0.0-draft.1`).
 
-Result: **PASS** — 427 finding(s), 259 accepted by explicit data exceptions, 0 uncovered, 168 routed to authors (AVUI-TEST-055 review gate; routed findings never fail the run), 0 stale exception(s).
+Result: **PASS** — 426 finding(s), 258 accepted by explicit data exceptions, 0 uncovered, 168 routed to authors (AVUI-TEST-055 review gate; routed findings never fail the run), 0 stale exception(s).
 
 ## Corpus
 
@@ -40,7 +40,7 @@ DESIGN set: 17 files — 16 numbered parts (00, 01, 02, 10-22; parts 03-09 reser
 | D-FLD-001 | error | Row field shape | 1 | 1 | 0 | 0 |
 | D-FLD-002 | error | Release applicability domain | 0 | 0 | 0 | 0 |
 | D-FLD-003 | error | Verification-phrase registry | 219 | 219 | 0 | 0 |
-| D-FLD-004 | error | Provenance traceability | 12 | 12 | 0 | 0 |
+| D-FLD-004 | error | Provenance traceability | 11 | 11 | 0 | 0 |
 | D-KEY-001 | error | Unbound normative keyword | 27 | 27 | 0 | 0 |
 | D-LED-001 | error | Global requirement-ID ledger parity | 0 | 0 | 0 | 0 |
 | D-T055 | routed | TEST-055 acceptance-routing audit | 168 | 0 | 168 | 0 |
@@ -242,18 +242,17 @@ Routed findings never fail the audit. TEST-055(a) is enforced mechanically by D-
 | 14 | D-FLD-004 | AVUI-WID-069 | accepted — normalization at ratification | DESIGN set consolidator | Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020. |
 | 15 | D-FLD-004 | AVUI-AGT-025 | accepted — normalization at ratification | DESIGN set consolidator | Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020. |
 | 16 | D-FLD-004 | AVUI-OBS-024 | accepted — normalization at ratification | DESIGN set consolidator | Internal-only candidate provenance; assignment at ratification per AVUI-DOC-020. |
-| 17 | D-FLD-004 | AVUI-AGT-027 | accepted — normalization at ratification | DESIGN set consolidator | Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020). |
-| 18 | D-FLD-004 | AVUI-AGT-028 | accepted — normalization at ratification | DESIGN set consolidator | Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020). |
-| 19 | D-FLD-004 | AVUI-AGT-030 | accepted — normalization at ratification | DESIGN set consolidator | Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020). |
-| 20 | D-FLD-004 | AVUI-AGT-031 | accepted — normalization at ratification | DESIGN set consolidator | Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020). |
-| 21 | D-KEY-001 | 12-layout-containers.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
-| 22 | D-KEY-001 | 13-widgets-data-display.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
-| 23 | D-KEY-001 | 17-async-workers.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
-| 24 | D-KEY-001 | 18-testing-devtools.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
-| 25 | D-KEY-001 | 19-platform-backends.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
-| 26 | D-KEY-001 | 21-quality-invariants.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
-| 27 | D-KEY-001 | 22-roadmap.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
-| 28 | D-KEY-001 | README.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in the set's README orientation (the requirement rows live in the numbered parts and remain in scope); recorded deviation pending normalization at ratification. |
+| 17 | D-FLD-004 | AVUI-AGT-028 | accepted — normalization at ratification | DESIGN set consolidator | Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020). |
+| 18 | D-FLD-004 | AVUI-AGT-030 | accepted — normalization at ratification | DESIGN set consolidator | Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020). |
+| 19 | D-FLD-004 | AVUI-AGT-031 | accepted — normalization at ratification | DESIGN set consolidator | Provenance candidate cites the NEXT demand file (recorded demand source; assignment at ratification per AVUI-DOC-020). |
+| 20 | D-KEY-001 | 12-layout-containers.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
+| 21 | D-KEY-001 | 13-widgets-data-display.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
+| 22 | D-KEY-001 | 17-async-workers.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
+| 23 | D-KEY-001 | 18-testing-devtools.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
+| 24 | D-KEY-001 | 19-platform-backends.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
+| 25 | D-KEY-001 | 21-quality-invariants.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
+| 26 | D-KEY-001 | 22-roadmap.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in this part's narrative (the requirement rows themselves remain in scope and follow the prose); recorded deviation pending normalization at ratification. |
+| 27 | D-KEY-001 | README.md | accepted — normalization at ratification | DESIGN set consolidator | Keyword-bearing mechanism/behavior-contract prose in the set's README orientation (the requirement rows live in the numbered parts and remain in scope); recorded deviation pending normalization at ratification. |
 
 ## Uncovered findings
 

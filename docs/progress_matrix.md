@@ -4,9 +4,9 @@
 **Scope:** the complete normative set in `docs/specs/00-governance.md` through
 `docs/specs/16-appendices.md`.
 
-The checked-in specification contains **685 unique canonical requirements in
-38 areas** (670 restored plus 15 ratified from the DESIGN program — 6 at R0,
-2026-12-12, and the first 9 at R1, 2026-12-13; the DESIGN-proposed remainder
+The checked-in specification contains **690 unique canonical requirements in
+38 areas** (670 restored plus 20 ratified from the DESIGN program — 6 at R0,
+2026-12-12, and all 14 at R1, 2026-12-13; the DESIGN-proposed remainder
 ratifies as its waves land). The original detailed rows below account for the 342 requirements
 from files 00–09; the recovered-chapter reconciliation table accounts for the
 328 additional requirements introduced by files 10–15 (327 restored plus
@@ -21,8 +21,8 @@ covered by the current automated suite in both realizations when the
 requirement applies to both.
 
 Current aggregate (post-ADR-0012 recount, N/A-aware combination):
-**511 Done**, **151 Partial**, **4 Not started**, **5 Deferred /
-optional**, and **12 not applicable**. That is 74.6% strictly closed;
+**511 Done**, **156 Partial**, **4 Not started**, **5 Deferred /
+optional**, and **12 not applicable**. That is 74.2% strictly closed;
 weighted practical completion ≈ 88%. All owner decisions are executed
 (perf ceilings recalibrated per ADR-0010; input-lane p95 ceiling revised
 per ADR-0011; Swift verified; Tab traversal and relocation-order
@@ -296,6 +296,7 @@ lands; capability truth is preserved until then.
 | AVUI-AGT-024 | Restore-first panic reporting and static safe mode | Done | Done | Fatal interactive paths complete runtime/session cleanup before reporting, atomically write a private bounded `avui.crash/v1` artifact, and emit one concise sanitized crash-path line with no later interactive UI. The artifact carries application/framework/platform/terminal/lifecycle metadata, a bounded diagnostic event tail, a bounded structured exception chain, explicit metadata-only retention policy, and redaction/control sanitization before persistence; widget text and provider payloads are never copied into it. `run --safe-mode` validates under inspect-only authority, starts no provider/plugin/transport/command/runtime host, never acquires the terminal, shows the latest or explicitly selected crash summary, and can atomically export a redacted `avui.diagnostics/v1` bundle. Mirrored unit, cleanup-order, native non-TTY failure, cross-runtime safe-mode, and runtime restoration tests cover the path. |
 | AVUI-AGT-026/028 | Speaker-attributed transcript rows; participant directory + roster/detail panes | Partial | Partial | Frozen speaker metadata (`speaker_id` 1…256 B, `label` 1…128 B, display-only `kind`, optional membership `generation`) sanitized inert at construction with the transport role unchanged and unattributed rendering byte-identical; duplicate visible labels gain deterministic short-ID suffixes; eviction forgets labels and reverts dedup; persistence round-trips additively; kind/label never enter authorization paths. Participant directory: frozen host-fed entries, explicit capacity 1…1,024 with visible drop-oldest counters, a roster pane over `list-view` plus a detail pane (no new registered widget type, verified by non-registration tests), `unavailable` presentation for unsupplied measurements, private detail only from authorized projections, and six keyboard-complete `participant.*` commands (agent-98, R1; attribution commit 1a30833). Fresh evidence: native targeted 27/27 + broad agent-surface 72/72, pytest participants+transcript 29/29. Remaining: api-surface regeneration at R1 wave end (API-006), then Done. |
 | AVUI-AGT-033…035 | Versioned distribution identity, terminal-free profile probe, local release gates | Partial | Partial | Promoted-build identity rejects placeholder versions and attaches reproducible build metadata (byte-reproducible fixture wheel); the installed-wheel probe answers version/build identity, profile revision, supported widgets, public operations, backend availability, and bounded-queue/cancellation behavior with no terminal acquisition, no network service, and no optional-engine import (pipe-run probe); the eight local release gates (clean checkout, empty-environment install, manifest/resource lookup + probe, five reference programs, consumer event-loop scenario, foreign-thread flood bounds, PTY restoration, host/Python matrix) run green on the fixture version (agent-99, R1; attribution commit bd41bb0; 19/19 release-identity/profile tests fresh-verified). Remaining: api-surface regeneration + `agent_task_action_service` reference fold-in at R1 wave end (API-006), then Done. |
+| AVUI-RUN-048…050/053/055 | Worker handles, lifecycle records, group exclusivity, public cancellation, diagnostics census | Partial | Partial | Both halves landed (agent-97, R1): Python 61/61 fresh (runtime_workers 16, runtime_cpu_workers 12, widget_worker 18, runtime_diagnostics 15) + acceptance pack ac23_worker_controls 2/2 (AC-RUN-STOP-ONE-WORKER STATUS_PASS, validate_result==[], integrity True); C++ 36/36 in a fresh Debug tree (ThreadExecutor 9, WidgetWorker 12, WorkerEvents 2, RuntimeDiagnostics 13) with the frozen worker-events corpus (`tests/workers/avui_worker_events_v1.json`) replaying byte-identical to Python; parent re-verified both this window (ctest 36/36 + pytest 2/2). Worker-handle/lifecycle symbols classified provisional with pre-existing executor/widget-worker spellings pinned stable, and the worker-events corpus domain claimed in the manifest (8ba965b). Remaining: regenerated manifests + full battery green at R1 wave end, then Done. |
 
 ## Recovered-chapter reconciliation
 

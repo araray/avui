@@ -1,5 +1,58 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## DESIGN R1 wave — Wairu-critical unblock · 2026-12-13
+
+R1 (completion service/menus WID-060/061/069, composer print-above
+CMD-007, transcript attribution/directory AGT-026/028, release identity
+AGT-033…035, worker handles RUN-048/049/050/053/055) is complete:
+
+- **Completion service** (WID-060): byte-bounded candidates (16 KiB text /
+  4 KiB detail), budgeted requests (budget_ms + candidate limit), staleness
+  drop by request id, at-most-one-in-flight per consumer with
+  supersede-cancels — all on the single-writer loop; adversarial corpus
+  `tests/input` claimed in the manifest; cross-runtime goldens.
+- **WID-061/069**: completion menu = ChoiceSurface popup bounded at 12 rows
+  with scrolling + invoked/accepted events; composer mention-by-ID flow
+  preserved byte-identically (golden transcripts + acceptance guard 3/3).
+- **CMD-007 print_above**: bounded lines (≤ 64 KiB/line, ≤ 1,024 queued,
+  oldest dropped with overflow report) above the live region, only inside
+  `suspend_for` scopes; elsewhere structured `wrong-context` failure.
+- **AGT-026/028**: frozen speaker metadata (speaker_id 1…256 B, label
+  1…128 B, display-only kind, optional generation) sanitized inert at
+  construction, unattributed rendering byte-identical; participant
+  directory as roster+detail panes over existing primitives (no new widget
+  type), capacity 1…1,024 with visible drop-oldest counters.
+- **AGT-033…035**: versioned identity (placeholder versions rejected for
+  promoted builds), terminal-free installed-wheel probe, eight local release
+  gates — landed earlier (bd41bb0), Python-only by design.
+- **Worker handles (RUN-048…055)**: ThreadExecutor submission handle with
+  queued-cancel + WidgetWorkerFacility handles; lifecycle records
+  (PENDING→RUNNING→{COMPLETED, FAILED, CANCELLED, ABANDONED}) on bounded
+  observer channels posted on queue lanes; group exclusivity (same-scope
+  only) + public cancel-by-ID/group; diagnostics worker census
+  (byte-identical across runtimes, no payloads). Name/group bounds 256/64.
+  Python 61/61 + ac23_worker_controls 2/2; C++ 36/36 (fresh Debug tree) +
+  frozen worker-events corpus replaying byte-identical (tests/workers
+  claimed in the manifest).
+- **Ratification**: RUN-048/049/050/053 into spec 03 §4.6.1 (+Table 4.11)
+  and RUN-055 into Table 4.10, draft.2; file-15 rows; three RUN allocated-gap
+  exception entries (044..047→R4, 051..052→R6 engineering, 054→R6 docs
+  pass); matrix 685→690 (+5, Partial 151→156); API-006 classifications:
+  print_above.hpp + runtime executor/widget_worker headers provisional
+  (pre-existing spellings pinned stable; the agent-profile re-exports
+  never enter the curated surface — the fail-closed generator proves it,
+  so no python source rule exists); worker-events corpus claim. Auditors at
+  wave end: specs PASS 690 requirements/63 findings/63 accepted; DESIGN
+  PASS 179 proposed IDs/426 findings/258 accepted/168 routed to authors.
+- **Acceptance verified**: ac23_composer_mention_guard 3/3;
+  ac22_python_gates 3/3; ac23_worker_controls 2/2 (invocation:
+  python/.venv/bin/python -m pytest tests/acceptance/<pack> -q from root,
+  NO PYTHONPATH — exporting it breaks AC-22's nested-venv install).
+
+Next batch: **R2-a tail** (STY-008..012 ratification + agent-100 scope
+commit) → **R2-b** (markdown-view WID-044/045) → **R3** (docs-only
+TXT/REN/STY-013…017/LAY contracts) → **R4∥R5** per DESIGN/22.
+
 ## DESIGN R0 governance wave · 2026-12-12
 
 The commissioned DESIGN set (17 parts at `/av/data/repos/docs/avui/DESIGN`,

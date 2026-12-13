@@ -17,7 +17,7 @@ exit codes and flags are owned by [file 07, §8.6].
 
 ## Semantic command set
 
-120 registered commands, grouped by namespace.
+121 registered commands, grouped by namespace.
 Default bindings are the framework layer of [file 16, Table 17.15];
 `keymaps:` layers shadow them per scope. Reserved emergency chords
 (`Ctrl-Q`/`F10` → `app.quit`, `Ctrl-\` → `app.diagnostics_dump`)
@@ -32,6 +32,7 @@ Application lifecycle and reserved emergency paths ([file 04, §5.6.6]; [file 09
 | `app.diagnostics_dump` | `{ sink? }` | always enabled; reserved emergency path | `Ctrl-\` (reserved) |
 | `app.force_quit_confirmation` | none | second interrupt press inside the double-press window | second `Ctrl+C` / `Ctrl+\` chord |
 | `app.interrupt` | none | turn or foreground command running | `Ctrl+C` (agent profiles) |
+| `app.print_above` | `{ text }` (one line, ≤ 64 KiB) | inside a managed `suspend_for`/`suspend_for_async` suspension only; elsewhere a structured `runtime.print_above.wrong_context` no-op with zero terminal writes | none by default |
 | `app.quit` | none | always enabled; reserved emergency path | `Ctrl-Q` / `F10` (reserved) |
 | `app.suspend` | none | backend supports managed suspension | none by default |
 

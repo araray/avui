@@ -1602,6 +1602,33 @@
     },
     {
       "apiStability": "stable",
+      "path": "avui/input/completion.hpp",
+      "symbols": [
+        "avui::input::CompletionCandidate",
+        "avui::input::CompletionOutcome",
+        "avui::input::CompletionRegistry",
+        "avui::input::CompletionRequest",
+        "avui::input::CompletionResult",
+        "avui::input::CompletionService",
+        "avui::input::CompletionSession",
+        "avui::input::kCompletionDeadlineCode",
+        "avui::input::kCompletionProviderFailedCode",
+        "avui::input::kDefaultCompletionBudgetMs",
+        "avui::input::kDefaultCompletionLimit",
+        "avui::input::kMaxCompletionBudgetMs",
+        "avui::input::kMaxCompletionDetailBytes",
+        "avui::input::kMaxCompletionLimit",
+        "avui::input::kMaxCompletionOwnerIdBytes",
+        "avui::input::kMaxCompletionProviderIdBytes",
+        "avui::input::kMaxCompletionQueryBytes",
+        "avui::input::kMaxCompletionRequestId",
+        "avui::input::kMaxCompletionResultCandidates",
+        "avui::input::kMaxCompletionTextBytes"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "stable",
       "path": "avui/input/keys.hpp",
       "symbols": [
         "avui::input::KeyChord",
@@ -2659,6 +2686,7 @@
         "avui::Color",
         "avui::ColorLevel",
         "avui::Style",
+        "avui::degrade_attrs",
         "avui::degrade_color",
         "avui::degrade_style",
         "avui::nearest_system_16",
@@ -2777,10 +2805,13 @@
       "tier": "public-cpp-api"
     },
     {
-      "apiStability": "stable",
+      "apiStability": "provisional",
       "path": "avui/runtime/executor.hpp",
       "symbols": [
         "avui::ThreadExecutor",
+        "avui::ThreadExecutorSubmission",
+        "avui::ThreadExecutorWork",
+        "avui::ThreadWorkState",
         "avui::default_executor_pool_size"
       ],
       "tier": "public-cpp-api"
@@ -2850,6 +2881,24 @@
         "avui::make_ipc_vm_full",
         "avui::negotiate_ipc_hello",
         "avui::to_string"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/runtime/print_above.hpp",
+      "symbols": [
+        "avui::runtime::PrintAboveFailureSink",
+        "avui::runtime::PrintAboveWriteSink",
+        "avui::runtime::kMaxPrintAboveLineBytes",
+        "avui::runtime::kMaxPrintAboveQueue",
+        "avui::runtime::kPrintAboveOverBudgetCode",
+        "avui::runtime::kPrintAboveQueueOverflowCode",
+        "avui::runtime::kPrintAboveWrongContextCode",
+        "avui::runtime::print_above_over_budget_failure",
+        "avui::runtime::print_above_queue_overflow_failure",
+        "avui::runtime::print_above_t",
+        "avui::runtime::print_above_wrong_context_failure"
       ],
       "tier": "public-cpp-api"
     },
@@ -2981,7 +3030,7 @@
       "tier": "public-cpp-api"
     },
     {
-      "apiStability": "stable",
+      "apiStability": "provisional",
       "path": "avui/runtime/widget_worker.hpp",
       "symbols": [
         "avui::WidgetWorkerCompletion",
@@ -2993,12 +3042,26 @@
         "avui::WidgetWorkerRegistrationResult",
         "avui::WidgetWorkerRegistry",
         "avui::WidgetWorkerSubmission",
+        "avui::WorkerEventCounters",
+        "avui::WorkerEventObserver",
+        "avui::WorkerLifecycleRecord",
+        "avui::WorkerSnapshot",
+        "avui::WorkerState",
+        "avui::canonical_worker_event",
+        "avui::kMaxWorkerGroupChars",
+        "avui::kMaxWorkerNameChars",
+        "avui::kMaxWorkerObservers",
         "avui::kWidgetWorkerDefaultCompletionTimeoutMs",
         "avui::kWidgetWorkerMaxDepth",
         "avui::kWidgetWorkerMaxNodes",
         "avui::kWidgetWorkerMaxValueBytes",
+        "avui::kWorkerCensusBound",
         "avui::to_string",
-        "avui::valid_widget_worker_qualified_name"
+        "avui::truncated_worker_text",
+        "avui::valid_widget_worker_qualified_name",
+        "avui::worker_event_document",
+        "avui::worker_state_terminal",
+        "avui::worker_transition_allowed"
       ],
       "tier": "public-cpp-api"
     },
@@ -3096,6 +3159,18 @@
     },
     {
       "apiStability": "stable",
+      "path": "avui/style/markup.hpp",
+      "symbols": [
+        "avui::style::MarkupResult",
+        "avui::style::MarkupSpan",
+        "avui::style::kMaxMarkupDepth",
+        "avui::style::kMaxMarkupDiagnostics",
+        "avui::style::parse_markup"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "stable",
       "path": "avui/style/resolve.hpp",
       "symbols": [
         "avui::style::overlay_holds",
@@ -3132,10 +3207,12 @@
         "avui::style::ThemeCompileResult",
         "avui::style::border_weight_from_name",
         "avui::style::border_weight_name",
+        "avui::style::builtin_theme_names",
         "avui::style::compile_theme",
         "avui::style::glyph_set_kind_from_name",
         "avui::style::glyph_set_kind_name",
         "avui::style::kStateOverlayCount",
+        "avui::style::load_builtin_theme",
         "avui::style::select_glyph_set",
         "avui::style::state_overlay_from_name",
         "avui::style::state_overlay_name"
@@ -3457,6 +3534,7 @@
         "avui::data::BindingEngine",
         "avui::data::ProviderManager",
         "avui::data::TransformRegistry",
+        "avui::input::CompletionService",
         "avui::kWidgetHookRecoveryBacklog",
         "avui::kWidgetHookRecoveryMs",
         "avui::persistence::ExportService",
@@ -3577,6 +3655,27 @@
     },
     {
       "apiStability": "provisional",
+      "path": "avui/widgets/agent_participants.hpp",
+      "symbols": [
+        "avui::events::Router",
+        "avui::focus::FocusManager",
+        "avui::widgets::ParticipantDirectory",
+        "avui::widgets::ParticipantEntry",
+        "avui::widgets::ParticipantPane",
+        "avui::widgets::kDefaultParticipantCapacity",
+        "avui::widgets::kMaxParticipantCapacity",
+        "avui::widgets::kMaxParticipantContextNoteBytes",
+        "avui::widgets::kMaxParticipantFieldBytes",
+        "avui::widgets::kMaxParticipantLabelBytes",
+        "avui::widgets::kMaxParticipantObservers",
+        "avui::widgets::kMaxSpeakerIdBytes",
+        "avui::widgets::kParticipantDetailMaxLines",
+        "avui::widgets::kParticipantDetailMinLineBytes"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
       "path": "avui/widgets/agent_tool_inspector.hpp",
       "symbols": [
         "avui::widgets::AgentToolInspector",
@@ -3603,16 +3702,20 @@
         "avui::widgets::AgentTranscriptConfig",
         "avui::widgets::AgentTranscriptModel",
         "avui::widgets::AgentTranscriptStream",
+        "avui::widgets::SpeakerKind",
         "avui::widgets::TranscriptBlock",
         "avui::widgets::TranscriptChange",
         "avui::widgets::TranscriptChangeKind",
         "avui::widgets::TranscriptRole",
+        "avui::widgets::TranscriptSpeaker",
         "avui::widgets::TranscriptStatus",
         "avui::widgets::TranscriptTimestampMode",
         "avui::widgets::kDefaultTranscriptBlockBytes",
         "avui::widgets::kDefaultTranscriptBlocks",
         "avui::widgets::kDefaultTranscriptTotalBytes",
         "avui::widgets::kDefaultTranscriptTotalLines",
+        "avui::widgets::speaker_kind_from_string",
+        "avui::widgets::speaker_kind_marker",
         "avui::widgets::to_string",
         "avui::widgets::transcript_role_from_string",
         "avui::widgets::transcript_status_from_string",
@@ -3676,7 +3779,17 @@
         "avui::widgets::Select",
         "avui::widgets::kMaxPaletteArgumentFields",
         "avui::widgets::kMaxPaletteArgumentTotalBytes",
-        "avui::widgets::kMaxPaletteArgumentValueBytes"
+        "avui::widgets::kMaxPaletteArgumentValueBytes",
+        "avui::widgets::kMaxPopupRows"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "stable",
+      "path": "avui/widgets/completion_menu.hpp",
+      "symbols": [
+        "avui::widgets::CompletionMenu",
+        "avui::widgets::CompletionMenuConfig"
       ],
       "tier": "public-cpp-api"
     },
@@ -3969,15 +4082,15 @@
   "summary": {
     "apiStability": {
       "internal": 10,
-      "provisional": 841,
-      "stable": 1629
+      "provisional": 888,
+      "stable": 1660
     },
-    "headers": 212,
-    "symbols": 2480,
+    "headers": 217,
+    "symbols": 2558,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 212,
+      "public-cpp-api": 217,
       "stable-c-abi": 0
     }
   },
@@ -4871,6 +4984,24 @@
       "name": "avui::ThreadExecutor"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/executor.hpp",
+      "kind": "class",
+      "name": "avui::ThreadExecutorSubmission"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/executor.hpp",
+      "kind": "struct",
+      "name": "avui::ThreadExecutorWork"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/executor.hpp",
+      "kind": "enum",
+      "name": "avui::ThreadWorkState"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/scheduler.hpp",
       "kind": "class",
@@ -5220,15 +5351,45 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "struct",
+      "name": "avui::WorkerEventCounters"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "alias",
+      "name": "avui::WorkerEventObserver"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/runtime/embedding.hpp",
       "kind": "class",
       "name": "avui::WorkerHandle"
     },
     {
       "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "struct",
+      "name": "avui::WorkerLifecycleRecord"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/runtime/embedding.hpp",
       "kind": "struct",
       "name": "avui::WorkerOutcome"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "struct",
+      "name": "avui::WorkerSnapshot"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "enum",
+      "name": "avui::WorkerState"
     },
     {
       "apiStability": "provisional",
@@ -5913,6 +6074,12 @@
       "header": "avui/backend/backend.hpp",
       "kind": "function",
       "name": "avui::backend::operator=="
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "function",
+      "name": "avui::canonical_worker_event"
     },
     {
       "apiStability": "stable",
@@ -10328,6 +10495,12 @@
       "apiStability": "stable",
       "header": "avui/render/style.hpp",
       "kind": "function",
+      "name": "avui::degrade_attrs"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/render/style.hpp",
+      "kind": "function",
       "name": "avui::degrade_color"
     },
     {
@@ -10458,6 +10631,12 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "class",
+      "name": "avui::events::Router"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/widgets/containers.hpp",
       "kind": "class",
       "name": "avui::events::Router"
@@ -10519,6 +10698,12 @@
     {
       "apiStability": "provisional",
       "header": "avui/widgets/agent_graph.hpp",
+      "kind": "class",
+      "name": "avui::focus::FocusManager"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
       "kind": "class",
       "name": "avui::focus::FocusManager"
     },
@@ -10968,6 +11153,54 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "struct",
+      "name": "avui::input::CompletionCandidate"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "struct",
+      "name": "avui::input::CompletionOutcome"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "class",
+      "name": "avui::input::CompletionRegistry"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "struct",
+      "name": "avui::input::CompletionRequest"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "struct",
+      "name": "avui::input::CompletionResult"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "class",
+      "name": "avui::input::CompletionService"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widget/widget_tree.hpp",
+      "kind": "class",
+      "name": "avui::input::CompletionService"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "class",
+      "name": "avui::input::CompletionSession"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/input/normalizer.hpp",
       "kind": "class",
       "name": "avui::input::InputNormalizer"
@@ -11001,6 +11234,84 @@
       "header": "avui/input/keys.hpp",
       "kind": "function",
       "name": "avui::input::is_known_key_base"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kCompletionDeadlineCode"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kCompletionProviderFailedCode"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kDefaultCompletionBudgetMs"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kDefaultCompletionLimit"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kMaxCompletionBudgetMs"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kMaxCompletionDetailBytes"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kMaxCompletionLimit"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kMaxCompletionOwnerIdBytes"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kMaxCompletionProviderIdBytes"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kMaxCompletionQueryBytes"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kMaxCompletionRequestId"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kMaxCompletionResultCandidates"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/input/completion.hpp",
+      "kind": "value",
+      "name": "avui::input::kMaxCompletionTextBytes"
     },
     {
       "apiStability": "stable",
@@ -11183,6 +11494,24 @@
       "name": "avui::kMaxObserverChainDepth"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "value",
+      "name": "avui::kMaxWorkerGroupChars"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "value",
+      "name": "avui::kMaxWorkerNameChars"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "value",
+      "name": "avui::kMaxWorkerObservers"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/scheduler.hpp",
       "kind": "value",
@@ -11301,6 +11630,12 @@
       "header": "avui/runtime/worker_process.hpp",
       "kind": "value",
       "name": "avui::kWindowsViewWorkerViewIdEnv"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "value",
+      "name": "avui::kWorkerCensusBound"
     },
     {
       "apiStability": "stable",
@@ -15306,6 +15641,18 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "alias",
+      "name": "avui::runtime::PrintAboveFailureSink"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "alias",
+      "name": "avui::runtime::PrintAboveWriteSink"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/runtime/boundary.hpp",
       "kind": "class",
       "name": "avui::runtime::QuarantineGuard"
@@ -15558,6 +15905,18 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxPrintAboveLineBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kMaxPrintAboveQueue"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/runtime/retry.hpp",
       "kind": "value",
       "name": "avui::runtime::kMaxResetAfterMs"
@@ -15585,6 +15944,24 @@
       "header": "avui/runtime/stdio.hpp",
       "kind": "value",
       "name": "avui::runtime::kMaxStdioRecordBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kPrintAboveOverBudgetCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kPrintAboveQueueOverflowCode"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "value",
+      "name": "avui::runtime::kPrintAboveWrongContextCode"
     },
     {
       "apiStability": "provisional",
@@ -15657,6 +16034,30 @@
       "header": "avui/runtime/boundary.hpp",
       "kind": "function",
       "name": "avui::runtime::make_boundary_site"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "function",
+      "name": "avui::runtime::print_above_over_budget_failure"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "function",
+      "name": "avui::runtime::print_above_queue_overflow_failure"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "class",
+      "name": "avui::runtime::print_above_t"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/print_above.hpp",
+      "kind": "function",
+      "name": "avui::runtime::print_above_wrong_context_failure"
     },
     {
       "apiStability": "provisional",
@@ -15942,6 +16343,18 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/style/markup.hpp",
+      "kind": "struct",
+      "name": "avui::style::MarkupResult"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/style/markup.hpp",
+      "kind": "struct",
+      "name": "avui::style::MarkupSpan"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/style/selector.hpp",
       "kind": "struct",
       "name": "avui::style::SelectorResult"
@@ -16026,6 +16439,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/style/theme.hpp",
+      "kind": "function",
+      "name": "avui::style::builtin_theme_names"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/style/selector.hpp",
       "kind": "function",
       "name": "avui::style::compile_selector"
@@ -16047,6 +16466,18 @@
       "header": "avui/style/theme.hpp",
       "kind": "function",
       "name": "avui::style::glyph_set_kind_name"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/style/markup.hpp",
+      "kind": "value",
+      "name": "avui::style::kMaxMarkupDepth"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/style/markup.hpp",
+      "kind": "value",
+      "name": "avui::style::kMaxMarkupDiagnostics"
     },
     {
       "apiStability": "stable",
@@ -16110,6 +16541,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/style/theme.hpp",
+      "kind": "function",
+      "name": "avui::style::load_builtin_theme"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/style/tokens.hpp",
       "kind": "function",
       "name": "avui::style::normalize_token_name"
@@ -16119,6 +16556,12 @@
       "header": "avui/style/resolve.hpp",
       "kind": "function",
       "name": "avui::style::overlay_holds"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/style/markup.hpp",
+      "kind": "function",
+      "name": "avui::style::parse_markup"
     },
     {
       "apiStability": "stable",
@@ -17003,6 +17446,12 @@
       "name": "avui::to_string"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "function",
+      "name": "avui::truncated_worker_text"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/runtime/event.hpp",
       "kind": "function",
@@ -17397,6 +17846,18 @@
       "header": "avui/widgets/operations_palette.hpp",
       "kind": "class",
       "name": "avui::widgets::CommandPalette"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widgets/completion_menu.hpp",
+      "kind": "class",
+      "name": "avui::widgets::CompletionMenu"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widgets/completion_menu.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::CompletionMenuConfig"
     },
     {
       "apiStability": "stable",
@@ -17795,6 +18256,24 @@
       "name": "avui::widgets::Overlay"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "class",
+      "name": "avui::widgets::ParticipantDirectory"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::ParticipantEntry"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "class",
+      "name": "avui::widgets::ParticipantPane"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/widgets/progress_bar.hpp",
       "kind": "class",
@@ -17877,6 +18356,12 @@
       "header": "avui/widgets/virtualization.hpp",
       "kind": "class",
       "name": "avui::widgets::SelectionSet"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_transcript.hpp",
+      "kind": "enum",
+      "name": "avui::widgets::SpeakerKind"
     },
     {
       "apiStability": "provisional",
@@ -18169,6 +18654,12 @@
     {
       "apiStability": "provisional",
       "header": "avui/widgets/agent_transcript.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::TranscriptSpeaker"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_transcript.hpp",
       "kind": "enum",
       "name": "avui::widgets::TranscriptStatus"
     },
@@ -18411,6 +18902,12 @@
       "header": "avui/widgets/operations_palette.hpp",
       "kind": "value",
       "name": "avui::widgets::kDefaultOperationsRecentCapacity"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kDefaultParticipantCapacity"
     },
     {
       "apiStability": "stable",
@@ -18666,6 +19163,42 @@
     },
     {
       "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxParticipantCapacity"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxParticipantContextNoteBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxParticipantFieldBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxParticipantLabelBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxParticipantObservers"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/choice_surfaces.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxPopupRows"
+    },
+    {
+      "apiStability": "provisional",
       "header": "avui/widgets/form_controls.hpp",
       "kind": "value",
       "name": "avui::widgets::kMaxRadioOptions"
@@ -18675,6 +19208,12 @@
       "header": "avui/widgets/form_controls.hpp",
       "kind": "value",
       "name": "avui::widgets::kMaxRadioValueBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxSpeakerIdBytes"
     },
     {
       "apiStability": "provisional",
@@ -18731,6 +19270,18 @@
       "name": "avui::widgets::kMaximumComposerPasteBytes"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kParticipantDetailMaxLines"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_participants.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kParticipantDetailMinLineBytes"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/widgets/text_buffer.hpp",
       "kind": "value",
@@ -18771,6 +19322,18 @@
       "header": "avui/widgets/text_util.hpp",
       "kind": "function",
       "name": "avui::widgets::spans_cells"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_transcript.hpp",
+      "kind": "function",
+      "name": "avui::widgets::speaker_kind_from_string"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/agent_transcript.hpp",
+      "kind": "function",
+      "name": "avui::widgets::speaker_kind_marker"
     },
     {
       "apiStability": "stable",
@@ -18855,6 +19418,24 @@
       "header": "avui/widgets/text_util.hpp",
       "kind": "function",
       "name": "avui::widgets::truncate_clusters"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "function",
+      "name": "avui::worker_event_document"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "function",
+      "name": "avui::worker_state_terminal"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "function",
+      "name": "avui::worker_transition_allowed"
     },
     {
       "apiStability": "stable",
