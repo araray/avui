@@ -1446,17 +1446,14 @@ class DeclarativeRuntimeHost:
             if configured_print_above_failure_sink is not None:
                 configured_print_above_failure_sink(failure)
 
-        session_config = replace(
-            self.config.session,
-            print_above_failure_sink=record_print_above_failure,
-        )
         self.session = RuntimeSession(
             self.application,
             self.backend,
             self.pipeline,
-            session_config,
+            self.config.session,
         )
         self.session.set_stdio_diagnostic_sink(record_stdio_diagnostic)
+        self.session.print_above_lane.set_failure_sink(record_print_above_failure)
 
         def dispatch_input(event: Event) -> None:
             recorder = self.config.recording

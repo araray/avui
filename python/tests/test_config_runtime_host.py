@@ -974,7 +974,7 @@ def test_close_attempts_both_observer_detaches_after_failures(
 def test_close_detaches_host_callbacks_and_preserves_caller_replacements() -> None:
     host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
     handler_ids = set(host._application_command_handlers)
-    assert len(handler_ids) == 8
+    assert len(handler_ids) == 9
     host.close()
 
     assert host._application_command_handlers == []
@@ -3339,9 +3339,7 @@ def test_print_above_command_emits_through_host_sinks() -> None:
     assert len(failures) == 1
     assert failures[0].code == "runtime.print_above.wrong_context"
     assert any(
-        diagnostic.startswith(
-            "print-above failure runtime.print_above.wrong_context"
-        )
+        diagnostic.startswith("print-above failure runtime.print_above.wrong_context")
         for diagnostic in host.diagnostics
     )
 

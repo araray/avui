@@ -44,7 +44,9 @@ _GOLDEN_DIR = (
     Path(__file__).resolve().parents[2] / "tests" / "golden" / "suspend-resume"
 )
 _CORPUS_PATH = (
-    Path(__file__).resolve().parents[2] / "tests" / "errors"
+    Path(__file__).resolve().parents[2]
+    / "tests"
+    / "errors"
     / "avui_print_above_failures_v1.json"
 )
 
@@ -98,8 +100,12 @@ def _line_record(line: str) -> str:
 
 def _frame_record(plain_text: str) -> str:
     return json.dumps(
-        {"plain_text": plain_text, "height": 6, "record": "restored_frame",
-         "width": 24},
+        {
+            "plain_text": plain_text,
+            "height": 6,
+            "record": "restored_frame",
+            "width": 24,
+        },
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -129,9 +135,7 @@ def _expect_suspend_resume_golden(name: str, transcript: str) -> None:
 def test_lane_applies_closed_line_byte_bound() -> None:
     written: list[str] = []
     failures: list[AvuiError] = []
-    lane = PrintAboveLane(
-        write_sink=written.append, failure_sink=failures.append
-    )
+    lane = PrintAboveLane(write_sink=written.append, failure_sink=failures.append)
 
     at_bound = "x" * MAX_PRINT_ABOVE_LINE_BYTES
     assert lane.emit(at_bound) is True
@@ -170,9 +174,7 @@ def test_lane_applies_closed_line_byte_bound() -> None:
 def test_lane_full_queue_drops_oldest_with_structured_report() -> None:
     written: list[str] = []
     failures: list[AvuiError] = []
-    lane = PrintAboveLane(
-        write_sink=written.append, failure_sink=failures.append
-    )
+    lane = PrintAboveLane(write_sink=written.append, failure_sink=failures.append)
 
     for index in range(MAX_PRINT_ABOVE_QUEUE + 1):
         assert lane.emit(f"line {index}") is True
@@ -305,9 +307,7 @@ def test_foreign_thread_lines_queue_until_resume_drain() -> None:
     session.set_suspension_hooks(
         RuntimeSuspensionHooks(
             pause=lambda: order.append("pause"),
-            reacquired=lambda profile: order.append(
-                f"reacquired:{len(written)}"
-            ),
+            reacquired=lambda profile: order.append(f"reacquired:{len(written)}"),
             resume=lambda: order.append("resume"),
         )
     )

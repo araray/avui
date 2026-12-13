@@ -136,6 +136,14 @@ class PrintAboveLane:
         with self._lock:
             return self._sink_failures
 
+    def set_failure_sink(self, sink: Callable[[AvuiError], None] | None) -> None:
+        """Attach or clear the structured-failure sink."""
+
+        if sink is not None and not callable(sink):
+            raise TypeError("print-above failure sink must be callable or None")
+        with self._lock:
+            self._failure_sink = sink
+
     def report_failure(self, failure: AvuiError) -> None:
         """Deliver one structured failure; a throwing sink is contained."""
 
