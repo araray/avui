@@ -96,6 +96,17 @@
    },
    "requirements": ["AVUI-WID-060"],
    "declaredDifferences": []
+  },
+  {
+   "domain": "composer-mention",
+   "path": "tests/golden/composer-mention",
+   "format": "composer mention-by-id fallback interplay transcripts (draft/request/candidates/apply/selection/submitted/request_cancelled/stale_dropped/diagnostic/state legs)",
+   "consumers": {
+    "cpp": "cpp/tests/widgets/test_agent_composer.cpp",
+    "python": "python/tests/test_widgets_agent_composer.py; tests/acceptance/ac23_composer_mention_guard guards the fallback leg"
+   },
+   "requirements": ["AVUI-WID-069"],
+   "declaredDifferences": []
   }
  ]
 }
