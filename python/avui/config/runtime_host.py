@@ -367,8 +367,7 @@ class RuntimeHostConfig:
             )
         if self.persistence_max_widget_state_bytes is not None and (
             type(self.persistence_max_widget_state_bytes) is not int
-            or self.persistence_max_widget_state_bytes
-            < MINIMUM_MAX_WIDGET_STATE_BYTES
+            or self.persistence_max_widget_state_bytes < MINIMUM_MAX_WIDGET_STATE_BYTES
         ):
             raise ValueError(
                 "runtime host widget-state byte ceiling must be an integer of "
@@ -1440,9 +1439,7 @@ class DeclarativeRuntimeHost:
         def record_print_above_failure(failure: AvuiError) -> None:
             host = host_ref()
             if host is not None:
-                host.diagnose(
-                    f"print-above failure {failure.code}: {failure.summary}"
-                )
+                host.diagnose(f"print-above failure {failure.code}: {failure.summary}")
             if configured_print_above_failure_sink is not None:
                 configured_print_above_failure_sink(failure)
 
@@ -2315,9 +2312,7 @@ class DeclarativeRuntimeHost:
             widget = self.forest.find(stable_id)
             if widget is None:
                 continue
-            registration = self.widget_registry.lookup_by_type_name(
-                widget.type_name
-            )
+            registration = self.widget_registry.lookup_by_type_name(widget.type_name)
             if registration is None or not registration.persisted_fields:
                 continue
             values: dict[str, object] = {}
@@ -2351,8 +2346,7 @@ class DeclarativeRuntimeHost:
             return None
         for diagnostic in result.diagnostics:
             self.diagnose(
-                f"widget-state capture [{diagnostic.code.value}]: "
-                f"{diagnostic.message}"
+                f"widget-state capture [{diagnostic.code.value}]: {diagnostic.message}"
             )
         return result.section
 
@@ -2631,9 +2625,7 @@ class DeclarativeRuntimeHost:
             },
             "restore": self.persistence_state.plan.inspect(),
             "widget_state": {
-                "mode": (
-                    "capture" if self._widget_state_policy.enabled else "off"
-                ),
+                "mode": ("capture" if self._widget_state_policy.enabled else "off"),
                 "max_state_bytes": self._widget_state_policy.max_state_bytes,
                 "outcomes": (
                     {
