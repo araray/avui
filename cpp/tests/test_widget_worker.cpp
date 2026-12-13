@@ -9,6 +9,7 @@
 #include <type_traits>
 #include <vector>
 
+#include <avui/core/error.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/widget_worker.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -271,6 +272,355 @@ TEST(WidgetWorker, EvictedCompletionDeliversTypedTimeoutAndClearsTask) {
     EXPECT_EQ(facility.counters().outstanding, 0u);
     facility.close();
     executor->shutdown();
+}
+
+bool wait_for_worker_state(WidgetWorkerFacility& facility,
+                           Queue& queue, std::uint64_t task_id,
+                           WorkerState state) {
+    // Poll the snapshot while draining so every observed state is already
+    // backed by a queued record before the next drain collects it.
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+        (void)queue.drain(256);
+        const auto snapshot = facility.snapshot(task_id);
+        if (snapshot.has_value() && snapshot->state == state) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+std::vector<std::string> sorted_keys(const nlohmann::json& object) {
+    std::vector<std::string> keys;
+    for (auto it = object.begin(); it != object.end(); ++it) {
+        keys.push_back(it.key());
+    }
+    std::sort(keys.begin(), keys.end());
+    return keys;
+}
+
+// One record posted mid-drain (e.g. by a timer callback running inside the
+// same drain cycle) is only delivered by a second pass — the corpus
+// driver drains twice per drain op for exactly this reason.
+void drain_all(Queue& queue) {
+    (void)queue.drain(256);
+    (void)queue.drain(256);
+}
+
+TEST(WidgetWorker, LifecycleRecordsStreamOnTheProviderLane) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<double_payload>("test::double_payload", "test")
+                    .ok);
+    ASSERT_TRUE(facility.registry()
+                    .add<throwing_payload>("test::throwing_payload", "test")
+                    .ok);
+    std::vector<WorkerLifecycleRecord> records;
+    const int token = facility.add_worker_observer(
+        [&records](const WorkerLifecycleRecord& record) {
+            records.push_back(record);
+        });
+    ASSERT_GT(token, 0);
+
+    const auto first = facility.submit("test::double_payload",
+                                    {{"value", 21}},
+                                    [](const WidgetWorkerCompletion&) {}, nullptr,
+                                    "probe", false, "worker-1");
+    ASSERT_TRUE(first.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, first.task_id,
+                                     WorkerState::Completed));
+    drain_all(queue);
+    ASSERT_EQ(records.size(), 3u);
+    EXPECT_EQ(canonical_worker_event(records[0]),
+              "{\"exceptionKind\":\"\",\"group\":\"probe\",\"name\":"
+              "\"worker-1\",\"newState\":\"pending\",\"priorState\":null,"
+              "\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}");
+    EXPECT_EQ(canonical_worker_event(records[1]),
+              "{\"exceptionKind\":\"\",\"group\":\"probe\",\"name\":"
+              "\"worker-1\",\"newState\":\"running\",\"priorState\":"
+              "\"pending\",\"scopeKind\":\"\",\"scopeName\":"
+              "\"workerId\":1}");
+    EXPECT_EQ(canonical_worker_event(records[2]),
+              "{\"exceptionKind\":\"\",\"group\":\"probe\",\"name\":"
+              "\"worker-1\",\"newState\":\"completed\",\"priorState\":"
+              "\"running\",\"scopeKind\":\"\",\"scopeName\":"
+              "\"workerId\":1}");
+    EXPECT_EQ(facility.event_counters().emitted, 3u);
+    EXPECT_EQ(facility.event_counters().overflow, 0u);
+    EXPECT_EQ(facility.event_counters().observer_failures, 0u);
+
+    const auto failing = facility.submit("test::throwing_payload", nullptr,
+                                       [](const WidgetWorkerCompletion&) {},
+                                       nullptr, "", false, "worker-2");
+    ASSERT_TRUE(failing.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, failing.task_id,
+                                     WorkerState::Failed));
+    drain_all(queue);
+    ASSERT_EQ(records.size(), 6u);
+    EXPECT_EQ(canonical_worker_event(records[5]),
+              "{\"exceptionKind\":\"error\",\"group\":\"\",\"name\":"
+              "\"worker-2\",\"newState\":\"failed\",\"priorState\":"
+              "\"running\",\"scopeKind\":\"\",\"scopeName\":"
+              "\"workerId\":2}");
+    EXPECT_EQ(facility.event_counters().emitted, 6u);
+    EXPECT_TRUE(facility.remove_worker_observer(token));
+    EXPECT_FALSE(facility.remove_worker_observer(token));
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, SnapshotProjectsBoundedIdentity) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<double_payload>("test::double_payload", "test")
+                    .ok);
+    const auto ignore = [](const WidgetWorkerCompletion&) {};
+
+    const auto named = facility.submit("test::double_payload",
+                                      {{"value", 1}}, ignore, nullptr, "g",
+                                      false, "display");
+    ASSERT_TRUE(named.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, named.task_id,
+                                     WorkerState::Completed));
+    const auto named_snapshot = facility.snapshot(named.task_id);
+    ASSERT_TRUE(named_snapshot.has_value());
+    EXPECT_EQ(named_snapshot->name, "display");
+    EXPECT_EQ(named_snapshot->group, "g");
+    EXPECT_EQ(named_snapshot->state, WorkerState::Completed);
+    EXPECT_FALSE(facility.snapshot(0).has_value());
+    EXPECT_FALSE(facility.snapshot(9999).has_value());
+
+    const auto defaulted = facility.submit("test::double_payload",
+                                          {{"value", 2}}, ignore);
+    ASSERT_TRUE(defaulted.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, defaulted.task_id,
+                                     WorkerState::Completed));
+    const auto default_snapshot = facility.snapshot(defaulted.task_id);
+    ASSERT_TRUE(default_snapshot.has_value());
+    EXPECT_EQ(default_snapshot->name, "test::double_payload");
+
+    const auto truncated = facility.submit("test::double_payload",
+                                          {{"value", 3}}, ignore, nullptr,
+                                          std::string(80, 'g'), false,
+                                          std::string(400, 'n'));
+    ASSERT_TRUE(truncated.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, truncated.task_id,
+                                     WorkerState::Completed));
+    const auto truncated_snapshot = facility.snapshot(truncated.task_id);
+    ASSERT_TRUE(truncated_snapshot.has_value());
+    EXPECT_EQ(truncated_snapshot->name,
+              std::string(253, 'n') + "\xE2\x80\xA6");
+    EXPECT_EQ(truncated_snapshot->group,
+             std::string(61, 'g') + "\xE2\x80\xA6");
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, CancelGroupEndsSameScopeLiveMembers) {
+    reset_blocker();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 8);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<blocking_payload>("test::blocking_payload", "test")
+                    .ok);
+    const auto ignore = [](const WidgetWorkerCompletion&) {};
+    Scope root(ScopeKind::Application, "app");
+    Scope& child = root.create_child(ScopeKind::Widget, "custom");
+
+    const auto unscoped = facility.submit("test::blocking_payload",
+                                         nullptr, ignore, nullptr,
+                                         "refresh");
+    const auto scoped = facility.submit("test::blocking_payload",
+                                       nullptr, ignore, &child, "refresh");
+    const auto elsewhere = facility.submit("test::blocking_payload",
+                                          nullptr, ignore, nullptr,
+                                          "other");
+    ASSERT_TRUE(unscoped.accepted);
+    ASSERT_TRUE(scoped.accepted);
+    ASSERT_TRUE(elsewhere.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, unscoped.task_id,
+                                     WorkerState::Running));
+
+    // The scope filter matches only same-scope members (RUN-050/053).
+    EXPECT_EQ(facility.cancel_group("refresh"), 1u);
+    EXPECT_EQ(facility.cancel_group("refresh", &child), 1u);
+    EXPECT_EQ(facility.cancel_group("other"), 1u);
+    EXPECT_EQ(facility.cancel_group(""), 0u);
+    EXPECT_EQ(facility.cancel_group("missing"), 0u);
+    EXPECT_EQ(facility.cancel_group("refresh"), 0u);
+    EXPECT_EQ(facility.live_worker_count(), 0u);
+    release_blocker();
+    executor->shutdown();
+    facility.close();
+}
+
+TEST(WidgetWorker, ExclusiveSubmissionCancelsGroupPredecessors) {
+    reset_blocker();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 8);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<blocking_payload>("test::blocking_payload", "test")
+                    .ok);
+    const auto ignore = [](const WidgetWorkerCompletion&) {};
+
+    const auto first = facility.submit("test::blocking_payload", nullptr,
+                                       ignore, nullptr, "refresh");
+    const auto second = facility.submit("test::blocking_payload",
+                                       nullptr, ignore, nullptr, "refresh");
+    const auto elsewhere = facility.submit("test::blocking_payload",
+                                          nullptr, ignore, nullptr,
+                                          "stats");
+    const auto exclusive = facility.submit("test::blocking_payload",
+                                          nullptr, ignore, nullptr, "refresh",
+                                          true);
+    ASSERT_TRUE(first.accepted);
+    ASSERT_TRUE(second.accepted);
+    ASSERT_TRUE(elsewhere.accepted);
+    ASSERT_TRUE(exclusive.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, first.task_id,
+                                     WorkerState::Running));
+
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, first.task_id,
+                                     WorkerState::Cancelled));
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, second.task_id,
+                                     WorkerState::Cancelled));
+    EXPECT_EQ(facility.snapshot(elsewhere.task_id)->state,
+              WorkerState::Pending);
+    EXPECT_EQ(facility.snapshot(exclusive.task_id)->state,
+              WorkerState::Pending);
+    EXPECT_EQ(facility.live_worker_count(), 2u);
+    EXPECT_EQ(facility.cancel_group("refresh"), 1u);
+    EXPECT_EQ(facility.live_worker_count(), 1u);
+    release_blocker();
+    executor->shutdown();
+    facility.close();
+}
+
+TEST(WidgetWorker, ObserverBoundIsClosedWithTypedError) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetWorkerFacility facility(queue, scheduler);
+    const auto noop_observer = [](const WorkerLifecycleRecord&) {};
+    std::vector<int> tokens;
+    for (std::size_t index = 0; index < kMaxWorkerObservers; ++index) {
+        tokens.push_back(facility.add_worker_observer(noop_observer));
+    }
+    ASSERT_EQ(tokens.size(), kMaxWorkerObservers);
+    bool threw = false;
+    std::string code;
+    try {
+        (void)facility.add_worker_observer(noop_observer);
+    } catch (const Error& error) {
+        threw = true;
+        code = error.code();
+    }
+    EXPECT_TRUE(threw);
+    EXPECT_EQ(code, "runtime.worker_observer_capacity_exhausted");
+    EXPECT_TRUE(facility.remove_worker_observer(tokens[0]));
+    EXPECT_GT(facility.add_worker_observer(noop_observer), 0);
+    EXPECT_FALSE(facility.remove_worker_observer(tokens[0]));
+    EXPECT_FALSE(facility.remove_worker_observer(0));
+    facility.close();
+}
+
+TEST(WidgetWorker, CompletionTimeoutFailsTheWorkerWithTimeoutKind) {
+    reset_blocker();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor, 0, 4, 25);
+    ASSERT_TRUE(facility.registry()
+                    .add<blocking_payload>("test::blocking_payload", "test")
+                    .ok);
+    std::vector<WorkerLifecycleRecord> records;
+    facility.add_worker_observer(
+        [&records](const WorkerLifecycleRecord& record) {
+            records.push_back(record);
+        });
+    const auto submission =
+        facility.submit("test::blocking_payload", nullptr,
+                        [](const WidgetWorkerCompletion&) {}, nullptr, "",
+                        false, "worker-1");
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, submission.task_id,
+                                     WorkerState::Running));
+    drain_all(queue);
+    ASSERT_EQ(records.size(), 2u);
+
+    clock.advance_ms(25);
+    scheduler.run_due();
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, submission.task_id,
+                                     WorkerState::Failed));
+    drain_all(queue);
+    ASSERT_EQ(records.size(), 3u);
+    EXPECT_EQ(canonical_worker_event(records[2]),
+              "{\"exceptionKind\":\"timeout\",\"group\":\"\",\"name\":"
+              "\"worker-1\",\"newState\":\"failed\",\"priorState\":"
+              "\"running\",\"scopeKind\":\"\",\"scopeName\":"
+              "\"workerId\":1}");
+    EXPECT_EQ(facility.counters().timed_out, 1u);
+    EXPECT_EQ(facility.counters().late_discarded, 1u);
+    EXPECT_EQ(facility.event_counters().emitted, 3u);
+    release_blocker();
+    executor->shutdown();
+    facility.close();
+}
+
+TEST(WidgetWorker, CensusCountsLiveEntriesAndCapsTheProjection) {
+    reset_blocker();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 512);
+    WidgetWorkerFacility facility(queue, scheduler, executor, 0, 512, 30000);
+    ASSERT_TRUE(facility.registry()
+                    .add<blocking_payload>("test::blocking_payload", "test")
+                    .ok);
+    const auto ignore = [](const WidgetWorkerCompletion&) {};
+    for (int index = 0; index < 257; ++index) {
+        const auto submission =
+            facility.submit("test::blocking_payload", nullptr, ignore,
+                            nullptr, "census");
+        ASSERT_TRUE(submission.accepted) << "submit " << index;
+    }
+    EXPECT_EQ(facility.live_worker_count(), 257u);
+    const nlohmann::json census = facility.worker_census();
+    EXPECT_EQ(census["entries"].size(), kWorkerCensusBound);
+    EXPECT_EQ(census["config"]["completionTimeoutMs"], 30000);
+    EXPECT_EQ(census["config"]["maxPending"], 512u);
+    EXPECT_EQ(sorted_keys(census), std::vector<std::string>(
+                                      {"config", "counters", "entries"}));
+    EXPECT_EQ(sorted_keys(census["entries"][0]),
+              std::vector<std::string>({"group", "id", "name", "state"}));
+    EXPECT_EQ(census["entries"][0]["group"], "census");
+    EXPECT_EQ(sorted_keys(census["counters"]),
+              std::vector<std::string>(
+                  {"callbackFailures", "cancelled", "completed",
+                   "delivered", "functionFailures", "invalidResults",
+                   "lateDiscarded", "outstanding", "queueRejected",
+                   "rejected", "submitted", "timedOut"}));
+    release_blocker();
+    executor->shutdown();
+    facility.close();
+    EXPECT_EQ(facility.live_worker_count(), 0u);
 }
 
 } // namespace

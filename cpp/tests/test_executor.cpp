@@ -104,7 +104,7 @@ TEST(ThreadExecutor, SubmissionHandleCancelsOnlyQueuedWork) {
     std::condition_variable cv;
     bool release = false;
     std::atomic<bool> held{false};
-    const auto blocker = exec.submit([&] {
+    auto blocker = exec.submit([&] {
         held = true;
         std::unique_lock<std::mutex> lock(m);
         cv.wait(lock, [&] { return release; });
@@ -120,8 +120,7 @@ TEST(ThreadExecutor, SubmissionHandleCancelsOnlyQueuedWork) {
     ASSERT_EQ(exec.pending(), 0u);
     EXPECT_EQ(blocker->state(), ThreadWorkState::Running);
     EXPECT_FALSE(blocker->cancel());
-
-    const auto queued = exec.submit([] {});
+    auto queued = exec.submit([] {});
     ASSERT_TRUE(queued.has_value());
     EXPECT_EQ(queued->state(), ThreadWorkState::Queued);
     EXPECT_TRUE(queued->cancel());

@@ -799,6 +799,11 @@ class WidgetTree:
                 self.tag_index.types.register_type(widget.type_name)
             self.tag_index.notify_mounted(root)
         if self.style_engine is not None:
+            # Materialize any scope chosen before mounting (STY-012): the
+            # engine registry is the resolution authority once mounted.
+            for widget in subtree:
+                if widget.theme_scope() is not None:
+                    self.style_engine.set_theme_scope(widget, widget.theme_scope())
             self.style_engine.invalidate_tree()
 
     def _unregister_subtree(
@@ -828,6 +833,10 @@ class WidgetTree:
         if self.tag_index is not None:
             self.tag_index.notify_unmounted(root)
         if self.style_engine is not None:
+            # Destruction clears scope registrations idempotently (STY-012);
+            # the wholesale cache drop below covers resolution.
+            for widget in subtree:
+                self.style_engine.release_theme_scope(widget)
             self.style_engine.invalidate_tree()
         return batch
 

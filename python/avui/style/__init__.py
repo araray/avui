@@ -1,6 +1,6 @@
 """Semantic tokens, bounded selectors, themes, and style resolution."""
 
-from .engine import CacheStats, StyleEngine
+from .engine import MAX_THEME_SCOPES, CacheStats, StyleEngine
 from .markup import (
     MAX_MARKUP_DEPTH,
     MAX_MARKUP_DIAGNOSTICS,
@@ -59,6 +59,7 @@ __all__ = [
     "GlyphSetKind",
     "MAX_MARKUP_DEPTH",
     "MAX_MARKUP_DIAGNOSTICS",
+    "MAX_THEME_SCOPES",
     "MarkupResult",
     "MarkupSpan",
     "SelectorResult",

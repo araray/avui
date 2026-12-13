@@ -11,10 +11,14 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -28,6 +32,7 @@
 #include <avui/runtime/diagnostics.hpp>
 #include <avui/runtime/queue.hpp>
 #include <avui/runtime/scope.hpp>
+#include <avui/runtime/widget_worker.hpp>
 #include <avui/runtime/worker_supervisor.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/button.hpp>
@@ -519,4 +524,132 @@ TEST(RuntimeDiagnostics, WidgetTreeInvalidationSinkRecordsHistoryAndMetric) {
   }
   EXPECT_TRUE(found_style);
   EXPECT_TRUE(found_paint);
+}
+
+namespace {
+
+std::mutex census_blocker_mutex;
+std::condition_variable census_blocker_cv;
+bool census_blocker_release = false;
+
+nlohmann::json census_blocker_role(const nlohmann::json &input) {
+  std::unique_lock<std::mutex> lock(census_blocker_mutex);
+  census_blocker_cv.wait(lock, [] { return census_blocker_release; });
+  return input;
+}
+
+void release_census_blocker() {
+  {
+    std::lock_guard<std::mutex> lock(census_blocker_mutex);
+    census_blocker_release = true;
+  }
+  census_blocker_cv.notify_all();
+}
+
+std::vector<std::string> sorted_object_keys(const nlohmann::json &object) {
+  std::vector<std::string> keys;
+  for (auto it = object.begin(); it != object.end(); ++it) {
+    keys.push_back(it.key());
+  }
+  std::sort(keys.begin(), keys.end());
+  return keys;
+}
+
+} // namespace
+
+TEST(RuntimeDiagnostics, WorkerCensusSectionMatchesTheFixtureKeys) {
+  // RUN-055: the census section shape is frozen by the shared corpus. The
+  // native runtime has no ApplicationWorkers twin, so applicationWorkers is
+  // always null — the declared cross-runtime difference the corpus records.
+  const nlohmann::json corpus = load_corpus();
+  VirtualClock clock;
+  Application app("census-app", clock);
+  RuntimeDiagnostics collector(app);
+  const nlohmann::json section = collector.snapshot()["workerCensus"];
+  ASSERT_TRUE(section.is_object());
+  EXPECT_EQ(sorted_object_keys(section),
+            corpus["sectionKeys"]["workerCensus"]
+                .get<std::vector<std::string>>());
+  EXPECT_TRUE(section["applicationWorkers"].is_null());
+  EXPECT_EQ(section["bound"].get<std::size_t>(), kWorkerCensusBound);
+  EXPECT_EQ(section["total"].get<std::size_t>(), 0u);
+  EXPECT_FALSE(section["truncated"].get<bool>());
+
+  const nlohmann::json &facility = section["widgetWorkers"];
+  ASSERT_TRUE(facility.is_object());
+  EXPECT_EQ(sorted_object_keys(facility),
+            corpus["sectionKeys"]["workerCensusFacility"]
+                .get<std::vector<std::string>>());
+  EXPECT_EQ(sorted_object_keys(facility["config"]),
+            corpus["sectionKeys"]["widgetWorkersConfig"]
+                .get<std::vector<std::string>>());
+  EXPECT_EQ(sorted_object_keys(facility["counters"]),
+            corpus["sectionKeys"]["widgetWorkersCounters"]
+                .get<std::vector<std::string>>());
+}
+
+TEST(RuntimeDiagnostics, WorkerCensusCountsLiveWorkersAndClearsOnCancel) {
+  const nlohmann::json corpus = load_corpus();
+  VirtualClock clock;
+  Application app("census-live", clock);
+  WidgetWorkerFacility &facility = app.widget_workers();
+  ASSERT_TRUE(
+      facility.registry().add<census_blocker_role>("diag::blocker", "diag")
+          .ok);
+  const WidgetWorkerSubmission submission =
+      facility.submit("diag::blocker", nlohmann::json(nullptr),
+                      [](const WidgetWorkerCompletion &) {}, nullptr, "census",
+                      false, "census-blocker");
+  ASSERT_TRUE(submission.accepted);
+  const auto started = std::chrono::steady_clock::now() +
+                       std::chrono::seconds(5);
+  while (std::chrono::steady_clock::now() < started) {
+    (void)app.drain(4096);
+    const auto current = facility.snapshot(submission.task_id);
+    if (current.has_value() && current->state == WorkerState::Running) {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  const auto running = facility.snapshot(submission.task_id);
+  ASSERT_TRUE(running.has_value());
+  ASSERT_EQ(running->state, WorkerState::Running);
+
+  RuntimeDiagnostics collector(app);
+  const nlohmann::json section = collector.snapshot()["workerCensus"];
+  EXPECT_EQ(section["total"].get<std::size_t>(), 1u);
+  const nlohmann::json &entries = section["widgetWorkers"]["entries"];
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(sorted_object_keys(entries[0]),
+            corpus["sectionKeys"]["workerCensusEntry"]
+                .get<std::vector<std::string>>());
+  EXPECT_EQ(entries[0]["state"].get<std::string>(), "running");
+  EXPECT_EQ(entries[0]["id"].get<std::uint64_t>(), submission.task_id);
+  EXPECT_EQ(entries[0]["name"].get<std::string>(), "census-blocker");
+  EXPECT_EQ(entries[0]["group"].get<std::string>(), "census");
+
+  ASSERT_TRUE(facility.cancel(submission.task_id));
+  const auto cancelled = std::chrono::steady_clock::now() +
+                         std::chrono::seconds(5);
+  while (std::chrono::steady_clock::now() < cancelled) {
+    (void)app.drain(4096);
+    if (facility.live_worker_count() == 0) {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_EQ(facility.live_worker_count(), 0u);
+  const nlohmann::json after = collector.snapshot()["workerCensus"];
+  EXPECT_EQ(after["total"].get<std::size_t>(), 0u);
+  EXPECT_TRUE(after["widgetWorkers"]["entries"].empty());
+  // Terminal entries persist for snapshot()/handle identity while the census
+  // projection excludes them (RUN-049/055).
+  const auto terminal = facility.snapshot(submission.task_id);
+  ASSERT_TRUE(terminal.has_value());
+  EXPECT_EQ(terminal->state, WorkerState::Cancelled);
+
+  // The executor thread is still parked inside the blocker; release it
+  // before close() or the owned executor's join would hang.
+  release_census_blocker();
+  facility.close();
 }

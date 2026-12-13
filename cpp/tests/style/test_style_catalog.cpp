@@ -35,7 +35,8 @@ using avui::Error;
 using avui::Point;
 using avui::Size;
 using avui::Style;
-using avui::render::degrade_style;
+using avui::backend::CapabilityProfile;
+using avui::degrade_style;
 using avui::style::CompiledTheme;
 using avui::style::GlyphSet;
 using avui::style::GlyphSetKind;
@@ -90,7 +91,7 @@ std::string repeat(const std::string& piece, std::size_t times) {
 }
 
 std::vector<std::string> theme_frames(const CompiledTheme& theme) {
-    backend::CapabilityProfile caps;
+    CapabilityProfile caps;
     caps.color.level = ColorLevel::TrueColor;
     caps.unicode.utf8 = true;
     const ColorLevel levels[] = {

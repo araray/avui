@@ -16,8 +16,10 @@ from .theme import (
     GlyphSet,
     StateIndicator,
     StateOverlay,
+    TokenTable,
     select_glyph_set,
 )
+from .tokens import Diagnostic, DiagnosticSeverity
 
 
 def _engine_argument(
@@ -28,12 +30,22 @@ def _engine_argument(
     return ArgumentError(message, parameter=parameter, source=source)
 
 
+# --- Theme scopes (AVUI-STY-012; file 11 §F6) ---
+# Closed bounds: the scope registry is capped with visible overflow
+# (drop-newest, diagnostic + counter), and the ancestor walk is
+# depth-bounded so a malformed parent chain cannot spin.
+MAX_THEME_SCOPES = 1024
+MAX_THEME_SCOPE_DEPTH = 64
+MAX_SCOPE_OVERFLOW_DIAGNOSTICS = 64
+
+
 @dataclass(frozen=True, slots=True)
 class CacheStats:
     hits: int = 0
     misses: int = 0
     subtree_invalidations: int = 0
     full_invalidations: int = 0
+    scope_overflows: int = 0
 
 
 @dataclass(slots=True)
@@ -70,6 +82,8 @@ class StyleEngine:
         self._theme_epoch = 0
         self._reduced_motion = False
         self._cache: dict[int, tuple[TaggableNode, _CacheEntry]] = {}
+        self._theme_scopes: dict[int, tuple[TaggableNode, CompiledTheme]] = {}
+        self._scope_overflow_diagnostics: list[Diagnostic] = []
         self._stats = CacheStats()
         self._full_damage_requested = False
 
@@ -92,6 +106,11 @@ class StyleEngine:
     @property
     def stats(self) -> CacheStats:
         return self._stats
+
+    @property
+    def tokens(self) -> TokenTable:
+        """The global theme's token vocabulary (markup consumers, STY-012)."""
+        return self._theme.tokens
 
     @property
     def cached_nodes(self) -> int:
@@ -127,6 +146,22 @@ class StyleEngine:
             return style
         return replace(style, attrs=style.attrs & ~Attr.BLINK)
 
+    def _scoped_theme_for(self, node: TaggableNode) -> CompiledTheme | None:
+        """Nearest scoped ancestor (AVUI-STY-012 §F6), depth-bounded."""
+        current: TaggableNode | None = node
+        depth = 0
+        while current is not None and depth < MAX_THEME_SCOPE_DEPTH:
+            entry = self._theme_scopes.get(id(current))
+            if entry is not None and entry[0] is current:
+                return entry[1]
+            current = current.parent
+            depth += 1
+        return None
+
+    def _theme_for(self, node: TaggableNode) -> CompiledTheme:
+        scoped = self._scoped_theme_for(node)
+        return scoped if scoped is not None else self._theme
+
     def resolve(self, node: TaggableNode) -> Style:
         entry = self._entry(node)
         if entry.base is not None:
@@ -134,7 +169,9 @@ class StyleEngine:
             return entry.base
         self._stats = replace(self._stats, misses=self._stats.misses + 1)
         entry.base = self._apply_motion_policy(
-            degrade_style(resolve_base(self._theme, node), self._level())
+            degrade_style(
+                resolve_base(self._theme_for(node), node), self._level()
+            )
         )
         return entry.base
 
@@ -152,7 +189,9 @@ class StyleEngine:
             return cached
         self._stats = replace(self._stats, misses=self._stats.misses + 1)
         resolved = self._apply_motion_policy(
-            degrade_style(resolve_part(self._theme, node, part), self._level())
+            degrade_style(
+                resolve_part(self._theme_for(node), node, part), self._level()
+            )
         )
         parts[part] = resolved
         return resolved
@@ -245,6 +284,101 @@ class StyleEngine:
             Message(
                 Lane.INTERNAL,
                 lambda: self.apply_theme_change(theme, damage),
+            )
+        )
+
+    # --- Theme scopes (AVUI-STY-012; file 11 §F6) ---
+
+    def _record_scope_overflow(self, node: TaggableNode) -> None:
+        self._scope_overflow_diagnostics.append(
+            Diagnostic(
+                DiagnosticSeverity.WARNING,
+                "style.scope_overflow",
+                f"widget {getattr(node, 'identifier', '<anonymous>')}",
+                "theme scope registry is full; the newest scope was dropped",
+                "release a scoped subtree before scoping another widget",
+            )
+        )
+        del self._scope_overflow_diagnostics[:-MAX_SCOPE_OVERFLOW_DIAGNOSTICS]
+        self._stats = replace(
+            self._stats,
+            scope_overflows=self._stats.scope_overflows + 1,
+        )
+
+    def set_theme_scope(
+        self,
+        node: TaggableNode,
+        theme: CompiledTheme | None,
+        damage: DamageSet | None = None,
+    ) -> None:
+        """Pin (or release) a subtree's theme (writer-side, STY-012)."""
+        if theme is not None and not isinstance(theme, CompiledTheme):
+            raise _engine_argument(
+                "theme scope must be a CompiledTheme or None",
+                "theme",
+                "avui.style.StyleEngine.set_theme_scope",
+            )
+        if damage is not None and not isinstance(damage, DamageSet):
+            raise _engine_argument(
+                "theme scope damage target must be a DamageSet or None",
+                "damage",
+                "avui.style.StyleEngine.set_theme_scope",
+            )
+        key = id(node)
+        current = self._theme_scopes.get(key)
+        registered = current is not None and current[0] is node
+        if theme is None:
+            if not registered:
+                return  # clearing an unscoped subtree is a no-op
+            del self._theme_scopes[key]
+        else:
+            if registered and current[1] is theme:
+                return  # same scope: nothing changes
+            if not registered and len(self._theme_scopes) >= MAX_THEME_SCOPES:
+                # Registry full: drop-newest with visible overflow.
+                self._record_scope_overflow(node)
+                return
+            self._theme_scopes[key] = (node, theme)
+        self.invalidate_state(node)
+        self._full_damage_requested = True
+        if damage is not None:
+            damage.promote_full()
+
+    def release_theme_scope(self, node: TaggableNode) -> None:
+        """Registry-only removal for destruction; idempotent, no side effects."""
+        key = id(node)
+        current = self._theme_scopes.get(key)
+        if current is not None and current[0] is node:
+            del self._theme_scopes[key]
+
+    def theme_scope(self, node: TaggableNode) -> CompiledTheme | None:
+        """The node's own scope registration, if any (STY-012)."""
+        entry = self._theme_scopes.get(id(node))
+        if entry is not None and entry[0] is node:
+            return entry[1]
+        return None
+
+    @property
+    def scope_overflow_diagnostics(self) -> tuple[Diagnostic, ...]:
+        return tuple(self._scope_overflow_diagnostics)
+
+    def post_theme_scope_change(
+        self,
+        queue: RuntimeQueue,
+        node: TaggableNode,
+        theme: CompiledTheme | None,
+        damage: DamageSet | None = None,
+    ) -> PostResult:
+        if not isinstance(queue, RuntimeQueue):
+            raise _engine_argument(
+                "theme scope change queue must be a RuntimeQueue",
+                "queue",
+                "avui.style.StyleEngine.post_theme_scope_change",
+            )
+        return queue.post(
+            Message(
+                Lane.INTERNAL,
+                lambda: self.set_theme_scope(node, theme, damage),
             )
         )
 

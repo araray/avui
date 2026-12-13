@@ -863,11 +863,21 @@ class CompiledTheme:
     indicators: tuple[StateIndicator, ...]
     glyph_sets: tuple[GlyphSet, ...]
     requested_glyph_set: GlyphSetKind
+    # Semantic token definitions the theme compiled against (AVUI-STY-012):
+    # markup consumers and future token-dependent surfaces read the active
+    # theme's vocabulary through this table.
+    tokens: TokenTable = field(default_factory=TokenTable)
 
     def __post_init__(self) -> None:
         source = "avui.style.CompiledTheme"
         _theme_text(self.name, "name", source, allow_empty=False)
         _theme_text(self.version, "version", source, allow_empty=False)
+        if not isinstance(self.tokens, TokenTable):
+            raise _theme_argument(
+                "compiled theme tokens must be a TokenTable",
+                "tokens",
+                source,
+            )
         if not isinstance(self.defaults, Style):
             raise _theme_argument(
                 "compiled theme defaults must be a Style",
@@ -959,6 +969,7 @@ class CompiledTheme:
         object.__setattr__(self, "overlays", tuple(overlays))
         object.__setattr__(self, "indicators", tuple(indicators))
         object.__setattr__(self, "glyph_sets", tuple(glyph_sets))
+        object.__setattr__(self, "tokens", _copy_token_table(self.tokens))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1165,6 +1176,7 @@ def compile_theme(
             indicators,
             tuple(theme.glyph_sets),
             theme.requested_glyph_set,
+            tokens=_copy_token_table(tokens),
         )
     return ThemeCompileResult(compiled, tuple(diagnostics))
 

@@ -32,6 +32,7 @@ from avui.layout import (
     resolve_box,
 )
 from avui.render import Cursor, Paintable, Painter, Style, style_to_json
+from avui.style import CompiledTheme
 from avui.tags import (
     Provenance,
     Tag,
@@ -298,6 +299,7 @@ class Widget(Paintable):
         self._tab_index = config.tab_index
         self._activation_command = config.activation_command
         self._instance_style: Style | None = None
+        self._theme_scope: CompiledTheme | None = None
         self._stale = False
 
         self._properties = PropertyCoordinator()
@@ -1086,6 +1088,39 @@ class Widget(Paintable):
             return False
         self._instance_style = None
         self._invalidate_style()
+        return True
+
+    def theme_scope(self) -> CompiledTheme | None:
+        """The widget's own scope choice, registered or pending (STY-012)."""
+        return self._theme_scope
+
+    def set_theme_scope(self, theme: CompiledTheme | None) -> bool:
+        """Pin this widget's subtree to an alternate theme (AVUI-STY-012).
+
+        Writer-only while mounted (asserted like every mounted mutation);
+        unmounted widgets record the choice and register at mount. The
+        subtree re-resolves from the scoped theme until the scope is
+        released with None.
+        """
+        if theme is not None and not isinstance(theme, CompiledTheme):
+            raise self._public_argument_failure(
+                "set_theme_scope",
+                "theme",
+                "widget theme scope must be a CompiledTheme or None",
+            )
+        tree = self._tree
+        engine = tree.style_engine if tree is not None else None
+        if engine is None:
+            if theme is self._theme_scope:
+                return False
+            self._theme_scope = theme
+            return True
+        self._assert_mounted_writer("set theme scope")
+        if theme is self._theme_scope and engine.theme_scope(self) is theme:
+            return False
+        self._theme_scope = theme
+        engine.set_theme_scope(self, theme)
+        self.mark_invalidated(InvalidationClass.STYLE)
         return True
 
     def _set_stale_projection(self, stale: bool) -> bool:

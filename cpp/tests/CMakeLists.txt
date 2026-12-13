@@ -163,6 +163,7 @@ add_executable(avui_tests
     observability/test_overlay.cpp
     observability/test_time_travel.cpp
     runtime/test_runtime_diagnostics.cpp
+    runtime/test_worker_events.cpp
     runtime/test_stdio_guard.cpp
     plugins/test_plugin_boundary.cpp
     plugins/test_plugin_registry_entry_corpus.cpp
@@ -259,7 +260,8 @@ target_link_libraries(avui_tests PRIVATE avui_config GTest::gtest_main)
 avui_set_warnings(avui_tests)
 target_include_directories(avui_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../apps
-    ${CMAKE_CURRENT_SOURCE_DIR}/../apps/cli)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../apps/cli
+    ${CMAKE_CURRENT_BINARY_DIR}/../generated)
 # Native CLI published-artifact parity (AVUI-CLI-013) and observability
 # cross-runtime corpora (AVUI-OBS-001; O3 tag telemetry; O2 runtime
 # diagnostics; W2 widget conformance catalog).
@@ -275,7 +277,8 @@ target_compile_definitions(avui_tests
     AVUI_PLUGINS_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/plugins"
     AVUI_TIMETRAVEL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/timetravel"
     AVUI_I18N_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/i18n"
-    AVUI_I18N_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../resources/i18n")
+    AVUI_I18N_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../resources/i18n"
+    AVUI_WORKER_EVENTS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/workers")
 # Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
 # with AVUI_UPDATE_GOLDEN=1).
 target_compile_definitions(avui_tests
