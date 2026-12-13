@@ -1,5 +1,7 @@
 // Theme implementation — file 04 §5.5.2 (AVUI-STY-003…007).
+#include <avui/core/error.hpp>
 #include <avui/style/theme.hpp>
+#include <avui/style/theme_catalog_artifacts.generated.hpp>
 
 #include <stdexcept>
 
@@ -673,6 +675,68 @@ const GlyphSet& select_glyph_set(const std::vector<GlyphSet>& sets,
         if (g.kind == requested)
             return g;
     return fallback; // requested set absent: never assume UTF-8
+}
+
+// --- Bundled theme catalog (AVUI-STY-010; file 11 §F4) ---
+
+std::vector<std::string> builtin_theme_names() {
+    std::vector<std::string> names;
+    names.reserve(generated::kBuiltinThemeArtifactCount);
+    for (const auto& artifact : generated::kBuiltinThemeArtifacts)
+        names.emplace_back(artifact.name);
+    return names;
+}
+
+namespace {
+
+const generated::BuiltinThemeArtifact* find_builtin_artifact(
+    std::string_view name) {
+    for (const auto& artifact : generated::kBuiltinThemeArtifacts)
+        if (artifact.name == name)
+            return &artifact;
+    return nullptr;
+}
+
+Error catalog_argument_error(std::string_view name, std::string code,
+                            std::string message) {
+    nlohmann::json context = nlohmann::json::object();
+    context["name"] = std::string(name);
+    context["parameter"] = "name";
+    context["source"] = "avui.style.load_builtin_theme";
+    Error::Options options;
+    options.code = std::move(code);
+    options.context = std::move(context);
+    options.retry_safe = true;
+    return Error(std::move(message), options);
+}
+
+} // namespace
+
+CompiledTheme load_builtin_theme(std::string_view name,
+                                const tags::TypeRegistry* types,
+                                bool force_ascii) {
+    if (name.empty())
+        throw std::invalid_argument(
+            "avui::style::load_builtin_theme: name must be non-empty");
+    const auto* artifact = find_builtin_artifact(name);
+    if (artifact == nullptr)
+        throw catalog_argument_error(
+            name, "theme.unknown_builtin",
+            "builtin theme '" + std::string(name) +
+                "' is unknown to the bundled catalog");
+    Theme theme = Theme::deserialize(std::string(artifact->json));
+    if (force_ascii)
+        theme.requested_glyph_set = GlyphSetKind::Ascii;
+    const ThemeCompileResult compiled = compile_theme(theme, types);
+    if (!compiled.ok()) {
+        throw catalog_argument_error(
+            name, compiled.diagnostics.empty()
+                      ? std::string("style.theme")
+                      : compiled.diagnostics.front().code,
+            "builtin theme '" + std::string(name) +
+                "' failed to compile");
+    }
+    return *compiled.theme;
 }
 
 } // namespace avui::style

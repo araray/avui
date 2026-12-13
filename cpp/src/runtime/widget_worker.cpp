@@ -1,4 +1,5 @@
-// Qualified-name custom-widget work delegation — AVUI-WID-034.
+// Qualified-name custom-widget work delegation — AVUI-WID-034; the
+// per-call worker lifecycle surface is AVUI-RUN-048/049/050/053/055.
 #include <avui/runtime/widget_worker.hpp>
 
 #include <algorithm>
@@ -8,6 +9,8 @@
 #include <set>
 #include <stdexcept>
 #include <utility>
+
+#include <avui/core/error.hpp>
 
 namespace avui {
 namespace {
@@ -67,7 +70,117 @@ WidgetWorkerSubmission rejected(WidgetWorkerErrorCode error,
     return {false, 0, error, std::move(diagnostic)};
 }
 
+// Lowercase schema spellings (identical to the Python ScopeKind values).
+const char* scope_kind_name(ScopeKind kind) noexcept {
+    switch (kind) {
+    case ScopeKind::Application:
+        return "application";
+    case ScopeKind::View:
+        return "view";
+    case ScopeKind::Widget:
+        return "widget";
+    case ScopeKind::Provider:
+        return "provider";
+    case ScopeKind::Command:
+        return "command";
+    case ScopeKind::Binding:
+        return "binding";
+    }
+    return "application";
+}
+
 } // namespace
+
+const char* to_string(WorkerState state) noexcept {
+    switch (state) {
+    case WorkerState::Pending:
+        return "pending";
+    case WorkerState::Running:
+        return "running";
+    case WorkerState::Completed:
+        return "completed";
+    case WorkerState::Failed:
+        return "failed";
+    case WorkerState::Cancelled:
+        return "cancelled";
+    case WorkerState::Abandoned:
+        return "abandoned";
+    }
+    return "pending";
+}
+
+bool worker_transition_allowed(WorkerState prior, WorkerState next) noexcept {
+    switch (prior) {
+    case WorkerState::Pending:
+        return next == WorkerState::Running ||
+               next == WorkerState::Cancelled ||
+               next == WorkerState::Failed;
+    case WorkerState::Running:
+        return next == WorkerState::Completed ||
+               next == WorkerState::Failed ||
+               next == WorkerState::Cancelled;
+    case WorkerState::Cancelled:
+        return next == WorkerState::Abandoned;
+    case WorkerState::Completed:
+    case WorkerState::Failed:
+    case WorkerState::Abandoned:
+        return false;
+    }
+    return false;
+}
+
+bool worker_state_terminal(WorkerState state) noexcept {
+    return state == WorkerState::Completed || state == WorkerState::Failed ||
+           state == WorkerState::Cancelled ||
+           state == WorkerState::Abandoned;
+}
+
+std::string truncated_worker_text(std::string_view value,
+                                 std::size_t maximum) {
+    std::size_t code_points = 0;
+    for (const char ch : value) {
+        const auto byte = static_cast<unsigned char>(ch);
+        if ((byte & 0xC0) != 0x80) {
+            ++code_points;
+        }
+    }
+    if (code_points <= maximum) {
+        return std::string(value);
+    }
+    std::string result;
+    std::size_t kept = 0;
+    for (const char ch : value) {
+        const auto byte = static_cast<unsigned char>(ch);
+        if ((byte & 0xC0) != 0x80) {
+            if (kept == maximum - 3) {
+                break;
+            }
+            ++kept;
+        }
+        result.push_back(ch);
+    }
+    result += "\xE2\x80\xA6"; // U+2026 visible truncation marker
+    return result;
+}
+
+nlohmann::json worker_event_document(
+    const WorkerLifecycleRecord& record) {
+    return {{"workerId", record.worker_id},
+            {"name", record.name},
+            {"group", record.group},
+            {"scopeKind", record.scope_kind},
+            {"scopeName", record.scope_name},
+            {"priorState", record.prior_state.has_value()
+                               ? nlohmann::json(
+                                     to_string(*record.prior_state))
+                               : nlohmann::json(nullptr)},
+            {"newState", to_string(record.new_state)},
+            {"exceptionKind", record.exception_kind}};
+}
+
+std::string canonical_worker_event(const WorkerLifecycleRecord& record) {
+    return worker_event_document(record).dump();
+}
 
 bool valid_widget_worker_qualified_name(std::string_view value) noexcept {
     if (value.empty() || value.size() > 256 ||
@@ -174,6 +287,13 @@ struct WidgetWorkerFacility::State {
     WidgetWorkerCounters counters;
     std::set<std::uint64_t> outstanding;
     std::map<std::uint64_t, Scheduler::TimerId> deadlines;
+    std::map<std::uint64_t, CompletionCallback> callbacks;
+    std::map<std::uint64_t, WidgetWorkerEntry> workers;
+    std::map<int, WorkerEventObserver> event_observers;
+    int next_observer_id = 0;
+    std::uint64_t events_emitted = 0;
+    std::uint64_t events_rejected = 0;
+    std::uint64_t event_observer_failures = 0;
     std::uint64_t next_task_id = 0;
     bool active = true;
 };
@@ -218,9 +338,137 @@ bool WidgetWorkerFacility::validate_value(const nlohmann::json& value) {
     }
 }
 
+WorkerLifecycleRecord WidgetWorkerFacility::entry_record(
+    const WidgetWorkerEntry& entry, std::optional<WorkerState> prior_state,
+    WorkerState new_state, const std::string& exception_kind) {
+    WorkerLifecycleRecord record;
+    record.worker_id = entry.task_id;
+    record.name = entry.name;
+    record.group = entry.group;
+    if (entry.scope != nullptr) {
+        record.scope_kind = scope_kind_name(entry.scope->kind());
+        record.scope_name = entry.scope->name();
+    }
+    record.prior_state = prior_state;
+    record.new_state = new_state;
+    record.exception_kind = exception_kind;
+    return record;
+}
+
+void WidgetWorkerFacility::apply_entry_state(
+    const std::shared_ptr<State>& state, std::uint64_t task_id,
+    WorkerState new_state, const std::string& exception_kind) {
+    std::optional<WorkerLifecycleRecord> pending_record;
+    std::optional<WorkerLifecycleRecord> record;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        const auto found = state->workers.find(task_id);
+        if (found == state->workers.end()) {
+            return;
+        }
+        WidgetWorkerEntry& entry = found->second;
+        const WorkerState prior = entry.state;
+        if (new_state == prior) {
+            if (new_state == WorkerState::Pending && !entry.pending_emitted) {
+                entry.pending_emitted = true;
+                pending_record =
+                    entry_record(entry, std::nullopt, WorkerState::Pending);
+            }
+        } else if (worker_transition_allowed(prior, new_state)) {
+            if (prior == WorkerState::Pending && !entry.pending_emitted) {
+                entry.pending_emitted = true;
+                pending_record =
+                    entry_record(entry, std::nullopt, WorkerState::Pending);
+            }
+            entry.state = new_state;
+            entry.exception_kind = exception_kind;
+            record = entry_record(entry, prior, new_state, exception_kind);
+        }
+    }
+    // Posting happens after the state lock is released; per-entry record
+    // order is preserved because only the thread that won the transition
+    // emits, and the pending/target pair is posted sequentially.
+    if (pending_record.has_value()) {
+        emit_worker_event(state, *pending_record);
+    }
+    if (record.has_value()) {
+        emit_worker_event(state, *record);
+    }
+}
+
+void WidgetWorkerFacility::emit_worker_event(
+    const std::shared_ptr<State>& state, const WorkerLifecycleRecord& record) {
+    Message message;
+    message.lane = Lane::Provider;
+    message.fn = [state, record]() {
+        deliver_worker_event(state, record);
+    };
+    const PostResult result = state->queue->post(std::move(message));
+    std::lock_guard<std::mutex> lock(state->mutex);
+    if (result == PostResult::Rejected) {
+        ++state->events_rejected;
+        return;
+    }
+    ++state->events_emitted;
+}
+
+void WidgetWorkerFacility::deliver_worker_event(
+    const std::shared_ptr<State>& state, const WorkerLifecycleRecord& record) {
+    std::vector<WorkerEventObserver> observers;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        observers.reserve(state->event_observers.size());
+        for (const auto& [token, observer] : state->event_observers) {
+            (void)token;
+            observers.push_back(observer);
+        }
+    }
+    for (const auto& observer : observers) {
+        try {
+            observer(record);
+        } catch (...) {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            ++state->event_observer_failures;
+        }
+    }
+}
+
+int WidgetWorkerFacility::add_worker_observer(WorkerEventObserver observer) {
+    if (!observer) {
+        throw std::invalid_argument("worker event observer must be callable");
+    }
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    if (state_->event_observers.size() >= kMaxWorkerObservers) {
+        Error::Options options;
+        options.code = "runtime.worker_observer_capacity_exhausted";
+        options.retry_safe = true;
+        options.context = {{"maximum", kMaxWorkerObservers}};
+        options.remediation = "Remove an observer before adding another.";
+        throw Error("worker observer capacity is exhausted", options);
+    }
+    const int token = ++state_->next_observer_id;
+    state_->event_observers.emplace(token, std::move(observer));
+    return token;
+}
+
+bool WidgetWorkerFacility::remove_worker_observer(int token) {
+    if (token <= 0) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    return state_->event_observers.erase(token) != 0;
+}
+
+WorkerEventCounters WidgetWorkerFacility::event_counters() const {
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    return {state_->events_emitted, state_->events_rejected,
+            state_->event_observer_failures};
+}
+
 WidgetWorkerSubmission WidgetWorkerFacility::submit(
     std::string function_name, nlohmann::json input,
-    CompletionCallback callback, Scope* scope) {
+    CompletionCallback callback, Scope* scope, std::string group,
+    bool exclusive, std::string name) {
     if (!callback) {
         std::lock_guard<std::mutex> lock(state_->mutex);
         ++state_->counters.rejected;
@@ -249,6 +497,10 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
         return rejected(WidgetWorkerErrorCode::InvalidPayload,
                         "widget worker input must be bounded exact JSON");
     }
+    const std::string selected_group =
+        truncated_worker_text(group, kMaxWorkerGroupChars);
+    const std::string display_name = truncated_worker_text(
+        name.empty() ? function_name : name, kMaxWorkerNameChars);
     if (scope != nullptr &&
         (scope->cancel_requested() || scope->torn_down())) {
         std::lock_guard<std::mutex> lock(state_->mutex);
@@ -267,17 +519,28 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
         }
         task_id = ++state_->next_task_id;
         state_->outstanding.insert(task_id);
+        state_->callbacks.emplace(task_id, std::move(callback));
+        WidgetWorkerEntry entry;
+        entry.task_id = task_id;
+        entry.name = display_name;
+        entry.group = selected_group;
+        entry.scope = scope;
+        state_->workers.emplace(task_id, std::move(entry));
     }
     const WidgetWorkerFunction function = registration->function();
     const std::weak_ptr<State> weak_state = state_;
     const std::weak_ptr<const void> scope_lifetime =
         scope == nullptr ? std::weak_ptr<const void>{} : scope->lifetime();
     const bool scoped = scope != nullptr;
-    CompletionCallback timeout_callback = callback;
 
     auto task = [weak_state, task_id, function_name, function,
-                 input = std::move(input), callback = std::move(callback),
-                 scope, scope_lifetime, scoped]() mutable {
+                 input = std::move(input), scope, scope_lifetime,
+                 scoped]() mutable {
+        const auto state = weak_state.lock();
+        if (!state) {
+            return;
+        }
+        apply_entry_state(state, task_id, WorkerState::Running);
         WidgetWorkerCompletion completion;
         completion.task_id = task_id;
         completion.function_name = function_name;
@@ -294,10 +557,6 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
             completion.error = WidgetWorkerErrorCode::FunctionFailure;
         }
 
-        const auto state = weak_state.lock();
-        if (!state) {
-            return;
-        }
         {
             std::lock_guard<std::mutex> lock(state->mutex);
             ++state->counters.completed;
@@ -314,19 +573,19 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
 
         Message message;
         message.lane = Lane::Provider;
-        message.fn = [weak_state, task_id, completion = std::move(completion),
-                      callback = std::move(callback), scope, scope_lifetime,
-                      scoped]() mutable {
+        message.fn = [weak_state, task_id,
+                       completion = std::move(completion), scope, scope_lifetime,
+                       scoped]() mutable {
             const auto delivery_state = weak_state.lock();
             if (!delivery_state) {
                 return;
             }
             Scheduler::TimerId deadline = 0;
+            CompletionCallback completion_callback;
+            Scheduler* scheduler = nullptr;
+            bool should_deliver = false;
             {
                 std::lock_guard<std::mutex> lock(delivery_state->mutex);
-                const bool scope_gone = scoped && scope_lifetime.expired();
-                const bool scope_cancelled =
-                    scoped && !scope_gone && scope->cancel_requested();
                 const auto timer = delivery_state->deadlines.find(task_id);
                 if (timer != delivery_state->deadlines.end()) {
                     deadline = timer->second;
@@ -334,22 +593,43 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
                 }
                 const bool was_outstanding =
                     delivery_state->outstanding.erase(task_id) != 0;
-                if (!was_outstanding || !delivery_state->active || scope_gone ||
-                    scope_cancelled) {
-                    if (scope_gone || scope_cancelled) {
-                        ++delivery_state->counters.cancelled;
-                    }
-                    if (deadline != 0) {
-                        delivery_state->scheduler->cancel(deadline);
-                    }
-                    return;
+                const auto callback_slot =
+                    delivery_state->callbacks.find(task_id);
+                if (callback_slot != delivery_state->callbacks.end()) {
+                    completion_callback = std::move(callback_slot->second);
+                    delivery_state->callbacks.erase(callback_slot);
                 }
+                scheduler = delivery_state->scheduler;
+                const bool scope_gone =
+                    scoped && scope_lifetime.expired();
+                const bool scope_cancelled =
+                    scoped && (scope_gone || scope->cancel_requested());
+                if (was_outstanding && scope_cancelled) {
+                    ++delivery_state->counters.cancelled;
+                }
+                should_deliver = was_outstanding && delivery_state->active &&
+                                 !scope_cancelled && completion_callback;
             }
-            if (deadline != 0) {
-                delivery_state->scheduler->cancel(deadline);
+            if (deadline != 0 && scheduler != nullptr) {
+                scheduler->cancel(deadline);
+            }
+            if (completion.ok) {
+                apply_entry_state(
+                    delivery_state, task_id,
+                    should_deliver ? WorkerState::Completed
+                                   : WorkerState::Cancelled);
+            } else if (should_deliver) {
+                apply_entry_state(delivery_state, task_id, WorkerState::Failed,
+                                 "error");
+            } else {
+                apply_entry_state(delivery_state, task_id,
+                                  WorkerState::Cancelled);
+            }
+            if (!should_deliver || !completion_callback) {
+                return;
             }
             try {
-                callback(completion);
+                completion_callback(completion);
                 std::lock_guard<std::mutex> lock(delivery_state->mutex);
                 ++delivery_state->counters.delivered;
             } catch (...) {
@@ -357,7 +637,8 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
                 ++delivery_state->counters.callback_failures;
             }
         };
-        if (state->queue->post(std::move(message)) == PostResult::Rejected) {
+        if (state->queue->post(std::move(message)) ==
+            PostResult::Rejected) {
             std::lock_guard<std::mutex> lock(state->mutex);
             ++state->counters.queue_rejected;
         }
@@ -373,40 +654,72 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
         std::lock_guard<std::mutex> lock(state_->mutex);
         if (!accepted) {
             state_->outstanding.erase(task_id);
+            state_->callbacks.erase(task_id);
+            state_->workers.erase(task_id);
             ++state_->counters.rejected;
             return rejected(WidgetWorkerErrorCode::Saturated,
                             "widget worker executor is saturated or stopping");
         }
         ++state_->counters.submitted;
     }
+    apply_entry_state(state_, task_id, WorkerState::Pending);
+    if (exclusive && !selected_group.empty()) {
+        std::vector<std::uint64_t> predecessor_ids;
+        {
+            std::lock_guard<std::mutex> lock(state_->mutex);
+            for (const auto& [candidate_id, other] : state_->workers) {
+                if (candidate_id != task_id &&
+                    other.group == selected_group &&
+                    !worker_state_terminal(other.state) &&
+                    ((other.scope == nullptr && scope == nullptr) ||
+                     other.scope == scope)) {
+                    predecessor_ids.push_back(candidate_id);
+                }
+            }
+        }
+        for (const std::uint64_t predecessor_id : predecessor_ids) {
+            (void)cancel(predecessor_id);
+        }
+    }
     const Scheduler::TimerId deadline = state_->scheduler->call_later(
         completion_timeout_ms_,
-        [weak_state, task_id, function_name,
-         callback = std::move(timeout_callback), scope, scope_lifetime,
+        [weak_state, task_id, function_name, scope, scope_lifetime,
          scoped]() mutable {
             const auto state = weak_state.lock();
             if (!state) {
                 return;
             }
-            bool deliver_timeout = false;
+            CompletionCallback completion_callback;
+            bool scope_cancelled = false;
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 state->deadlines.erase(task_id);
-                if (!state->active || state->outstanding.erase(task_id) == 0) {
+                if (!state->active ||
+                    state->outstanding.erase(task_id) == 0) {
+                    state->callbacks.erase(task_id);
                     return;
+                }
+                const auto callback_slot = state->callbacks.find(task_id);
+                if (callback_slot != state->callbacks.end()) {
+                    completion_callback = std::move(callback_slot->second);
+                    state->callbacks.erase(callback_slot);
                 }
                 const bool scope_gone = scoped && scope_lifetime.expired();
-                const bool scope_cancelled =
-                    scoped && !scope_gone && scope->cancel_requested();
-                if (scope_gone || scope_cancelled) {
+                scope_cancelled =
+                    scoped && (scope_gone || scope->cancel_requested());
+                if (scope_cancelled) {
                     ++state->counters.cancelled;
-                    return;
+                } else if (completion_callback) {
+                    ++state->counters.timed_out;
+                    ++state->counters.late_discarded;
                 }
-                ++state->counters.timed_out;
-                ++state->counters.late_discarded;
-                deliver_timeout = true;
             }
-            if (!deliver_timeout) {
+            if (scope_cancelled) {
+                apply_entry_state(state, task_id, WorkerState::Cancelled);
+                return;
+            }
+            apply_entry_state(state, task_id, WorkerState::Failed, "timeout");
+            if (!completion_callback) {
                 return;
             }
             WidgetWorkerCompletion completion;
@@ -414,7 +727,7 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
             completion.function_name = function_name;
             completion.error = WidgetWorkerErrorCode::CompletionTimeout;
             try {
-                callback(completion);
+                completion_callback(completion);
                 std::lock_guard<std::mutex> lock(state->mutex);
                 ++state->counters.delivered;
             } catch (...) {
@@ -448,16 +761,47 @@ bool WidgetWorkerFacility::cancel(std::uint64_t task_id) {
             deadline = timer->second;
             state_->deadlines.erase(timer);
         }
+        state_->callbacks.erase(task_id);
         ++state_->counters.cancelled;
     }
     if (deadline != 0) {
         state_->scheduler->cancel(deadline);
     }
+    apply_entry_state(state_, task_id, WorkerState::Cancelled);
     return true;
+}
+
+std::size_t WidgetWorkerFacility::cancel_group(const std::string& group,
+                                               Scope* scope) {
+    if (group.empty()) {
+        return 0;
+    }
+    const std::string selected_group =
+        truncated_worker_text(group, kMaxWorkerGroupChars);
+    std::vector<std::uint64_t> member_ids;
+    {
+        std::lock_guard<std::mutex> lock(state_->mutex);
+        for (const auto& [member_id, entry] : state_->workers) {
+            if (entry.group == selected_group &&
+                !worker_state_terminal(entry.state) &&
+                ((entry.scope == nullptr && scope == nullptr) ||
+                 entry.scope == scope)) {
+                member_ids.push_back(member_id);
+            }
+        }
+    }
+    std::size_t ended = 0;
+    for (const std::uint64_t member_id : member_ids) {
+        if (cancel(member_id)) {
+            ++ended;
+        }
+    }
+    return ended;
 }
 
 void WidgetWorkerFacility::close() {
     std::vector<Scheduler::TimerId> deadlines;
+    std::vector<std::uint64_t> live_ids;
     {
         std::lock_guard<std::mutex> lock(state_->mutex);
         if (!state_->active) {
@@ -465,12 +809,23 @@ void WidgetWorkerFacility::close() {
         }
         state_->active = false;
         state_->counters.cancelled += state_->outstanding.size();
+        for (const auto& [entry_id, entry] : state_->workers) {
+            (void)entry_id;
+            if (!worker_state_terminal(entry.state)) {
+                live_ids.push_back(entry.task_id);
+            }
+        }
         state_->outstanding.clear();
         deadlines.reserve(state_->deadlines.size());
-        for (const auto& entry : state_->deadlines) {
-            deadlines.push_back(entry.second);
+        for (const auto& [timer_id, timer] : state_->deadlines) {
+            (void)timer_id;
+            deadlines.push_back(timer);
         }
         state_->deadlines.clear();
+        state_->callbacks.clear();
+    }
+    for (const std::uint64_t live_id : live_ids) {
+        apply_entry_state(state_, live_id, WorkerState::Cancelled);
     }
     for (const Scheduler::TimerId deadline : deadlines) {
         state_->scheduler->cancel(deadline);
@@ -490,6 +845,76 @@ WidgetWorkerCounters WidgetWorkerFacility::counters() const {
     WidgetWorkerCounters selected = state_->counters;
     selected.outstanding = state_->outstanding.size();
     return selected;
+}
+
+std::optional<WorkerSnapshot> WidgetWorkerFacility::snapshot(
+    std::uint64_t task_id) const {
+    if (task_id == 0) {
+        return std::nullopt;
+    }
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    const auto found = state_->workers.find(task_id);
+    if (found == state_->workers.end()) {
+        return std::nullopt;
+    }
+    const WidgetWorkerEntry& entry = found->second;
+    WorkerSnapshot projected;
+    projected.id = entry.task_id;
+    projected.name = entry.name;
+    projected.group = entry.group;
+    projected.state = entry.state;
+    return projected;
+}
+
+std::size_t WidgetWorkerFacility::live_worker_count() const {
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    std::size_t live = 0;
+    for (const auto& [entry_id, entry] : state_->workers) {
+        (void)entry_id;
+        if (!worker_state_terminal(entry.state)) {
+            ++live;
+        }
+    }
+    return live;
+}
+
+nlohmann::json WidgetWorkerFacility::worker_census() const {
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    nlohmann::json entries = nlohmann::json::array();
+    for (const auto& [entry_id, entry] : state_->workers) {
+        (void)entry_id;
+        if (worker_state_terminal(entry.state)) {
+            continue;
+        }
+        if (entries.size() < kWorkerCensusBound) {
+            entries.push_back({{"group", entry.group},
+                               {"id", entry.task_id},
+                               {"name", entry.name},
+                               {"state", to_string(entry.state)}});
+        }
+    }
+    const WidgetWorkerCounters counters = state_->counters;
+    const std::size_t outstanding = state_->outstanding.size();
+    const std::size_t max_pending =
+        executor_ ? executor_->queue_capacity() : default_queue_capacity_;
+    return {
+        {"config",
+         {{"completionTimeoutMs", completion_timeout_ms_},
+          {"maxPending", max_pending}}},
+        {"counters",
+         {{"submitted", counters.submitted},
+          {"rejected", counters.rejected},
+          {"completed", counters.completed},
+          {"delivered", counters.delivered},
+          {"functionFailures", counters.function_failures},
+          {"invalidResults", counters.invalid_results},
+          {"queueRejected", counters.queue_rejected},
+          {"cancelled", counters.cancelled},
+          {"callbackFailures", counters.callback_failures},
+          {"timedOut", counters.timed_out},
+          {"lateDiscarded", counters.late_discarded},
+          {"outstanding", outstanding}}},
+        {"entries", std::move(entries)}};
 }
 
 nlohmann::json WidgetWorkerFacility::inspect() const {

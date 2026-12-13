@@ -409,6 +409,17 @@ nlohmann::json RuntimeDiagnostics::worker_section() const {
       {"workers", std::move(workers)}};
 }
 
+nlohmann::json RuntimeDiagnostics::worker_census_section() const {
+  WidgetWorkerFacility &facility = application_.widget_workers();
+  const nlohmann::json widget_section = facility.worker_census();
+  const std::size_t widget_live = facility.live_worker_count();
+  return {{"bound", kWorkerCensusBound},
+          {"truncated", widget_live > kWorkerCensusBound},
+          {"total", widget_live},
+          {"applicationWorkers", nlohmann::json(nullptr)},
+          {"widgetWorkers", widget_section}};
+}
+
 nlohmann::json RuntimeDiagnostics::snapshot() const {
   Queue &queue = application_.queue();
   nlohmann::json lanes = nlohmann::json::object();
@@ -458,6 +469,7 @@ nlohmann::json RuntimeDiagnostics::snapshot() const {
       {"views", view_entries()},
       {"providerManager", provider_section()},
       {"workers", worker_section()},
+      {"workerCensus", worker_census_section()},
       {"invalidations", invalidations_ != nullptr ? invalidations_->snapshot()
                                                   : nlohmann::json(nullptr)},
       {"frameStats", observability_ != nullptr

@@ -6,11 +6,8 @@
 // Application/Queue/Scheduler/ViewRegistry and requires byte-identical
 // canonical JSON snapshots (parity with
 // python/tests/test_runtime_diagnostics.py), plus behavioral tests for the
-// provider/worker sections, frame-stat folding, and the widget-tree
-// invalidation sink.
-//
-// NOTE: this test file is not yet registered in cpp/tests/CMakeLists.txt
-// (integrator-owned); see the B01/O2 report for the manual-link command.
+// provider/worker sections, the worker census, frame-stat folding, and the
+// widget-tree invalidation sink.
 #include <gtest/gtest.h>
 
 #include <algorithm>

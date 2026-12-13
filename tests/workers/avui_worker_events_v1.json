@@ -1,0 +1,243 @@
+{
+  "schema": "avui.worker-events/v1",
+  "purpose": "Cross-runtime worker lifecycle event conformance corpus. Each case drives one fresh WidgetWorkerFacility through the closed step grammar and freezes the canonical serialized WorkerLifecycleRecord stream its observers receive, so the Python and C++ runtimes stay byte-identical (AVUI-RUN-048/049/055). waitForState polls the facility snapshot while draining the queue, so every observed state is already backed by a queued record before the next drain collects it.",
+  "states": [
+    "abandoned",
+    "cancelled",
+    "completed",
+    "failed",
+    "pending",
+    "running"
+  ],
+  "exceptionKinds": [
+    "",
+    "error",
+    "timeout"
+  ],
+  "recordKeys": [
+    "exceptionKind",
+    "group",
+    "name",
+    "newState",
+    "priorState",
+    "scopeKind",
+    "scopeName",
+    "workerId"
+  ],
+  "functionRoles": [
+    "blocking",
+    "double",
+    "throwing"
+  ],
+  "cases": [
+    {
+      "name": "happy-completes",
+      "config": {
+        "maxWorkers": 1,
+        "maxPending": 4,
+        "completionTimeoutMs": 30000
+      },
+      "steps": [
+        {
+          "op": "submit",
+          "function": "double",
+          "payload": {
+            "value": 21
+          },
+          "name": "worker-1",
+          "group": "probe"
+        },
+        {
+          "op": "waitForState",
+          "taskId": 1,
+          "state": "completed"
+        },
+        {
+          "op": "drain"
+        }
+      ],
+      "expectedRecords": [
+        "{\"exceptionKind\":\"\",\"group\":\"probe\",\"name\":\"worker-1\",\"newState\":\"pending\",\"priorState\":null,\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}",
+        "{\"exceptionKind\":\"\",\"group\":\"probe\",\"name\":\"worker-1\",\"newState\":\"running\",\"priorState\":\"pending\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}",
+        "{\"exceptionKind\":\"\",\"group\":\"probe\",\"name\":\"worker-1\",\"newState\":\"completed\",\"priorState\":\"running\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}"
+      ]
+    },
+    {
+      "name": "function-failure-is-error",
+      "config": {
+        "maxWorkers": 1,
+        "maxPending": 4,
+        "completionTimeoutMs": 30000
+      },
+      "steps": [
+        {
+          "op": "submit",
+          "function": "throwing",
+          "payload": null,
+          "name": "worker-1",
+          "group": ""
+        },
+        {
+          "op": "waitForState",
+          "taskId": 1,
+          "state": "failed"
+        },
+        {
+          "op": "drain"
+        }
+      ],
+      "expectedRecords": [
+        "{\"exceptionKind\":\"\",\"group\":\"\",\"name\":\"worker-1\",\"newState\":\"pending\",\"priorState\":null,\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}",
+        "{\"exceptionKind\":\"\",\"group\":\"\",\"name\":\"worker-1\",\"newState\":\"running\",\"priorState\":\"pending\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}",
+        "{\"exceptionKind\":\"error\",\"group\":\"\",\"name\":\"worker-1\",\"newState\":\"failed\",\"priorState\":\"running\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}"
+      ]
+    },
+    {
+      "name": "pending-cancel-before-start",
+      "config": {
+        "maxWorkers": 1,
+        "maxPending": 4,
+        "completionTimeoutMs": 30000
+      },
+      "steps": [
+        {
+          "op": "submit",
+          "function": "blocking",
+          "payload": null,
+          "name": "worker-1",
+          "group": "refresh"
+        },
+        {
+          "op": "waitForState",
+          "taskId": 1,
+          "state": "running"
+        },
+        {
+          "op": "drain"
+        },
+        {
+          "op": "submit",
+          "function": "double",
+          "payload": {
+            "value": 2
+          },
+          "name": "worker-2",
+          "group": "refresh"
+        },
+        {
+          "op": "cancel",
+          "taskId": 2
+        },
+        {
+          "op": "drain"
+        },
+        {
+          "op": "releaseBlocker"
+        },
+        {
+          "op": "waitForState",
+          "taskId": 1,
+          "state": "completed"
+        },
+        {
+          "op": "drain"
+        }
+      ],
+      "expectedRecords": [
+        "{\"exceptionKind\":\"\",\"group\":\"refresh\",\"name\":\"worker-1\",\"newState\":\"pending\",\"priorState\":null,\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}",
+        "{\"exceptionKind\":\"\",\"group\":\"refresh\",\"name\":\"worker-1\",\"newState\":\"running\",\"priorState\":\"pending\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}",
+        "{\"exceptionKind\":\"\",\"group\":\"refresh\",\"name\":\"worker-2\",\"newState\":\"pending\",\"priorState\":null,\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":2}",
+        "{\"exceptionKind\":\"\",\"group\":\"refresh\",\"name\":\"worker-2\",\"newState\":\"cancelled\",\"priorState\":\"pending\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":2}",
+        "{\"exceptionKind\":\"\",\"group\":\"refresh\",\"name\":\"worker-1\",\"newState\":\"completed\",\"priorState\":\"running\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}"
+      ]
+    },
+    {
+      "name": "late-result-after-cancel-is-discarded",
+      "config": {
+        "maxWorkers": 1,
+        "maxPending": 4,
+        "completionTimeoutMs": 30000
+      },
+      "steps": [
+        {
+          "op": "submit",
+          "function": "blocking",
+          "payload": null,
+          "name": "worker-1",
+          "group": "refresh"
+        },
+        {
+          "op": "waitForState",
+          "taskId": 1,
+          "state": "running"
+        },
+        {
+          "op": "cancel",
+          "taskId": 1
+        },
+        {
+          "op": "drain"
+        },
+        {
+          "op": "releaseBlocker"
+        },
+        {
+          "op": "drain"
+        }
+      ],
+      "expectedRecords": [
+        "{\"exceptionKind\":\"\",\"group\":\"refresh\",\"name\":\"worker-1\",\"newState\":\"pending\",\"priorState\":null,\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}",
+        "{\"exceptionKind\":\"\",\"group\":\"refresh\",\"name\":\"worker-1\",\"newState\":\"running\",\"priorState\":\"pending\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}",
+        "{\"exceptionKind\":\"\",\"group\":\"refresh\",\"name\":\"worker-1\",\"newState\":\"cancelled\",\"priorState\":\"running\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}"
+      ]
+    },
+    {
+      "name": "completion-timeout-is-failed",
+      "config": {
+        "maxWorkers": 1,
+        "maxPending": 4,
+        "completionTimeoutMs": 25
+      },
+      "steps": [
+        {
+          "op": "submit",
+          "function": "blocking",
+          "payload": null,
+          "name": "worker-1",
+          "group": ""
+        },
+        {
+          "op": "waitForState",
+          "taskId": 1,
+          "state": "running"
+        },
+        {
+          "op": "drain"
+        },
+        {
+          "op": "advance",
+          "ms": 25
+        },
+        {
+          "op": "runDue"
+        },
+        {
+          "op": "waitForState",
+          "taskId": 1,
+          "state": "failed"
+        },
+        {
+          "op": "drain"
+        },
+        {
+          "op": "releaseBlocker"
+        }
+      ],
+      "expectedRecords": [
+        "{\"exceptionKind\":\"\",\"group\":\"\",\"name\":\"worker-1\",\"newState\":\"pending\",\"priorState\":null,\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}",
+        "{\"exceptionKind\":\"\",\"group\":\"\",\"name\":\"worker-1\",\"newState\":\"running\",\"priorState\":\"pending\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}",
+        "{\"exceptionKind\":\"timeout\",\"group\":\"\",\"name\":\"worker-1\",\"newState\":\"failed\",\"priorState\":\"running\",\"scopeKind\":\"\",\"scopeName\":\"\",\"workerId\":1}"
+      ]
+    }
+  ]
+}

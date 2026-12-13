@@ -262,4 +262,20 @@ const GlyphSet& select_glyph_set(const std::vector<GlyphSet>& sets,
                                  const backend::CapabilityProfile& caps,
                                  bool force_ascii = false);
 
+// --- Bundled theme catalog (AVUI-STY-010; file 11 §F4) ---
+// The ten curated catalog themes embedded from resources/themes/
+// (byte-identical with the Python catalog). Loading is a lazy,
+// side-effect-free read; installing the returned theme follows the STY-007
+// atomic contract (global epoch bump + full damage through the queue lane).
+
+// The bundled catalog names, in catalog order.
+std::vector<std::string> builtin_theme_names();
+
+// Load and compile one bundled catalog theme. Unknown names throw a
+// structured avui::Error (code "theme.unknown_builtin"); a corrupt
+// artifact surfaces the compile diagnostics' first code.
+CompiledTheme load_builtin_theme(std::string_view name,
+                                const tags::TypeRegistry* types = nullptr,
+                                bool force_ascii = false);
+
 } // namespace avui::style

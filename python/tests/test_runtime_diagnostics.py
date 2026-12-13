@@ -11,9 +11,11 @@ invalidation histories are byte-parity-checked in both runtimes
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from pathlib import Path
+from threading import Event
 from typing import Any, cast
 
 import pytest
@@ -27,13 +29,18 @@ from avui.errors import ArgumentError
 from avui.observability import ObservabilityConfig, ObservabilitySession
 from avui.render.pipeline import FrameMetrics, StageTimings
 from avui.runtime import (
+    ApplicationWorkers,
+    BlockingWorkerConfig,
     Lane,
+    MAX_WORKER_CENSUS,
     Message,
     RuntimeQueue,
     ViewLifecycleMode,
     ViewState,
     ViewWorkerConfig,
     ViewWorkerSupervisor,
+    WorkerState,
+    qualified_widget_worker_name,
 )
 from avui.runtime.application import Application, AppState
 from avui.runtime.clock import VirtualClock
@@ -497,3 +504,143 @@ def test_library_application_wires_diagnostics_end_to_end() -> None:
     )
     collector = app.runtime_diagnostics
     assert collector.snapshot()["application"]["appId"] == "library-diag"
+
+
+_diag_blocker_started = Event()
+_diag_blocker_release = Event()
+
+
+def _diag_blocking_payload(payload: object) -> object:
+    _diag_blocker_started.set()
+    assert _diag_blocker_release.wait(5)
+    return payload
+
+
+def test_worker_census_sections_match_the_frozen_grammar() -> None:
+    keys = corpus()["sectionKeys"]
+    runtime = Application("census-keys")
+    workers = ApplicationWorkers(runtime)
+    collector = RuntimeDiagnostics(runtime, application_workers=workers)
+    section = collector.snapshot()["workerCensus"]
+    assert sorted(section) == keys["workerCensus"]
+    assert section["bound"] == MAX_WORKER_CENSUS
+    assert section["truncated"] is False
+    assert section["total"] == 0
+
+    application = section["applicationWorkers"]
+    assert sorted(application) == keys["workerCensusApplication"]
+    assert sorted(application["blocking"]) == keys["workerCensusFacility"]
+    assert sorted(application["cpu"]) == keys["workerCensusFacility"]
+    assert (
+        sorted(application["blocking"]["config"])
+        == keys["workerCensusBlockingConfig"]
+    )
+    assert (
+        sorted(application["blocking"]["counters"])
+        == keys["workerCensusBlockingCounters"]
+    )
+    assert sorted(application["cpu"]["config"]) == keys["workerCensusCpuConfig"]
+    assert sorted(application["cpu"]["counters"]) == keys["workerCensusCpuCounters"]
+    assert application["entries"] == []
+
+    widget = section["widgetWorkers"]
+    assert sorted(widget) == ["config", "counters", "entries"]
+    assert sorted(widget["config"]) == keys["widgetWorkersConfig"]
+    assert sorted(widget["counters"]) == keys["widgetWorkersCounters"]
+    assert widget["entries"] == []
+
+    unwired = RuntimeDiagnostics(Application("census-unwired")).snapshot()
+    assert unwired["workerCensus"]["applicationWorkers"] is None
+    assert unwired["workerCensus"]["widgetWorkers"]["entries"] == []
+    assert unwired["workerCensus"]["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_worker_census_counts_live_workers_across_facilities() -> None:
+    runtime = Application("census-live")
+    loop = asyncio.get_running_loop()
+    runtime.writer_context.bind(loop)
+    await runtime.async_runtime.start(loop)
+    workers = ApplicationWorkers(
+        runtime,
+        BlockingWorkerConfig(workers=1, queue_capacity=2),
+    )
+    release = Event()
+    started = Event()
+
+    def block() -> None:
+        started.set()
+        assert release.wait(5)
+
+    handle = await workers.start_blocking(block, name="diag-block", group="diag")
+    for _ in range(400):
+        if started.is_set():
+            break
+        await asyncio.sleep(0.001)
+    assert started.is_set()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if handle.state is WorkerState.RUNNING:
+            break
+        await asyncio.sleep(0.001)
+    assert handle.state is WorkerState.RUNNING
+
+    facility = runtime.widget_workers
+    assert facility.registry.add(_diag_blocking_payload, "diagnostics").ok
+    submission = facility.submit(
+        qualified_widget_worker_name(_diag_blocking_payload),
+        None,
+        lambda _completion: None,
+        name="diag-widget",
+        group="diag",
+    )
+    assert submission.accepted
+    assert _diag_blocker_started.wait(5)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        snapshot = facility.snapshot(submission.task_id)
+        assert snapshot is not None
+        if snapshot.state is WorkerState.RUNNING:
+            break
+        time.sleep(0.001)
+    assert facility.live_worker_count == 1
+
+    collector = RuntimeDiagnostics(runtime, application_workers=workers)
+    section = collector.snapshot()["workerCensus"]
+    assert section["bound"] == MAX_WORKER_CENSUS
+    assert section["truncated"] is False
+    assert section["total"] == 2
+    application_entries = section["applicationWorkers"]["entries"]
+    assert [entry["id"] for entry in application_entries] == [handle.id]
+    assert application_entries[0] == {
+        "group": "diag",
+        "id": handle.id,
+        "name": "diag-block",
+        "state": "running",
+    }
+    assert sorted(application_entries[0]) == (
+        corpus()["sectionKeys"]["workerCensusEntry"]
+    )
+    widget_entries = section["widgetWorkers"]["entries"]
+    assert [entry["id"] for entry in widget_entries] == [submission.task_id]
+    assert widget_entries[0]["state"] == "running"
+    assert sorted(widget_entries[0]) == (
+        corpus()["sectionKeys"]["workerCensusEntry"]
+    )
+
+    release.set()
+    _diag_blocker_release.set()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        runtime.queue.drain(64)
+        if workers.live_worker_count == 0 and facility.live_worker_count == 0:
+            break
+        await asyncio.sleep(0.001)
+    section = collector.snapshot()["workerCensus"]
+    assert section["total"] == 0
+    assert section["applicationWorkers"]["entries"] == []
+    assert section["widgetWorkers"]["entries"] == []
+
+    await workers.shutdown()
+    await runtime.async_runtime.shutdown(1000)
+    runtime.writer_context.unbind()

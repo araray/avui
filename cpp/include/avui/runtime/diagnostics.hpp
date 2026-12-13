@@ -137,6 +137,11 @@ private:
   nlohmann::json view_entries() const;
   nlohmann::json provider_section() const;
   nlohmann::json worker_section() const;
+  // Live application/widget worker census (RUN-055). The native runtime
+  // has no ApplicationWorkers twin, so applicationWorkers is always null
+  // and total/truncated project the widget facility alone — a declared
+  // cross-runtime difference recorded with the corpus.
+  nlohmann::json worker_census_section() const;
 
   Application &application_;
   ViewWorkerSupervisor *worker_supervisor_;

@@ -71,6 +71,7 @@ include = ["avui*"]
     "avui.spdx.json",
     "avui.agent-profile.v1.json",
     "resources/i18n/*.json",
+    "resources/themes/*.json",
 ]
 "avui.schemas" = ["*.json"]
 "avui.testing.soak" = ["schema.json"]

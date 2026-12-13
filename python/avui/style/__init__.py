@@ -22,7 +22,9 @@ from .theme import (
     TagRule,
     Theme,
     ThemeCompileResult,
+    builtin_theme_names,
     compile_theme,
+    load_builtin_theme,
     select_glyph_set,
 )
 from .tokens import (
@@ -69,8 +71,10 @@ __all__ = [
     "Theme",
     "ThemeCompileResult",
     "TokenTable",
+    "builtin_theme_names",
     "compile_selector",
     "compile_theme",
+    "load_builtin_theme",
     "normalize_token_name",
     "overlay_holds",
     "parse_markup",

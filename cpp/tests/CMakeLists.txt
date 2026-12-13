@@ -73,6 +73,7 @@ add_executable(avui_tests
     style/test_style_engine.cpp
     style/test_style_attributes.cpp
     style/test_style_markup.cpp
+    style/test_style_catalog.cpp
     layout/test_layout_units.cpp
     layout/test_layout_distribute.cpp
     layout/test_layout_containers.cpp
@@ -288,6 +289,9 @@ target_compile_definitions(avui_tests
 # Style conformance corpora (AVUI-STY-008/009; cross-runtime parity).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_STYLE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/style/data")
+# Bundled theme catalog (AVUI-STY-010; manifest + shared theme files).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_THEME_CATALOG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../resources/themes")
 # Parser conformance corpus (AVUI-DAT-023/024).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_PARSER_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/parsers")

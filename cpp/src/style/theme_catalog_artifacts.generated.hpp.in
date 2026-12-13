@@ -1,0 +1,39 @@
+// Generated from resources/themes/*.json (AVUI-STY-010; file 11 §F4).
+// Do not edit; regenerate by reconfiguring the build tree.
+#ifndef AVUI_STYLE_THEME_CATALOG_ARTIFACTS_GENERATED_HPP
+#define AVUI_STYLE_THEME_CATALOG_ARTIFACTS_GENERATED_HPP
+
+#include <cstddef>
+#include <string_view>
+
+namespace avui::style::generated {
+
+// One bundled catalog theme: catalog name, SHA-256 of the JSON bytes, byte
+// count, and the JSON document verbatim (single line, no trailing newline —
+// byte-identical with the Python catalog files).
+struct BuiltinThemeArtifact {
+    std::string_view name;
+    std::string_view sha256;
+    std::size_t bytes;
+    std::string_view json;
+};
+
+inline constexpr BuiltinThemeArtifact kBuiltinThemeArtifacts[] = {
+    {"avui-default", "@AVUI_THEME_DEFAULT_SHA256@", @AVUI_THEME_DEFAULT_BYTES@, R"avt(@AVUI_THEME_DEFAULT_JSON@)avt"},
+    {"avui-light", "@AVUI_THEME_LIGHT_SHA256@", @AVUI_THEME_LIGHT_BYTES@, R"avt(@AVUI_THEME_LIGHT_JSON@)avt"},
+    {"avui-high-contrast", "@AVUI_THEME_HIGH_CONTRAST_SHA256@", @AVUI_THEME_HIGH_CONTRAST_BYTES@, R"avt(@AVUI_THEME_HIGH_CONTRAST_JSON@)avt"},
+    {"solarized-dark", "@AVUI_THEME_SOLARIZED_DARK_SHA256@", @AVUI_THEME_SOLARIZED_DARK_BYTES@, R"avt(@AVUI_THEME_SOLARIZED_DARK_JSON@)avt"},
+    {"solarized-light", "@AVUI_THEME_SOLARIZED_LIGHT_SHA256@", @AVUI_THEME_SOLARIZED_LIGHT_BYTES@, R"avt(@AVUI_THEME_SOLARIZED_LIGHT_JSON@)avt"},
+    {"gruvbox-dark", "@AVUI_THEME_GRUVBOX_DARK_SHA256@", @AVUI_THEME_GRUVBOX_DARK_BYTES@, R"avt(@AVUI_THEME_GRUVBOX_DARK_JSON@)avt"},
+    {"nord", "@AVUI_THEME_NORD_SHA256@", @AVUI_THEME_NORD_BYTES@, R"avt(@AVUI_THEME_NORD_JSON@)avt"},
+    {"dracula", "@AVUI_THEME_DRACULA_SHA256@", @AVUI_THEME_DRACULA_BYTES@, R"avt(@AVUI_THEME_DRACULA_JSON@)avt"},
+    {"monokai", "@AVUI_THEME_MONOKAI_SHA256@", @AVUI_THEME_MONOKAI_BYTES@, R"avt(@AVUI_THEME_MONOKAI_JSON@)avt"},
+    {"flexoki", "@AVUI_THEME_FLEXOKI_SHA256@", @AVUI_THEME_FLEXOKI_BYTES@, R"avt(@AVUI_THEME_FLEXOKI_JSON@)avt"},
+};
+
+inline constexpr std::size_t kBuiltinThemeArtifactCount =
+    sizeof(kBuiltinThemeArtifacts) / sizeof(kBuiltinThemeArtifacts[0]);
+
+} // namespace avui::style::generated
+
+#endif // AVUI_STYLE_THEME_CATALOG_ARTIFACTS_GENERATED_HPP

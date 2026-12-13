@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from types import TracebackType
+from typing import TYPE_CHECKING
 
 from avui import Application, LifecycleError
 from avui.backend.headless import HeadlessBackend, HeadlessConfig
@@ -15,9 +16,23 @@ from avui.render.display_list import DisplayList
 from avui.runtime.clock import VirtualClock
 from avui.runtime.event import Event
 from avui.runtime.queue import Lane, Message, PostResult
+from avui.runtime.scheduler import NO_TIMER
 from avui.widget.widget import Widget
 
 from .golden import assert_display_list, assert_plain_text
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from avui.render.pipeline import FramePipeline
+
+_SETTLE_TICK_MS = 1
+
+_SETTLE_LANES: tuple[tuple[Lane, str], ...] = (
+    (Lane.LIFECYCLE, "lifecycle"),
+    (Lane.INPUT, "input"),
+    (Lane.PROVIDER, "provider"),
+    (Lane.TIMER, "timer"),
+    (Lane.INTERNAL, "internal"),
+)
 
 
 class HeadlessHarness:
@@ -38,6 +53,7 @@ class HeadlessHarness:
                 parameter="root",
                 source="avui.testing.HeadlessHarness",
             )
+        self._root_widget = root
         self.clock = VirtualClock()
         self.backend = HeadlessBackend(
             HeadlessConfig(size=size, max_recorded_frames=max_recorded_frames)
@@ -177,6 +193,117 @@ class HeadlessHarness:
             timeout=timeout,
             description=f"text {text!r}",
         )
+
+    async def settle(self, *, timeout: float = 2.0) -> None:
+        """Drain every queue lane, await one frame commit, then tick the clock.
+
+        Returns immediately when no live application task remains; a panic in
+        that task propagates, never a settle timeout record.
+        """
+        if type(timeout) not in {int, float} or timeout <= 0:
+            raise ArgumentError(
+                "headless settle timeout must be positive seconds",
+                parameter="timeout",
+                source="avui.testing.HeadlessHarness.settle",
+            )
+        task = self._task
+        if task is None:
+            return
+        if task.done():
+            self._exit_code = await task
+            return
+        start_ms = self.clock.now_ms
+        stage: list[str] = ["drain"]
+        try:
+            async with asyncio.timeout(float(timeout)):
+                await self._settle_drain_then_commit(stage)
+                if not await self._settle_task_finished():
+                    self.clock.advance(_SETTLE_TICK_MS)
+                    self._wake()
+        except TimeoutError as error:
+            pending = self._pending_lane_counts()
+            stuck = (
+                ", ".join(
+                    f"{name}={count}" for name, count in pending.items() if count
+                )
+                or "no pending lane work"
+            )
+            raise LifecycleError(
+                f"headless harness settle timed out at the {stage[0]} stage "
+                f"with pending runtime work ({stuck})",
+                code="testing.harness_settle_timeout",
+                context={
+                    "application_id": self.application.id,
+                    "elapsed_ms": self.clock.now_ms - start_ms,
+                    "pending": pending,
+                    "stage": stage[0],
+                },
+                remediation=(
+                    "Inspect the pending lane counts; the lane that never "
+                    "drains names the producer that is stuck."
+                ),
+            ) from error
+
+    def _pending_lane_counts(self) -> dict[str, int]:
+        queue = self.application._runtime.queue
+        return {name: queue.depth(lane) for lane, name in _SETTLE_LANES}
+
+    def _settle_pipeline(self) -> FramePipeline | None:
+        tree = self._root_widget.tree
+        return None if tree is None else tree.pipeline
+
+    async def _settle_task_finished(self) -> bool:
+        task = self._task
+        if task is None:
+            return True
+        if not task.done():
+            return False
+        self._exit_code = await task
+        return True
+
+    def _settle_quiescent(self) -> bool:
+        if any(self._pending_lane_counts().values()):
+            return False
+        if self.backend.pending_events:
+            return False
+        deadline = self.application._runtime.scheduler.next_deadline_ms
+        return deadline == NO_TIMER or deadline > self.clock.now_ms
+
+    async def _settle_drain_then_commit(self, stage: list[str]) -> None:
+        while True:
+            stage[0] = "drain"
+            while not self._settle_quiescent():
+                if await self._settle_task_finished():
+                    return
+                self._wake()
+                await asyncio.sleep(0.001)
+            stage[0] = "frame"
+            pipeline = self._settle_pipeline()
+            if pipeline is not None and pipeline.work_pending:
+                if await self._settle_task_finished():
+                    return
+                await self._settle_await_commit()
+            if await self._settle_task_finished():
+                return
+            pipeline = self._settle_pipeline()
+            if self._settle_quiescent() and not (
+                pipeline is not None and pipeline.work_pending
+            ):
+                return
+
+    async def _settle_await_commit(self) -> None:
+        backend = self.backend
+        last_seen = backend.commits_succeeded
+        while backend.commits_succeeded <= last_seen:
+            pipeline = self._settle_pipeline()
+            if pipeline is None or not pipeline.work_pending:
+                return
+            deadline = pipeline.next_frame_deadline_ms
+            now = self.clock.now_ms
+            if deadline > now:
+                self.clock.advance(deadline - now)
+            self._wake()
+            await asyncio.sleep(0.001)
 
     def inject(self, event: Event) -> None:
         """Inject one normalized backend event and wake the writer loop."""

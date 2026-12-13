@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 import json
+from pathlib import Path
 from typing import Any, TypeVar, cast
 
 from avui.backend.capabilities import CapabilityProfile
@@ -1602,3 +1603,116 @@ def _reject_json_constant(value: str) -> None:
         "avui.style.Theme.deserialize",
         context={"constant": value},
     )
+
+
+# --- Bundled theme catalog (AVUI-STY-010; file 11 §F4) ---
+# Ten curated `avui.theme/v1` documents shared byte-for-byte with the C++
+# realization (resources/themes/ in both trees). Loading is a lazy,
+# side-effect-free read; installing the result follows the STY-007 atomic
+# contract through the existing set_theme/themes: machinery.
+
+THEME_CATALOG_SCHEMA = "avui.themes/v1"
+
+_BUILTIN_THEME_NAMES = (
+    "avui-default",
+    "avui-light",
+    "avui-high-contrast",
+    "solarized-dark",
+    "solarized-light",
+    "gruvbox-dark",
+    "nord",
+    "dracula",
+    "monokai",
+    "flexoki",
+)
+
+_BUILTIN_THEME_CACHE: dict[tuple[str, bool], CompiledTheme] = {}
+
+
+def builtin_theme_names() -> tuple[str, ...]:
+    """The bundled catalog names, in catalog order (AVUI-STY-010)."""
+
+    return _BUILTIN_THEME_NAMES
+
+
+def _builtin_theme_candidates(name: str) -> list[Path]:
+    """Ordered catalog file candidates (package first, source tree fallback).
+
+    The catalog ships inside the package (``avui/resources/themes/``) so an
+    installed distribution needs no source checkout — the same candidate
+    order the i18n catalog uses (AVUI-I18N-001).
+    """
+
+    package_root = Path(__file__).resolve().parents[1]
+    return [
+        package_root / "resources" / "themes" / f"{name}.json",
+        package_root.parents[1] / "resources" / "themes" / f"{name}.json",
+    ]
+
+
+def load_builtin_theme(name: str, *, force_ascii: bool = False) -> CompiledTheme:
+    """Load and compile one bundled catalog theme (AVUI-STY-010).
+
+    Unknown names fail with a structured ``theme.unknown_builtin``
+    ArgumentError; a corrupt catalog file surfaces the existing compile
+    diagnostics. Results are cached per (name, force_ascii).
+    """
+
+    source = "avui.style.load_builtin_theme"
+    if not isinstance(name, str) or not name:
+        raise _theme_argument(
+            "builtin theme name must be non-empty text",
+            "name",
+            source,
+        )
+    if type(force_ascii) is not bool:
+        raise _theme_argument(
+            "force_ascii must be a boolean",
+            "force_ascii",
+            source,
+        )
+    if name not in _BUILTIN_THEME_NAMES:
+        raise _theme_argument(
+            f"unknown builtin theme {name!r}",
+            "name",
+            source,
+            context={"code": "theme.unknown_builtin", "name": name},
+        )
+    key = (name, force_ascii)
+    cached = _BUILTIN_THEME_CACHE.get(key)
+    if cached is not None:
+        return cached
+    selected = next(
+        (path for path in _builtin_theme_candidates(name) if path.is_file()),
+        None,
+    )
+    if selected is None:
+        raise _theme_argument(
+            f"builtin theme file for {name!r} is missing",
+            "name",
+            source,
+            context={"code": "theme.catalog_missing", "name": name},
+        )
+    payload = _theme_text(
+        selected.read_text(encoding="utf-8"),
+        "payload",
+        source,
+        maximum_bytes=MAX_THEME_PAYLOAD_BYTES,
+    )
+    theme = Theme.deserialize(payload)
+    if force_ascii:
+        theme.requested_glyph_set = GlyphSetKind.ASCII
+    compiled = compile_theme(theme)
+    if compiled.theme is None:
+        first = next(iter(compiled.diagnostics), None)
+        raise _theme_argument(
+            f"builtin theme {name!r} failed to compile",
+            "name",
+            source,
+            context={
+                "code": first.code if first is not None else "style.theme",
+                "name": name,
+            },
+        )
+    _BUILTIN_THEME_CACHE[key] = compiled.theme
+    return compiled.theme

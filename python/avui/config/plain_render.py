@@ -17,7 +17,9 @@ from avui.style import (
     GlyphSetKind,
     StyleEngine,
     Theme,
+    builtin_theme_names,
     compile_theme,
+    load_builtin_theme,
 )
 from avui.tags import TagIndex
 from avui.widget import WidgetTree, WidgetTreeConfig
@@ -107,6 +109,17 @@ def selected_theme_path(
     return selected.resolve(strict=False)
 
 
+def _inline_theme_names(document: SourceDocument) -> set[str]:
+    themes = document.value.get("themes") if isinstance(document.value, dict) else None
+    if not isinstance(themes, list):
+        return set()
+    return {
+        candidate.get("name")
+        for candidate in themes
+        if isinstance(candidate, dict) and isinstance(candidate.get("name"), str)
+    }
+
+
 def compile_initial_theme(
     document: SourceDocument,
     config: Path,
@@ -114,6 +127,15 @@ def compile_initial_theme(
     force_ascii: bool,
     tags: TagIndex,
 ) -> Any:
+    # Bundled catalog tier (AVUI-STY-010): a declared inline `themes:` entry
+    # keeps priority over the catalog; a bare catalog name resolves with no
+    # authored file before the path fallback interprets it as a file.
+    if (
+        isinstance(selection, str)
+        and selection not in _inline_theme_names(document)
+        and selection in builtin_theme_names()
+    ):
+        return load_builtin_theme(selection, force_ascii=force_ascii)
     external_path = selected_theme_path(document, config, selection)
     if external_path is not None:
         loaded = load_theme_file(

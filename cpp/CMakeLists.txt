@@ -110,6 +110,37 @@ configure_file(
     src/control/control_artifacts.generated.hpp.in
     "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/control/control_artifacts.generated.hpp"
     @ONLY)
+# --- Bundled theme catalog artifacts (AVUI-STY-010; file 11 §F4) ---
+# The ten curated theme documents shared byte-for-byte with the Python
+# realization (resources/themes/ in both trees). Any edit to a catalog file
+# or the hash-pin manifest reconfigures the build tree and re-emits the
+# embedded artifacts.
+set(AVUI_THEME_CATALOG_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../resources/themes")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${AVUI_THEME_CATALOG_DIR}/avui.themes.v1.json")
+set(AVUI_THEME_CATALOG_IDS
+    DEFAULT LIGHT HIGH_CONTRAST SOLARIZED_DARK SOLARIZED_LIGHT
+    GRUVBOX_DARK NORD DRACULA MONOKAI FLEXOKI)
+set(AVUI_THEME_CATALOG_FILES
+    avui-default.json avui-light.json avui-high-contrast.json
+    solarized-dark.json solarized-light.json gruvbox-dark.json
+    nord.json dracula.json monokai.json flexoki.json)
+foreach(_theme_id _theme_file IN ZIP_LISTS
+    AVUI_THEME_CATALOG_IDS AVUI_THEME_CATALOG_FILES)
+    set(_theme_path "${AVUI_THEME_CATALOG_DIR}/${_theme_file}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_theme_path}")
+    file(READ "${_theme_path}" AVUI_THEME_${_theme_id}_JSON)
+    file(SHA256 "${_theme_path}" AVUI_THEME_${_theme_id}_SHA256)
+    file(SIZE "${_theme_path}" AVUI_THEME_${_theme_id}_BYTES)
+endforeach()
+file(MAKE_DIRECTORY
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/style")
+configure_file(
+    src/style/theme_catalog_artifacts.generated.hpp.in
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/style/theme_catalog_artifacts.generated.hpp"
+    @ONLY)
 
 # --- avui_core: no terminal/config dependency allowed in this target ---
 # Rendering is intentionally folded into core, as Table 12.1 permits. The

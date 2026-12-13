@@ -358,4 +358,32 @@ MarkupResult parse_markup(std::string_view text, const TokenTable& tokens) {
                        std::move(diagnostics)};
 }
 
+namespace {
+
+bool diagnostics_equal(const Diagnostic& a, const Diagnostic& b) {
+    return a.severity == b.severity && a.code == b.code &&
+           a.context == b.context && a.message == b.message &&
+           a.hint == b.hint;
+}
+
+} // namespace
+
+bool MarkupResult::operator==(const MarkupResult& o) const {
+    if (text != o.text || spans.size() != o.spans.size() ||
+        diagnostics.size() != o.diagnostics.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < spans.size(); ++i) {
+        if (!(spans[i] == o.spans[i])) {
+            return false;
+        }
+    }
+    for (std::size_t i = 0; i < diagnostics.size(); ++i) {
+        if (!diagnostics_equal(diagnostics[i], o.diagnostics[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace avui::style
