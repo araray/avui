@@ -40,6 +40,7 @@ from avui.widget import (
     PropertyDeclaration,
     PropertyError,
     Sensitivity,
+    SPINNER_TICK_MS,
     STALE_MARKER,
     UNAVAILABLE_MARKER,
     Widget,
@@ -48,6 +49,7 @@ from avui.widget import (
 )
 
 from .dialog import Dialog, DialogCloseResult
+from .spinner_catalog import DEFAULT_SPINNER_NAME, default_spinner_registry
 from .text import display_width, ellipsize
 
 
@@ -355,10 +357,37 @@ class StatusBar(Widget):
         self._providers: ProviderManager | None = None
         self._commands: CommandRegistry | None = None
         self._command_handlers: list[int] = []
+        self._animated_loading = Property(
+            self.properties,
+            "animated_loading",
+            PropertyDeclaration(
+                bool,
+                False,
+                invalidation=InvalidationClass.PAINT,
+                config_eligible=True,
+            ),
+        )
+        self._spinner = Property(
+            self.properties,
+            "spinner",
+            PropertyDeclaration(
+                str,
+                DEFAULT_SPINNER_NAME,
+                normalize=self._normalize_spinner,
+                invalidation=InvalidationClass.PAINT,
+                config_eligible=True,
+            ),
+        )
+        self._suspended = False
+        self._loading_phase = 0
+        self._loading_scheduler: Scheduler | None = None
+        self._loading_timer = 0
         self._fields.add_observer(self._fields_changed)
+        self._animated_loading.add_observer(self._sync_loading_timer)
 
     def _fields_changed(self, _old: list[Any], value: list[Any]) -> None:
         self._specs = _parse_fields(value)
+        self._update_loading_timer()
 
     @property
     def fields_property(self) -> Property[list[Any]]:
@@ -425,6 +454,110 @@ class StatusBar(Widget):
                 field["detail"] = detail
                 return self._fields.set(fields)
         return False
+
+    @property
+    def animated_loading(self) -> bool:
+        return self._animated_loading.get()
+
+    def set_animated_loading(self, value: bool) -> bool:
+        return self._animated_loading.set(value)
+
+    @property
+    def spinner(self) -> str:
+        return self._spinner.get()
+
+    def set_spinner(self, value: str) -> bool:
+        return self._spinner.set(value)
+
+    @property
+    def loading_phase(self) -> int:
+        return self._loading_phase
+
+    @property
+    def loading_armed(self) -> bool:
+        return self._loading_timer != 0
+
+    def _normalize_spinner(self, value: str) -> str:
+        if not isinstance(value, str) or not value:
+            raise PropertyError("status-bar.spinner: expected a spinner name")
+        if default_spinner_registry().lookup(value) is None:
+            raise PropertyError(
+                f"status-bar.spinner: no registered spinner named {value!r}"
+            )
+        return value
+
+    def _field_frame(self, field: StatusField) -> str | None:
+        """The spinner frame for one LOADING field (OBS-023), rendered
+        before the field text; None keeps the static placeholder."""
+        if (
+            not self._animated_loading.get()
+            or field.state is not PresentationState.LOADING
+        ):
+            return None
+        registry = default_spinner_registry()
+        spec = registry.lookup(self._spinner.get())
+        if spec is None:
+            return None
+        scheduler = self.tree.scheduler if self.tree is not None else None
+        if scheduler is not None and scheduler.reduced_motion:
+            return spec.frames[0]
+        return registry.frame_at(self._spinner.get(), self._loading_phase)
+
+    def _sync_loading_timer(self, _old: bool, _new: bool) -> None:
+        self._loading_phase = 0
+        self._update_loading_timer()
+
+    def _update_loading_timer(self) -> None:
+        scheduler = self.tree.scheduler if self.tree is not None else None
+        wanted = (
+            self.mounted
+            and not self._suspended
+            and self._animated_loading.get()
+            and any(
+                field.state is PresentationState.LOADING
+                for field in self._specs
+            )
+            and scheduler is not None
+            and not scheduler.reduced_motion
+            and default_spinner_registry().lookup(self._spinner.get())
+            is not None
+        )
+        if wanted and self._loading_timer == 0:
+            assert scheduler is not None
+            reference = weakref.ref(self)
+
+            def tick() -> None:
+                owner = reference()
+                if owner is not None:
+                    owner._loading_tick()
+
+            self._loading_scheduler = scheduler
+            self._loading_timer = scheduler.call_every(
+                SPINNER_TICK_MS, tick, self.widget_scope
+            )
+        elif not wanted:
+            self._cancel_loading_timer()
+
+    def _cancel_loading_timer(self) -> None:
+        scheduler, self._loading_scheduler = self._loading_scheduler, None
+        timer, self._loading_timer = self._loading_timer, 0
+        if timer and scheduler is not None:
+            scheduler.cancel(timer)
+
+    def _loading_tick(self) -> None:
+        scheduler = self.tree.scheduler if self.tree is not None else None
+        if not self.mounted or scheduler is None:
+            return
+        registry = default_spinner_registry()
+        spec = registry.lookup(self._spinner.get())
+        if scheduler.reduced_motion or spec is None:
+            # Self-heal: stop ticking and repaint the static markers.
+            self._update_loading_timer()
+            self.mark_content_paint_invalidated()
+            return
+        cycle = len(spec.frames) * spec.interval_frames
+        self._loading_phase = (self._loading_phase + 1) % cycle
+        self.mark_content_paint_invalidated()
 
     def resolved_widths(self, available: int) -> tuple[int, ...]:
         if type(available) is not int:
@@ -510,9 +643,15 @@ class StatusBar(Widget):
                 if field.state is PresentationState.NORMAL
                 else f"field-{field.state.value}"
             )
+            frame = self._field_frame(field)
+            text = _field_text(field)
+            if frame is not None:
+                # OBS-023: the spinner frame precedes the field text; the
+                # static widths above stay animation-free by design.
+                text = f"{frame} {field.text or LOADING_PLACEHOLDER}"
             painter.write_text(
                 Point(x, content.origin.y),
-                _aligned(_field_text(field), width, field.align),
+                _aligned(text, width, field.align),
                 self.resolved_part_style(part),
             )
             x += width
@@ -595,6 +734,19 @@ class StatusBar(Widget):
         self._providers = owner.provider_manager
         self._commands = owner.command_registry
         self._register_commands()
+        self._update_loading_timer()
+
+    def on_suspend(self) -> None:
+        self._suspended = True
+        self._update_loading_timer()
+
+    def on_resume(self) -> None:
+        self._suspended = False
+        self._update_loading_timer()
+
+    def on_reduced_motion_changed(self, enabled: bool) -> None:
+        del enabled
+        self._update_loading_timer()
 
     def _detach_runtime_services(self) -> None:
         commands, self._commands = self._commands, None
@@ -617,11 +769,16 @@ class StatusBar(Widget):
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
+        self._cancel_loading_timer()
 
     def on_dispose(self) -> None:
         errors: list[BaseException] = []
         try:
             self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            self._cancel_loading_timer()
         except BaseException as error:
             errors.append(error)
         try:
@@ -654,6 +811,12 @@ class StatusBar(Widget):
             semantic = _STATUS_FIELD_SEMANTIC_STATES.get(field.state)
             if semantic is not None:
                 record[semantic] = True
+            if field.state is PresentationState.LOADING:
+                # OBS-023: announce "loading" plus the field text —
+                # never the frame glyph; "display" stays the static text.
+                record["announced"] = "loading" + (
+                    f" {field.text}" if field.text else ""
+                )
         output["accessibility"] = {
             "role": "status",
             "fields": accessibility_fields,

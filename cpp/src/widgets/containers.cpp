@@ -15,7 +15,9 @@
 #include <avui/focus/focus_manager.hpp>
 #include <avui/style/theme.hpp>
 #include <avui/text/width.hpp>
+#include <avui/widget/presentation.hpp>
 #include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/spinner_catalog.hpp>
 #include <avui/widgets/text_util.hpp>
 
 namespace avui::widgets {
@@ -71,11 +73,161 @@ void validate_grid_placement(const layout::GridPlacement& placement) {
 } // namespace detail
 
 // ---------------------------------------------------------------------------
+// ClippedContainer (shared clip + loading overlay base)
+// ---------------------------------------------------------------------------
+
+ClippedContainer::ClippedContainer(WidgetConfig config,
+                                   std::string type_name)
+    : Widget(detail::container_config(std::move(config),
+                                     std::move(type_name))),
+      loading_(&properties(), "loading", [] {
+          PropertyDeclaration<bool> declaration;
+          declaration.initial = false;
+          declaration.invalidation = InvalidationClass::Paint;
+          declaration.config_eligible = true;
+          return declaration;
+      }()),
+      spinner_(&properties(), "spinner", [] {
+          PropertyDeclaration<std::string> declaration;
+          declaration.initial = kDefaultSpinnerName;
+          declaration.normalize = [](const std::string& value) {
+              return normalize_spinner(value);
+          };
+          declaration.invalidation = InvalidationClass::Paint;
+          declaration.config_eligible = true;
+          return declaration;
+      }()) {
+    loading_.add_observer([this](const bool&, const bool&) {
+        sync_loading_timer();
+    });
+}
+
+std::string ClippedContainer::normalize_spinner(const std::string& value) {
+    if (value.empty()) {
+        throw PropertyError("container.spinner: expected a spinner name");
+    }
+    if (default_spinner_registry().lookup(value) == nullptr) {
+        throw PropertyError("container.spinner: no registered spinner "
+                            "named '" +
+                            value + "'");
+    }
+    return value;
+}
+
+const char* ClippedContainer::overlay_frame() const {
+    if (!loading_.get()) {
+        return nullptr;
+    }
+    const SpinnerSpec* spec = default_spinner_registry().lookup(spinner_.get());
+    if (spec == nullptr) {
+        return nullptr;
+    }
+    Scheduler* scheduler = tree() != nullptr ? tree()->scheduler() : nullptr;
+    if (scheduler != nullptr && scheduler->reduced_motion()) {
+        return spec->frames[0].c_str();
+    }
+    const std::string* frame =
+        default_spinner_registry().frame_at(spinner_.get(), loading_phase_);
+    return frame != nullptr ? frame->c_str() : nullptr;
+}
+
+void ClippedContainer::sync_loading_timer() {
+    loading_phase_ = 0;
+    update_loading_timer();
+}
+
+void ClippedContainer::update_loading_timer() {
+    Scheduler* scheduler = tree() != nullptr ? tree()->scheduler() : nullptr;
+    const bool want =
+        mounted() && !loading_suspended_ && loading_.get() &&
+        scheduler != nullptr && !scheduler->reduced_motion() &&
+        default_spinner_registry().lookup(spinner_.get()) != nullptr;
+    if (want && loading_timer_ == 0) {
+        loading_scheduler_ = scheduler;
+        std::weak_ptr<int> guard = loading_alive_;
+        loading_timer_ = scheduler->call_every(
+            kSpinnerTickMs,
+            [this, guard] {
+                if (!guard.expired()) {
+                    loading_tick();
+                }
+            },
+            widget_scope());
+    } else if (!want && loading_timer_ != 0) {
+        cancel_loading_timer();
+    }
+}
+
+void ClippedContainer::cancel_loading_timer() {
+    if (loading_timer_ != 0 && loading_scheduler_ != nullptr) {
+        loading_scheduler_->cancel(loading_timer_);
+    }
+    loading_timer_ = 0;
+    loading_scheduler_ = nullptr;
+}
+
+void ClippedContainer::loading_tick() {
+    Scheduler* scheduler = tree() != nullptr ? tree()->scheduler() : nullptr;
+    if (!mounted() || scheduler == nullptr) {
+        return;
+    }
+    const SpinnerSpec* spec = default_spinner_registry().lookup(spinner_.get());
+    if (scheduler->reduced_motion() || spec == nullptr) {
+        // Self-heal: stop ticking and repaint the static marker.
+        update_loading_timer();
+        mark_content_paint_invalidated();
+        return;
+    }
+    const std::int64_t cycle = static_cast<std::int64_t>(spec->frames.size()) *
+                              spec->interval_frames;
+    loading_phase_ = (loading_phase_ + 1) % cycle;
+    mark_content_paint_invalidated();
+}
+
+void ClippedContainer::paint_children(Painter& painter) const {
+    detail::paint_children_clipped(*this, painter, content_rect());
+    paint_loading_overlay(painter);
+}
+
+void ClippedContainer::paint_loading_overlay(Painter& painter) const {
+    const char* frame = overlay_frame();
+    if (frame == nullptr) {
+        return;
+    }
+    painter.write_text(content_rect().origin,
+                      std::string(frame) + " " + kLoadingPlaceholder,
+                      resolved_style());
+}
+
+void ClippedContainer::on_mount() { update_loading_timer(); }
+
+void ClippedContainer::on_unmount() { cancel_loading_timer(); }
+
+void ClippedContainer::on_suspend() {
+    loading_suspended_ = true;
+    update_loading_timer();
+}
+
+void ClippedContainer::on_resume() {
+    loading_suspended_ = false;
+    update_loading_timer();
+}
+
+void ClippedContainer::on_reduced_motion_changed(bool) {
+    update_loading_timer();
+}
+
+void ClippedContainer::on_dispose() {
+    cancel_loading_timer();
+    Widget::on_dispose();
+}
+
+// ---------------------------------------------------------------------------
 // Stack
 // ---------------------------------------------------------------------------
 
 Stack::Stack(WidgetConfig config, layout::Axis axis)
-    : Widget(detail::container_config(std::move(config), "Stack")) {
+    : ClippedContainer(std::move(config), "Stack") {
     policy_.axis = axis;
 }
 
@@ -125,16 +277,12 @@ void Stack::on_arrange(layout::LayoutContext& ctx, Rect) {
     policy_.arrange(ctx, *this, arranged_rect());
 }
 
-void Stack::paint_children(Painter& painter) const {
-    detail::paint_children_clipped(*this, painter, content_rect());
-}
-
 // ---------------------------------------------------------------------------
 // Flex
 // ---------------------------------------------------------------------------
 
 Flex::Flex(WidgetConfig config, layout::Axis axis)
-    : Widget(detail::container_config(std::move(config), "Flex")) {
+    : ClippedContainer(std::move(config), "Flex") {
     policy_.axis = axis;
 }
 
@@ -203,16 +351,12 @@ void Flex::on_arrange(layout::LayoutContext& ctx, Rect) {
     policy_.arrange(ctx, *this, arranged_rect());
 }
 
-void Flex::paint_children(Painter& painter) const {
-    detail::paint_children_clipped(*this, painter, content_rect());
-}
-
 // ---------------------------------------------------------------------------
 // Grid
 // ---------------------------------------------------------------------------
 
 Grid::Grid(WidgetConfig config)
-    : Widget(detail::container_config(std::move(config), "Grid")) {}
+    : ClippedContainer(std::move(config), "Grid") {}
 
 void Grid::set_rows(std::vector<layout::Length> rows) {
     if (rows.size() > 4096) {
@@ -278,16 +422,12 @@ void Grid::on_arrange(layout::LayoutContext& ctx, Rect) {
     policy_.arrange(ctx, *this, arranged_rect());
 }
 
-void Grid::paint_children(Painter& painter) const {
-    detail::paint_children_clipped(*this, painter, content_rect());
-}
-
 // ---------------------------------------------------------------------------
 // Frame
 // ---------------------------------------------------------------------------
 
 Frame::Frame(WidgetConfig config)
-    : Widget(detail::container_config(std::move(config), "Frame")),
+    : ClippedContainer(std::move(config), "Frame"),
       title_(&properties(), "title",
              [] {
                  PropertyDeclaration<std::string> declaration;
@@ -454,16 +594,12 @@ void Frame::paint_decoration(Painter& painter) const {
     }
 }
 
-void Frame::paint_children(Painter& painter) const {
-    detail::paint_children_clipped(*this, painter, content_rect());
-}
-
 // ---------------------------------------------------------------------------
 // Tabs / view stack
 // ---------------------------------------------------------------------------
 
 Tabs::Tabs(WidgetConfig config)
-    : Widget(detail::container_config(std::move(config), "Tabs")),
+    : ClippedContainer(std::move(config), "Tabs"),
       active_index_(&properties(), "active_index", [this] {
           PropertyDeclaration<std::int64_t> declaration;
           declaration.normalize = [this](std::int64_t value) {
@@ -653,11 +789,15 @@ void Tabs::register_commands() {
 }
 
 void Tabs::on_mount() {
+    ClippedContainer::on_mount();
     commands_ = tree() == nullptr ? nullptr : tree()->command_registry();
     register_commands();
 }
 
-void Tabs::on_unmount() { detach_runtime_services(); }
+void Tabs::on_unmount() {
+    ClippedContainer::on_unmount();
+    detach_runtime_services();
+}
 
 void Tabs::detach_runtime_services() {
     if (commands_ != nullptr) {
@@ -682,16 +822,12 @@ void Tabs::on_arrange(layout::LayoutContext& ctx, Rect) {
     policy_.arrange(ctx, *this, arranged_rect());
 }
 
-void Tabs::paint_children(Painter& painter) const {
-    detail::paint_children_clipped(*this, painter, content_rect());
-}
-
 // ---------------------------------------------------------------------------
 // Split pane
 // ---------------------------------------------------------------------------
 
 SplitPane::SplitPane(WidgetConfig config, layout::Axis axis)
-    : Widget(detail::container_config(std::move(config), "SplitPane")) {
+    : ClippedContainer(std::move(config), "SplitPane") {
     policy_.axis = axis;
     declare_persistence_field(PersistenceField{
         "weights", "array", nlohmann::json::array(), Sensitivity::Public, {}});
@@ -806,10 +942,6 @@ void SplitPane::on_paint(Painter& painter) const {
     }
 }
 
-void SplitPane::paint_children(Painter& painter) const {
-    detail::paint_children_clipped(*this, painter, content_rect());
-}
-
 void SplitPane::register_input_handlers() {
     if (router_ == nullptr) {
         return;
@@ -855,11 +987,15 @@ void SplitPane::register_input_handlers() {
 }
 
 void SplitPane::on_mount() {
+    ClippedContainer::on_mount();
     router_ = tree() != nullptr ? tree()->router() : nullptr;
     register_input_handlers();
 }
 
-void SplitPane::on_unmount() { detach_runtime_services(); }
+void SplitPane::on_unmount() {
+    ClippedContainer::on_unmount();
+    detach_runtime_services();
+}
 
 void SplitPane::detach_runtime_services() {
     if (router_ != nullptr) {
@@ -899,7 +1035,7 @@ nlohmann::json SplitPane::inspect() const {
 // ---------------------------------------------------------------------------
 
 Dock::Dock(WidgetConfig config)
-    : Widget(detail::container_config(std::move(config), "Dock")) {}
+    : ClippedContainer(std::move(config), "Dock") {}
 
 void Dock::set_edges(std::vector<layout::DockEdge> edges) {
     if (policy_.edges != edges) {
@@ -943,16 +1079,12 @@ void Dock::on_arrange(layout::LayoutContext& ctx, Rect) {
     policy_.arrange(ctx, *this, arranged_rect());
 }
 
-void Dock::paint_children(Painter& painter) const {
-    detail::paint_children_clipped(*this, painter, content_rect());
-}
-
 // ---------------------------------------------------------------------------
 // Overlay
 // ---------------------------------------------------------------------------
 
 Overlay::Overlay(WidgetConfig config)
-    : Widget(detail::container_config(std::move(config), "Overlay")) {}
+    : ClippedContainer(std::move(config), "Overlay") {}
 
 void Overlay::set_placements(
     std::vector<layout::OverlayLayout::Placement> placements) {
@@ -977,16 +1109,12 @@ void Overlay::on_arrange(layout::LayoutContext& ctx, Rect) {
     policy_.arrange(ctx, *this, arranged_rect());
 }
 
-void Overlay::paint_children(Painter& painter) const {
-    detail::paint_children_clipped(*this, painter, content_rect());
-}
-
 // ---------------------------------------------------------------------------
 // ScrollView
 // ---------------------------------------------------------------------------
 
 ScrollView::ScrollView(WidgetConfig config)
-    : Widget(detail::container_config(std::move(config), "Scroll-view")) {}
+    : ClippedContainer(std::move(config), "Scroll-view") {}
 
 void ScrollView::set_scroll_axes(bool x, bool y) {
     if (policy_.scroll_x != x || policy_.scroll_y != y) {
@@ -1036,10 +1164,6 @@ nlohmann::json ScrollView::inspect() const {
                     {{"width", policy_.content_extent().width},
                      {"height", policy_.content_extent().height}}}};
     return j;
-}
-
-void ScrollView::paint_children(Painter& painter) const {
-    detail::paint_children_clipped(*this, painter, content_rect());
 }
 
 } // namespace avui::widgets

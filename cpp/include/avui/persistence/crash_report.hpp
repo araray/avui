@@ -14,6 +14,8 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/data/redaction.hpp>
+#include <avui/data/transforms.hpp>
+#include <avui/persistence/export.hpp>
 
 namespace avui::persistence {
 
@@ -63,5 +65,30 @@ std::filesystem::path write_diagnostics_export(
     const std::filesystem::path &path, const nlohmann::json &application,
     const nlohmann::json &configuration,
     const std::optional<nlohmann::json> &crash_report);
+
+// The transform name the crash text/markdown export routes its exception
+// chain through (OBS-037): one renderer serves both the exported
+// artifact and the displayed safe-mode surface, byte-for-byte.
+inline constexpr const char *kCrashTracebackTransform = "traceback";
+
+// Render the report's exceptionChain through the registered traceback
+// transform. There is no local fallback: an unregistered name surfaces
+// the registry's typed transform.unknown failure as std::runtime_error.
+std::string render_crash_chain(const nlohmann::json &report,
+                               const data::TransformRegistry &registry);
+std::string render_crash_chain(const nlohmann::json &report);
+
+// Write the rendered chain as text or markdown: the artifact carries
+// exactly the render_crash_chain bytes, with no added newline. The
+// default-registry overloads resolve the builtin set at call time.
+std::filesystem::path write_crash_text_export(
+    const std::filesystem::path &path, const nlohmann::json &report,
+    const data::TransformRegistry &registry,
+    ExportFormat format = ExportFormat::Text,
+    std::size_t max_size_bytes = kDefaultMaxCrashReportBytes);
+std::filesystem::path write_crash_text_export(
+    const std::filesystem::path &path, const nlohmann::json &report,
+    ExportFormat format = ExportFormat::Text,
+    std::size_t max_size_bytes = kDefaultMaxCrashReportBytes);
 
 } // namespace avui::persistence

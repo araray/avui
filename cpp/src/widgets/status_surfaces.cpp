@@ -19,6 +19,7 @@
 #include <avui/text/width.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/dialog.hpp>
+#include <avui/widgets/spinner_catalog.hpp>
 #include <avui/widgets/text_util.hpp>
 
 namespace avui::widgets {
@@ -144,10 +145,31 @@ StatusBar::StatusBar(WidgetConfig config)
           };
           declaration.config_eligible = true;
           return declaration;
+      }()),
+      animated_loading_(&properties(), "animated_loading", [] {
+          PropertyDeclaration<bool> declaration;
+          declaration.initial = false;
+          declaration.invalidation = InvalidationClass::Paint;
+          declaration.config_eligible = true;
+          return declaration;
+      }()),
+      spinner_(&properties(), "spinner", [] {
+          PropertyDeclaration<std::string> declaration;
+          declaration.initial = kDefaultSpinnerName;
+          declaration.normalize = [](const std::string& value) {
+              return normalize_spinner(value);
+          };
+          declaration.invalidation = InvalidationClass::Paint;
+          declaration.config_eligible = true;
+          return declaration;
       }()) {
     fields_.add_observer([this](const nlohmann::json&,
                                 const nlohmann::json& value) {
         specs_ = parse_fields(value);
+        update_loading_timer();
+    });
+    animated_loading_.add_observer([this](const bool&, const bool&) {
+        sync_loading_timer();
     });
 }
 
@@ -318,6 +340,92 @@ std::string StatusBar::field_text(const StatusField& field) {
     return field.text;
 }
 
+std::string StatusBar::normalize_spinner(const std::string& value) {
+    if (value.empty()) {
+        throw PropertyError("status-bar.spinner: expected a spinner name");
+    }
+    if (default_spinner_registry().lookup(value) == nullptr) {
+        throw PropertyError("status-bar.spinner: no registered spinner "
+                            "named '" +
+                            value + "'");
+    }
+    return value;
+}
+
+const char* StatusBar::field_frame(const StatusField& field) const {
+    if (!animated_loading_.get() ||
+        field.state != PresentationState::Loading) {
+        return nullptr;
+    }
+    const SpinnerSpec* spec = default_spinner_registry().lookup(spinner_.get());
+    if (spec == nullptr) {
+        return nullptr;
+    }
+    Scheduler* scheduler = tree() != nullptr ? tree()->scheduler() : nullptr;
+    if (scheduler != nullptr && scheduler->reduced_motion()) {
+        return spec->frames[0].c_str();
+    }
+    const std::string* frame =
+        default_spinner_registry().frame_at(spinner_.get(), loading_phase_);
+    return frame != nullptr ? frame->c_str() : nullptr;
+}
+
+void StatusBar::sync_loading_timer() {
+    loading_phase_ = 0;
+    update_loading_timer();
+}
+
+void StatusBar::update_loading_timer() {
+    Scheduler* scheduler = tree() != nullptr ? tree()->scheduler() : nullptr;
+    const bool want =
+        mounted() && !loading_suspended_ && animated_loading_.get() &&
+        std::any_of(specs_.begin(), specs_.end(), [](const StatusField& f) {
+            return f.state == PresentationState::Loading;
+        }) &&
+        scheduler != nullptr && !scheduler->reduced_motion() &&
+        default_spinner_registry().lookup(spinner_.get()) != nullptr;
+    if (want && loading_timer_ == 0) {
+        loading_scheduler_ = scheduler;
+        std::weak_ptr<int> guard = alive_;
+        loading_timer_ = scheduler->call_every(
+            kSpinnerTickMs,
+            [this, guard] {
+                if (!guard.expired()) {
+                    loading_tick();
+                }
+            },
+            widget_scope());
+    } else if (!want && loading_timer_ != 0) {
+        cancel_loading_timer();
+    }
+}
+
+void StatusBar::cancel_loading_timer() {
+    if (loading_timer_ != 0 && loading_scheduler_ != nullptr) {
+        loading_scheduler_->cancel(loading_timer_);
+    }
+    loading_timer_ = 0;
+    loading_scheduler_ = nullptr;
+}
+
+void StatusBar::loading_tick() {
+    Scheduler* scheduler = tree() != nullptr ? tree()->scheduler() : nullptr;
+    if (!mounted() || scheduler == nullptr) {
+        return;
+    }
+    const SpinnerSpec* spec = default_spinner_registry().lookup(spinner_.get());
+    if (scheduler->reduced_motion() || spec == nullptr) {
+        // Self-heal: stop ticking and repaint the static markers.
+        update_loading_timer();
+        mark_content_paint_invalidated();
+        return;
+    }
+    const std::int64_t cycle = static_cast<std::int64_t>(spec->frames.size()) *
+                              spec->interval_frames;
+    loading_phase_ = (loading_phase_ + 1) % cycle;
+    mark_content_paint_invalidated();
+}
+
 bool StatusBar::set_field_text(std::string_view id, std::string text_value) {
     nlohmann::json next = fields_.get();
     for (nlohmann::json& field : next) {
@@ -438,8 +546,17 @@ void StatusBar::on_paint(Painter& painter) const {
             field.state == PresentationState::Normal
                 ? "field"
                 : std::string("field-") + presentation_name(field.state);
+        std::string text = field_text(field);
+        const char* frame = field_frame(field);
+        if (frame != nullptr) {
+            // OBS-023: the spinner frame precedes the field text; the
+            // static widths above stay animation-free by design.
+            text = std::string(frame) + " " +
+                   (field.text.empty() ? std::string(kLoadingPlaceholder)
+                                       : field.text);
+        }
         painter.write_text(Point{x, content.origin.y},
-                           aligned(field_text(field), width, field.align),
+                           aligned(std::move(text), width, field.align),
                            resolved_part_style(part));
         x += width;
         if (index + 1 < specs_.size() && x < content.right()) {
@@ -543,9 +660,25 @@ void StatusBar::on_mount() {
     mounted_tree_ = tree();
     commands_ = tree() != nullptr ? tree()->command_registry() : nullptr;
     register_commands();
+    update_loading_timer();
 }
 
-void StatusBar::on_unmount() { detach_runtime_services(); }
+void StatusBar::on_unmount() {
+    detach_runtime_services();
+    cancel_loading_timer();
+}
+
+void StatusBar::on_suspend() {
+    loading_suspended_ = true;
+    update_loading_timer();
+}
+
+void StatusBar::on_resume() {
+    loading_suspended_ = false;
+    update_loading_timer();
+}
+
+void StatusBar::on_reduced_motion_changed(bool) { update_loading_timer(); }
 
 nlohmann::json StatusBar::inspect() const {
     nlohmann::json out = Widget::inspect();
@@ -566,7 +699,8 @@ nlohmann::json StatusBar::inspect() const {
     nlohmann::json accessibility_fields = nlohmann::json::array();
     for (std::size_t index = 0; index < specs_.size(); ++index) {
         nlohmann::json record = fields[index];
-        const PresentationState state = specs_[index].state;
+        const StatusField& field = specs_[index];
+        const PresentationState state = field.state;
         // Semantic projection of field presentation states (AVUI-A11Y-007):
         // error is exposed as invalid and loading as busy so the states never
         // rely on color alone.
@@ -575,6 +709,12 @@ nlohmann::json StatusBar::inspect() const {
         }
         if (state == PresentationState::Loading) {
             record["busy"] = true;
+            // OBS-023: announce "loading" plus the field text — never the
+            // frame glyph; "display" stays the static text.
+            record["announced"] =
+                "loading" +
+                (field.text.empty() ? std::string()
+                                     : " " + field.text);
         }
         accessibility_fields.push_back(std::move(record));
     }

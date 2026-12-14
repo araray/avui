@@ -23,6 +23,11 @@ from .frame_stats import (
     FrameRecord,
     FrameStatsWindow,
 )
+from .logging_bridge import (
+    MAX_LOG_HANDLER_FIELDS,
+    MAX_LOG_HANDLER_PREFIXES,
+    AvuiLogHandler,
+)
 from .overlay import (
     DEFAULT_REPAINT_WINDOW_CAPACITY,
     HEAT_LEVEL_MAX,
@@ -129,6 +134,8 @@ __all__ = [
     "LOG_FIELD_VALUE_MAX_BYTES",
     "LOG_MESSAGE_MAX_BYTES",
     "MAX_ANOMALY_REPORTS_PER_FRAME",
+    "MAX_LOG_HANDLER_FIELDS",
+    "MAX_LOG_HANDLER_PREFIXES",
     "MAX_LOG_RING_CAPACITY",
     "MAX_NODES_PER_FRAME",
     "MAX_OVERLAY_LABEL_BYTES",
@@ -141,6 +148,7 @@ __all__ = [
     "TELEMETRY_METRICS",
     "TELEMETRY_SCHEMA",
     "TRACE_ID_MAX_BYTES",
+    "AvuiLogHandler",
     "JsonScalar",
     "LogCategory",
     "LogLevel",

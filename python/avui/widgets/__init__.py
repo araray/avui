@@ -286,6 +286,15 @@ from .status_surfaces import (
     StatusField,
     StatusFieldWidth,
 )
+from .spinner_catalog import (
+    DEFAULT_SPINNER_NAME,
+    MAX_SPINNER_NAMES,
+    SpinnerError,
+    SpinnerRegistrationResult,
+    SpinnerRegistry,
+    SpinnerSpec,
+    default_spinner_registry,
+)
 from .text import ELLIPSIS, cell_window, ellipsize, first_line, truncate_graphemes
 from .table import (
     CELL_ERROR_GLYPH,
@@ -571,6 +580,12 @@ __all__ = [
     "PREFERRED_DIALOG_WIDTH",
     "REGEX_ROW_BUDGET",
     "ScrollView",
+    "SpinnerError",
+    "SpinnerRegistrationResult",
+    "SpinnerRegistry",
+    "SpinnerSpec",
+    "DEFAULT_SPINNER_NAME",
+    "MAX_SPINNER_NAMES",
     "SplitPane",
     "Stack",
     "Tabs",
@@ -668,4 +683,5 @@ __all__ = [
     "truncate_graphemes",
     "visible_rows",
     "agent_task_state_marker",
+    "default_spinner_registry",
 ]

@@ -72,6 +72,7 @@ def _widget_schema(
     properties = _common_properties(name)
     if container:
         properties.update({"children": {"type": "array"}, "slots": {"type": "object"}})
+        properties.update(_loading_overlay_properties())
     properties.update(specific)
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -82,6 +83,43 @@ def _widget_schema(
         "patternProperties": {"^x-[A-Za-z0-9][A-Za-z0-9._-]*$": True},
         "additionalProperties": False,
         "required": ["type", "id"],
+    }
+
+
+# OBS-022: every schema whose widget renders presentation states accepts the
+# animated LOADING keys (the registry bounds names at runtime; the schema
+# stays a plain string so custom registered spinners need no schema edit).
+_DATA_SPINNER_SCHEMA_NAMES = (
+    "agent-diff-view",
+    "agent-graph",
+    "agent-transcript",
+    "agent-tool-inspector",
+    "canvas",
+    "command-palette",
+    "list-view",
+    "markdown-view",
+    "menu",
+    "progress-bar",
+    "select",
+    "status-bar",
+    "table",
+    "text-view",
+    "tree-view",
+)
+
+
+def _animated_loading_properties() -> dict[str, Any]:
+    return {
+        "animated_loading": _bindable(_boolean(False)),
+        "spinner": _bindable(_defaulted(_string(), "dots")),
+    }
+
+
+def _loading_overlay_properties() -> dict[str, Any]:
+    """AVUI-WID-056: the declarative loading overlay, on every container."""
+    return {
+        "loading": _bindable(_boolean(False)),
+        "spinner": _bindable(_defaulted(_string(), "dots")),
     }
 
 
@@ -644,6 +682,12 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
                 "indeterminate": _bindable(_boolean(False)),
                 "label": _bindable(_defaulted(_string(), "")),
                 "formatter": _bindable(_defaulted(_string(), "")),
+                "detail_fields": _bindable(
+                    _defaulted(
+                        {"type": "array", "items": _nonempty_string(), "maxItems": 4},
+                        [],
+                    )
+                ),
                 "orientation": _bindable(_enum(["horizontal"], "horizontal")),
             },
         ),
@@ -788,4 +832,8 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
             },
         ),
     }
+    for schema_name in _DATA_SPINNER_SCHEMA_NAMES:
+        schemas[schema_name]["properties"].update(
+            _animated_loading_properties()
+        )
     return MappingProxyType(schemas)

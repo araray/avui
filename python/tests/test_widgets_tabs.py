@@ -114,8 +114,12 @@ def test_tabs_measures_arranges_and_paints_only_the_active_page() -> None:
 def test_tabs_active_index_is_bounded_effective_and_wraps() -> None:
     tabs = Tabs(WidgetConfig("tabs"))
     assert MAX_TAB_CHILDREN == 4096
-    assert tabs.properties.property_names == ("active_index",)
-    assert tabs.properties.config_values() == {"active_index": 0}
+    assert tabs.properties.property_names == ("active_index", "loading", "spinner")
+    assert tabs.properties.config_values() == {
+        "active_index": 0,
+        "loading": False,
+        "spinner": "dots",
+    }
     assert tabs.active_index_property.invalidation is InvalidationClass.MEASURE
     assert not tabs.activate_next()
     assert not tabs.activate_previous()

@@ -60,6 +60,20 @@ class StatusBar final : public Widget {
     bool set_field_presentation(std::string_view id, PresentationState state,
                                 std::string detail = {});
 
+    // Animated LOADING fields (OBS-023): `animated_loading` opts every
+    // LOADING field of this bar into catalog spinner frames advanced by the
+    // scoped scheduler; off (the default) keeps the static markers.
+    bool animated_loading() const { return animated_loading_.get(); }
+    bool set_animated_loading(bool value) {
+        return animated_loading_.set(value);
+    }
+    const std::string& spinner() const { return spinner_.get(); }
+    bool set_spinner(std::string value) {
+        return spinner_.set(std::move(value));
+    }
+    std::int64_t loading_phase() const noexcept { return loading_phase_; }
+    bool loading_armed() const noexcept { return loading_timer_ != 0; }
+
     std::vector<std::string> style_parts() const override;
     nlohmann::json inspect() const override;
 
@@ -67,23 +81,40 @@ class StatusBar final : public Widget {
     void on_paint(Painter& painter) const override;
     void on_mount() override;
     void on_unmount() override;
+    void on_suspend() override;
+    void on_resume() override;
+    void on_reduced_motion_changed(bool) override;
 
   private:
     static WidgetConfig status_config(WidgetConfig config);
     static nlohmann::json normalize_fields(const nlohmann::json& value);
     static std::vector<StatusField> parse_fields(const nlohmann::json& value);
     static std::string field_text(const StatusField& field);
+    static std::string normalize_spinner(const std::string& value);
     std::vector<std::int32_t> resolved_widths(std::int32_t available) const;
+    // The spinner frame for one LOADING field, rendered before the field
+    // text; nullptr keeps the static placeholder (OBS-023).
+    const char* field_frame(const StatusField& field) const;
     void register_commands();
     void detach_runtime_services();
     commands::CommandResult refresh_bound_providers();
+    void sync_loading_timer();
+    void update_loading_timer();
+    void cancel_loading_timer();
+    void loading_tick();
 
     Property<nlohmann::json> fields_;
+    Property<bool> animated_loading_;
+    Property<std::string> spinner_;
     std::vector<StatusField> specs_;
     commands::CommandRegistry* commands_ = nullptr;
     WidgetTree* mounted_tree_ = nullptr;
     std::vector<std::uint64_t> command_handlers_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    bool loading_suspended_ = false;
+    std::int64_t loading_phase_ = 0;
+    Scheduler::TimerId loading_timer_ = 0;
+    Scheduler* loading_scheduler_ = nullptr;
 };
 
 enum class NotificationSeverity : std::uint8_t {

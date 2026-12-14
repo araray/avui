@@ -11,9 +11,11 @@ import os
 from pathlib import Path
 from threading import Event, Lock
 import tempfile
+from typing import Final
 
 from avui.core.persistence import JsonValue, exact_json_value
 from avui.data.redaction import RedactionPolicy, Redactor
+from avui.data.transforms import TransformRegistry
 from avui.runtime import ThreadExecutor
 
 
@@ -297,10 +299,27 @@ def _cell(value: JsonValue) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
-def _record_cells(record: JsonValue, columns: tuple[str, ...]) -> tuple[str, ...]:
+_PRETTY_REGISTRY: Final = TransformRegistry.with_builtins()
+
+
+def _pretty_cell(value: JsonValue) -> str:
+    """Container cells render through the `pretty` transform (OBS-033);
+    scalars keep the plain cell rendering."""
+    if isinstance(value, (dict, list)):
+        result = _PRETTY_REGISTRY.apply("pretty", value)
+        if result.ok and isinstance(result.value, str):
+            return result.value
+    return _cell(value)
+
+
+def _record_cells(
+    record: JsonValue,
+    columns: tuple[str, ...],
+    cell: Callable[[JsonValue], str] = _cell,
+) -> tuple[str, ...]:
     if isinstance(record, dict):
-        return tuple(_cell(record.get(column)) for column in columns)
-    return (_cell(record),) + ("",) * max(0, len(columns) - 1)
+        return tuple(cell(record.get(column)) for column in columns)
+    return (cell(record),) + ("",) * max(0, len(columns) - 1)
 
 
 def _formula_safe(value: str) -> str:
@@ -409,7 +428,7 @@ def _write_export(
                     "| "
                     + " | ".join(
                         _markdown_cell(value)
-                        for value in _record_cells(record, columns)
+                        for value in _record_cells(record, columns, cell=_pretty_cell)
                     )
                     + " |\n"
                 )
@@ -419,7 +438,7 @@ def _write_export(
                 writer.write(
                     "\t".join(
                         value.replace("\r", " ").replace("\n", " ")
-                        for value in _record_cells(record, columns)
+                        for value in _record_cells(record, columns, cell=_pretty_cell)
                     )
                     + "\n"
                 )

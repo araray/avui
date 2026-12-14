@@ -810,12 +810,14 @@ def test_widget_shape_schema_and_introspection_match_the_catalog() -> None:
     assert view.properties.property_names == (
         "align",
         "anchors",
+        "animated_loading",
         "follow",
         "highlight_theme",
         "line_numbers",
         "max_blocks",
         "parse_ansi",
         "selectable",
+        "spinner",
         "toc",
         "wrap",
     )
@@ -866,12 +868,14 @@ def test_widget_shape_schema_and_introspection_match_the_catalog() -> None:
         "style",
         "theme",
         "source",
+        "animated_loading",
         "wrap",
         "max_blocks",
         "toc",
         "anchors",
         "follow",
         "highlight_theme",
+        "spinner",
     }
     assert schema["properties"]["max_blocks"] == {
         "type": "integer",

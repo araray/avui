@@ -463,4 +463,61 @@ std::filesystem::path write_diagnostics_export(
   return selected;
 }
 
+std::string render_crash_chain(const nlohmann::json &report,
+                               const data::TransformRegistry &registry) {
+  if (!report.is_object()) {
+    throw std::invalid_argument(
+        "crash chain rendering requires a crash report object");
+  }
+  nlohmann::json chain = nlohmann::json::array();
+  if (report.contains("exceptionChain")) {
+    const nlohmann::json &found = report.at("exceptionChain");
+    if (found.is_array()) {
+      chain = found;
+    }
+  }
+  const data::TransformResult result =
+      registry.apply(kCrashTracebackTransform, chain);
+  if (!result.ok) {
+    throw std::runtime_error("crash traceback rendering failed: " +
+                            result.error);
+  }
+  if (!result.value.is_string()) {
+    throw std::runtime_error(
+        "crash traceback transform must render text");
+  }
+  return result.value.get<std::string>();
+}
+
+std::string render_crash_chain(const nlohmann::json &report) {
+  return render_crash_chain(report,
+                           *data::TransformRegistry::with_builtins());
+}
+
+std::filesystem::path write_crash_text_export(
+    const std::filesystem::path &path, const nlohmann::json &report,
+    const data::TransformRegistry &registry, ExportFormat format,
+    std::size_t max_size_bytes) {
+  if (format != ExportFormat::Text && format != ExportFormat::Markdown) {
+    throw std::invalid_argument(
+        "crash text export supports only text and markdown formats");
+  }
+  const std::string payload = render_crash_chain(report, registry);
+  if (payload.size() > max_size_bytes) {
+    throw std::runtime_error(
+        "crash text export exceeds the configured size ceiling");
+  }
+  const std::filesystem::path selected = std::filesystem::absolute(path);
+  atomic_write(selected, payload);
+  return selected;
+}
+
+std::filesystem::path write_crash_text_export(
+    const std::filesystem::path &path, const nlohmann::json &report,
+    ExportFormat format, std::size_t max_size_bytes) {
+  return write_crash_text_export(
+      path, report, *data::TransformRegistry::with_builtins(), format,
+      max_size_bytes);
+}
+
 } // namespace avui::persistence

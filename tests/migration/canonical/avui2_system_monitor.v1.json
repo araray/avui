@@ -70,7 +70,9 @@
                   ]
                 },
                 {
+                  "animated_loading": false,
                   "clamp_policy": "clamp",
+                  "detail_fields": [],
                   "formatter": "",
                   "id": "cpu_progress",
                   "indeterminate": false,
@@ -78,6 +80,7 @@
                   "max": 100,
                   "min": 0,
                   "orientation": "horizontal",
+                  "spinner": "dots",
                   "type": "progress-bar",
                   "value": 0,
                   "x-avui2-foreground-color": 2,
@@ -97,6 +100,7 @@
                   ]
                 },
                 {
+                  "animated_loading": false,
                   "columns": [],
                   "extra_cells": "ignore",
                   "filter_mode": "substring",
@@ -110,6 +114,7 @@
                   "selection": "row",
                   "show_counts": false,
                   "sort": [],
+                  "spinner": "dots",
                   "type": "table",
                   "x-avui2-position": [
                     2,
@@ -132,6 +137,8 @@
               "cross_fill": true,
               "gap": 1,
               "id": "main_window-content",
+              "loading": false,
+              "spinner": "dots",
               "tracks": [
                 "cells(1)",
                 "cells(1)",
@@ -142,7 +149,9 @@
           ],
           "footer": "",
           "id": "main_window-frame",
+          "loading": false,
           "padding": 0,
+          "spinner": "dots",
           "title": "System Monitor",
           "type": "frame"
         }

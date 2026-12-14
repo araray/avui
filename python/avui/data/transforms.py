@@ -24,6 +24,13 @@ from .models import (
 MAX_TRANSFORM_NAME = 256
 MAX_TRANSFORM_PATH = 512
 MAX_TRANSFORM_PATH_SEGMENTS = 128
+MAX_PRETTY_DEPTH = 8
+MAX_PRETTY_BREADTH = 32
+MAX_TRACEBACK_CHAIN = 16
+MAX_TRACEBACK_FRAMES = 32
+MAX_TRACEBACK_FRAMES_EDGE = 16
+MAX_TRACEBACK_LOCALS = 10
+MAX_TRACEBACK_LOCAL_BYTES = 80
 _MIN_JSON_INTEGER = -(2**63)
 _MAX_JSON_INTEGER = 2**64 - 1
 _MAX_TRANSFORM_JSON_DEPTH = 64
@@ -260,6 +267,382 @@ def _path_get(value: Any, path: str) -> Any:
                 return None
             current = current[segment]
     return current
+
+
+# --- render transforms (16.4; OBS-031/032) ---------------------------
+# Deterministic, monochrome, type-tagged renderers over JSON-shaped data.
+# Every elision is a visible marker, never a silent truncation (DP-05),
+# and both render only what the capture/ingestion path already sanitized
+# (invariant 9: never widens trust).
+
+def _display_bounded(text: str, maximum: int) -> str:
+    """Clip ``text`` to at most ``maximum`` UTF-8 bytes with a visible ellipsis."""
+
+    encoded = text.encode("utf-8")
+    if len(encoded) <= maximum:
+        return text
+    clipped = encoded[: maximum - 3].decode("utf-8", errors="ignore")
+    return clipped + "…"
+
+
+def _pretty_escape(text: str) -> str:
+    """Quote and escape one JSON string deterministically."""
+
+    out: list[str] = ['"']
+    for char in text:
+        if char == '"':
+            out.append('\\"')
+        elif char == "\\":
+            out.append("\\\\")
+        elif char == "\n":
+            out.append("\\n")
+        elif char == "\r":
+            out.append("\\r")
+        elif char == "\t":
+            out.append("\\t")
+        elif ord(char) < 0x20 or ord(char) == 0x7F:
+            continue
+        else:
+            out.append(char)
+    out.append('"')
+    return "".join(out)
+
+
+def _pretty_scalar(value: Any) -> str | None:
+    if value is None:
+        return "null"
+    if type(value) is bool:
+        return "bool true" if value else "bool false"
+    if type(value) is int:
+        return f"int {value}"
+    if type(value) is float:
+        return f"float {json.dumps(value, allow_nan=False)}"
+    if isinstance(value, str):
+        return f"string {_pretty_escape(value)}"
+    return None
+
+
+def _pretty_render(
+    value: Any,
+    depth: int,
+    label: str,
+    lines: list[str],
+    active: set[int],
+) -> None:
+    scalar = _pretty_scalar(value)
+    if scalar is not None:
+        lines.append(label + scalar)
+        return
+    tag = "array" if isinstance(value, list) else "object"
+    identity = id(value)
+    if identity in active:
+        # Repeated references collapse to a visible marker; cycles are
+        # impossible in the JSON domain (16.4), this guard keeps direct
+        # callers deterministic too.
+        lines.append(label + "(repeat)")
+        return
+    if depth >= MAX_PRETTY_DEPTH:
+        lines.append(label + tag + " …")
+        return
+    active.add(identity)
+    try:
+        if isinstance(value, list):
+            children: list[tuple[str, Any]] = [
+                (f"[{index}] ", item) for index, item in enumerate(value)
+            ]
+        else:
+            children = [
+                (f"{key}: ", item) for key, item in sorted(value.items())
+            ]
+        lines.append(label + f"{tag} ({len(children)})")
+        child_indent = "  " * (depth + 1)
+        for child_label, item in children[:MAX_PRETTY_BREADTH]:
+            _pretty_render(
+                item, depth + 1, child_indent + child_label, lines, active,
+            )
+        hidden = len(children) - MAX_PRETTY_BREADTH
+        if hidden > 0:
+            lines.append(child_indent + f"… +{hidden} more")
+    finally:
+        active.discard(identity)
+
+
+_TRACEBACK_REQUIRED_STRINGS = (
+    "type",
+    "code",
+    "category",
+    "summary",
+    "detail",
+    "source",
+    "remediation",
+)
+_TRACEBACK_BOOL_KEYS = ("retrySafe", "sanitized")
+_TRACEBACK_OBJECT_KEYS = ("context",)
+_TRACEBACK_OPTIONAL_KEYS = frozenset({"notes", "frames", "exceptions"})
+_TRACEBACK_FRAME_KEYS = frozenset({"location", "function", "locals"})
+_TRACEBACK_KNOWN_KEYS = (
+    frozenset(_TRACEBACK_REQUIRED_STRINGS)
+    | frozenset(_TRACEBACK_BOOL_KEYS)
+    | frozenset(_TRACEBACK_OBJECT_KEYS)
+    | _TRACEBACK_OPTIONAL_KEYS
+)
+
+
+def _traceback_flat_line(value: str) -> str:
+    return value.replace("\r", " ").replace("\n", " ")
+
+
+def _traceback_scalar_text(value: Any) -> str:
+    if value is None:
+        return "null"
+    if type(value) is bool:
+        return "true" if value else "false"
+    if type(value) is int:
+        return str(value)
+    if type(value) is float:
+        return json.dumps(value, allow_nan=False)
+    return _pretty_escape(value)
+
+
+def _traceback_check_scalars(
+    mapping: Any, index: int, key: str
+) -> str | None:
+    if not isinstance(mapping, dict):
+        return (
+            f"transform.type: traceback record {index} key '{key}' must "
+            "be an object"
+        )
+    for name, item in mapping.items():
+        if not isinstance(name, str):
+            return (
+                f"transform.type: traceback record {index} '{key}' keys "
+                "must be strings"
+            )
+        if not (
+            item is None
+            or type(item) is bool
+            or type(item) is int
+            or type(item) is float
+            or isinstance(item, str)
+        ):
+            return (
+                f"transform.type: traceback record {index} '{key}' values "
+                "must be scalars"
+            )
+    return None
+
+
+def _traceback_check_frames(frames: Any, index: int) -> str | None:
+    if not isinstance(frames, list):
+        return (
+            f"transform.type: traceback record {index} key 'frames' must "
+            "be an array"
+        )
+    for frame in frames:
+        if not isinstance(frame, dict):
+            return (
+                f"transform.type: traceback frame of record {index} must "
+                "be an object"
+            )
+        unknown = sorted(set(frame) - _TRACEBACK_FRAME_KEYS)
+        if unknown:
+            return (
+                f"transform.type: traceback frame of record {index} has "
+                f"unknown key '{unknown[0]}'"
+            )
+        for key in ("location", "function"):
+            if key in frame and not isinstance(frame[key], str):
+                return (
+                    f"transform.type: traceback frame of record {index} "
+                    f"key '{key}' must be a string"
+                )
+        if "locals" in frame:
+            failure = _traceback_check_scalars(
+                frame["locals"], index, "locals"
+            )
+            if failure is not None:
+                return failure
+    return None
+
+
+def _traceback_check_record(
+    record: Any, index: int
+) -> tuple[dict[str, Any], list[Any], str | None]:
+    if not isinstance(record, dict):
+        return {}, [], (
+            f"transform.type: traceback record {index} must be an object"
+        )
+    unknown = sorted(set(record) - _TRACEBACK_KNOWN_KEYS)
+    if unknown:
+        return {}, [], (
+            f"transform.type: traceback record {index} has unknown key "
+            f"'{unknown[0]}'"
+        )
+    for key in _TRACEBACK_REQUIRED_STRINGS:
+        if key not in record:
+            return {}, [], (
+                f"transform.type: traceback record {index} is missing "
+                f"key '{key}'"
+            )
+        if not isinstance(record[key], str):
+            return {}, [], (
+                f"transform.type: traceback record {index} key '{key}' "
+                "must be a string"
+            )
+    for key in _TRACEBACK_BOOL_KEYS:
+        if key not in record:
+            return {}, [], (
+                f"transform.type: traceback record {index} is missing "
+                f"key '{key}'"
+            )
+        if type(record[key]) is not bool:
+            return {}, [], (
+                f"transform.type: traceback record {index} key '{key}' "
+                "must be a boolean"
+            )
+    if record["sanitized"] is not True:
+        return {}, [], (
+            f"transform.type: traceback record {index} is not marked "
+            "sanitized"
+        )
+    failure = _traceback_check_scalars(record["context"], index, "context")
+    if failure is not None:
+        return {}, [], failure
+    notes = record.get("notes", [])
+    if not isinstance(notes, list) or not all(
+        isinstance(note, str) for note in notes
+    ):
+        return {}, [], (
+            f"transform.type: traceback record {index} key 'notes' must "
+            "be an array of strings"
+        )
+    frames = record.get("frames", [])
+    failure = _traceback_check_frames(frames, index)
+    if failure is not None:
+        return {}, [], failure
+    nested = record.get("exceptions", [])
+    if not isinstance(nested, list):
+        return {}, [], (
+            f"transform.type: traceback record {index} key 'exceptions' "
+            "must be an array"
+        )
+    return record, nested, None
+
+
+def _traceback_walk(
+    records: list[Any],
+    depth: int,
+    out: list[tuple[dict[str, Any], int]],
+) -> str | None:
+    for record in records:
+        index = len(out) + 1
+        checked, nested, failure = _traceback_check_record(record, index)
+        if failure is not None:
+            return failure
+        out.append((checked, depth))
+        if len(out) > MAX_TRACEBACK_CHAIN:
+            return (
+                "transform.bounds: traceback chain exceeds "
+                f"{MAX_TRACEBACK_CHAIN} records"
+            )
+        if nested:
+            failure = _traceback_walk(nested, depth + 1, out)
+            if failure is not None:
+                return failure
+    return None
+
+
+def _traceback_mapping(
+    mapping: dict[str, Any], depth: int, lines: list[str]
+) -> None:
+    pad = "  " * (depth + 1)
+    keys = sorted(mapping)
+    for key in keys[:MAX_TRACEBACK_LOCALS]:
+        text = _display_bounded(
+            _traceback_scalar_text(mapping[key]), MAX_TRACEBACK_LOCAL_BYTES
+        )
+        lines.append(f"{pad}{key} = {text}")
+    hidden = len(keys) - MAX_TRACEBACK_LOCALS
+    if hidden > 0:
+        lines.append(f"{pad}… +{hidden} more")
+
+
+def _traceback_frames(
+    frames: list[Any], depth: int, lines: list[str]
+) -> None:
+    body = "  " * (depth + 1)
+    total = len(frames)
+
+    def frame_line(index: int, frame: dict[str, Any]) -> None:
+        location = frame.get("location") or "-"
+        function = frame.get("function") or "-"
+        lines.append(f"{body}frame {index}: {location} in {function}")
+        frame_locals = frame.get("locals")
+        if frame_locals:
+            _traceback_mapping(frame_locals, depth + 1, lines)
+
+    if total <= MAX_TRACEBACK_FRAMES:
+        for index, frame in enumerate(frames, start=1):
+            frame_line(index, frame)
+        return
+    edge = MAX_TRACEBACK_FRAMES_EDGE
+    for index, frame in enumerate(frames[:edge], start=1):
+        frame_line(index, frame)
+    lines.append(f"{body}… {total - 2 * edge} frames elided")
+    for offset, frame in enumerate(frames[total - edge:]):
+        frame_line(total - edge + offset + 1, frame)
+
+
+def _traceback_result(value: Any) -> TransformResult:
+    if not isinstance(value, list):
+        return TransformResult.failure(
+            "transform.type: traceback expects an array of exception records"
+        )
+    flattened: list[tuple[dict[str, Any], int]] = []
+    failure = _traceback_walk(value, 0, flattened)
+    if failure is not None:
+        return TransformResult.failure(failure)
+    count = len(flattened)
+    lines: list[str] = [f"traceback ({count} exceptions)"]
+    for position, (record, depth) in enumerate(flattened, start=1):
+        pad = "  " * depth
+        body = "  " * (depth + 1)
+        lines.append(
+            f"{pad}exception {position}/{count} "
+            f"{record['type']} {record['code']} ({record['category']})"
+        )
+        lines.append(
+            f"{body}summary: {_traceback_flat_line(record['summary'])}"
+        )
+        lines.append(
+            f"{body}source: {_traceback_flat_line(record['source'])}"
+        )
+        detail = record["detail"]
+        if detail:
+            lines.append(f"{body}detail:")
+            detail_lines = detail.split("\n")
+            while detail_lines and not detail_lines[-1]:
+                detail_lines.pop()
+            for detail_line in detail_lines:
+                lines.append("  " * (depth + 2) + detail_line)
+        for note in record.get("notes", ()):
+            lines.append(f"{body}note: {_traceback_flat_line(note)}")
+        frames = record.get("frames", ())
+        if frames:
+            _traceback_frames(frames, depth, lines)
+        context = record["context"]
+        if context:
+            _traceback_mapping(context, depth, lines)
+        remediation = record["remediation"]
+        if remediation:
+            lines.append(
+                f"{body}remediation: "
+                f"{_traceback_flat_line(remediation)}"
+            )
+        nested = record.get("exceptions", ())
+        if nested:
+            lines.append(f"{body}group ({len(nested)} nested exceptions)")
+    return TransformResult.success("\n".join(lines))
 
 
 class TransformRegistry:
@@ -531,6 +914,160 @@ class TransformRegistry:
 
         registry.add("format_time", format_time)
 
+        # --- progress record transforms (16.2, OBS-026/028) ---
+        # Each built-in formats the bounded progress record emitted by
+        # ProgressBar.progress_record(); indeterminate records render the
+        # absent marker, and a malformed record is a typed failure.
+        def progress_fields(
+            value: Any, function: str
+        ) -> tuple[dict[str, Any], str | None]:
+            if not isinstance(value, Mapping):
+                return {}, (
+                    f"transform.type: {function} expects a progress record, "
+                    f"got {_json_type(value)}"
+                )
+            missing = [
+                key
+                for key in (
+                    "value",
+                    "minimum",
+                    "maximum",
+                    "indeterminate",
+                    "elapsed_ms",
+                    "speed",
+                )
+                if key not in value
+            ]
+            if "eta_ms" not in value:
+                missing.append("eta_ms")
+            if missing:
+                return {}, (
+                    f"transform.type: {function} expects a progress record "
+                    f"with {', '.join(missing)}"
+                )
+            for key in ("value", "minimum", "maximum", "elapsed_ms", "speed"):
+                if not _is_number(value[key]):
+                    return {}, (
+                        f"transform.type: {function} expects a number at "
+                        f"progress record key {key!r}"
+                    )
+            if type(value["indeterminate"]) is not bool:
+                return {}, (
+                    f"transform.type: {function} expects a boolean at "
+                    "progress record key 'indeterminate'"
+                )
+            eta = value["eta_ms"]
+            if eta is not None and not _is_number(eta):
+                return {}, (
+                    f"transform.type: {function} expects a number or null at "
+                    "progress record key 'eta_ms'"
+                )
+            return dict(value), None
+
+        def progress_duration(milliseconds: Any) -> str:
+            total_seconds = math.floor(max(0.0, float(milliseconds)) / 1000.0)
+            seconds = int(total_seconds)
+            minutes, seconds = divmod(seconds, 60)
+            hours, minutes = divmod(minutes, 60)
+            days, hours = divmod(hours, 24)
+            if days:
+                return f"{days}:{hours:02}:{minutes:02}:{seconds:02}"
+            if hours:
+                return f"{hours}:{minutes:02}:{seconds:02}"
+            return f"{minutes}:{seconds:02}"
+
+        def progress_compact(value: float) -> str:
+            return format(value, ".12g")
+
+        def progress_bytes_parts(value: float) -> tuple[str, str]:
+            units = ("B", "KiB", "MiB", "GiB", "TiB")
+            converted = float(value)
+            unit = 0
+            while converted >= 1024.0 and unit + 1 < len(units):
+                converted /= 1024.0
+                unit += 1
+            return _fixed(converted, 0 if unit == 0 else 1), units[unit]
+
+        def progress_count(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+            record, error = progress_fields(value, "progress.count")
+            if error:
+                return TransformResult.failure(error)
+            if record["indeterminate"]:
+                return TransformResult.success("--")
+            return TransformResult.success(
+                f"{progress_compact(record['value'])} of "
+                f"{progress_compact(record['maximum'])}"
+            )
+
+        registry.add("progress.count", progress_count)
+
+        def progress_ratio(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+            record, error = progress_fields(value, "progress.ratio")
+            if error:
+                return TransformResult.failure(error)
+            if record["indeterminate"] or record["maximum"] <= record["minimum"]:
+                return TransformResult.success("--")
+            ratio = (record["value"] - record["minimum"]) / (
+                record["maximum"] - record["minimum"]
+            )
+            return TransformResult.success(_fixed(ratio, 2))
+
+        registry.add("progress.ratio", progress_ratio)
+
+        def progress_elapsed(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+            record, error = progress_fields(value, "progress.elapsed")
+            if error:
+                return TransformResult.failure(error)
+            if record["indeterminate"]:
+                return TransformResult.success("--")
+            return TransformResult.success(
+                progress_duration(record["elapsed_ms"])
+            )
+
+        registry.add("progress.elapsed", progress_elapsed)
+
+        def progress_eta(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+            record, error = progress_fields(value, "progress.eta")
+            if error:
+                return TransformResult.failure(error)
+            eta = record["eta_ms"]
+            if record["indeterminate"] or eta is None:
+                return TransformResult.success("--")
+            return TransformResult.success(progress_duration(eta))
+
+        registry.add("progress.eta", progress_eta)
+
+        def progress_speed(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+            record, error = progress_fields(value, "progress.speed")
+            if error:
+                return TransformResult.failure(error)
+            speed = record["speed"]
+            if record["indeterminate"] or speed <= 0.0:
+                return TransformResult.success("--")
+            return TransformResult.success(
+                _fixed(speed * 1000.0, 1) + "/s"
+            )
+
+        registry.add("progress.speed", progress_speed)
+
+        def progress_size(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+            record, error = progress_fields(value, "progress.size")
+            if error:
+                return TransformResult.failure(error)
+            if record["indeterminate"]:
+                return TransformResult.success("--")
+            value_text, value_unit = progress_bytes_parts(record["value"])
+            total_text, total_unit = progress_bytes_parts(record["maximum"])
+            if value_unit == total_unit:
+                return TransformResult.success(
+                    f"{value_text}/{total_text} {value_unit}"
+                )
+            return TransformResult.success(
+                f"{value_text} {value_unit}/{total_text} {total_unit}"
+            )
+
+        registry.add("progress.size", progress_size)
+
         def path(value: Any, args: Mapping[str, Any]) -> TransformResult:
             try:
                 return TransformResult.success(
@@ -546,6 +1083,25 @@ class TransformRegistry:
                 args.get("default") if value is None else value
             ),
         )
+
+        # --- render transforms (16.4; OBS-031/032) ----------------------
+        # `pretty`: deterministic indented type-tagged text over JSON values
+        # (depth <= 8, breadth <= 32, visible "… +N more" overflow
+        # markers). `traceback`: bounded traceback text over avui.crash/v1
+        # exception-chain records. Both render pre-redacted data only
+        # (invariant 9) and produce plain monochrome text.
+
+        def pretty_json(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+            lines: list[str] = []
+            _pretty_render(value, 0, "", lines, set())
+            return TransformResult.success("\n".join(lines))
+
+        registry.add("pretty", pretty_json)
+
+        def render_traceback(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+            return _traceback_result(value)
+
+        registry.add("traceback", render_traceback)
 
         reference = weakref.ref(registry)
 

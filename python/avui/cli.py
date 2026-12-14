@@ -71,6 +71,7 @@ from .observability.logs import LogRecord
 from .persistence.crash_report import (
     build_crash_report,
     load_crash_report,
+    render_crash_chain,
     resolve_crash_report_path,
     summarize_crash_report,
     write_crash_report,
@@ -1096,6 +1097,7 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
     crash_report: dict[str, object] | None = None
     crash_line = translate("cli.safe_mode.crash_report_absent")
     crash_summary_line = translate("cli.safe_mode.crash_summary_absent")
+    crash_chain_lines: tuple[str, ...] = ()
     if crash_path.exists():
         try:
             crash_report = load_crash_report(crash_path)
@@ -1108,9 +1110,16 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
                 kind=str(summary.kind),
                 summary=str(summary.summary),
             )
+            # The displayed surface is the exported artifact, byte for
+            # byte: render_crash_chain renders exactly what
+            # write_crash_text_export writes (OBS-033).
+            crash_chain_lines = tuple(
+                render_crash_chain(crash_report).splitlines()
+            )
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
             crash_line = translate("cli.safe_mode.crash_report_unreadable")
             crash_summary_line = translate("cli.safe_mode.crash_summary_unavailable")
+            crash_chain_lines = ()
     diagnostics_line = translate("cli.safe_mode.diagnostics_not_requested")
     if args.export_diagnostics is not None:
         try:
@@ -1179,6 +1188,7 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
                     translate("cli.safe_mode.terminal"),
                     crash_line,
                     crash_summary_line,
+                    *crash_chain_lines,
                     diagnostics_line,
                 )
             )

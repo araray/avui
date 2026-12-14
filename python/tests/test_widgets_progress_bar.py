@@ -167,13 +167,16 @@ def test_reduced_motion_is_static_and_data_presentation_replaces_content() -> No
 def test_progress_bar_properties_and_registry_metadata_are_complete() -> None:
     bar = ProgressBar(WidgetConfig("progress"))
     assert bar.properties.property_names == (
+        "animated_loading",
         "clamp_policy",
+        "detail_fields",
         "formatter",
         "indeterminate",
         "label",
         "max",
         "min",
         "orientation",
+        "spinner",
         "value",
     )
     bar.properties.assign_config("value", 12)

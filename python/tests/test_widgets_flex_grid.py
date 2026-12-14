@@ -116,6 +116,8 @@ def test_flex_properties_are_canonical_bounded_and_live() -> None:
         "gap",
         "items",
         "justify",
+        "loading",
+        "spinner",
     )
     assert flex.properties.config_values() == {
         "align_items": "stretch",
@@ -123,6 +125,8 @@ def test_flex_properties_are_canonical_bounded_and_live() -> None:
         "gap": 0,
         "items": [],
         "justify": "start",
+        "loading": False,
+        "spinner": "dots",
     }
     assert flex.axis_property.invalidation is InvalidationClass.MEASURE
     assert flex.justify_property.invalidation is InvalidationClass.ARRANGE
@@ -170,16 +174,20 @@ def test_grid_properties_are_canonical_bounded_and_live() -> None:
     assert grid.properties.property_names == (
         "column_gap",
         "columns",
+        "loading",
         "placements",
         "row_gap",
         "rows",
+        "spinner",
     )
     assert grid.properties.config_values() == {
         "column_gap": 0,
         "columns": [],
+        "loading": False,
         "placements": [],
         "row_gap": 0,
         "rows": [],
+        "spinner": "dots",
     }
     assert grid.rows_property.invalidation is InvalidationClass.MEASURE
 

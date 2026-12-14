@@ -287,7 +287,11 @@ def test_canvas_in_code_callback_is_runtime_only_immutable_and_idempotent() -> N
             semantic_role="diagram", accessible_name="Dependency graph"
         ),
     )
-    assert widget.properties.property_names == ("renderer",)
+    assert widget.properties.property_names == (
+        "animated_loading",
+        "renderer",
+        "spinner",
+    )
     renderer = widget.properties.find("renderer")
     assert renderer is not None and renderer.config_eligible
     assert not renderer.serializable

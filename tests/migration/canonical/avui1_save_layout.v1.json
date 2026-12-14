@@ -32,13 +32,17 @@
               "cross_fill": true,
               "gap": 1,
               "id": "Operations-content",
+              "loading": false,
+              "spinner": "dots",
               "tracks": [],
               "type": "stack"
             }
           ],
           "footer": "",
           "id": "Operations-frame",
+          "loading": false,
           "padding": 0,
+          "spinner": "dots",
           "tags": [
             "ops",
             "main"

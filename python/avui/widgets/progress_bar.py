@@ -66,6 +66,29 @@ def _number(value: int | float, property_name: str) -> float:
     return float(value)
 
 
+_SAMPLE_RING_SIZE = 64
+_MAX_DETAIL_FIELDS = 4
+
+
+def _speed_from_samples(samples: list[tuple[int, float]]) -> float:
+    if len(samples) < 2:
+        return 0.0
+    first_stamp, first_value = samples[0]
+    last_stamp, last_value = samples[-1]
+    span_ms = float(last_stamp - first_stamp)
+    if span_ms <= 0.0:
+        return 0.0
+    return (last_value - first_value) / span_ms
+
+
+def _eta_ms_from(
+    value: float, maximum: float, speed: float, indeterminate: bool
+) -> float | None:
+    if indeterminate or value >= maximum or speed <= 0.0:
+        return None
+    return (maximum - value) / speed
+
+
 def _progress_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
         raise _progress_argument(
@@ -161,6 +184,17 @@ class ProgressBar(DataWidget):
                 config_eligible=True,
             ),
         )
+        self._detail_fields = Property(
+            host,
+            "detail_fields",
+            PropertyDeclaration(
+                list,
+                [],
+                normalize=self._normalize_detail_fields,
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
         self._orientation = Property(
             host,
             "orientation",
@@ -177,6 +211,9 @@ class ProgressBar(DataWidget):
         self._animation_phase = 0
         self._animation_scheduler: Scheduler | None = None
         self._animation_timer = 0
+        self._sample_ring: list[tuple[int, float]] = []
+        self._samples_evicted = 0
+        self._progress_start_ms: int | None = None
 
         self.declare_interaction_dimension(
             "indeterminate", ("determinate", "indeterminate"), "determinate"
@@ -228,6 +265,25 @@ class ProgressBar(DataWidget):
             )
         return value
 
+    @staticmethod
+    def _normalize_detail_fields(value: list[str]) -> list[str]:
+        if not isinstance(value, list):
+            raise PropertyError(
+                "progress-bar.detail_fields: expected a list of transform names"
+            )
+        if len(value) > _MAX_DETAIL_FIELDS:
+            raise PropertyError(
+                "progress-bar.detail_fields: at most "
+                f"{_MAX_DETAIL_FIELDS} fields are allowed"
+            )
+        for item in value:
+            if not isinstance(item, str) or not item:
+                raise PropertyError(
+                    "progress-bar.detail_fields: expected non-empty "
+                    "transform names"
+                )
+        return list(value)
+
     def _normalize_value(self, value: float) -> float:
         value = _finite(value, "value")
         if self.minimum <= value <= self.maximum:
@@ -265,6 +321,10 @@ class ProgressBar(DataWidget):
         return self._formatter
 
     @property
+    def detail_fields_property(self) -> Property[list[str]]:
+        return self._detail_fields
+
+    @property
     def clamp_policy_property(self) -> Property[str]:
         return self._clamp_policy
 
@@ -291,7 +351,10 @@ class ProgressBar(DataWidget):
         return self._maximum.set(_number(value, "max"))
 
     def set_value(self, value: int | float) -> bool:
-        return self._value.set(_number(value, "value"))
+        committed = self._value.set(_number(value, "value"))
+        if committed:
+            self._record_sample()
+        return committed
 
     def set_range(self, minimum: int | float, maximum: int | float) -> None:
         minimum = _number(minimum, "min")
@@ -336,6 +399,13 @@ class ProgressBar(DataWidget):
         return self._formatter.set(value)
 
     @property
+    def detail_fields(self) -> list[str]:
+        return list(self._detail_fields.get())
+
+    def set_detail_fields(self, value: list[str]) -> bool:
+        return self._detail_fields.set(value)
+
+    @property
     def clamp_policy(self) -> ProgressClampPolicy:
         return self._clamp_policy_value
 
@@ -364,7 +434,25 @@ class ProgressBar(DataWidget):
     def style_parts(self) -> tuple[str, ...]:
         return ("fill", "track", "label")
 
+    def _clock_now_ms(self) -> int | None:
+        scheduler = self.tree.scheduler if self.tree is not None else None
+        return scheduler.now_ms if scheduler is not None else None
+
+    def _record_sample(self) -> None:
+        stamp = self._clock_now_ms()
+        if stamp is None:
+            return
+        self._sample_ring.append((stamp, self.value))
+        if len(self._sample_ring) > _SAMPLE_RING_SIZE:
+            self._sample_ring.pop(0)
+            self._samples_evicted += 1
+
+    def _reset_progress_history(self) -> None:
+        self._sample_ring = []
+        self._progress_start_ms = self._clock_now_ms()
+
     def _reconcile_after_range_change(self, _old: float, _new: float) -> None:
+        self._reset_progress_history()
         self._value.set(self._value.get())
 
     def _sync_clamp_policy(self, _old: str, value: str) -> None:
@@ -404,6 +492,54 @@ class ProgressBar(DataWidget):
     def formatted_value(self) -> str:
         return self._formatted_value()[0]
 
+    def progress_record(self) -> dict[str, object]:
+        speed = _speed_from_samples(self._sample_ring)
+        value = self.value
+        maximum = self.maximum
+        indeterminate = self.indeterminate
+        start = self._progress_start_ms
+        now = self._clock_now_ms()
+        if start is None or now is None:
+            elapsed_ms = 0.0
+        else:
+            elapsed_ms = max(0.0, float(now - start))
+        return {
+            "value": value,
+            "minimum": self.minimum,
+            "maximum": maximum,
+            "indeterminate": indeterminate,
+            "elapsed_ms": elapsed_ms,
+            "speed": speed,
+            "eta_ms": _eta_ms_from(value, maximum, speed, indeterminate),
+        }
+
+    def _detail_status(self) -> tuple[str, list[str] | None]:
+        fields = self._detail_fields.get()
+        if not fields or self.indeterminate:
+            return "", None
+        transforms = (
+            self.tree.transform_registry if self.tree is not None else None
+        )
+        record = self.progress_record()
+        segments: list[str] = []
+        errors: list[str] = []
+        for name in fields:
+            if transforms is None:
+                segments.append("(format error)")
+                errors.append(f"detail field {name!r} has no transform registry")
+                continue
+            result = transforms.apply(name, record)
+            if not result.ok:
+                segments.append("(format error)")
+                errors.append(result.error)
+                continue
+            try:
+                segments.append(json_display(result.value))
+            except (TypeError, ValueError) as error:
+                segments.append("(format error)")
+                errors.append(f"transform.value: {error}")
+        return " ".join(segments), errors or None
+
     def accessible_value_text(self) -> str:
         if self.indeterminate:
             return (f"{self.label}: " if self.label else "") + "working"
@@ -419,7 +555,8 @@ class ProgressBar(DataWidget):
             if not reduced_motion:
                 return self.label
             return (f"{self.label} " if self.label else "") + "working…"
-        value = self.formatted_value()
+        detail, _detail_errors = self._detail_status()
+        value = detail if detail else self.formatted_value()
         return f"{self.label} {value}" if self.label else value
 
     def _reduced_motion(self) -> bool:
@@ -521,6 +658,7 @@ class ProgressBar(DataWidget):
         self.mark_content_paint_invalidated()
 
     def on_mount(self) -> None:
+        self._progress_start_ms = self._clock_now_ms()
         self._update_animation_timer()
 
     def on_suspend(self) -> None:
@@ -573,6 +711,10 @@ class ProgressBar(DataWidget):
             "formatter": self.formatter,
             "formatted_value": formatted,
             "formatter_error": error,
+            "detail_fields": self.detail_fields,
+            "detail_errors": self._detail_status()[1],
+            "sample_count": len(self._sample_ring),
+            "samples_evicted": self._samples_evicted,
             "clamp_policy": self.clamp_policy.value,
             "orientation": self.orientation.value,
             "animation_phase": self.animation_phase,

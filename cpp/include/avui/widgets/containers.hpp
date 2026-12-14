@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <avui/layout/containers.hpp>
+#include <avui/runtime/scheduler.hpp>
 #include <avui/widget/widget.hpp>
 
 namespace avui::events {
@@ -41,9 +42,68 @@ WidgetConfig container_config(WidgetConfig config, std::string type_name);
 } // namespace detail
 
 // ---------------------------------------------------------------------------
+// ClippedContainer: shared base of every container below — the content-rect
+// clip chain (AVUI-REN-004) plus the declarative `loading` overlay
+// (AVUI-WID-056, OBS-024).
+//
+// The overlay is paint-only: children stay mounted, arranged, and live — it
+// neither unmounts nor mutates them, so input routing is untouched by
+// construction. Frames advance only through scoped scheduler ticks and
+// render statically (frame 0) under the reduced-motion preference;
+// `loading` off (the default) renders byte-identically to the
+// pre-overlay container. Tabs/SplitPane override on_mount/on_unmount
+// and chain to this base so the overlay timer re-arms for every
+// container alike (file 16 §16.3 re-arm hooks).
+class ClippedContainer : public Widget {
+  public:
+    Property<bool>& loading_property() { return loading_; }
+    bool loading() const { return loading_.get(); }
+    bool set_loading(bool value) { return loading_.set(value); }
+    Property<std::string>& spinner_property() { return spinner_; }
+    const std::string& spinner() const { return spinner_.get(); }
+    bool set_spinner(std::string value) {
+        return spinner_.set(std::move(value));
+    }
+    std::int64_t loading_phase() const noexcept { return loading_phase_; }
+    bool loading_armed() const noexcept { return loading_timer_ != 0; }
+
+    void on_mount() override;
+    void on_unmount() override;
+    void on_suspend() override;
+    void on_resume() override;
+    void on_reduced_motion_changed(bool) override;
+    void on_dispose() override;
+
+  protected:
+    explicit ClippedContainer(WidgetConfig config, std::string type_name);
+
+    // Children are clipped to the content rect (AVUI-REN-004 clip chain);
+    // the loading overlay paints after them (WID-056).
+    void paint_children(Painter& painter) const override;
+
+  private:
+    static std::string normalize_spinner(const std::string& value);
+    // The overlay frame; nullptr when the overlay is off (WID-056).
+    const char* overlay_frame() const;
+    void paint_loading_overlay(Painter& painter) const;
+    void sync_loading_timer();
+    void update_loading_timer();
+    void cancel_loading_timer();
+    void loading_tick();
+
+    Property<bool> loading_;
+    Property<std::string> spinner_;
+    bool loading_suspended_ = false;
+    std::int64_t loading_phase_ = 0;
+    Scheduler::TimerId loading_timer_ = 0;
+    Scheduler* loading_scheduler_ = nullptr;
+    std::shared_ptr<int> loading_alive_ = std::make_shared<int>(0);
+};
+
+// ---------------------------------------------------------------------------
 // Stack (`stack`, Table 5.6): ordered tracks along one axis.
 // Per-child track units (cells/percent/fr/auto/fill) via set_track.
-class Stack final : public Widget {
+class Stack final : public ClippedContainer {
   public:
     explicit Stack(WidgetConfig config,
                    layout::Axis axis = layout::Axis::Vertical);
@@ -65,10 +125,6 @@ class Stack final : public Widget {
     Size on_measure(layout::LayoutContext& ctx, Size available) override;
     void on_arrange(layout::LayoutContext& ctx, Rect content) override;
 
-  protected:
-    // Children are clipped to the content rect (AVUI-REN-004 clip chain).
-    void paint_children(Painter& painter) const override;
-
   private:
     layout::StackLayout policy_{};
 };
@@ -76,7 +132,7 @@ class Stack final : public Widget {
 // ---------------------------------------------------------------------------
 // Flex (`flex`, staged Table 5.6 / AVUI-LAY-011): intrinsic one-axis bases
 // with per-child grow/shrink weights and main/cross alignment.
-class Flex final : public Widget {
+class Flex final : public ClippedContainer {
   public:
     explicit Flex(WidgetConfig config,
                   layout::Axis axis = layout::Axis::Horizontal);
@@ -100,9 +156,6 @@ class Flex final : public Widget {
     Size on_measure(layout::LayoutContext& ctx, Size available) override;
     void on_arrange(layout::LayoutContext& ctx, Rect content) override;
 
-  protected:
-    void paint_children(Painter& painter) const override;
-
   private:
     layout::FlexLayout policy_{};
 };
@@ -110,7 +163,7 @@ class Flex final : public Widget {
 // ---------------------------------------------------------------------------
 // Grid (`grid`, staged Table 5.6 / AVUI-LAY-011): two-axis tracks and
 // per-child cell/span placement. Missing tracks are implicit auto tracks.
-class Grid final : public Widget {
+class Grid final : public ClippedContainer {
   public:
     explicit Grid(WidgetConfig config);
 
@@ -135,9 +188,6 @@ class Grid final : public Widget {
     Size on_measure(layout::LayoutContext& ctx, Size available) override;
     void on_arrange(layout::LayoutContext& ctx, Rect content) override;
 
-  protected:
-    void paint_children(Painter& painter) const override;
-
   private:
     layout::GridLayout policy_{};
 };
@@ -150,7 +200,7 @@ class Grid final : public Widget {
 inline constexpr std::size_t kMaxFrameDecorationBytes = 4096;
 inline constexpr std::int64_t kMaxFramePadding = 4096;
 
-class Frame final : public Widget {
+class Frame final : public ClippedContainer {
   public:
     explicit Frame(WidgetConfig config);
 
@@ -174,7 +224,6 @@ class Frame final : public Widget {
 
   protected:
     void on_paint(Painter& painter) const override;
-    void paint_children(Painter& painter) const override;
 
   private:
     void paint_decoration(Painter& painter) const;
@@ -191,7 +240,7 @@ class Frame final : public Widget {
 // remembered per child and restored on a later activation.
 inline constexpr std::size_t kMaxTabChildren = 4096;
 
-class Tabs final : public Widget {
+class Tabs final : public ClippedContainer {
   public:
     explicit Tabs(WidgetConfig config);
 
@@ -209,9 +258,6 @@ class Tabs final : public Widget {
     void on_children_changed() noexcept override;
     void on_mount() override;
     void on_unmount() override;
-
-  protected:
-    void paint_children(Painter& painter) const override;
 
   private:
     std::size_t effective_active_index(std::int64_t requested) const noexcept;
@@ -235,7 +281,7 @@ class Tabs final : public Widget {
 // retained by the widget and declared for snapshot persistence.
 inline constexpr std::size_t kMaxSplitChildren = 4096;
 
-class SplitPane final : public Widget {
+class SplitPane final : public ClippedContainer {
   public:
     explicit SplitPane(WidgetConfig config,
                        layout::Axis axis = layout::Axis::Horizontal);
@@ -271,7 +317,6 @@ class SplitPane final : public Widget {
 
   protected:
     void on_paint(Painter& painter) const override;
-    void paint_children(Painter& painter) const override;
 
   private:
     void register_input_handlers();
@@ -286,7 +331,7 @@ class SplitPane final : public Widget {
 
 // ---------------------------------------------------------------------------
 // Dock (`dock`, Table 5.6): edge-attached regions + a fill child.
-class Dock final : public Widget {
+class Dock final : public ClippedContainer {
   public:
     explicit Dock(WidgetConfig config);
 
@@ -307,9 +352,6 @@ class Dock final : public Widget {
     Size on_measure(layout::LayoutContext& ctx, Size available) override;
     void on_arrange(layout::LayoutContext& ctx, Rect content) override;
 
-  protected:
-    void paint_children(Painter& painter) const override;
-
   private:
     layout::DockLayout policy_{};
 };
@@ -318,7 +360,7 @@ class Dock final : public Widget {
 // Overlay (`overlay`, Table 5.6): children at explicit geometry, stacked in
 // declaration order (the substrate for floating panels and the §5.2.8
 // pipeline overlay stack of AVUI-REN-013).
-class Overlay final : public Widget {
+class Overlay final : public ClippedContainer {
   public:
     explicit Overlay(WidgetConfig config);
 
@@ -335,9 +377,6 @@ class Overlay final : public Widget {
     Size on_measure(layout::LayoutContext& ctx, Size available) override;
     void on_arrange(layout::LayoutContext& ctx, Rect content) override;
 
-  protected:
-    void paint_children(Painter& painter) const override;
-
   private:
     layout::OverlayLayout policy_{};
 };
@@ -351,7 +390,7 @@ class Overlay final : public Widget {
 // The `view.scroll_*` command surface is assigned by the spec to
 // text-area/text-view (file 05 §6.2.4, M3e-2), not to this container;
 // programmatic scrolling is the scroll_to/scroll_by API below.
-class ScrollView final : public Widget {
+class ScrollView final : public ClippedContainer {
   public:
     explicit ScrollView(WidgetConfig config);
 
@@ -381,12 +420,9 @@ class ScrollView final : public Widget {
 
     nlohmann::json inspect() const override;
 
-  protected:
+  private:
     // The clip chain is load-bearing here: the scrolled child is arranged at
     // origin - offset and only the viewport region may receive its cells.
-    void paint_children(Painter& painter) const override;
-
-  private:
     layout::ScrollLayout policy_{};
     Point requested_offset_{0, 0};
 };

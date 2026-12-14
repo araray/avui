@@ -80,10 +80,30 @@ void add_composition(json& properties) {
     properties["slots"] = {{"type", "object"}};
 }
 
+json animated_loading_properties() {
+    // OBS-022: every schema whose widget renders presentation states
+    // accepts the animated LOADING keys (the registry bounds names at
+    // runtime; the schema stays a plain string so custom registered
+    // spinners need no schema edit).
+    return {
+        {"animated_loading", bindable(boolean_rule(false))},
+        {"spinner", bindable(defaulted(string_rule(), "dots"))},
+    };
+}
+
+json loading_overlay_properties() {
+    // AVUI-WID-056: the declarative loading overlay, on every container.
+    return {
+        {"loading", bindable(boolean_rule(false))},
+        {"spinner", bindable(defaulted(string_rule(), "dots"))},
+    };
+}
+
 json widget_schema(std::string name, json specific, bool container = false) {
     json properties = common_properties(name);
     if (container) {
         add_composition(properties);
+        properties.update(loading_overlay_properties());
     }
     for (auto property = specific.begin(); property != specific.end();
          ++property) {
@@ -355,6 +375,11 @@ json progress_bar_schema() {
          {"indeterminate", bindable(boolean_rule(false))},
          {"label", bindable(defaulted(string_rule(), ""))},
          {"formatter", bindable(defaulted(string_rule(), ""))},
+         {"detail_fields",
+          bindable(defaulted({{"type", "array"},
+                              {"items", nonempty_string()},
+                              {"maxItems", 4}},
+                             json::array()))},
          {"orientation",
           bindable(enum_rule({"horizontal"}, "horizontal"))}});
 }
@@ -739,44 +764,57 @@ json scroll_view_schema() {
 } // namespace
 
 const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
-    static const std::map<std::string, json> schemas = {
-        {"agent-approval", agent_approval_schema()},
-        {"agent-composer", agent_composer_schema()},
-        {"agent-diff-view", agent_diff_view_schema()},
-        {"agent-graph", agent_graph_schema()},
-        {"agent-tool-inspector", agent_tool_inspector_schema()},
-        {"agent-transcript", agent_transcript_schema()},
-        {"button", button_schema()},
-        {"canvas", canvas_schema()},
-        {"checkbox", boolean_form_schema("checkbox")},
-        {"command-palette",
-         choice_surface_schema("command-palette", true, false)},
-        {"dialog", dialog_schema()},
-        {"dock", dock_schema()},
-        {"flex", flex_schema()},
-        {"frame", frame_schema()},
-        {"grid", grid_schema()},
-        {"label", label_schema()},
-        {"list-view", list_view_schema()},
-        {"menu", choice_surface_schema("menu", false, true)},
-        {"notification-center", notification_center_schema()},
-        {"overlay", overlay_schema()},
-        {"progress-bar", progress_bar_schema()},
-        {"radio-group", radio_group_schema()},
-        {"scroll-view", scroll_view_schema()},
-        {"select", choice_surface_schema("select", true, false)},
-        {"split", split_schema()},
-        {"stack", stack_schema()},
-        {"status-bar", status_bar_schema()},
-        {"table", table_schema()},
-        {"tabs", tabs_schema()},
-        {"text-area", text_area_schema()},
-        {"text-input", text_input_schema()},
-        {"text-view", text_view_schema()},
-        {"markdown-view", markdown_view_schema()},
-        {"toggle", boolean_form_schema("toggle")},
-        {"tree-view", tree_view_schema()},
-    };
+    static const std::map<std::string, json> schemas = [] {
+        std::map<std::string, json> built = {
+            {"agent-approval", agent_approval_schema()},
+            {"agent-composer", agent_composer_schema()},
+            {"agent-diff-view", agent_diff_view_schema()},
+            {"agent-graph", agent_graph_schema()},
+            {"agent-tool-inspector", agent_tool_inspector_schema()},
+            {"agent-transcript", agent_transcript_schema()},
+            {"button", button_schema()},
+            {"canvas", canvas_schema()},
+            {"checkbox", boolean_form_schema("checkbox")},
+            {"command-palette",
+             choice_surface_schema("command-palette", true, false)},
+            {"dialog", dialog_schema()},
+            {"dock", dock_schema()},
+            {"flex", flex_schema()},
+            {"frame", frame_schema()},
+            {"grid", grid_schema()},
+            {"label", label_schema()},
+            {"list-view", list_view_schema()},
+            {"menu", choice_surface_schema("menu", false, true)},
+            {"notification-center", notification_center_schema()},
+            {"overlay", overlay_schema()},
+            {"progress-bar", progress_bar_schema()},
+            {"radio-group", radio_group_schema()},
+            {"scroll-view", scroll_view_schema()},
+            {"select", choice_surface_schema("select", true, false)},
+            {"split", split_schema()},
+            {"stack", stack_schema()},
+            {"status-bar", status_bar_schema()},
+            {"table", table_schema()},
+            {"tabs", tabs_schema()},
+            {"text-area", text_area_schema()},
+            {"text-input", text_input_schema()},
+            {"text-view", text_view_schema()},
+            {"markdown-view", markdown_view_schema()},
+            {"toggle", boolean_form_schema("toggle")},
+            {"tree-view", tree_view_schema()},
+        };
+        // OBS-022: the animated LOADING keys, on every schema whose
+        // widget renders presentation states (the registry bounds names at
+        // runtime).
+        for (const char* name :
+             {"agent-diff-view", "agent-graph", "agent-transcript",
+              "agent-tool-inspector", "canvas", "command-palette",
+              "list-view", "markdown-view", "menu", "progress-bar",
+              "select", "status-bar", "table", "text-view", "tree-view"}) {
+            built[name]["properties"].update(animated_loading_properties());
+        }
+        return built;
+    }();
     return schemas;
 }
 

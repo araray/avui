@@ -127,10 +127,18 @@ def test_frame_preserves_collapsed_decoration_and_property_bounds() -> None:
 
     assert MAX_FRAME_DECORATION_BYTES == 4096
     assert MAX_FRAME_PADDING == 4096
-    assert dot.properties.property_names == ("footer", "padding", "title")
+    assert dot.properties.property_names == (
+        "footer",
+        "loading",
+        "padding",
+        "spinner",
+        "title",
+    )
     assert dot.properties.config_values() == {
         "footer": "",
+        "loading": False,
         "padding": 0,
+        "spinner": "dots",
         "title": "",
     }
     assert dot.set_title("é" * 2048)

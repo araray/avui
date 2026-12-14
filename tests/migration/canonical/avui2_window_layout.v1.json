@@ -54,6 +54,8 @@
               "cross_fill": true,
               "gap": 1,
               "id": "main_window-content",
+              "loading": false,
+              "spinner": "dots",
               "tracks": [
                 "cells(1)"
               ],
@@ -62,7 +64,9 @@
           ],
           "footer": "",
           "id": "main_window-frame",
+          "loading": false,
           "padding": 0,
+          "spinner": "dots",
           "title": "Main Window",
           "type": "frame"
         }

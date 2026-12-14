@@ -157,10 +157,18 @@ def test_split_pane_vertical_layout_and_configuration_bounds() -> None:
     assert _canvas_rows(canvas)[6] == "-------"
 
     assert MAX_SPLIT_CHILDREN == 4096
-    assert split.properties.property_names == ("axis", "minima", "weights")
+    assert split.properties.property_names == (
+        "axis",
+        "loading",
+        "minima",
+        "spinner",
+        "weights",
+    )
     assert split.properties.config_values() == {
         "axis": "vertical",
+        "loading": False,
         "minima": [2, 4],
+        "spinner": "dots",
         "weights": [9, 1],
     }
     assert split.axis_property.invalidation is InvalidationClass.MEASURE

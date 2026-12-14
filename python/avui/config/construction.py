@@ -24,6 +24,7 @@ from .validation import (
     DeclarativeCatalog,
     RegistryValidationOptions,
     SemanticValidationOptions,
+    _declaration_names,
     core_declarative_catalog,
 )
 
@@ -563,9 +564,21 @@ def _construction_declarations(document: SourceDocument) -> dict[str, Any]:
     return declarations
 
 
-def _validate_progress_config(sink: _ConstructionSink, widget: _PlannedWidget) -> None:
+def _validate_progress_config(
+    sink: _ConstructionSink, widget: _PlannedWidget, transform_names: frozenset[str]
+) -> None:
     if widget.type != "progress-bar":
         return
+    fields = widget.config.get("detail_fields")
+    if isinstance(fields, list):
+        for index, name in enumerate(fields):
+            if isinstance(name, str) and name not in transform_names:
+                sink.add(
+                    _WIDGET_CONFIG,
+                    f"progress-bar detail_fields names an unregistered "
+                    f"transform '{name}'",
+                    index_path(child_path(widget.path, "detail_fields"), index),
+                )
     minimum = widget.config.get("min")
     maximum = widget.config.get("max")
     value = widget.config.get("value")
@@ -652,6 +665,10 @@ def build_app_construction_plan(
     pending_focus: list[tuple[str, str, str]] = []
     widget_plan: list[dict[str, Any]] = []
     view_plan: list[dict[str, Any]] = []
+    transform_names = (
+        _declaration_names(document.value, "transforms")
+        | settings.catalog.transform_types
+    )
 
     def plan_widget(
         value: Any,
@@ -704,7 +721,7 @@ def build_app_construction_plan(
             )
             widgets_by_id.setdefault(widget_id, planned)
             widgets_by_view.setdefault(view_name, []).append(widget_id)
-            _validate_progress_config(sink, planned)
+            _validate_progress_config(sink, planned, transform_names)
             _validate_container_vectors(sink, planned)
             _validate_tabs_config(sink, planned)
         widget_plan.append(

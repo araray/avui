@@ -190,6 +190,53 @@
     "AVUI-WID-045"
    ],
    "declaredDifferences": []
+  },
+  {
+   "domain": "progress-engine",
+   "path": "tests/golden/progress",
+   "format": "shared progress-engine fixture corpus (sample-ring eviction, detail fields, speed/eta parity fixtures at fixed fake-clock stamps) — one home, both runtimes replay the same JSONL",
+   "consumers": {
+    "cpp": "cpp/tests/widgets/test_progress_engine.cpp",
+    "python": "python/tests/test_progress_engine.py"
+   },
+   "requirements": [
+    "AVUI-OBS-025",
+    "AVUI-OBS-026",
+    "AVUI-OBS-027",
+    "AVUI-OBS-028"
+   ],
+   "declaredDifferences": []
+  },
+  {
+   "domain": "render-transforms",
+   "path": "cpp/tests/data/transforms",
+   "format": "shared pretty/traceback render-transform corpora (deep/wide/nested/atomic pretty fixtures; long-chain/group/noted/planted-secret traceback fixtures) — one home, both runtimes replay the same JSONL",
+   "consumers": {
+    "cpp": "cpp/tests/data/test_render_transforms.cpp",
+    "python": "python/tests/test_render_transforms.py"
+   },
+   "requirements": [
+    "AVUI-OBS-031",
+    "AVUI-OBS-032"
+   ],
+   "declaredDifferences": []
+  },
+  {
+   "domain": "observability-logging",
+   "path": "tests/observability",
+   "format": "shared logging-bridge corpus (category/prefix/bounds fixture records) — one home, both runtimes replay the same JSONL",
+   "consumers": {
+    "cpp": "cpp/tests/observability/test_logging_bridge.cpp",
+    "python": "python/tests/test_observability_logging_bridge.py"
+   },
+   "requirements": [
+    "AVUI-OBS-034",
+    "AVUI-OBS-035",
+    "AVUI-OBS-040"
+   ],
+   "declaredDifferences": [
+    "python/avui/observability/logging_bridge.py (Python ships the stdlib logging.Handler adapter because a stdlib logging module exists only there; C++ hosts bind the identical emit_log seam directly — AVUI-OBS-040, session.hpp:122)"
+   ]
   }
  ]
 }

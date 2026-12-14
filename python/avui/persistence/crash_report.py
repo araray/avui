@@ -16,8 +16,10 @@ from typing import Any, Final, cast
 
 from avui import __version__
 from avui.data.redaction import RedactionPolicy, Redactor
+from avui.data.transforms import TransformRegistry
 from avui.text import ControlPolicy, SanitizeOptions, sanitize
 
+from .export import ExportFormat
 from .storage import StoragePlatform, resolve_snapshot_paths
 
 
@@ -27,6 +29,7 @@ DEFAULT_MAX_CRASH_REPORT_BYTES: Final = 256 * 1024
 MAX_EXCEPTION_CHAIN: Final = 16
 MAX_RECENT_EVENTS: Final = 64
 MAX_TEXT_BYTES: Final = 4 * 1024
+CRASH_TRACEBACK_TRANSFORM: Final = "traceback"
 
 _DROP_CONTROLS = SanitizeOptions(control=ControlPolicy.DROP)
 
@@ -88,7 +91,7 @@ def _exception_record(error: BaseException) -> dict[str, object]:
     remediation = getattr(error, "remediation", None)
     context = getattr(error, "context", None)
     retry_safe = getattr(error, "retry_safe", None)
-    return {
+    record: dict[str, object] = {
         "type": _single_line(error.__class__.__name__, 256),
         "code": _single_line(code if code is not None else "runtime.failure", 256),
         "category": _single_line(
@@ -104,6 +107,10 @@ def _exception_record(error: BaseException) -> dict[str, object]:
         "remediation": _bounded_text(remediation) if remediation is not None else "",
         "sanitized": True,
     }
+    notes = getattr(error, "__notes__", ())
+    if notes:
+        record["notes"] = [_single_line(note, 256) for note in notes]
+    return record
 
 
 def _exception_chain(error: BaseException) -> list[dict[str, object]]:
@@ -342,15 +349,82 @@ def write_diagnostics_export(
     return selected
 
 
+def render_crash_chain(
+    report: Mapping[str, object],
+    registry: TransformRegistry | None = None,
+) -> str:
+    """Render the crash report's exception chain (OBS-037).
+
+    The chain is routed through the registered ``traceback`` transform so the
+    exported artifact and the displayed safe-mode surface share exactly one
+    renderer. There is no local fallback: when the transform is absent the
+    registry's typed ``transform.unknown`` failure surfaces as ValueError.
+    """
+
+    if not isinstance(report, Mapping):
+        raise ValueError("crash chain rendering requires a crash report object")
+    selected = (
+        TransformRegistry.with_builtins() if registry is None else registry
+    )
+    if not isinstance(selected, TransformRegistry):
+        raise TypeError("crash chain rendering requires a TransformRegistry")
+    chain = report.get("exceptionChain", [])
+    if not isinstance(chain, list):
+        chain = []
+    result = selected.apply(CRASH_TRACEBACK_TRANSFORM, chain)
+    if not result.ok:
+        raise ValueError(f"crash traceback rendering failed: {result.error}")
+    if not isinstance(result.value, str):
+        raise ValueError(
+            "crash traceback transform must render text, got "
+            f"{type(result.value).__name__}"
+        )
+    return result.value
+
+
+def write_crash_text_export(
+    path: str | os.PathLike[str],
+    report: Mapping[str, object],
+    registry: TransformRegistry | None = None,
+    *,
+    format: ExportFormat = ExportFormat.TEXT,
+    max_size_bytes: int = DEFAULT_MAX_CRASH_REPORT_BYTES,
+) -> Path:
+    """Write the crash chain as text or markdown (OBS-037).
+
+    Both sanctioned formats carry the identical ``render_crash_chain``
+    rendering — one renderer, one presentation — so the artifact equals
+    the displayed safe-mode surface byte-for-byte.
+    """
+
+    if not isinstance(format, ExportFormat):
+        raise TypeError("crash text export format must be an ExportFormat")
+    if format not in {ExportFormat.TEXT, ExportFormat.MARKDOWN}:
+        raise ValueError(
+            "crash text export supports only text and markdown formats"
+        )
+    if type(max_size_bytes) is not int or max_size_bytes <= 0:
+        raise ValueError("crash text export size ceiling must be positive")
+    payload = render_crash_chain(report, registry).encode("utf-8")
+    if len(payload) > max_size_bytes:
+        raise ValueError("crash text export exceeds the configured size ceiling")
+    selected = Path(path).expanduser().absolute()
+    _atomic_write(selected, payload)
+    return selected
+
+
 __all__ = [
     "CRASH_REPORT_SCHEMA",
+    "CRASH_TRACEBACK_TRANSFORM",
     "DEFAULT_MAX_CRASH_REPORT_BYTES",
     "DIAGNOSTICS_EXPORT_SCHEMA",
     "CrashReportSummary",
     "build_crash_report",
     "load_crash_report",
+    "render_crash_chain",
     "resolve_crash_report_path",
     "summarize_crash_report",
     "write_crash_report",
+    "write_crash_text_export",
     "write_diagnostics_export",
 ]

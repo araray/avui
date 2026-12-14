@@ -54,15 +54,18 @@ from avui.render import Painter, Style
 from avui.style import GlyphSet
 from avui.widget import (
     InvalidationClass,
+    LOADING_PLACEHOLDER,
     Property,
     PropertyDeclaration,
     PropertyError,
     PersistenceField,
+    SPINNER_TICK_MS,
     Widget,
     WidgetConfig,
     WidgetError,
 )
 
+from .spinner_catalog import DEFAULT_SPINNER_NAME, default_spinner_registry
 from .text import display_width, ellipsize, first_line
 
 
@@ -504,18 +507,193 @@ def _grid_placements_from_json(
 
 
 class _ClippedContainer(Container):
+    """Shared base of every container: child clipping plus the declarative
+    `loading` overlay (AVUI-WID-056).
+
+    The overlay is paint-only: children stay mounted, arranged, and live —
+    it neither unmounts nor mutates them, so input routing is untouched
+    by construction. Frames advance only through scoped scheduler ticks
+    and render statically (frame 0) under the reduced-motion
+    preference; `loading` off (the default) renders byte-identically
+    to the pre-overlay container.
+    """
+
     def __init__(self, config: WidgetConfig, *children: Widget) -> None:
         super().__init__(*children, _config=config)
+        self._loading = Property(
+            self.properties,
+            "loading",
+            PropertyDeclaration(
+                bool,
+                False,
+                invalidation=InvalidationClass.PAINT,
+                config_eligible=True,
+            ),
+        )
+        self._spinner = Property(
+            self.properties,
+            "spinner",
+            PropertyDeclaration(
+                str,
+                DEFAULT_SPINNER_NAME,
+                normalize=self._normalize_spinner,
+                invalidation=InvalidationClass.PAINT,
+                config_eligible=True,
+            ),
+        )
+        self._suspended = False
+        self._loading_phase = 0
+        self._loading_scheduler = None
+        self._loading_timer = 0
+        self._loading.add_observer(self._sync_loading_timer)
+
+    @property
+    def loading(self) -> bool:
+        return self._loading.get()
+
+    def set_loading(self, value: bool) -> bool:
+        return self._loading.set(value)
+
+    @property
+    def spinner(self) -> str:
+        return self._spinner.get()
+
+    def set_spinner(self, value: str) -> bool:
+        return self._spinner.set(value)
+
+    @property
+    def loading_phase(self) -> int:
+        return self._loading_phase
+
+    @property
+    def loading_armed(self) -> bool:
+        return self._loading_timer != 0
+
+    def _normalize_spinner(self, value: str) -> str:
+        if not isinstance(value, str) or not value:
+            raise PropertyError("container.spinner: expected a spinner name")
+        if default_spinner_registry().lookup(value) is None:
+            raise PropertyError(
+                f"container.spinner: no registered spinner named {value!r}"
+            )
+        return value
+
+    def _overlay_frame(self) -> str | None:
+        """The overlay frame; None when the overlay is off (WID-056)."""
+        if not self._loading.get():
+            return None
+        registry = default_spinner_registry()
+        spec = registry.lookup(self._spinner.get())
+        if spec is None:
+            return None
+        scheduler = self.tree.scheduler if self.tree is not None else None
+        if scheduler is not None and scheduler.reduced_motion:
+            return spec.frames[0]
+        return registry.frame_at(self._spinner.get(), self._loading_phase)
+
+    def _sync_loading_timer(self, _old: bool, _new: bool) -> None:
+        self._loading_phase = 0
+        self._update_loading_timer()
+
+    def _update_loading_timer(self) -> None:
+        scheduler = self.tree.scheduler if self.tree is not None else None
+        wanted = (
+            self.mounted
+            and not self._suspended
+            and self._loading.get()
+            and scheduler is not None
+            and not scheduler.reduced_motion
+            and default_spinner_registry().lookup(self._spinner.get())
+            is not None
+        )
+        if wanted and self._loading_timer == 0:
+            assert scheduler is not None
+            reference = weakref.ref(self)
+
+            def tick() -> None:
+                owner = reference()
+                if owner is not None:
+                    owner._loading_tick()
+
+            self._loading_scheduler = scheduler
+            self._loading_timer = scheduler.call_every(
+                SPINNER_TICK_MS, tick, self.widget_scope
+            )
+        elif not wanted:
+            self._cancel_loading_timer()
+
+    def _cancel_loading_timer(self) -> None:
+        scheduler, self._loading_scheduler = self._loading_scheduler, None
+        timer, self._loading_timer = self._loading_timer, 0
+        if timer and scheduler is not None:
+            scheduler.cancel(timer)
+
+    def _loading_tick(self) -> None:
+        scheduler = self.tree.scheduler if self.tree is not None else None
+        if not self.mounted or scheduler is None:
+            return
+        registry = default_spinner_registry()
+        spec = registry.lookup(self._spinner.get())
+        if scheduler.reduced_motion or spec is None:
+            # Self-heal: stop ticking and repaint the static marker.
+            self._update_loading_timer()
+            self.mark_content_paint_invalidated()
+            return
+        cycle = len(spec.frames) * spec.interval_frames
+        self._loading_phase = (self._loading_phase + 1) % cycle
+        self.mark_content_paint_invalidated()
+
+    def _paint_loading_overlay(self, painter: Painter) -> None:
+        frame = self._overlay_frame()
+        if frame is None:
+            return
+        marker = f"{frame} {LOADING_PLACEHOLDER}"
+        painter.write_text(self.content_rect.origin, marker, self.resolved_style())
 
     def paint_children(self, painter: Painter) -> None:
         if not self.clips_children:
             for child in self.children:
                 child.paint(painter)
+            self._paint_loading_overlay(painter)
             return
         clipped = painter.sub_painter(self.content_rect)
         for child in self.children:
             child.paint(clipped)
         painter.absorb_dropped(clipped.dropped_writes)
+        self._paint_loading_overlay(painter)
+
+    def _run_hook(self, kind: str) -> None:
+        # Container subclasses override the lifecycle hooks without always
+        # chaining, so the overlay timer re-arms from the shared
+        # dispatch point (file 16 §16.3 six re-arm hooks).
+        super()._run_hook(kind)
+        if kind in ("mount", "resume"):
+            self._suspended = False
+            self._update_loading_timer()
+        elif kind == "suspend":
+            self._suspended = True
+            self._update_loading_timer()
+        elif kind == "unmount":
+            self._cancel_loading_timer()
+
+    def on_reduced_motion_changed(self, enabled: bool) -> None:
+        del enabled
+        self._update_loading_timer()
+
+    def on_dispose(self) -> None:
+        errors: list[BaseException] = []
+        try:
+            self._cancel_loading_timer()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("container disposal failed", errors)
 
 
 class Stack(_ClippedContainer):

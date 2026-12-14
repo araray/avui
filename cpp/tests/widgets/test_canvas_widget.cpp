@@ -209,7 +209,8 @@ TEST(CanvasWidget, InCodeCallbackIsNotSerializedAndPaintIsIdempotent) {
         std::move(metadata));
 
     ASSERT_EQ(widget.properties().property_names(),
-              (std::vector<std::string>{"renderer"}));
+              (std::vector<std::string>{"animated_loading", "renderer",
+                                         "spinner"}));
     const PropertyBase* property = widget.properties().find("renderer");
     ASSERT_NE(property, nullptr);
     EXPECT_TRUE(property->config_eligible());

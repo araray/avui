@@ -16,6 +16,9 @@
 namespace avui::widgets {
 namespace {
 
+constexpr std::size_t kSampleRingSize = 64;
+constexpr std::size_t kMaxDetailFields = 4;
+
 void require_finite(double value, std::string_view property) {
     if (!std::isfinite(value)) {
         throw PropertyError("progress-bar." + std::string(property) +
@@ -31,6 +34,32 @@ std::string json_display(const nlohmann::json& value) {
         return "";
     }
     return value.dump();
+}
+
+// Pure speed derivation over the bounded sample ring (OBS-028): raw slope of
+// the first/last committed samples, in value units per millisecond.
+double speed_from_samples(
+    const std::vector<std::pair<std::int64_t, double>>& samples) {
+    if (samples.size() < 2) {
+        return 0.0;
+    }
+    const auto& first = samples.front();
+    const auto& last = samples.back();
+    const double span_ms = static_cast<double>(last.first - first.first);
+    if (span_ms <= 0.0) {
+        return 0.0;
+    }
+    return (last.second - first.second) / span_ms;
+}
+
+// Pure ETA derivation (OBS-028): null when indeterminate, finished, or the
+// speed carries no forward information.
+std::optional<double> eta_ms_from(double value, double maximum, double speed,
+                                  bool indeterminate) {
+    if (indeterminate || value >= maximum || speed <= 0.0) {
+        return std::nullopt;
+    }
+    return (maximum - value) / speed;
 }
 
 } // namespace
@@ -119,6 +148,16 @@ ProgressBar::ProgressBar(WidgetConfig config)
           d.config_eligible = true;
           return d;
       }()),
+      detail_fields_(&properties(), "detail_fields", [] {
+          PropertyDeclaration<nlohmann::json> d;
+          d.initial = nlohmann::json::array();
+          d.invalidation = InvalidationClass::Measure;
+          d.normalize = [](const nlohmann::json& value) {
+              return normalize_detail_fields(value);
+          };
+          d.config_eligible = true;
+          return d;
+      }()),
       orientation_(&properties(), "orientation", [] {
           PropertyDeclaration<std::string> d;
           d.initial = "horizontal";
@@ -137,10 +176,12 @@ ProgressBar::ProgressBar(WidgetConfig config)
     declare_interaction_dimension("indeterminate",
                                   {"determinate", "indeterminate"},
                                   "determinate");
-    min_.add_observer(
-        [this](const double&, const double&) { reconcile_value(); });
-    max_.add_observer(
-        [this](const double&, const double&) { reconcile_value(); });
+    min_.add_observer([this](const double&, const double&) {
+        reconcile_after_range_change();
+    });
+    max_.add_observer([this](const double&, const double&) {
+        reconcile_after_range_change();
+    });
     clamp_policy_.add_observer(
         [this](const std::string&, const std::string& next) {
             clamp_policy_value_ = next == "error"
@@ -189,6 +230,11 @@ double ProgressBar::normalize_value(double next) const {
 
 void ProgressBar::reconcile_value() { value_.set(value_.get()); }
 
+void ProgressBar::reconcile_after_range_change() {
+    reset_progress_history();
+    reconcile_value();
+}
+
 void ProgressBar::set_range(double next_min, double next_max) {
     require_finite(next_min, "min");
     require_finite(next_max, "max");
@@ -219,6 +265,145 @@ std::string ProgressBar::compact_number(double value) {
     std::ostringstream out;
     out << std::setprecision(12) << value;
     return out.str();
+}
+
+nlohmann::json ProgressBar::normalize_detail_fields(
+    const nlohmann::json& value) {
+    if (!value.is_array()) {
+        throw PropertyError(
+            "progress-bar.detail_fields: expected a list of transform "
+            "names");
+    }
+    if (value.size() > kMaxDetailFields) {
+        throw PropertyError("progress-bar.detail_fields: at most " +
+                            std::to_string(kMaxDetailFields) +
+                            " fields are allowed");
+    }
+    for (const auto& item : value) {
+        if (!item.is_string() || item.get_ref<const std::string&>().empty()) {
+            throw PropertyError(
+                "progress-bar.detail_fields: expected non-empty transform "
+                "names");
+        }
+    }
+    return value;
+}
+
+bool ProgressBar::set_value(double value) {
+    const bool committed = value_.set(value);
+    if (committed) {
+        record_sample();
+    }
+    return committed;
+}
+
+std::vector<std::string> ProgressBar::detail_fields() const {
+    std::vector<std::string> names;
+    for (const auto& item : detail_fields_.get()) {
+        names.push_back(item.get<std::string>());
+    }
+    return names;
+}
+
+bool ProgressBar::set_detail_fields(std::vector<std::string> value) {
+    nlohmann::json items = nlohmann::json::array();
+    for (auto& item : value) {
+        items.push_back(std::move(item));
+    }
+    return detail_fields_.set(std::move(items));
+}
+
+std::optional<std::int64_t> ProgressBar::clock_now_ms() const {
+    Scheduler* scheduler =
+        tree() != nullptr ? tree()->scheduler() : nullptr;
+    if (scheduler == nullptr) {
+        return std::nullopt;
+    }
+    return scheduler->now_ms();
+}
+
+void ProgressBar::record_sample() {
+    const std::optional<std::int64_t> stamp = clock_now_ms();
+    if (!stamp.has_value()) {
+        return;
+    }
+    sample_ring_.emplace_back(*stamp, value_.get());
+    if (sample_ring_.size() > kSampleRingSize) {
+        sample_ring_.erase(sample_ring_.begin());
+        ++samples_evicted_;
+    }
+}
+
+void ProgressBar::reset_progress_history() {
+    sample_ring_.clear();
+    progress_start_ms_ = clock_now_ms();
+}
+
+nlohmann::json ProgressBar::progress_record() const {
+    const double speed = speed_from_samples(sample_ring_);
+    const double current = value_.get();
+    const double maximum = max_.get();
+    const bool indeterminate = indeterminate_.get();
+    const std::optional<std::int64_t> start = progress_start_ms_;
+    const std::optional<std::int64_t> now = clock_now_ms();
+    double elapsed_ms = 0.0;
+    if (start.has_value() && now.has_value()) {
+        elapsed_ms = std::max(0.0, static_cast<double>(*now - *start));
+    }
+    const std::optional<double> eta =
+        eta_ms_from(current, maximum, speed, indeterminate);
+    nlohmann::json record = nlohmann::json::object();
+    record["value"] = current;
+    record["minimum"] = min_.get();
+    record["maximum"] = maximum;
+    record["indeterminate"] = indeterminate;
+    record["elapsed_ms"] = elapsed_ms;
+    record["speed"] = speed;
+    record["eta_ms"] = eta.has_value() ? nlohmann::json(*eta)
+                                      : nlohmann::json(nullptr);
+    return record;
+}
+
+std::string ProgressBar::detail_composition(nlohmann::json* errors) const {
+    const nlohmann::json fields = detail_fields_.get();
+    if (errors != nullptr) {
+        *errors = nlohmann::json(nullptr);
+    }
+    if (fields.empty() || indeterminate_.get()) {
+        return std::string();
+    }
+    const data::TransformRegistry* transforms =
+        tree() != nullptr ? tree()->transform_registry() : nullptr;
+    const nlohmann::json record = progress_record();
+    std::vector<std::string> segments;
+    nlohmann::json error_list = nlohmann::json::array();
+    for (const auto& name : fields) {
+        const std::string field = name.get<std::string>();
+        if (transforms == nullptr) {
+            segments.push_back("(format error)");
+            error_list.push_back("detail field '" + field +
+                                 "' has no transform registry");
+            continue;
+        }
+        const data::TransformResult result = transforms->apply(field, record);
+        if (!result.ok) {
+            segments.push_back("(format error)");
+            error_list.push_back(result.error);
+            continue;
+        }
+        segments.push_back(json_display(result.value));
+    }
+    std::string line;
+    for (std::size_t index = 0; index < segments.size(); ++index) {
+        if (index != 0) {
+            line += ' ';
+        }
+        line += segments[index];
+    }
+    if (errors != nullptr && !error_list.empty()) {
+        *errors = error_list;
+    }
+    return line;
 }
 
 std::string ProgressBar::formatted_value(std::string* error) const {
@@ -270,7 +455,8 @@ std::string ProgressBar::visual_text(bool reduced_motion) const {
         }
         return text;
     }
-    const std::string value_text = formatted_value();
+    const std::string detail = detail_composition(nullptr);
+    const std::string value_text = detail.empty() ? formatted_value() : detail;
     return label_.get().empty() ? value_text
                                 : label_.get() + " " + value_text;
 }
@@ -379,7 +565,10 @@ void ProgressBar::animation_tick() {
     mark_content_paint_invalidated();
 }
 
-void ProgressBar::on_mount() { update_animation_timer(); }
+void ProgressBar::on_mount() {
+    progress_start_ms_ = clock_now_ms();
+    update_animation_timer();
+}
 
 void ProgressBar::on_unmount() { cancel_animation_timer(); }
 
@@ -405,6 +594,8 @@ nlohmann::json ProgressBar::inspect() const {
     nlohmann::json out = DataWidget::inspect();
     std::string format_error;
     const std::string formatted = formatted_value(&format_error);
+    nlohmann::json detail_errors = nlohmann::json(nullptr);
+    (void)detail_composition(&detail_errors);
     out["accessibility"] = {{"role", "progressbar"},
                             {"value_text", accessible_value_text()}};
     out["progress_bar"] = {
@@ -418,6 +609,10 @@ nlohmann::json ProgressBar::inspect() const {
         {"formatter_error", format_error.empty()
                                 ? nlohmann::json(nullptr)
                                 : nlohmann::json(format_error)},
+        {"detail_fields", detail_fields_.get()},
+        {"detail_errors", detail_errors},
+        {"sample_count", sample_ring_.size()},
+        {"samples_evicted", samples_evicted_},
         {"clamp_policy", clamp_policy_.get()},
         {"orientation", orientation_.get()},
         {"animation_phase", animation_phase_},

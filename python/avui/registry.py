@@ -153,6 +153,12 @@ _TRANSFORMS = tuple(
         "filter",
         "project",
         "not",
+        "progress.count",
+        "progress.ratio",
+        "progress.elapsed",
+        "progress.eta",
+        "progress.speed",
+        "progress.size",
     )
 )
 

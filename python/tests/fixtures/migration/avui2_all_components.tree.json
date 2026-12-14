@@ -46,6 +46,7 @@
             "x-avui2-visible": true
           },
           {
+            "animated_loading": false,
             "empty_text": "(empty)",
             "filter": "",
             "filter_case": "smart",
@@ -57,6 +58,7 @@
             "selection": "multi",
             "show_count": false,
             "sort": "none",
+            "spinner": "dots",
             "tags": ["services"],
             "type": "list-view",
             "x-avui2-background-color": "DEFAULT",
@@ -70,7 +72,9 @@
             "x-avui2-visible": true
           },
           {
+            "animated_loading": false,
             "clamp_policy": "clamp",
+            "detail_fields": [],
             "formatter": "",
             "id": "capacity",
             "indeterminate": false,
@@ -78,6 +82,7 @@
             "max": 200,
             "min": 0,
             "orientation": "horizontal",
+            "spinner": "dots",
             "tags": ["capacity"],
             "type": "progress-bar",
             "value": 125,
@@ -90,6 +95,7 @@
             "x-avui2-visible": true
           },
           {
+            "animated_loading": false,
             "columns": [],
             "extra_cells": "ignore",
             "filter_mode": "substring",
@@ -103,6 +109,7 @@
             "selection": "row",
             "show_counts": false,
             "sort": [],
+            "spinner": "dots",
             "tags": ["jobs"],
             "type": "table",
             "x-avui2-background-color": "DEFAULT",
@@ -118,6 +125,7 @@
           },
           {
             "align": "left",
+            "animated_loading": false,
             "follow": false,
             "highlight": [],
             "id": "notes",
@@ -125,6 +133,7 @@
             "model": "model:notes-model",
             "parse_ansi": false,
             "selectable": true,
+            "spinner": "dots",
             "tags": ["notes"],
             "type": "text-view",
             "wrap": "word",
@@ -141,6 +150,8 @@
         "cross_fill": true,
         "gap": 1,
         "id": "full_window-content",
+        "loading": false,
+        "spinner": "dots",
         "tracks": [
           "cells(1)",
           "cells(1)",
@@ -154,7 +165,9 @@
     ],
     "footer": "",
     "id": "full_window-frame",
+    "loading": false,
     "padding": 0,
+    "spinner": "dots",
     "tags": ["legacy-gallery"],
     "title": "AVUI2 component gallery",
     "type": "frame"

@@ -428,7 +428,13 @@ def test_properties_owned_model_labels_and_malformed_lazy_hint_are_total() -> No
     view = TreeView(WidgetConfig("owned"), "slug")
     assert view.owns_model
     assert view.model.node_key_field == "slug"
-    assert view.properties.property_names == ("connectors", "indent", "lazy")
+    assert view.properties.property_names == (
+        "animated_loading",
+        "connectors",
+        "indent",
+        "lazy",
+        "spinner",
+    )
     with pytest.raises(PropertyError, match=r"\[1, 16\]"):
         view.set_indent(0)
     with pytest.raises(PropertyError, match=r"\[1, 16\]"):

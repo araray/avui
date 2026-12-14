@@ -795,8 +795,9 @@ TEST(MarkdownView, WidgetShapeSchemaAndIntrospectionMatchTheCatalog) {
     markdown_view view(config("shape"));
     EXPECT_EQ(view.properties().property_names(),
               (std::vector<std::string>{
-                  "align", "anchors", "follow", "highlight_theme",
-                  "line_numbers", "max_blocks", "parse_ansi", "selectable",
+                  "align", "anchors", "animated_loading", "follow",
+                  "highlight_theme", "line_numbers", "max_blocks",
+                  "parse_ansi", "selectable", "spinner",
                   "toc", "wrap"}));
     const std::vector<std::string> parts = view.style_parts();
     ASSERT_GE(parts.size(), 12u);
@@ -849,7 +850,8 @@ TEST(MarkdownView, WidgetShapeSchemaAndIntrospectionMatchTheCatalog) {
               (std::set<std::string>{
                   "type", "id", "tags", "classes", "constraints", "style",
                   "theme", "source", "wrap", "max_blocks", "toc", "anchors",
-                  "follow", "highlight_theme"}));
+                  "follow", "highlight_theme", "animated_loading",
+                  "spinner"}));
     EXPECT_EQ(schema.at("properties").at("max_blocks"),
               (nlohmann::json{{"type", "integer"},
                                {"minimum", 16},

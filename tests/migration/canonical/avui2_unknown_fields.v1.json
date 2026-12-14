@@ -127,7 +127,9 @@
                   }
                 },
                 {
+                  "animated_loading": false,
                   "clamp_policy": "clamp",
+                  "detail_fields": [],
                   "formatter": "",
                   "id": "load",
                   "indeterminate": false,
@@ -135,6 +137,7 @@
                   "max": 100,
                   "min": 0,
                   "orientation": "horizontal",
+                  "spinner": "dots",
                   "type": "progress-bar",
                   "value": 0,
                   "x-avui2-position": [
@@ -147,6 +150,7 @@
                   ]
                 },
                 {
+                  "animated_loading": false,
                   "columns": [],
                   "extra_cells": "ignore",
                   "filter_mode": "substring",
@@ -160,6 +164,7 @@
                   "selection": "row",
                   "show_counts": false,
                   "sort": [],
+                  "spinner": "dots",
                   "type": "table",
                   "x-avui2-filters": {
                     "state": "running"
@@ -177,6 +182,7 @@
                 },
                 {
                   "align": "left",
+                  "animated_loading": false,
                   "follow": false,
                   "highlight": [],
                   "id": "notes",
@@ -184,6 +190,7 @@
                   "model": "model:notes-model",
                   "parse_ansi": false,
                   "selectable": true,
+                  "spinner": "dots",
                   "type": "text-view",
                   "wrap": "word",
                   "x-avui2-position": [
@@ -199,6 +206,8 @@
               "cross_fill": true,
               "gap": 1,
               "id": "probe-content",
+              "loading": false,
+              "spinner": "dots",
               "tracks": [
                 "cells(1)",
                 "cells(1)",
@@ -210,7 +219,9 @@
           ],
           "footer": "",
           "id": "probe-frame",
+          "loading": false,
           "padding": 0,
+          "spinner": "dots",
           "title": "Unknown Field Probe",
           "type": "frame"
         }

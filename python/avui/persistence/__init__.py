@@ -43,14 +43,17 @@ from .capture import (
 )
 from .crash_report import (
     CRASH_REPORT_SCHEMA,
+    CRASH_TRACEBACK_TRANSFORM,
     DEFAULT_MAX_CRASH_REPORT_BYTES,
     DIAGNOSTICS_EXPORT_SCHEMA,
     CrashReportSummary,
     build_crash_report,
     load_crash_report,
+    render_crash_chain,
     resolve_crash_report_path,
     summarize_crash_report,
     write_crash_report,
+    write_crash_text_export,
     write_diagnostics_export,
 )
 from .migration import (
@@ -150,6 +153,7 @@ __all__ = [
     "WIDGET_STATE_SECTION",
     "WIDGET_STATE_SECTION_VERSION",
     "CRASH_REPORT_SCHEMA",
+    "CRASH_TRACEBACK_TRANSFORM",
     "DEFAULT_MAX_CRASH_REPORT_BYTES",
     "DEFAULT_MAX_RECORDING_BYTES",
     "DEFAULT_MAX_SNAPSHOT_BYTES",
@@ -252,6 +256,7 @@ __all__ = [
     "load_crash_report",
     "load_recording",
     "plan_restore",
+    "render_crash_chain",
     "resolve_snapshot_paths",
     "resolve_crash_report_path",
     "replay_recording",
@@ -259,5 +264,6 @@ __all__ = [
     "validate_declared_value",
     "verify_recording",
     "write_crash_report",
+    "write_crash_text_export",
     "write_diagnostics_export",
 ]

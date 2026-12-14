@@ -667,8 +667,27 @@ nlohmann::json construction_declarations(const SourceDocument& document) {
 }
 
 void validate_progress_config(DiagnosticSink& sink,
-                              const PlannedWidget& widget) {
-    if (widget.type != "progress-bar" || !widget.config.is_object()) {
+                              const PlannedWidget& widget,
+                              const std::set<std::string>& transform_names) {
+    if (widget.type != "progress-bar") {
+        return;
+    }
+    const auto fields = widget.config.find("detail_fields");
+    if (fields != widget.config.end() && fields->is_array()) {
+        for (std::size_t index = 0; index < fields->size(); ++index) {
+            const auto& name = (*fields)[index];
+            if (name.is_string() &&
+                transform_names.find(name.get<std::string>()) ==
+                    transform_names.end()) {
+                sink.add(kWidgetConfigCode,
+                         "progress-bar detail_fields names an unregistered "
+                         "transform '" + name.get<std::string>() + "'",
+                         index_path(child_path(widget.path, "detail_fields"),
+                         index));
+            }
+        }
+    }
+    if (!widget.config.is_object()) {
         return;
     }
     const auto minimum = widget.config.find("min");
@@ -757,6 +776,17 @@ build_app_construction_plan(SourceDocument document,
     std::vector<PendingFocus> pending_focus;
     nlohmann::json widget_plan = nlohmann::json::array();
     nlohmann::json view_plan = nlohmann::json::array();
+    // Registered transforms plus any document-declared transform names, for
+    // progress-bar detail_fields registration checks.
+    std::set<std::string> transform_names = options.catalog.transform_types;
+    const auto declared_transforms = document.value.find("transforms");
+    if (declared_transforms != document.value.end() &&
+        declared_transforms->is_object()) {
+        for (auto entry = declared_transforms->begin();
+             entry != declared_transforms->end(); ++entry) {
+            transform_names.insert(entry.key());
+        }
+    }
 
     std::function<void(const nlohmann::json&, const std::string&,
                        const std::string&, std::optional<std::string>,
@@ -796,7 +826,7 @@ build_app_construction_plan(SourceDocument document,
             PlannedWidget planned{id, type, view, path, focusable, config};
             widgets_by_id.emplace(id, planned);
             widgets_by_view[view].push_back(id);
-            validate_progress_config(sink, planned);
+            validate_progress_config(sink, planned, transform_names);
             validate_container_vectors(sink, planned);
             validate_tabs_config(sink, planned);
         }

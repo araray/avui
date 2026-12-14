@@ -6,7 +6,9 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <avui/runtime/scheduler.hpp>
@@ -28,6 +30,9 @@ class ProgressBar final : public DataWidget {
     Property<bool>& indeterminate_property() { return indeterminate_; }
     Property<std::string>& label_property() { return label_; }
     Property<std::string>& formatter_property() { return formatter_; }
+    Property<nlohmann::json>& detail_fields_property() {
+        return detail_fields_;
+    }
     Property<std::string>& clamp_policy_property() { return clamp_policy_; }
     Property<std::string>& orientation_property() { return orientation_; }
 
@@ -37,7 +42,9 @@ class ProgressBar final : public DataWidget {
     void set_min(double value) { min_.set(value); }
     void set_max(double value) { max_.set(value); }
     void set_range(double min, double max);
-    void set_value(double value) { value_.set(value); }
+    // Returns whether the assignment committed; committed values append a
+    // (timestamp, value) sample to the bounded ring (OBS-025).
+    bool set_value(double value);
 
     bool indeterminate() const { return indeterminate_.get(); }
     void set_indeterminate(bool value) { indeterminate_.set(value); }
@@ -45,6 +52,14 @@ class ProgressBar final : public DataWidget {
     void set_label(std::string value) { label_.set(std::move(value)); }
     const std::string& formatter() const { return formatter_.get(); }
     void set_formatter(std::string value) { formatter_.set(std::move(value)); }
+    std::vector<std::string> detail_fields() const;
+    bool set_detail_fields(std::vector<std::string> value);
+
+    // The bounded progress record consumed by the progress.* transforms
+    // (OBS-026/028): value/minimum/maximum/indeterminate/elapsed_ms/
+    // speed/eta_ms, derived purely from committed samples and the
+    // scheduler clock.
+    nlohmann::json progress_record() const;
 
     ProgressClampPolicy clamp_policy() const { return clamp_policy_value_; }
     void set_clamp_policy(ProgressClampPolicy policy);
@@ -76,12 +91,19 @@ class ProgressBar final : public DataWidget {
   private:
     static WidgetConfig progress_config(WidgetConfig config);
     static std::string compact_number(double value);
+    static nlohmann::json normalize_detail_fields(
+        const nlohmann::json& value);
     double normalize_value(double value) const;
     void reconcile_value();
+    void reconcile_after_range_change();
     void update_animation_timer();
     void cancel_animation_timer();
     void animation_tick();
     std::string visual_text(bool reduced_motion) const;
+    std::optional<std::int64_t> clock_now_ms() const;
+    void record_sample();
+    void reset_progress_history();
+    std::string detail_composition(nlohmann::json* errors) const;
 
     Property<double> min_;
     Property<double> max_;
@@ -90,6 +112,7 @@ class ProgressBar final : public DataWidget {
     Property<bool> indeterminate_;
     Property<std::string> label_;
     Property<std::string> formatter_;
+    Property<nlohmann::json> detail_fields_;
     Property<std::string> orientation_;
 
     ProgressClampPolicy clamp_policy_value_ = ProgressClampPolicy::Clamp;
@@ -97,6 +120,9 @@ class ProgressBar final : public DataWidget {
     std::uint32_t animation_phase_ = 0;
     Scheduler* animation_scheduler_ = nullptr;
     Scheduler::TimerId animation_timer_ = 0;
+    std::vector<std::pair<std::int64_t, double>> sample_ring_;
+    std::uint64_t samples_evicted_ = 0;
+    std::optional<std::int64_t> progress_start_ms_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 

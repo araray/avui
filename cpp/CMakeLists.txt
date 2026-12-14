@@ -273,6 +273,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/widgets/model_export.cpp
     src/widgets/progress_bar.cpp
     src/widgets/status_surfaces.cpp
+    src/widgets/spinner_catalog.cpp
     src/widgets/canvas_widget.cpp
     src/widgets/dev_inspector.cpp
     src/widgets/text_input.cpp

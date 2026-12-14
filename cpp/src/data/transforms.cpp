@@ -6,8 +6,13 @@
 #include <cctype>
 #include <cmath>
 #include <ctime>
+#include <iomanip>
 #include <limits>
+#include <sstream>
 #include <system_error>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include <avui/data/models.hpp> // json_type_name / json_path_get / split_path
 #include <avui/data/regex_lite.hpp>
@@ -307,6 +312,626 @@ std::string arg_string(const json& args, std::string_view key) {
     return it != args.end() && it->is_string() ? it->get<std::string>() : "";
 }
 
+// --- render transforms (16.4; OBS-031/032) --------------------------
+// Deterministic, monochrome, type-tagged renderers over JSON-shaped data.
+// Every elision is a visible marker, never a silent truncation (DP-05);
+// both render only what the capture/ingestion path already sanitized
+// (invariant 9: never widens trust).
+
+constexpr std::size_t kPrettyDepth = 8;
+constexpr std::size_t kPrettyBreadth = 32;
+constexpr std::size_t kTracebackChain = 16;
+constexpr std::size_t kTracebackFrames = 32;
+constexpr std::size_t kTracebackFramesEdge = 16;
+constexpr std::size_t kTracebackLocals = 10;
+constexpr std::size_t kTracebackLocalBytes = 80;
+
+std::string display_bounded(std::string_view text, std::size_t maximum) {
+    if (text.size() <= maximum) {
+        return std::string(text);
+    }
+    std::string clipped(text.substr(0, maximum - 3));
+    while (!clipped.empty() &&
+           (static_cast<unsigned char>(clipped.back()) & 0xC0) == 0x80) {
+        clipped.pop_back();
+    }
+    if (!clipped.empty() &&
+        static_cast<unsigned char>(clipped.back()) >= 0xC0) {
+        clipped.pop_back();
+    }
+    return clipped + "…";
+}
+
+std::string pretty_escape(std::string_view text) {
+    std::string out = "\"";
+    for (const char c : text) {
+        const unsigned char byte = static_cast<unsigned char>(c);
+        if (byte >= 0x80) {
+            out += c;
+            continue;
+        }
+        switch (byte) {
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            if (byte < 0x20 || byte == 0x7F) {
+                continue;
+            }
+            out += c;
+        }
+    }
+    out += "\"";
+    return out;
+}
+
+bool pretty_scalar(const json& value, std::string& out) {
+    if (value.is_null()) {
+        out = "null";
+        return true;
+    }
+    if (value.is_boolean()) {
+        out = value.get<bool>() ? "bool true" : "bool false";
+        return true;
+    }
+    if (value.is_number_unsigned()) {
+        out = "int " + std::to_string(value.get<std::uint64_t>());
+        return true;
+    }
+    if (value.is_number_integer()) {
+        out = "int " + std::to_string(value.get<std::int64_t>());
+        return true;
+    }
+    if (value.is_number_float()) {
+        out = "float " + value.dump();
+        return true;
+    }
+    if (value.is_string()) {
+        out = "string " + pretty_escape(value.get<std::string>());
+        return true;
+    }
+    return false;
+}
+
+void pretty_render(const json& value, std::size_t depth,
+                  const std::string& label, std::vector<std::string>& lines,
+                  std::unordered_set<const json*>& active) {
+    std::string scalar;
+    if (pretty_scalar(value, scalar)) {
+        lines.push_back(label + scalar);
+        return;
+    }
+    const bool is_array = value.is_array();
+    const std::string tag = is_array ? "array" : "object";
+    if (active.count(&value) != 0) {
+        lines.push_back(label + "(repeat)");
+        return;
+    }
+    if (depth >= kPrettyDepth) {
+        lines.push_back(label + tag + " …");
+        return;
+    }
+    active.insert(&value);
+    struct Child {
+        std::string label;
+        const json* value;
+    };
+    std::vector<Child> children;
+    if (is_array) {
+        children.reserve(value.size());
+        for (std::size_t index = 0; index < value.size(); ++index) {
+            children.push_back(
+                {"[" + std::to_string(index) + "] ", &value[index]});
+        }
+    } else {
+        children.reserve(value.size());
+        for (auto item = value.begin(); item != value.end(); ++item) {
+            children.push_back({item.key() + ": ", &(*item)});
+        }
+    }
+    lines.push_back(label + tag + " (" + std::to_string(children.size()) +
+                    ")");
+    const std::string child_indent((depth + 1) * 2, ' ');
+    const std::size_t shown =
+        children.size() < kPrettyBreadth ? children.size() : kPrettyBreadth;
+    for (std::size_t index = 0; index < shown; ++index) {
+        pretty_render(*children[index].value, depth + 1,
+                     child_indent + children[index].label, lines, active);
+    }
+    const std::size_t hidden = children.size() - shown;
+    if (hidden > 0) {
+        lines.push_back(child_indent + "… +" + std::to_string(hidden) +
+                        " more");
+    }
+}
+
+std::string traceback_flat_line(std::string_view value) {
+    std::string out;
+    out.reserve(value.size());
+    for (const char c : value) {
+        if (c == '\r' || c == '\n') {
+            out += ' ';
+        } else {
+            out += c;
+        }
+    }
+    return out;
+}
+
+std::string traceback_scalar_text(const json& value) {
+    if (value.is_null()) {
+        return "null";
+    }
+    if (value.is_boolean()) {
+        return value.get<bool>() ? "true" : "false";
+    }
+    if (value.is_number_unsigned()) {
+        return std::to_string(value.get<std::uint64_t>());
+    }
+    if (value.is_number_integer()) {
+        return std::to_string(value.get<std::int64_t>());
+    }
+    if (value.is_number_float()) {
+        return value.dump();
+    }
+    return pretty_escape(value.get<std::string>());
+}
+
+std::string traceback_check_scalars(const json& mapping, std::size_t index,
+                                   std::string_view key) {
+    const std::string prefix =
+        "transform.type: traceback record " + std::to_string(index);
+    if (!mapping.is_object()) {
+        return prefix + " key '" + std::string(key) +
+               "' must be an object";
+    }
+    for (const auto& item : mapping.items()) {
+        const json& item_value = item.value();
+        if (!(item_value.is_null() || item_value.is_boolean() ||
+              item_value.is_number() || item_value.is_string())) {
+            return prefix + " '" + std::string(key) +
+                   "' values must be scalars";
+        }
+    }
+    return "";
+}
+
+std::string traceback_check_frames(const json& frames, std::size_t index) {
+    const std::string prefix =
+        "transform.type: traceback frame of record " + std::to_string(index);
+    if (!frames.is_array()) {
+        return "transform.type: traceback record " + std::to_string(index) +
+               " key 'frames' must be an array";
+    }
+    for (const auto& frame : frames) {
+        if (!frame.is_object()) {
+            return prefix + " must be an object";
+        }
+        for (const auto& item : frame.items()) {
+            if (item.key() != "location" && item.key() != "function" &&
+                item.key() != "locals") {
+                return prefix + " has unknown key '" + item.key() + "'";
+            }
+        }
+        for (const char* key : {"location", "function"}) {
+            const auto it = frame.find(key);
+            if (it != frame.end() && !it->is_string()) {
+                return prefix + " key '" + std::string(key) +
+                       "' must be a string";
+            }
+        }
+        const auto locals = frame.find("locals");
+        if (locals != frame.end()) {
+            const std::string failure =
+                traceback_check_scalars(*locals, index, "locals");
+            if (!failure.empty()) {
+                return failure;
+            }
+        }
+    }
+    return "";
+}
+
+struct CheckedRecord {
+    const json* nested;
+};
+
+std::string traceback_check_record(const json& record, std::size_t index,
+                                  CheckedRecord& checked) {
+    const std::string prefix =
+        "transform.type: traceback record " + std::to_string(index);
+    if (!record.is_object()) {
+        return prefix + " must be an object";
+    }
+    for (const auto& item : record.items()) {
+        const std::string& key = item.key();
+        if (key != "type" && key != "code" && key != "category" &&
+            key != "summary" && key != "detail" && key != "source" &&
+            key != "remediation" && key != "retrySafe" &&
+            key != "sanitized" && key != "context" && key != "notes" &&
+            key != "frames" && key != "exceptions") {
+            return prefix + " has unknown key '" + key + "'";
+        }
+    }
+    static const char* required_strings[] = {
+        "type", "code", "category", "summary", "detail", "source",
+        "remediation",
+    };
+    for (const char* key : required_strings) {
+        const auto it = record.find(key);
+        if (it == record.end()) {
+            return prefix + " is missing key '" + std::string(key) + "'";
+        }
+        if (!it->is_string()) {
+            return prefix + " key '" + std::string(key) +
+                   "' must be a string";
+        }
+    }
+    for (const char* key : {"retrySafe", "sanitized"}) {
+        const auto it = record.find(key);
+        if (it == record.end()) {
+            return prefix + " is missing key '" + std::string(key) + "'";
+        }
+        if (!it->is_boolean()) {
+            return prefix + " key '" + std::string(key) +
+                   "' must be a boolean";
+        }
+    }
+    const auto sanitized = record.find("sanitized");
+    if (!sanitized->get<bool>()) {
+        return prefix + " is not marked sanitized";
+    }
+    const auto context = record.find("context");
+    if (context == record.end()) {
+        // Mirrors the Python twin: the missing required object key raises
+        // through the registry's contained-exception path.
+        return "transform.failure: 'traceback' raised KeyError: 'context'";
+    }
+    const std::string context_failure =
+        traceback_check_scalars(*context, index, "context");
+    if (!context_failure.empty()) {
+        return context_failure;
+    }
+    checked.nested = nullptr;
+    const auto notes = record.find("notes");
+    if (notes != record.end()) {
+        bool valid = notes->is_array();
+        if (valid) {
+            for (const auto& note : *notes) {
+                if (!note.is_string()) {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if (!valid) {
+            return prefix + " key 'notes' must be an array of strings";
+        }
+    }
+    const auto frames = record.find("frames");
+    if (frames != record.end()) {
+        const std::string frames_failure =
+            traceback_check_frames(*frames, index);
+        if (!frames_failure.empty()) {
+            return frames_failure;
+        }
+    }
+    const auto exceptions = record.find("exceptions");
+    if (exceptions != record.end()) {
+        if (!exceptions->is_array()) {
+            return prefix + " key 'exceptions' must be an array";
+        }
+        checked.nested = &(*exceptions);
+    }
+    return "";
+}
+
+std::string traceback_walk(const json& records, std::size_t depth,
+                          std::vector<std::pair<const json*, std::size_t>>& out) {
+    for (const auto& record : records) {
+        const std::size_t index = out.size() + 1;
+        CheckedRecord checked{nullptr};
+        const std::string failure =
+            traceback_check_record(record, index, checked);
+        if (!failure.empty()) {
+            return failure;
+        }
+        out.emplace_back(&record, depth);
+        if (out.size() > kTracebackChain) {
+            return "transform.bounds: traceback chain exceeds " +
+                   std::to_string(kTracebackChain) + " records";
+        }
+        if (checked.nested != nullptr && !checked.nested->empty()) {
+            const std::string nested_failure =
+                traceback_walk(*checked.nested, depth + 1, out);
+            if (!nested_failure.empty()) {
+                return nested_failure;
+            }
+        }
+    }
+    return "";
+}
+
+void traceback_mapping(const json& mapping, std::size_t depth,
+                      std::vector<std::string>& lines) {
+    const std::string pad((depth + 1) * 2, ' ');
+    std::size_t shown = 0;
+    for (auto item = mapping.begin();
+         item != mapping.end() && shown < kTracebackLocals; ++item, ++shown) {
+        lines.push_back(pad + item.key() + " = " +
+                        display_bounded(traceback_scalar_text(item.value()),
+                                        kTracebackLocalBytes));
+    }
+    const std::size_t hidden = mapping.size() - shown;
+    if (hidden > 0) {
+        lines.push_back(pad + "… +" + std::to_string(hidden) + " more");
+    }
+}
+
+void traceback_frame_line(std::size_t index, const json& frame,
+                         std::size_t depth, std::vector<std::string>& lines) {
+    const std::string body((depth + 1) * 2, ' ');
+    const auto location = frame.find("location");
+    const auto function = frame.find("function");
+    const std::string location_text =
+        location != frame.end() && !location->get<std::string>().empty()
+            ? location->get<std::string>()
+            : "-";
+    const std::string function_text =
+        function != frame.end() && !function->get<std::string>().empty()
+            ? function->get<std::string>()
+            : "-";
+    lines.push_back(body + "frame " + std::to_string(index) + ": " +
+                    location_text + " in " + function_text);
+    const auto locals = frame.find("locals");
+    if (locals != frame.end() && !locals->empty()) {
+        traceback_mapping(*locals, depth + 1, lines);
+    }
+}
+
+void traceback_frames(const json& frames, std::size_t depth,
+                     std::vector<std::string>& lines) {
+    const std::string body((depth + 1) * 2, ' ');
+    const std::size_t total = frames.size();
+    if (total <= kTracebackFrames) {
+        for (std::size_t index = 0; index < total; ++index) {
+            traceback_frame_line(index + 1, frames[index], depth, lines);
+        }
+        return;
+    }
+    for (std::size_t index = 0; index < kTracebackFramesEdge; ++index) {
+        traceback_frame_line(index + 1, frames[index], depth, lines);
+    }
+    lines.push_back(body + "… " + std::to_string(total - 2 * kTracebackFramesEdge) +
+                    " frames elided");
+    for (std::size_t offset = 0; offset < kTracebackFramesEdge; ++offset) {
+        traceback_frame_line(total - kTracebackFramesEdge + offset + 1,
+                             frames[total - kTracebackFramesEdge + offset], depth,
+                             lines);
+    }
+}
+
+bool checked_nested_nonempty(const json& record) {
+    const auto exceptions = record.find("exceptions");
+    return exceptions != record.end() && !exceptions->empty();
+}
+
+TransformResult traceback_result(const json& value) {
+    if (!value.is_array()) {
+        return TransformResult::failure(
+            "transform.type: traceback expects an array of exception records");
+    }
+    std::vector<std::pair<const json*, std::size_t>> flattened;
+    const std::string walk_failure = traceback_walk(value, 0, flattened);
+    if (!walk_failure.empty()) {
+        return TransformResult::failure(walk_failure);
+    }
+    const std::size_t count = flattened.size();
+    std::vector<std::string> lines;
+    lines.push_back("traceback (" + std::to_string(count) + " exceptions)");
+    for (std::size_t position = 0; position < count; ++position) {
+        const json& record = *flattened[position].first;
+        const std::size_t depth = flattened[position].second;
+        const std::string pad(depth * 2, ' ');
+        const std::string body((depth + 1) * 2, ' ');
+        lines.push_back(
+            pad + "exception " + std::to_string(position + 1) + "/" +
+            std::to_string(count) + " " +
+            record["type"].get<std::string>() + " " +
+            record["code"].get<std::string>() + " (" +
+            record["category"].get<std::string>() + ")");
+        lines.push_back(body + "summary: " +
+                        traceback_flat_line(record["summary"].get<std::string>()));
+        lines.push_back(body + "source: " +
+                        traceback_flat_line(record["source"].get<std::string>()));
+        const std::string detail = record["detail"].get<std::string>();
+        if (!detail.empty()) {
+            lines.push_back(body + "detail:");
+            std::vector<std::string> detail_lines;
+            std::size_t start = 0;
+            while (start <= detail.size()) {
+                const std::size_t newline = detail.find('\n', start);
+                if (newline == std::string::npos) {
+                    detail_lines.push_back(detail.substr(start));
+                    break;
+                }
+                detail_lines.push_back(detail.substr(start, newline - start));
+                start = newline + 1;
+            }
+            while (!detail_lines.empty() && detail_lines.back().empty()) {
+                detail_lines.pop_back();
+            }
+            const std::string detail_pad((depth + 2) * 2, ' ');
+            for (const std::string& detail_line : detail_lines) {
+                lines.push_back(detail_pad + detail_line);
+            }
+        }
+        const auto notes = record.find("notes");
+        if (notes != record.end()) {
+            for (const auto& note : *notes) {
+                lines.push_back(
+                    body + "note: " +
+                    traceback_flat_line(note.get<std::string>()));
+            }
+        }
+        const auto frames = record.find("frames");
+        if (frames != record.end() && !frames->empty()) {
+            traceback_frames(*frames, depth, lines);
+        }
+        if (!record["context"].empty()) {
+            traceback_mapping(record["context"], depth, lines);
+        }
+        const std::string remediation =
+            record["remediation"].get<std::string>();
+        if (!remediation.empty()) {
+            lines.push_back(body + "remediation: " +
+                            traceback_flat_line(remediation));
+        }
+        if (checked_nested_nonempty(record)) {
+            lines.push_back(
+                body + "group (" +
+                std::to_string(record["exceptions"].size()) +
+                " nested exceptions)");
+        }
+    }
+    std::string text;
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        if (index != 0) {
+            text += '\n';
+        }
+        text += lines[index];
+    }
+    return TransformResult::success(json(text));
+}
+
+// --- progress record transforms (16.2, OBS-026/028) --------------------
+// Each progress.* built-in formats the bounded record emitted by
+// ProgressBar::progress_record(); indeterminate records render the
+// absent marker and a malformed record is a typed failure.
+
+bool progress_fields(const json& value, const std::string& fn,
+                     const json*& record, std::string& error) {
+    if (!value.is_object()) {
+        error = "transform.type: " + fn + " expects a progress record, " +
+                "got " + json_type_name(value);
+        return false;
+    }
+    std::string missing;
+    const auto append_missing = [&missing](std::string_view key) {
+        if (!missing.empty()) {
+            missing += ", ";
+        }
+        missing.append(key.data(), key.size());
+    };
+    for (const char* key :
+         {"value", "minimum", "maximum", "indeterminate", "elapsed_ms",
+          "speed"}) {
+        if (value.find(key) == value.end()) {
+            append_missing(key);
+        }
+    }
+    if (value.find("eta_ms") == value.end()) {
+        append_missing("eta_ms");
+    }
+    if (!missing.empty()) {
+        error = "transform.type: " + fn +
+                " expects a progress record with " + missing;
+        return false;
+    }
+    for (const char* key :
+         {"value", "minimum", "maximum", "elapsed_ms", "speed"}) {
+        const json& item = *value.find(key);
+        if (!item.is_number() || !std::isfinite(as_double(item))) {
+            error = "transform.type: " + fn + " expects a number at "
+                    "progress record key '" + std::string(key) + "'";
+            return false;
+        }
+    }
+    if (!value.find("indeterminate")->is_boolean()) {
+        error = "transform.type: " + fn + " expects a boolean at "
+                "progress record key 'indeterminate'";
+        return false;
+    }
+    const json& eta = *value.find("eta_ms");
+    if (!eta.is_null() &&
+        !(eta.is_number() && std::isfinite(as_double(eta)))) {
+        error = "transform.type: " + fn + " expects a number or null at "
+                "progress record key 'eta_ms'";
+        return false;
+    }
+    record = &value;
+    return true;
+}
+
+std::string progress_pad2(long long value) {
+    std::string text = std::to_string(value);
+    if (text.size() < 2) {
+        text.insert(0, 2 - text.size(), '0');
+    }
+    return text;
+}
+
+std::string progress_duration(double milliseconds) {
+    const double total_seconds =
+        std::floor(std::max(0.0, milliseconds)) / 1000.0;
+    constexpr long long kMaxDurationSeconds =
+        std::numeric_limits<long long>::max();
+    long long seconds =
+        total_seconds >= static_cast<double>(kMaxDurationSeconds)
+            ? kMaxDurationSeconds
+            : static_cast<long long>(total_seconds);
+    long long minutes = seconds / 60;
+    seconds %= 60;
+    long long hours = minutes / 60;
+    minutes %= 60;
+    const long long days = hours / 24;
+    hours %= 24;
+    if (days != 0) {
+        return std::to_string(days) + ":" + progress_pad2(hours) + ":" +
+               progress_pad2(minutes) + ":" + progress_pad2(seconds);
+    }
+    if (hours != 0) {
+        return std::to_string(hours) + ":" + progress_pad2(minutes) + ":" +
+               progress_pad2(seconds);
+    }
+    return std::to_string(minutes) + ":" + progress_pad2(seconds);
+}
+
+std::string progress_compact(double value) {
+    std::ostringstream out;
+    out << std::setprecision(12) << value;
+    return out.str();
+}
+
+bool progress_bytes_parts(double value, std::string& text,
+                         std::string& unit) {
+    static const char* kProgressUnits[] = {"B", "KiB", "MiB", "GiB",
+                                           "TiB"};
+    double converted = value;
+    std::size_t index = 0;
+    while (converted >= 1024.0 && index + 1 < 5) {
+        converted /= 1024.0;
+        ++index;
+    }
+    if (!fixed(converted, index == 0 ? 0 : 1, text)) {
+        return false;
+    }
+    unit = kProgressUnits[index];
+    return true;
+}
+
 } // namespace
 
 std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
@@ -467,6 +1092,120 @@ std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
         return TransformResult::success(json(std::string(buf)));
     });
 
+    // --- progress record transforms (16.2, OBS-026/028) ---
+    r.add("progress.count", [](const json& in, const json&) {
+        const json* record = nullptr;
+        std::string error;
+        if (!progress_fields(in, "progress.count", record, error)) {
+            return TransformResult::failure(error);
+        }
+        if (record->at("indeterminate").get<bool>()) {
+            return TransformResult::success(json("--"));
+        }
+        return TransformResult::success(json(
+            progress_compact(as_double(record->at("value"))) + " of " +
+            progress_compact(as_double(record->at("maximum")))));
+    });
+    r.add("progress.ratio", [](const json& in, const json&) {
+        const json* record = nullptr;
+        std::string error;
+        if (!progress_fields(in, "progress.ratio", record, error)) {
+            return TransformResult::failure(error);
+        }
+        if (record->at("indeterminate").get<bool>() ||
+            as_double(record->at("maximum")) <=
+                as_double(record->at("minimum"))) {
+            return TransformResult::success(json("--"));
+        }
+        const double ratio =
+            (as_double(record->at("value")) -
+             as_double(record->at("minimum"))) /
+            (as_double(record->at("maximum")) -
+             as_double(record->at("minimum")));
+        std::string output;
+        if (!fixed(ratio, 2, output)) {
+            return TransformResult::failure(
+                "transform.value: progress.ratio produced a non-finite "
+                "number");
+        }
+        return TransformResult::success(json(output));
+    });
+    r.add("progress.elapsed", [](const json& in, const json&) {
+        const json* record = nullptr;
+        std::string error;
+        if (!progress_fields(in, "progress.elapsed", record, error)) {
+            return TransformResult::failure(error);
+        }
+        if (record->at("indeterminate").get<bool>()) {
+            return TransformResult::success(json("--"));
+        }
+        return TransformResult::success(
+            json(progress_duration(as_double(record->at("elapsed_ms")))));
+    });
+    r.add("progress.eta", [](const json& in, const json&) {
+        const json* record = nullptr;
+        std::string error;
+        if (!progress_fields(in, "progress.eta", record, error)) {
+            return TransformResult::failure(error);
+        }
+        const json& eta = record->at("eta_ms");
+        if (record->at("indeterminate").get<bool>() || eta.is_null()) {
+            return TransformResult::success(json("--"));
+        }
+        return TransformResult::success(json(progress_duration(as_double(eta))));
+    });
+    r.add("progress.speed", [](const json& in, const json&) {
+        const json* record = nullptr;
+        std::string error;
+        if (!progress_fields(in, "progress.speed", record, error)) {
+            return TransformResult::failure(error);
+        }
+        const double speed = as_double(record->at("speed"));
+        if (record->at("indeterminate").get<bool>() || speed <= 0.0) {
+            return TransformResult::success(json("--"));
+        }
+        std::string output;
+        if (!fixed(speed * 1000.0, 1, output)) {
+            return TransformResult::failure(
+                "transform.value: progress.speed produced a non-finite "
+                "number");
+        }
+        return TransformResult::success(json(output + "/s"));
+    });
+    r.add("progress.size", [](const json& in, const json&) {
+        const json* record = nullptr;
+        std::string error;
+        if (!progress_fields(in, "progress.size", record, error)) {
+            return TransformResult::failure(error);
+        }
+        if (record->at("indeterminate").get<bool>()) {
+            return TransformResult::success(json("--"));
+        }
+        std::string value_text;
+        std::string value_unit;
+        if (!progress_bytes_parts(as_double(record->at("value")), value_text,
+                                 value_unit)) {
+            return TransformResult::failure(
+                "transform.value: progress.size produced a non-finite "
+                "number");
+        }
+        std::string total_text;
+        std::string total_unit;
+        if (!progress_bytes_parts(as_double(record->at("maximum")), total_text,
+                                 total_unit)) {
+            return TransformResult::failure(
+                "transform.value: progress.size produced a non-finite "
+                "number");
+        }
+        if (value_unit == total_unit) {
+            return TransformResult::success(json(
+                value_text + "/" + total_text + " " + value_unit));
+        }
+        return TransformResult::success(json(
+            value_text + " " + value_unit + "/" + total_text + " " +
+            total_unit));
+    });
+
     // --- safe path selection / default-coalesce ---
     r.add("path", [](const json& in, const json& args) {
         const std::string p = arg_string(args, "path");
@@ -497,6 +1236,26 @@ std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
         }
         const auto it = args.find("default");
         return TransformResult::success(it != args.end() ? *it : json());
+    });
+
+    // --- render transforms (16.4; OBS-031/032) ----------------------
+    // Deterministic, monochrome, type-tagged renderers over JSON-shaped
+    // data; both registries carry identical names and bytes (invariant 10).
+    r.add("pretty", [](const json& in, const json&) {
+        std::vector<std::string> lines;
+        std::unordered_set<const json*> active;
+        pretty_render(in, 0, "", lines, active);
+        std::string text;
+        for (std::size_t index = 0; index < lines.size(); ++index) {
+            if (index != 0) {
+                text += '\n';
+            }
+            text += lines[index];
+        }
+        return TransformResult::success(json(text));
+    });
+    r.add("traceback", [](const json& in, const json&) {
+        return traceback_result(in);
     });
 
     // --- list map/filter over registered predicates (§7.6.3) ---

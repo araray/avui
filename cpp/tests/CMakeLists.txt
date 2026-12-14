@@ -109,6 +109,9 @@ add_executable(avui_tests
     widgets/test_operations_palette.cpp
     widgets/test_dialog.cpp
     widgets/test_progress_bar.cpp
+    widgets/test_progress_engine.cpp
+    widgets/test_live_region_contract.cpp
+    widgets/test_spinner_catalog.cpp
     widgets/test_status_surfaces.cpp
     widgets/test_canvas_widget.cpp
     widgets/test_text_input.cpp
@@ -142,6 +145,7 @@ add_executable(avui_tests
     data/test_data_command.cpp
     data/test_data_models.cpp
     data/test_data_transforms.cpp
+    data/test_render_transforms.cpp
     data/test_data_binding.cpp
     data/test_data_messages.cpp
     persistence/test_snapshot.cpp
@@ -152,6 +156,7 @@ add_executable(avui_tests
     persistence/test_crash_report.cpp
     persistence/test_audit_storage.cpp
     persistence/test_export.cpp
+    persistence/test_export_declines.cpp
     test_executor.cpp
     test_widget_worker.cpp
     golden/test_golden_scenarios.cpp
@@ -161,7 +166,9 @@ add_executable(avui_tests
     golden/test_golden_m3e.cpp
     golden/test_golden_overlays.cpp
     golden/test_golden_completion_menu.cpp
+    golden/test_golden_r5_loading.cpp
     observability/test_observability.cpp
+    observability/test_logging_bridge.cpp
     i18n/test_i18n_catalog.cpp
     i18n/test_i18n_locale.cpp
     i18n/test_i18n_format.cpp

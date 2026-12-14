@@ -200,10 +200,12 @@ def test_properties_word_wrap_line_numbers_alignment_and_horizontal_scroll() -> 
     view = TextView(WidgetConfig("golden"))
     assert view.properties.property_names == (
         "align",
+        "animated_loading",
         "follow",
         "line_numbers",
         "parse_ansi",
         "selectable",
+        "spinner",
         "wrap",
     )
     view.set_line_numbers(True)
