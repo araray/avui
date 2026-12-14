@@ -5,7 +5,7 @@ shipped inside the wheel and verified by the classification gate).
 Do not edit by hand; regenerate with
 `scripts/generate_api_references.py`.
 
-732 exported spellings across 6 curated modules: 488 stable, 244 provisional, 0 internal.
+734 exported spellings across 6 curated modules: 488 stable, 246 provisional, 0 internal.
 
 ## `avui`
 
@@ -514,6 +514,7 @@ Do not edit by hand; regenerate with
 - `avui.widgets.DialogActionVariant` — class (provisional)(values)
 - `avui.widgets.DialogCloseResult` — class (provisional)(role: str, action_index: int | None, command: str, correlation_id: str, reason: str)
 - `avui.widgets.DialogConfirmationService` — class (provisional)()
+- `avui.widgets.DialogShowHandle` — class (provisional)(correlation_id: str)
 - `avui.widgets.DiffChangedSpan` — class (provisional)(start: int, end: int)
 - `avui.widgets.DiffHunk` — class (provisional)(identifier: int, old_path: str, new_path: str, header: str, old_start: int, old_count: int, new_start: int, new_count: int, lines: list[DiffLine] = {"repr": "<factory>"})
 - `avui.widgets.DiffLine` — class (provisional)(kind: DiffLineKind, text: str, old_line: int | None, new_line: int | None, changed_span: DiffChangedSpan | None, truncated: bool = false)
@@ -565,6 +566,7 @@ Do not edit by hand; regenerate with
 - `avui.widgets.MAX_NOTIFICATION_DURATION_SECONDS` — value (provisional)
 - `avui.widgets.MAX_NOTIFICATION_HISTORY` — value (provisional)
 - `avui.widgets.MAX_NOTIFICATION_MESSAGE_BYTES` — value (provisional)
+- `avui.widgets.MAX_NOTIFICATION_TITLE_BYTES` — value (provisional)
 - `avui.widgets.MAX_OPERATIONS_CATALOG_ITEMS` — value (provisional)
 - `avui.widgets.MAX_OPERATIONS_RECENT_CAPACITY` — value (provisional)
 - `avui.widgets.MAX_PALETTE_ARGUMENT_FIELDS` — value (provisional)
@@ -603,15 +605,15 @@ Do not edit by hand; regenerate with
 - `avui.widgets.NotificationCenter` — class (provisional)(config: WidgetConfig)
 - `avui.widgets.NotificationPostResult` — class (provisional)(status: NotificationPostStatus, id: str = "", message: str = "")
 - `avui.widgets.NotificationPostStatus` — class (provisional)(values)
-- `avui.widgets.NotificationRequest` — class (provisional)(message: str, severity: NotificationSeverity = {"enum": "avui.widgets.status_surfaces.NotificationSeverity.INFO"}, assertive: bool = false, requires_decision: bool = false)
+- `avui.widgets.NotificationRequest` — class (provisional)(message: str, severity: NotificationSeverity = {"enum": "avui.widgets.status_surfaces.NotificationSeverity.INFO"}, assertive: bool = false, requires_decision: bool = false, title: str = "", duration_ms: int | None)
 - `avui.widgets.NotificationSeverity` — class (provisional)(values)
 - `avui.widgets.OperationObjectKind` — class (provisional)(values)
 - `avui.widgets.OperationsCapabilityStatus` — class (provisional)(granted: bool, reason: str = "")
 - `avui.widgets.OperationsPaletteBinding` — class (provisional)(catalog: OperationsPaletteCatalog, palette: CommandPalette, context: Callable[[], CommandContext] | None)
-- `avui.widgets.OperationsPaletteCatalog` — class (provisional)(commands: CommandRegistry, providers: ProviderManager | None, widgets: WidgetTree | None, options: OperationsPaletteOptions = {"repr": "OperationsPaletteOptions(recent_capacity=20, max_items=16384)"}, command_policy: OperationsPaletteCommandPolicy | None)
+- `avui.widgets.OperationsPaletteCatalog` — class (provisional)(commands: CommandRegistry, providers: ProviderManager | None, widgets: WidgetTree | None, options: OperationsPaletteOptions = {"repr": "OperationsPaletteOptions(recent_capacity=20, max_items=64)"}, command_policy: OperationsPaletteCommandPolicy | None)
 - `avui.widgets.OperationsPaletteCommandPolicy` — class (provisional)(commands: CommandRegistry, app_address: str, approvals: ApprovalRegistry, audit: AuditLog, granted_capabilities: Iterable[str] = {"tuple": []}, session_id: Callable[[], str] | str = "local-agent-session")
-- `avui.widgets.OperationsPaletteOptions` — class (provisional)(recent_capacity: int = 20, max_items: int = 16384)
-- `avui.widgets.OperationsPaletteProjection` — class (provisional)(records: list[dict[str, Any]] = {"repr": "<factory>"}, diagnostics: tuple[Diagnostic, ...] = {"tuple": []}, command_count: int = 0, provider_count: int = 0, widget_count: int = 0, truncated: bool = false, query_valid: bool = true)
+- `avui.widgets.OperationsPaletteOptions` — class (provisional)(recent_capacity: int = 20, max_items: int = 64)
+- `avui.widgets.OperationsPaletteProjection` — class (provisional)(records: list[dict[str, Any]] = {"repr": "<factory>"}, diagnostics: tuple[Diagnostic, ...] = {"tuple": []}, command_count: int = 0, provider_count: int = 0, widget_count: int = 0, truncated: bool = false, overflow_count: int = 0, query_valid: bool = true)
 - `avui.widgets.Overlay` — class (stable)(config: WidgetConfig)
 - `avui.widgets.POPUP_WIDTH_SAMPLE` — value (provisional)
 - `avui.widgets.PREFERRED_DIALOG_BODY_ROWS` — value (provisional)

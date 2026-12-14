@@ -505,12 +505,12 @@
     {
       "check": "AUD-ID-004",
       "match": {
-        "area": "RUN",
-        "seq_from": 44,
-        "seq_to": 47
+        "area": "CMD",
+        "seq_from": 8,
+        "seq_to": 9
       },
-      "justification": "AVUI-RUN-044…047 are allocated to the DESIGN app-framework/async-workers parts (15/17) and land in implementation wave R4; their defining rows are ratified in that wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
-      "disposition": "open — defining rows land in wave R4",
+      "justification": "AVUI-CMD-008/009 are allocated to the DESIGN agent-input parts (09/14) — the app.ask/app.confirm command surface and the emergency-chord guarantee under editing profiles — and land in a later implementation wave; their defining rows are ratified in that wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
+      "disposition": "open — defining rows land in a later implementation wave",
       "owner": "design-implementation waves"
     },
     {

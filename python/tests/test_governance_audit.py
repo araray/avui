@@ -251,11 +251,12 @@ def test_current_corpus_inventory() -> None:
     # 685 ratified rows through the R1 implementation wave plus the five
     # RUN-048/049/050/053/055 rows of the R1 wave-end ratification, the
     # five STY-008..012 rows of the R2-a wave-end ratification, the two
-    # WID-044/045 rows of the R2-b wave-end ratification, and the 24
-    # REN/TXT/LAY/STY rows of the R3 docs-only ratification.
-    assert ledger["summary"]["requirements"] == 721
-    assert ledger["summary"]["unique_ids"] == 721
-    assert ledger["summary"]["matrix_rows"] == 721
+    # WID-044/045 rows of the R2-b wave-end ratification, the 24
+    # REN/TXT/LAY/STY rows of the R3 docs-only ratification, and the 12
+    # DOM/RUN/CMD/FOC/WID rows of the R4 wave-end ratification.
+    assert ledger["summary"]["requirements"] == 733
+    assert ledger["summary"]["unique_ids"] == 733
+    assert ledger["summary"]["matrix_rows"] == 733
     ids = [r["id"] for r in ledger["requirements"]]
     assert len(ids) == len(set(ids))
     assert "AVUI-DOC-001" in ids and "AVUI-TEST-037" in ids

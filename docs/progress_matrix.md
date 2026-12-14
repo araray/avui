@@ -1,13 +1,13 @@
 # AVUI implementation progress matrix
 
-**Status date:** 2026-12-13 (DESIGN R0 governance + R1 complete, R2-a, R2-b, and R3 ratified)
+**Status date:** 2026-12-14 (DESIGN R0 governance + R1 complete, R2-a, R2-b, R3, and R4 ratified)
 **Scope:** the complete normative set in `docs/specs/00-governance.md` through
 `docs/specs/16-appendices.md`.
 
-The checked-in specification contains **721 unique canonical requirements in
-38 areas** (670 restored plus 51 ratified from the DESIGN program — 6 at R0,
+The checked-in specification contains **733 unique canonical requirements in
+38 areas** (670 restored plus 63 ratified from the DESIGN program — 6 at R0,
 2026-12-12, all 14 at R1, the first 5 at R2-a plus 2 at R2-b, and all 24 at R3,
-2026-12-13; the DESIGN-proposed
+2026-12-13, and all 12 at R4, 2026-12-14; the DESIGN-proposed
 remainder ratifies as its waves land). The original detailed rows below account for the 342 requirements
 from files 00–09; the recovered-chapter reconciliation table accounts for the
 328 additional requirements introduced by files 10–15 (327 restored plus
@@ -22,8 +22,8 @@ covered by the current automated suite in both realizations when the
 requirement applies to both.
 
 Current aggregate (post-ADR-0012 recount, N/A-aware combination):
-**540 Done**, **158 Partial**, **4 Not started**, **5 Deferred /
-optional**, and **12 not applicable**. That is 74.9% strictly closed;
+**552 Done**, **158 Partial**, **4 Not started**, **5 Deferred /
+optional**, and **12 not applicable**. That is 75.3% strictly closed;
 weighted practical completion ≈ 88%. All owner decisions are executed
 (perf ceilings recalibrated per ADR-0010; input-lane p95 ceiling revised
 per ADR-0011; Swift verified; Tab traversal and relocation-order
@@ -305,6 +305,11 @@ lands; capability truth is preserved until then.
 | AVUI-STY-013…017 | Docs-only ratification: instance part-style tier, palette-profile registry, partial BorderEdges, shared Attr↔SGR table, Style.link field | Done | Done | STY-017's Part-14 markdown adoption gate is satisfied by WID-044 (markdown-view, landed R2-b, commit 71500dd); auditor PASS at R3 ratification (2026-12-13). |
 | AVUI-LAY-012, 014, 017…021 | Docs-only ratification: scroll-indicator geometry + keyboard operability, nested scroll composition, invalidation dispatch, Visibility, virtualization bounds, sizing-unit register | Done | Done | LAY-020's virtualization primitives exist (AVUI-DAT-026 evidence); LAY-021's sizing-unit register is the standing matrix row 11 non-adoption record; auditor PASS at R3 ratification (2026-12-13). |
 | AVUI-LAY-013/015/016 | Scroll-view engineering symbols: scroll_bars property, scroll_into_view_offset, fit_popup_rect | Partial | Partial | Remaining: engineering symbols (scroll_bars, scroll_into_view_offset, fit_popup_rect) discharge in R5 Phase 2; auditor PASS at R3 ratification (2026-12-13). |
+| AVUI-DOM-010/011, RUN-047 | View ownership + overlay stack formalized; named view modes with one-transaction activation | Done | Done | Both runtimes landed (agent-108, R4a; scope commit 126a5aa): Python test_view_lifecycle.py 19 passed (wider net 282 passed/1 skipped, pre-existing skip); C++ ViewLifecycle 16/16, Focus 48/48, Dialog|Overlay 54/54 in the combined tree; mode bounds 16 modes/32 views per mode/128-byte names with typed ViewModeError in both runtimes; RUN-047 golden shows one deactivation/activation pair, suspended-and-restored focus scopes, and one damaged frame per switch under the virtual clock; the parent re-verified the wave's one stale test (pre-R4d ControlZ fall-through assertion) against the new trap contract and spot legs 235/235 green; auditor PASS at R4 ratification (2026-12-14). |
+| AVUI-RUN-044/045/046 | Public scheduling facade + transition engine + reduced-motion degradation | Done | Done | Both runtimes landed (agent-109, R4b; scope commit 126a5aa): pytest timer-facade and transitions suites 29 passed; ctest TimerFacade|Transition|Scheduler 46/46 (loose pattern 62/62) with the 33-easing corpus (cpp/tests/runtime/data/easing_corpus.jsonl) and 5 golden traces (tests/golden/transitions/) replaying byte-identical across runtimes; the C++ finish()-callback bug fixed so completion callbacks always fire; motion levels NONE/BASIC/FULL with NONE snap + on_complete and decorative gating at BASIC; auditor PASS at R4 ratification (2026-12-14). |
+| AVUI-CMD-010/011/012 | Operations-palette grant gate + binding-resolution order + reversible theme commands | Done | Done | Both runtimes landed (agent-110, R4c; scope commit 126a5aa): pytest 57 + 79 passed incl. the new theme-cycling suite (declaration-order wrap-around smoke default→avui-default→flexoki→monokai); ctest Keymap 12/12, OperationsPalette 5/5, ChoiceFixture 9/9, ConfigRuntimeHost 37/37, StyleCatalog|StyleTheme 16/16, CommandRegistry 4/4; palette budget 16384→64 with truncation-counted overflow and LOCAL exposure excluded; resolution-order and no-bypass-lane landed as verification tests over the pre-existing machinery; auditor PASS at R4 ratification (2026-12-14). |
+| AVUI-FOC-009 | Unconditional modal key/pointer trap with violation diagnostics | Done | Done | Both runtimes landed (agent-111, R4d; scope commit 126a5aa): pytest test_focus_modal_trap.py 9 passed (12-file net 112 passed); ctest TrapFixture 9/9, Focus|Modal|Router|Keymap 58/58, Dialog|AgentApproval|CompletionMenu|Choice 39/39, Channels 6/6; key walk clipped at the topmost MODAL scope with emergency chords still first, three violation causes counted and diagnosable, pointer outside-press policy preserved, and no binding-bypass lane; auditor PASS at R4 ratification (2026-12-14). |
+| AVUI-WID-058/059 | Application notify/show_dialog facades, typed results, bounded pending lists | Done | Done | Both runtimes landed (agent-112, R4e; scope commit 126a5aa): pytest test_app_notify_dialog.py 19 passed within a 62-passed net; ctest AppSurfaceFacades|Notification|StatusBar 21/21 and Dialog|RuntimeHost 61/62 — the single red was the stale pre-R4d ControlZ test, adjudicated as R4d's trap contract, fixed, and re-verified green by the parent; notify routes off-loop via post_to_ui with typed no-center failure and virtual-clock expiry; show_dialog/show_dialog_async single-shot typed DialogCloseResult with bounded pending list, typed discards, and visible mount-failure rejection; auditor PASS at R4 ratification (2026-12-14). |
 
 ## Recovered-chapter reconciliation
 

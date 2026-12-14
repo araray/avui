@@ -4,6 +4,20 @@
   recorded on the owner decision sheet)
 - **Supersedes:** the chord enumeration of [file 04, §5.6.6] as written
 - **Affected requirements:** AVUI-EVT-009 (reserved chord clause)
+- **Erratum (2026-12-14, R4 ratification):** the decision core holds
+  — F10 and F12 are the reserved, unshadowable emergency chords,
+  Ctrl+Q and Ctrl+\ are ordinary shadowable framework defaults, the
+  implemented set is normative, and no code changes follow. The
+  parenthetical role-mapping inside Context/Why above is swapped:
+  the shipped truth is **F10 → `app.quit`** and **F12 →
+  `app.diagnostics_dump`**, and the force-quit confirmation is not
+  a reserved chord — it rides the interrupt controller's Ctrl+C
+  double-press flow (`app.force_quit_confirmation`, 1000 ms
+  window; AVUI-RUN-032), with the agent/REPL profile binding
+  Ctrl+\ as a shadowable application-layer binding to
+  `app.force_quit_confirmation`. See [file 04, §5.6.6] and
+  `docs/guides/keyboard-input.md` as corrected at the R4
+  ratification.
 
 ## Context
 

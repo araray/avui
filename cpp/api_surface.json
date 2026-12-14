@@ -2772,6 +2772,19 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "stable",
+      "path": "avui/runtime/easing.hpp",
+      "symbols": [
+        "avui::Easing",
+        "avui::apply_easing",
+        "avui::easing_from_string",
+        "avui::kDefaultEasing",
+        "avui::kEasingCount",
+        "avui::to_string"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "provisional",
       "path": "avui/runtime/embedding.hpp",
       "symbols": [
@@ -2952,10 +2965,15 @@
         "avui::Clock",
         "avui::Debouncer",
         "avui::EdgePolicy",
+        "avui::MotionLevel",
         "avui::Scheduler",
         "avui::SystemClock",
         "avui::Throttler",
+        "avui::TimerFacade",
+        "avui::TimerHandle",
+        "avui::TimerScopeCapacityError",
         "avui::VirtualClock",
+        "avui::kMaxTimersPerScope",
         "avui::kResizeDebounceMs"
       ],
       "tier": "public-cpp-api"
@@ -3017,10 +3035,26 @@
     },
     {
       "apiStability": "stable",
+      "path": "avui/runtime/transition.hpp",
+      "symbols": [
+        "avui::TransitionCapacityError",
+        "avui::TransitionEngine",
+        "avui::TransitionHandle",
+        "avui::TransitionSpec",
+        "avui::TransitionTarget",
+        "avui::kMaxAttributeBytes",
+        "avui::kMaxConcurrentTransitions",
+        "avui::kTransitionTickMs"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "stable",
       "path": "avui/runtime/view.hpp",
       "symbols": [
         "avui::ViewLifecycleError",
         "avui::ViewLifecycleMode",
+        "avui::ViewModeError",
         "avui::ViewRegistry",
         "avui::ViewRegistryError",
         "avui::ViewState",
@@ -3843,7 +3877,8 @@
         "avui::widgets::DialogCloseResult",
         "avui::widgets::DialogConfirmationService",
         "avui::widgets::DialogLayer",
-        "avui::widgets::DialogPanel"
+        "avui::widgets::DialogPanel",
+        "avui::widgets::DialogShowHandle"
       ],
       "tier": "public-cpp-api"
     },
@@ -4010,6 +4045,7 @@
         "avui::widgets::StatusFieldWidth",
         "avui::widgets::kMaxNotificationHistory",
         "avui::widgets::kMaxNotificationMessageBytes",
+        "avui::widgets::kMaxNotificationTitleBytes",
         "avui::widgets::kMaxNotificationsVisible",
         "avui::widgets::kMaxStatusFields",
         "avui::widgets::kMaxStatusTextBytes",
@@ -4139,15 +4175,15 @@
   "summary": {
     "apiStability": {
       "internal": 10,
-      "provisional": 937,
-      "stable": 1661
+      "provisional": 939,
+      "stable": 1681
     },
-    "headers": 218,
-    "symbols": 2608,
+    "headers": 220,
+    "symbols": 2630,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 218,
+      "public-cpp-api": 220,
       "stable-c-abi": 0
     }
   },
@@ -4343,6 +4379,12 @@
       "header": "avui/widget/widget.hpp",
       "kind": "class",
       "name": "avui::DuplicateIdError"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/easing.hpp",
+      "kind": "enum",
+      "name": "avui::Easing"
     },
     {
       "apiStability": "stable",
@@ -4661,6 +4703,12 @@
       "header": "avui/runtime/queue.hpp",
       "kind": "struct",
       "name": "avui::Message"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/scheduler.hpp",
+      "kind": "enum",
+      "name": "avui::MotionLevel"
     },
     {
       "apiStability": "stable",
@@ -5066,6 +5114,54 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/runtime/scheduler.hpp",
+      "kind": "class",
+      "name": "avui::TimerFacade"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/scheduler.hpp",
+      "kind": "class",
+      "name": "avui::TimerHandle"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/scheduler.hpp",
+      "kind": "class",
+      "name": "avui::TimerScopeCapacityError"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/transition.hpp",
+      "kind": "class",
+      "name": "avui::TransitionCapacityError"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/transition.hpp",
+      "kind": "class",
+      "name": "avui::TransitionEngine"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/transition.hpp",
+      "kind": "class",
+      "name": "avui::TransitionHandle"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/transition.hpp",
+      "kind": "class",
+      "name": "avui::TransitionSpec"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/transition.hpp",
+      "kind": "class",
+      "name": "avui::TransitionTarget"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/runtime/view.hpp",
       "kind": "class",
       "name": "avui::ViewLifecycleError"
@@ -5075,6 +5171,12 @@
       "header": "avui/runtime/view.hpp",
       "kind": "enum",
       "name": "avui::ViewLifecycleMode"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/view.hpp",
+      "kind": "class",
+      "name": "avui::ViewModeError"
     },
     {
       "apiStability": "stable",
@@ -5873,6 +5975,12 @@
       "header": "avui/ahp/reducer.hpp",
       "kind": "function",
       "name": "avui::ahp::validate_channel_uri"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/easing.hpp",
+      "kind": "function",
+      "name": "avui::apply_easing"
     },
     {
       "apiStability": "stable",
@@ -10586,6 +10694,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/runtime/easing.hpp",
+      "kind": "function",
+      "name": "avui::easing_from_string"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/runtime/ipc.hpp",
       "kind": "function",
       "name": "avui::encode_ipc_frame"
@@ -11498,6 +11612,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/runtime/easing.hpp",
+      "kind": "value",
+      "name": "avui::kDefaultEasing"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/widget/presentation.hpp",
       "kind": "value",
       "name": "avui::kDegradedMarker"
@@ -11519,6 +11639,12 @@
       "header": "avui/runtime/queue.hpp",
       "kind": "value",
       "name": "avui::kDrainCycleBudget"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/easing.hpp",
+      "kind": "value",
+      "name": "avui::kEasingCount"
     },
     {
       "apiStability": "stable",
@@ -11546,9 +11672,27 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/runtime/transition.hpp",
+      "kind": "value",
+      "name": "avui::kMaxAttributeBytes"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/transition.hpp",
+      "kind": "value",
+      "name": "avui::kMaxConcurrentTransitions"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/widget/property.hpp",
       "kind": "value",
       "name": "avui::kMaxObserverChainDepth"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/scheduler.hpp",
+      "kind": "value",
+      "name": "avui::kMaxTimersPerScope"
     },
     {
       "apiStability": "provisional",
@@ -11585,6 +11729,12 @@
       "header": "avui/widget/presentation.hpp",
       "kind": "value",
       "name": "avui::kStaleMarker"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/runtime/transition.hpp",
+      "kind": "value",
+      "name": "avui::kTransitionTickMs"
     },
     {
       "apiStability": "stable",
@@ -17492,6 +17642,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/runtime/easing.hpp",
+      "kind": "function",
+      "name": "avui::to_string"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/runtime/event.hpp",
       "kind": "function",
       "name": "avui::to_string"
@@ -18047,6 +18203,12 @@
       "header": "avui/widgets/dialog.hpp",
       "kind": "class",
       "name": "avui::widgets::DialogPanel"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/dialog.hpp",
+      "kind": "class",
+      "name": "avui::widgets::DialogShowHandle"
     },
     {
       "apiStability": "provisional",
@@ -19355,6 +19517,12 @@
       "header": "avui/widgets/status_surfaces.hpp",
       "kind": "value",
       "name": "avui::widgets::kMaxNotificationMessageBytes"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/status_surfaces.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxNotificationTitleBytes"
     },
     {
       "apiStability": "provisional",

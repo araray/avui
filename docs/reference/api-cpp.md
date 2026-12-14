@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2608 namespace-scope declarations across 218 installed headers: 1661 stable, 937 provisional, 10 internal.
+2630 namespace-scope declarations across 220 installed headers: 1681 stable, 939 provisional, 10 internal.
 
 ## `avui/ahp/channel.hpp`
 
@@ -2197,6 +2197,15 @@ with `scripts/generate_api_references.py`.
 - `avui::runtime::kScopeWalkMaxDepth` — value (stable)
 - `avui::runtime::kScopeWalkMaxNodes` — value (stable)
 
+## `avui/runtime/easing.hpp`
+
+- `avui::Easing` — enum (stable)
+- `avui::apply_easing` — function (stable)
+- `avui::easing_from_string` — function (stable)
+- `avui::kDefaultEasing` — value (stable)
+- `avui::kEasingCount` — value (stable)
+- `avui::to_string` — function (stable)
+
 ## `avui/runtime/embedding.hpp`
 
 - `avui::BackendFactory` — alias (provisional)
@@ -2344,10 +2353,15 @@ with `scripts/generate_api_references.py`.
 - `avui::Clock` — class (stable)
 - `avui::Debouncer` — class (stable)
 - `avui::EdgePolicy` — enum (stable)
+- `avui::MotionLevel` — enum (stable)
 - `avui::Scheduler` — class (stable)
 - `avui::SystemClock` — class (stable)
 - `avui::Throttler` — class (stable)
+- `avui::TimerFacade` — class (stable)
+- `avui::TimerHandle` — class (stable)
+- `avui::TimerScopeCapacityError` — class (stable)
 - `avui::VirtualClock` — class (stable)
+- `avui::kMaxTimersPerScope` — value (stable)
 - `avui::kResizeDebounceMs` — value (stable)
 
 ## `avui/runtime/scope.hpp`
@@ -2389,10 +2403,22 @@ with `scripts/generate_api_references.py`.
 - `avui::TerminalOptions` — struct (provisional)
 - `avui::TerminalSession` — class (provisional)
 
+## `avui/runtime/transition.hpp`
+
+- `avui::TransitionCapacityError` — class (stable)
+- `avui::TransitionEngine` — class (stable)
+- `avui::TransitionHandle` — class (stable)
+- `avui::TransitionSpec` — class (stable)
+- `avui::TransitionTarget` — class (stable)
+- `avui::kMaxAttributeBytes` — value (stable)
+- `avui::kMaxConcurrentTransitions` — value (stable)
+- `avui::kTransitionTickMs` — value (stable)
+
 ## `avui/runtime/view.hpp`
 
 - `avui::ViewLifecycleError` — class (stable)
 - `avui::ViewLifecycleMode` — enum (stable)
+- `avui::ViewModeError` — class (stable)
 - `avui::ViewRegistry` — class (stable)
 - `avui::ViewRegistryError` — class (stable)
 - `avui::ViewState` — enum (stable)
@@ -3040,6 +3066,7 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::DialogConfirmationService` — class (provisional)
 - `avui::widgets::DialogLayer` — class (provisional)
 - `avui::widgets::DialogPanel` — class (provisional)
+- `avui::widgets::DialogShowHandle` — class (provisional)
 
 ## `avui/widgets/form_controls.hpp`
 
@@ -3174,6 +3201,7 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::StatusFieldWidth` — enum (provisional)
 - `avui::widgets::kMaxNotificationHistory` — value (provisional)
 - `avui::widgets::kMaxNotificationMessageBytes` — value (provisional)
+- `avui::widgets::kMaxNotificationTitleBytes` — value (provisional)
 - `avui::widgets::kMaxNotificationsVisible` — value (provisional)
 - `avui::widgets::kMaxStatusFields` — value (provisional)
 - `avui::widgets::kMaxStatusTextBytes` — value (provisional)

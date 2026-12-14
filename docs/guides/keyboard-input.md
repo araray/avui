@@ -61,23 +61,32 @@ layer rules.
 
 ## Reserved emergency chords (not shadowable)
 
-Per ADR-0009 (owner decision, 2026-09-29): **F10** opens the
-diagnostics overlay and **F12** is the force-quit confirmation chord.
-These are always present in the effective set — no layer can shadow or
-override them — and are evaluated by the runtime before any widget
-handler, so they remain available even when a widget misbehaves.
+Per ADR-0009 (owner decision, 2026-09-29) and AVUI-EVT-009: **F10**
+quits the application (`app.quit`) and **F12** opens the diagnostics
+overlay (`app.diagnostics_dump`). Both are always present in the
+effective set — no layer can shadow or override them — and are
+evaluated by the runtime before any widget handler, so they remain
+available even when a widget misbehaves.
 
-- **F10** — diagnostics overlay (`app.diagnostics_dump` semantics).
-- **F12** (single press) — cancels the foreground scope (the
-  application's interrupt controller sees the first press as a
-  cancellation request; pending approvals are withdrawn, the transcript
-  records `CANCELLED`).
-- **F12** (second press within 1 s) — opens the force-quit
-  confirmation dialog with the exact ratified prompt text. A lone
-  second press outside the window is a no-op hint, not a quit.
+`Ctrl+Q` (quit) and `Ctrl+\` (diagnostics) are ordinary rebindable
+framework defaults for the same commands, not reserved chords; user
+layers may shadow them.
 
-`Ctrl+Q` and `Ctrl+\` are ordinary rebindable defaults for
-`app.quit` and `app.diagnostics_dump`, not reserved chords (ADR-0009).
+The force-quit confirmation is not a reserved chord — it belongs to
+the interrupt controller's double-press flow. A first press of the
+interrupt chord cancels the foreground scope (pending approvals are
+withdrawn; with nothing to interrupt it only shows the idle hint,
+"nothing to interrupt; press again within 1 s to force-quit"); a
+second press within the double-press window (default 1000 ms) opens
+the `app.force_quit_confirmation` dialog with the exact ratified
+prompt text. The interrupt chord is `Ctrl+C` (`app.interrupt`) by
+framework default.
+
+In the agent/REPL profile, `Ctrl+C` keeps that role and `Ctrl+\` is
+additionally bound — an ordinary, shadowable application-layer
+binding — directly to `app.force_quit_confirmation`, so one
+`Ctrl+\` press opens the confirmation without the double press. F12
+has no force-quit role.
 
 ## Focus traversal
 

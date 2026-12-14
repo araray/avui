@@ -6,7 +6,7 @@ Result: **PASS** — 64 finding(s), 64 accepted by explicit data exceptions, 0 u
 
 ## Corpus
 
-Master set `docs/specs`: 17 files, 721 five-field requirement rows, 721 unique canonical IDs, 721 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
+Master set `docs/specs`: 17 files, 733 five-field requirement rows, 733 unique canonical IDs, 733 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
 
 | file | chapter | title |
 |---|---|---|
@@ -117,7 +117,7 @@ Master set `docs/specs`: 17 files, 721 five-field requirement rows, 721 unique c
 | 51 | AUD-ID-004 | area AGT seqs [27, 27] | open — defining row lands in a later implementation wave | design-implementation waves | AVUI-AGT-027 is allocated to DESIGN 20 (participant and job controls); its defining row is ratified in a later implementation wave. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001). |
 | 52 | AUD-ID-004 | area AGT seqs [29, 32] | open — defining rows land in a later implementation wave | design-implementation waves | AVUI-AGT-029…032 are allocated to DESIGN 20 (participant and job controls); their defining rows are ratified in a later implementation wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001). |
 | 53 | AUD-ID-004 | area CMD seqs [5, 6] | open — defining rows land in a later implementation wave | design-implementation waves | AVUI-CMD-005/006 are allocated to the DESIGN input/app-framework parts (14/15); their defining rows are ratified in a later implementation wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001). |
-| 54 | AUD-ID-004 | area RUN seqs [44, 47] | open — defining rows land in wave R4 | design-implementation waves | AVUI-RUN-044…047 are allocated to the DESIGN app-framework/async-workers parts (15/17) and land in implementation wave R4; their defining rows are ratified in that wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001). |
+| 54 | AUD-ID-004 | area CMD seqs [8, 9] | open — defining rows land in a later implementation wave | design-implementation waves | AVUI-CMD-008/009 are allocated to the DESIGN agent-input parts (09/14) — the app.ask/app.confirm command surface and the emergency-chord guarantee under editing profiles — and land in a later implementation wave; their defining rows are ratified in that wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001). |
 | 55 | AUD-ID-004 | area RUN seqs [51, 52] | open — defining rows land in wave R6 | design-implementation waves | AVUI-RUN-051/052 (worker progress reporting, per-call deadline_ms) are allocated to DESIGN 17 §F3/F4 and land in implementation wave R6 (engineering); their defining rows are ratified in that wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001). |
 | 56 | AUD-ID-004 | area RUN seqs [54, 54] | open — defining row lands in R6's docs pass | design-implementation waves | AVUI-RUN-054 (landed self-submission writer-guard formalization) is a DESIGN 17 Phase A docs-only row (:248/:283) routed to R6's docs pass; its defining row is ratified there. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001). |
 | 57 | AUD-ID-004 | area WID seqs [37, 59] | open — defining rows land in later implementation waves | design-implementation waves | AVUI-WID-037…059 are allocated to the DESIGN widget/input/app-framework parts (13/14/15); their defining rows are ratified in later implementation waves. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed or re-scoped in the same change set that lands defining rows (stale-exception rule AUD-EXC-001) — re-scoped from 037…068 when AVUI-WID-060/061 landed (agent-94, R1). |
@@ -144,14 +144,14 @@ None. The audit passes on the current corpus.
 | BCK | 14 | 001 | 014 | true | — |
 | CFG | 32 | 001 | 032 | true | — |
 | CLI | 15 | 001 | 015 | true | — |
-| CMD | 5 | 001 | 007 | false | 005..006 |
+| CMD | 8 | 001 | 012 | false | 005..006; 008..009 |
 | CPP | 30 | 001 | 030 | true | — |
 | CTL | 25 | 001 | 025 | true | — |
 | DAT | 40 | 001 | 040 | true | — |
 | DOC | 20 | 001 | 020 | true | — |
-| DOM | 9 | 001 | 009 | true | — |
+| DOM | 11 | 001 | 011 | true | — |
 | EVT | 13 | 001 | 013 | true | — |
-| FOC | 8 | 001 | 008 | true | — |
+| FOC | 9 | 001 | 009 | true | — |
 | I18N | 4 | 001 | 004 | true | — |
 | LAY | 21 | 001 | 021 | true | — |
 | MAINT | 16 | 001 | 028 | false | 004..015 |
@@ -163,7 +163,7 @@ None. The audit passes on the current corpus.
 | PY | 30 | 001 | 030 | true | — |
 | REL | 15 | 001 | 015 | true | — |
 | REN | 16 | 001 | 016 | true | — |
-| RUN | 48 | 001 | 055 | false | 044..047; 051..052; 054..054 |
+| RUN | 52 | 001 | 055 | false | 051..052; 054..054 |
 | SEC | 25 | 001 | 025 | true | — |
 | SER | 29 | 001 | 029 | true | — |
 | STA | 6 | 001 | 006 | true | — |
@@ -171,6 +171,6 @@ None. The audit passes on the current corpus.
 | TAG | 26 | 001 | 026 | true | — |
 | TEST | 40 | 001 | 040 | true | — |
 | TXT | 14 | 001 | 014 | true | — |
-| WID | 41 | 001 | 069 | false | 037..043; 046..059; 062..068 |
+| WID | 43 | 001 | 069 | false | 037..043; 046..057; 062..068 |
 
 Deterministic output: byte-stable for a given corpus; no timestamps. Regenerate with `python3 scripts/audit_governance.py` after any requirement-row, decision, or correction change (AVUI-TEST-021).

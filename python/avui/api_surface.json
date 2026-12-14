@@ -13,9 +13,9 @@
   "package": "avui",
   "summary": {
     "internal": 0,
-    "provisional": 244,
+    "provisional": 246,
     "stable": 488,
-    "symbols": 732
+    "symbols": 734
   },
   "symbols": [
     {
@@ -14316,6 +14316,22 @@
     {
       "classification": "provisional",
       "kind": "class",
+      "name": "avui.widgets.DialogShowHandle",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "correlation_id"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.dialog"
+    },
+    {
+      "classification": "provisional",
+      "kind": "class",
       "name": "avui.widgets.DiffChangedSpan",
       "signature": {
         "parameters": [
@@ -14902,6 +14918,12 @@
     {
       "classification": "provisional",
       "kind": "value",
+      "name": "avui.widgets.MAX_NOTIFICATION_TITLE_BYTES",
+      "source": "avui.widgets.status_surfaces"
+    },
+    {
+      "classification": "provisional",
+      "kind": "value",
       "name": "avui.widgets.MAX_OPERATIONS_CATALOG_ITEMS",
       "source": "avui.widgets.operations_palette"
     },
@@ -15402,6 +15424,18 @@
             "default": false,
             "kind": "positional-or-keyword",
             "name": "requires_decision"
+          },
+          {
+            "annotation": "str",
+            "default": "",
+            "kind": "positional-or-keyword",
+            "name": "title"
+          },
+          {
+            "annotation": "int | None",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "duration_ms"
           }
         ],
         "return": "None"
@@ -15511,7 +15545,7 @@
           {
             "annotation": "OperationsPaletteOptions",
             "default": {
-              "repr": "OperationsPaletteOptions(recent_capacity=20, max_items=16384)"
+              "repr": "OperationsPaletteOptions(recent_capacity=20, max_items=64)"
             },
             "kind": "positional-or-keyword",
             "name": "options"
@@ -15586,7 +15620,7 @@
           },
           {
             "annotation": "int",
-            "default": 16384,
+            "default": 64,
             "kind": "positional-or-keyword",
             "name": "max_items"
           }
@@ -15640,6 +15674,12 @@
             "default": false,
             "kind": "positional-or-keyword",
             "name": "truncated"
+          },
+          {
+            "annotation": "int",
+            "default": 0,
+            "kind": "positional-or-keyword",
+            "name": "overflow_count"
           },
           {
             "annotation": "bool",
