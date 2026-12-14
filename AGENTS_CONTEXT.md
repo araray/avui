@@ -1,5 +1,120 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## DESIGN R5 wave — progress/live-output/observability landing + ratification · 2026-12-14
+
+R5 landed its scope at f50add8 (agents 113-116; 74 files, +9529/−169) and
+ratified at 6c3a38a: 20 DESIGN rows — AVUI-WID-056 from DESIGN 13:672
+(registered spinner catalog, ≤64 names / 1–16 frames each / ≤256-byte
+frames, backing a declarative `loading` overlay that never unmounts or
+mutates children and renders statically under reduced motion) and
+AVUI-OBS-022…040 from DESIGN 16:739-757 (the ≤64-sample progress
+ring with a visible `samples_evicted` counter, six `progress.*`
+transform built-ins over the bounded progress record, `detail_fields`
+0–4 composed segments with the "(format error)" fallback, pure
+speed/eta over the injected clock rendering `"--"` when unknown, the
+scoped `scheduler.call_every` animation contract with the six re-arm
+hooks, the no-thread-refresh invariant, `pretty`/`traceback` render
+transforms consumed by export/inspector/safe-mode, the stdlib
+`logging.Handler` bridge over `ObservabilitySession.emit_log`, the
+SVG/HTML frame-export decline and the rich `Pager` non-adoption with
+`Application.suspend_for` as the sanctioned host handoff, api-surface
+and manifest discipline, and the declared-difference register row).
+Spec 05 draft.6 gained §6.1.3 + Table 6.13; spec 13 draft.2 gained
+§14.4.6 + Table 14.27 + the non-adoptions register; file-15 draft.7
+mirrors all 20 rows string-identical (MTX-002) — WID-056→AC-RENDER
+(family), OBS rows→AC-OBS (family), OBS-023 release `staged-1.0`
+preserved. Ratified provenance needed the D-34 approved-source anchor
+prefixed on OBS-022…039 in both files (36 mechanical row-edits, count-
+asserted; the audit rule is that "ratified from DESIGN 16" alone does
+not count as an approved source — OBS-040 and WID-056 already carried
+theirs). Matrix 733→753 unique / 63→83 ratified / 572 Done / 76.0%
+strictly closed / 4 evidence rows (R5a…R5d agent batches). OBS-039's
+same-change-set rule forced two late additions: six `progress.*`
+TRANSFORM_INFO entries in scripts/reference_metadata.py, and the
+"Terminal suspension and the host-pager handoff" runbook section in
+the regenerated data-reference.md (OBS-038). Auditors at 6c3a38a:
+main PASS (753 requirements, 65 findings, 65 accepted, 0 uncovered,
+0 stale), DESIGN PASS (179 proposed, 426 findings, 258 accepted,
+168 routed); consolidated md+docx regenerated with --check green; api
+surfaces regenerated (spinner-catalog + crash-chain + ClippedContainer
+surface, symbols 2630→2645); corpus manifest OK (16 domains, 5
+declared-difference pointers); test_governance_audit 25 passed (753
+asserts ×3). R5 divergences (R2-b precedent): R5a's five twin
+deviations plus the deliberate SPINNER casing mirroring rich's SPINNERS;
+R5b's five deviations plus the kept R5c one-token fix at
+progress_bar.py:439 (`scheduler.now_ms` is a property); R5c's
+token-list recalibration — the `.join(` thread-join token dropped from
+the Python OBS-030 scan list while C++ keeps it, and OBS-037's
+runtime-shaped `type` token ("RuntimeError" py / "std::runtime_error"
+cpp, crash_report.cpp:129; the equality contract is artifact ==
+renderer within a runtime); R5d's DevInspector lane is structurally
+unreachable — python/avui/control/inspector.py embeds raw values in
+the INSPECTOR_SCHEMA="avui.inspector/v1" wire doc, so applying pretty
+there would mutate the wire schema — recorded with the OBS-040 register
+entry. End-of-wave battery (combined R4∥R5, run 8): the first pass
+at 6c3a38a surfaced eight reds — three wheel-build legs (packaging,
+consumer-typing install, release-gates injected-failure
+prerequisite) from the fresh worktree venv lacking the
+setuptools/wheel build backend; the pyright baseline via R5's untyped
+`_spinner_registry()` helper in presentation.py; the 3.12 mypy
+baseline via three R5 typing debts (Scheduler-vs-None annotations in
+presentation.py and containers.py, a duplicated `_declaration_names`
+def in construction.py); the settle panic test, where a rejected
+harness wake while the application task was dying masked the panic
+(a race, not a timeout); the operations-palette example, which R4's
+ratified CMD-010 candidate gating left with local-only, invisible
+commands; the C++ RegistryFixture expected list, never extended with
+R2-b's ratified markdown-view builtin; and one CliMatrix segfault
+that reproduces neither isolated nor without the concurrent pytest
+load (adjudicated load-induced). All code repairs landed in c28f7b4
+plus the RegistryFixture focusable-set follow-up 0837fcd; the battery
+re-run at 0837fcd is green: Python pytest 3678 passed / 30
+skipped with two workers-timing flakes adjudicated environmental (the
+grace-decay test that run 7 also adjudicated plus one sibling; the
+failing test moved between runs and the whole file passed isolated
+twice, runtime/workers.py byte-identical since before R4 — the run
+fought an external load average of 7–15 from non-avui jobs); C++
+build clean, ctest 2529 tests: 2527 passed, 2 skipped, 0 failed
+(322.5 s, solo run — no concurrent pytest, so no repeat of the
+load-induced CliMatrix segfault seen in the first pass).
+
+## DESIGN R4 wave — view-modes/scheduling/dialog-facades landing + ratification · 2026-12-14
+
+R4 landed its scope at 126a5aa (agents 108-112) and ratified at
+b185e3e: 12 DESIGN rows — DOM-010/011 (spec 02 draft.2, new §3.6 +
+Table 3.12: named view modes with one-transaction activation and the
+ownership/overlay-stack contract), RUN-044/045/046 (spec 03 draft.3,
+new §4.7 + Table 4.12: the public scheduling facade, transition engine,
+reduced-motion degradation; RUN-047 appended to Table 4.6), FOC-009 +
+CMD-010/011/012 (spec 04 draft.5, Tables 5.11/5.13, with the R4c errata
+correcting the reserved-chords section to the shipped F10 app.quit / F12
+app.diagnostics_dump mapping and the force-quit confirmation on the
+Ctrl+C double-press), and WID-058/059 (spec 05 draft.5, new §6.3.5 +
+Table 6.12: application facades over notifications and dialogs,
+core-1.0 unlike the rest of §6.3). file-15 draft.6 mirrors all 12
+rows with artifacts per the §16.1.1 rule (RUN-045→AC-PARITY (AC-20);
+FOC-009/CMD-010..012→AC-INPUT family; DOM-010/011→AC-LAYOUT family;
+RUN-044/046/047→AC-RECOVERY family; WID-058/059→AC-RENDER family).
+Matrix 721→733 unique / 51→63 ratified / 540→552 Done / 75.3% / 5
+evidence rows (R4a…R4e). Exceptions: the RUN-044..047 AUD-ID-004 entry
+removed (defining rows now ratified) and the CMD-008/009 entry added
+(ratifying CMD-010..012 raised the CMD max and exposed the
+DESIGN-allocated app.ask/app.confirm gap). Auditors at b185e3e: main
+PASS (733 requirements, 64 findings, 64 accepted, 0 uncovered), DESIGN
+PASS (179 proposed); consolidated spec + docx regenerated, --check
+green. R4 divergences: R4a's C++ ViewModeError derives avui::Error
+(not ViewRegistryError) and `declare_modes` stores a std::map
+(alphabetical) vs py insertion order — tests compare as sets; R4b's C++
+`join_scope` cancels-and-forgets vs py bookkeeping-only, the engine dtor
+releases the tick source vs py closures keeping the engine alive, and
+std::invalid_argument vs py ArgumentError per the house rule; R4e's C++
+facade home is DeclarativeRuntimeHost (avui::Application stays
+tree-less) vs py avui.Application, `notify` returns std::future
+unconditionally vs py result-or-future, and an empty dialog id becomes
+auto-correlation (cpp) vs py raising on explicit "". R4's battery was
+deliberately deferred to the single combined R4∥R5 end-of-wave battery
+at 6c3a38a — numbers in the R5 section above.
+
 ## DESIGN R3 wave — rendering/text/layout/styling docs-only ratification · 2026-12-13
 
 R3 ratified 24 DESIGN rows (10-rendering/11-styling/12-layout) as a
