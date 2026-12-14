@@ -8,6 +8,7 @@ from avui.commands import (
     ArgField,
     ArgKind,
     CommandContext,
+    CommandExposure,
     CommandRegistry,
     CommandResult,
     HandlerTier,
@@ -118,6 +119,7 @@ def main() -> None:
             ArgField("token", ArgKind.STRING, sensitive=True),
         ),
         capabilities=("process.execute",),
+        exposure=CommandExposure.safe(),
     )
     commands.add_handler(
         "deploy.apply",
@@ -132,8 +134,12 @@ def main() -> None:
         {"environment": "staging"},
         title="Deploy to staging",
         description="Deployment shortcut with a fixed environment",
+        exposure=CommandExposure.safe(),
     )
-    commands.register_command("service.restart", "Restart production service")
+    commands.register_command(
+        "service.restart", "Restart production service",
+        exposure=CommandExposure.safe(),
+    )
     commands.add_handler(
         "service.restart",
         HandlerTier.APPLICATION,
@@ -142,7 +148,10 @@ def main() -> None:
         lambda _context: CommandResult.completed(),
         lambda _context: "missing capability service.restart",
     )
-    commands.register_command("logs.open", "Open retained logs")
+    commands.register_command(
+        "logs.open", "Open retained logs",
+        exposure=CommandExposure.safe(),
+    )
     commands.add_handler(
         "logs.open",
         HandlerTier.APPLICATION,

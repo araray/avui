@@ -219,7 +219,18 @@ class HeadlessHarness:
                 await self._settle_drain_then_commit(stage)
                 if not await self._settle_task_finished():
                     self.clock.advance(_SETTLE_TICK_MS)
-                    self._wake()
+                    try:
+                        self._wake()
+                    except LifecycleError:
+                        # A dying application closes its queue before its
+                        # task completes; the rejected wake must not
+                        # mask the task's own outcome, so give the loop
+                        # a few hops to finish the task first.
+                        for _ in range(4):
+                            if await self._settle_task_finished():
+                                return
+                            await asyncio.sleep(0)
+                        raise
         except TimeoutError as error:
             pending = self._pending_lane_counts()
             stuck = (

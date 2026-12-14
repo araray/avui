@@ -141,12 +141,6 @@ def _bool_value(value: dict[str, Any] | None, key: str, fallback: bool = False) 
     return candidate if isinstance(candidate, bool) else fallback
 
 
-def _declaration_names(document: Any, section: str) -> frozenset[str]:
-    root = _mapping(document)
-    declarations = _mapping(root.get(section)) if root is not None else None
-    return frozenset(declarations) if declarations is not None else frozenset()
-
-
 def _resolved_symbol(body: str, symbols: frozenset[str]) -> str | None:
     matches = [
         symbol

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 import weakref
 
@@ -67,6 +67,9 @@ from avui.widget import (
 
 from .spinner_catalog import DEFAULT_SPINNER_NAME, default_spinner_registry
 from .text import display_width, ellipsize, first_line
+
+if TYPE_CHECKING:
+    from avui.runtime import Scheduler
 
 
 MAX_CONTAINER_ITEMS = 4096
@@ -543,7 +546,7 @@ class _ClippedContainer(Container):
         )
         self._suspended = False
         self._loading_phase = 0
-        self._loading_scheduler = None
+        self._loading_scheduler: Scheduler | None = None
         self._loading_timer = 0
         self._loading.add_observer(self._sync_loading_timer)
 

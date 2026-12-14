@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from enum import Enum
+from typing import TYPE_CHECKING
 import weakref
 
 from avui.core import Availability, Rect
 from avui.render import Painter, Style
+
+if TYPE_CHECKING:
+    from avui.runtime import Scheduler
+    from avui.widgets.spinner_catalog import SpinnerRegistry
 
 from .property import InvalidationClass, Property, PropertyDeclaration, PropertyError
 from .widget import Widget, WidgetConfig
@@ -143,7 +148,7 @@ class PresentationStateMachine:
         )
 
 
-def _spinner_registry() -> object:
+def _spinner_registry() -> SpinnerRegistry:
     # Lazy import: avui.widget stays importable before avui.widgets
     # (the widget foundations never import the widget catalog at load time).
     from avui.widgets.spinner_catalog import default_spinner_registry
@@ -187,7 +192,7 @@ class DataWidget(Widget):
         )
         self._suspended = False
         self._loading_phase = 0
-        self._loading_scheduler = None
+        self._loading_scheduler: Scheduler | None = None
         self._loading_timer = 0
         self._animated_loading.add_observer(self._sync_loading_timer)
 
