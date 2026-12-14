@@ -2192,14 +2192,17 @@
         "avui::persistence::CrashReportSummary",
         "avui::persistence::build_crash_report",
         "avui::persistence::kCrashReportSchema",
+        "avui::persistence::kCrashTracebackTransform",
         "avui::persistence::kDefaultMaxCrashReportBytes",
         "avui::persistence::kDiagnosticsExportSchema",
         "avui::persistence::kMaxExceptionChain",
         "avui::persistence::kMaxRecentEvents",
         "avui::persistence::load_crash_report",
+        "avui::persistence::render_crash_chain",
         "avui::persistence::resolve_crash_report_path",
         "avui::persistence::summarize_crash_report",
         "avui::persistence::write_crash_report",
+        "avui::persistence::write_crash_text_export",
         "avui::persistence::write_diagnostics_export"
       ],
       "tier": "public-cpp-api"
@@ -3499,6 +3502,7 @@
         "avui::kEmptyPlaceholder",
         "avui::kErrorMarker",
         "avui::kLoadingPlaceholder",
+        "avui::kSpinnerTickMs",
         "avui::kStaleMarker",
         "avui::kUnavailableMarker",
         "avui::presentation_for_freshness",
@@ -3839,6 +3843,7 @@
       "symbols": [
         "avui::commands::CommandRegistry",
         "avui::events::Router",
+        "avui::widgets::ClippedContainer",
         "avui::widgets::Dock",
         "avui::widgets::Flex",
         "avui::widgets::Frame",
@@ -4030,6 +4035,23 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "stable",
+      "path": "avui/widgets/spinner_catalog.hpp",
+      "symbols": [
+        "avui::widgets::SpinnerRegistrationResult",
+        "avui::widgets::SpinnerRegistry",
+        "avui::widgets::SpinnerSpec",
+        "avui::widgets::default_spinner_registry",
+        "avui::widgets::kDefaultSpinnerName",
+        "avui::widgets::kMaxSpinnerFrameBytes",
+        "avui::widgets::kMaxSpinnerFrames",
+        "avui::widgets::kMaxSpinnerIntervalFrames",
+        "avui::widgets::kMaxSpinnerNameBytes",
+        "avui::widgets::kMaxSpinnerNames"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "provisional",
       "path": "avui/widgets/status_surfaces.hpp",
       "symbols": [
@@ -4175,15 +4197,15 @@
   "summary": {
     "apiStability": {
       "internal": 10,
-      "provisional": 939,
-      "stable": 1681
+      "provisional": 940,
+      "stable": 1695
     },
-    "headers": 220,
-    "symbols": 2630,
+    "headers": 221,
+    "symbols": 2645,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 220,
+      "public-cpp-api": 221,
       "stable-c-abi": 0
     }
   },
@@ -11728,6 +11750,12 @@
       "apiStability": "stable",
       "header": "avui/widget/presentation.hpp",
       "kind": "value",
+      "name": "avui::kSpinnerTickMs"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widget/presentation.hpp",
+      "kind": "value",
       "name": "avui::kStaleMarker"
     },
     {
@@ -14440,6 +14468,12 @@
       "apiStability": "stable",
       "header": "avui/persistence/crash_report.hpp",
       "kind": "value",
+      "name": "avui::persistence::kCrashTracebackTransform"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/persistence/crash_report.hpp",
+      "kind": "value",
       "name": "avui::persistence::kDefaultMaxCrashReportBytes"
     },
     {
@@ -14648,6 +14682,12 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/persistence/crash_report.hpp",
+      "kind": "function",
+      "name": "avui::persistence::render_crash_chain"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/persistence/replay.hpp",
       "kind": "function",
       "name": "avui::persistence::replay_mode_from_string"
@@ -14807,6 +14847,12 @@
       "header": "avui/persistence/crash_report.hpp",
       "kind": "function",
       "name": "avui::persistence::write_crash_report"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/persistence/crash_report.hpp",
+      "kind": "function",
+      "name": "avui::persistence::write_crash_text_export"
     },
     {
       "apiStability": "stable",
@@ -18079,6 +18125,12 @@
       "name": "avui::widgets::ClipboardService"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/widgets/containers.hpp",
+      "kind": "class",
+      "name": "avui::widgets::ClippedContainer"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/widgets/text_util.hpp",
       "kind": "struct",
@@ -18619,6 +18671,24 @@
       "name": "avui::widgets::SpeakerKind"
     },
     {
+      "apiStability": "stable",
+      "header": "avui/widgets/spinner_catalog.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::SpinnerRegistrationResult"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widgets/spinner_catalog.hpp",
+      "kind": "class",
+      "name": "avui::widgets::SpinnerRegistry"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widgets/spinner_catalog.hpp",
+      "kind": "struct",
+      "name": "avui::widgets::SpinnerSpec"
+    },
+    {
       "apiStability": "provisional",
       "header": "avui/widgets/containers.hpp",
       "kind": "class",
@@ -18997,6 +19067,12 @@
       "name": "avui::widgets::default_markdown_registry"
     },
     {
+      "apiStability": "stable",
+      "header": "avui/widgets/spinner_catalog.hpp",
+      "kind": "function",
+      "name": "avui::widgets::default_spinner_registry"
+    },
+    {
       "apiStability": "internal",
       "header": "avui/widgets/containers.hpp",
       "kind": "function",
@@ -19181,6 +19257,12 @@
       "header": "avui/widgets/agent_participants.hpp",
       "kind": "value",
       "name": "avui::widgets::kDefaultParticipantCapacity"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widgets/spinner_catalog.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kDefaultSpinnerName"
     },
     {
       "apiStability": "stable",
@@ -19613,6 +19695,36 @@
       "header": "avui/widgets/agent_participants.hpp",
       "kind": "value",
       "name": "avui::widgets::kMaxSpeakerIdBytes"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widgets/spinner_catalog.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxSpinnerFrameBytes"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widgets/spinner_catalog.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxSpinnerFrames"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widgets/spinner_catalog.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxSpinnerIntervalFrames"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widgets/spinner_catalog.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxSpinnerNameBytes"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/widgets/spinner_catalog.hpp",
+      "kind": "value",
+      "name": "avui::widgets::kMaxSpinnerNames"
     },
     {
       "apiStability": "provisional",

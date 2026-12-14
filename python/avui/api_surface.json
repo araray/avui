@@ -14,8 +14,8 @@
   "summary": {
     "internal": 0,
     "provisional": 246,
-    "stable": 488,
-    "symbols": 734
+    "stable": 495,
+    "symbols": 741
   },
   "symbols": [
     {
@@ -14138,6 +14138,12 @@
     {
       "classification": "stable",
       "kind": "value",
+      "name": "avui.widgets.DEFAULT_SPINNER_NAME",
+      "source": "avui.widgets.spinner_catalog"
+    },
+    {
+      "classification": "stable",
+      "kind": "value",
       "name": "avui.widgets.DEFAULT_TEXT_LINE_BYTES",
       "source": "avui.widgets.text_buffer"
     },
@@ -14998,6 +15004,12 @@
       "kind": "value",
       "name": "avui.widgets.MAX_SELECTIONS",
       "source": "avui.widgets.virtualization"
+    },
+    {
+      "classification": "stable",
+      "kind": "value",
+      "name": "avui.widgets.MAX_SPINNER_NAMES",
+      "source": "avui.widgets.spinner_catalog"
     },
     {
       "classification": "provisional",
@@ -16364,6 +16376,184 @@
         ]
       },
       "source": "avui.widgets.agent_transcript"
+    },
+    {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.widgets.SpinnerError",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "message"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "code"
+          },
+          {
+            "annotation": "ErrorCategory | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "category"
+          },
+          {
+            "annotation": "ErrorScope | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "scope"
+          },
+          {
+            "annotation": "bool | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "retry_safe"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "context"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "address"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "remediation"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "summary"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "detail"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "stable_id"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "config_source"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "lifecycle_state"
+          },
+          {
+            "annotation": "Mapping[str, object] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "sequence"
+          },
+          {
+            "annotation": "str | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "trace_id"
+          },
+          {
+            "annotation": "Sequence[Mapping[str, str]] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "causes"
+          },
+          {
+            "annotation": "Sequence[str] | None",
+            "default": null,
+            "kind": "keyword-only",
+            "name": "secret_values"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.spinner_catalog"
+    },
+    {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.widgets.SpinnerRegistrationResult",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "bool",
+            "default": false,
+            "kind": "positional-or-keyword",
+            "name": "ok"
+          },
+          {
+            "annotation": "str",
+            "default": "",
+            "kind": "positional-or-keyword",
+            "name": "diagnostic"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.spinner_catalog"
+    },
+    {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.widgets.SpinnerRegistry",
+      "signature": {
+        "parameters": [],
+        "return": "None"
+      },
+      "source": "avui.widgets.spinner_catalog"
+    },
+    {
+      "classification": "stable",
+      "kind": "class",
+      "name": "avui.widgets.SpinnerSpec",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "name"
+          },
+          {
+            "annotation": "tuple[str, ...]",
+            "kind": "positional-or-keyword",
+            "name": "frames"
+          },
+          {
+            "annotation": "int",
+            "default": 1,
+            "kind": "positional-or-keyword",
+            "name": "interval_frames"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.spinner_catalog"
     },
     {
       "classification": "provisional",
@@ -17943,6 +18133,16 @@
         "return": "VisibleRange"
       },
       "source": "avui.widgets.virtualization"
+    },
+    {
+      "classification": "stable",
+      "kind": "function",
+      "name": "avui.widgets.default_spinner_registry",
+      "signature": {
+        "parameters": [],
+        "return": "SpinnerRegistry"
+      },
+      "source": "avui.widgets.spinner_catalog"
     },
     {
       "classification": "provisional",

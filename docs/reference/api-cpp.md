@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2630 namespace-scope declarations across 220 installed headers: 1681 stable, 939 provisional, 10 internal.
+2645 namespace-scope declarations across 221 installed headers: 1695 stable, 940 provisional, 10 internal.
 
 ## `avui/ahp/channel.hpp`
 
@@ -1726,14 +1726,17 @@ with `scripts/generate_api_references.py`.
 - `avui::persistence::CrashReportSummary` — struct (stable)
 - `avui::persistence::build_crash_report` — function (stable)
 - `avui::persistence::kCrashReportSchema` — value (stable)
+- `avui::persistence::kCrashTracebackTransform` — value (stable)
 - `avui::persistence::kDefaultMaxCrashReportBytes` — value (stable)
 - `avui::persistence::kDiagnosticsExportSchema` — value (stable)
 - `avui::persistence::kMaxExceptionChain` — value (stable)
 - `avui::persistence::kMaxRecentEvents` — value (stable)
 - `avui::persistence::load_crash_report` — function (stable)
+- `avui::persistence::render_crash_chain` — function (stable)
 - `avui::persistence::resolve_crash_report_path` — function (stable)
 - `avui::persistence::summarize_crash_report` — function (stable)
 - `avui::persistence::write_crash_report` — function (stable)
+- `avui::persistence::write_crash_text_export` — function (stable)
 - `avui::persistence::write_diagnostics_export` — function (stable)
 
 ## `avui/persistence/export.hpp`
@@ -2767,6 +2770,7 @@ with `scripts/generate_api_references.py`.
 - `avui::kEmptyPlaceholder` — value (stable)
 - `avui::kErrorMarker` — value (stable)
 - `avui::kLoadingPlaceholder` — value (stable)
+- `avui::kSpinnerTickMs` — value (stable)
 - `avui::kStaleMarker` — value (stable)
 - `avui::kUnavailableMarker` — value (stable)
 - `avui::presentation_for_freshness` — function (stable)
@@ -3035,6 +3039,7 @@ with `scripts/generate_api_references.py`.
 
 - `avui::commands::CommandRegistry` — class (provisional)
 - `avui::events::Router` — class (provisional)
+- `avui::widgets::ClippedContainer` — class (provisional)
 - `avui::widgets::Dock` — class (stable)
 - `avui::widgets::Flex` — class (provisional)
 - `avui::widgets::Frame` — class (provisional)
@@ -3186,6 +3191,19 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::ProgressBar` — class (stable)
 - `avui::widgets::ProgressClampPolicy` — enum (stable)
 - `avui::widgets::ProgressOrientation` — enum (stable)
+
+## `avui/widgets/spinner_catalog.hpp`
+
+- `avui::widgets::SpinnerRegistrationResult` — struct (stable)
+- `avui::widgets::SpinnerRegistry` — class (stable)
+- `avui::widgets::SpinnerSpec` — struct (stable)
+- `avui::widgets::default_spinner_registry` — function (stable)
+- `avui::widgets::kDefaultSpinnerName` — value (stable)
+- `avui::widgets::kMaxSpinnerFrameBytes` — value (stable)
+- `avui::widgets::kMaxSpinnerFrames` — value (stable)
+- `avui::widgets::kMaxSpinnerIntervalFrames` — value (stable)
+- `avui::widgets::kMaxSpinnerNameBytes` — value (stable)
+- `avui::widgets::kMaxSpinnerNames` — value (stable)
 
 ## `avui/widgets/status_surfaces.hpp`
 

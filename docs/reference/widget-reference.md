@@ -224,6 +224,8 @@ Type-specific keys below; common keys follow the contract above.
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
 | `mode` | enum | `"inline"` | one of: `inline`, `side-by-side` | `read-write` | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -260,6 +262,8 @@ Type-specific keys below; common keys follow the contract above.
 
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -295,6 +299,8 @@ Type-specific keys below; common keys follow the contract above.
 
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -339,6 +345,8 @@ Type-specific keys below; common keys follow the contract above.
 | `timestamp_mode` | enum | `"absolute"` | one of: `absolute`, `relative` | `read-write` | — |
 | `persist_content` | boolean | `false` | — | `read-write` | — |
 | `highlight` | array | `[]` | — | — | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -421,6 +429,8 @@ Type-specific keys below; common keys follow the contract above.
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
 | `renderer` (required) | string | — | pattern: `"^[a-z0-9]+(-[a-z0-9]+)*$"`; minLength: `1`; maxLength: `128` | `read-write` | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -502,6 +512,8 @@ Type-specific keys below; common keys follow the contract above.
 | `items` | string | — | minLength: `1` | — | — |
 | `placeholder` | string | `""` | — | `read-write` | — |
 | `filter` | string | `""` | — | `read-write` | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -594,6 +606,8 @@ Type-specific keys below; common keys follow the contract above.
 
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
+| `loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 | `edges` | array | `[]` | — | `write` | — |
 | `extents` | array | `[]` | — | `write` | — |
 
@@ -637,6 +651,8 @@ Type-specific keys below; common keys follow the contract above.
 
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
+| `loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 | `axis` | enum | `"horizontal"` | one of: `horizontal`, `vertical` | `write` | — |
 | `gap` | integer | `0` | minimum: `0` | `write` | — |
 | `justify` | enum | `"start"` | one of: `start`, `center`, `end`, `space-between` | `write` | — |
@@ -699,6 +715,8 @@ Type-specific keys below; common keys follow the contract above.
 |---|---|---|---|---|---|
 | `children` (required) | array | — | minItems: `1`; maxItems: `1` | — | — |
 | `slots` | object | — | maxProperties: `0` | — | — |
+| `loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 | `title` | string | `""` | maxLength: `4096` | `read-write` | — |
 | `footer` | string | `""` | maxLength: `4096` | `read-write` | — |
 | `padding` | integer | `0` | minimum: `0`; maximum: `4096` | `read-write` | — |
@@ -742,6 +760,8 @@ Type-specific keys below; common keys follow the contract above.
 
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
+| `loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 | `rows` | array | `[]` | maxItems: `4096` | `write` | — |
 | `columns` | array | `[]` | maxItems: `4096` | `write` | — |
 | `row_gap` | integer | `0` | minimum: `0` | `write` | — |
@@ -865,6 +885,8 @@ Type-specific keys below; common keys follow the contract above.
 | `show_count` | boolean | `false` | — | `read-write` | — |
 | `empty_text` | string | `"(empty)"` | — | `read-write` | — |
 | `item_renderer` | string | `""` | — | `read-write` | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -911,6 +933,8 @@ Type-specific keys below; common keys follow the contract above.
 | `anchors` | boolean | `true` | — | `read-write` | — |
 | `follow` | boolean | `true` | — | `read-write` | — |
 | `highlight_theme` | string | `""` | — | `read-write` | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -953,6 +977,8 @@ Type-specific keys below; common keys follow the contract above.
 | `placeholder` | string | `""` | — | `read-write` | — |
 | `separators` | array | `[]` | maxItems: `4096`; unique items | — | — |
 | `submenus` | array | `[]` | maxItems: `4096` | — | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 ##### `menu.submenus` entries
 
@@ -1054,6 +1080,8 @@ Type-specific keys below; common keys follow the contract above.
 
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
+| `loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 | `placements` | array | `[]` | — | `write` | — |
 
 ##### `overlay.placements` entries
@@ -1113,7 +1141,10 @@ Type-specific keys below; common keys follow the contract above.
 | `indeterminate` | boolean | `false` | — | `read-write` | — |
 | `label` | string | `""` | — | `read-write` | — |
 | `formatter` | string | `""` | — | `read-write` | — |
+| `detail_fields` | array | `[]` | maxItems: `4` | `read-write` | — |
 | `orientation` | enum | `"horizontal"` | one of: `horizontal` | `read-write` | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -1207,6 +1238,8 @@ Type-specific keys below; common keys follow the contract above.
 
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
+| `loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 | `scroll_x` | boolean | `false` | — | `write` | — |
 | `scroll_y` | boolean | `true` | — | `write` | — |
 | `offset_x` | integer | `0` | minimum: `0` | `write` | — |
@@ -1255,6 +1288,8 @@ Type-specific keys below; common keys follow the contract above.
 | `items` | string | — | minLength: `1` | — | — |
 | `placeholder` | string | `""` | — | `read-write` | — |
 | `filter` | string | `""` | — | `read-write` | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -1295,6 +1330,8 @@ Type-specific keys below; common keys follow the contract above.
 |---|---|---|---|---|---|
 | `children` (required) | array | — | minItems: `2`; maxItems: `4096` | — | — |
 | `slots` | object | — | maxProperties: `0` | — | — |
+| `loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 | `axis` | enum | `"horizontal"` | one of: `horizontal`, `vertical` | `write` | — |
 | `weights` | array | `[]` | maxItems: `4096` | `write` | — |
 | `minima` | array | `[]` | maxItems: `4096` | `write` | — |
@@ -1343,6 +1380,8 @@ Type-specific keys below; common keys follow the contract above.
 
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
+| `loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 | `axis` | enum | `"vertical"` | one of: `vertical`, `horizontal` | `write` | — |
 | `gap` | integer | `0` | minimum: `0` | `write` | — |
 | `cross_fill` | boolean | `true` | — | `write` | — |
@@ -1392,6 +1431,8 @@ Type-specific keys below; common keys follow the contract above.
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
 | `fields` | array | `[]` | maxItems: `32` | `read-write` | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 ##### `status-bar.fields` entries
 
@@ -1456,6 +1497,8 @@ Type-specific keys below; common keys follow the contract above.
 | `renderers` | object | `{}` | — | — | — |
 | `row_renderer` | string | `""` | — | `read-write` | — |
 | `extra_cells` | enum | `"ignore"` | one of: `ignore`, `surface` | `read-write` | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -1498,6 +1541,8 @@ Type-specific keys below; common keys follow the contract above.
 |---|---|---|---|---|---|
 | `children` (required) | array | — | minItems: `1`; maxItems: `4096` | — | — |
 | `slots` | object | — | maxProperties: `0` | — | — |
+| `loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 | `active_index` | integer | `0` | minimum: `0`; maximum: `4095` | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`; the per-type `children`/`slots` constraints are in the table above) follow the common widget contract above with a required `children` array. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
@@ -1639,6 +1684,8 @@ Type-specific keys below; common keys follow the contract above.
 | `selectable` | boolean | `true` | — | `read-write` | — |
 | `highlight` | array | `[]` | — | — | — |
 | `buffer` | string or object | — | — | — | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 
@@ -1724,6 +1771,8 @@ Type-specific keys below; common keys follow the contract above.
 | `lazy` | boolean | `false` | — | `read-write` | — |
 | `indent` | integer | `2` | minimum: `1`; maximum: `16` | `read-write` | — |
 | `connectors` | enum | `"auto"` | one of: `auto`, `ascii`, `light`, `heavy`, `double`, `rounded`, `dashed` | `read-write` | — |
+| `animated_loading` | boolean | `false` | — | `read-write` | — |
+| `spinner` | string | `"dots"` | — | `read-write` | — |
 
 Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) follow the common widget contract above. Binding posture: `read-write` properties accept bindings in both directions, `write` properties are runtime-writable only.
 

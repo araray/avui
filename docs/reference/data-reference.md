@@ -142,6 +142,32 @@ integration point, validated and audited, never a security claim.
 | `quality` | enum | `good` / `stale` / `degraded` / `error` |
 | `metadata` | map | run facts (exit code, duration, byte/record/malformed counts); secrets redacted before recording |
 
+## Terminal suspension and the host-pager handoff
+
+Long-running host programs (pagers, REPLs, multiplexers) never own
+the terminal while they run. The runtime releases terminal ownership
+around exactly one blocking external activity (RUN-006, OBS-038;
+[file 03, §4.1.6]):
+
+```python
+async def open_docs(app: Application) -> None:
+    await app.suspend_for(lambda: subprocess.run([pager, "docs.txt"], check=False))
+```
+
+Semantics: non-nestable (a second `suspend_for` inside the activity
+fails typed); overlap-rejecting (a second `suspend_for` while one
+is active fails typed); caller-cancelling (cancelling the caller's
+task aborts the activity's wait and repairs the terminal); on return,
+the runtime re-asserts ownership and performs one full repaint of the
+live frame, so no host output survives into the widget surface. The
+same seam exists in C++ as `avui::RuntimeSession::suspend_for` /
+`avui::TerminalSession::suspend_for` over a `std::function<void()>`.
+
+V1 ships no pager integration: use the host `$PAGER`/`$REPL` under
+`suspend_for`. Rich's `SystemPager`/`pydoc.get_pager` chain is
+declined (see the non-adoptions register of [file 13, §14.4.6]).
+
+
 ## Parser matrix
 
 Parser kinds and their options are schema-enum-driven; behavior rows
@@ -248,6 +274,12 @@ and comprehensions are rejected at compile time.
 | `filter` | keep array elements accepted by a registered predicate | `predicate` (registered name) |
 | `project` | select named fields from mappings/rows | `fields` |
 | `not` | boolean negation | — |
+| `progress.count` | progress record value/maximum count text; -- when indeterminate | — |
+| `progress.ratio` | progress record as 0-1 ratio text; -- when indeterminate or empty range | — |
+| `progress.elapsed` | progress record elapsed time as m:ss clock text; -- when indeterminate | — |
+| `progress.eta` | progress record eta as m:ss clock text; -- when indeterminate or unknown | — |
+| `progress.speed` | progress record speed as per-second text; -- when indeterminate or <= 0 | — |
+| `progress.size` | progress record as human-readable byte-size pair text; -- when indeterminate | — |
 
 Named `transforms:` entries map a name to one expression string and are
 referenced by that name from binding `transform` lists.

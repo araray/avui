@@ -4,7 +4,7 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "7344c526de692356c438ee5a375693e091e67b2eb739018f7a8154a87795dee7",
+    "content_sha256": "b6ace7d253db7ac0876fa2ca162e3a1faa13569044683507562620f29c93d8a3",
     "files": [
       {
         "file": "00-governance.md",
@@ -40,7 +40,7 @@
         "file": "05-widget-catalog.md",
         "chapter": 6,
         "chapter_title": "6. Widget and Container Catalog",
-        "sha256": "110bb009c20e4e8361549a031eab6f0f8884246b60114244fb8dbc3cd0ce67c5"
+        "sha256": "7d32d122392b101339ddf5a8907d604f86a11df293c492629257a1f87676ae16"
       },
       {
         "file": "06-data-command-sources.md",
@@ -88,7 +88,7 @@
         "file": "13-persistence-plugins-observability.md",
         "chapter": 14,
         "chapter_title": "14. Persistence, Plugins, Observability, and Developer Experience",
-        "sha256": "38ebbddea088af07a2e84d986ed1f51fb7f14a80e097c0c089a0b929fc5cbebb"
+        "sha256": "9917d74efc6029eb44e44b9efaa8e0374f3de937432090afc04cf7bb322578d3"
       },
       {
         "file": "14-quality-security-portability.md",
@@ -100,7 +100,7 @@
         "file": "15-acceptance-roadmap-migration.md",
         "chapter": 16,
         "chapter_title": "16. Acceptance, Roadmap, and Migration",
-        "sha256": "1679a3972d0c7486873e54ed90089b44c24b967b8d093fa263710e9344457a43"
+        "sha256": "be55c2866373486a52dad0e17105a22a461418a6ca5fe485b06c9bd02b3867a1"
       },
       {
         "file": "16-appendices.md",
@@ -602,9 +602,9 @@
     },
     {
       "area": "OBS",
-      "count": 21,
+      "count": 40,
       "min_seq": 1,
-      "max_seq": 21,
+      "max_seq": 40,
       "contiguous": true,
       "gaps": [],
       "accepted_gap_runs": 0
@@ -745,7 +745,7 @@
     },
     {
       "area": "WID",
-      "count": 43,
+      "count": 44,
       "min_seq": 1,
       "max_seq": 69,
       "contiguous": false,
@@ -769,8 +769,9 @@
           52,
           53,
           54,
-          55,
-          56,
+          55
+        ],
+        [
           57
         ],
         [
@@ -783,7 +784,7 @@
           68
         ]
       ],
-      "accepted_gap_runs": 3
+      "accepted_gap_runs": 4
     }
   ],
   "requirements": [
@@ -7851,7 +7852,7 @@
       "area": "DOC",
       "seq": 12,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 993,
+      "line": 1013,
       "section": "16.4.1",
       "statement": "The reference application set of Table 16.14 MUST ship as executable examples in both language realizations and MUST build and run headlessly in CI, per the executable-examples rule AVUI-MAINT-003.",
       "verification": {
@@ -7875,7 +7876,7 @@
       "area": "DOC",
       "seq": 13,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 994,
+      "line": 1014,
       "section": "16.4.1",
       "statement": "Each reference application MUST name the scenario families it exercises, and each MUST be cited by at least one acceptance scenario, tutorial, or chapter example so that no reference application is untested documentation.",
       "verification": {
@@ -7899,7 +7900,7 @@
       "area": "DOC",
       "seq": 14,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 995,
+      "line": 1015,
       "section": "16.4.1",
       "statement": "The documentation set MUST comprise a README, a usage guide, the widget reference, the declarative schema reference, an extension/plugin guide, a security-posture document, and migration notes — the legacy documentation baseline expanded for C++, Python, bindings, and the agent harness.",
       "verification": {
@@ -7923,7 +7924,7 @@
       "area": "DOC",
       "seq": 15,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 996,
+      "line": 1016,
       "section": "16.4.1",
       "statement": "Public API reference documentation MUST be generated from, or checked against, the shipped API surface of each implementation, and divergence between documented and shipped signatures MUST fail the documentation build.",
       "verification": {
@@ -9806,7 +9807,7 @@
       "area": "MAINT",
       "seq": 16,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 959,
+      "line": 979,
       "section": "16.3.1",
       "statement": "The nine-phase roadmap of Table 16.12 MUST be executed in phase order; a phase MUST NOT be declared complete until its exit criteria are evidenced by passing artifacts recorded in the traceability matrix.",
       "verification": {
@@ -9830,7 +9831,7 @@
       "area": "MAINT",
       "seq": 17,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 960,
+      "line": 980,
       "section": "16.3.1",
       "statement": "Each phase-gate review MUST record entry-criteria confirmation, exit-criteria evidence with artifact references, and the affected master files in the release journal.",
       "verification": {
@@ -9854,7 +9855,7 @@
       "area": "MAINT",
       "seq": 18,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 961,
+      "line": 981,
       "section": "16.3.1",
       "statement": "Scope discovered during a phase MUST enter through the inventory/ADR process of [file 00, §1.2.3] with new canonical IDs; it MUST NOT be absorbed silently into existing requirement rows.",
       "verification": {
@@ -9878,7 +9879,7 @@
       "area": "MAINT",
       "seq": 19,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 962,
+      "line": 982,
       "section": "16.3.1",
       "statement": "Phases 1–4 (pure core through models/tables) MUST complete before process-isolation hardening of providers begins, realizing the single-process-first sequencing rationale of [SRC-B §17].",
       "verification": {
@@ -9902,7 +9903,7 @@
       "area": "MAINT",
       "seq": 20,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 963,
+      "line": 983,
       "section": "16.3.1",
       "statement": "Phase 9 (hardening/release) MUST include execution of the release qualification checklist of [file 14, §15.5] in both implementations, with results recorded against requirement IDs per AVUI-TEST-009.",
       "verification": {
@@ -9931,7 +9932,7 @@
       "area": "MAINT",
       "seq": 21,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1050,
+      "line": 1070,
       "section": "16.5.1",
       "statement": "The migration mapping of Table 16.16 MUST be normative for migrations from original AVUI and AVUI2: migration preserves user intent and data where feasible and MUST NOT preserve implementation accidents.",
       "verification": {
@@ -9960,7 +9961,7 @@
       "area": "MAINT",
       "seq": 22,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1051,
+      "line": 1071,
       "section": "16.5.1",
       "statement": "`avui config migrate` MUST recognize both demonstrated AVUI2 YAML dialects — the serialized window-layout form and the runnable system-monitor form — MUST identify the source dialect, and MUST emit `avui.app/v1` output plus a migration report with confidence ratings and enumerated manual actions.",
       "verification": {
@@ -9989,7 +9990,7 @@
       "area": "MAINT",
       "seq": 23,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1052,
+      "line": 1072,
       "section": "16.5.1",
       "statement": "The migrator MUST quarantine commands requiring a shell for manual security review and MUST NOT carry `shell: true` forward silently into migrated documents.",
       "verification": {
@@ -10013,7 +10014,7 @@
       "area": "MAINT",
       "seq": 24,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1053,
+      "line": 1073,
       "section": "16.5.1",
       "statement": "Non-serializable callbacks and unresolved behaviors in legacy documents MUST be reported as manual actions in the migration report; they MUST NOT be silently dropped or serialized as callables.",
       "verification": {
@@ -10037,7 +10038,7 @@
       "area": "MAINT",
       "seq": 25,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1054,
+      "line": 1074,
       "section": "16.5.1",
       "statement": "A compatibility shim (the `avui.compat` package or C++ compatibility header), when provided, MUST emit deprecation warnings, MUST delegate to the replacement mechanisms of Table 16.16, MUST NOT reintroduce the unsafe patterns of Table 16.17, and MUST carry a documented support and removal horizon.",
       "verification": {
@@ -10061,7 +10062,7 @@
       "area": "MAINT",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1055,
+      "line": 1075,
       "section": "16.5.1",
       "statement": "The unsafe legacy patterns of Table 16.17 — widget-owned rendering threads, broadcast events as a substitute for focus routing, serialized callables, shell-by-default execution, and direct curses coupling — MUST NOT be reintroduced by migration tooling, shims, or migrated documents.",
       "verification": {
@@ -10090,7 +10091,7 @@
       "area": "MAINT",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1056,
+      "line": 1076,
       "section": "16.5.1",
       "statement": "Migrated applications MUST be validated through the AC-21 migration fixture set: normalized widget-tree comparison, headless visual snapshots, action/command behavior tests, provider output fixtures, focus and navigation scenarios, a terminal-size matrix, and manual review of shell and process capabilities.",
       "verification": {
@@ -10114,7 +10115,7 @@
       "area": "MAINT",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1057,
+      "line": 1077,
       "section": "16.5.1",
       "statement": "The open-decision register of Table 16.19 MUST be reviewed at every phase gate from phase 7 onward, and OD-01 (package/release naming) MUST be closed before the consolidated Markdown and DOCX deliverables of [file 00, §1.3.2] are produced; OD-01 is recorded Closed per D-35 (ADR-0005), and release qualification re-runs the availability checks with the ADR-0005 §5 fallback rule before first publication.",
       "verification": {
@@ -11124,6 +11125,522 @@
       "release_applicability": "staged-1.0",
       "provenance": {
         "raw": "retained item 141"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-022",
+      "area": "OBS",
+      "seq": 22,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 511,
+      "section": "14.4.6",
+      "statement": "A widget whose presentation states render MUST accept config keys `animated_loading` (bool, default `False`) and `spinner` (registered catalog name, default `\"dots\"`); when `animated_loading` is true, the `LOADING` placeholder slot MUST render the named catalog's current frame, advancing frames only on scoped scheduler ticks (16.3), and MUST render frame 0 statically under the reduced-motion preference; default `False` MUST keep the shipped static placeholder byte-for-byte.",
+      "verification": {
+        "raw": "Headless golden display-list test (default-config frames unchanged; animated fixture double-run identity under the virtual clock; reduced-motion static golden); Unit or property test (monochrome distinguishability check)",
+        "phrases": [
+          {
+            "phrase": "Headless golden display-list test (default-config frames unchanged; animated fixture double-run identity under the virtual clock; reduced-motion static golden)",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Unit or property test (monochrome distinguishability check)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 12; r/05 `SPINNERS`/`Status`; t/05 §14 `LoadingIndicator` `animation_level`; spec 05 §6.4 Loading row; catalog WID-056 (Part 13); ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-023",
+      "area": "OBS",
+      "seq": 23,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 512,
+      "section": "14.4.6",
+      "statement": "`StatusBar` fields in the `LOADING` state MUST render the spinner frame before the field text when the bar opts into `animated_loading`; field text alignment, width resolution, overflow counters and the `+n more` summary MUST be unchanged by animation; the a11y text MUST announce \"loading\" plus the field text, never the frame glyph.",
+      "verification": {
+        "raw": "Headless golden display-list test (busy-field frames at fixed virtual-clock ticks); Unit or property test (a11y-tree assertion; overflow-invariance against a non-animated twin)",
+        "phrases": [
+          {
+            "phrase": "Headless golden display-list test (busy-field frames at fixed virtual-clock ticks)",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Unit or property test (a11y-tree assertion; overflow-invariance against a non-animated twin)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "staged-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 12; r/05 `Status` = Live+Spinner; `status_surfaces.py:315-568` (WID-022…032 base); ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-024",
+      "area": "OBS",
+      "seq": 24,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 513,
+      "section": "14.4.6",
+      "statement": "The standalone busy-display use cases MUST compose from existing surfaces — a single-field `StatusBar`, the WID-056 container overlay, or `progress-bar` indeterminate — and no new spinner widget family MUST be registered for them.",
+      "verification": {
+        "raw": "Unit or property test (registry conformance — no new spinner family); Specification review (conformance docs list the three compositions); Acceptance scenario run (example corpus exercises each composition)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (registry conformance — no new spinner family)",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Specification review (conformance docs list the three compositions)",
+            "base": "Specification review",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Acceptance scenario run (example corpus exercises each composition)",
+            "base": "Acceptance scenario run",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 12; Part 13 KPI-decline precedent (\"composition, no new widget\"); DP-04 record; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-025",
+      "area": "OBS",
+      "seq": 25,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 514,
+      "section": "14.4.6",
+      "statement": "`ProgressBar` MUST retain a sample ring of at most 64 `(timestamp_ms, value)` pairs appended only on writer-committed `set_value`, timestamped by the injected clock only, reset when `minimum`/`maximum` changes, with a visible `samples_evicted` counter in `inspect()`; no unbounded history MUST exist.",
+      "verification": {
+        "raw": "Unit or property test (eviction at 65+ updates; bounds-change reset; inspect-shape assertion; memory-neutral ring)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (eviction at 65+ updates; bounds-change reset; inspect-shape assertion; memory-neutral ring)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 12; r/05 `Task` deque maxlen 1000 (counter-example re-bounded); DP-05; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-026",
+      "area": "OBS",
+      "seq": 26,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 515,
+      "section": "14.4.6",
+      "statement": "The transform registry MUST add built-ins `progress.count`, `progress.ratio`, `progress.elapsed`, `progress.eta`, `progress.speed`, `progress.size` over the bounded progress record (16.2), with identical names in both runtimes, scalar built-ins untouched, and unknown-name application failing through the existing `TransformResult` failure path.",
+      "verification": {
+        "raw": "Unit or property test (registration conformance in both runtimes; fixture corpus outputs byte-stable cross-runtime; unknown-name failure-record)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (registration conformance in both runtimes; fixture corpus outputs byte-stable cross-runtime; unknown-name failure-record)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 12; r/05 12 `ProgressColumn` classes; `transforms.py:436-532` built-in precedent; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-027",
+      "area": "OBS",
+      "seq": 27,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 516,
+      "section": "14.4.6",
+      "statement": "`ProgressBar` MUST accept config key `detail_fields` (0–4 registered transform names, default `[]`) composing the value line as space-joined segments, each through the transform registry with the existing per-segment \"(format error)\" fallback, ellipsized to the available width; `[]` MUST reproduce today's rendering byte-for-byte; >4 or unregistered names MUST fail config validation with typed records.",
+      "verification": {
+        "raw": "Headless golden display-list test (default-line identity; composed-line goldens); Unit or property test (validation failures — 5 names, unregistered name; ellipsize boundary)",
+        "phrases": [
+          {
+            "phrase": "Headless golden display-list test (default-line identity; composed-line goldens)",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Unit or property test (validation failures — 5 names, unregistered name; ellipsize boundary)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 12; r/05 columns; p/04 formatters; `progress_bar.py:385-407` fallback pattern; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-028",
+      "area": "OBS",
+      "seq": 28,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 517,
+      "section": "14.4.6",
+      "statement": "Speed and eta derivation MUST be pure functions of the sample ring and the injected clock (speed over the ring window, eta = remaining/speed), MUST yield an absent/unknown value — rendered `\"--\"`, never a division-by-zero — when indeterminate, finished, or speed ≤ 0, and MUST reproduce identically under the fake clock on double runs.",
+      "verification": {
+        "raw": "Unit or property test (parity fixtures vs rich-reference expected strings at fixed fake-clock timestamps; zero/edge corpus — flat, single-sample, finished, indeterminate; determinism double-run)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (parity fixtures vs rich-reference expected strings at fixed fake-clock timestamps; zero/edge corpus — flat, single-sample, finished, indeterminate; determinism double-run)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 12; r/05 `speed_estimate_period`; t/05 §13 ETA quantization precedent; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-029",
+      "area": "OBS",
+      "seq": 29,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 518,
+      "section": "14.4.6",
+      "statement": "A time-varying widget MUST arm its animation through a scoped `scheduler.call_every` timer holding its owner by weakref, created only while mounted, unsuspended, scheduler-present and not reduced-motion, with idempotent swap-to-None cancellation, the six re-arm hooks, tick bodies touching only bounded phase state plus one content-paint invalidation, and dispose-time cancellation inside the error-collecting protocol.",
+      "verification": {
+        "raw": "Unit or property test (contract conformance against every animated widget incl. failure paths; frame-stats assertion of one damaged frame per tick batch); Headless golden display-list test (double-run identity)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (contract conformance against every animated widget incl. failure paths; frame-stats assertion of one damaged frame per tick batch)",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Headless golden display-list test (double-run identity)",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 row 24; `progress_bar.py:485-548` (shipped instance); `presentation.hpp:11` rule (AVUI-WID-008); Part 15 transition contract parity; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-030",
+      "area": "OBS",
+      "seq": 30,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 519,
+      "section": "14.4.6",
+      "statement": "Animated/live-region widgets MUST NOT spawn, start, or join any thread for refresh; refresh requests originating off the writer MUST route through the bounded runtime queue and `post_to_ui`; no wall-clock read MUST occur inside paint or getters.",
+      "verification": {
+        "raw": "Unit or property test (thread-object absence in the animation path; off-writer refresh queue routing; getter/pure-function audit — grep-verifiable absence)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (thread-object absence in the animation path; off-writer refresh queue routing; getter/pure-function audit — grep-verifiable absence)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; DESIGN 01 Layer R \"Live regions\" row (ratified posture: thread refresh forbidden); r/05 `Live` counter-example; invariant 1/6; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-031",
+      "area": "OBS",
+      "seq": 31,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 520,
+      "section": "14.4.6",
+      "statement": "The registry MUST provide a `pretty` transform over JSON-shaped values producing deterministic indented type-tagged text with depth ≤ 8, breadth ≤ 32 children, and visible `… +N more` overflow markers, identical in name and output across runtimes.",
+      "verification": {
+        "raw": "Unit or property test (pretty corpus — deep/wide/nested/atomic fixtures — golden and byte-identical in both runtimes; overflow-marker visibility; determinism double-run)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (pretty corpus — deep/wide/nested/atomic fixtures — golden and byte-identical in both runtimes; overflow-marker visibility; determinism double-run)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 13 / row 25; r/07 `Pretty` dispatch ladder; DESIGN 01 Layer R traceback row (gap-check owner = this part); ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-032",
+      "area": "OBS",
+      "seq": 32,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 521,
+      "section": "14.4.6",
+      "statement": "The registry MUST provide a `traceback` transform over `avui.crash/v1` exception-chain records producing bounded traceback text: chain ≤ 16 (capture bound), display window ≤ 32 frames with middle-out elision markers, redacted locals ≤ 10 per frame at ≤ 80 chars, PEP-678 note lines, exception-group nesting; output MUST be deterministic.",
+      "verification": {
+        "raw": "Unit or property test (traceback corpus — long chains, groups, notes, planted secrets — golden in both runtimes; redaction end-to-end assertion — no planted secret appears; elision-marker visibility)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (traceback corpus — long chains, groups, notes, planted secrets — golden in both runtimes; redaction end-to-end assertion — no planted secret appears; elision-marker visibility)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 13 / row 25; r/08 `Traceback` (`max_frames=100`, locals 10/80, groups, notes); `crash_report.py:27,109-131` capture bounds; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-033",
+      "area": "OBS",
+      "seq": 33,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 522,
+      "section": "14.4.6",
+      "statement": "The two render transforms MUST be consumed by the export service (TEXT/MARKDOWN, what-I-see scope), the `DevInspector` value lanes, and the safe-mode crash surface; no arbitrary-live-object entry point MUST be accepted (typed rejection), and log display remains Part 13's preset (WID-046).",
+      "verification": {
+        "raw": "Unit or property test (consumption-seam equality — export golden equals displayed text byte-for-byte; typed rejection of arbitrary live objects); Specification review (boundary note cross-checked against Part 13 rows)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (consumption-seam equality — export golden equals displayed text byte-for-byte; typed rejection of arbitrary live objects)",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Specification review (boundary note cross-checked against Part 13 rows)",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 13; WID-021/SER-014…018 (seam); t/14 LogGroup/`Pretty` warts; Part 12 content-inert boundary; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-034",
+      "area": "OBS",
+      "seq": 34,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 523,
+      "section": "14.4.6",
+      "statement": "A stdlib `logging.Handler` adapter MUST route records into `ObservabilitySession.emit_log` — keyword-only construction with an explicit `category` from the closed 14-value set (default `avui.plugin`), optional prefix map ≤ 64 entries with longest-prefix match, total level mapping, sanitized bounded messages, extra fields ≤ 32 scalars with overflow counted — and MUST extend no category set.",
+      "verification": {
+        "raw": "Unit or property test (handler suite — level/prefix/bounds/failure; 65-entry prefix map → typed record; closed-session counted drop; thread safety)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (handler suite — level/prefix/bounds/failure; 65-entry prefix map → typed record; closed-session counted drop; thread safety)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 row 25; r/08 `RichHandler`; t/14 `TextualHandler`; AVUI-OBS-001 (closed categories); `session.py:233-330` seam; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-035",
+      "area": "OBS",
+      "seq": 35,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 524,
+      "section": "14.4.6",
+      "statement": "Bridge ingestion MUST preserve the session's publish discipline — sinks drain only on the application writer — and a closed session MUST count dropped records visibly (no silent-drop path); `close()` MUST be idempotent and acquire no resource.",
+      "verification": {
+        "raw": "Unit or property test (publish writer-ownership; suppressed/drop counters visible in observability views; idempotent close; no-acquisition audit)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (publish writer-ownership; suppressed/drop counters visible in observability views; idempotent close; no-acquisition audit)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; t/14 silent-drop wart (counter-example); invariants 1/5/8; `session.py` writer-owned publish docstring; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-036",
+      "area": "OBS",
+      "seq": 36,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 525,
+      "section": "14.4.6",
+      "statement": "SVG and HTML frame export MUST NOT be added: `ExportFormat` stays CSV/TSV/JSON/JSONL/MARKDOWN/TEXT, the decline extends DESIGN 01's ratified SVG-screenshot exclusion register with the frame-export rationale and revisit trigger (owner-named consumer requirement).",
+      "verification": {
+        "raw": "Unit or property test (enum-unchanged; grep-verifiable absence of writer code); Specification review (docs-register diff shows the added row)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (enum-unchanged; grep-verifiable absence of writer code)",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Specification review (docs-register diff shows the added row)",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 24; DESIGN 01 §\"Non-goals per library\" SVG row (ratified); r/01 `export_html`/`save_svg`; AVUI-TEST-035 goldens supersede; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-037",
+      "area": "OBS",
+      "seq": 37,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 526,
+      "section": "14.4.6",
+      "statement": "Crash-report text/markdown export SHOULD render its exception chain through the registered `traceback` transform so the exported artifact equals the displayed safe-mode surface byte-for-byte.",
+      "verification": {
+        "raw": "Unit or property test (export golden equals displayed-text golden — what-I-see scope — in both runtimes)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (export golden equals displayed-text golden — what-I-see scope — in both runtimes)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 24 / row 26; SER-014…018 atomic/audit/overwrite contract; WID-021 seam; ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-038",
+      "area": "OBS",
+      "seq": 38,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 527,
+      "section": "14.4.6",
+      "statement": "No pager integration MUST ship in V1; `Application.suspend_for` (RUN-006, Part 15's contract) MUST be documented in `docs/reference/` as the sanctioned handoff for host pager/REPL/multiplexer use, and rich's `SystemPager`/pydoc chain MUST be entered in the non-adoptions register with its revisit trigger.",
+      "verification": {
+        "raw": "Unit or property test (grep-absence of pager code); Delivery-pipeline inspection (docs regeneration includes the runbook pattern); Specification review (register diff shows the entry)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (grep-absence of pager code)",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Delivery-pipeline inspection (docs regeneration includes the runbook pattern)",
+            "base": "Delivery-pipeline inspection",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Specification review (register diff shows the entry)",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 02 rank 25 / row 26; RUN-006 (Part 15, Done); r/01 `Pager` ABC; invariant 5 (no ambient execution); ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-039",
+      "area": "OBS",
+      "seq": 39,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 528,
+      "section": "14.4.6",
+      "statement": "Every public symbol this part adds (transform names, config keys, handler class) MUST enter classified provisional, with manifest, profile allowlist, doctor/inspector and generated-reference updates in the same change set; a live-widget refresh-cadence follow-up (per-frame inspector view) SHOULD land with the inspector's existing view registry, adding no provider.",
+      "verification": {
+        "raw": "API surface inspection (api_surface.json regeneration zero-drift; profile/allowlist diff); Unit or property test (inspector view-registry conformance; doctor run read-only on pipes)",
+        "phrases": [
+          {
+            "phrase": "API surface inspection (api_surface.json regeneration zero-drift; profile/allowlist diff)",
+            "base": "API surface inspection",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Unit or property test (inspector view-registry conformance; doctor run read-only on pipes)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; DP-07; invariant 5/7; proposed AVUI-API-006; routing \"Part 20\" display-facing residue clause (Scope §2); ratified from DESIGN 16 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-OBS-040",
+      "area": "OBS",
+      "seq": 40,
+      "file": "13-persistence-plugins-observability.md",
+      "line": 529,
+      "section": "14.4.6",
+      "statement": "Every ID above names its both-runtime obligations; shared corpora (progress fixtures, pretty/traceback fixtures, log-bridge fixtures) MUST be byte-stable across runtimes, and the single declared difference — Python ships the stdlib `Handler` adapter because a stdlib logging module exists there, C++ hosts bind the identical `emit_log` seam directly — MUST be recorded in the declared-difference register.",
+      "verification": {
+        "raw": "Unit or property test (cross-runtime byte-identity over every new corpus; C++ suite rows for each Python row); Specification review (declared-difference register diff)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (cross-runtime byte-identity over every new corpus; C++ suite rows for each Python row)",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Specification review (declared-difference register diff)",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; invariant 10; `session.hpp:122` C++ seam evidence; AVUI-TEST-035 artifact pattern; ratified from DESIGN 16 (2026-12-14)"
       },
       "tombstone": null
     },
@@ -19061,7 +19578,7 @@
       "area": "TEST",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 818,
+      "line": 838,
       "section": "16.1.2",
       "statement": "Every `core-1.0` and `staged-1.0` requirement MUST satisfy the definition-of-done checklist of Table 16.4 for its requirement class before stable 1.0: implemented in both language realizations or declared absent in the machine-readable capability profile, its conformance verification present and passing in CI, and its documentation updated.",
       "verification": {
@@ -19090,7 +19607,7 @@
       "area": "TEST",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 819,
+      "line": 839,
       "section": "16.1.2",
       "statement": "Every `optional-capability` requirement MUST be verified in every build and capability profile that enables the capability, and the capability profile MUST list optional requirements declared unimplemented so that absence is machine-distinguishable from failure.",
       "verification": {
@@ -19114,7 +19631,7 @@
       "area": "TEST",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 820,
+      "line": 840,
       "section": "16.1.2",
       "statement": "A `deferred` requirement MUST NOT accumulate a partial implementation without an ADR that changes its release applicability, per [file 00, §1.2.3]; deferred design boundaries MUST be re-confirmed at each roadmap phase gate from phase 7 onward.",
       "verification": {
@@ -19138,7 +19655,7 @@
       "area": "TEST",
       "seq": 29,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 885,
+      "line": 905,
       "section": "16.2.1",
       "statement": "Every scenario of Table 16.7 MUST be implemented as a headless, replayable scenario with recorded inputs, deterministic virtual time, and golden display-list or machine-readable outputs, and MUST run unattended in CI for both language realizations.",
       "verification": {
@@ -19167,7 +19684,7 @@
       "area": "TEST",
       "seq": 30,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 886,
+      "line": 906,
       "section": "16.2.1",
       "statement": "Scenario AC-01 MUST exercise the full exit-path matrix — normal exit, cancellation chord, unhandled exception, `SIGTERM`, `SIGHUP`, worker crash, `kill -9` of a worker, and partial backend-initialization failure — asserting complete terminal restoration on every path.",
       "verification": {
@@ -19196,7 +19713,7 @@
       "area": "TEST",
       "seq": 31,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 887,
+      "line": 907,
       "section": "16.2.1",
       "statement": "Scenario AC-02 golden display lists MUST be byte-stable across repeated runs and across implementations within a declared capability profile, and MUST be shared corpus artifacts per [file 14, §15.5.2].",
       "verification": {
@@ -19220,7 +19737,7 @@
       "area": "TEST",
       "seq": 32,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 888,
+      "line": 908,
       "section": "16.2.1",
       "statement": "Every scenario run MUST emit a machine-readable (JSON) result record naming the scenario ID, the requirement IDs it evidences, the environment or profile, and pass/fail with diffs on failure; results MUST be recorded against requirement IDs in the traceability matrix.",
       "verification": {
@@ -19244,7 +19761,7 @@
       "area": "TEST",
       "seq": 33,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 889,
+      "line": 909,
       "section": "16.2.1",
       "statement": "A new acceptance scenario introduced by any chapter MUST be registered in the Table 16.7 catalog — with family, fixture, steps, and expected observable outcomes — in the same change set as the requirement rows that cite it.",
       "verification": {
@@ -19268,7 +19785,7 @@
       "area": "TEST",
       "seq": 34,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 890,
+      "line": 910,
       "section": "16.2.1",
       "statement": "A scenario that fails nondeterministically MUST be quarantined with a tracked defect and MUST NOT be retried silently to green; quarantine beyond one milestone MUST be dispositioned at a phase gate.",
       "verification": {
@@ -19292,7 +19809,7 @@
       "area": "TEST",
       "seq": 35,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 900,
+      "line": 920,
       "section": "16.2.2",
       "statement": "No stable 1.0 release MUST be declared until AVUI/C++ and AVUI/Python both pass the same shared conformance corpus — golden display lists, event and command names, configuration and snapshot schemas, control-plane schemas and capability IDs, and error codes — with differences present only as machine-readably declared capability-profile entries.",
       "verification": {
@@ -19321,7 +19838,7 @@
       "area": "TEST",
       "seq": 36,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 901,
+      "line": 921,
       "section": "16.2.2",
       "statement": "Every declared parity difference MUST name the affected requirement IDs, a cause class (platform, backend, capability, or deferred feature), and a remediation horizon; undocumented divergence MUST fail the parity gate.",
       "verification": {
@@ -19345,7 +19862,7 @@
       "area": "TEST",
       "seq": 37,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 902,
+      "line": 922,
       "section": "16.2.2",
       "statement": "The parity corpus MUST execute as scenario AC-20 on every release candidate and on a scheduled trunk cadence, in the reference environments of Table 16.10, for both build configurations of each implementation.",
       "verification": {
@@ -19374,7 +19891,7 @@
       "area": "TEST",
       "seq": 38,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 929,
+      "line": 949,
       "section": "16.2.3",
       "statement": "The reference environments and terminal profiles of Table 16.10 MUST be recorded — hardware, OS, terminal or multiplexer, implementation build configuration, and measurement-harness version — before any ceiling of [file 14, Table 15.15] becomes a release gate.",
       "verification": {
@@ -19403,7 +19920,7 @@
       "area": "TEST",
       "seq": 39,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 930,
+      "line": 950,
       "section": "16.2.3",
       "statement": "Performance gate runs (AC-18) MUST publish per-metric p50/p95 values, the environment and terminal-profile IDs, and the commit under test, and regressions beyond configured thresholds MUST fail or flag CI per AVUI-PERF-005.",
       "verification": {
@@ -19427,7 +19944,7 @@
       "area": "TEST",
       "seq": 40,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 931,
+      "line": 951,
       "section": "16.2.3",
       "statement": "Source-draft microbenchmark baselines (for example the <2 ms five-widget 80×24 Python frame and <150 ms worker spawn of [SRC-B §4.6]) MUST remain labeled provisional in all published materials until reproduced in a recorded Table 16.10 environment.",
       "verification": {
@@ -20127,7 +20644,7 @@
       "area": "WID",
       "seq": 11,
       "file": "05-widget-catalog.md",
-      "line": 154,
+      "line": 164,
       "section": "6.2.7",
       "statement": "Every catalog widget, present or future, MUST be specified by applying Widget-Spec Template 6.1 with all eleven fields; the template fields MUST be sufficient to generate the widget's config schema, conformance checklist, and inspector view.",
       "verification": {
@@ -20156,7 +20673,7 @@
       "area": "WID",
       "seq": 12,
       "file": "05-widget-catalog.md",
-      "line": 155,
+      "line": 165,
       "section": "6.2.7",
       "statement": "Label marquee animation MUST be driven by the scheduler at exactly `ceil(marquee_speed)` invalidations per second, MUST damage only the label's content rect, MUST pause automatically when the view is not `ACTIVE`, and MUST stop under the reduced-motion preference.",
       "verification": {
@@ -20185,7 +20702,7 @@
       "area": "WID",
       "seq": 13,
       "file": "05-widget-catalog.md",
-      "line": 156,
+      "line": 166,
       "section": "6.2.7",
       "statement": "Button activation by Enter, Space, or pointer MUST converge on one semantic command; one physical interaction MUST produce exactly one activation; while an asynchronous command runs the button MUST show busy and be disabled.",
       "verification": {
@@ -20214,7 +20731,7 @@
       "area": "WID",
       "seq": 14,
       "file": "05-widget-catalog.md",
-      "line": 157,
+      "line": 167,
       "section": "6.2.7",
       "statement": "A Button MUST NOT serialize a callable; declarative activation MUST reference a registered command name resolved at validation time, and a `confirm` attribute MUST route activation through a modal confirmation before dispatch.",
       "verification": {
@@ -20243,7 +20760,7 @@
       "area": "WID",
       "seq": 15,
       "file": "05-widget-catalog.md",
-      "line": 158,
+      "line": 168,
       "section": "6.2.7",
       "statement": "TextArea/TextView MUST cache wrap computations per `(line, content_width)` invalidated only on width change or line mutation; MUST decode stream input through an incremental UTF-8 decoder; and MUST hard-truncate lines exceeding the configured maximum (default 64 KiB) with a visible marker.",
       "verification": {
@@ -20267,7 +20784,7 @@
       "area": "WID",
       "seq": 16,
       "file": "05-widget-catalog.md",
-      "line": 159,
+      "line": 169,
       "section": "6.2.7",
       "statement": "ProgressBar MUST declare a clamping policy for out-of-range values (clamp by default), MUST define zero-span (`min == max`) rendering without error, MUST expose an accessible value text, and MUST honor the reduced-motion preference for indeterminate animation.",
       "verification": {
@@ -20301,7 +20818,7 @@
       "area": "WID",
       "seq": 17,
       "file": "05-widget-catalog.md",
-      "line": 160,
+      "line": 170,
       "section": "6.2.7",
       "statement": "ListView MUST separate cursor from selection, MUST preserve selection by stable key across sorting, filtering, and model replacement, and filtering MUST produce an index vector without mutating the model or buffer; clearing a filter MUST restore the full view and preserve the previously selected item by identity where still present.",
       "verification": {
@@ -20325,7 +20842,7 @@
       "area": "WID",
       "seq": 18,
       "file": "05-widget-catalog.md",
-      "line": 161,
+      "line": 171,
       "section": "6.2.7",
       "statement": "Table auto column widths MUST be computed from a bounded sample of rows (visible rows plus a bounded uniform sample over the filtered index vector, capped by a configured sample bound whose default is 1,000 filtered rows), never an exhaustive scan; resolved widths MUST be sticky and recomputed only on geometry change, explicit request, or debounced truncation-slack overflow.",
       "verification": {
@@ -20349,7 +20866,7 @@
       "area": "WID",
       "seq": 19,
       "file": "05-widget-catalog.md",
-      "line": 162,
+      "line": 172,
       "section": "6.2.7",
       "statement": "Table sorting MUST be multi-key, stable, and computed off the render path with the UI remaining interactive; on completion the selection MUST be preserved by `row_key` identity (position fallback only when no key is configured); user-supplied filter regexes MUST be compile-guarded and matched under a per-row time budget with abort and a \"pattern too slow\" diagnostic.",
       "verification": {
@@ -20378,7 +20895,7 @@
       "area": "WID",
       "seq": 20,
       "file": "05-widget-catalog.md",
-      "line": 163,
+      "line": 173,
       "section": "6.2.7",
       "statement": "Table MUST define and implement the missing/extra cell policy (declared placeholder for missing cells; declared ignore-or-surface policy for extra cells) and MUST localize unformattable values to a cell-error indicator that never fails the row or the frame.",
       "verification": {
@@ -20407,7 +20924,7 @@
       "area": "WID",
       "seq": 21,
       "file": "05-widget-catalog.md",
-      "line": 164,
+      "line": 174,
       "section": "6.2.7",
       "statement": "Table and ListView export MUST run through the export service/commands of [file 13, §14.1.3], MUST respect the current filter and sort order, and MUST NOT perform file I/O inside the widget.",
       "verification": {
@@ -20436,7 +20953,7 @@
       "area": "WID",
       "seq": 22,
       "file": "05-widget-catalog.md",
-      "line": 194,
+      "line": 204,
       "section": "6.3.3",
       "statement": "TreeView MUST provide stable node keys, expand/collapse, lazy child loading, per-branch loading/error presentation states scoped to the branch, and virtualization over the visible-node projection.",
       "verification": {
@@ -20465,7 +20982,7 @@
       "area": "WID",
       "seq": 23,
       "file": "05-widget-catalog.md",
-      "line": 195,
+      "line": 205,
       "section": "6.3.3",
       "statement": "Checkbox, Radio, and Toggle MUST expose a semantic checked state, command binding, keyboard activation, and distinct disabled/invalid rendering; radio controls within a group MUST coordinate through a shared selection model owned by the group, never through global widget lookup.",
       "verification": {
@@ -20494,7 +21011,7 @@
       "area": "WID",
       "seq": 24,
       "file": "05-widget-catalog.md",
-      "line": 196,
+      "line": 206,
       "section": "6.3.3",
       "statement": "Select, Menu, and CommandPalette MUST be built on the keyed list model and the overlay/focus infrastructure; menus MUST support disabled items with enablement reasons, separators, keyboard navigation, and dismissal; command enablement MUST be displayed from the AVUI-CMD-002 predicate without executing the command.",
       "verification": {
@@ -20523,7 +21040,7 @@
       "area": "WID",
       "seq": 25,
       "file": "05-widget-catalog.md",
-      "line": 198,
+      "line": 208,
       "section": "6.3.3",
       "statement": "A modal Dialog MUST trap focus, preserve and restore the prior focus target (with scope-history fallback), define Escape/cancel and default actions, handle terminal resize by re-clamping and re-centering, and scroll its body under constrained size while keeping the action row visible.",
       "verification": {
@@ -20552,7 +21069,7 @@
       "area": "WID",
       "seq": 26,
       "file": "05-widget-catalog.md",
-      "line": 199,
+      "line": 209,
       "section": "6.3.3",
       "statement": "Canvas/Custom widgets MUST paint only through the bounded Painter; any direct backend access MUST disqualify the widget from backend-neutral conformance, detected by the import/linkage gate and by runtime painter-auditing in strict mode.",
       "verification": {
@@ -20581,7 +21098,7 @@
       "area": "WID",
       "seq": 27,
       "file": "05-widget-catalog.md",
-      "line": 200,
+      "line": 210,
       "section": "6.3.3",
       "statement": "Notifications MUST NOT steal focus by default, MUST NOT resize the layout while displayed, MUST be bounded by `max_visible` with overflow counted and summarized, and critical messages requiring a decision MUST use an explicit dialog instead.",
       "verification": {
@@ -20615,7 +21132,7 @@
       "area": "WID",
       "seq": 28,
       "file": "05-widget-catalog.md",
-      "line": 251,
+      "line": 261,
       "section": "6.4.2",
       "statement": "Virtualized widgets MUST render and instantiate fragments in O(visible rows) per frame and per model update; semantic operations (selection, accessibility set size, export) MUST operate on the logical model, not the rendered window.",
       "verification": {
@@ -20644,7 +21161,7 @@
       "area": "WID",
       "seq": 29,
       "file": "05-widget-catalog.md",
-      "line": 252,
+      "line": 262,
       "section": "6.4.2",
       "statement": "Virtualized widgets MUST preserve selection and cursor identity by stable key across sorting, filtering, model replacement, and provider updates, with positional fallback only when no stable key is configured.",
       "verification": {
@@ -20668,7 +21185,7 @@
       "area": "WID",
       "seq": 30,
       "file": "05-widget-catalog.md",
-      "line": 253,
+      "line": 263,
       "section": "6.4.2",
       "statement": "Scroll position MUST be anchored to a stable record key; prepends, evictions, and insertions above the viewport MUST NOT visibly jump the viewport, and eviction of the anchor MUST re-anchor to the nearest surviving key.",
       "verification": {
@@ -20692,7 +21209,7 @@
       "area": "WID",
       "seq": 31,
       "file": "05-widget-catalog.md",
-      "line": 254,
+      "line": 264,
       "section": "6.4.2",
       "statement": "Visible-range computation MUST be a pure function of viewport geometry, item metrics, and model state, exposed for deterministic headless testing; model retention and eviction MUST remain the model's responsibility per [file 06], with dropped-count indicators surfaced by the widget.",
       "verification": {
@@ -20721,7 +21238,7 @@
       "area": "WID",
       "seq": 32,
       "file": "05-widget-catalog.md",
-      "line": 276,
+      "line": 286,
       "section": "6.5.1",
       "statement": "A custom widget MUST register a stable external name with factory, config schema, state version, capability declarations, and origin; after registration the name MUST be usable in declarative configuration and MUST be validated with the same machinery and diagnostics as built-in types.",
       "verification": {
@@ -20750,7 +21267,7 @@
       "area": "WID",
       "seq": 33,
       "file": "05-widget-catalog.md",
-      "line": 277,
+      "line": 287,
       "section": "6.5.1",
       "statement": "Custom widget state MUST round-trip through `avui.snapshot/v1`; a snapshot from a lower state version MUST migrate through the declared migration path, and a snapshot from a higher version MUST be rejected with a log entry and a reset to defaults.",
       "verification": {
@@ -20774,7 +21291,7 @@
       "area": "WID",
       "seq": 34,
       "file": "05-widget-catalog.md",
-      "line": 278,
+      "line": 288,
       "section": "6.5.1",
       "statement": "Custom widget `measure()` and `paint()` MUST be pure and use only the bounded painter; configuration and persisted state MUST NOT contain serialized callables; worker delegation MUST require a function importable by qualified name and MUST reject closures with a clear error.",
       "verification": {
@@ -20808,7 +21325,7 @@
       "area": "WID",
       "seq": 35,
       "file": "05-widget-catalog.md",
-      "line": 279,
+      "line": 289,
       "section": "6.5.1",
       "statement": "Custom widgets MUST participate in inspection, presentation states where declared, persistence migration, and the headless conformance suite identically to built-ins; registration conflicts MUST fail with diagnostics identifying both origins unless an explicit override is requested.",
       "verification": {
@@ -20837,7 +21354,7 @@
       "area": "WID",
       "seq": 36,
       "file": "05-widget-catalog.md",
-      "line": 197,
+      "line": 207,
       "section": "6.3.3",
       "statement": "Submenu support is an optional menu capability: where supported, nested menu items MUST render a submenu indicator glyph, MUST open on keyboard Right/pointer hover and close on Left/Escape per platform convention, and MUST run within the same overlay/focus machinery as the parent menu; a menu implementation without the capability MUST reject `submenus` at config-validation time with a source-location error rather than silently flattening or dropping nested items.",
       "verification": {
@@ -20866,7 +21383,7 @@
       "area": "WID",
       "seq": 44,
       "file": "05-widget-catalog.md",
-      "line": 375,
+      "line": 385,
       "section": "6.5.3",
       "statement": "A `markdown-view` widget MUST render markdown through the block registry as a bounded block projection (WID-045) over the TextView pipeline, with `max_blocks` (16–4096, default 256) whose overflow truncates the head with a visible marker, streaming appends that tail-parse without re-parsing the document, malformed blocks rendering as the `unknown` block with a non-color marker, optional TOC (≤256 entries, stable slug anchors), and inert link text that emits `markdown.link_activated` intents only.",
       "verification": {
@@ -20905,7 +21422,7 @@
       "area": "WID",
       "seq": 45,
       "file": "05-widget-catalog.md",
-      "line": 376,
+      "line": 386,
       "section": "6.5.3",
       "statement": "A markdown block registry MUST accept only bounded registered block renderers (heading, paragraph, list, code_fence, block_quote, table, thematic_break, unknown) with per-block byte caps; code-fence highlighting MUST run through registered adapter names only and MUST NOT import Pygments/tree-sitter or any ambient grammar; an absent adapter MUST degrade the block to plain text with a non-color marker, never fail the frame.",
       "verification": {
@@ -20940,11 +21457,45 @@
       "tombstone": null
     },
     {
+      "id": "AVUI-WID-056",
+      "area": "WID",
+      "seq": 56,
+      "file": "05-widget-catalog.md",
+      "line": 113,
+      "section": "6.1.3",
+      "statement": "A registered spinner catalog (bounded: ≤64 names, 1–16 frames each, ≤256-byte frames) MUST back a declarative `loading` overlay accepted by every container schema; the overlay MUST NOT unmount or mutate children, MUST advance frames only on scheduler ticks, and MUST render a static marker under the reduced-motion preference.",
+      "verification": {
+        "raw": "Unit or property test (registry conformance); Headless golden display-list test (overlay over live children + reduced-motion static; virtual-clock double-run identity); Unit or property test (input non-interference)",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (registry conformance)",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Headless golden display-list test (overlay over live children + reduced-motion static; virtual-clock double-run identity)",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Unit or property test (input non-interference)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; spec 05 Table 6.4 Loading row generalized; `textual/02` §10.3 `loading` content-swap counter-example; ptk/04 `SpinningWheel` 3 Hz; progress-bar detail stays with the progress part (row 24); ratified from DESIGN 13 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
       "id": "AVUI-WID-058",
       "area": "WID",
       "seq": 58,
       "file": "05-widget-catalog.md",
-      "line": 222,
+      "line": 232,
       "section": "6.3.5",
       "statement": "The Application MUST expose `notify(message, *, title, severity, duration_ms)` routing through `NotificationCenter.post` on the single writer (off-loop via `post_to_ui`) and returning `NotificationPostResult`. A call with no mounted center MUST fail with a typed record, never silently; expiry MUST use the virtual clock only.",
       "verification": {
@@ -20973,7 +21524,7 @@
       "area": "WID",
       "seq": 59,
       "file": "05-widget-catalog.md",
-      "line": 223,
+      "line": 233,
       "section": "6.3.5",
       "statement": "The Application MUST expose `show_dialog`/`show_dialog_async` returning a single-shot typed `DialogCloseResult` keyed by `correlation_id`, with a bounded pending-dialog list and visible overflow. Unconsumed results MUST be recorded as typed discards; awaiting MUST NOT be worker-restricted; mount failure MUST reject the resolution visibly.",
       "verification": {
@@ -21002,7 +21553,7 @@
       "area": "WID",
       "seq": 60,
       "file": "05-widget-catalog.md",
-      "line": 211,
+      "line": 221,
       "section": "6.3.4",
       "statement": "A shared completion service MUST expose a registry with byte-bounded candidates (16 KiB text / 4 KiB detail), budgeted requests (budget_ms, candidate limit), staleness drop by request id, and at-most-one-in-flight per consumer, executing on the single-writer loop with no threads.",
       "verification": {
@@ -21031,7 +21582,7 @@
       "area": "WID",
       "seq": 61,
       "file": "05-widget-catalog.md",
-      "line": 212,
+      "line": 222,
       "section": "6.3.4",
       "statement": "Completion menus MUST be ChoiceSurface popups with bounded height and scrolling, consuming WID-060.",
       "verification": {
@@ -21055,7 +21606,7 @@
       "area": "WID",
       "seq": 69,
       "file": "05-widget-catalog.md",
-      "line": 210,
+      "line": 220,
       "section": "6.3.4",
       "statement": "Completion interplay with the composer's mention-by-ID flow MUST be preserved when the composer migrates to WID-060 (P1 dependency; Part 02 rank-3 P1).",
       "verification": {
@@ -21078,36 +21629,36 @@
   "matrix": {
     "file": "15-acceptance-roadmap-migration.md",
     "table": "Table 16.3",
-    "rows": 733,
+    "rows": 753,
     "missing_ids": [],
     "unknown_ids": [],
     "mismatched": [
       {
         "id": "AVUI-AGT-021",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 454,
+        "line": 455,
         "message": "AVUI-AGT-021: matrix owning section §10.5.1 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 4
       },
       {
         "id": "AVUI-AGT-022",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 455,
+        "line": 456,
         "message": "AVUI-AGT-022: matrix owning section §10.5.2 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 5
       },
       {
         "id": "AVUI-AGT-023",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 456,
+        "line": 457,
         "message": "AVUI-AGT-023: matrix owning section §10.5.3 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 6
       }
     ]
   },
   "keyword_binding": {
-    "units": 25808,
-    "rows": 1269,
+    "units": 26401,
+    "rows": 1304,
     "cross_reference": 9,
     "unbound": [
       {
@@ -21136,7 +21687,7 @@
       },
       {
         "file": "05-widget-catalog.md",
-        "line": 148,
+        "line": 158,
         "quote": "order MUST NOT change the command schema.",
         "accepted_by": 60
       },
@@ -21155,9 +21706,9 @@
     ]
   },
   "table_references": {
-    "captions": 269,
-    "references_checked": 697,
-    "affected_id_tokens_checked": 446,
+    "captions": 271,
+    "references_checked": 706,
+    "affected_id_tokens_checked": 447,
     "unresolved": [
       {
         "file": "00-governance.md",
@@ -21230,9 +21781,9 @@
     },
     {
       "file": "05-widget-catalog.md",
-      "version": "1.0.0-draft.5",
+      "version": "1.0.0-draft.6",
       "status": "draft",
-      "history_rows": 10,
+      "history_rows": 11,
       "fields": {
         "last_change": "2026-12-14",
         "change_summary_source": "bullet",
@@ -21326,11 +21877,11 @@
     },
     {
       "file": "13-persistence-plugins-observability.md",
-      "version": "1.0.0-draft.1",
+      "version": "1.0.0-draft.2",
       "status": "draft",
-      "history_rows": 8,
+      "history_rows": 9,
       "fields": {
-        "last_change": "2026-08-31",
+        "last_change": "2026-12-14",
         "change_summary_source": "bullet",
         "affected_ids_source": "history",
         "reviewer_source": "history"
@@ -21350,9 +21901,9 @@
     },
     {
       "file": "15-acceptance-roadmap-migration.md",
-      "version": "1.0.0-draft.6",
+      "version": "1.0.0-draft.7",
       "status": "draft",
-      "history_rows": 9,
+      "history_rows": 10,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "history",
@@ -22210,7 +22761,7 @@
       "justification": "AVUI-WID-037…059 are allocated to the DESIGN widget/input/app-framework parts (13/14/15); their defining rows are ratified in later implementation waves. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed or re-scoped in the same change set that lands defining rows (stale-exception rule AUD-EXC-001) — re-scoped from 037…068 when AVUI-WID-060/061 landed (agent-94, R1).",
       "disposition": "open — defining rows land in later implementation waves",
       "owner": "design-implementation waves",
-      "matched_findings": 2,
+      "matched_findings": 3,
       "stale": false
     },
     {
@@ -22748,7 +23299,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 959,
+      "line": 979,
       "id": "AVUI-MAINT-016",
       "quote": null,
       "area": null,
@@ -22760,7 +23311,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 960,
+      "line": 980,
       "id": "AVUI-MAINT-017",
       "quote": null,
       "area": null,
@@ -22772,7 +23323,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 962,
+      "line": 982,
       "id": "AVUI-MAINT-019",
       "quote": null,
       "area": null,
@@ -22784,7 +23335,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1056,
+      "line": 1076,
       "id": "AVUI-MAINT-027",
       "quote": null,
       "area": null,
@@ -22959,11 +23510,23 @@
         52,
         53,
         54,
-        55,
-        56,
+        55
+      ],
+      "message": "area WID: allocated sequence gap 046..055 (no definition row; tombstones must keep the row present)",
+      "accepted_by": 57
+    },
+    {
+      "code": "AUD-ID-004",
+      "severity": "error",
+      "file": "00-governance.md",
+      "line": 0,
+      "id": null,
+      "quote": null,
+      "area": "WID",
+      "seqs": [
         57
       ],
-      "message": "area WID: allocated sequence gap 046..057 (no definition row; tombstones must keep the row present)",
+      "message": "area WID: allocated sequence gap 057..057 (no definition row; tombstones must keep the row present)",
       "accepted_by": 57
     },
     {
@@ -23038,7 +23601,7 @@
       "code": "AUD-KEY-001",
       "severity": "error",
       "file": "05-widget-catalog.md",
-      "line": 148,
+      "line": 158,
       "id": null,
       "quote": "order MUST NOT change the command schema.",
       "area": null,
@@ -23074,7 +23637,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 454,
+      "line": 455,
       "id": "AVUI-AGT-021",
       "quote": null,
       "area": null,
@@ -23086,7 +23649,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 455,
+      "line": 456,
       "id": "AVUI-AGT-022",
       "quote": null,
       "area": null,
@@ -23098,7 +23661,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 456,
+      "line": 457,
       "id": "AVUI-AGT-023",
       "quote": null,
       "area": null,
@@ -23121,14 +23684,14 @@
   ],
   "summary": {
     "master_files": 17,
-    "requirements": 733,
-    "unique_ids": 733,
-    "matrix_rows": 733,
+    "requirements": 753,
+    "unique_ids": 753,
+    "matrix_rows": 753,
     "checks_total": 26,
     "checks_failed": [],
-    "findings_total": 64,
+    "findings_total": 65,
     "findings_uncovered": 0,
-    "accepted_findings": 64,
+    "accepted_findings": 65,
     "exceptions_total": 63,
     "stale_exceptions": 0,
     "result": "pass"

@@ -1077,6 +1077,12 @@ TRANSFORM_INFO: dict[str, dict[str, str]] = {
     "filter": {"summary": "keep array elements accepted by a registered predicate", "args": "`predicate` (registered name)"},
     "project": {"summary": "select named fields from mappings/rows", "args": "`fields`"},
     "not": {"summary": "boolean negation", "args": "—"},
+    "progress.count": {"summary": "progress record value/maximum count text; -- when indeterminate", "args": "—"},
+    "progress.ratio": {"summary": "progress record as 0-1 ratio text; -- when indeterminate or empty range", "args": "—"},
+    "progress.elapsed": {"summary": "progress record elapsed time as m:ss clock text; -- when indeterminate", "args": "—"},
+    "progress.eta": {"summary": "progress record eta as m:ss clock text; -- when indeterminate or unknown", "args": "—"},
+    "progress.speed": {"summary": "progress record speed as per-second text; -- when indeterminate or <= 0", "args": "—"},
+    "progress.size": {"summary": "progress record as human-readable byte-size pair text; -- when indeterminate", "args": "—"},
 }
 
 COMMAND_INFO: dict[str, dict[str, str]] = {

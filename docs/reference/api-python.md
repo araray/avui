@@ -5,7 +5,7 @@ shipped inside the wheel and verified by the classification gate).
 Do not edit by hand; regenerate with
 `scripts/generate_api_references.py`.
 
-734 exported spellings across 6 curated modules: 488 stable, 246 provisional, 0 internal.
+741 exported spellings across 6 curated modules: 495 stable, 246 provisional, 0 internal.
 
 ## `avui`
 
@@ -501,6 +501,7 @@ Do not edit by hand; regenerate with
 - `avui.widgets.DEFAULT_OPERATIONS_RECENT_CAPACITY` — value (provisional)
 - `avui.widgets.DEFAULT_PARTICIPANT_CAPACITY` — value (provisional)
 - `avui.widgets.DEFAULT_SORT_TIMEOUT_MS` — value (stable)
+- `avui.widgets.DEFAULT_SPINNER_NAME` — value (stable)
 - `avui.widgets.DEFAULT_TEXT_LINE_BYTES` — value (stable)
 - `avui.widgets.DEFAULT_TRANSCRIPT_BLOCKS` — value (provisional)
 - `avui.widgets.DEFAULT_TRANSCRIPT_BLOCK_BYTES` — value (provisional)
@@ -580,6 +581,7 @@ Do not edit by hand; regenerate with
 - `avui.widgets.MAX_RENDERED_ITEM_BYTES` — value (stable)
 - `avui.widgets.MAX_ROW_COUNT` — value (stable)
 - `avui.widgets.MAX_SELECTIONS` — value (stable)
+- `avui.widgets.MAX_SPINNER_NAMES` — value (stable)
 - `avui.widgets.MAX_SPLIT_CHILDREN` — value (provisional)
 - `avui.widgets.MAX_STATUS_FIELDS` — value (provisional)
 - `avui.widgets.MAX_STATUS_FIELD_WIDTH` — value (provisional)
@@ -649,6 +651,10 @@ Do not edit by hand; regenerate with
 - `avui.widgets.Select` — class (provisional)(config: WidgetConfig, model: KeyedListModel | None)
 - `avui.widgets.SelectionSet` — class (stable)()
 - `avui.widgets.SpeakerKind` — class (provisional)(values)
+- `avui.widgets.SpinnerError` — class (stable)(message: str, code: str | None, category: ErrorCategory | None, scope: ErrorScope | None, retry_safe: bool | None, context: Mapping[str, object] | None, address: str | None, source: str | None, remediation: str | None, summary: str | None, detail: str | None, stable_id: str | None, config_source: Mapping[str, object] | None, lifecycle_state: str | None, sequence: Mapping[str, object] | None, trace_id: str | None, causes: Sequence[Mapping[str, str]] | None, secret_values: Sequence[str] | None)
+- `avui.widgets.SpinnerRegistrationResult` — class (stable)(ok: bool = false, diagnostic: str = "")
+- `avui.widgets.SpinnerRegistry` — class (stable)()
+- `avui.widgets.SpinnerSpec` — class (stable)(name: str, frames: tuple[str, ...], interval_frames: int = 1)
 - `avui.widgets.SplitPane` — class (provisional)(config: WidgetConfig, axis: Axis = {"enum": "avui.layout.node.Axis.HORIZONTAL"})
 - `avui.widgets.Stack` — class (stable)(children: Widget | WidgetConfig | Axis, id: str | None, axis: Axis = {"enum": "avui.layout.node.Axis.VERTICAL"})
 - `avui.widgets.StatusBar` — class (provisional)(config: WidgetConfig)
@@ -712,6 +718,7 @@ Do not edit by hand; regenerate with
 - `avui.widgets.cell_window` — function (stable)(text: str, start: int, cells: int, policy: TextPolicy | None)
 - `avui.widgets.choice_surface_widget_registrations` — function (provisional)()
 - `avui.widgets.compute_visible_range` — function (stable)(row_count: int, scroll_row: int, viewport_rows: int, overscan: int = 2)
+- `avui.widgets.default_spinner_registry` — function (stable)()
 - `avui.widgets.dialog_widget_registrations` — function (provisional)()
 - `avui.widgets.ellipsize` — function (stable)(text: str, max_cells: int, placement: EllipsisPlacement | None, policy: TextPolicy | None)
 - `avui.widgets.first_line` — function (stable)(text: str)

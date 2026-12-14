@@ -1,14 +1,14 @@
 # AVUI implementation progress matrix
 
-**Status date:** 2026-12-14 (DESIGN R0 governance + R1 complete, R2-a, R2-b, R3, and R4 ratified)
+**Status date:** 2026-12-14 (DESIGN R0 governance + R1 complete, R2-a, R2-b, R3, and R4 and R5 ratified)
 **Scope:** the complete normative set in `docs/specs/00-governance.md` through
 `docs/specs/16-appendices.md`.
 
-The checked-in specification contains **733 unique canonical requirements in
-38 areas** (670 restored plus 63 ratified from the DESIGN program — 6 at R0,
-2026-12-12, all 14 at R1, the first 5 at R2-a plus 2 at R2-b, and all 24 at R3,
-2026-12-13, and all 12 at R4, 2026-12-14; the DESIGN-proposed
-remainder ratifies as its waves land). The original detailed rows below account for the 342 requirements
+The checked-in specification contains **753 unique canonical requirements in
+38 areas** (670 restored plus 83 ratified from the DESIGN program — 6 at R0,
+2026-12-12, all 14 at R1, the first 5 at R2-a plus 2 at R2-b, all 24 at R3,
+2026-12-13, all 12 at R4 and all 20 at R5 (19 OBS + WID-056), 2026-12-14;
+the DESIGN-proposed remainder ratifies as its waves land). The original detailed rows below account for the 342 requirements
 from files 00–09; the recovered-chapter reconciliation table accounts for the
 328 additional requirements introduced by files 10–15 (327 restored plus
 AVUI-SER-029, defined by file 13 §14.2.2 under ADR-0003). File 16 is normative
@@ -22,8 +22,8 @@ covered by the current automated suite in both realizations when the
 requirement applies to both.
 
 Current aggregate (post-ADR-0012 recount, N/A-aware combination):
-**552 Done**, **158 Partial**, **4 Not started**, **5 Deferred /
-optional**, and **12 not applicable**. That is 75.3% strictly closed;
+**572 Done**, **158 Partial**, **4 Not started**, **5 Deferred /
+optional**, and **12 not applicable**. That is 76.0% strictly closed;
 weighted practical completion ≈ 88%. All owner decisions are executed
 (perf ceilings recalibrated per ADR-0010; input-lane p95 ceiling revised
 per ADR-0011; Swift verified; Tab traversal and relocation-order
@@ -310,6 +310,10 @@ lands; capability truth is preserved until then.
 | AVUI-CMD-010/011/012 | Operations-palette grant gate + binding-resolution order + reversible theme commands | Done | Done | Both runtimes landed (agent-110, R4c; scope commit 126a5aa): pytest 57 + 79 passed incl. the new theme-cycling suite (declaration-order wrap-around smoke default→avui-default→flexoki→monokai); ctest Keymap 12/12, OperationsPalette 5/5, ChoiceFixture 9/9, ConfigRuntimeHost 37/37, StyleCatalog|StyleTheme 16/16, CommandRegistry 4/4; palette budget 16384→64 with truncation-counted overflow and LOCAL exposure excluded; resolution-order and no-bypass-lane landed as verification tests over the pre-existing machinery; auditor PASS at R4 ratification (2026-12-14). |
 | AVUI-FOC-009 | Unconditional modal key/pointer trap with violation diagnostics | Done | Done | Both runtimes landed (agent-111, R4d; scope commit 126a5aa): pytest test_focus_modal_trap.py 9 passed (12-file net 112 passed); ctest TrapFixture 9/9, Focus|Modal|Router|Keymap 58/58, Dialog|AgentApproval|CompletionMenu|Choice 39/39, Channels 6/6; key walk clipped at the topmost MODAL scope with emergency chords still first, three violation causes counted and diagnosable, pointer outside-press policy preserved, and no binding-bypass lane; auditor PASS at R4 ratification (2026-12-14). |
 | AVUI-WID-058/059 | Application notify/show_dialog facades, typed results, bounded pending lists | Done | Done | Both runtimes landed (agent-112, R4e; scope commit 126a5aa): pytest test_app_notify_dialog.py 19 passed within a 62-passed net; ctest AppSurfaceFacades|Notification|StatusBar 21/21 and Dialog|RuntimeHost 61/62 — the single red was the stale pre-R4d ControlZ test, adjudicated as R4d's trap contract, fixed, and re-verified green by the parent; notify routes off-loop via post_to_ui with typed no-center failure and virtual-clock expiry; show_dialog/show_dialog_async single-shot typed DialogCloseResult with bounded pending list, typed discards, and visible mount-failure rejection; auditor PASS at R4 ratification (2026-12-14). |
+| AVUI-WID-056, AVUI-OBS-022/023/024 | Spinner-catalog substrate + loading-overlay config keys + StatusBar busy-field frames + composition-not-new-widget | Done | Done | Both runtimes landed (agent-113, R5a; scope commit f50add8): ctest new legs 11/11 incl. the GoldenR5Loading cross-runtime golden replaying tests/golden/display-lists/r5_loading_spinners.jsonl byte-identical, default-`False` config byte-identical to the shipped static placeholder, reduced-motion frame-0 static, and the catalog/overlay bounds held (≤64 names, 1–16 frames, ≤256-byte frames); auditor PASS at R5 ratification (2026-12-14). |
+| AVUI-OBS-025/026/027/028 | Progress sample ring + progress transforms + detail_fields composition + speed/eta derivation | Done | Done | Both runtimes landed (agent-114, R5b; scope commit f50add8): ctest ^Progress legs 28/28 with the shared progress corpus (tests/golden/progress/progress_fixtures.jsonl, 15 entries) replayed cross-runtime, detail_fields `[]` byte-identical to the shipped value line, speed/eta rendered `"--"` on indeterminate/finished/zero-speed; auditor PASS at R5 ratification (2026-12-14). |
+| AVUI-OBS-029/030/036/037/038 | Animation arming contract + no-thread refresh + export declines + crash-export seam + pager non-adoption | Done | Done | Both runtimes landed (agent-115, R5c; scope commit f50add8): focused legs 16/16 (animation contract incl. failure paths, off-writer refresh queue routing, export-decline enums in both runtimes, crash-export seam equality through the registered traceback transform); the live-region fixture layout fix touched no product code; decline + non-adoptions register and suspend_for runbook texts delivered to the owning specs/docs; auditor PASS at R5 ratification (2026-12-14). |
+| AVUI-OBS-031…035/039/040 | Pretty/traceback render transforms + consumption seams + logging bridge + API-surface and manifest discipline | Done | Done | Both runtimes landed (agent-116, R5d; scope commit f50add8): ctest RenderTransforms|LoggingBridge 11/11 and a pytest 10-file sweep 188 passed incl. the five consumption-seam equality tests; the DevInspector pretty-lane is structurally unreachable in Python (the inspector embeds raw values in the `avui.inspector/v1` wire document) and is recorded as divergence prose, not a defect; discipline evidence folded here: api_surface regeneration zero-drift over all new symbols, the corpus manifest gained three domains plus the OBS-040 declared-difference pointer (16 domains, 5 pointers), and cross-runtime byte-identity holds over every new corpus; auditor PASS at R5 ratification (2026-12-14). |
 
 ## Recovered-chapter reconciliation
 

@@ -2,11 +2,11 @@
 
 Tool: `scripts/audit_governance.py` v1.0.0; ledger version 1.0.0; specification version `1.0.0-draft.1`.
 
-Result: **PASS** — 64 finding(s), 64 accepted by explicit data exceptions, 0 uncovered, 0 stale exception(s).
+Result: **PASS** — 65 finding(s), 65 accepted by explicit data exceptions, 0 uncovered, 0 stale exception(s).
 
 ## Corpus
 
-Master set `docs/specs`: 17 files, 733 five-field requirement rows, 733 unique canonical IDs, 733 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
+Master set `docs/specs`: 17 files, 753 five-field requirement rows, 753 unique canonical IDs, 753 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
 
 | file | chapter | title |
 |---|---|---|
@@ -42,7 +42,7 @@ Master set `docs/specs`: 17 files, 733 five-field requirement rows, 733 unique c
 | AUD-ID-001 | error | Requirement-ID grammar | 0 | 0 | 0 |
 | AUD-ID-002 | error | Registered area code | 0 | 0 | 0 |
 | AUD-ID-003 | error | Duplicate definition | 0 | 0 | 0 |
-| AUD-ID-004 | error | Allocated sequence gap | 11 | 11 | 0 |
+| AUD-ID-004 | error | Allocated sequence gap | 12 | 12 | 0 |
 | AUD-ID-005 | error | Tombstone marker validity | 0 | 0 | 0 |
 | AUD-FLD-001 | error | Row field count | 0 | 0 | 0 |
 | AUD-FLD-002 | error | Release applicability domain | 0 | 0 | 0 |
@@ -156,7 +156,7 @@ None. The audit passes on the current corpus.
 | LAY | 21 | 001 | 021 | true | — |
 | MAINT | 16 | 001 | 028 | false | 004..015 |
 | MCP | 15 | 001 | 015 | true | — |
-| OBS | 21 | 001 | 021 | true | — |
+| OBS | 40 | 001 | 040 | true | — |
 | PERF | 8 | 001 | 008 | true | — |
 | PLG | 28 | 001 | 028 | true | — |
 | PORT | 9 | 001 | 009 | true | — |
@@ -171,6 +171,6 @@ None. The audit passes on the current corpus.
 | TAG | 26 | 001 | 026 | true | — |
 | TEST | 40 | 001 | 040 | true | — |
 | TXT | 14 | 001 | 014 | true | — |
-| WID | 43 | 001 | 069 | false | 037..043; 046..057; 062..068 |
+| WID | 44 | 001 | 069 | false | 037..043; 046..055; 057..057; 062..068 |
 
 Deterministic output: byte-stable for a given corpus; no timestamps. Regenerate with `python3 scripts/audit_governance.py` after any requirement-row, decision, or correction change (AVUI-TEST-021).

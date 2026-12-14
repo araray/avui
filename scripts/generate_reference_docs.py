@@ -1100,6 +1100,34 @@ def build_data_reference(app: Json, profiles: Json, facts: Mapping[str, Any]) ->
         lines.append(f"| {field} | {kind} | {rule} |")
     lines.append("")
 
+    lines.append("## Terminal suspension and the host-pager handoff")
+    lines.append("")
+    lines.append(
+        "Long-running host programs (pagers, REPLs, multiplexers) never own\n"
+        "the terminal while they run. The runtime releases terminal ownership\n"
+        "around exactly one blocking external activity (RUN-006, OBS-038;\n"
+        "[file 03, §4.1.6]):\n"
+        "\n"
+        "```python\n"
+        "async def open_docs(app: Application) -> None:\n"
+        "    await app.suspend_for(lambda: subprocess.run([pager, \"docs.txt\"], check=False))\n"
+        "```\n"
+        "\n"
+        "Semantics: non-nestable (a second `suspend_for` inside the activity\n"
+        "fails typed); overlap-rejecting (a second `suspend_for` while one\n"
+        "is active fails typed); caller-cancelling (cancelling the caller's\n"
+        "task aborts the activity's wait and repairs the terminal); on return,\n"
+        "the runtime re-asserts ownership and performs one full repaint of the\n"
+        "live frame, so no host output survives into the widget surface. The\n"
+        "same seam exists in C++ as `avui::RuntimeSession::suspend_for` /\n"
+        "`avui::TerminalSession::suspend_for` over a `std::function<void()>`.\n"
+        "\n"
+        "V1 ships no pager integration: use the host `$PAGER`/`$REPL` under\n"
+        "`suspend_for`. Rich's `SystemPager`/`pydoc.get_pager` chain is\n"
+        "declined (see the non-adoptions register of [file 13, §14.4.6]).\n"
+    )
+    lines.append("")
+
     lines.append("## Parser matrix")
     lines.append("")
     lines.append(
