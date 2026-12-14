@@ -20,7 +20,7 @@ from avui.commands import (
     valid_command_alias_id,
 )
 from avui.core import Enablement, Focus, Point, Rect, Size, Visibility
-from avui.errors import ArgumentError
+from avui.errors import ArgumentError, AvuiError
 from avui.events import EventContext, EventRouter
 from avui.focus import FocusManager, OutsidePressPolicy, ScopeConfig
 from avui.layout import EllipsisPlacement, LayoutContext
@@ -103,6 +103,68 @@ class DialogCloseResult:
 
 
 DialogCloseCallback = Callable[[DialogCloseResult], None]
+
+
+class DialogShowHandle:
+    """Single-shot result carrier returned by ``Application.show_dialog``.
+
+    The handle never blocks: ``completed`` flips when the dialog closes (or
+    fails to present), ``result`` exposes the delivered close result for
+    inspection, and :meth:`consume` hands the result over exactly once.
+    A dialog whose result was already consumed by another consumer (an
+    ``on_close`` callback or an awaited future) yields ``None``; a dialog
+    that failed to present raises its typed error from the first
+    :meth:`consume` call.
+    """
+
+    def __init__(self, correlation_id: str) -> None:
+        if not isinstance(correlation_id, str) or not correlation_id:
+            raise _dialog_argument(
+                "dialog handle correlation ID must be a non-empty string",
+                "correlation_id",
+                f"{_SOURCE}.DialogShowHandle",
+            )
+        self._correlation_id = correlation_id
+        self._result: DialogCloseResult | None = None
+        self._consumed = False
+        self._failure: AvuiError | None = None
+
+    @property
+    def correlation_id(self) -> str:
+        return self._correlation_id
+
+    @property
+    def completed(self) -> bool:
+        return self._result is not None or self._failure is not None
+
+    @property
+    def result(self) -> DialogCloseResult | None:
+        return self._result
+
+    @property
+    def failure(self) -> AvuiError | None:
+        return self._failure
+
+    def consume(self) -> DialogCloseResult | None:
+        """Return the close result exactly once, raising a recorded failure."""
+
+        if self._consumed:
+            return None
+        self._consumed = True
+        if self._failure is not None:
+            raise self._failure
+        return self._result
+
+    def _deliver(self, result: DialogCloseResult) -> None:
+        if self._result is None:
+            self._result = result
+
+    def _mark_consumed(self) -> None:
+        self._consumed = True
+
+    def _fail(self, error: AvuiError) -> None:
+        if self._failure is None:
+            self._failure = error
 
 
 def _bounded_safe_text(value: str, maximum: int, *, single_line: bool) -> str:

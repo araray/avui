@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,18 @@ namespace {
 using events::test::MockWidget;
 using input::make_chord;
 using input::parse_key_chord;
+
+// AVUI-CMD-011: binding resolution admits no priority/bypass lane — the
+// binding record carries no priority field; precedence is layer order only.
+template <typename T, typename = void>
+struct HasPriorityMember : std::false_type {};
+template <typename T>
+struct HasPriorityMember<T, std::void_t<decltype(std::declval<T&>().priority)>>
+    : std::true_type {};
+static_assert(!HasPriorityMember<KeyBinding>::value,
+              "KeyBinding must not carry a priority/bypass lane");
+static_assert(!HasPriorityMember<Keymap>::value,
+              "Keymap must not expose a priority/bypass lane");
 
 struct KeymapFixture : ::testing::Test {
     // root(view "main") ── panel ── editor (focused)
@@ -145,6 +158,18 @@ TEST_F(KeymapFixture, WidgetLayerMatchesFocusedAncestorChain) {
     // (same chord+layer, different scope: not a conflict; panel still wins)
     EXPECT_EQ(km.effective(parse_key_chord("Ctrl+B"), ctx())->command,
               "panel.toggle_bold");
+}
+
+TEST_F(KeymapFixture, WidgetLayerFirstScopeMatchWinsWithinLayer) {
+    // Both scopes sit on the focused editor's ancestor chain; the first
+    // registered scope match inside the layer wins (AVUI-CMD-011).
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::Widget, "Ctrl+B", "panel",
+                                       "panel.toggle_bold", "code")));
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::Widget, "Ctrl+B", "editor",
+                                       "editor.bold", "code")));
+    const KeyBinding* eff = km.effective(parse_key_chord("Ctrl+B"), ctx());
+    ASSERT_NE(eff, nullptr);
+    EXPECT_EQ(eff->command, "panel.toggle_bold");
 }
 
 TEST_F(KeymapFixture, NonMatchingPredicateNeitherFiresNorShadows) {

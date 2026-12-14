@@ -1,4 +1,4 @@
-"""Layered two-phase keymap resolution (AVUI-CMD-003/004)."""
+"""Layered two-phase keymap resolution (AVUI-CMD-003/004, AVUI-FOC-009)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,9 @@ class KeyContext:
     view_id: str = ""
     scope_id: str = ""
     focused: KeyNode | None = None
+    # AVUI-FOC-009: true while a modal scope is topmost (TRAPPED); layers
+    # below MODAL_SCOPE then never contribute — the trap consumes instead.
+    trapped: bool = False
 
 
 ContextPredicate = Callable[[KeyContext], bool]
@@ -248,6 +251,12 @@ class Keymap:
             if binding.chord == chord:
                 return binding
         for layer in reversed(tuple(KeymapLayer)):
+            # AVUI-FOC-009: while a modal trap is engaged, no binding
+            # below MODAL_SCOPE may contribute — the trap consumes the key
+            # instead. The layers are walked most-specific first, so the
+            # remaining order is entirely below the trap boundary.
+            if context.trapped and layer < KeymapLayer.MODAL_SCOPE:
+                break
             for binding in self._bindings:
                 if binding.layer is not layer or binding.chord != chord:
                     continue

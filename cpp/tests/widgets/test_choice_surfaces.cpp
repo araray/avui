@@ -433,7 +433,8 @@ TEST_F(ChoiceFixture,
 }
 
 TEST_F(ChoiceFixture, BoundOperationsPaletteRefreshesRecentStateBeforeOpen) {
-    ASSERT_TRUE(commands.register_command("app.run", "Run"));
+    ASSERT_TRUE(commands.register_command("app.run", "Run", {},
+                                        commands::CommandExposure::safe()));
     commands.add_handler("app.run", commands::HandlerTier::Application, "",
                          nullptr, [](const commands::CommandContext&) {
                              return commands::CommandResult::completed();

@@ -1,4 +1,4 @@
-"""Application-central focus manager (AVUI-FOC-001...008)."""
+"""Application-central focus manager (AVUI-FOC-001...009)."""
 
 from __future__ import annotations
 
@@ -368,25 +368,61 @@ class FocusManager:
             and root is not None
             and not _within_subtree(node, root)
         ):
-            self._trap_violations += 1
-            self._deliver(
-                self._emitter.emit(
-                    "focus.trap.violation",
-                    {
-                        "scope": scope.config.id,
-                        "target": node.address,
-                        "cause": "focus-request-outside-trap",
-                        "reason": reason,
-                    },
-                    node.address,
-                    EventPhase.DIRECT,
-                ),
-                None,
+            self._record_trap_violation(
+                scope.config.id, node, "focus-request-outside-trap", reason
             )
             return False
         if not self.eligible(node):
             return False
         return self._change_focus(scope, scope.focused, node, reason)
+
+    def _record_trap_violation(
+        self,
+        scope_id: str,
+        target: FocusNode | None,
+        cause: str,
+        reason: str,
+    ) -> None:
+        """Count and report one trap violation (AVUI-FOC-009): the counter,
+        a focus.trap.violation event, and a diagnostic-sink line."""
+        self._trap_violations += 1
+        address = _address(target)
+        self._deliver(
+            self._emitter.emit(
+                "focus.trap.violation",
+                {
+                    "scope": scope_id,
+                    "target": address,
+                    "cause": cause,
+                    "reason": reason,
+                },
+                address,
+                EventPhase.DIRECT,
+            ),
+            None,
+        )
+        self._diagnose(
+            "focus trap violation (AVUI-FOC-009): "
+            f"{cause} in modal scope {scope_id!r} "
+            f"targeting {address!r} ({reason})"
+        )
+
+    def record_key_trap_violation(
+        self, target: FocusNode | None, reason: str
+    ) -> None:
+        """Count a key event routed outside the trapping scope (AVUI-FOC-009).
+
+        Key events never fall through a modal trap: the router consumes them
+        and reports the anomaly here so it stays diagnosable."""
+        if self._trap is not TrapState.TRAPPED:
+            return
+        scope = self.trapping_scope
+        self._record_trap_violation(
+            "" if scope is None else scope.id,
+            target,
+            "key-dispatch-outside-trap",
+            reason,
+        )
 
     def focus_next(self, reason: str = "traverse-next") -> bool:
         order = self.traversal_order
@@ -464,6 +500,20 @@ class FocusManager:
     @property
     def active_scope(self) -> ScopeConfig | None:
         return None if not self._scopes else self._scopes[-1].config
+
+    @property
+    def trapping_scope(self) -> ScopeConfig | None:
+        """The topmost modal scope while TRAPPED (AVUI-FOC-009); else None.
+
+        The active scope may be a non-modal scope pushed above the modal one;
+        key routing clips at the trapping modal's root, not the topmost
+        scope's."""
+        if self._trap is not TrapState.TRAPPED:
+            return None
+        for scope in reversed(self._scopes):
+            if scope.config.modal:
+                return scope.config
+        return None
 
     @property
     def scope_depth(self) -> int:
@@ -731,6 +781,11 @@ class FocusManager:
                 phase=EventPhase.DIRECT,
             ),
             None,
+        )
+        self._diagnose(
+            "focus trap violation (AVUI-FOC-009): "
+            f"pointer-press-outside-trap in modal scope "
+            f"{scope.config.id!r} (policy reject)"
         )
         return True
 

@@ -22,6 +22,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/commands/commands.hpp>
+#include <avui/core/error.hpp>
 #include <avui/events/router.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widgets/button.hpp>
@@ -50,6 +51,44 @@ struct DialogCloseResult {
     std::string command;
     std::string correlation_id;
     std::string reason;
+};
+
+// Single-shot result carrier returned by the runtime host's application
+// dialog facade (AVUI-WID-059). The handle never blocks: completed()
+// flips when the dialog closes or fails to present, result() exposes the
+// delivered close result, and consume() hands the result over exactly
+// once. A result already consumed by another consumer (an on_close
+// callback or an awaited future) yields nullopt; a dialog that failed
+// to present throws its recorded avui::Error from the first consume().
+class DialogShowHandle {
+  public:
+    explicit DialogShowHandle(std::string correlation_id);
+
+    const std::string& correlation_id() const noexcept {
+        return correlation_id_;
+    }
+    bool completed() const noexcept {
+        return result_.has_value() || failure_.has_value();
+    }
+    const std::optional<DialogCloseResult>& result() const noexcept {
+        return result_;
+    }
+    const std::optional<Error>& failure() const noexcept {
+        return failure_;
+    }
+
+    std::optional<DialogCloseResult> consume();
+
+    // Internal delivery surface for the runtime facade.
+    void deliver(const DialogCloseResult& result);
+    void mark_consumed() noexcept { consumed_ = true; }
+    void fail(Error error);
+
+  private:
+    std::string correlation_id_;
+    std::optional<DialogCloseResult> result_;
+    std::optional<Error> failure_;
+    bool consumed_ = false;
 };
 
 class Dialog : public Widget {

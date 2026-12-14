@@ -5,8 +5,9 @@
 // (AVUI-EVT-007), the dispatch depth cap (events.max_depth, default 16,
 // AVUI-EVT-008), reserved emergency bindings evaluated before any widget
 // handler (AVUI-EVT-009), hit testing + pointer capture (AVUI-EVT-010/011),
-// and keyboard/pointer activation convergence on the same semantic command
-// (AVUI-EVT-012).
+// keyboard/pointer activation convergence on the same semantic command
+// (AVUI-EVT-012), and the modal key trap clipping key walks to the
+// trapping scope (AVUI-FOC-009).
 //
 // Safe mutation policy (AVUI-EVT-006): handlers request mutations (focus
 // changes, commands, invalidation); nothing here mutates the tree
@@ -196,6 +197,15 @@ class Router : private Node::DestroyListener {
     bool resolve_key(Event& event, const Node& target);
     bool dispatch_emergency(Event& event, const Node* target);
     void dispatch_key_unhandled(const Event& key_event, const Node& target);
+    // AVUI-FOC-009: a modal scope is topmost and focus is trapped.
+    bool key_trap_engaged() const;
+    // AVUI-FOC-009: while trapped, key events (input.key.pressed and its
+    // input.key.unhandled echo) stay inside the trapping scope's subtree.
+    // Returns true when the event was aimed outside the trap (the caller
+    // consumes it and a violation is counted); otherwise rewrites `chain`
+    // to the suffix rooted at the trapping scope's root and returns false.
+    bool trap_key_chain(const Event& event, const Node& target,
+                        std::vector<const Node*>& chain) const;
 
     void dispatch_mouse(Event& event);
     void cancel_capture_ineligible();

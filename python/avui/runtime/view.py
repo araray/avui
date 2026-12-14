@@ -1,9 +1,9 @@
-"""Application-owned View lifecycle registry (AVUI-RUN-027/028/043)."""
+"""Application-owned View lifecycle registry (AVUI-RUN-027/028/043, DOM-010/011, RUN-047)."""
 
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -11,7 +11,7 @@ import json
 import math
 
 from avui.core import Address, Availability, address_to_string
-from avui.errors import LifecycleError
+from avui.errors import ErrorScope, LifecycleError
 
 from .clock import Clock
 from .event import Event, EventEmitter, EventPhase
@@ -35,6 +35,12 @@ class ViewState(str, Enum):
 
 class ViewRegistryError(LifecycleError):
     pass
+
+
+class ViewModeError(ViewRegistryError):
+    default_code = "runtime.view_mode_error"
+    default_scope = ErrorScope.VIEW
+    default_remediation = "Register the named mode or activate a registered one."
 
 
 class ViewLifecycleError(LifecycleError):
@@ -84,6 +90,8 @@ class _ViewEntry:
 
 ViewEventObserver = Callable[[Event], None]
 FullDamageSink = Callable[[], None]
+FocusSuspender = Callable[[], object]
+FocusRestorer = Callable[[object], None]
 
 
 class ViewRegistry:
@@ -96,6 +104,9 @@ class ViewRegistry:
     MAX_EVENT_HISTORY = 256
     MAX_RETAINED_DEPTH = 64
     MAX_RETAINED_NODES = 100_000
+    MAX_MODES = 16
+    MAX_VIEWS_PER_MODE = 32
+    MAX_MODE_NAME_BYTES = 128
 
     def __init__(
         self,
@@ -133,6 +144,12 @@ class ViewRegistry:
         self._event_history: deque[Event] = deque()
         self._observer_failures = 0
         self._event_history_dropped = 0
+        self._modes: dict[str, tuple[str, ...]] = {}
+        self._mode_defaults: dict[str, str] = {}
+        self._active_mode: str | None = None
+        self._mode_overflow = 0
+        self._focus_suspend: FocusSuspender | None = None
+        self._focus_restore: FocusRestorer | None = None
 
     @property
     def mode(self) -> ViewLifecycleMode:
@@ -295,6 +312,150 @@ class ViewRegistry:
     @property
     def active_view(self) -> str | None:
         return self._active_view
+
+    def set_focus_suspension(
+        self,
+        suspend: FocusSuspender | None,
+        restore: FocusRestorer | None,
+    ) -> None:
+        if (suspend is None) != (restore is None):
+            raise TypeError("focus suspension requires both a suspend and a restore")
+        if suspend is not None and not callable(suspend):
+            raise TypeError("focus suspension suspend must be callable")
+        if restore is not None and not callable(restore):
+            raise TypeError("focus suspension restore must be callable")
+        self._focus_suspend = suspend
+        self._focus_restore = restore
+
+    def contains_mode(self, name: object) -> bool:
+        if not isinstance(name, str):
+            return False
+        return name in self._modes
+
+    @property
+    def mode_names(self) -> tuple[str, ...]:
+        return tuple(self._modes)
+
+    def _require_mode(self, name: object) -> None:
+        if not isinstance(name, str):
+            raise TypeError("view mode name must be a string")
+        if name not in self._modes:
+            raise ViewModeError(
+                f"unknown view mode {name!r}",
+                context={"view_mode": name},
+            )
+
+    def mode_views(self, name: str) -> tuple[str, ...]:
+        self._require_mode(name)
+        return self._modes[name]
+
+    def mode_default(self, name: str) -> str:
+        self._require_mode(name)
+        return self._mode_defaults[name]
+
+    @property
+    def active_mode(self) -> str | None:
+        return self._active_mode
+
+    @property
+    def mode_overflow(self) -> int:
+        return self._mode_overflow
+
+    def _validated_mode(
+        self,
+        name: object,
+        view_ids: object,
+        default_view: object,
+    ) -> tuple[str, tuple[str, ...], str]:
+        if (
+            not isinstance(name, str)
+            or not name
+            or "\x00" in name
+            or len(name.encode("utf-8")) > self.MAX_MODE_NAME_BYTES
+        ):
+            raise ViewModeError(
+                "view mode name must contain 1..128 non-NUL UTF-8 bytes"
+            )
+        if not isinstance(default_view, str):
+            raise TypeError("view mode default must be a string")
+        if not isinstance(view_ids, Iterable) or isinstance(
+            view_ids, (str, bytes, Mapping)
+        ):
+            raise TypeError("view mode group must be an iterable of View IDs")
+        group = tuple(view_ids)
+        if not group:
+            raise ViewModeError(f"view mode {name!r} requires at least one View")
+        if len(set(group)) != len(group):
+            raise ViewModeError(f"view mode {name!r} contains duplicate View IDs")
+        for view_id in group:
+            if not self.contains(view_id):
+                raise ViewModeError(
+                    f"view mode {name!r} references unknown View {view_id!r}",
+                    context={"view_mode": name},
+                )
+        if default_view not in group:
+            raise ViewModeError(
+                f"view mode {name!r} default View {default_view!r} is not a member"
+            )
+        if name in self._modes:
+            raise ViewModeError(f"duplicate view mode {name!r}")
+        if len(group) > self.MAX_VIEWS_PER_MODE:
+            self._mode_overflow += 1
+            raise ViewModeError(
+                f"view mode {name!r} exceeds the {self.MAX_VIEWS_PER_MODE}-View "
+                "group bound",
+                context={
+                    "view_mode": name,
+                    "group_size": len(group),
+                    "bound": self.MAX_VIEWS_PER_MODE,
+                },
+            )
+        if len(self._modes) >= self.MAX_MODES:
+            self._mode_overflow += 1
+            raise ViewModeError(
+                f"view mode table is full ({self.MAX_MODES} modes)",
+                context={
+                    "view_mode": name,
+                    "mode_count": len(self._modes),
+                    "bound": self.MAX_MODES,
+                },
+            )
+        return name, group, default_view
+
+    def add_mode(
+        self,
+        name: str,
+        view_ids: Iterable[str],
+        default_view: str,
+    ) -> None:
+        selected_name, group, selected_default = self._validated_mode(
+            name, view_ids, default_view
+        )
+        self._modes[selected_name] = group
+        self._mode_defaults[selected_name] = selected_default
+
+    def declare_modes(self, modes: Mapping[str, Mapping[str, object]]) -> None:
+        if not isinstance(modes, Mapping):
+            raise TypeError("view modes must be a mapping of mode declarations")
+        validated: list[tuple[str, tuple[str, ...], str]] = []
+        for name, declaration in modes.items():
+            if not isinstance(declaration, Mapping):
+                raise TypeError(
+                    f"view mode {name!r} declaration must be a mapping"
+                )
+            if set(declaration) != {"views", "default"}:
+                raise TypeError(
+                    f"view mode {name!r} declaration requires exactly "
+                    "'views' and 'default'"
+                )
+            validated.append(
+                self._validated_mode(
+                    name, declaration["views"], declaration["default"]
+                )
+            )
+        for selected_name, group, selected_default in validated:
+            self._modes[selected_name] = group
+            self._mode_defaults[selected_name] = selected_default
 
     def _require(self, view_id: str) -> _ViewEntry:
         if not isinstance(view_id, str):
@@ -578,6 +739,42 @@ class ViewRegistry:
         self._publish(events)
         return True
 
+    def activate_mode(self, name: str, reason: str) -> bool:
+        if not isinstance(reason, str):
+            raise TypeError("view lifecycle reason must be a string")
+        self._require_mode(name)
+        target_id = self._mode_defaults[name]
+        if not self.contains(target_id):
+            raise ViewModeError(
+                f"view mode {name!r} references unknown View {target_id!r}",
+                context={"view_mode": name},
+            )
+        target = self._require(target_id)
+        if target.state is ViewState.ACTIVE:
+            self._active_mode = name
+            return False
+        required = (
+            ViewState.INACTIVE
+            if self._mode is ViewLifecycleMode.IN_PROCESS
+            else ViewState.AVAILABLE
+        )
+        if target.state is not required:
+            raise ViewLifecycleError(
+                target_id, target.state, ViewState.ACTIVE, self._mode
+            )
+        suspend = self._focus_suspend
+        restore = self._focus_restore
+        token: object | None = None
+        if suspend is not None:
+            token = suspend()
+        try:
+            switched = self.activate(target_id, reason)
+        finally:
+            if suspend is not None and restore is not None:
+                restore(token)
+        self._active_mode = name
+        return switched
+
     def begin_wip(self, view_id: str, reason: str) -> None:
         if not isinstance(reason, str) or not reason:
             raise ViewRegistryError("entering WIP requires a non-empty reason")
@@ -847,19 +1044,32 @@ class ViewRegistry:
         return {
             "mode": self._mode.value,
             "active_view": self._active_view,
+            "active_mode": self._active_mode,
             "wip_timeout_ms": self._wip_timeout_ms,
             "observer_failures": self._observer_failures,
             "event_history_dropped": self._event_history_dropped,
+            "mode_overflow": self._mode_overflow,
             "views": views,
+            "modes": [
+                {
+                    "name": mode_name,
+                    "views": list(self._modes[mode_name]),
+                    "default": self._mode_defaults[mode_name],
+                }
+                for mode_name in self._modes
+            ],
             "recent_events": [event.to_json() for event in self._event_history],
         }
 
 
 __all__ = [
+    "FocusRestorer",
+    "FocusSuspender",
     "FullDamageSink",
     "ViewEventObserver",
     "ViewLifecycleError",
     "ViewLifecycleMode",
+    "ViewModeError",
     "ViewRegistry",
     "ViewRegistryError",
     "ViewState",

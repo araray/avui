@@ -179,6 +179,12 @@ const KeyBinding* Keymap::effective(const input::KeyChord& chord,
         KeymapLayer::ModalScope,   KeymapLayer::View,
         KeymapLayer::Application,  KeymapLayer::Framework};
     for (const KeymapLayer layer : high_to_low) {
+        // AVUI-FOC-009: while focus is trapped by a modal scope, layers
+        // below ModalScope (view/application/framework) never contribute —
+        // no binding falls through below the trapping scope.
+        if (ctx.trapped && layer < KeymapLayer::ModalScope) {
+            break;
+        }
         for (const KeyBinding& b : bindings_) {
             if (b.layer != layer || !(b.chord == chord)) {
                 continue;

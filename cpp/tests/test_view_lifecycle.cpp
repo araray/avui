@@ -1,7 +1,10 @@
-// View lifecycle registry — AVUI-RUN-027/028/043.
+// View lifecycle registry — AVUI-RUN-027/028/043, DOM-010/011, RUN-047.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
+#include <fstream>
 #include <map>
 #include <limits>
 #include <memory>
@@ -9,9 +12,12 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include <avui/focus/focus_manager.hpp>
 #include <avui/runtime/application.hpp>
+#include <avui/runtime/event.hpp>
 
 namespace {
 
@@ -38,6 +44,611 @@ void reach(avui::ViewRegistry& views, ViewState state) {
     case ViewState::TERMINATED:
         views.terminate("view", "done");
         return;
+    }
+}
+
+nlohmann::json conformance_corpus() {
+    std::ifstream input(std::string(AVUI_EVENT_DATA_DIR) +
+                         "/event_conformance.json");
+    return nlohmann::json::parse(input);
+}
+
+void assert_typed_mode_error(const avui::ViewModeError& error) {
+    const nlohmann::json record = error.to_error_record();
+    avui::Error::validate_error_record(record);
+    EXPECT_EQ(record.at("code"), "runtime.view_mode_error");
+    EXPECT_EQ(record.at("category"), "view");
+}
+
+template <typename Call>
+void expect_view_mode_error(Call call, const std::string& fragment,
+                           const nlohmann::json* expected_context = nullptr) {
+    try {
+        call();
+    } catch (const avui::ViewModeError& error) {
+        EXPECT_NE(std::string(error.what()).find(fragment), std::string::npos)
+            << "message: " << error.what();
+        assert_typed_mode_error(error);
+        if (expected_context != nullptr) {
+            EXPECT_EQ(error.context(), *expected_context)
+                << error.context().dump();
+        }
+        return;
+    } catch (const std::exception& error) {
+        ADD_FAILURE() << "expected ViewModeError, got: " << error.what();
+        return;
+    }
+    ADD_FAILURE() << "expected ViewModeError containing: " << fragment;
+}
+
+template <typename Call>
+void expect_invalid_argument(Call call, const std::string& fragment) {
+    try {
+        call();
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find(fragment), std::string::npos)
+            << "message: " << error.what();
+        return;
+    } catch (const std::exception& error) {
+        ADD_FAILURE() << "expected std::invalid_argument, got: "
+                      << error.what();
+        return;
+    }
+    ADD_FAILURE() << "expected std::invalid_argument containing: "
+                  << fragment;
+}
+
+bool only_corpus_types(const std::vector<std::string>& seen,
+                       const std::set<std::string>& valid_types) {
+    const std::set<std::string> observed(seen.begin(), seen.end());
+    return std::includes(valid_types.begin(), valid_types.end(),
+                         observed.begin(), observed.end());
+}
+
+TEST(ViewLifecycle, NamedModesRegisterEnumerateAndRejectBadDeclarations) {
+    avui::VirtualClock clock;
+    avui::Application app("modes", clock);
+    auto& views = app.views();
+    views.set_mode(ViewLifecycleMode::IsolationWarmth);
+    for (const std::string name : {"alpha", "beta"}) {
+        views.add(name);
+        views.transition(name, ViewState::AVAILABLE, "warm " + name);
+    }
+
+    views.add_mode("main", {"alpha", "beta"}, "alpha");
+    EXPECT_TRUE(views.contains_mode("main"));
+    EXPECT_FALSE(views.contains_mode("missing"));
+    EXPECT_EQ(views.mode_views("main"),
+              (std::vector<std::string>{"alpha", "beta"}));
+    EXPECT_EQ(views.mode_default("main"), "alpha");
+    EXPECT_EQ(views.active_mode(), std::optional<std::string>());
+    EXPECT_EQ(views.mode_overflow(), 0u);
+    const nlohmann::json inspected = views.inspect();
+    EXPECT_EQ(inspected["active_mode"], nullptr);
+    EXPECT_EQ(inspected["mode_overflow"], 0);
+    EXPECT_EQ(inspected["modes"],
+              (nlohmann::json::array({nlohmann::json{
+                  {"name", "main"},
+                  {"views", nlohmann::json::array({"alpha", "beta"})},
+                  {"default", "alpha"}}})));
+
+    views.declare_modes(nlohmann::json{
+        {"aux", nlohmann::json{{"views", nlohmann::json::array({"beta"})},
+                                {"default", "beta"}}},
+        {"solo", nlohmann::json{{"views", nlohmann::json::array({"alpha"})},
+                                {"default", "alpha"}}}});
+    const std::vector<std::string> names = views.mode_names();
+    EXPECT_EQ((std::set<std::string>(names.begin(), names.end())),
+              (std::set<std::string>{"main", "aux", "solo"}));
+    EXPECT_EQ(views.mode_views("aux"), (std::vector<std::string>{"beta"}));
+    EXPECT_EQ(views.mode_default("solo"), "alpha");
+
+    expect_invalid_argument(
+        [&] {
+            views.declare_modes(nlohmann::json{
+                {"bad", nlohmann::json::array({"alpha"})}});
+        },
+        "declaration must be a mapping");
+    expect_invalid_argument(
+        [&] {
+            views.declare_modes(nlohmann::json{
+                {"bad", nlohmann::json{
+                    {"views", nlohmann::json::array({"alpha"})}}}});
+        },
+        "requires exactly 'views' and 'default'");
+    expect_invalid_argument(
+        [&] {
+            views.declare_modes(nlohmann::json{
+                {"bad", nlohmann::json{{"views", nlohmann::json::array({"alpha"})},
+                                        {"default", "alpha"},
+                                        {"extra", true}}}});
+        },
+        "requires exactly 'views' and 'default'");
+    expect_invalid_argument(
+        [&] { views.declare_modes(nlohmann::json::array({"main"})); },
+        "must be a mapping of mode declarations");
+    const std::vector<std::string> unchanged = views.mode_names();
+    EXPECT_EQ((std::set<std::string>(unchanged.begin(), unchanged.end())),
+              (std::set<std::string>{"main", "aux", "solo"}));
+
+    const nlohmann::json bad_context{{"view_mode", "bad"}};
+    expect_view_mode_error(
+        [&] {
+            views.declare_modes(nlohmann::json{
+                {"good", nlohmann::json{
+                    {"views", nlohmann::json::array({"alpha"})},
+                    {"default", "alpha"}}},
+                {"bad", nlohmann::json{
+                    {"views", nlohmann::json::array({"ghost"})},
+                    {"default", "ghost"}}}});
+        },
+        "references unknown View", &bad_context);
+    EXPECT_FALSE(views.contains_mode("good"));
+}
+
+TEST(ViewLifecycle, ModeRegistrationFailuresAreTypedErrorRecords) {
+    avui::VirtualClock clock;
+    avui::Application app("mode-errors", clock);
+    auto& views = app.views();
+    views.add("alpha");
+    views.add("beta");
+
+    expect_view_mode_error(
+        [&] { views.add_mode("", {"alpha"}, "alpha"); },
+        "name must contain 1..128");
+    expect_view_mode_error(
+        [&] {
+            views.add_mode(std::string("a\0b", 3), {"alpha"}, "alpha");
+        },
+        "name must contain 1..128");
+    expect_view_mode_error(
+        [&] { views.add_mode(std::string(129, 'x'), {"alpha"}, "alpha"); },
+        "name must contain 1..128");
+
+    expect_invalid_argument(
+        [&] {
+            views.declare_modes(nlohmann::json{
+                {"m", nlohmann::json{
+                    {"views", nlohmann::json::array({"alpha"})},
+                    {"default", 42}}}});
+        },
+        "default must be a string");
+    expect_invalid_argument(
+        [&] {
+            views.declare_modes(nlohmann::json{
+                {"m", nlohmann::json{{"views", 42},
+                                      {"default", "alpha"}}}});
+        },
+        "group must be an iterable");
+    expect_invalid_argument(
+        [&] {
+            views.declare_modes(nlohmann::json{
+                {"m", nlohmann::json{{"views", "alpha"},
+                                      {"default", "alpha"}}}});
+        },
+        "group must be an iterable");
+    expect_invalid_argument(
+        [&] {
+            views.declare_modes(nlohmann::json{
+                {"m", nlohmann::json{{"views", nlohmann::json{
+                                                {"nested", true}}},
+                                      {"default", "alpha"}}}});
+        },
+        "group must be an iterable");
+    expect_invalid_argument(
+        [&] {
+            views.declare_modes(nlohmann::json{
+                {"m", nlohmann::json{
+                    {"views", nlohmann::json::array({"alpha", 5})},
+                    {"default", "alpha"}}}});
+        },
+        "group must be an iterable");
+
+    expect_view_mode_error(
+        [&] { views.add_mode("m", {}, "alpha"); },
+        "requires at least one View");
+    expect_view_mode_error(
+        [&] { views.add_mode("m", {"alpha", "alpha"}, "alpha"); },
+        "contains duplicate View IDs");
+    const nlohmann::json member_context{{"view_mode", "m"}};
+    expect_view_mode_error(
+        [&] { views.add_mode("m", {"alpha", "ghost"}, "alpha"); },
+        "references unknown View 'ghost'", &member_context);
+    expect_view_mode_error(
+        [&] { views.add_mode("m", {"alpha"}, "beta"); },
+        "is not a member");
+
+    views.add_mode("dup", {"alpha"}, "alpha");
+    expect_view_mode_error(
+        [&] { views.add_mode("dup", {"beta"}, "beta"); },
+        "duplicate view mode 'dup'");
+    EXPECT_EQ(views.mode_views("dup"), (std::vector<std::string>{"alpha"}));
+
+    expect_view_mode_error([&] { views.mode_views("nope"); },
+                          "unknown view mode 'nope'");
+    expect_view_mode_error([&] { views.mode_default("nope"); },
+                          "unknown view mode 'nope'");
+    EXPECT_EQ(views.mode_names(), (std::vector<std::string>{"dup"}));
+}
+
+TEST(ViewLifecycle, ModeBoundsAreVisibleInTheOverflowCounter) {
+    avui::VirtualClock clock;
+    avui::Application app("mode-bounds", clock);
+    auto& views = app.views();
+    views.add("alpha");
+    std::vector<std::string> wide;
+    for (std::size_t index = 0;
+         index <= avui::ViewRegistry::kMaxViewsPerMode; ++index) {
+        const std::string view_id = "v" + std::to_string(index);
+        views.add(view_id);
+        wide.push_back(view_id);
+    }
+
+    const nlohmann::json wide_context{
+        {"view_mode", "wide"},
+        {"group_size", wide.size()},
+        {"bound", avui::ViewRegistry::kMaxViewsPerMode}};
+    expect_view_mode_error([&] { views.add_mode("wide", wide, "v0"); },
+                          "exceeds the 32-View group bound", &wide_context);
+    EXPECT_EQ(views.mode_overflow(), 1u);
+    EXPECT_EQ(views.inspect()["mode_overflow"], 1);
+
+    for (std::size_t index = 0; index < avui::ViewRegistry::kMaxModes;
+         ++index) {
+        std::string mode_name = "m";
+        if (index < 10) {
+            mode_name += "0";
+        }
+        mode_name += std::to_string(index);
+        views.add_mode(mode_name, {"alpha"}, "alpha");
+    }
+    const nlohmann::json table_context{
+        {"view_mode", "m16"},
+        {"mode_count", avui::ViewRegistry::kMaxModes},
+        {"bound", avui::ViewRegistry::kMaxModes}};
+    expect_view_mode_error([&] { views.add_mode("m16", {"alpha"}, "alpha"); },
+                          "table is full", &table_context);
+    EXPECT_EQ(views.mode_overflow(), 2u);
+    const nlohmann::json inspected = views.inspect();
+    EXPECT_EQ(inspected["mode_overflow"], 2);
+    EXPECT_EQ(inspected["modes"].size(), avui::ViewRegistry::kMaxModes);
+}
+
+TEST(ViewLifecycle, UnknownModeActivationIsTypedAndInert) {
+    avui::VirtualClock clock;
+    avui::Application app("unknown-mode", clock);
+    auto& views = app.views();
+    views.add("solo");
+    views.add_mode("only", {"solo"}, "solo");
+
+    int damage = 0;
+    views.set_full_damage_sink([&] { ++damage; });
+    std::vector<std::string> seen;
+    views.add_event_observer([&](const avui::Event& event) {
+        seen.push_back(event.type);
+    });
+
+    const nlohmann::json nope_context{{"view_mode", "nope"}};
+    expect_view_mode_error([&] { views.activate_mode("nope", "navigate"); },
+                          "unknown view mode", &nope_context);
+    EXPECT_EQ(damage, 0);
+    EXPECT_TRUE(seen.empty());
+    EXPECT_EQ(views.active_view(), std::optional<std::string>());
+    EXPECT_EQ(views.active_mode(), std::optional<std::string>());
+    EXPECT_EQ(views.state("solo"), ViewState::INACTIVE);
+}
+
+TEST(ViewLifecycle, ModeActivationRejectsRemovedDefaultView) {
+    avui::VirtualClock clock;
+    avui::Application app("removed-default", clock);
+    auto& views = app.views();
+    views.add("gone");
+    views.add_mode("stale", {"gone"}, "gone");
+    EXPECT_TRUE(views.activate_mode("stale", "first look"));
+    views.terminate("gone", "closed");
+    views.end_frame();
+    EXPECT_FALSE(views.contains("gone"));
+    expect_view_mode_error(
+        [&] { views.activate_mode("stale", "second look"); },
+        "references unknown View 'gone'");
+}
+
+TEST(ViewLifecycle, ModeActivationIsOneTransactionUnderFakeClock) {
+    avui::VirtualClock clock;
+    avui::Application app("golden", clock);
+    auto& views = app.views();
+    views.set_mode(ViewLifecycleMode::IsolationWarmth);
+    for (const std::string name : {"alpha", "beta", "gamma", "delta"}) {
+        views.add(name);
+        views.transition(name, ViewState::AVAILABLE, "warm " + name);
+    }
+    views.declare_modes(nlohmann::json{
+        {"main", nlohmann::json{
+            {"views", nlohmann::json::array({"alpha", "beta"})},
+            {"default", "alpha"}}},
+        {"aux", nlohmann::json{{"views", nlohmann::json::array({"gamma"})},
+                                {"default", "gamma"}}},
+        {"broken", nlohmann::json{
+            {"views", nlohmann::json::array({"delta"})},
+            {"default", "delta"}}}});
+    views.mark_unavailable("delta", "worker died");
+
+    int damage = 0;
+    views.set_full_damage_sink([&] { ++damage; });
+
+    std::vector<std::string> log;
+    views.set_focus_suspension(
+        [&log]() -> std::shared_ptr<const void> {
+            log.push_back("suspend");
+            return std::make_shared<int>(1);
+        },
+        [&log](std::shared_ptr<const void>) { log.push_back("restore"); });
+    views.add_event_observer([&log](const avui::Event& event) {
+        log.push_back("event:" + event.type);
+    });
+
+    EXPECT_TRUE(views.activate_mode("main", "show main"));
+    EXPECT_EQ(damage, 1);
+    EXPECT_EQ(views.active_view(), std::optional<std::string>("alpha"));
+    EXPECT_EQ(views.active_mode(), std::optional<std::string>("main"));
+    EXPECT_EQ(views.state("alpha"), ViewState::ACTIVE);
+    EXPECT_EQ(log, (std::vector<std::string>{
+                        "suspend", "event:view.state.changed",
+                        "event:view.activated", "restore"}));
+
+    log.clear();
+    EXPECT_TRUE(views.activate_mode("aux", "switch to aux"));
+    EXPECT_EQ(damage, 2);
+    EXPECT_EQ(log, (std::vector<std::string>{
+                        "suspend", "event:view.state.changed",
+                        "event:view.deactivated", "event:view.state.changed",
+                        "event:view.activated", "restore"}));
+    EXPECT_EQ(views.active_view(), std::optional<std::string>("gamma"));
+    EXPECT_EQ(views.active_mode(), std::optional<std::string>("aux"));
+    int active_count = 0;
+    for (const std::string name : {"alpha", "beta", "gamma", "delta"}) {
+        if (views.state(name) == ViewState::ACTIVE) {
+            ++active_count;
+        }
+    }
+    EXPECT_EQ(active_count, 1);
+    const auto& events = views.event_history();
+    ASSERT_GE(events.size(), 4u);
+    const std::int64_t stamp = events[events.size() - 4].ts_ms;
+    for (std::size_t index = events.size() - 4; index < events.size();
+         ++index) {
+        EXPECT_EQ(events[index].ts_ms, stamp);
+    }
+    for (std::size_t index = events.size() - 4; index + 1 < events.size();
+         ++index) {
+        EXPECT_LT(events[index].seq, events[index + 1].seq);
+    }
+
+    EXPECT_FALSE(views.activate_mode("aux", "already there"));
+    EXPECT_EQ(damage, 2);
+    EXPECT_EQ(log.size(), 6u);
+    EXPECT_EQ(std::count(log.begin(), log.end(), "suspend"), 1);
+    EXPECT_EQ(std::count(log.begin(), log.end(), "restore"), 1);
+    EXPECT_EQ(views.active_view(), std::optional<std::string>("gamma"));
+    EXPECT_EQ(views.active_mode(), std::optional<std::string>("aux"));
+
+    try {
+        views.activate_mode("broken", "try the broken mode");
+        ADD_FAILURE() << "expected typed lifecycle failure";
+    } catch (const avui::ViewLifecycleError& error) {
+        EXPECT_EQ(error.current_state(), ViewState::UNAVAILABLE);
+        EXPECT_EQ(error.target_state(), ViewState::ACTIVE);
+    }
+    EXPECT_EQ(damage, 2);
+    EXPECT_EQ(views.active_mode(), std::optional<std::string>("aux"));
+    EXPECT_EQ(views.active_view(), std::optional<std::string>("gamma"));
+    EXPECT_EQ(log.size(), 6u);
+    EXPECT_EQ(std::count(log.begin(), log.end(), "suspend"), 1);
+}
+
+TEST(ViewLifecycle, InProcessModeSwitchEmitsCanonicalEventsOnly) {
+    avui::VirtualClock clock;
+    avui::Application app("inproc-modes", clock);
+    auto& views = app.views();
+    for (const std::string name : {"one", "two", "three"}) {
+        views.add(name);
+    }
+    views.declare_modes(nlohmann::json{
+        {"first", nlohmann::json{
+            {"views", nlohmann::json::array({"one", "two"})},
+            {"default", "one"}}},
+        {"second", nlohmann::json{
+            {"views", nlohmann::json::array({"three"})},
+            {"default", "three"}}}});
+
+    int damage = 0;
+    views.set_full_damage_sink([&] { ++damage; });
+    std::vector<std::string> observed;
+    views.add_event_observer([&](const avui::Event& event) {
+        observed.push_back("event:" + event.type);
+    });
+
+    EXPECT_TRUE(views.activate_mode("first", "start"));
+    EXPECT_EQ(damage, 1);
+    EXPECT_EQ(views.state("one"), ViewState::ACTIVE);
+    EXPECT_EQ(views.active_mode(), std::optional<std::string>("first"));
+    EXPECT_EQ(observed, (std::vector<std::string>{
+                             "event:view.state.changed",
+                             "event:view.activated"}));
+
+    observed.clear();
+    EXPECT_TRUE(views.activate_mode("second", "switch"));
+    EXPECT_EQ(damage, 2);
+    EXPECT_EQ(observed, (std::vector<std::string>{
+                             "event:view.state.changed",
+                             "event:view.state.changed",
+                             "event:view.activated"}));
+    EXPECT_EQ(views.state("one"), ViewState::INACTIVE);
+    EXPECT_EQ(views.state("three"), ViewState::ACTIVE);
+    int active_count = 0;
+    for (const std::string name : {"one", "two", "three"}) {
+        if (views.state(name) == ViewState::ACTIVE) {
+            ++active_count;
+        }
+    }
+    EXPECT_EQ(active_count, 1);
+}
+
+TEST(ViewLifecycle, FocusScopeStackSurvivesModeSwitches) {
+    avui::VirtualClock clock;
+    avui::Application app("focus-seam", clock);
+    auto& views = app.views();
+    views.set_mode(ViewLifecycleMode::IsolationWarmth);
+    for (const std::string name : {"left", "right", "other"}) {
+        views.add(name);
+        views.transition(name, ViewState::AVAILABLE, "warm " + name);
+    }
+    views.declare_modes(nlohmann::json{
+        {"home", nlohmann::json{
+            {"views", nlohmann::json::array({"left", "right"})},
+            {"default", "left"}}},
+        {"away", nlohmann::json{{"views", nlohmann::json::array({"other"})},
+                                {"default", "other"}}}});
+    avui::EventEmitter emitter{[&app] { return app.next_sequence(); }, clock,
+                              "test:focus"};
+    avui::focus::FocusManager focus(emitter);
+    focus.push_scope(avui::focus::ScopeConfig{"base", nullptr}, "boot");
+    focus.push_scope(avui::focus::ScopeConfig{"sheet", nullptr}, "overlay");
+    EXPECT_EQ(focus.scope_depth(), 2u);
+
+    views.set_focus_suspension(
+        [&focus]() -> std::shared_ptr<const void> {
+            return std::make_shared<avui::focus::FocusManager::SuspendedStack>(
+                focus.suspend_scopes());
+        },
+        [&focus](std::shared_ptr<const void> token) {
+            focus.restore_scopes(
+                *std::static_pointer_cast<
+                    const avui::focus::FocusManager::SuspendedStack>(
+                    token));
+        });
+    std::vector<std::size_t> depths;
+    views.add_event_observer([&focus, &depths](const avui::Event&) {
+        depths.push_back(focus.scope_depth());
+    });
+
+    EXPECT_TRUE(views.activate_mode("home", "show home"));
+    EXPECT_EQ(depths, (std::vector<std::size_t>{0, 0}));
+    EXPECT_EQ(focus.scope_depth(), 2u);
+
+    depths.clear();
+    EXPECT_TRUE(views.activate_mode("away", "switch away"));
+    EXPECT_EQ(depths, (std::vector<std::size_t>{0, 0, 0, 0}));
+    EXPECT_EQ(focus.scope_depth(), 2u);
+
+    depths.clear();
+    EXPECT_TRUE(views.activate_mode("home", "switch back"));
+    EXPECT_EQ(depths, (std::vector<std::size_t>{0, 0, 0, 0}));
+    EXPECT_EQ(focus.scope_depth(), 2u);
+    EXPECT_EQ(views.active_view(), std::optional<std::string>("left"));
+    EXPECT_EQ(views.active_mode(), std::optional<std::string>("home"));
+}
+
+TEST(ViewLifecycle, EveryLegalEdgeEmitsOnlyCorpusEventTypes) {
+    const nlohmann::json corpus = conformance_corpus();
+    std::set<std::string> valid_types;
+    for (const auto& type : corpus.at("valid_types")) {
+        valid_types.insert(type.get<std::string>());
+    }
+
+    const std::map<std::pair<ViewState, ViewState>, std::vector<std::string>>
+        warm_edges = {
+            {{ViewState::ACTIVE, ViewState::AVAILABLE},
+             {"view.state.changed", "view.deactivated"}},
+            {{ViewState::ACTIVE, ViewState::UNAVAILABLE},
+             {"view.state.changed", "view.unavailable"}},
+            {{ViewState::ACTIVE, ViewState::INACTIVE},
+             {"view.state.changed"}},
+            {{ViewState::ACTIVE, ViewState::WIP},
+             {"view.state.changed"}},
+            {{ViewState::ACTIVE, ViewState::TERMINATED},
+             {"view.state.changed", "view.terminated"}},
+            {{ViewState::AVAILABLE, ViewState::ACTIVE},
+             {"view.state.changed", "view.activated"}},
+            {{ViewState::AVAILABLE, ViewState::UNAVAILABLE},
+             {"view.state.changed", "view.unavailable"}},
+            {{ViewState::AVAILABLE, ViewState::INACTIVE},
+             {"view.state.changed"}},
+            {{ViewState::AVAILABLE, ViewState::WIP},
+             {"view.state.changed"}},
+            {{ViewState::AVAILABLE, ViewState::TERMINATED},
+             {"view.state.changed", "view.terminated"}},
+            {{ViewState::UNAVAILABLE, ViewState::AVAILABLE},
+             {"view.state.changed", "view.available"}},
+            {{ViewState::UNAVAILABLE, ViewState::INACTIVE},
+             {"view.state.changed"}},
+            {{ViewState::UNAVAILABLE, ViewState::WIP},
+             {"view.state.changed"}},
+            {{ViewState::UNAVAILABLE, ViewState::TERMINATED},
+             {"view.state.changed", "view.terminated"}},
+            {{ViewState::INACTIVE, ViewState::AVAILABLE},
+             {"view.state.changed", "view.revived"}},
+            {{ViewState::INACTIVE, ViewState::UNAVAILABLE},
+             {"view.state.changed", "view.unavailable"}},
+            {{ViewState::INACTIVE, ViewState::WIP},
+             {"view.state.changed"}},
+            {{ViewState::INACTIVE, ViewState::TERMINATED},
+             {"view.state.changed", "view.terminated"}},
+            {{ViewState::WIP, ViewState::AVAILABLE},
+             {"view.state.changed", "view.available"}},
+            {{ViewState::WIP, ViewState::UNAVAILABLE},
+             {"view.state.changed", "view.unavailable"}},
+            {{ViewState::WIP, ViewState::TERMINATED},
+             {"view.state.changed", "view.terminated"}},
+    };
+    for (const auto& [edge, expected] : warm_edges) {
+        SCOPED_TRACE(std::string(avui::to_string(edge.first)) + " -> " +
+                    avui::to_string(edge.second));
+        avui::VirtualClock clock;
+        avui::Application app("warm-edge", clock);
+        auto& views = app.views();
+        views.set_mode(ViewLifecycleMode::IsolationWarmth);
+        views.add("view");
+        reach(views, edge.first);
+        ASSERT_EQ(views.state("view"), edge.first);
+        std::vector<std::string> seen;
+        views.add_event_observer([&](const avui::Event& event) {
+            seen.push_back(event.type);
+        });
+        views.transition("view", edge.second, "edge");
+        EXPECT_EQ(seen, expected);
+        EXPECT_TRUE(only_corpus_types(seen, valid_types));
+    }
+
+    const std::map<std::pair<ViewState, ViewState>, std::vector<std::string>>
+        in_process_edges = {
+            {{ViewState::ACTIVE, ViewState::INACTIVE},
+             {"view.state.changed"}},
+            {{ViewState::ACTIVE, ViewState::TERMINATED},
+             {"view.state.changed", "view.terminated"}},
+            {{ViewState::INACTIVE, ViewState::ACTIVE},
+             {"view.state.changed", "view.activated"}},
+            {{ViewState::INACTIVE, ViewState::TERMINATED},
+             {"view.state.changed", "view.terminated"}},
+    };
+    for (const auto& [edge, expected] : in_process_edges) {
+        SCOPED_TRACE(std::string(avui::to_string(edge.first)) + " -> " +
+                    avui::to_string(edge.second));
+        avui::VirtualClock clock;
+        avui::Application app("in-process-edge", clock);
+        auto& views = app.views();
+        views.add("view");
+        if (edge.first == ViewState::ACTIVE) {
+            views.activate("view", "show");
+        }
+        ASSERT_EQ(views.state("view"), edge.first);
+        std::vector<std::string> seen;
+        views.add_event_observer([&](const avui::Event& event) {
+            seen.push_back(event.type);
+        });
+        views.transition("view", edge.second, "edge");
+        EXPECT_EQ(seen, expected);
+        EXPECT_TRUE(only_corpus_types(seen, valid_types));
     }
 }
 

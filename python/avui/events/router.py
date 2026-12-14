@@ -1,4 +1,4 @@
-"""Capture/target/bubble routing and input convergence (AVUI-EVT-006...012)."""
+"""Capture/target/bubble routing and input convergence (AVUI-EVT-006...012, AVUI-FOC-009)."""
 
 from __future__ import annotations
 
@@ -383,7 +383,43 @@ class EventRouter:
             view_id,
             "" if scope is None else scope.id,
             cast(Any, focused),
+            trapped=self._key_trap_engaged(),
         )
+
+    def _key_trap_engaged(self) -> bool:
+        """AVUI-FOC-009: a modal scope is topmost and focus is trapped."""
+        return (
+            self._focus is not None
+            and self._focus.trap_state is TrapState.TRAPPED
+        )
+
+    def _trap_key_chain(
+        self, event: Event, target: EventNode, chain: tuple[EventNode, ...]
+    ) -> tuple[bool, tuple[EventNode, ...]]:
+        """AVUI-FOC-009 modal-trap key routing.
+
+        While TRAPPED, key events (input.key.pressed and its
+        input.key.unhandled echo) stay inside the trapping scope's subtree:
+        the capture/target/bubble chain is clipped at the trapping scope's
+        root, and a key event aimed outside the trap is consumed as a
+        counted trap violation. Returns (consumed_by_trap, chain_to_walk)."""
+        focus = self._focus
+        if focus is None or focus.trap_state is not TrapState.TRAPPED:
+            return False, chain
+        if event.type not in {"input.key.pressed", "input.key.unhandled"}:
+            return False, chain
+        scope = focus.trapping_scope
+        root = None if scope is None else scope.root
+        if root is None:
+            return False, chain
+        scope_root = cast(EventNode, root)
+        if not within_subtree(target, scope_root):
+            focus.record_key_trap_violation(cast(Any, target), event.type)
+            return True, chain
+        for index, node in enumerate(chain):
+            if node is scope_root:
+                return False, chain[index:]
+        return False, chain
 
     def _invoke_from_context(
         self, context: EventContext, command_id: str, args: Any
@@ -541,6 +577,16 @@ class EventRouter:
         try:
             chain = chain_to(target)
             is_key = event.type == "input.key.pressed"
+            # AVUI-FOC-009: while a modal trap is engaged, key events stay
+            # inside the trapping scope's subtree — the walk chain is
+            # clipped at the trapping scope's root, and a key aimed outside
+            # the trap is consumed as a counted violation.
+            trap_consumed, chain = self._trap_key_chain(event, target, chain)
+            if trap_consumed:
+                event = replace(event, handled=True)
+                if self._journal is not None:
+                    self._journal(event)
+                return event
             stopped = False
 
             for node in chain[:-1]:
@@ -584,6 +630,11 @@ class EventRouter:
             if is_key and not event.handled:
                 self._dispatch_key_unhandled(event, target)
 
+            if is_key and not event.handled and self._key_trap_engaged():
+                # AVUI-FOC-009: the subtree declined the key, so the trap
+                # consumes it — no key ever falls through below MODAL_SCOPE.
+                event = replace(event, handled=True)
+
             recorded = event
             if (
                 target.redacts_text_input
@@ -617,7 +668,16 @@ class EventRouter:
             focused = None if self._focus is None else self._focus.focused
             if focused is None:
                 emergency = self._dispatch_emergency(event, None)
-                return self.dispatch_direct(event) if emergency is None else emergency
+                if emergency is not None:
+                    return emergency
+                if event.type == "input.key.pressed" and self._key_trap_engaged():
+                    # AVUI-FOC-009: a trapped modal with no focused
+                    # widget still consumes the key — nothing falls through.
+                    consumed = replace(event, handled=True)
+                    if self._journal is not None:
+                        self._journal(consumed)
+                    return consumed
+                return self.dispatch_direct(event)
             return self.dispatch(event, cast(EventNode, focused))
         if event.type.startswith("input.mouse."):
             return self._dispatch_mouse(event)

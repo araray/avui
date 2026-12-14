@@ -15,6 +15,7 @@ from avui.commands import (
     ArgField,
     ArgKind,
     CommandContext,
+    CommandExposure,
     CommandRegistry,
     CommandResult,
     CommandStatus,
@@ -604,7 +605,9 @@ def test_palette_validates_typed_arguments_and_redacts_sensitive_input() -> None
 
 def test_bound_operations_palette_refreshes_recent_state_before_open() -> None:
     def configure(commands: CommandRegistry) -> None:
-        assert commands.register_command("app.run", "Run")
+        assert commands.register_command(
+            "app.run", "Run", exposure=CommandExposure.safe()
+        )
         commands.add_handler(
             "app.run",
             HandlerTier.APPLICATION,

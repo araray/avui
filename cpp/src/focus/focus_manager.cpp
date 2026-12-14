@@ -194,6 +194,30 @@ void FocusManager::transition_to(TrapState to, std::string scope_id,
     trap_ = to;
 }
 
+void FocusManager::record_trap_violation(std::string scope_id,
+                                        const events::Node* target,
+                                        std::string cause,
+                                        std::string reason) {
+    // AVUI-FOC-009: every trap violation — the counter, the
+    // focus.trap.violation event, and a diagnostic-sink line — so none is
+    // silent.
+    ++trap_violations_;
+    Event v = emitter_.emit("focus.trap.violation",
+                            {{"scope", scope_id},
+                             {"target", addr_or_null(target)},
+                             {"cause", cause},
+                             {"reason", reason}},
+                            target != nullptr
+                                ? std::optional<std::string>(target->address())
+                                : std::nullopt,
+                            EventPhase::Direct);
+    deliver(v, nullptr);
+    diagnose("focus trap violation (AVUI-FOC-009): " + cause +
+             " in modal scope '" + scope_id + "' targeting '" +
+             (target != nullptr ? target->address() : std::string("null")) +
+             "' (" + reason + ")");
+}
+
 bool FocusManager::change_focus(ScopeState& scope, const events::Node* old_node,
                                 const events::Node* new_node,
                                 const std::string& reason) {
@@ -328,17 +352,12 @@ bool FocusManager::request_focus(const events::Node& node, std::string reason) {
     }
     ScopeState& scope = scopes_.back();
     // §5.6.2 guard 3: while TRAPPED, requests outside the trapping scope are
-    // rejected and counted.
+    // rejected and counted (AVUI-FOC-009).
     if (trap_ == TrapState::TRAPPED && scope.config.root != nullptr &&
         !events::within_subtree(node, *scope.config.root)) {
-        ++trap_violations_;
-        Event v = emitter_.emit("focus.trap.violation",
-                                {{"scope", scope.config.id},
-                                 {"target", node.address()},
-                                 {"cause", "focus-request-outside-trap"},
-                                 {"reason", reason}},
-                                node.address(), EventPhase::Direct);
-        deliver(v, nullptr);
+        record_trap_violation(scope.config.id, &node,
+                              "focus-request-outside-trap",
+                              std::move(reason));
         return false;
     }
     if (!eligible(node)) {
@@ -482,6 +501,20 @@ const ScopeConfig* FocusManager::active_scope() const {
         return nullptr;
     }
     return &scopes_.back().config;
+}
+
+const ScopeConfig* FocusManager::trapping_scope() const {
+    // AVUI-FOC-009: the trapping modal, NOT the topmost scope — a
+    // non-modal scope may sit above the modal one.
+    if (trap_ != TrapState::TRAPPED) {
+        return nullptr;
+    }
+    for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
+        if (it->config.modal) {
+            return &it->config;
+        }
+    }
+    return nullptr;
 }
 
 void FocusManager::set_outside_dismiss_handler(
@@ -778,7 +811,23 @@ bool FocusManager::outside_pointer_press() {
                              {"policy", "reject"}},
                             std::nullopt, EventPhase::Direct);
     deliver(v, nullptr);
+    diagnose("focus trap violation (AVUI-FOC-009): pointer-press-outside-trap "
+             "in modal scope '" + scope.config.id + "' (policy reject)");
     return true;
+}
+
+void FocusManager::record_key_trap_violation(const events::Node* target,
+                                            std::string reason) {
+    // AVUI-FOC-009: key events never fall through a modal trap — the
+    // router consumes them and reports the anomaly here so it stays
+    // diagnosable.
+    if (trap_ != TrapState::TRAPPED) {
+        return;
+    }
+    const ScopeConfig* scope = trapping_scope();
+    record_trap_violation(scope != nullptr ? scope->id : std::string(),
+                          target, "key-dispatch-outside-trap",
+                          std::move(reason));
 }
 
 } // namespace avui::focus

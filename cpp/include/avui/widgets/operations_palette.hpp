@@ -4,10 +4,12 @@
 // The catalog projects command metadata, live providers, and mounted widgets
 // into one bounded KeyedListModel. Every object is matched by the shared file
 // 08 predicate engine; the palette therefore does not own a second selector
-// grammar. Command enablement is queried without execution and disabled rows
-// remain present with an exact reason. Declared capabilities remain searchable
-// and the optional command policy routes unmet authority through the shared
-// approval registry before an audited invocation.
+// grammar. Only provider/safe-exposed commands surface (AVUI-CMD-010);
+// local-only commands stay addressable but invisible. Command enablement is
+// queried without execution and disabled rows remain present with an exact
+// reason. Declared capabilities remain searchable and the optional command
+// policy routes unmet authority through the shared approval registry before
+// an audited invocation.
 #pragma once
 
 #include <cstddef>
@@ -40,7 +42,7 @@ class CommandPalette;
 
 inline constexpr std::size_t kDefaultOperationsRecentCapacity = 20;
 inline constexpr std::size_t kMaxOperationsRecentCapacity = 256;
-inline constexpr std::size_t kDefaultOperationsCatalogItems = 16'384;
+inline constexpr std::size_t kDefaultOperationsCatalogItems = 64;
 inline constexpr std::size_t kMaxOperationsCatalogItems = 65'536;
 
 enum class OperationObjectKind : std::uint8_t {
@@ -63,6 +65,7 @@ struct OperationsPaletteProjection {
     std::size_t provider_count = 0;
     std::size_t widget_count = 0;
     bool truncated = false;
+    std::size_t overflow_count = 0;
     bool query_valid = true;
 
     bool ok() const noexcept { return query_valid; }

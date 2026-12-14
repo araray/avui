@@ -30,11 +30,14 @@ add_executable(avui_tests
     config/test_config_command_runtime.cpp
     config/test_config_theme_runtime.cpp
     config/test_config_runtime_host.cpp
+    config/test_app_surface_facades.cpp
     config/test_repl_adapter_plugins.cpp
     test_queue.cpp
     test_scope.cpp
     runtime/test_interrupt.cpp
     test_scheduler.cpp
+    runtime/test_timer_facade.cpp
+    runtime/test_transition.cpp
     test_application.cpp
     test_runtime_ipc.cpp
     test_view_lifecycle.cpp
@@ -85,6 +88,7 @@ add_executable(avui_tests
     input/test_input_normalizer.cpp
     input/test_input_completion.cpp
     focus/test_focus_manager.cpp
+    focus/test_focus_modal_trap.cpp
     commands/test_commands.cpp
     commands/test_keymap.cpp
     events/test_events_router.cpp
@@ -333,6 +337,13 @@ target_compile_definitions(avui_tests
 # regenerate with AVUI_UPDATE_GOLDEN=1).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_SUSPEND_RESUME_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/golden/suspend-resume")
+# Shared easing corpus (AVUI-RUN-045; cross-runtime byte parity) and
+# transition golden traces (AVUI-RUN-045/046; regenerate with the
+# Python generator).
+target_compile_definitions(avui_tests
+    PRIVATE
+    AVUI_RUNTIME_EASING_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/runtime/data"
+    AVUI_TRANSITION_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/golden/transitions")
 target_compile_definitions(avui_tests
     PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
 target_compile_definitions(avui_tests PRIVATE

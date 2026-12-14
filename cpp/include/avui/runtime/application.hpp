@@ -20,6 +20,7 @@
 #include <avui/runtime/queue.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/runtime/scope.hpp>
+#include <avui/runtime/transition.hpp>
 #include <avui/runtime/view.hpp>
 #include <avui/runtime/widget_worker.hpp>
 
@@ -88,6 +89,8 @@ public:
     }
     Scope& root_scope() { return root_scope_; }
     Scheduler& scheduler() { return scheduler_; }
+    TimerFacade& timers() { return timers_; }
+    TransitionEngine& transitions() { return transitions_; }
     ViewRegistry& views() { return views_; }
     const ViewRegistry& views() const { return views_; }
     // The injected monotonic clock (AVUI-RUN-037); provider envelopes and
@@ -172,6 +175,8 @@ private:
     Queue queue_;
     Scope root_scope_;
     Scheduler scheduler_;
+    TimerFacade timers_;
+    TransitionEngine transitions_;
     WidgetWorkerFacility widget_workers_;
     ViewRegistry views_;
 

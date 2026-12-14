@@ -40,6 +40,7 @@
 #include <avui/widgets/containers.hpp>
 #include <avui/widgets/dialog.hpp>
 #include <avui/widgets/label.hpp>
+#include <avui/widgets/operations_palette.hpp>
 #include <avui/widgets/progress_bar.hpp>
 #include <avui/widgets/table.hpp>
 
@@ -2059,7 +2060,21 @@ TEST(ConfigRuntimeHost, ControlZRunsManagedSuspensionAndRestoresTheView) {
     key.type = "input.key.pressed";
     key.source = "backend:headless";
     key.payload = {{"key", "Ctrl+Z"}};
-    backend.push_event(std::move(key));
+    backend.push_event(key);
+    (void)host.run_cycle();
+
+    // AVUI-FOC-009: while the modal trap is topmost, the Ctrl+Z key event is
+    // consumed by the scope with no fall-through to the Application-tier
+    // binding, so the managed suspension must not fire from the key path.
+    EXPECT_FALSE(activity_called);
+    EXPECT_EQ(host.application().state(), AppState::RUNNING);
+    EXPECT_FALSE(host.application().queue().runtime_suspended());
+    EXPECT_EQ(host.focus().scope_depth(), 2u);
+    EXPECT_EQ(host.focus().trap_state(), focus::TrapState::TRAPPED);
+
+    const commands::CommandResult suspended =
+        host.commands().invoke("app.suspend", nullptr, {});
+    EXPECT_EQ(suspended.status, commands::CommandStatus::Completed);
     (void)host.run_cycle();
 
     EXPECT_TRUE(activity_called);
@@ -2781,6 +2796,64 @@ TEST(ConfigRuntimeHost, CaptureModeOffWritesNoWidgetStateSection) {
     const persistence::SnapshotEnvelope saved =
         state.read("com.example.widget-state");
     EXPECT_EQ(saved.sections.count("widget-state"), 0u);
+}
+
+TEST(ConfigRuntimeHost, ThemeCommandsCycleCatalogWithWraparound) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend;
+    DeclarativeRuntimeHost host(complete_plan(), backend, clock);
+    host.start();
+
+    const std::vector<std::string> names = style::builtin_theme_names();
+    ASSERT_FALSE(names.empty());
+    // The default host theme is the catalog's first entry (avui-default).
+    EXPECT_EQ(host.styles().theme().name, names.front());
+    EXPECT_EQ(host.commands().lookup("app.theme_next")->exposure.kind,
+              commands::CommandExposureKind::Provider);
+    EXPECT_EQ(host.commands().lookup("app.theme_next")->exposure.provider_id,
+              "app");
+    EXPECT_EQ(host.commands().lookup("app.theme_previous")->exposure.kind,
+              commands::CommandExposureKind::Provider);
+    EXPECT_EQ(host.commands().lookup("app.theme_previous")->exposure.provider_id,
+              "app");
+
+    // Provider-exposed commands stay palette-discoverable (AVUI-CMD-010).
+    widgets::OperationsPaletteCatalog catalog(host.commands());
+    const widgets::OperationsPaletteProjection discovered =
+        catalog.project("operation:command");
+    bool found_next = false;
+    bool found_previous = false;
+    for (const nlohmann::json& row : discovered.records) {
+        found_next = found_next || row.value("command", "") == "app.theme_next";
+        found_previous =
+            found_previous || row.value("command", "") == "app.theme_previous";
+    }
+    EXPECT_TRUE(found_next);
+    EXPECT_TRUE(found_previous);
+
+    commands::CommandContext context;
+    commands::CommandResult next =
+        host.commands().invoke("app.theme_next", nullptr, context);
+    ASSERT_EQ(next.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(next.value.at("theme"), names[1]);
+    EXPECT_EQ(host.styles().theme().name, names[1]);
+
+    commands::CommandResult back =
+        host.commands().invoke("app.theme_previous", nullptr, context);
+    ASSERT_EQ(back.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(back.value.at("theme"), names[0]);
+    EXPECT_EQ(host.styles().theme().name, names[0]);
+
+    commands::CommandResult wrapped =
+        host.commands().invoke("app.theme_previous", nullptr, context);
+    ASSERT_EQ(wrapped.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(wrapped.value.at("theme"), names.back()); // wrap-around
+    EXPECT_EQ(host.styles().theme().name, names.back());
+
+    EXPECT_NE(host.request_shutdown("theme commands verified"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+    EXPECT_EQ(host.application().state(), AppState::TERMINATED);
 }
 
 } // namespace

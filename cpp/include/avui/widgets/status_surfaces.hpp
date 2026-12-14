@@ -32,6 +32,7 @@ inline constexpr std::size_t kMaxNotificationsVisible = 32;
 inline constexpr std::size_t kMaxNotificationHistory = 128;
 inline constexpr std::size_t kMaxStatusTextBytes = 4096;
 inline constexpr std::size_t kMaxNotificationMessageBytes = 4096;
+inline constexpr std::size_t kMaxNotificationTitleBytes = 256;
 
 enum class StatusFieldWidth : std::uint8_t { Auto, Fixed, Flex };
 
@@ -106,6 +107,12 @@ struct NotificationRequest {
     // A decision-bearing critical message is forbidden on this surface and
     // must be represented by an explicit Dialog (AVUI-WID-027).
     bool requires_decision = false;
+    // Optional single-line title prefix rendered before the message body.
+    std::string title;
+    // Disengaged falls back to the center's duration property; 0 keeps the
+    // notification until acknowledged; a positive value overrides the
+    // center-level expiry in milliseconds.
+    std::optional<std::int64_t> duration_ms;
 };
 
 enum class NotificationPostStatus : std::uint8_t {
@@ -174,6 +181,7 @@ class NotificationCenter final : public Widget {
     bool history_open() const noexcept { return history_open_; }
     std::vector<std::string> active_ids() const;
     nlohmann::json history_json() const;
+    std::string history_text() const;
     std::string overlay_root_id() const;
     std::string history_dialog_id() const;
 
@@ -197,6 +205,8 @@ class NotificationCenter final : public Widget {
         std::optional<std::int64_t> ended_ms;
         std::string status;
         std::string reason;
+        std::string title;
+        std::optional<std::int64_t> duration_ms;
     };
 
     struct Active {
@@ -237,7 +247,6 @@ class NotificationCenter final : public Widget {
     void detach_runtime_services();
     commands::CommandResult handle_command(
         std::string_view command, const commands::CommandContext& context);
-    std::string history_text() const;
     void present_history_now();
     void close_history_host();
     void diagnose(std::string message) const;

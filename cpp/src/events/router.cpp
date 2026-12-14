@@ -192,6 +192,10 @@ commands::KeyContext Router::key_context() const {
         focus_ != nullptr ? focus_->active_scope() : nullptr;
     scope_id_buffer_ = scope != nullptr ? scope->id : "";
     ctx.scope_id = scope_id_buffer_;
+    // AVUI-FOC-009: layers below ModalScope stop contributing while a
+    // modal scope is topmost and focus is trapped.
+    ctx.trapped = focus_ != nullptr &&
+                  focus_->trap_state() == focus::TrapState::TRAPPED;
     return ctx;
 }
 
@@ -335,6 +339,43 @@ bool Router::dispatch_emergency(Event& event, const Node* target) {
     return false;
 }
 
+bool Router::key_trap_engaged() const {
+    // AVUI-FOC-009: a modal scope is topmost and focus is trapped.
+    return focus_ != nullptr &&
+           focus_->trap_state() == focus::TrapState::TRAPPED;
+}
+
+bool Router::trap_key_chain(const Event& event, const Node& target,
+                           std::vector<const Node*>& chain) const {
+    // AVUI-FOC-009 modal-trap key routing: while TRAPPED, key events
+    // (input.key.pressed and its input.key.unhandled echo) stay inside the
+    // trapping scope's subtree — the capture/target/bubble chain is
+    // clipped at the trapping scope's root, and a key aimed outside the
+    // trap is consumed as a counted violation.
+    if (!key_trap_engaged() ||
+        (event.type != "input.key.pressed" &&
+         event.type != "input.key.unhandled")) {
+        return false;
+    }
+    const focus::ScopeConfig* scope = focus_->trapping_scope();
+    if (scope == nullptr || scope->root == nullptr) {
+        return false;
+    }
+    const Node& scope_root = *scope->root;
+    if (!within_subtree(target, scope_root)) {
+        focus_->record_key_trap_violation(&target, event.type);
+        return true;
+    }
+    for (std::size_t i = 0; i < chain.size(); ++i) {
+        if (chain[i] == &scope_root) {
+            chain.erase(chain.begin(),
+                        chain.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    }
+    return false;
+}
+
 void Router::dispatch(Event event, const Node& target) {
     dispatch_in_place(event, target);
 }
@@ -350,8 +391,18 @@ void Router::dispatch_in_place(Event& event, const Node& target) {
     if (!enter_dispatch(event)) {
         return; // dropped at the depth cap (AVUI-EVT-008)
     }
-    const std::vector<const Node*> chain = chain_to(target);
+    std::vector<const Node*> chain = chain_to(target);
     const bool is_key = event.type == "input.key.pressed";
+    // AVUI-FOC-009: while a modal trap is engaged, key events stay inside
+    // the trapping scope's subtree — the walk chain is clipped at the
+    // trapping scope's root, and a key aimed outside the trap is consumed
+    // as a counted violation.
+    if (trap_key_chain(event, target, chain)) {
+        event.handled = true;
+        journal_event(event);
+        leave_dispatch();
+        return;
+    }
     bool stopped = false;
 
     // Capture walk: root→leaf, excluding the target (AVUI-EVT-006).
@@ -412,6 +463,12 @@ void Router::dispatch_in_place(Event& event, const Node& target) {
         dispatch_key_unhandled(event, target); // depth-capped recursion
     }
 
+    if (is_key && !event.handled && key_trap_engaged()) {
+        // AVUI-FOC-009: the subtree declined the key, so the trap consumes
+        // it — no key ever falls through below MODAL_SCOPE.
+        event.handled = true;
+    }
+
     if (journal_) {
         if (target.redacts_text_input() &&
             (event.type == "input.text" || event.type == "input.paste") &&
@@ -445,6 +502,13 @@ void Router::dispatch_input(Event event) {
         const Node* target = focus_ != nullptr ? focus_->focused() : nullptr;
         if (target == nullptr) {
             if (dispatch_emergency(event, nullptr)) {
+                return;
+            }
+            if (event.type == "input.key.pressed" && key_trap_engaged()) {
+                // AVUI-FOC-009: a trapped modal with no focused widget
+                // still consumes the key — nothing falls through.
+                event.handled = true;
+                journal_event(event);
                 return;
             }
             dispatch_direct(std::move(event));

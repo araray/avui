@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 import inspect
+from threading import get_ident
 from types import TracebackType
 from typing import TYPE_CHECKING, Literal, TypeVar, overload
 from urllib.parse import quote
@@ -40,13 +41,21 @@ if TYPE_CHECKING:
     from avui.runtime.diagnostics import RuntimeDiagnostics
     from avui.runtime.event import Event
     from avui.runtime.queue import PostResult
+    from avui.runtime.scheduler import TimerFacade
     from avui.runtime.session import RuntimeSession
+    from avui.runtime.transition import TransitionEngine
     from avui.runtime.workers import ApplicationWorkers
     from avui.style.engine import StyleEngine
     from avui.style.theme import CompiledTheme
     from avui.tags.index import TagIndex
     from avui.widget.tree import WidgetTree
     from avui.widgets.agent_graph import AgentTaskActionService
+    from avui.widgets.dialog import DialogCloseResult, DialogShowHandle
+    from avui.widgets.status_surfaces import (
+        NotificationCenter,
+        NotificationPostResult,
+        NotificationSeverity,
+    )
 
 
 W = TypeVar("W", bound=Widget)
@@ -93,6 +102,27 @@ def _widget_preorder(root: Widget) -> tuple[Widget, ...]:
     return tuple(output)
 
 
+# Application notify & dialog facade (WID-058/059) bounds and bookkeeping.
+MAX_PENDING_DIALOGS = 8
+
+
+@dataclass(slots=True)
+class _PendingDialogEntry:
+    handle: "DialogShowHandle"
+    host_id: str
+    correlation_id: str
+    future: "asyncio.Future[DialogCloseResult] | None"
+    on_close: "Callable[[DialogCloseResult], None] | None"
+
+
+@dataclass(slots=True)
+class _ApplicationDialogState:
+    pending: list[_PendingDialogEntry] = field(default_factory=list)
+    overflow: int = 0
+    next_serial: int = 1
+    shutdown_hook: int | None = None
+
+
 class Application:
     """Own a code-constructed AVUI application and its async runtime."""
 
@@ -129,6 +159,7 @@ class Application:
         # remain terminal-inert and all registries are application-local.
         from avui.backend.base import Backend
         from avui.commands.registry import (
+            CommandExposure,
             CommandRegistry,
             CommandResult,
             CommandStatus,
@@ -301,6 +332,8 @@ class Application:
         self._binding_widgets_ready = False
         self._next_binding_id = 1
         self._view: View | None = None
+        self._timers: TimerFacade | None = None
+        self._transitions: TransitionEngine | None = None
         self._owners: _RuntimeOwners | None = None
         self._hooks: list[int] = []
         self._exit_code = 0
@@ -368,6 +401,43 @@ class Application:
                     ),
                 )
 
+        # Reversible installed-theme cycling (AVUI-CMD-012): provider-exposed
+        # so the operations palette can discover and run them.
+        def _theme_cycle(delta: int) -> Callable[[CommandContext], CommandResult]:
+            def handler(_context: CommandContext) -> CommandResult:
+                return self._cycle_theme(delta)
+
+            return handler
+
+        for name, description, handler in (
+            (
+                "app.theme_next",
+                "Switch to the next installed theme",
+                _theme_cycle(1),
+            ),
+            (
+                "app.theme_previous",
+                "Switch to the previous installed theme",
+                _theme_cycle(-1),
+            ),
+        ):
+            if self.commands.register_command(
+                name,
+                description,
+                exposure=CommandExposure.provider("app"),
+            ):
+                setattr(
+                    self,
+                    f"_theme_handler_{name.replace('.', '_')}",
+                    self.commands.add_handler(
+                        name,
+                        HandlerTier.APPLICATION,
+                        identifier,
+                        None,
+                        handler,
+                    ),
+                )
+
     @property
     def id(self) -> str:
         return self._id
@@ -399,6 +469,39 @@ class Application:
         return self._view
 
     @property
+    def timers(self) -> TimerFacade:
+        """Public scheduling facade (AVUI-RUN-044).
+
+        Handles own scope-bound timers with idempotent cancel, visible
+        per-scope overflow, and teardown joins; the facade is bound to the
+        application root scope.
+        """
+
+        from avui.runtime.scheduler import TimerFacade
+
+        facade = self._timers
+        if facade is None:
+            facade = TimerFacade(self._runtime.scheduler, self._runtime.root_scope)
+            self._timers = facade
+        return facade
+
+    @property
+    def transitions(self) -> TransitionEngine:
+        """Scheduler-driven transition engine (AVUI-RUN-045/046).
+
+        Bounded concurrent transitions over the shared easing corpus, with
+        terminal state and completion callbacks at every motion level.
+        """
+
+        from avui.runtime.transition import TransitionEngine
+
+        engine = self._transitions
+        if engine is None:
+            engine = TransitionEngine(self._runtime.scheduler, self._runtime.root_scope)
+            self._transitions = engine
+        return engine
+
+    @property
     def theme(self) -> CompiledTheme:
         """The current compiled theme, including a choice made before startup."""
         return self._theme
@@ -427,6 +530,25 @@ class Application:
             owners.styles.apply_theme_change(theme)
             owners.session.request_full_repaint()
 
+    def _cycle_theme(self, delta: int) -> CommandResult:
+        """Apply the next/previous installed catalog theme (AVUI-CMD-012)."""
+        from avui.commands.registry import CommandResult
+        from avui.style.theme import builtin_theme_names, load_builtin_theme
+
+        names = builtin_theme_names()
+        try:
+            index = names.index(self._theme.name)
+        except ValueError:
+            index = -1
+        if index < 0:
+            # A non-catalog current theme sits before the catalog: forward
+            # enters at the first entry, backward wraps to the last.
+            selected = names[0] if delta > 0 else names[-1]
+        else:
+            selected = names[(index + delta) % len(names)]
+        self.set_theme(load_builtin_theme(selected))
+        return CommandResult.completed({"theme": selected})
+
     @property
     def backend(self) -> Backend | None:
         owners = self._owners
@@ -449,6 +571,513 @@ class Application:
         """The schema-versioned runtime diagnostics collector (RUN-041/042)."""
 
         return self._diagnostics
+
+    # ------------------------------------------------------------------
+    # Application notify & dialog facade (WID-058/059)
+    # ------------------------------------------------------------------
+
+    @property
+    def _dialog_facade(self) -> _ApplicationDialogState:
+        state = getattr(self, "_dialog_facade_state", None)
+        if state is None:
+            state = _ApplicationDialogState()
+            self._dialog_facade_state = state
+        return state
+
+    @property
+    def pending_dialog_count(self) -> int:
+        """Dialogs opened through this facade that have not closed yet."""
+
+        state = getattr(self, "_dialog_facade_state", None)
+        return 0 if state is None else len(state.pending)
+
+    @property
+    def pending_dialog_overflow(self) -> int:
+        """Count of dialog opens refused by the pending bound so far."""
+
+        state = getattr(self, "_dialog_facade_state", None)
+        return 0 if state is None else state.overflow
+
+    def _on_writer_thread(self) -> bool:
+        context = self._runtime.writer_context
+        if not context.bound:
+            return True
+        thread_id = context.thread_id
+        return thread_id is None or thread_id == get_ident()
+
+    def _mounted_notification_center(self) -> "NotificationCenter | None":
+        from avui.widgets.status_surfaces import NotificationCenter
+
+        view = self._view
+        if view is None:
+            return None
+        return next(
+            (
+                widget
+                for widget in _widget_preorder(view.root)
+                if isinstance(widget, NotificationCenter) and widget.mounted
+            ),
+            None,
+        )
+
+    def _notify_on_writer(
+        self,
+        message: str,
+        title: str,
+        severity: "NotificationSeverity",
+        duration_ms: int | None,
+    ) -> "NotificationPostResult":
+        from avui.widgets.status_surfaces import NotificationRequest
+
+        center = self._mounted_notification_center()
+        if center is None:
+            raise AvuiError(
+                "application.notify: no mounted NotificationCenter is available",
+                code="application.notify.no_center",
+                context={"application_id": self._id},
+                remediation="Mount a NotificationCenter in the application view.",
+                source="avui.Application.notify",
+            )
+        if not isinstance(message, str):
+            raise self._argument_error(
+                "notify", "message", "notify message must be text"
+            )
+        if not isinstance(title, str):
+            raise self._argument_error(
+                "notify", "title", "notify title must be text"
+            )
+        if duration_ms is not None and (
+            type(duration_ms) is not int or duration_ms < 0
+        ):
+            raise self._argument_error(
+                "notify",
+                "duration_ms",
+                "notify duration_ms must be None or a non-negative int",
+            )
+        request = NotificationRequest(
+            message,
+            severity,
+            title=title,
+            duration_ms=0 if duration_ms is None else duration_ms,
+        )
+        return center.post(request)
+
+    def notify(
+        self,
+        message: str,
+        *,
+        title: str = "",
+        severity: object = None,
+        duration_ms: int | None = 5000,
+    ) -> "NotificationPostResult | asyncio.Future[NotificationPostResult]":
+        """Post a transient notification through the mounted center (WID-058).
+
+        On the UI writer thread this returns the synchronous
+        :class:`NotificationPostResult`; from any other thread it hands the
+        post to the application loop through the foreign-thread bridge and
+        returns the loop Future carrying the result. ``duration_ms=None``
+        keeps the notification visible until it is acknowledged.
+        """
+
+        from avui.widgets.status_surfaces import NotificationSeverity
+
+        selected = NotificationSeverity.INFO if severity is None else severity
+        if not isinstance(selected, NotificationSeverity):
+            raise self._argument_error(
+                "notify",
+                "severity",
+                "notify severity must be a NotificationSeverity",
+            )
+        if self._on_writer_thread():
+            return self._notify_on_writer(message, title, selected, duration_ms)
+        return self.call_in_loop(
+            lambda: self._notify_on_writer(message, title, selected, duration_ms)
+        )
+
+    def _validate_dialog_arguments(
+        self,
+        operation: str,
+        title: object,
+        body: object,
+        actions: object,
+        dismiss_policy: object,
+        correlation: object,
+        on_close: object,
+    ) -> None:
+        if not isinstance(title, str):
+            raise self._argument_error(
+                operation, "title", "dialog title must be text"
+            )
+        if not isinstance(body, str):
+            raise self._argument_error(
+                operation, "body", "dialog body must be text"
+            )
+        if not isinstance(actions, (list, tuple)):
+            raise self._argument_error(
+                operation,
+                "actions",
+                "dialog actions must be a list or tuple",
+            )
+        if not isinstance(dismiss_policy, str):
+            raise self._argument_error(
+                operation,
+                "dismiss_policy",
+                "dialog dismiss policy must be text",
+            )
+        if correlation is not None and (
+            not isinstance(correlation, str)
+            or not correlation
+            or "\x00" in correlation
+            or len(correlation.encode("utf-8")) > 256
+        ):
+            raise self._argument_error(
+                operation,
+                "id",
+                "dialog id must contain 1..256 non-NUL UTF-8 bytes",
+            )
+        if on_close is not None and not callable(on_close):
+            raise self._argument_error(
+                operation,
+                "on_close",
+                "dialog on_close must be callable or None",
+            )
+
+    def _ensure_dialog_shutdown_hook(self, state: _ApplicationDialogState) -> None:
+        if state.shutdown_hook is None:
+            state.shutdown_hook = self._runtime.set_step_hook(
+                "unmount_tree", self._discard_pending_dialogs
+            )
+
+    def _drop_dialog_shutdown_hook(self, state: _ApplicationDialogState) -> None:
+        if state.shutdown_hook is not None:
+            self._runtime.remove_step_hook(state.shutdown_hook)
+            state.shutdown_hook = None
+
+    def _record_dialog_discard(
+        self, entry: _PendingDialogEntry, reason: str
+    ) -> AvuiError:
+        error = AvuiError(
+            "application dialog "
+            f"{entry.correlation_id!r} result was discarded: {reason}",
+            code="application.dialog.result_discarded",
+            context={
+                "application_id": self._id,
+                "correlation_id": entry.correlation_id,
+                "host_id": entry.host_id,
+                "reason": reason,
+            },
+            source="avui.Application.show_dialog",
+        )
+        owners = self._owners
+        if owners is not None:
+            try:
+                owners.tree.diagnose(error.serialize())
+            except Exception:
+                pass
+        return error
+
+    def _resolve_dialog_future(
+        self,
+        future: "asyncio.Future[DialogCloseResult]",
+        result: "DialogCloseResult | None",
+        error: AvuiError | None,
+    ) -> None:
+        def apply() -> None:
+            if future.done():
+                return
+            if error is not None:
+                future.set_exception(error)
+            else:
+                assert result is not None
+                future.set_result(result)
+
+        try:
+            future.get_loop().call_soon_threadsafe(apply)
+        except RuntimeError:
+            try:
+                apply()
+            except Exception:
+                pass
+
+    def _retire_pending_slot(
+        self, state: _ApplicationDialogState, entry: _PendingDialogEntry
+    ) -> None:
+        state.pending = [
+            candidate for candidate in state.pending if candidate is not entry
+        ]
+        if not state.pending:
+            self._drop_dialog_shutdown_hook(state)
+
+    def _retire_dialog_host(self, entry: _PendingDialogEntry) -> None:
+        owners = self._owners
+        if owners is None:
+            return
+        tree = owners.tree
+
+        def cleanup() -> None:
+            if tree.find(entry.host_id) is not None:
+                tree._retire_framework_owned(entry.host_id)
+
+        dispatching = tree.router is not None and tree.router.dispatch_depth != 0
+        if dispatching:
+            if not tree.defer_internal(cleanup, f"{entry.host_id}:remove"):
+                tree.diagnose(
+                    "application dialog host "
+                    f"{entry.host_id!r} could not queue removal"
+                )
+        else:
+            cleanup()
+
+    def _diagnose_dialog_callback(self, message: str) -> None:
+        owners = self._owners
+        if owners is not None:
+            try:
+                owners.tree.diagnose(message)
+            except Exception:
+                pass
+
+    def _deliver_pending_result(
+        self, correlation_id: str, result: "DialogCloseResult"
+    ) -> None:
+        state = getattr(self, "_dialog_facade_state", None)
+        if state is None:
+            return
+        entry = next(
+            (
+                candidate
+                for candidate in state.pending
+                if candidate.correlation_id == correlation_id
+            ),
+            None,
+        )
+        if entry is None:
+            return
+        self._retire_pending_slot(state, entry)
+        if not result.correlation_id:
+            from dataclasses import replace
+
+            from avui.widgets.dialog import DialogCloseResult
+
+            result = replace(result, correlation_id=entry.correlation_id)
+        entry.handle._deliver(result)
+        if entry.on_close is not None:
+            entry.handle._mark_consumed()
+            try:
+                entry.on_close(result)
+            except Exception as error:
+                self._diagnose_dialog_callback(
+                    f"application dialog close callback failed: {error}"
+                )
+        elif entry.future is not None:
+            future = entry.future
+            if future.done():
+                self._record_dialog_discard(entry, "future-cancelled")
+            else:
+                entry.handle._mark_consumed()
+                self._resolve_dialog_future(future, result, None)
+        else:
+            self._record_dialog_discard(entry, "unconsumed-handle")
+        self._retire_dialog_host(entry)
+
+    def _discard_pending_dialogs(self, _application: "RuntimeApplication") -> None:
+        state = getattr(self, "_dialog_facade_state", None)
+        if state is None or not state.pending:
+            return
+        for entry in list(state.pending):
+            error = self._record_dialog_discard(entry, "application-shutdown")
+            if entry.future is not None and not entry.future.done():
+                self._resolve_dialog_future(entry.future, None, error)
+            elif entry.on_close is None:
+                entry.handle._fail(error)
+        state.pending.clear()
+        self._drop_dialog_shutdown_hook(state)
+
+    def _open_pending_dialog(
+        self,
+        title: str,
+        body: str,
+        actions: "Sequence[Mapping[str, object]]",
+        dismiss_policy: str,
+        correlation: str | None,
+        on_close: "Callable[[DialogCloseResult], None] | None",
+        future: "asyncio.Future[DialogCloseResult] | None",
+    ) -> "DialogShowHandle":
+        from avui.widget.widget import WidgetConfig
+        from avui.widgets.dialog import (
+            Dialog,
+            DialogCloseResult,
+            DialogShowHandle,
+        )
+
+        state = self._dialog_facade
+        if len(state.pending) >= MAX_PENDING_DIALOGS:
+            state.overflow += 1
+            raise AvuiError(
+                "application.show_dialog: pending dialog bound exceeded",
+                code="application.dialog.pending_overflow",
+                context={
+                    "application_id": self._id,
+                    "pending": len(state.pending),
+                    "bound": MAX_PENDING_DIALOGS,
+                },
+                remediation="Close or await a pending dialog before opening another.",
+                source="avui.Application.show_dialog",
+            )
+        serial = state.next_serial
+        state.next_serial += 1
+        owners = self._owners
+        view = self._view
+        owner = view.root if view is not None else None
+        host_id = (
+            f"{owner.identifier}/__app_dialog_{serial}"
+            if owner is not None
+            else f"__app_dialog_{serial}"
+        )
+        selected_correlation = correlation or f"app-dialog-{serial}"
+        handle = DialogShowHandle(selected_correlation)
+        entry = _PendingDialogEntry(
+            handle, host_id, selected_correlation, future, on_close
+        )
+        dialog = Dialog(WidgetConfig(host_id))
+        dialog.set_title(title)
+        dialog.set_body(body)
+        dialog.set_modal(True)
+        dialog.set_dismiss_policy(dismiss_policy)
+        if actions:
+            dialog.set_actions(list(actions))
+        application_ref = weakref.ref(self)
+
+        def closed(result: "DialogCloseResult") -> None:
+            application = application_ref()
+            if application is not None:
+                application._deliver_pending_result(selected_correlation, result)
+
+        dialog.set_close_callback(closed)
+        state.pending.append(entry)
+        self._ensure_dialog_shutdown_hook(state)
+        failure: Exception | None = None
+        if owners is None or owner is None or not owner.mounted:
+            failure = LifecycleError(
+                "application.show_dialog: the application tree is not mounted",
+                code="runtime.application_not_running",
+                context={"application_id": self._id},
+                source="avui.Application.show_dialog",
+            )
+        else:
+            try:
+                owners.tree.mount_owned_overlay_root(owner, dialog)
+                return handle
+            except Exception as error:
+                failure = error
+        self._retire_pending_slot(state, entry)
+        typed = AvuiError(
+            "application.show_dialog: dialog "
+            f"{selected_correlation!r} could not be presented: {failure}",
+            code="application.dialog.mount_failed",
+            context={
+                "application_id": self._id,
+                "correlation_id": selected_correlation,
+                "host_id": host_id,
+            },
+            source="avui.Application.show_dialog",
+        )
+        record_owners = self._owners
+        if record_owners is not None:
+            try:
+                record_owners.tree.diagnose(typed.serialize())
+            except Exception:
+                pass
+        handle._fail(typed)
+        if on_close is not None:
+            try:
+                on_close(
+                    DialogCloseResult(
+                        "failed",
+                        None,
+                        "",
+                        selected_correlation,
+                        f"mount-failed: {failure}",
+                    )
+                )
+            except Exception as error:
+                self._diagnose_dialog_callback(
+                    f"application dialog close callback failed: {error}"
+                )
+        if future is not None and not future.done():
+            self._resolve_dialog_future(future, None, typed)
+        return handle
+
+    def show_dialog(
+        self,
+        title: str,
+        *,
+        body: str = "",
+        actions: Sequence[Mapping[str, object]] = (),
+        dismiss_policy: str = "reject",
+        id: str | None = None,
+        on_close: Callable[["DialogCloseResult"], None] | None = None,
+    ) -> "DialogShowHandle":
+        """Open a modal dialog without blocking the UI writer (WID-059).
+
+        The returned handle never blocks: poll ``completed`` and take the
+        close result with :meth:`DialogShowHandle.consume`, or pass an
+        ``on_close`` callback to consume the result as it arrives. The
+        call must run on the UI writer thread; use :meth:`show_dialog_async`
+        from other threads and tasks.
+        """
+
+        self._validate_dialog_arguments(
+            "show_dialog", title, body, actions, dismiss_policy, id, on_close
+        )
+        self._runtime.writer_context.assert_current("application.show_dialog")
+        return self._open_pending_dialog(
+            title, body, actions, dismiss_policy, id, on_close, None
+        )
+
+    async def show_dialog_async(
+        self,
+        title: str,
+        *,
+        body: str = "",
+        actions: Sequence[Mapping[str, object]] = (),
+        dismiss_policy: str = "reject",
+        id: str | None = None,
+    ) -> "DialogCloseResult":
+        """Await a modal dialog's close result from any asyncio task (WID-059).
+
+        The awaiting task's own loop carries the resolution: the dialog
+        opens directly on the writer thread when the caller is already
+        there, otherwise through the foreign-thread bridge.
+        """
+
+        self._validate_dialog_arguments(
+            "show_dialog_async", title, body, actions, dismiss_policy, id, None
+        )
+        caller_loop = asyncio.get_running_loop()
+        completed: asyncio.Future[DialogCloseResult] = caller_loop.create_future()
+        if self._on_writer_thread():
+            self._open_pending_dialog(
+                title, body, actions, dismiss_policy, id, None, completed
+            )
+            return await completed
+        opened = self.call_in_loop(
+            lambda: self._open_pending_dialog(
+                title, body, actions, dismiss_policy, id, None, completed,
+            )
+        )
+
+        def relay(opened: asyncio.Future["DialogShowHandle"]) -> None:
+            if completed.done():
+                return
+            if opened.cancelled():
+                caller_loop.call_soon_threadsafe(completed.cancel)
+                return
+            error = opened.exception()
+            if error is not None:
+                caller_loop.call_soon_threadsafe(completed.set_exception, error)
+
+        opened.add_done_callback(relay)
+        return await completed
 
     def _note_widget_invalidation(
         self, invalidation_class: str, widget_id: str

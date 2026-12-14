@@ -194,6 +194,7 @@ bool append_if_matching(OperationsPaletteProjection& projection,
     }
     if (projection.records.size() >= maximum) {
         projection.truncated = true;
+        ++projection.overflow_count;
         return false;
     }
     projection.records.push_back(std::move(candidate.record));
@@ -801,6 +802,9 @@ OperationsPaletteProjection OperationsPaletteCatalog::project(
 
     for (const commands::CommandRegistry::Metadata& metadata :
          commands_.metadata()) {
+        if (metadata.exposure.kind == commands::CommandExposureKind::Local) {
+            continue;
+        }
         make_command(metadata.id, metadata.title, {}, metadata.arg_schema,
                      nlohmann::json::object(), tags::Provenance::Code,
                      metadata.capabilities);
@@ -808,6 +812,9 @@ OperationsPaletteProjection OperationsPaletteCatalog::project(
     const std::vector<commands::CommandRegistry::AliasMetadata> aliases =
         commands_.alias_metadata();
     for (const commands::CommandRegistry::AliasMetadata& alias : aliases) {
+        if (alias.exposure.kind == commands::CommandExposureKind::Local) {
+            continue;
+        }
         std::vector<const commands::CommandRegistry::AliasMetadata*> chain;
         std::set<std::string> visited;
         std::string target_id = alias.id;

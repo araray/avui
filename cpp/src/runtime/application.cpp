@@ -75,6 +75,8 @@ Application::Application(std::string app_id)
       queue_([this] { return next_sequence(); }),
       root_scope_(ScopeKind::Application, app_id_),
       scheduler_(clock_, queue_, &root_scope_),
+      timers_(scheduler_, &root_scope_),
+      transitions_(scheduler_, &root_scope_),
       widget_workers_(queue_, scheduler_),
       views_(app_id_, scheduler_, clock_,
              [this] { return next_sequence(); }, &root_scope_) {}
@@ -85,6 +87,8 @@ Application::Application(std::string app_id, Clock& clock)
       queue_([this] { return next_sequence(); }),
       root_scope_(ScopeKind::Application, app_id_),
       scheduler_(clock_, queue_, &root_scope_),
+      timers_(scheduler_, &root_scope_),
+      transitions_(scheduler_, &root_scope_),
       widget_workers_(queue_, scheduler_),
       views_(app_id_, scheduler_, clock_,
              [this] { return next_sequence(); }, &root_scope_) {}

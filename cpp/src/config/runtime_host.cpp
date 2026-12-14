@@ -8,6 +8,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdlib>
+#include <deque>
 #include <exception>
 #include <iomanip>
 #include <limits>
@@ -16,6 +17,7 @@
 #include <random>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <utility>
 
 #include <avui/commands/commands.hpp>
@@ -42,6 +44,7 @@
 #include <avui/persistence/storage.hpp>
 #include <avui/persistence/widget_state.hpp>
 #include <avui/render/pipeline.hpp>
+#include <avui/runtime/session.hpp>
 #include <avui/style/engine.hpp>
 #include <avui/tags/index.hpp>
 #include <avui/tags/selection.hpp>
@@ -792,6 +795,11 @@ class DeclarativeRuntimeHost::Impl {
                 (void)app_.remove_step_hook(id);
             }
         }
+        facade_alive_.reset();
+        if (dialogs_.teardown_hook != 0) {
+            (void)app_.remove_step_hook(dialogs_.teardown_hook);
+            dialogs_.teardown_hook = 0;
+        }
         command_graph_.reset();
         binding_graph_.reset();
         interrupts_.reset();
@@ -836,6 +844,387 @@ class DeclarativeRuntimeHost::Impl {
                 }
             }
         }
+    }
+
+    // --- application notification & dialog facades (AVUI-WID-058/059) ---
+
+    // Declared before the facade helpers below: parameter lists that name
+    // PendingDialog are parsed at their declaration point, unlike member
+    // bodies, which see the complete class.
+    struct PendingDialog {
+        std::shared_ptr<widgets::DialogShowHandle> handle;
+        std::string host_id;
+        std::string correlation_id;
+        std::shared_ptr<std::promise<widgets::DialogCloseResult>> promise;
+        widgets::Dialog::CloseCallback on_close;
+    };
+    struct DialogFacadeState {
+        std::deque<PendingDialog> pending;
+        std::uint64_t overflow = 0;
+        std::uint64_t next_serial = 0;
+        Application::StepHookId teardown_hook = 0;
+    };
+    DialogFacadeState dialogs_;
+
+    bool on_writer_thread() const {
+        if (session_ == nullptr || !session_->started()) {
+            return true;
+        }
+        return writer_thread_.has_value() &&
+               *writer_thread_ == std::this_thread::get_id();
+    }
+
+    void note_writer_thread() noexcept {
+        writer_thread_ = std::this_thread::get_id();
+    }
+
+    widgets::NotificationCenter* mounted_notification_center() {
+        if (tree_ == nullptr || mounted_root_id_.empty()) {
+            return nullptr;
+        }
+        Widget* root = tree_->find(mounted_root_id_);
+        if (root == nullptr) {
+            return nullptr;
+        }
+        std::vector<Widget*> stack{root};
+        while (!stack.empty()) {
+            Widget* widget = stack.back();
+            stack.pop_back();
+            if (auto* center =
+                    dynamic_cast<widgets::NotificationCenter*>(widget);
+                center != nullptr && center->mounted()) {
+                return center;
+            }
+            for (std::size_t index = widget->child_count(); index > 0;
+                 --index) {
+                stack.push_back(widget->child_widget(index - 1));
+            }
+        }
+        return nullptr;
+    }
+
+    widgets::NotificationPostResult post_notification(
+        std::string message, std::string title,
+        widgets::NotificationSeverity severity,
+        std::optional<std::int64_t> duration_ms) {
+        auto* center = mounted_notification_center();
+        if (center == nullptr) {
+            Error::Options options;
+            options.code = "application.notify.no_center";
+            options.scope = ErrorScope::Application;
+            options.context = {{"application_id", app_.app_id()}};
+            options.remediation =
+                "Mount a NotificationCenter in the application view.";
+            throw Error(
+                "application.notify: no mounted NotificationCenter is "
+                "available",
+                options);
+        }
+        widgets::NotificationRequest request;
+        request.message = std::move(message);
+        request.severity = severity;
+        request.title = std::move(title);
+        // Nullopt keeps the notification until acknowledged; the engaged
+        // facade default (5000 ms) overrides the center-level duration.
+        request.duration_ms = duration_ms.value_or(0);
+        return center->post(std::move(request));
+    }
+
+    static const char* action_role_name(widgets::DialogActionRole role) {
+        switch (role) {
+        case widgets::DialogActionRole::Default: return "default";
+        case widgets::DialogActionRole::Cancel: return "cancel";
+        default: return "ordinary";
+        }
+    }
+
+    static const char* action_variant_name(
+        widgets::DialogActionVariant variant) {
+        switch (variant) {
+        case widgets::DialogActionVariant::Primary: return "primary";
+        case widgets::DialogActionVariant::Danger: return "danger";
+        default: return "default";
+        }
+    }
+
+    static void validate_dialog_id(const char* operation,
+                                  const std::string& id) {
+        if (id.empty()) {
+            return;
+        }
+        if (id.find('\0') != std::string::npos || id.size() > 256) {
+            throw std::invalid_argument(
+                std::string("avui::DeclarativeRuntimeHost::") + operation +
+                ": dialog id must contain 1..256 non-NUL UTF-8 bytes");
+        }
+    }
+
+    std::shared_ptr<widgets::DialogShowHandle> open_pending_dialog(
+        const std::string& title, const std::string& body,
+        const std::vector<widgets::DialogAction>& actions,
+        const std::string& dismiss_policy, const std::string& id,
+        const widgets::Dialog::CloseCallback& on_close,
+        const std::shared_ptr<std::promise<widgets::DialogCloseResult>>&
+            promise) {
+        if (dialogs_.pending.size() >= kMaxPendingDialogs) {
+            ++dialogs_.overflow;
+            Error::Options options;
+            options.code = "application.dialog.pending_overflow";
+            options.scope = ErrorScope::Application;
+            options.context = {{"application_id", app_.app_id()},
+                                {"pending", dialogs_.pending.size()},
+                                {"bound", kMaxPendingDialogs}};
+            options.remediation =
+                "Close or await a pending dialog before opening another.";
+            throw Error(
+                "DeclarativeRuntimeHost::show_dialog: pending dialog "
+                "bound exceeded",
+                options);
+        }
+        const std::uint64_t serial = ++dialogs_.next_serial;
+        Widget* owner = tree_ != nullptr && !mounted_root_id_.empty()
+                           ? tree_->find(mounted_root_id_)
+                           : nullptr;
+        const std::string host_id =
+            (owner != nullptr ? std::string(owner->id()) + "/"
+                               : std::string()) +
+            "__app_dialog_" + std::to_string(serial);
+        const std::string selected_correlation =
+            !id.empty() ? id : "app-dialog-" + std::to_string(serial);
+        auto handle =
+            std::make_shared<widgets::DialogShowHandle>(selected_correlation);
+        PendingDialog entry{handle, host_id, selected_correlation, promise,
+                            on_close};
+        WidgetConfig config;
+        config.id = host_id;
+        auto dialog = std::make_unique<widgets::Dialog>(std::move(config));
+        dialog->set_title(title);
+        dialog->set_body(body);
+        dialog->set_modal(true);
+        dialog->set_dismiss_policy(dismiss_policy);
+        if (!actions.empty()) {
+            nlohmann::json specs = nlohmann::json::array();
+            for (const widgets::DialogAction& action : actions) {
+                specs.push_back(
+                    {{"label", action.label},
+                     {"command", action.command},
+                     {"args", action.args},
+                     {"role", action_role_name(action.role)},
+                     {"variant", action_variant_name(action.variant)}});
+            }
+            dialog->set_actions(std::move(specs));
+        }
+        std::weak_ptr<int> guard = facade_alive_;
+        const std::string correlation = selected_correlation;
+        dialog->set_close_callback(
+            [this, guard, correlation](const widgets::DialogCloseResult& result) {
+                if (!guard.expired()) {
+                    deliver_pending_result(correlation, result);
+                }
+            });
+        dialogs_.pending.push_back(std::move(entry));
+        ensure_dialog_teardown_hook();
+        std::exception_ptr failure;
+        if (owner == nullptr || !owner->mounted()) {
+            failure = std::make_exception_ptr(std::runtime_error(
+                "the application tree is not mounted"));
+        } else {
+            try {
+                tree_->mount_owned_overlay_root(*owner, std::move(dialog));
+                return handle;
+            } catch (...) {
+                failure = std::current_exception();
+            }
+        }
+        std::string failure_text;
+        try {
+            std::rethrow_exception(failure);
+        } catch (const std::exception& error) {
+            failure_text = error.what();
+        } catch (...) {
+            failure_text = "non-standard exception";
+        }
+        retire_pending_slot(selected_correlation);
+        Error::Options options;
+        options.code = "application.dialog.mount_failed";
+        options.scope = ErrorScope::Application;
+        options.context = {{"application_id", app_.app_id()},
+                            {"correlation_id", selected_correlation},
+                            {"host_id", host_id}};
+        Error typed("DeclarativeRuntimeHost::show_dialog: dialog '" +
+                       selected_correlation +
+                       "' could not be presented: " + failure_text,
+                   options);
+        if (tree_ != nullptr) {
+            try {
+                tree_->diagnose(typed.serialize());
+            } catch (...) {
+            }
+        }
+        handle->fail(typed);
+        if (on_close) {
+            try {
+                on_close(widgets::DialogCloseResult{
+                    "failed", std::nullopt, "", selected_correlation,
+                    "mount-failed: " + failure_text});
+            } catch (const std::exception& error) {
+                if (tree_ != nullptr) {
+                    try {
+                        tree_->diagnose(
+                            "application dialog close callback failed: " +
+                            std::string(error.what()));
+                    } catch (...) {
+                    }
+                }
+            } catch (...) {
+            }
+        }
+        if (promise != nullptr) {
+            try {
+                promise->set_exception(std::make_exception_ptr(typed));
+            } catch (const std::future_error&) {
+            }
+        }
+        return handle;
+    }
+
+    void deliver_pending_result(
+        const std::string& correlation_id,
+        const widgets::DialogCloseResult& incoming) {
+        const auto found = std::find_if(
+            dialogs_.pending.begin(), dialogs_.pending.end(),
+            [&correlation_id](const PendingDialog& candidate) {
+                return candidate.correlation_id == correlation_id;
+            });
+        if (found == dialogs_.pending.end()) {
+            return;
+        }
+        PendingDialog entry = std::move(*found);
+        dialogs_.pending.erase(found);
+        if (dialogs_.pending.empty()) {
+            drop_dialog_teardown_hook();
+        }
+        widgets::DialogCloseResult result = incoming;
+        if (result.correlation_id.empty()) {
+            result.correlation_id = entry.correlation_id;
+        }
+        entry.handle->deliver(result);
+        if (entry.on_close) {
+            entry.handle->mark_consumed();
+            try {
+                entry.on_close(result);
+            } catch (const std::exception& error) {
+                diagnose("application dialog close callback failed: " +
+                         std::string(error.what()));
+            } catch (...) {
+                diagnose("application dialog close callback failed: "
+                         "non-standard exception");
+            }
+        } else if (entry.promise != nullptr) {
+            try {
+                entry.promise->set_value(result);
+                entry.handle->mark_consumed();
+            } catch (const std::future_error&) {
+                record_dialog_discard(entry, "future-cancelled");
+            }
+        } else {
+            record_dialog_discard(entry, "unconsumed-handle");
+        }
+        retire_dialog_host(entry.host_id);
+    }
+
+    void ensure_dialog_teardown_hook() {
+        if (dialogs_.teardown_hook == 0) {
+            dialogs_.teardown_hook = app_.set_step_hook(
+                "unmount_tree", [this](Application&) {
+                    discard_pending_dialogs();
+                });
+        }
+    }
+
+    void drop_dialog_teardown_hook() {
+        if (dialogs_.teardown_hook != 0) {
+            (void)app_.remove_step_hook(dialogs_.teardown_hook);
+            dialogs_.teardown_hook = 0;
+        }
+    }
+
+    Error record_dialog_discard(const PendingDialog& entry,
+                              const std::string& reason) {
+        Error::Options options;
+        options.code = "application.dialog.result_discarded";
+        options.scope = ErrorScope::Application;
+        options.context = {{"application_id", app_.app_id()},
+                            {"correlation_id", entry.correlation_id},
+                            {"host_id", entry.host_id},
+                            {"reason", reason}};
+        Error error("application dialog '" + entry.correlation_id +
+                       "' result was discarded: " + reason,
+                   options);
+        if (tree_ != nullptr) {
+            try {
+                tree_->diagnose(error.serialize());
+            } catch (...) {
+            }
+        }
+        return error;
+    }
+
+    void retire_pending_slot(const std::string& correlation_id) {
+        const auto found = std::find_if(
+            dialogs_.pending.begin(), dialogs_.pending.end(),
+            [&correlation_id](const PendingDialog& candidate) {
+                return candidate.correlation_id == correlation_id;
+            });
+        if (found != dialogs_.pending.end()) {
+            dialogs_.pending.erase(found);
+        }
+        if (dialogs_.pending.empty()) {
+            drop_dialog_teardown_hook();
+        }
+    }
+
+    void retire_dialog_host(const std::string& host_id) {
+        if (tree_ == nullptr) {
+            return;
+        }
+        std::weak_ptr<int> guard = facade_alive_;
+        const auto cleanup = [this, guard, host_id] {
+            if (guard.expired()) {
+                return;
+            }
+            if (tree_ != nullptr && tree_->find(host_id) != nullptr) {
+                (void)tree_->unmount(host_id);
+            }
+        };
+        const bool dispatching = tree_->router() != nullptr &&
+                                tree_->router()->dispatch_depth() != 0;
+        if (dispatching) {
+            if (!tree_->defer_internal(cleanup, host_id + ":remove")) {
+                tree_->diagnose("application dialog host '" + host_id +
+                                "' could not queue removal");
+            }
+        } else {
+            cleanup();
+        }
+    }
+
+    void discard_pending_dialogs() {
+        for (const PendingDialog& entry : dialogs_.pending) {
+            const Error error =
+                record_dialog_discard(entry, "application-shutdown");
+            if (entry.promise != nullptr) {
+                try {
+                    entry.promise->set_exception(
+                        std::make_exception_ptr(error));
+                } catch (const std::future_error&) {
+                }
+            } else if (!entry.on_close) {
+                entry.handle->fail(error);
+            }
+        }
+        dialogs_.pending.clear();
+        drop_dialog_teardown_hook();
     }
 
     void publish_direct(Event event,
@@ -3112,6 +3501,64 @@ class DeclarativeRuntimeHost::Impl {
             [](const commands::CommandContext&) {
                 return "agent/REPL profile is not active";
             });
+
+        // Reversible installed-theme cycling (AVUI-CMD-012): provider-
+        // exposed so the operations palette can discover and run them.
+        if (!commands_.register_command(
+                "app.theme_next", "Switch to the next installed theme", {},
+                commands::CommandExposure::provider("app"))) {
+            fail("/runtime/commands/app.theme_next",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "app.theme_next", commands::HandlerTier::Application, "",
+            nullptr, [this](const commands::CommandContext&) {
+                return cycle_theme(1);
+            });
+        if (!commands_.register_command(
+                "app.theme_previous", "Switch to the previous installed theme",
+                {}, commands::CommandExposure::provider("app"))) {
+            fail("/runtime/commands/app.theme_previous",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "app.theme_previous", commands::HandlerTier::Application, "",
+            nullptr, [this](const commands::CommandContext&) {
+                return cycle_theme(-1);
+            });
+    }
+
+    commands::CommandResult cycle_theme(int delta) {
+        if (style_engine_ == nullptr) {
+            return commands::CommandResult::failed(
+                "style engine is unavailable");
+        }
+        const std::vector<std::string> names = style::builtin_theme_names();
+        const std::string current = style_engine_->theme().name;
+        std::size_t selected = 0;
+        std::ptrdiff_t index = -1;
+        for (std::size_t position = 0; position < names.size(); ++position) {
+            if (names[position] == current) {
+                index = static_cast<std::ptrdiff_t>(position);
+                break;
+            }
+        }
+        if (index < 0) {
+            // A non-catalog current theme sits before the catalog: forward
+            // enters at the first entry, backward wraps to the last.
+            selected = delta > 0 ? 0 : names.size() - 1;
+        } else {
+            selected = static_cast<std::size_t>(
+                (index + delta + static_cast<std::ptrdiff_t>(names.size())) %
+                static_cast<std::ptrdiff_t>(names.size()));
+        }
+        const style::CompiledTheme theme = style::load_builtin_theme(
+            names[selected], &tag_index_.types(), config_.force_ascii);
+        // Same writer-side swap the theme watcher performs (STY-007).
+        style_engine_->apply_theme_change(theme, nullptr);
+        pipeline_->invalidate_all();
+        return commands::CommandResult::completed(
+            {{"theme", names[selected]}});
     }
 
     void drain_initialization(std::string_view stage) {
@@ -3194,6 +3641,8 @@ class DeclarativeRuntimeHost::Impl {
     std::string mounted_root_id_;
     std::map<std::string, std::string> mounted_root_ids_;
     std::array<Application::StepHookId, 9> hooks_{};
+    std::optional<std::thread::id> writer_thread_;
+    std::shared_ptr<int> facade_alive_ = std::make_shared<int>(0);
     Queue::OverflowObserverId queue_overflow_observer_ = 0;
     std::vector<std::string> diagnostics_;
     std::vector<control::RuntimeSnapshotRecord> control_snapshots_;
@@ -3210,16 +3659,138 @@ DeclarativeRuntimeHost::DeclarativeRuntimeHost(ConstructionPlan plan,
 
 DeclarativeRuntimeHost::~DeclarativeRuntimeHost() = default;
 
-void DeclarativeRuntimeHost::start() { impl_->session_->start(); }
+void DeclarativeRuntimeHost::start() {
+    impl_->note_writer_thread();
+    impl_->session_->start();
+}
 
 RuntimeCycle DeclarativeRuntimeHost::run_cycle() {
+    impl_->note_writer_thread();
     return impl_->session_->run_cycle();
 }
 
-void DeclarativeRuntimeHost::run() { impl_->session_->run(); }
+void DeclarativeRuntimeHost::run() {
+    impl_->note_writer_thread();
+    impl_->session_->run();
+}
 
 PostResult DeclarativeRuntimeHost::request_shutdown(std::string reason) {
     return impl_->session_->request_shutdown(std::move(reason));
+}
+
+std::future<widgets::NotificationPostResult>
+DeclarativeRuntimeHost::notify(std::string message, std::string title,
+                               widgets::NotificationSeverity severity,
+                               std::optional<std::int64_t> duration_ms) {
+    if (impl_->on_writer_thread()) {
+        // The center's result (or its typed no-center failure) resolves the
+        // caller synchronously on the writer thread.
+        widgets::NotificationPostResult result = impl_->post_notification(
+            std::move(message), std::move(title), severity, duration_ms);
+        std::promise<widgets::NotificationPostResult> promise;
+        promise.set_value(std::move(result));
+        return promise.get_future();
+    }
+    auto promise =
+        std::make_shared<std::promise<widgets::NotificationPostResult>>();
+    std::future<widgets::NotificationPostResult> future =
+        promise->get_future();
+    const std::weak_ptr<int> guard = impl_->facade_alive_;
+    Message posted;
+    posted.lane = Lane::Internal;
+    posted.fn = [impl = impl_.get(), guard, promise,
+                  message = std::move(message), title = std::move(title),
+                  severity, duration_ms]() mutable {
+        if (guard.expired()) {
+            return;
+        }
+        try {
+            promise->set_value(impl->post_notification(
+                std::move(message), std::move(title), severity,
+                duration_ms));
+        } catch (...) {
+            promise->set_exception(std::current_exception());
+        }
+    };
+    (void)application().queue().post(std::move(posted));
+    return future;
+}
+
+std::shared_ptr<widgets::DialogShowHandle>
+DeclarativeRuntimeHost::show_dialog(
+    std::string title, std::string body,
+    std::vector<widgets::DialogAction> actions,
+    std::string dismiss_policy, std::string id,
+    widgets::Dialog::CloseCallback on_close) {
+    impl_->validate_dialog_id("show_dialog", id);
+    if (!impl_->on_writer_thread()) {
+        throw RuntimeSessionError(
+            "avui::DeclarativeRuntimeHost::show_dialog called outside "
+            "the UI-writer context");
+    }
+    return impl_->open_pending_dialog(std::move(title), std::move(body),
+                                     std::move(actions),
+                                     std::move(dismiss_policy),
+                                     std::move(id), on_close, nullptr);
+}
+
+std::future<widgets::DialogCloseResult>
+DeclarativeRuntimeHost::show_dialog_async(
+    std::string title, std::string body,
+    std::vector<widgets::DialogAction> actions, std::string dismiss_policy,
+    std::string id) {
+    impl_->validate_dialog_id("show_dialog_async", id);
+    auto promise =
+        std::make_shared<std::promise<widgets::DialogCloseResult>>();
+    std::future<widgets::DialogCloseResult> future = promise->get_future();
+    if (impl_->on_writer_thread()) {
+        try {
+            (void)impl_->open_pending_dialog(
+                std::move(title), std::move(body), std::move(actions),
+                std::move(dismiss_policy), std::move(id), nullptr,
+                promise);
+        } catch (...) {
+            try {
+                promise->set_exception(std::current_exception());
+            } catch (const std::future_error&) {
+            }
+        }
+        return future;
+    }
+    const std::weak_ptr<int> guard = impl_->facade_alive_;
+    Message posted;
+    posted.lane = Lane::Internal;
+    posted.fn = [impl = impl_.get(), guard, promise,
+                  title = std::move(title), body = std::move(body),
+                  actions = std::move(actions),
+                  dismiss_policy = std::move(dismiss_policy),
+                  id = std::move(id)]() mutable {
+        if (guard.expired()) {
+            return;
+        }
+        try {
+            (void)impl->open_pending_dialog(
+                std::move(title), std::move(body), std::move(actions),
+                std::move(dismiss_policy), std::move(id), nullptr,
+                promise);
+        } catch (...) {
+            try {
+                promise->set_exception(std::current_exception());
+            } catch (const std::future_error&) {
+            }
+        }
+    };
+    (void)application().queue().post(std::move(posted));
+    return future;
+}
+
+std::size_t DeclarativeRuntimeHost::pending_dialog_count() const noexcept {
+    return impl_->dialogs_.pending.size();
+}
+
+std::uint64_t
+DeclarativeRuntimeHost::pending_dialog_overflow() const noexcept {
+    return impl_->dialogs_.overflow;
 }
 
 const std::string& DeclarativeRuntimeHost::selected_view_id() const noexcept {

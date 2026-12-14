@@ -1,4 +1,4 @@
-"""Monotonic bounded timer scheduling (AVUI-RUN-037/038)."""
+"""Monotonic bounded timer scheduling (AVUI-RUN-037/038/044/046)."""
 
 from __future__ import annotations
 
@@ -7,12 +7,35 @@ from dataclasses import dataclass
 from enum import Enum
 import heapq
 
+from avui.errors import AvuiError
+
 from .clock import Clock
 from .queue import Lane, Message, PostResult, RuntimeQueue
 from .scope import Scope, ScopeKind
 
 RESIZE_DEBOUNCE_MS = 120
 NO_TIMER = -1
+MAX_TIMERS_PER_SCOPE = 256
+
+
+class MotionLevel(str, Enum):
+    """Motion-degradation ladder (AVUI-RUN-046, A11Y-006).
+
+    NONE stops time-varying decorative motion and snaps animated transitions
+    to their terminal state; BASIC lets decorative motion run while
+    transitions still snap; FULL interpolates everything.
+    """
+
+    NONE = "none"
+    BASIC = "basic"
+    FULL = "full"
+
+
+_MOTION_RANK: dict[MotionLevel, int] = {
+    MotionLevel.NONE: 0,
+    MotionLevel.BASIC: 1,
+    MotionLevel.FULL: 2,
+}
 
 
 @dataclass(slots=True)
@@ -40,7 +63,7 @@ class Scheduler:
         self._next_id = 0
         self._timers: dict[int, _Timer] = {}
         self._heap: list[tuple[int, int]] = []
-        self._reduced_motion = False
+        self._motion_level = MotionLevel.FULL
         self._next_reduced_motion_observer_id = 1
         self._reduced_motion_observers: list[tuple[int, Callable[[bool], None]]] = []
 
@@ -186,17 +209,52 @@ class Scheduler:
         return len(self._timers)
 
     @property
-    def reduced_motion(self) -> bool:
-        return self._reduced_motion
+    def default_scope(self) -> Scope:
+        """Scope owning timers scheduled without an explicit scope."""
 
-    def set_reduced_motion(self, enabled: bool) -> None:
-        if type(enabled) is not bool:
-            raise TypeError("reduced-motion flag must be a boolean")
-        if enabled == self._reduced_motion:
+        return self._default_scope
+
+    @property
+    def motion_level(self) -> MotionLevel:
+        """Active motion-degradation level (AVUI-RUN-046)."""
+
+        return self._motion_level
+
+    @property
+    def decorative_motion_allowed(self) -> bool:
+        """True while time-varying decorative motion may run (BASIC or FULL)."""
+
+        return _MOTION_RANK[self._motion_level] >= _MOTION_RANK[MotionLevel.BASIC]
+
+    @property
+    def reduced_motion(self) -> bool:
+        """Compatibility boolean: reduced motion is exactly level NONE."""
+
+        return self._motion_level is MotionLevel.NONE
+
+    def set_reduced_motion(self, enabled: bool | MotionLevel) -> None:
+        """Set the preference as a boolean or an explicit MotionLevel.
+
+        Booleans keep their historic meaning: True maps to NONE (reduced)
+        and False to FULL. Observers hear boolean edges only, so a FULL to
+        BASIC change notifies nobody because the reduced-motion boolean
+        itself does not flip.
+        """
+
+        if isinstance(enabled, MotionLevel):
+            level = enabled
+        elif type(enabled) is bool:
+            level = MotionLevel.NONE if enabled else MotionLevel.FULL
+        else:
+            raise TypeError("reduced-motion preference must be a bool or MotionLevel")
+        previous = self._motion_level
+        if level is previous:
             return
-        self._reduced_motion = enabled
-        for _identifier, observer in tuple(self._reduced_motion_observers):
-            observer(enabled)
+        self._motion_level = level
+        reduced = level is MotionLevel.NONE
+        if reduced != (previous is MotionLevel.NONE):
+            for _identifier, observer in tuple(self._reduced_motion_observers):
+                observer(reduced)
 
     def add_reduced_motion_observer(self, observer: Callable[[bool], None]) -> int:
         if not callable(observer):
@@ -218,6 +276,234 @@ class Scheduler:
         return False
 
 
+class TimerScopeCapacityError(AvuiError):
+    """A scope already holds its ceiling of facade-owned pending timers."""
+
+    def __init__(self, scope_name: str, pending: int, ceiling: int) -> None:
+        super().__init__(
+            "timer scope already holds its ceiling of pending timers",
+            code="runtime.timer_scope_capacity_exhausted",
+            retry_safe=True,
+            context={
+                "scope": scope_name,
+                "pending": pending,
+                "ceiling": ceiling,
+            },
+            remediation=(
+                "Cancel facade timers that are no longer needed, or move new "
+                "scheduling into a narrower scope."
+            ),
+        )
+
+
+class TimerHandle:
+    """Opaque scope-owned handle for one facade timer (AVUI-RUN-044).
+
+    Cancels idempotently. A handle does not own its timer: the scheduling
+    scope does, and scope teardown joins every still-pending timer.
+    """
+
+    __slots__ = ("_facade", "_timer_id")
+
+    def __init__(self, facade: "TimerFacade", timer_id: int) -> None:
+        self._facade = facade
+        self._timer_id = timer_id
+
+    @property
+    def active(self) -> bool:
+        """True while the timer is still pending (not fired or cancelled)."""
+
+        return self._facade._handle_active(self._timer_id)
+
+    def cancel(self) -> None:
+        """Cancel the timer; repeated calls are no-ops."""
+
+        self._facade._cancel_handle(self._timer_id)
+
+
+class TimerFacade:
+    """Public scheduling facade over the runtime Scheduler (AVUI-RUN-044).
+
+    The facade adds scope-visible capacity accounting: each scope holds at
+    most ``MAX_TIMERS_PER_SCOPE`` pending facade timers, refused starts are
+    counted per scope and overall and raise a typed
+    TimerScopeCapacityError, and scope teardown joins (cancels and clears)
+    everything the scope still owns. Missed interval ticks re-phase, never
+    burst, because the underlying scheduler reschedules from the current
+    monotonic time.
+    """
+
+    def __init__(
+        self,
+        scheduler: Scheduler,
+        default_scope: Scope | None = None,
+    ) -> None:
+        if not isinstance(scheduler, Scheduler):
+            raise TypeError("timer facade requires a Scheduler")
+        if default_scope is not None and not isinstance(default_scope, Scope):
+            raise TypeError("timer facade default scope must be a Scope or None")
+        self._scheduler = scheduler
+        self._default_scope = default_scope or Scope(
+            ScopeKind.APPLICATION,
+            "timer-facade",
+        )
+        self._owners: dict[int, Scope] = {}
+        self._scope_pending: dict[Scope, int] = {}
+        self._scope_overflow: dict[Scope, int] = {}
+        self._scope_cleanups: dict[Scope, int] = {}
+        self._overflow_count = 0
+
+    @property
+    def scheduler(self) -> Scheduler:
+        return self._scheduler
+
+    @property
+    def default_scope(self) -> Scope:
+        return self._default_scope
+
+    def call_later(
+        self,
+        delay_ms: int,
+        callback: Callable[[], None],
+        scope: Scope | None = None,
+    ) -> TimerHandle:
+        self._check_callback(callback)
+        selected = self._select_scope(scope)
+        self._check_capacity(selected)
+
+        def fire() -> None:
+            if self._forget(timer_id):
+                callback()
+
+        timer_id = self._scheduler.call_later(delay_ms, fire, selected)
+        return self._adopt(timer_id, selected)
+
+    def call_at(
+        self,
+        deadline_ms: int,
+        callback: Callable[[], None],
+        scope: Scope | None = None,
+    ) -> TimerHandle:
+        self._check_callback(callback)
+        selected = self._select_scope(scope)
+        self._check_capacity(selected)
+
+        def fire() -> None:
+            if self._forget(timer_id):
+                callback()
+
+        timer_id = self._scheduler.call_at(deadline_ms, fire, selected)
+        return self._adopt(timer_id, selected)
+
+    def call_every(
+        self,
+        interval_ms: int,
+        callback: Callable[[], None],
+        scope: Scope | None = None,
+    ) -> TimerHandle:
+        self._check_callback(callback)
+        selected = self._select_scope(scope)
+        self._check_capacity(selected)
+
+        def fire() -> None:
+            if timer_id in self._owners:
+                callback()
+
+        timer_id = self._scheduler.call_every(interval_ms, fire, selected)
+        return self._adopt(timer_id, selected)
+
+    @property
+    def pending_count(self) -> int:
+        return len(self._owners)
+
+    @property
+    def overflow_count(self) -> int:
+        """Total timer starts refused because a scope ceiling was full."""
+
+        return self._overflow_count
+
+    def scope_pending(self, scope: Scope) -> int:
+        return self._scope_pending.get(scope, 0)
+
+    def scope_overflow_count(self, scope: Scope) -> int:
+        return self._scope_overflow.get(scope, 0)
+
+    def _select_scope(self, scope: Scope | None) -> Scope:
+        selected = scope or self._default_scope
+        if not isinstance(selected, Scope):
+            raise TypeError("timer scope must be a Scope")
+        if selected.torn_down:
+            raise RuntimeError("cannot schedule into a torn-down scope")
+        return selected
+
+    def _check_callback(self, callback: Callable[[], None]) -> None:
+        if not callable(callback):
+            raise TypeError("timer callback must be callable")
+
+    def _check_capacity(self, scope: Scope) -> None:
+        pending = self._scope_pending.get(scope, 0)
+        if pending < MAX_TIMERS_PER_SCOPE:
+            return
+        self._overflow_count += 1
+        self._scope_overflow[scope] = self._scope_overflow.get(scope, 0) + 1
+        raise TimerScopeCapacityError(scope.name, pending, MAX_TIMERS_PER_SCOPE)
+
+    def _adopt(self, timer_id: int, scope: Scope) -> TimerHandle:
+        self._owners[timer_id] = scope
+        self._scope_pending[scope] = self._scope_pending.get(scope, 0) + 1
+        self._ensure_scope_cleanup(scope)
+        return TimerHandle(self, timer_id)
+
+    def _ensure_scope_cleanup(self, scope: Scope) -> None:
+        if scope in self._scope_cleanups:
+            return
+
+        def join_scope(owned: Scope = scope) -> None:
+            self._join_scope(owned)
+
+        self._scope_cleanups[scope] = scope.on_cleanup(join_scope)
+
+    def _join_scope(self, scope: Scope) -> None:
+        """Teardown join: release bookkeeping only.
+
+        The scheduler already registered one cleanup per timer, so the timers
+        themselves are removed by their own scope cleanups right after this
+        one; calling Scheduler.cancel here would trip remove_cleanup's
+        tearing-down guard.
+        """
+
+        self._scope_cleanups.pop(scope, None)
+        for timer_id in [
+            candidate for candidate, owner in self._owners.items() if owner is scope
+        ]:
+            self._forget(timer_id)
+        self._scope_pending.pop(scope, None)
+
+    def _handle_active(self, timer_id: int) -> bool:
+        return timer_id in self._owners
+
+    def _cancel_handle(self, timer_id: int) -> None:
+        if timer_id not in self._owners:
+            return
+        self._scheduler.cancel(timer_id)
+        self._forget(timer_id)
+
+    def _forget(self, timer_id: int) -> bool:
+        """Release bookkeeping for a timer; True when it was still pending."""
+
+        scope = self._owners.pop(timer_id, None)
+        if scope is None:
+            return False
+        remaining = self._scope_pending.get(scope, 0) - 1
+        if remaining > 0:
+            self._scope_pending[scope] = remaining
+        else:
+            self._scope_pending.pop(scope, None)
+        return True
+
+
+# Explicit leading/trailing-edge policy for the debounce/throttle helpers
+# (AVUI-RUN-038); widget authors never hand-roll timers.
 class EdgePolicy(str, Enum):
     LEADING = "leading"
     TRAILING = "trailing"

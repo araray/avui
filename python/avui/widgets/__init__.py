@@ -225,6 +225,7 @@ from .dialog import (
     DialogActionVariant,
     DialogCloseResult,
     DialogConfirmationService,
+    DialogShowHandle,
 )
 from .form_controls import (
     MAX_FORM_LABEL_BYTES,
@@ -271,6 +272,7 @@ from .status_surfaces import (
     MAX_NOTIFICATION_HISTORY,
     MAX_NOTIFICATION_MESSAGE_BYTES,
     MAX_NOTIFICATIONS_VISIBLE,
+    MAX_NOTIFICATION_TITLE_BYTES,
     MAX_STATUS_FIELDS,
     MAX_STATUS_FIELD_WIDTH,
     MAX_STATUS_TEXT_BYTES,
@@ -462,6 +464,7 @@ __all__ = [
     "DialogActionVariant",
     "DialogCloseResult",
     "DialogConfirmationService",
+    "DialogShowHandle",
     "DIALOG_WHEEL_ROWS",
     "FORM_CONTROL_WIDGET_NAMES",
     "MARKDOWN_WIDGET_NAMES",
@@ -511,6 +514,7 @@ __all__ = [
     "MAX_NOTIFICATION_HISTORY",
     "MAX_NOTIFICATION_MESSAGE_BYTES",
     "MAX_NOTIFICATIONS_VISIBLE",
+    "MAX_NOTIFICATION_TITLE_BYTES",
     "MAX_STATUS_FIELDS",
     "MAX_STATUS_FIELD_WIDTH",
     "MAX_STATUS_TEXT_BYTES",

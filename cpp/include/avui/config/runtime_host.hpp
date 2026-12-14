@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -25,6 +26,8 @@
 #include <avui/runtime/interrupt.hpp>
 #include <avui/runtime/session.hpp>
 #include <avui/style/theme.hpp>
+#include <avui/widgets/dialog.hpp>
+#include <avui/widgets/status_surfaces.hpp>
 
 namespace avui {
 class WidgetRegistry;
@@ -195,6 +198,10 @@ struct RuntimeHostConfig {
 // stack/dock/overlay so layout, focus, and base-view semantics stay explicit.
 class DeclarativeRuntimeHost {
   public:
+    // Application-level pending-dialog ceiling (AVUI-WID-059, DP-05). The
+    // overflowing open is refused with a typed record and counted.
+    static constexpr std::size_t kMaxPendingDialogs = 8;
+
     DeclarativeRuntimeHost(ConstructionPlan plan, backend::Backend& backend,
                            Clock& clock, RuntimeHostConfig config = {});
     ~DeclarativeRuntimeHost();
@@ -209,6 +216,43 @@ class DeclarativeRuntimeHost {
     RuntimeCycle run_cycle();
     void run();
     PostResult request_shutdown(std::string reason);
+
+    // One-call notification post through the mounted NotificationCenter
+    // (AVUI-WID-058). On the UI writer thread the center's
+    // NotificationPostResult resolves the returned future at once and a
+    // missing center throws its typed record synchronously; any other
+    // thread routes the post through the runtime queue and the future
+    // resolves when the writer drains it. duration_ms: nullopt keeps the
+    // notification visible until acknowledged; the engaged default mirrors
+    // the 5000 ms toast.
+    std::future<widgets::NotificationPostResult>
+    notify(std::string message, std::string title = {},
+            widgets::NotificationSeverity severity =
+                widgets::NotificationSeverity::Info,
+            std::optional<std::int64_t> duration_ms =
+                std::optional<std::int64_t>(5000));
+
+    // Non-blocking dialog presentation on the UI writer thread
+    // (AVUI-WID-059). The returned handle carries the single-shot
+    // DialogCloseResult; an on_close callback (when given) consumes the
+    // result at close.
+    std::shared_ptr<widgets::DialogShowHandle>
+    show_dialog(std::string title, std::string body = {},
+                std::vector<widgets::DialogAction> actions = {},
+                std::string dismiss_policy = "reject", std::string id = {},
+                widgets::Dialog::CloseCallback on_close = nullptr);
+
+    // Awaitable dialog presentation from any thread: the returned future
+    // resolves with the DialogCloseResult at close, or with the typed
+    // failure when the dialog could not be presented.
+    std::future<widgets::DialogCloseResult>
+    show_dialog_async(std::string title, std::string body = {},
+                      std::vector<widgets::DialogAction> actions = {},
+                      std::string dismiss_policy = "reject",
+                      std::string id = {});
+
+    std::size_t pending_dialog_count() const noexcept;
+    std::uint64_t pending_dialog_overflow() const noexcept;
 
     const std::string& selected_view_id() const noexcept;
     // Empty outside the agent-repl profile.

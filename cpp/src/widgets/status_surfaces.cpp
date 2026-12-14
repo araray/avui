@@ -592,12 +592,14 @@ class NotificationCard final : public Widget {
     NotificationCard(NotificationCenter& owner, std::string widget_id,
                      std::string notification_id, std::string message,
                      NotificationSeverity severity, bool assertive,
-                     std::string severity_style, bool actionable)
+                     std::string severity_style, bool actionable,
+                     std::string title = "")
         : Widget(card_config(std::move(widget_id),
                              std::move(severity_style))),
           owner_(owner), notification_id_(std::move(notification_id)),
           message_(std::move(message)), severity_(severity),
-          assertive_(assertive), actionable_(actionable) {}
+          assertive_(assertive), actionable_(actionable),
+          title_(std::move(title)) {}
 
     ~NotificationCard() override {
         alive_.reset();
@@ -625,20 +627,18 @@ class NotificationCard final : public Widget {
             return;
         }
         painter.fill(content, resolved_style());
-        const std::string marker = notification_id_.empty()
-                                       ? std::string()
-                                       : severity_marker(severity_) + " ";
-        if (!marker.empty()) {
-            painter.write_text(content.origin, marker,
+        const std::string prefix = text_prefix();
+        if (!prefix.empty()) {
+            painter.write_text(content.origin, prefix,
                                resolved_part_style("marker"));
         }
-        const std::int32_t marker_width =
-            static_cast<std::int32_t>(text::text_width(marker));
+        const std::int32_t prefix_width =
+            static_cast<std::int32_t>(text::text_width(prefix));
         painter.write_text(
-            Point{content.origin.x + marker_width, content.origin.y},
+            Point{content.origin.x + prefix_width, content.origin.y},
             ellipsize(message_,
                       std::max<std::int32_t>(0,
-                                             content.size.width - marker_width),
+                                             content.size.width - prefix_width),
                       layout::EllipsisPlacement::End),
             resolved_part_style("message"));
     }
@@ -671,6 +671,8 @@ class NotificationCard final : public Widget {
                        : nlohmann::json(notification_id_)},
             {"message", message_},
             {"severity", to_string(severity_)},
+            {"title", title_.empty() ? nlohmann::json(nullptr)
+                                     : nlohmann::json(title_)},
             {"actionable", actionable_},
         };
         out["accessibility"] = {
@@ -682,11 +684,17 @@ class NotificationCard final : public Widget {
     }
 
   private:
-    std::string display_text() const {
-        return notification_id_.empty()
-                   ? message_
-                   : severity_marker(severity_) + " " + message_;
+    std::string text_prefix() const {
+        std::string prefix = notification_id_.empty()
+                                 ? std::string()
+                                 : severity_marker(severity_) + " ";
+        if (!title_.empty()) {
+            prefix += title_ + ": ";
+        }
+        return prefix;
     }
+
+    std::string display_text() const { return text_prefix() + message_; }
 
     void detach() {
         if (router_ != nullptr && handler_ != 0) {
@@ -702,6 +710,7 @@ class NotificationCard final : public Widget {
     NotificationSeverity severity_;
     bool assertive_ = false;
     bool actionable_ = true;
+    std::string title_;
     events::Router* router_ = nullptr;
     std::uint64_t handler_ = 0;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
@@ -1045,14 +1054,23 @@ void NotificationCenter::emit_ended(const Record& record,
 
 void NotificationCenter::schedule_expiry(Active& entry) {
     cancel_expiry(entry);
-    if (duration_.get() <= 0.0 || scheduler_ == nullptr) {
-        return;
+    std::int64_t delay = 0;
+    if (entry.record.duration_ms.has_value()) {
+        if (*entry.record.duration_ms <= 0 || scheduler_ == nullptr) {
+            return;
+        }
+        delay = std::max<std::int64_t>(1, *entry.record.duration_ms);
+    } else {
+        const double millis = duration_.get() * 1000.0;
+        if (duration_.get() <= 0.0 || scheduler_ == nullptr) {
+            return;
+        }
+        delay = static_cast<std::int64_t>(
+            std::max(1.0, std::min(millis,
+                                   static_cast<double>(
+                                       std::numeric_limits<
+                                           std::int64_t>::max()))));
     }
-    const double millis = duration_.get() * 1000.0;
-    const auto delay = static_cast<std::int64_t>(
-        std::max(1.0, std::min(millis,
-                               static_cast<double>(
-                                   std::numeric_limits<std::int64_t>::max()))));
     const std::string notification_id = entry.record.id;
     std::weak_ptr<int> guard = alive_;
     entry.timer = scheduler_->call_later(
@@ -1079,13 +1097,17 @@ void NotificationCenter::cancel_all_expiry() {
 }
 
 NotificationPostResult NotificationCenter::post(NotificationRequest request) {
+    const bool needs_timer =
+        (request.duration_ms.has_value() && *request.duration_ms > 0) ||
+        (!request.duration_ms.has_value() && duration_.get() > 0.0);
     if (!mounted() || mounted_tree_ == nullptr ||
-        (duration_.get() > 0.0 && scheduler_ == nullptr)) {
+        (needs_timer && scheduler_ == nullptr)) {
         ++delivery_rejections_;
         return {NotificationPostStatus::Unavailable, {},
                 "notification center is not attached to a timed runtime"};
     }
     request.message = safe_message(request.message);
+    request.title = bounded_safe_text(request.title, kMaxNotificationTitleBytes);
     if (request.message.empty()) {
         ++delivery_rejections_;
         return {NotificationPostStatus::Unavailable, {},
@@ -1104,6 +1126,8 @@ NotificationPostResult NotificationCenter::post(NotificationRequest request) {
     record.severity = request.severity;
     record.assertive = request.assertive;
     record.posted_ms = scheduler_ != nullptr ? scheduler_->now_ms() : 0;
+    record.title = std::move(request.title);
+    record.duration_ms = request.duration_ms;
 
     if (muted(record.severity)) {
         record.status = "muted";
@@ -1336,7 +1360,8 @@ void NotificationCenter::rebuild_visual_now() {
         auto card = std::make_unique<NotificationCard>(
             *this, card_id, entry.record.id, entry.record.message,
             entry.record.severity, entry.record.assertive,
-            severity_style(entry.record.severity), true);
+            severity_style(entry.record.severity), true,
+            entry.record.title);
         NotificationCard* pointer = card.get();
         mounted_tree_->mount(*layer_, std::move(card));
         cards_.push_back(pointer);
@@ -1418,6 +1443,7 @@ nlohmann::json NotificationCenter::history_json() const {
                              : nlohmann::json(nullptr)},
             {"status", record.status},
             {"reason", record.reason},
+            {"title", record.title},
         });
     }
     return result;
@@ -1429,7 +1455,10 @@ std::string NotificationCenter::history_text() const {
     }
     std::ostringstream out;
     for (auto record = history_.rbegin(); record != history_.rend(); ++record) {
-        out << severity_marker(record->severity) << ' ' << record->message
+        out << severity_marker(record->severity) << ' '
+            << (record->title.empty()
+                    ? record->message
+                    : record->title + ": " + record->message)
             << " [" << record->status << "]";
         if (std::next(record) != history_.rend()) {
             out << '\n';
@@ -1630,6 +1659,9 @@ nlohmann::json NotificationCenter::inspect() const {
             {"live", entry.record.assertive ? "assertive" : "polite"},
             {"severity", to_string(entry.record.severity)},
             {"message", entry.record.message},
+            {"title", entry.record.title.empty()
+                          ? nlohmann::json(nullptr)
+                          : nlohmann::json(entry.record.title)},
         });
     }
     out["notification_center"] = {

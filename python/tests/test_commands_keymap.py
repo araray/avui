@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 from avui.commands import (
     KeyBinding,
@@ -174,3 +174,33 @@ def test_keymap_conflicts_exclusive_rows_tracking_and_emergencies() -> None:
 
     assert not Keymap.is_emergency(parse_key_chord("Ctrl+Q"))
     assert not Keymap.is_emergency(parse_key_chord("Ctrl+\\"))
+
+
+def test_widget_layer_first_scope_match_wins_within_layer() -> None:
+    keymap = Keymap()
+    assert keymap.add_binding(
+        binding(KeymapLayer.WIDGET, "Ctrl+B", "panel", "panel.toggle_bold", "code")
+    )
+    # Both scopes sit on the focused editor's ancestor chain; the first
+    # registered scope match inside the layer wins (AVUI-CMD-011).
+    assert keymap.add_binding(
+        binding(KeymapLayer.WIDGET, "Ctrl+B", "editor", "editor.bold", "code")
+    )
+    selected = keymap.effective(parse_key_chord("Ctrl+B"), context())
+    assert selected is not None and selected.command == "panel.toggle_bold"
+
+    # A scope outside the focused chain never matches.
+    assert keymap.add_binding(
+        binding(KeymapLayer.WIDGET, "Ctrl+B", "statusbar", "status.toggle", "code")
+    )
+    selected = keymap.effective(parse_key_chord("Ctrl+B"), context())
+    assert selected is not None and selected.command == "panel.toggle_bold"
+
+
+def test_bindings_carry_no_priority_or_bypass_lane() -> None:
+    field_names = {item.name for item in fields(KeyBinding)}
+    assert "priority" not in field_names
+    assert "bypass" not in field_names
+    assert not [
+        name for name in dir(Keymap) if "priority" in name or "bypass" in name
+    ]

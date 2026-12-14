@@ -1,4 +1,8 @@
-"""Shared-query operations catalog for the ordinary CommandPalette."""
+"""Shared-query operations catalog for the ordinary CommandPalette.
+
+Only provider/safe-exposed registry commands surface as candidates
+(AVUI-CMD-010); local-only commands stay addressable but invisible.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +16,7 @@ import weakref
 from avui.commands import (
     ArgField,
     CommandContext,
+    CommandExposureKind,
     CommandRegistry,
     CommandResult,
     CommandStatus,
@@ -60,7 +65,7 @@ from .choice_surfaces import CommandPalette
 
 DEFAULT_OPERATIONS_RECENT_CAPACITY = 20
 MAX_OPERATIONS_RECENT_CAPACITY = 256
-DEFAULT_OPERATIONS_CATALOG_ITEMS = 16_384
+DEFAULT_OPERATIONS_CATALOG_ITEMS = 64
 MAX_OPERATIONS_CATALOG_ITEMS = 65_536
 _MAX_OPERATIONS_CAPABILITIES = 64
 _MAX_OPERATIONS_SESSION_GRANTS = 1_024
@@ -795,6 +800,7 @@ class OperationsPaletteProjection:
     provider_count: int = 0
     widget_count: int = 0
     truncated: bool = False
+    overflow_count: int = 0
     query_valid: bool = True
 
     @property
@@ -1011,6 +1017,7 @@ class OperationsPaletteCatalog:
             return False
         if len(projection.records) >= maximum:
             projection.truncated = True
+            projection.overflow_count += 1
             return False
         projection.records.append(deepcopy(candidate.record))
         return True
@@ -1129,6 +1136,8 @@ class OperationsPaletteCatalog:
             )
 
         for metadata in command_registry.metadata:
+            if metadata.exposure.kind is CommandExposureKind.LOCAL:
+                continue
             add_command(
                 metadata.id,
                 metadata.title,
@@ -1141,6 +1150,8 @@ class OperationsPaletteCatalog:
         aliases = command_registry.aliases
         by_alias = {item.id: item for item in aliases}
         for alias in aliases:
+            if alias.exposure.kind is CommandExposureKind.LOCAL:
+                continue
             chain = []
             visited: set[str] = set()
             target_id = alias.id

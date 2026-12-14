@@ -258,6 +258,119 @@ TEST_F(NotificationFixture,
     EXPECT_EQ(focus.focused(), focused);
 }
 
+TEST_F(NotificationFixture, TitledNotificationsPrefixCardsAndPersist) {
+    const NotificationPostResult plain = center->post(
+        {"Connected", NotificationSeverity::Success, false, false});
+    ASSERT_EQ(plain.status, NotificationPostStatus::Visible);
+    const NotificationPostResult titled = center->post(
+        {"Build finished", NotificationSeverity::Success, false, false,
+         "ci", std::optional<std::int64_t>(250)});
+    ASSERT_EQ(titled.status, NotificationPostStatus::Visible);
+
+    drain();
+    Widget* layer = tree->find(center->overlay_root_id());
+    ASSERT_NE(layer, nullptr);
+    ASSERT_EQ(layer->child_count(), 2u);
+    const nlohmann::json plain_card =
+        layer->child_widget(0)->inspect()["notification"];
+    EXPECT_TRUE(plain_card["title"].is_null());
+    EXPECT_EQ(plain_card["message"], "Connected");
+    const nlohmann::json titled_card =
+        layer->child_widget(1)->inspect()["notification"];
+    EXPECT_EQ(titled_card["title"], "ci");
+    EXPECT_EQ(titled_card["message"], "Build finished");
+    EXPECT_EQ(center->inspect()["accessibility"]["notifications"][1]["title"],
+              "ci");
+
+    ASSERT_EQ(center->history_count(), 2u);
+    EXPECT_EQ(center->history_json()[0]["title"], "");
+    EXPECT_EQ(center->history_json()[1]["title"], "ci");
+    EXPECT_EQ(center->history_json()[1]["status"], "visible");
+    EXPECT_NE(center->history_text().find("ci: Build finished [visible]"),
+              std::string::npos);
+
+    ASSERT_TRUE(center->open_history());
+    drain();
+    auto* history =
+        dynamic_cast<Dialog*>(tree->find(center->history_dialog_id()));
+    ASSERT_NE(history, nullptr);
+    EXPECT_NE(history->body().find("ci: Build finished"), std::string::npos);
+    EXPECT_TRUE(history->cancel("test-close"));
+    drain();
+    EXPECT_FALSE(center->history_open());
+
+    const NotificationPostResult clamped = center->post(
+        {"clamped", NotificationSeverity::Info, false, false,
+         std::string(300, 'x'), std::nullopt});
+    EXPECT_EQ(clamped.status, NotificationPostStatus::Overflowed);
+    EXPECT_EQ(center->history_json()[2]["title"].get<std::string>().size(),
+              kMaxNotificationTitleBytes);
+
+    center->set_muted_severities(nlohmann::json::array({"warning"}));
+    const NotificationPostResult muted = center->post(
+        {"quiet ops", NotificationSeverity::Warning, false, false, "ops",
+         std::nullopt});
+    EXPECT_EQ(muted.status, NotificationPostStatus::Muted);
+    EXPECT_EQ(center->active_count(), 2u);
+    EXPECT_EQ(center->history_json()[3]["title"], "ops");
+    EXPECT_EQ(center->history_json()[3]["status"], "muted");
+
+    clock.advance_ms(250);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    drain();
+    EXPECT_EQ(center->active_count(), 1u);
+    EXPECT_EQ(center->active_ids().front(), plain.id);
+    EXPECT_EQ(center->history_json()[1]["status"], "expired");
+    EXPECT_EQ(center->history_json()[1]["title"], "ci");
+
+    clock.advance_ms(1000);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    drain();
+    EXPECT_EQ(center->active_count(), 0u);
+    EXPECT_EQ(center->history_json()[0]["status"], "expired");
+}
+
+TEST_F(NotificationFixture, PerRecordDurationOverridesCenterAndZeroPersists) {
+    center->set_max_visible(4);
+    const NotificationPostResult quick = center->post(
+        {"flash", NotificationSeverity::Info, false, false, "",
+         std::optional<std::int64_t>(250)});
+    ASSERT_EQ(quick.status, NotificationPostStatus::Visible);
+    const NotificationPostResult persistent = center->post(
+        {"stay", NotificationSeverity::Info, false, false, "",
+         std::optional<std::int64_t>(0)});
+    ASSERT_EQ(persistent.status, NotificationPostStatus::Visible);
+    EXPECT_EQ(center->active_count(), 2u);
+
+    clock.advance_ms(250);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    drain();
+    EXPECT_EQ(center->active_count(), 1u);
+    ASSERT_EQ(center->active_ids().size(), 1u);
+    EXPECT_EQ(center->active_ids().front(), persistent.id);
+
+    // The center-level 1.0 s duration never reaches the persistent record.
+    clock.advance_ms(1000);
+    EXPECT_EQ(scheduler.run_due(), 0u);
+    drain();
+    EXPECT_EQ(center->active_count(), 1u);
+
+    // A request without an override still follows the center property.
+    const NotificationPostResult inherited = center->post(
+        {"inherited", NotificationSeverity::Info, false, false});
+    ASSERT_EQ(inherited.status, NotificationPostStatus::Visible);
+    clock.advance_ms(1000);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    drain();
+    EXPECT_EQ(center->active_count(), 1u);
+    EXPECT_EQ(center->active_ids().front(), persistent.id);
+
+    EXPECT_TRUE(center->acknowledge(persistent.id, "test"));
+    drain();
+    EXPECT_EQ(center->active_count(), 0u);
+    EXPECT_EQ(center->history_json()[1]["status"], "acknowledged");
+}
+
 TEST(StatusBar, RefreshCommandTraversesBindingGraphIntoProviderManager) {
     VirtualClock clock;
     Application application{"status-refresh", clock};

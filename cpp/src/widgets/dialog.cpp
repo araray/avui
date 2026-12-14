@@ -709,6 +709,38 @@ Dialog::parse_actions(const nlohmann::json& value) {
     return result;
 }
 
+DialogShowHandle::DialogShowHandle(std::string correlation_id)
+    : correlation_id_(std::move(correlation_id)) {
+    if (correlation_id_.empty()) {
+        throw std::invalid_argument(
+            "avui::widgets::DialogShowHandle: correlation ID must be a "
+            "non-empty string");
+    }
+}
+
+std::optional<DialogCloseResult> DialogShowHandle::consume() {
+    if (consumed_) {
+        return std::nullopt;
+    }
+    consumed_ = true;
+    if (failure_.has_value()) {
+        throw *failure_;
+    }
+    return result_;
+}
+
+void DialogShowHandle::deliver(const DialogCloseResult& result) {
+    if (!result_.has_value()) {
+        result_ = result;
+    }
+}
+
+void DialogShowHandle::fail(Error error) {
+    if (!failure_.has_value()) {
+        failure_ = std::move(error);
+    }
+}
+
 Dialog::Dialog(WidgetConfig config)
     : Widget(dialog_config(std::move(config))),
       title_(&properties(), "title", [] {

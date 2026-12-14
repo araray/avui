@@ -1,4 +1,4 @@
-// AVUI central FocusManager (§5.6.1/5.6.2, AVUI-FOC-001…008) — one per
+// AVUI central FocusManager (§5.6.1/5.6.2, AVUI-FOC-001…009) — one per
 // Application. Widgets never set focus directly; every focus change is a
 // request to the FocusManager (§5.6.1). The Focus state dimension
 // (UNFOCUSED/FOCUSED/FOCUS_WITHIN, core/state.hpp) is derived solely from
@@ -15,7 +15,8 @@
 //     eligible → previous → scope root or declared default → no focus with
 //     a diagnostic.
 //   - Scope stack with per-scope history (AVUI-FOC-005) and the modal
-//     focus-trapping FSM UNTRAPPED/TRAPPING/TRAPPED/RESTORING of §5.6.2.
+//     focus-trapping FSM UNTRAPPED/TRAPPING/TRAPPED/RESTORING of §5.6.2;
+//     trap violations are counted and diagnosable (AVUI-FOC-009).
 //   - Ordered focus event sequence (AVUI-FOC-006): focus.request
 //     (cancellable) → focus.out → focus.within changes → focus.in.
 //
@@ -142,6 +143,11 @@ class FocusManager : private events::Node::DestroyListener {
     bool pop_scope(std::string reason = "scope-popped");
     std::size_t scope_depth() const { return scopes_.size(); }
     const ScopeConfig* active_scope() const;
+    // AVUI-FOC-009: the topmost MODAL scope while TRAPPED (nullptr
+    // otherwise). The active scope may be a non-modal scope pushed above
+    // the modal one; key routing clips at the trapping modal's root, not
+    // the topmost scope's.
+    const ScopeConfig* trapping_scope() const;
     // Runtime-only notification for a Dismiss outside press. The manager
     // restores focus first, then calls the handler so the visual overlay can
     // be removed outside the trap transition. Scope pop drops the handler.
@@ -172,6 +178,11 @@ class FocusManager : private events::Node::DestroyListener {
     // swallows; Dismiss pops the modal (§5.6.2 guard 3). Returns true when
     // the press was consumed by the trap.
     bool outside_pointer_press();
+    // AVUI-FOC-009: count a key event the router found aimed outside the
+    // trapping scope (the router consumes the key itself). No-op unless
+    // the trap is currently engaged.
+    void record_key_trap_violation(const events::Node* target,
+                                   std::string reason);
 
   private:
     struct ScopeState {
@@ -185,6 +196,11 @@ class FocusManager : private events::Node::DestroyListener {
     bool deliver(const Event& e, const events::Node* node);
     void diagnose(const std::string& message);
     void transition_to(TrapState to, std::string scope_id, std::string reason);
+    // AVUI-FOC-009: count one trap violation, emit focus.trap.violation
+    // with `cause`, and log a diagnostic-sink line.
+    void record_trap_violation(std::string scope_id,
+                               const events::Node* target, std::string cause,
+                               std::string reason);
 
     // The ordered AVUI-FOC-006 sequence for old → new.
     bool change_focus(ScopeState& scope, const events::Node* old_node,

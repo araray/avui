@@ -8,7 +8,9 @@
 // bindings for the same key in the same scope. A higher-layer binding whose
 // context predicate evaluates false neither fires nor shadows. The reserved
 // emergency bindings (§5.6.6, AVUI-EVT-009) are always present in the
-// effective set and can never be shadowed or overridden.
+// effective set and can never be shadowed or overridden. While a modal
+// scope is topmost and focus is trapped (AVUI-FOC-009), layers below
+// ModalScope neither fire nor shadow.
 //
 // Phase two (routing over the effective set) lives in avui::events::Router.
 //
@@ -45,6 +47,9 @@ struct KeyContext {
     std::string_view view_id;              // active view ("" when unknown)
     std::string_view scope_id;             // active focus scope ("" when none)
     const events::Node* focused = nullptr; // focused widget, if any
+    // AVUI-FOC-009: focus is trapped by a topmost modal scope — layers
+    // below ModalScope neither fire nor shadow while true.
+    bool trapped = false;
 };
 
 // Optional context predicate (§5.6.6): a binding whose predicate evaluates
@@ -115,6 +120,8 @@ class Keymap {
     // highest layer whose scope matches and whose predicate holds; lower
     // layers for the same key are shadowed. Emergency bindings are always
     // effective (checked first by the router, before any widget handler).
+    // While `ctx.trapped` (AVUI-FOC-009), layers below ModalScope
+    // neither fire nor shadow.
     const KeyBinding* effective(const input::KeyChord& chord,
                                 const KeyContext& ctx) const;
 

@@ -21,6 +21,11 @@ bool valid_edge_policy(EdgePolicy edge) {
            edge == EdgePolicy::LeadingAndTrailing;
 }
 
+bool valid_motion_level(MotionLevel level) {
+    return level == MotionLevel::None || level == MotionLevel::Basic ||
+           level == MotionLevel::Full;
+}
+
 } // namespace
 
 Scheduler::Scheduler(Clock& clock, Queue& queue, Scope* default_scope)
@@ -41,16 +46,30 @@ Scheduler::~Scheduler() {
 }
 
 void Scheduler::set_reduced_motion(bool on) {
-    if (on == reduced_motion_) {
+    set_reduced_motion(on ? MotionLevel::None : MotionLevel::Full);
+}
+
+void Scheduler::set_reduced_motion(MotionLevel level) {
+    if (!valid_motion_level(level)) {
+        throw std::invalid_argument("invalid motion level");
+    }
+    if (level == motion_level_) {
         return;
     }
-    reduced_motion_ = on;
+    const bool reduced = level == MotionLevel::None;
+    const bool was_reduced = motion_level_ == MotionLevel::None;
+    motion_level_ = level;
+    if (reduced == was_reduced) {
+        // Observers hear boolean edges only (AVUI-RUN-046): a FULL to
+        // BASIC change does not flip the reduced-motion boolean.
+        return;
+    }
     // Snapshot so an observer may detach itself while handling the edge.
     const auto observers = reduced_motion_observers_;
     for (const auto& [id, observer] : observers) {
         (void)id;
         if (observer) {
-            observer(on);
+            observer(reduced);
         }
     }
 }
@@ -410,6 +429,229 @@ void Throttler::call() {
         }
         break; // pure leading: calls inside the window are dropped
     }
+}
+
+// --- TimerFacade (AVUI-RUN-044) ---
+
+TimerScopeCapacityError::TimerScopeCapacityError(std::string scope_name,
+                                               std::size_t pending,
+                                               std::size_t ceiling)
+    : Error("timer scope already holds its ceiling of pending timers",
+            [&] {
+                Error::Options options;
+                options.code = "runtime.timer_scope_capacity_exhausted";
+                options.retry_safe = true;
+                options.context = {{"scope", std::move(scope_name)},
+                                   {"pending", pending},
+                                   {"ceiling", ceiling}};
+                options.remediation =
+                    "Cancel facade timers that are no longer needed, or "
+                    "move new scheduling into a narrower scope.";
+                return options;
+            }()) {}
+
+TimerHandle::TimerHandle(TimerFacade* facade,
+                         std::weak_ptr<const void> lifetime,
+                         Scheduler::TimerId id)
+    : facade_(facade),
+      lifetime_(std::move(lifetime)),
+      id_(id) {}
+
+bool TimerHandle::active() const {
+    if (facade_ == nullptr || lifetime_.expired()) {
+        return false;
+    }
+    return facade_->handle_active(id_);
+}
+
+void TimerHandle::cancel() const {
+    if (facade_ == nullptr || lifetime_.expired()) {
+        return;
+    }
+    facade_->cancel_handle(id_);
+}
+
+TimerFacade::TimerFacade(Scheduler& scheduler, Scope* default_scope)
+    : scheduler_(scheduler),
+      owned_scope_(ScopeKind::Application, "timer-facade"),
+      default_scope_(default_scope != nullptr ? default_scope : &owned_scope_) {}
+
+TimerFacade::~TimerFacade() {
+    // Queued facade shims must become no-ops before this object dies;
+    // timers still owned by the facade scope are torn down with it.
+    lifetime_.reset();
+}
+
+TimerHandle TimerFacade::call_later(std::int64_t delay_ms, TimerFn fn,
+                                   Scope* scope) {
+    check_callback(fn);
+    Scope& selected = select_scope(scope);
+    check_capacity(selected);
+    const std::weak_ptr<const void> lifetime = lifetime_;
+    // The one-shot shim forgets its bookkeeping before invoking the
+    // callback, so a raising callback cannot leak the scope ceiling. The
+    // timer id is only known after scheduling; the box is filled in
+    // below, before the queue can drain (single writer thread).
+    auto id_box = std::make_shared<Scheduler::TimerId>(0);
+    const Scheduler::TimerId id = scheduler_.call_later(
+        delay_ms,
+        [this, lifetime, id_box, fn = std::move(fn)] {
+            if (lifetime.expired()) {
+                return;
+            }
+            if (forget(*id_box)) {
+                fn();
+            }
+        },
+        &selected);
+    *id_box = id;
+    return adopt(id, selected);
+}
+
+TimerHandle TimerFacade::call_at(std::int64_t deadline_ms, TimerFn fn,
+                               Scope* scope) {
+    check_callback(fn);
+    Scope& selected = select_scope(scope);
+    check_capacity(selected);
+    const std::weak_ptr<const void> lifetime = lifetime_;
+    auto id_box = std::make_shared<Scheduler::TimerId>(0);
+    const Scheduler::TimerId id = scheduler_.call_at(
+        deadline_ms,
+        [this, lifetime, id_box, fn = std::move(fn)] {
+            if (lifetime.expired()) {
+                return;
+            }
+            if (forget(*id_box)) {
+                fn();
+            }
+        },
+        &selected);
+    *id_box = id;
+    return adopt(id, selected);
+}
+
+TimerHandle TimerFacade::call_every(std::int64_t interval_ms, TimerFn fn,
+                                  Scope* scope) {
+    check_callback(fn);
+    Scope& selected = select_scope(scope);
+    check_capacity(selected);
+    const std::weak_ptr<const void> lifetime = lifetime_;
+    auto id_box = std::make_shared<Scheduler::TimerId>(0);
+    const Scheduler::TimerId id = scheduler_.call_every(
+        interval_ms,
+        [this, lifetime, id_box, fn = std::move(fn)] {
+            if (lifetime.expired()) {
+                return;
+            }
+            // Repeating timers stay owned until cancel or scope teardown.
+            if (owners_.count(*id_box) != 0) {
+                fn();
+            }
+        },
+        &selected);
+    *id_box = id;
+    return adopt(id, selected);
+}
+
+std::size_t TimerFacade::scope_pending(const Scope* scope) const {
+    const auto it = scope_pending_.find(scope);
+    return it == scope_pending_.end() ? 0 : it->second;
+}
+
+std::uint64_t TimerFacade::scope_overflow_count(const Scope* scope) const {
+    const auto it = scope_overflow_.find(scope);
+    return it == scope_overflow_.end() ? 0 : it->second;
+}
+
+Scope& TimerFacade::select_scope(Scope* scope) {
+    Scope& selected = scope != nullptr ? *scope : *default_scope_;
+    if (selected.torn_down()) {
+        throw std::logic_error("cannot schedule into a torn-down scope");
+    }
+    return selected;
+}
+
+void TimerFacade::check_callback(const TimerFn& fn) {
+    if (!fn) {
+        throw std::invalid_argument("timer callback must be callable");
+    }
+}
+
+void TimerFacade::check_capacity(Scope& scope) {
+    const std::size_t pending = scope_pending(&scope);
+    if (pending < kMaxTimersPerScope) {
+        return;
+    }
+    ++overflow_count_;
+    ++scope_overflow_[&scope];
+    throw TimerScopeCapacityError(scope.name(), pending,
+                                  kMaxTimersPerScope);
+}
+
+TimerHandle TimerFacade::adopt(Scheduler::TimerId id, Scope& scope) {
+    owners_.emplace(id, &scope);
+    ++scope_pending_[&scope];
+    ensure_scope_cleanup(scope);
+    return TimerHandle(this, lifetime_, id);
+}
+
+void TimerFacade::ensure_scope_cleanup(Scope& scope) {
+    if (scope_cleanups_.count(&scope) != 0) {
+        return;
+    }
+    const std::weak_ptr<const void> lifetime = lifetime_;
+    const Scope::CleanupId cleanup_id = scope.on_cleanup(
+        [this, lifetime, &scope] {
+            if (!lifetime.expired()) {
+                join_scope(scope);
+            }
+        });
+    scope_cleanups_.emplace(&scope, cleanup_id);
+}
+
+void TimerFacade::join_scope(Scope& scope) {
+    // Teardown join: cancel everything the scope still owns and clear
+    // the bookkeeping. Scheduler::cancel detaches the per-timer scope
+    // cleanups through its guarded path, so it stays safe while this
+    // scope is already unwinding.
+    scope_cleanups_.erase(&scope);
+    std::vector<Scheduler::TimerId> owned;
+    for (const auto& entry : owners_) {
+        if (entry.second == &scope) {
+            owned.push_back(entry.first);
+        }
+    }
+    for (const Scheduler::TimerId id : owned) {
+        scheduler_.cancel(id);
+        forget(id);
+    }
+    scope_pending_.erase(&scope);
+}
+
+bool TimerFacade::forget(Scheduler::TimerId id) {
+    const auto it = owners_.find(id);
+    if (it == owners_.end()) {
+        return false;
+    }
+    Scope* scope = it->second;
+    owners_.erase(it);
+    const auto pending = scope_pending_.find(scope);
+    if (pending != scope_pending_.end()) {
+        if (pending->second > 1) {
+            --pending->second;
+        } else {
+            scope_pending_.erase(pending);
+        }
+    }
+    return true;
+}
+
+void TimerFacade::cancel_handle(Scheduler::TimerId id) {
+    if (owners_.count(id) == 0) {
+        return;
+    }
+    scheduler_.cancel(id);
+    forget(id);
 }
 
 } // namespace avui

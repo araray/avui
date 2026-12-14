@@ -6,6 +6,10 @@
 // view-model behavior (AVUI-RUN-027/028/043). The registry owns no terminal
 // object; RuntimeSession supplies one full-damage callback so an atomic view
 // switch produces exactly one repaint request.
+//
+// Named view modes (AVUI-DOM-010/011, RUN-047) are bounded groups of Views
+// behind one default; activating a mode is a single transaction that brackets
+// the switch with the focus-suspension seam.
 #pragma once
 
 #include <cstddef>
@@ -13,6 +17,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -22,6 +27,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <avui/core/error.hpp>
 #include <avui/core/state.hpp>
 #include <avui/runtime/event.hpp>
 #include <avui/runtime/scheduler.hpp>
@@ -68,6 +74,14 @@ private:
     ViewLifecycleMode mode_;
 };
 
+// Typed named-mode failure (AVUI-DOM-011).
+class ViewModeError : public Error {
+public:
+    explicit ViewModeError(
+        std::string message,
+        nlohmann::json context = nlohmann::json::object());
+};
+
 struct ViewTransition {
     ViewState from = ViewState::INACTIVE;
     ViewState to = ViewState::INACTIVE;
@@ -81,6 +95,8 @@ public:
     using SequenceSource = std::function<std::uint64_t()>;
     using EventObserver = std::function<void(const Event&)>;
     using FullDamageSink = std::function<void()>;
+    using FocusSuspend = std::function<std::shared_ptr<const void>()>;
+    using FocusRestore = std::function<void(std::shared_ptr<const void>)>;
 
     static constexpr std::int64_t kDefaultWipTimeoutMs = 60'000;
     static constexpr std::int64_t kMaxWipTimeoutMs = 86'400'000;
@@ -89,6 +105,9 @@ public:
     static constexpr std::size_t kMaxRetainedNodes = 100'000;
     static constexpr std::size_t kMaxTransitionHistory = 128;
     static constexpr std::size_t kMaxEventHistory = 256;
+    static constexpr std::size_t kMaxModes = 16;
+    static constexpr std::size_t kMaxViewsPerMode = 32;
+    static constexpr std::size_t kMaxModeNameBytes = 128;
 
     ViewRegistry(std::string app_id, Scheduler& scheduler, const Clock& clock,
                  SequenceSource sequence_source,
@@ -109,6 +128,7 @@ public:
         full_damage_sink_ = std::move(sink);
     }
     void add_event_observer(EventObserver observer);
+    void set_focus_suspension(FocusSuspend suspend, FocusRestore restore);
 
     void add(std::string view_id,
              nlohmann::json retained_state = nlohmann::json::object());
@@ -132,6 +152,20 @@ public:
     void transition(std::string_view view_id, ViewState target,
                     std::string reason);
     bool activate(std::string_view view_id, std::string reason);
+
+    // Named view modes (AVUI-DOM-011): bounded groups of Views behind one
+    // default. Activating a mode (AVUI-RUN-047) is one transaction —
+    // suspend the focus scope stack, run the atomic switch, restore the stack.
+    bool contains_mode(std::string_view name) const noexcept;
+    std::vector<std::string> mode_names() const;
+    std::vector<std::string> mode_views(std::string_view name) const;
+    std::string mode_default(std::string_view name) const;
+    std::optional<std::string> active_mode() const { return active_mode_; }
+    std::uint64_t mode_overflow() const noexcept { return mode_overflow_; }
+    void add_mode(std::string name, std::vector<std::string> view_ids,
+                 std::string default_view);
+    void declare_modes(const nlohmann::json& modes);
+    bool activate_mode(std::string_view name, std::string reason);
 
     // Profile-neutral helpers. In the full machine these enter/leave WIP or
     // UNAVAILABLE directly; in-process they retain INACTIVE and project the
@@ -204,6 +238,16 @@ private:
     void project_full_state(Entry& entry);
     std::string address_for(std::string_view view_id) const;
 
+    struct ValidatedMode {
+        std::string name;
+        std::vector<std::string> views;
+        std::string default_view;
+    };
+    ValidatedMode validate_mode(const nlohmann::json& name,
+                               const nlohmann::json& view_ids,
+                               const nlohmann::json& default_view);
+    void require_mode(std::string_view name) const;
+
     std::string app_id_;
     Scheduler& scheduler_;
     Scope owned_scope_;
@@ -220,6 +264,12 @@ private:
     std::deque<Event> event_history_;
     std::uint64_t observer_failures_ = 0;
     std::uint64_t event_history_dropped_ = 0;
+    std::map<std::string, std::vector<std::string>> modes_;
+    std::map<std::string, std::string> mode_defaults_;
+    std::optional<std::string> active_mode_;
+    std::uint64_t mode_overflow_ = 0;
+    FocusSuspend focus_suspend_;
+    FocusRestore focus_restore_;
 };
 
 } // namespace avui

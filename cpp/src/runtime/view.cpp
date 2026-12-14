@@ -84,6 +84,17 @@ ViewLifecycleError::ViewLifecycleError(std::string view_id, ViewState current,
       view_id_(std::move(view_id)), current_(current), target_(target),
       mode_(mode) {}
 
+ViewModeError::ViewModeError(std::string message, nlohmann::json context)
+    : avui::Error(std::move(message), [&] {
+          Options options;
+          options.code = "runtime.view_mode_error";
+          options.scope = ErrorScope::View;
+          options.context = std::move(context);
+          options.remediation =
+              "Register the named mode or activate a registered one.";
+          return options;
+      }()) {}
+
 ViewRegistry::ViewRegistry(std::string app_id, Scheduler& scheduler,
                            const Clock& clock,
                            SequenceSource sequence_source,
@@ -545,6 +556,216 @@ bool ViewRegistry::activate(std::string_view view_id, std::string reason) {
     return true;
 }
 
+void ViewRegistry::set_focus_suspension(FocusSuspend suspend,
+                                       FocusRestore restore) {
+    if (static_cast<bool>(suspend) != static_cast<bool>(restore)) {
+        throw ViewRegistryError(
+            "focus suspension requires both a suspend and a restore");
+    }
+    focus_suspend_ = std::move(suspend);
+    focus_restore_ = std::move(restore);
+}
+
+bool ViewRegistry::contains_mode(std::string_view name) const noexcept {
+    return modes_.find(std::string(name)) != modes_.end();
+}
+
+std::vector<std::string> ViewRegistry::mode_names() const {
+    std::vector<std::string> result;
+    result.reserve(modes_.size());
+    for (const auto& [mode_name, group] : modes_) {
+        (void)group;
+        result.push_back(mode_name);
+    }
+    return result;
+}
+
+void ViewRegistry::require_mode(std::string_view name) const {
+    if (modes_.find(std::string(name)) == modes_.end()) {
+        throw ViewModeError("unknown view mode '" + std::string(name) + "'",
+                           nlohmann::json{{"view_mode", std::string(name)}});
+    }
+}
+
+std::vector<std::string>
+ViewRegistry::mode_views(std::string_view name) const {
+    require_mode(name);
+    return modes_.at(std::string(name));
+}
+
+std::string ViewRegistry::mode_default(std::string_view name) const {
+    require_mode(name);
+    return mode_defaults_.at(std::string(name));
+}
+
+ViewRegistry::ValidatedMode
+ViewRegistry::validate_mode(const nlohmann::json& name,
+                            const nlohmann::json& view_ids,
+                            const nlohmann::json& default_view) {
+    if (!name.is_string()) {
+        throw ViewModeError(
+            "view mode name must contain 1..128 non-NUL UTF-8 bytes");
+    }
+    const std::string mode_name = name.get<std::string>();
+    if (mode_name.empty() || mode_name.find('\0') != std::string::npos ||
+        mode_name.size() > kMaxModeNameBytes) {
+        throw ViewModeError(
+            "view mode name must contain 1..128 non-NUL UTF-8 bytes");
+    }
+    if (!default_view.is_string()) {
+        throw std::invalid_argument("view mode default must be a string");
+    }
+    const std::string selected_default = default_view.get<std::string>();
+    if (!view_ids.is_array()) {
+        throw std::invalid_argument(
+            "view mode group must be an iterable of View IDs");
+    }
+    std::vector<std::string> group;
+    group.reserve(view_ids.size());
+    for (const auto& view_id : view_ids) {
+        if (!view_id.is_string()) {
+            throw std::invalid_argument(
+                "view mode group must be an iterable of View IDs");
+        }
+        group.push_back(view_id.get<std::string>());
+    }
+    if (group.empty()) {
+        throw ViewModeError("view mode '" + mode_name +
+                           "' requires at least one View");
+    }
+    for (std::size_t index = 0; index < group.size(); ++index) {
+        if (std::find(group.begin() + static_cast<std::ptrdiff_t>(index) + 1,
+                      group.end(), group[index]) != group.end()) {
+            throw ViewModeError("view mode '" + mode_name +
+                               "' contains duplicate View IDs");
+        }
+    }
+    for (const std::string& view_id : group) {
+        if (!contains(view_id)) {
+            throw ViewModeError("view mode '" + mode_name +
+                                   "' references unknown View '" + view_id +
+                                   "'",
+                               nlohmann::json{{"view_mode", mode_name}});
+        }
+    }
+    if (std::find(group.begin(), group.end(), selected_default) ==
+        group.end()) {
+        throw ViewModeError("view mode '" + mode_name +
+                           "' default View '" + selected_default +
+                           "' is not a member");
+    }
+    if (modes_.find(mode_name) != modes_.end()) {
+        throw ViewModeError("duplicate view mode '" + mode_name + "'");
+    }
+    if (group.size() > kMaxViewsPerMode) {
+        ++mode_overflow_;
+        throw ViewModeError(
+            "view mode '" + mode_name + "' exceeds the " +
+                std::to_string(kMaxViewsPerMode) + "-View group bound",
+            nlohmann::json{{"view_mode", mode_name},
+                            {"group_size", group.size()},
+                            {"bound", kMaxViewsPerMode}});
+    }
+    if (modes_.size() >= kMaxModes) {
+        ++mode_overflow_;
+        throw ViewModeError(
+            "view mode table is full (" + std::to_string(kMaxModes) +
+                " modes)",
+            nlohmann::json{{"view_mode", mode_name},
+                            {"mode_count", modes_.size()},
+                            {"bound", kMaxModes}});
+    }
+    return ValidatedMode{std::move(mode_name), std::move(group),
+                        std::move(selected_default)};
+}
+
+void ViewRegistry::add_mode(std::string name,
+                           std::vector<std::string> view_ids,
+                           std::string default_view) {
+    nlohmann::json group = nlohmann::json::array();
+    for (const std::string& view_id : view_ids) {
+        group.push_back(view_id);
+    }
+    ValidatedMode mode =
+        validate_mode(nlohmann::json(std::move(name)), std::move(group),
+                       nlohmann::json(std::move(default_view)));
+    const std::string key = std::move(mode.name);
+    modes_[key] = std::move(mode.views);
+    mode_defaults_[key] = std::move(mode.default_view);
+}
+
+void ViewRegistry::declare_modes(const nlohmann::json& modes) {
+    if (!modes.is_object()) {
+        throw std::invalid_argument(
+            "view modes must be a mapping of mode declarations");
+    }
+    std::vector<ValidatedMode> validated;
+    validated.reserve(modes.size());
+    for (const auto& [name, declaration] : modes.items()) {
+        if (!declaration.is_object()) {
+            throw std::invalid_argument("view mode '" + name +
+                                       "' declaration must be a mapping");
+        }
+        if (declaration.size() != 2 || !declaration.contains("views") ||
+            !declaration.contains("default")) {
+            throw std::invalid_argument(
+                "view mode '" + name +
+                "' declaration requires exactly 'views' and 'default'");
+        }
+        validated.push_back(validate_mode(nlohmann::json(name),
+                                        declaration.at("views"),
+                                        declaration.at("default")));
+    }
+    for (ValidatedMode& mode : validated) {
+        const std::string key = std::move(mode.name);
+        modes_[key] = std::move(mode.views);
+        mode_defaults_[key] = std::move(mode.default_view);
+    }
+}
+
+bool ViewRegistry::activate_mode(std::string_view name, std::string reason) {
+    require_mode(name);
+    const std::string mode_name(name);
+    const std::string target_id = mode_defaults_.at(mode_name);
+    if (!contains(target_id)) {
+        throw ViewModeError("view mode '" + mode_name +
+                               "' references unknown View '" + target_id +
+                               "'",
+                           nlohmann::json{{"view_mode", mode_name}});
+    }
+    Entry& target = require(target_id);
+    if (target.state == ViewState::ACTIVE) {
+        active_mode_ = mode_name;
+        return false;
+    }
+    const ViewState required =
+        mode_ == ViewLifecycleMode::InProcess ? ViewState::INACTIVE
+                                              : ViewState::AVAILABLE;
+    if (target.state != required) {
+        throw ViewLifecycleError(target_id, target.state, ViewState::ACTIVE,
+                                 mode_);
+    }
+    const FocusSuspend suspend = focus_suspend_;
+    const FocusRestore restore = focus_restore_;
+    std::shared_ptr<const void> token;
+    if (suspend) {
+        token = suspend();
+    }
+    try {
+        const bool switched = activate(target_id, std::move(reason));
+        if (suspend && restore) {
+            restore(token);
+        }
+        active_mode_ = mode_name;
+        return switched;
+    } catch (...) {
+        if (suspend && restore) {
+            restore(token);
+        }
+        throw;
+    }
+}
+
 void ViewRegistry::begin_wip(std::string_view view_id, std::string reason) {
     if (reason.empty()) {
         throw ViewRegistryError("entering WIP requires a non-empty reason");
@@ -790,6 +1011,16 @@ nlohmann::json ViewRegistry::inspect() const {
              {"pending_removal", entry.state == ViewState::TERMINATED},
              {"history", std::move(history)}});
     }
+    nlohmann::json modes = nlohmann::json::array();
+    for (const auto& [mode_name, mode_group] : modes_) {
+        nlohmann::json group = nlohmann::json::array();
+        for (const std::string& view_id : mode_group) {
+            group.push_back(view_id);
+        }
+        modes.push_back({{"name", mode_name},
+                        {"views", std::move(group)},
+                        {"default", mode_defaults_.at(mode_name)}});
+    }
     nlohmann::json events = nlohmann::json::array();
     for (const Event& event : event_history_) {
         events.push_back(event.to_json());
@@ -798,10 +1029,15 @@ nlohmann::json ViewRegistry::inspect() const {
             {"active_view",
              active_view_.has_value() ? nlohmann::json(*active_view_)
                                       : nlohmann::json(nullptr)},
+            {"active_mode",
+             active_mode_.has_value() ? nlohmann::json(*active_mode_)
+                                      : nlohmann::json(nullptr)},
             {"wip_timeout_ms", wip_timeout_ms_},
             {"observer_failures", observer_failures_},
             {"event_history_dropped", event_history_dropped_},
+            {"mode_overflow", mode_overflow_},
             {"views", std::move(views)},
+            {"modes", std::move(modes)},
             {"recent_events", std::move(events)}};
 }
 

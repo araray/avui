@@ -174,6 +174,8 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/runtime/queue.cpp
     src/runtime/scope.cpp
     src/runtime/scheduler.cpp
+    src/runtime/easing.cpp
+    src/runtime/transition.cpp
     src/runtime/application.cpp
     src/runtime/interrupt.cpp
     src/runtime/session.cpp

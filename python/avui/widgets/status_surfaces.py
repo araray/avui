@@ -57,6 +57,7 @@ MAX_STATUS_FIELD_WIDTH = 4096
 MAX_NOTIFICATIONS_VISIBLE = 32
 MAX_NOTIFICATION_HISTORY = 128
 MAX_NOTIFICATION_MESSAGE_BYTES = 4096
+MAX_NOTIFICATION_TITLE_BYTES = 256
 MAX_NOTIFICATION_DURATION_SECONDS = 3600.0
 PREFERRED_NOTIFICATION_WIDTH = 48
 
@@ -110,6 +111,12 @@ class NotificationRequest:
     severity: NotificationSeverity = NotificationSeverity.INFO
     assertive: bool = False
     requires_decision: bool = False
+    # Optional single-line title prefix rendered before the message body.
+    title: str = ""
+    # None falls back to the center's duration property; 0 keeps the
+    # notification until acknowledged; a positive value overrides the
+    # center-level expiry in milliseconds.
+    duration_ms: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.message, str):
@@ -134,6 +141,20 @@ class NotificationRequest:
             raise _status_argument(
                 "notification flags must be booleans",
                 "requires_decision",
+                f"{_SOURCE}.NotificationRequest",
+            )
+        if not isinstance(self.title, str):
+            raise _status_argument(
+                "notification title must be a string",
+                "title",
+                f"{_SOURCE}.NotificationRequest",
+            )
+        if self.duration_ms is not None and (
+            type(self.duration_ms) is not int or self.duration_ms < 0
+        ):
+            raise _status_argument(
+                "notification duration_ms must be None or a non-negative int",
+                "duration_ms",
                 f"{_SOURCE}.NotificationRequest",
             )
 
@@ -768,6 +789,8 @@ class _NotificationRecord:
     ended_ms: int | None = None
     status: str = ""
     reason: str = ""
+    title: str = ""
+    duration_ms: int | None = None
 
 
 @dataclass(slots=True)
@@ -787,6 +810,7 @@ class _NotificationCard(Widget):
         assertive: bool,
         severity_style: str,
         actionable: bool,
+        title: str = "",
     ) -> None:
         super().__init__(
             WidgetConfig(
@@ -802,13 +826,18 @@ class _NotificationCard(Widget):
         self.severity = severity
         self.assertive = assertive
         self.actionable = actionable
+        self.title = title
         self._router: EventRouter | None = None
         self._handler = 0
 
+    def _text_prefix(self) -> str:
+        marker = f"{_severity_marker(self.severity)} " if self.notification_id else ""
+        title = f"{self.title}: " if self.title else ""
+        return marker + title
+
     @property
     def preferred_width(self) -> int:
-        prefix = f"{_severity_marker(self.severity)} " if self.notification_id else ""
-        return int(text_width(prefix + self.message))
+        return int(text_width(self._text_prefix() + self.message))
 
     @property
     def style_parts(self) -> Sequence[str]:
@@ -825,17 +854,17 @@ class _NotificationCard(Widget):
         if content.empty:
             return
         painter.fill(content, self.resolved_style())
-        marker = f"{_severity_marker(self.severity)} " if self.notification_id else ""
-        if marker:
+        prefix = self._text_prefix()
+        if prefix:
             painter.write_text(
-                content.origin, marker, self.resolved_part_style("marker")
+                content.origin, prefix, self.resolved_part_style("marker")
             )
-        marker_width = display_width(marker)
+        prefix_width = display_width(prefix)
         painter.write_text(
-            Point(content.origin.x + marker_width, content.origin.y),
+            Point(content.origin.x + prefix_width, content.origin.y),
             ellipsize(
                 self.message,
-                max(0, content.size.width - marker_width),
+                max(0, content.size.width - prefix_width),
                 EllipsisPlacement.END,
             ),
             self.resolved_part_style("message"),
@@ -893,6 +922,7 @@ class _NotificationCard(Widget):
             "id": self.notification_id or None,
             "message": self.message,
             "severity": self.severity.value,
+            "title": self.title or None,
             "actionable": self.actionable,
         }
         output["accessibility"] = {
@@ -1213,9 +1243,14 @@ class NotificationCenter(Widget):
 
     def _schedule_expiry(self, entry: _ActiveNotification) -> None:
         self._cancel_expiry(entry)
-        if self.duration <= 0.0 or self._scheduler is None:
-            return
-        delay = max(1, int(self.duration * 1000.0))
+        if entry.record.duration_ms is not None:
+            if entry.record.duration_ms <= 0 or self._scheduler is None:
+                return
+            delay = max(1, int(entry.record.duration_ms))
+        else:
+            if self.duration <= 0.0 or self._scheduler is None:
+                return
+            delay = max(1, int(self.duration * 1000.0))
         identifier = entry.record.id
         selected = weakref.ref(self)
 
@@ -1242,10 +1277,13 @@ class NotificationCenter(Widget):
                 "request",
                 f"{_SOURCE}.NotificationCenter.post",
             )
+        needs_timer = (
+            request.duration_ms is not None and request.duration_ms > 0
+        ) or (request.duration_ms is None and self.duration > 0.0)
         if (
             not self.mounted
             or self._tree_service is None
-            or (self.duration > 0.0 and self._scheduler is None)
+            or (needs_timer and self._scheduler is None)
         ):
             self._delivery_rejections += 1
             return NotificationPostResult(
@@ -1253,6 +1291,7 @@ class NotificationCenter(Widget):
                 message="notification center is not attached to a timed runtime",
             )
         message = _bounded_safe_text(request.message, MAX_NOTIFICATION_MESSAGE_BYTES)
+        title = _bounded_safe_text(request.title, MAX_NOTIFICATION_TITLE_BYTES)
         if not message:
             self._delivery_rejections += 1
             return NotificationPostResult(
@@ -1276,6 +1315,8 @@ class NotificationCenter(Widget):
             request.severity,
             request.assertive,
             self._scheduler.now_ms if self._scheduler is not None else 0,
+            title=title,
+            duration_ms=request.duration_ms,
         )
         if self._muted(record.severity):
             record.status = "muted"
@@ -1491,6 +1532,7 @@ class NotificationCenter(Widget):
                 record.assertive,
                 self._severity_style(record.severity),
                 True,
+                record.title,
             )
             owner.mount(self._layer, card)
             self._cards.append(card)
@@ -1550,15 +1592,19 @@ class NotificationCenter(Widget):
             "ended_ms": record.ended_ms,
             "status": record.status,
             "reason": record.reason,
+            "title": record.title,
         }
 
     def history_text(self) -> str:
         if not self._history:
             return EMPTY_PLACEHOLDER
-        rows = [
-            f"{_severity_marker(record.severity)} {record.message} [{record.status}]"
-            for record in reversed(self._history)
-        ]
+        rows = []
+        for record in reversed(self._history):
+            head = _severity_marker(record.severity)
+            body = (
+                f"{record.title}: {record.message}" if record.title else record.message
+            )
+            rows.append(f"{head} {body} [{record.status}]")
         if self._history_evicted:
             rows.append(f"+{self._history_evicted} older")
         return "\n".join(rows)
@@ -1793,6 +1839,7 @@ class NotificationCenter(Widget):
                 "live": "assertive" if entry.record.assertive else "polite",
                 "severity": entry.record.severity.value,
                 "message": entry.record.message,
+                "title": entry.record.title or None,
             }
             for entry in self._active
         ]
@@ -1827,6 +1874,7 @@ __all__ = [
     "MAX_NOTIFICATION_HISTORY",
     "MAX_NOTIFICATION_MESSAGE_BYTES",
     "MAX_NOTIFICATIONS_VISIBLE",
+    "MAX_NOTIFICATION_TITLE_BYTES",
     "MAX_STATUS_FIELDS",
     "MAX_STATUS_FIELD_WIDTH",
     "MAX_STATUS_TEXT_BYTES",

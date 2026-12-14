@@ -18,6 +18,7 @@ from avui.commands import (
     ArgField,
     ArgKind,
     CommandContext,
+    CommandExposure,
     CommandRegistry,
     CommandResult,
     CommandStatus,
@@ -135,8 +136,12 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
         "app.run",
         "Run task",
         (ArgField("count", ArgKind.INTEGER, required=True),),
+        exposure=CommandExposure.safe(),
     )
-    assert commands.register_command("app.blocked", "Deploy safely")
+    assert commands.register_command(
+        "app.blocked", "Deploy safely", exposure=CommandExposure.safe()
+    )
+    assert commands.register_command("app.secret", "Internal only")
     commands.add_handler(
         "app.run",
         HandlerTier.APPLICATION,
@@ -158,6 +163,7 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
         {"count": 2},
         title="Run now",
         description="configured shortcut",
+        exposure=CommandExposure.provider("metrics"),
     )
 
     providers = ProviderManager(application)
@@ -199,6 +205,9 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
     assert alias is not None
     assert alias["argument_schema"][0]["kind"] == "integer"
     assert alias["command_args"] == {"count": 2}
+
+    # Local-only commands never surface as palette candidates (AVUI-CMD-010).
+    assert _record(commands_only.records, "command:app.secret") is None
 
     provider = catalog.project("#metrics", context)
     assert provider.ok
@@ -267,6 +276,7 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
     limited = bounded.project("", context)
     assert len(limited.records) == 2
     assert limited.truncated
+    assert limited.overflow_count == 3
 
     binding.close()
     bounded.close()
@@ -286,6 +296,7 @@ def test_capability_search_routes_consent_before_audited_invocation() -> None:
             ArgField("environment", ArgKind.STRING, required=True),
             ArgField("token", ArgKind.STRING, sensitive=True),
         ),
+        exposure=CommandExposure.safe(),
         capabilities=("process.execute",),
     )
     commands.add_handler(
@@ -301,6 +312,7 @@ def test_capability_search_routes_consent_before_audited_invocation() -> None:
         "deploy-production",
         "deploy.apply",
         {"environment": "production"},
+        exposure=CommandExposure.safe(),
         capabilities=("network.http",),
     )
     assert commands.effective_capabilities("deploy-production") == (

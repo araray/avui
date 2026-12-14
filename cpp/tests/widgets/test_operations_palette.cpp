@@ -39,8 +39,11 @@ TEST(OperationsPalette,
     commands::CommandRegistry commands{emitter};
     ASSERT_TRUE(commands.register_command(
         "app.run", "Run task",
-        {commands::ArgField{"count", commands::ArgKind::Integer, true}}));
-    ASSERT_TRUE(commands.register_command("app.blocked", "Deploy safely"));
+        {commands::ArgField{"count", commands::ArgKind::Integer, true}},
+        commands::CommandExposure::safe()));
+    ASSERT_TRUE(commands.register_command(
+        "app.blocked", "Deploy safely", {}, commands::CommandExposure::safe()));
+    ASSERT_TRUE(commands.register_command("app.secret", "Internal only"));
     commands.add_handler("app.run", commands::HandlerTier::Application, "",
                          nullptr, [](const commands::CommandContext&) {
                              return commands::CommandResult::completed();
@@ -55,7 +58,9 @@ TEST(OperationsPalette,
             return "missing capability process.execute";
         });
     ASSERT_TRUE(commands.register_alias("run-now", "app.run", {{"count", 2}},
-                                        {}, "Run now", "configured shortcut"));
+                                        {}, "Run now", "configured shortcut",
+                                        commands::CommandExposure::provider(
+                                            "metrics")));
 
     data::ProviderManager providers(application);
     data::ProviderConfig provider_config;
@@ -100,6 +105,10 @@ TEST(OperationsPalette,
     ASSERT_NE(alias, nullptr);
     EXPECT_EQ(alias->at("argument_schema").at(0).at("kind"), "integer");
     EXPECT_EQ(alias->at("command_args").at("count"), 2);
+
+    // Local-only commands never surface as palette candidates
+    // (AVUI-CMD-010).
+    EXPECT_EQ(record(commands_only, "command:app.secret"), nullptr);
 
     const OperationsPaletteProjection provider =
         catalog.project("#metrics", context);
@@ -171,6 +180,7 @@ TEST(OperationsPalette,
     const OperationsPaletteProjection limited = bounded.project("", context);
     EXPECT_EQ(limited.records.size(), 2u);
     EXPECT_TRUE(limited.truncated);
+    EXPECT_EQ(limited.overflow_count, 3u);
 }
 
 TEST(OperationsPalette,
@@ -184,7 +194,7 @@ TEST(OperationsPalette,
         "deploy.apply", "Deploy release",
         {commands::ArgField{"environment", commands::ArgKind::String, true},
          commands::ArgField{"token", commands::ArgKind::String, false, true}},
-        commands::CommandExposure::local_only(), {"process.execute"}));
+        commands::CommandExposure::safe(), {"process.execute"}));
     std::vector<nlohmann::json> received;
     commands.add_handler(
         "deploy.apply", commands::HandlerTier::Application, "", nullptr,
@@ -194,7 +204,7 @@ TEST(OperationsPalette,
         });
     ASSERT_TRUE(commands.register_alias(
         "deploy-production", "deploy.apply", {{"environment", "production"}},
-        {}, {}, {}, commands::CommandExposure::local_only(), {"network.http"}));
+        {}, {}, {}, commands::CommandExposure::safe(), {"network.http"}));
     EXPECT_EQ(commands.effective_capabilities("deploy-production"),
               (std::vector<std::string>{"network.http", "process.execute"}));
 
