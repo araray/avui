@@ -358,6 +358,7 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
                       name == "stack" || name == "tabs");
         const std::set<std::string> focusable = {
             "agent-composer", "agent-diff-view", "agent-graph", "agent-tool-inspector", "agent-transcript", "button", "checkbox", "command-palette", "list-view",
+            "markdown-view",
             "menu",       "radio-group", "select",          "table",
             "text-area",  "text-input",  "text-view",       "toggle",
             "tree-view",
