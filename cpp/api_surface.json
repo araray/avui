@@ -122,8 +122,13 @@
       "symbols": [
         "avui::backend::ansi_vt::AnsiVtBackend",
         "avui::backend::ansi_vt::BackendAvailability",
+        "avui::backend::ansi_vt::KeyboardEnhancementPolicy",
         "avui::backend::ansi_vt::NativeTerminalInspection",
         "avui::backend::ansi_vt::inspect_native_terminal_environment",
+        "avui::backend::ansi_vt::kKittyFlagAssociatedText",
+        "avui::backend::ansi_vt::kKittyFlagDisambiguate",
+        "avui::backend::ansi_vt::kKittyFlagMask",
+        "avui::backend::ansi_vt::kKittyFlagReportAllKeys",
         "avui::backend::ansi_vt::make_native_terminal_backend"
       ],
       "tier": "public-cpp-api"
@@ -135,6 +140,7 @@
         "avui::backend::ansi_vt::ReadResult",
         "avui::backend::ansi_vt::ReadStatus",
         "avui::backend::ansi_vt::TerminalControl",
+        "avui::backend::ansi_vt::TerminalSuspension",
         "avui::backend::ansi_vt::TerminalTransport",
         "avui::backend::ansi_vt::make_native_terminal_transport",
         "avui::backend::ansi_vt::make_posix_terminal_transport"
@@ -166,9 +172,13 @@
         "avui::backend::EnvHints",
         "avui::backend::KeyboardProtocol",
         "avui::backend::MouseMode",
+        "avui::backend::PixelSize",
+        "avui::backend::SizeCapabilities",
         "avui::backend::TerminfoHints",
         "avui::backend::apply_bundled_profile",
-        "avui::backend::discover_profile"
+        "avui::backend::detail::avui_colors_diagnostic_sink",
+        "avui::backend::discover_profile",
+        "avui::backend::parse_avui_colors"
       ],
       "tier": "public-cpp-api"
     },
@@ -3082,9 +3092,16 @@
         "avui::WorkerEventCounters",
         "avui::WorkerEventObserver",
         "avui::WorkerLifecycleRecord",
+        "avui::WorkerProgressCounters",
+        "avui::WorkerProgressObserver",
+        "avui::WorkerProgressRecord",
+        "avui::WorkerProgressReporter",
         "avui::WorkerSnapshot",
         "avui::WorkerState",
         "avui::canonical_worker_event",
+        "avui::canonical_worker_progress",
+        "avui::current_worker_progress",
+        "avui::kMaxWorkerDeadlineMs",
         "avui::kMaxWorkerGroupChars",
         "avui::kMaxWorkerNameChars",
         "avui::kMaxWorkerObservers",
@@ -3097,6 +3114,7 @@
         "avui::truncated_worker_text",
         "avui::valid_widget_worker_qualified_name",
         "avui::worker_event_document",
+        "avui::worker_progress_document",
         "avui::worker_state_terminal",
         "avui::worker_transition_allowed"
       ],
@@ -4196,12 +4214,12 @@
   ],
   "summary": {
     "apiStability": {
-      "internal": 10,
-      "provisional": 940,
-      "stable": 1695
+      "internal": 11,
+      "provisional": 948,
+      "stable": 1704
     },
     "headers": 221,
-    "symbols": 2645,
+    "symbols": 2663,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
@@ -5564,6 +5582,30 @@
       "apiStability": "provisional",
       "header": "avui/runtime/widget_worker.hpp",
       "kind": "struct",
+      "name": "avui::WorkerProgressCounters"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "alias",
+      "name": "avui::WorkerProgressObserver"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "struct",
+      "name": "avui::WorkerProgressRecord"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "alias",
+      "name": "avui::WorkerProgressReporter"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "struct",
       "name": "avui::WorkerSnapshot"
     },
     {
@@ -6098,6 +6140,18 @@
       "apiStability": "stable",
       "header": "avui/backend/capabilities.hpp",
       "kind": "struct",
+      "name": "avui::backend::PixelSize"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/backend/capabilities.hpp",
+      "kind": "struct",
+      "name": "avui::backend::SizeCapabilities"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/backend/capabilities.hpp",
+      "kind": "struct",
       "name": "avui::backend::TerminfoHints"
     },
     {
@@ -6152,6 +6206,12 @@
       "apiStability": "stable",
       "header": "avui/backend/ansi_vt.hpp",
       "kind": "struct",
+      "name": "avui::backend::ansi_vt::KeyboardEnhancementPolicy"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/backend/ansi_vt.hpp",
+      "kind": "struct",
       "name": "avui::backend::ansi_vt::NativeTerminalInspection"
     },
     {
@@ -6175,6 +6235,12 @@
     {
       "apiStability": "stable",
       "header": "avui/backend/ansi_vt/transport.hpp",
+      "kind": "enum",
+      "name": "avui::backend::ansi_vt::TerminalSuspension"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/backend/ansi_vt/transport.hpp",
       "kind": "class",
       "name": "avui::backend::ansi_vt::TerminalTransport"
     },
@@ -6183,6 +6249,30 @@
       "header": "avui/backend/ansi_vt.hpp",
       "kind": "function",
       "name": "avui::backend::ansi_vt::inspect_native_terminal_environment"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/backend/ansi_vt.hpp",
+      "kind": "value",
+      "name": "avui::backend::ansi_vt::kKittyFlagAssociatedText"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/backend/ansi_vt.hpp",
+      "kind": "value",
+      "name": "avui::backend::ansi_vt::kKittyFlagDisambiguate"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/backend/ansi_vt.hpp",
+      "kind": "value",
+      "name": "avui::backend::ansi_vt::kKittyFlagMask"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/backend/ansi_vt.hpp",
+      "kind": "value",
+      "name": "avui::backend::ansi_vt::kKittyFlagReportAllKeys"
     },
     {
       "apiStability": "stable",
@@ -6213,6 +6303,12 @@
       "header": "avui/backend/capabilities.hpp",
       "kind": "function",
       "name": "avui::backend::apply_bundled_profile"
+    },
+    {
+      "apiStability": "internal",
+      "header": "avui/backend/capabilities.hpp",
+      "kind": "value",
+      "name": "avui::backend::detail::avui_colors_diagnostic_sink"
     },
     {
       "apiStability": "stable",
@@ -6263,10 +6359,22 @@
       "name": "avui::backend::operator=="
     },
     {
+      "apiStability": "stable",
+      "header": "avui/backend/capabilities.hpp",
+      "kind": "function",
+      "name": "avui::backend::parse_avui_colors"
+    },
+    {
       "apiStability": "provisional",
       "header": "avui/runtime/widget_worker.hpp",
       "kind": "function",
       "name": "avui::canonical_worker_event"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "function",
+      "name": "avui::canonical_worker_progress"
     },
     {
       "apiStability": "stable",
@@ -9299,6 +9407,12 @@
       "name": "avui::control::validate_input_events"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "function",
+      "name": "avui::current_worker_progress"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/data/provider.hpp",
       "kind": "enum",
@@ -11715,6 +11829,12 @@
       "header": "avui/runtime/scheduler.hpp",
       "kind": "value",
       "name": "avui::kMaxTimersPerScope"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "value",
+      "name": "avui::kMaxWorkerDeadlineMs"
     },
     {
       "apiStability": "provisional",
@@ -20061,6 +20181,12 @@
       "header": "avui/runtime/widget_worker.hpp",
       "kind": "function",
       "name": "avui::worker_event_document"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/runtime/widget_worker.hpp",
+      "kind": "function",
+      "name": "avui::worker_progress_document"
     },
     {
       "apiStability": "provisional",

@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2645 namespace-scope declarations across 221 installed headers: 1695 stable, 940 provisional, 10 internal.
+2663 namespace-scope declarations across 221 installed headers: 1704 stable, 948 provisional, 11 internal.
 
 ## `avui/ahp/channel.hpp`
 
@@ -100,8 +100,13 @@ with `scripts/generate_api_references.py`.
 
 - `avui::backend::ansi_vt::AnsiVtBackend` — class (stable)
 - `avui::backend::ansi_vt::BackendAvailability` — struct (stable)
+- `avui::backend::ansi_vt::KeyboardEnhancementPolicy` — struct (stable)
 - `avui::backend::ansi_vt::NativeTerminalInspection` — struct (stable)
 - `avui::backend::ansi_vt::inspect_native_terminal_environment` — function (stable)
+- `avui::backend::ansi_vt::kKittyFlagAssociatedText` — value (stable)
+- `avui::backend::ansi_vt::kKittyFlagDisambiguate` — value (stable)
+- `avui::backend::ansi_vt::kKittyFlagMask` — value (stable)
+- `avui::backend::ansi_vt::kKittyFlagReportAllKeys` — value (stable)
 - `avui::backend::ansi_vt::make_native_terminal_backend` — function (stable)
 
 ## `avui/backend/ansi_vt/transport.hpp`
@@ -109,6 +114,7 @@ with `scripts/generate_api_references.py`.
 - `avui::backend::ansi_vt::ReadResult` — struct (stable)
 - `avui::backend::ansi_vt::ReadStatus` — enum (stable)
 - `avui::backend::ansi_vt::TerminalControl` — enum (stable)
+- `avui::backend::ansi_vt::TerminalSuspension` — enum (stable)
 - `avui::backend::ansi_vt::TerminalTransport` — class (stable)
 - `avui::backend::ansi_vt::make_native_terminal_transport` — function (stable)
 - `avui::backend::ansi_vt::make_posix_terminal_transport` — function (stable)
@@ -132,9 +138,13 @@ with `scripts/generate_api_references.py`.
 - `avui::backend::EnvHints` — struct (stable)
 - `avui::backend::KeyboardProtocol` — enum (stable)
 - `avui::backend::MouseMode` — enum (stable)
+- `avui::backend::PixelSize` — struct (stable)
+- `avui::backend::SizeCapabilities` — struct (stable)
 - `avui::backend::TerminfoHints` — struct (stable)
 - `avui::backend::apply_bundled_profile` — function (stable)
+- `avui::backend::detail::avui_colors_diagnostic_sink` — value (internal)
 - `avui::backend::discover_profile` — function (stable)
+- `avui::backend::parse_avui_colors` — function (stable)
 
 ## `avui/backend/headless.hpp`
 
@@ -2442,9 +2452,16 @@ with `scripts/generate_api_references.py`.
 - `avui::WorkerEventCounters` — struct (provisional)
 - `avui::WorkerEventObserver` — alias (provisional)
 - `avui::WorkerLifecycleRecord` — struct (provisional)
+- `avui::WorkerProgressCounters` — struct (provisional)
+- `avui::WorkerProgressObserver` — alias (provisional)
+- `avui::WorkerProgressRecord` — struct (provisional)
+- `avui::WorkerProgressReporter` — alias (provisional)
 - `avui::WorkerSnapshot` — struct (provisional)
 - `avui::WorkerState` — enum (provisional)
 - `avui::canonical_worker_event` — function (provisional)
+- `avui::canonical_worker_progress` — function (provisional)
+- `avui::current_worker_progress` — function (provisional)
+- `avui::kMaxWorkerDeadlineMs` — value (provisional)
 - `avui::kMaxWorkerGroupChars` — value (provisional)
 - `avui::kMaxWorkerNameChars` — value (provisional)
 - `avui::kMaxWorkerObservers` — value (provisional)
@@ -2457,6 +2474,7 @@ with `scripts/generate_api_references.py`.
 - `avui::truncated_worker_text` — function (provisional)
 - `avui::valid_widget_worker_qualified_name` — function (stable)
 - `avui::worker_event_document` — function (provisional)
+- `avui::worker_progress_document` — function (provisional)
 - `avui::worker_state_terminal` — function (provisional)
 - `avui::worker_transition_allowed` — function (provisional)
 

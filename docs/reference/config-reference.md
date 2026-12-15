@@ -77,6 +77,7 @@ Provenance: AVUI-CFG-024; [file 07, §8.2.1]; approvals per [file 09].
 | `agent_model` | object | — | — | — |
 | `approvals` | object | — | — | — |
 | `capabilities` | array | — | unique items | — |
+| `clipboard_write` | enum | `"off"` | one of: `off`, `bounded` | — |
 | `colors` | enum | — | one of: `auto`, `mono`, `8`, `16`, `256`, `truecolor` | color tier override; `auto` probes the terminal |
 | `interrupt` | object | — | — | — |
 | `lint` | object | — | — | — |

@@ -5,7 +5,7 @@
   "mode": "design",
   "design_set": {
     "directory": "/av/data/repos/docs/avui/DESIGN",
-    "content_sha256": "e7c0a005fa919f8199f781a5d392a367d3da09ff1dfa73639d3b992d878d5078",
+    "content_sha256": "8ce4987e1cdd599a07bb8ccc9f890c9f604a65304c1ea98369ccdaf324c524d3",
     "files": [
       {
         "file": "00-avui-baseline.md",
@@ -22,7 +22,7 @@
       {
         "file": "02-gap-matrix.md",
         "part": 2,
-        "sha256": "6bf0377248ac18a7ec25cdfba872e39d437aea9d9f236840b5e90ac3c183d371",
+        "sha256": "f166f6f7d90602b54e417dfc256922a6ea9f171509ae9c90d2a02419fa8eb6e5",
         "proposed_ids": 0
       },
       {
@@ -4821,7 +4821,7 @@
     }
   ],
   "keyword_binding": {
-    "units": 20111,
+    "units": 20117,
     "rows": 393,
     "cross_reference": 7,
     "unbound": [

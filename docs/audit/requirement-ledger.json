@@ -4,7 +4,7 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "b6ace7d253db7ac0876fa2ca162e3a1faa13569044683507562620f29c93d8a3",
+    "content_sha256": "8103cc602ecbd02eb6f1b54f1f4317854c78545027d5039a64336e5397cd24fb",
     "files": [
       {
         "file": "00-governance.md",
@@ -28,13 +28,13 @@
         "file": "03-runtime-architecture.md",
         "chapter": 4,
         "chapter_title": "4. Runtime Architecture, Lifecycle, and Concurrency",
-        "sha256": "8c0484ce43cccbfe32cd82030a67fe4c5c0e3f16cb97e2c7185ea92a2570c687"
+        "sha256": "37a90e0ec92e67d7ed8fc8cc42f4deab061e174100c4c2e0b38e8ed39dd9024d"
       },
       {
         "file": "04-rendering-layout-input.md",
         "chapter": 5,
         "chapter_title": "5. Rendering, Text, Layout, Focus, and Input",
-        "sha256": "d95aa6b3a03c2ec609513500162b683247d4fe3aacf481280b51a50f99050dc0"
+        "sha256": "b95d02deba87535b0cb762764ff559652a13c78e3763b1d8705157395642c948"
       },
       {
         "file": "05-widget-catalog.md",
@@ -94,13 +94,13 @@
         "file": "14-quality-security-portability.md",
         "chapter": 15,
         "chapter_title": "15. Quality Attributes, Security, Accessibility, and Portability",
-        "sha256": "c27ee08b265ed2b0d7caa1edc06ff0da7efa498f07dd784f94208c12dadb36b6"
+        "sha256": "8d1b69eb8441223c5b2662540052e8167402300933c5a54e4053fc8cbb2d24e5"
       },
       {
         "file": "15-acceptance-roadmap-migration.md",
         "chapter": 16,
         "chapter_title": "16. Acceptance, Roadmap, and Migration",
-        "sha256": "be55c2866373486a52dad0e17105a22a461418a6ca5fe485b06c9bd02b3867a1"
+        "sha256": "b19df3e2c1d0479b817423dacf62e3345bad2947c108377cb158faddeb328047"
       },
       {
         "file": "16-appendices.md",
@@ -443,9 +443,9 @@
     },
     {
       "area": "BCK",
-      "count": 14,
+      "count": 22,
       "min_seq": 1,
-      "max_seq": 14,
+      "max_seq": 22,
       "contiguous": true,
       "gaps": [],
       "accepted_gap_runs": 0
@@ -629,9 +629,9 @@
     },
     {
       "area": "PORT",
-      "count": 9,
+      "count": 14,
       "min_seq": 1,
-      "max_seq": 9,
+      "max_seq": 14,
       "contiguous": true,
       "gaps": [],
       "accepted_gap_runs": 0
@@ -665,20 +665,12 @@
     },
     {
       "area": "RUN",
-      "count": 52,
+      "count": 58,
       "min_seq": 1,
-      "max_seq": 55,
-      "contiguous": false,
-      "gaps": [
-        [
-          51,
-          52
-        ],
-        [
-          54
-        ]
-      ],
-      "accepted_gap_runs": 2
+      "max_seq": 58,
+      "contiguous": true,
+      "gaps": [],
+      "accepted_gap_runs": 0
     },
     {
       "area": "SEC",
@@ -3444,6 +3436,243 @@
       "tombstone": null
     },
     {
+      "id": "AVUI-BCK-015",
+      "area": "BCK",
+      "seq": 15,
+      "file": "04-rendering-layout-input.md",
+      "line": 120,
+      "section": "5.1.8",
+      "statement": "`MouseMode` MUST gain `BUTTON_EVENT_1002` and `ANY_MOTION_1003`; negotiation MUST enable the matching `?1002/?1003` chain only on affirmed support and MUST clamp unaffirmed requests to `SGR_1006`; teardown MUST stay ordered and idempotent.",
+      "verification": {
+        "raw": "Pseudo-terminal test with a VT parser (exact enable/disable byte chains); Unit or property test (motion-flood coalescing under `INPUT_EVENT_CAPACITY`); Backend conformance suite",
+        "phrases": [
+          {
+            "phrase": "Pseudo-terminal test with a VT parser (exact enable/disable byte chains)",
+            "base": "Pseudo-terminal test with a VT parser",
+            "method": "Test"
+          },
+          {
+            "phrase": "Unit or property test (motion-flood coalescing under `INPUT_EVENT_CAPACITY`)",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Backend conformance suite",
+            "base": "Backend conformance suite",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 §D19.1; p/01, t/07–08 any-motion enable precedent; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-BCK-016",
+      "area": "BCK",
+      "seq": 16,
+      "file": "04-rendering-layout-input.md",
+      "line": 121,
+      "section": "5.1.8",
+      "statement": "Kitty push MUST support flags `1|8|16` when the profile affirms `KeyboardProtocol.KITTY`; a config policy MUST allow downgrade to flags 1 or LEGACY; non-kitty terminals MUST receive no push.",
+      "verification": {
+        "raw": "Pseudo-terminal test with a VT parser (probe-gated push bytes; non-kitty zero kitty writes); Unit or property test (CSI u associated-text gate on/off)",
+        "phrases": [
+          {
+            "phrase": "Pseudo-terminal test with a VT parser (probe-gated push bytes; non-kitty zero kitty writes)",
+            "base": "Pseudo-terminal test with a VT parser",
+            "method": "Test"
+          },
+          {
+            "phrase": "Unit or property test (CSI u associated-text gate on/off)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; t/07 kitty `1|8|16` push precedent; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-BCK-017",
+      "area": "BCK",
+      "seq": 17,
+      "file": "04-rendering-layout-input.md",
+      "line": 122,
+      "section": "5.1.8",
+      "statement": "The probe layer MUST offer a bounded DECRQSS `?2026$p` query and parse exact mode replies; marker inference MUST remain as fallback; Apple_Terminal MUST be suppressed; probe timeout MUST stay ≤ 100 ms.",
+      "verification": {
+        "raw": "Pseudo-terminal test with a VT parser (exact reply consumed, unrelated input preserved, no-reply fallback); Backend conformance suite (never-hang ≤ 100 ms budget)",
+        "phrases": [
+          {
+            "phrase": "Pseudo-terminal test with a VT parser (exact reply consumed, unrelated input preserved, no-reply fallback)",
+            "base": "Pseudo-terminal test with a VT parser",
+            "method": "Test"
+          },
+          {
+            "phrase": "Backend conformance suite (never-hang ≤ 100 ms budget)",
+            "base": "Backend conformance suite",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 §D19.3; r/01 sync-output naming; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-BCK-018",
+      "area": "BCK",
+      "seq": 18,
+      "file": "04-rendering-layout-input.md",
+      "line": 123,
+      "section": "5.1.8",
+      "statement": "In-band resize `?2048` + pixel-size `t` report MUST be enabled only on probe/profile affirmation; SIGWINCH MUST remain the primary POSIX signal; multiplexer terminals lacking the report MUST NOT receive the enable.",
+      "verification": {
+        "raw": "Pseudo-terminal test with a VT parser (`t` reply parse; multiplexer stamps keep enable off); Backend conformance suite (settle + full-damage unchanged)",
+        "phrases": [
+          {
+            "phrase": "Pseudo-terminal test with a VT parser (`t` reply parse; multiplexer stamps keep enable off)",
+            "base": "Pseudo-terminal test with a VT parser",
+            "method": "Test"
+          },
+          {
+            "phrase": "Backend conformance suite (settle + full-damage unchanged)",
+            "base": "Backend conformance suite",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 §D19.4; r/01, t/08 resize/multiplexer precedent; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-BCK-019",
+      "area": "BCK",
+      "seq": 19,
+      "file": "04-rendering-layout-input.md",
+      "line": 124,
+      "section": "5.1.8",
+      "statement": "`MouseMode.PIXEL_1016` MUST be offered only when BCK-018 capabilities are affirmed; pixel values MUST be clamped to the reported pixel size; teardown MUST disable 1016.",
+      "verification": {
+        "raw": "Pseudo-terminal test with a VT parser (pixel decode + clamp; `?1016l` teardown); Backend conformance suite (non-affirming degrade, no error)",
+        "phrases": [
+          {
+            "phrase": "Pseudo-terminal test with a VT parser (pixel decode + clamp; `?1016l` teardown)",
+            "base": "Pseudo-terminal test with a VT parser",
+            "method": "Test"
+          },
+          {
+            "phrase": "Backend conformance suite (non-affirming degrade, no error)",
+            "base": "Backend conformance suite",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 §D19.5; t/08 pixel-mouse gating; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-BCK-020",
+      "area": "BCK",
+      "seq": 20,
+      "file": "04-rendering-layout-input.md",
+      "line": 125,
+      "section": "5.1.8",
+      "statement": "`ClipboardMode.OSC52` MUST gain a bounded producer — `write_clipboard` writer op, base64, `MAX_CLIPBOARD_BYTES`, drop counter, application config default `off` — and `output.clipboard` MUST NOT read true anywhere a producer is absent; no read-back query MUST ever be issued.",
+      "verification": {
+        "raw": "Backend conformance suite (pre-fix clipboard=false on every profile; post-fix opt-in write, counted drops, no `?52c`); Unit or property test",
+        "phrases": [
+          {
+            "phrase": "Backend conformance suite (pre-fix clipboard=false on every profile; post-fix opt-in write, counted drops, no `?52c`)",
+            "base": "Backend conformance suite",
+            "method": "Test"
+          },
+          {
+            "phrase": "Unit or property test",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 §D19.6; DESIGN/02 row 38 fold-in (same change set); ADR-0012 local-only evidence; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-BCK-021",
+      "area": "BCK",
+      "seq": 21,
+      "file": "04-rendering-layout-input.md",
+      "line": 126,
+      "section": "5.1.8",
+      "statement": "Discovery MUST accept `AVUI_COLORS` (spellings `mono|8|16|256|truecolor`) feeding `color_level_override`; `NO_COLOR` MUST outrank it; invalid values MUST fall back to the discovered level with one bounded diagnostic; the override source MUST appear in the discovery record.",
+      "verification": {
+        "raw": "Unit or property test (env matrix: spellings→levels, `NO_COLOR` outranks, invalid falls back with one bounded diagnostic); Backend conformance suite",
+        "phrases": [
+          {
+            "phrase": "Unit or property test (env matrix: spellings→levels, `NO_COLOR` outranks, invalid falls back with one bounded diagnostic)",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Backend conformance suite",
+            "base": "Backend conformance suite",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 §D19.7; r/01, p/07 env-color channels; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-BCK-022",
+      "area": "BCK",
+      "seq": 22,
+      "file": "04-rendering-layout-input.md",
+      "line": 127,
+      "section": "5.1.8",
+      "statement": "Per-backend performance rows (commits/s, bytes/frame, first-frame latency) MUST be published for every compiled backend in both runtimes, each with a wall-clock ceiling whose breach fails the gate; unmeasurable backends MUST report a reason.",
+      "verification": {
+        "raw": "Performance gate (per-backend rows with wall-clock ceilings; seeded regression trips the gate); Schema validation test (`avui.backend-performance/v1` extension)",
+        "phrases": [
+          {
+            "phrase": "Performance gate (per-backend rows with wall-clock ceilings; seeded regression trips the gate)",
+            "base": "Performance gate",
+            "method": "Test"
+          },
+          {
+            "phrase": "Schema validation test (`avui.backend-performance/v1` extension)",
+            "base": "Schema validation test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 §D19.10; ADR-0010 ceiling-amendment pattern; ADR-0012 local-only rows; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
       "id": "AVUI-CFG-001",
       "area": "CFG",
       "seq": 1,
@@ -4721,7 +4950,7 @@
       "area": "CMD",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 541,
+      "line": 549,
       "section": "5.6.9",
       "statement": "The command system MUST provide namespaced command IDs, typed argument schemas, an explicit invocation context, synchronous or asynchronous handlers, handler precedence application-global → view/scope → widget-local, cancellation with correlation/trace IDs, diagnostics, and declarative references by registered name only.",
       "verification": {
@@ -4750,7 +4979,7 @@
       "area": "CMD",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 542,
+      "line": 550,
       "section": "5.6.9",
       "statement": "Command enablement MUST be a predicate queryable without executing the command, so menus, the command palette, and the control plane can render availability.",
       "verification": {
@@ -4774,7 +5003,7 @@
       "area": "CMD",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 543,
+      "line": 551,
       "section": "5.6.9",
       "statement": "Key bindings MUST be resolved through the layered precedence of Table 5.10 (framework defaults < application < view < modal/scope < widget < user overrides), with higher layers shadowing lower layers for the same key in the same scope.",
       "verification": {
@@ -4798,7 +5027,7 @@
       "area": "CMD",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 544,
+      "line": 552,
       "section": "5.6.9",
       "statement": "Two bindings for the same key in the same layer and scope MUST be a configuration error naming both sources and their provenance; conflicts MUST be discoverable at validation time and through the command palette/key-help surface at runtime.",
       "verification": {
@@ -4827,7 +5056,7 @@
       "area": "CMD",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 545,
+      "line": 553,
       "section": "5.6.9",
       "statement": "An `app.print_above` command MUST emit bounded lines (≤ 64 KiB per line, ≤ 1024 queued, oldest dropped with a report on overflow) above the live region, valid only inside `suspend_for` scopes; elsewhere it MUST no-op and report a structured `wrong-context` failure.",
       "verification": {
@@ -4856,7 +5085,7 @@
       "area": "CMD",
       "seq": 10,
       "file": "04-rendering-layout-input.md",
-      "line": 546,
+      "line": 554,
       "section": "5.6.9",
       "statement": "The operations palette MUST surface every `provider`/`safe`-exposed registry command as a searchable candidate carrying per-candidate enablement, under a bounded visible-candidate budget with visible overflow; `local`-exposed commands MUST NOT appear.",
       "verification": {
@@ -4885,7 +5114,7 @@
       "area": "CMD",
       "seq": 11,
       "file": "04-rendering-layout-input.md",
-      "line": 547,
+      "line": 555,
       "section": "5.6.9",
       "statement": "Key binding resolution MUST follow the fixed order — the emergency set first (AVUI-EVT-009), then layers most-specific first, first scope+when match inside a layer — with `registration_id`-addressable registrations and conflict diagnostics citing AVUI-CMD-004. No bypass lane outside this order may exist.",
       "verification": {
@@ -4914,7 +5143,7 @@
       "area": "CMD",
       "seq": 12,
       "file": "04-rendering-layout-input.md",
-      "line": 548,
+      "line": 556,
       "section": "5.6.9",
       "statement": "The registry MUST provide reversible theme-selection commands (`app.theme_next`/`app.theme_previous`) cycling installed themes in declaration order through `Application.set_theme`, provider-exposed for palette discovery.",
       "verification": {
@@ -7852,7 +8081,7 @@
       "area": "DOC",
       "seq": 12,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1013,
+      "line": 1032,
       "section": "16.4.1",
       "statement": "The reference application set of Table 16.14 MUST ship as executable examples in both language realizations and MUST build and run headlessly in CI, per the executable-examples rule AVUI-MAINT-003.",
       "verification": {
@@ -7876,7 +8105,7 @@
       "area": "DOC",
       "seq": 13,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1014,
+      "line": 1033,
       "section": "16.4.1",
       "statement": "Each reference application MUST name the scenario families it exercises, and each MUST be cited by at least one acceptance scenario, tutorial, or chapter example so that no reference application is untested documentation.",
       "verification": {
@@ -7900,7 +8129,7 @@
       "area": "DOC",
       "seq": 14,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1015,
+      "line": 1034,
       "section": "16.4.1",
       "statement": "The documentation set MUST comprise a README, a usage guide, the widget reference, the declarative schema reference, an extension/plugin guide, a security-posture document, and migration notes — the legacy documentation baseline expanded for C++, Python, bindings, and the agent harness.",
       "verification": {
@@ -7924,7 +8153,7 @@
       "area": "DOC",
       "seq": 15,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1016,
+      "line": 1035,
       "section": "16.4.1",
       "statement": "Public API reference documentation MUST be generated from, or checked against, the shipped API surface of each implementation, and divergence between documented and shipped signatures MUST fail the documentation build.",
       "verification": {
@@ -8397,7 +8626,7 @@
       "area": "EVT",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 523,
+      "line": 531,
       "section": "5.6.9",
       "statement": "Every occurrence MUST be represented as a normalized immutable event record conforming to Schema 5.3: type, application-monotonic sequence, monotonic timestamp, source, target, payload, modifiers, phase, handled, default_prevented, and trace ID.",
       "verification": {
@@ -8426,7 +8655,7 @@
       "area": "EVT",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 524,
+      "line": 532,
       "section": "5.6.9",
       "statement": "Event payloads MUST be JSON-serializable; emitters MUST fail fast with a typed non-serializable-payload error at emit time.",
       "verification": {
@@ -8450,7 +8679,7 @@
       "area": "EVT",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 525,
+      "line": 533,
       "section": "5.6.9",
       "statement": "Event types MUST conform to the taxonomy of Table 5.9 with dotted namespacing; the `user.*` namespace MUST be reserved for application events and the framework MUST NOT emit there.",
       "verification": {
@@ -8479,7 +8708,7 @@
       "area": "EVT",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 526,
+      "line": 534,
       "section": "5.6.9",
       "statement": "Input normalization MUST implement: escape-timeout disambiguation (default 25 ms, honoring `ESCDELAY`; lone ESC = Esc), stable named keys with modifier sets, UTF-8 text events for printable input, bracketed paste with a bounded payload (default 1 MiB, truncation flagged), SGR 1006 mouse with X10/1000 fallback and coalesced motion, settle-gated resize, and EOF/disconnect as a shutdown request.",
       "verification": {
@@ -8508,7 +8737,7 @@
       "area": "EVT",
       "seq": 5,
       "file": "04-rendering-layout-input.md",
-      "line": 527,
+      "line": 535,
       "section": "5.6.9",
       "statement": "Widgets and application handlers MUST NOT interpret raw escape bytes, curses constants, or backend-specific key codes; all input arrives as the normalized events of Schema 5.3.",
       "verification": {
@@ -8537,7 +8766,7 @@
       "area": "EVT",
       "seq": 6,
       "file": "04-rendering-layout-input.md",
-      "line": 528,
+      "line": 536,
       "section": "5.6.9",
       "statement": "Event routing MUST implement capture → target → bubble phases with handled and default-prevented semantics, the two-phase binding-resolution and routing rule of §5.6.6 (effective-set computation per Table 5.10 first, then capture/target/bubble routing over only the effective set), and a safe mutation policy in which mutations requested during dispatch are applied through the normal invalidation path with no structural mutation mid-frame.",
       "verification": {
@@ -8561,7 +8790,7 @@
       "area": "EVT",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 529,
+      "line": 537,
       "section": "5.6.9",
       "statement": "Handler exceptions MUST be caught, logged with the event identity, surfaced as `widget.error`, and MUST NOT propagate into the dispatcher.",
       "verification": {
@@ -8590,7 +8819,7 @@
       "area": "EVT",
       "seq": 8,
       "file": "04-rendering-layout-input.md",
-      "line": 530,
+      "line": 538,
       "section": "5.6.9",
       "statement": "Event feedback loops MUST be bounded by a dispatch depth in the trace context; dispatch beyond `events.max_depth` (default 16) MUST be dropped and logged once per cycle.",
       "verification": {
@@ -8614,7 +8843,7 @@
       "area": "EVT",
       "seq": 9,
       "file": "04-rendering-layout-input.md",
-      "line": 531,
+      "line": 539,
       "section": "5.6.9",
       "statement": "Global emergency bindings (quit, diagnostics dump) MUST be evaluated by the runtime before widget handlers and MUST remain available even when a widget misbehaves.",
       "verification": {
@@ -8643,7 +8872,7 @@
       "area": "EVT",
       "seq": 10,
       "file": "04-rendering-layout-input.md",
-      "line": 532,
+      "line": 540,
       "section": "5.6.9",
       "statement": "Hit testing MUST traverse the composed frame front-to-back respecting overlays, z-order, clipping, effective visibility, and pointer policy (`auto`/`none`/`children-only`), and MUST return the hit widget with its full ancestor path.",
       "verification": {
@@ -8667,7 +8896,7 @@
       "area": "EVT",
       "seq": 11,
       "file": "04-rendering-layout-input.md",
-      "line": 533,
+      "line": 541,
       "section": "5.6.9",
       "statement": "Pointer capture MUST hold until release, cancel, unmount, or explicit release, and MUST be revoked safely with a cancel event when the capturing widget becomes ineligible; captured events MUST route directly to the capturing widget.",
       "verification": {
@@ -8691,7 +8920,7 @@
       "area": "EVT",
       "seq": 12,
       "file": "04-rendering-layout-input.md",
-      "line": 534,
+      "line": 542,
       "section": "5.6.9",
       "statement": "Keyboard and pointer activation MUST converge on the same semantic command; a pointer click MUST focus its target before activation, and each physical interaction MUST produce exactly one activation.",
       "verification": {
@@ -8720,7 +8949,7 @@
       "area": "EVT",
       "seq": 13,
       "file": "04-rendering-layout-input.md",
-      "line": 535,
+      "line": 543,
       "section": "5.6.9",
       "statement": "Pub/sub channels MUST be typed and lifecycle-scoped with cancellation on scope teardown, and MUST NOT be used as the routing path for focused keyboard input; the event-pattern/tag-query surface of §5.6.9 MUST compile through the shared bounded predicate core of [file 08] with shared semantics, precedence, complexity bounds, and deterministic ordering.",
       "verification": {
@@ -8749,7 +8978,7 @@
       "area": "FOC",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 509,
+      "line": 517,
       "section": "5.6.9",
       "statement": "Each Application MUST have exactly one central FocusManager; exactly one widget MUST hold keyboard focus per active focus scope; ancestors of the focused widget MUST receive `focus-within`.",
       "verification": {
@@ -8778,7 +9007,7 @@
       "area": "FOC",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 510,
+      "line": 518,
       "section": "5.6.9",
       "statement": "Focus eligibility MUST require simultaneously: mounted, effectively visible, enabled, available, in the active scope, and focusable by widget-type policy, evaluated against the orthogonal state dimensions of [file 02, §3.4.1].",
       "verification": {
@@ -8802,7 +9031,7 @@
       "area": "FOC",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 511,
+      "line": 519,
       "section": "5.6.9",
       "statement": "Traversal MUST follow explicit `tab_index` ascending then tree/declaration order, with Tab/Shift-Tab moving forward and backward and wrapping at the scope boundary and Ctrl-Tab/Ctrl-Shift-Tab switching views.",
       "verification": {
@@ -8826,7 +9055,7 @@
       "area": "FOC",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 512,
+      "line": 520,
       "section": "5.6.9",
       "statement": "When the focused widget loses eligibility, focus MUST relocate deterministically (next eligible → previous → scope root/default → none-with-diagnostic); removing a subtree MUST NOT leave dangling focus.",
       "verification": {
@@ -8855,7 +9084,7 @@
       "area": "FOC",
       "seq": 5,
       "file": "04-rendering-layout-input.md",
-      "line": 513,
+      "line": 521,
       "section": "5.6.9",
       "statement": "The FocusManager MUST maintain a scope stack with per-scope history and MUST implement the modal focus-trapping state machine of §5.6.2, including the empty-modal fallback, nested stacking, violation counting, and atomic scope-stack preservation across view switches.",
       "verification": {
@@ -8884,7 +9113,7 @@
       "area": "FOC",
       "seq": 6,
       "file": "04-rendering-layout-input.md",
-      "line": 514,
+      "line": 522,
       "section": "5.6.9",
       "statement": "Focus changes MUST emit the ordered sequence `focus.request` (cancellable) → `focus.out` → `focus.within` changes → `focus.in`; focus oscillation MUST be bounded by the dispatch depth limit and diagnosed with the request chain.",
       "verification": {
@@ -8908,7 +9137,7 @@
       "area": "FOC",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 515,
+      "line": 523,
       "section": "5.6.9",
       "statement": "Focus MUST be indicated by a non-color means (heavy border by default) in addition to any color change.",
       "verification": {
@@ -8937,7 +9166,7 @@
       "area": "FOC",
       "seq": 8,
       "file": "04-rendering-layout-input.md",
-      "line": 516,
+      "line": 524,
       "section": "5.6.9",
       "statement": "Spatial (arrow-key) navigation MAY be enabled per focus scope; where enabled it MUST be deterministic and MUST compose with, never replace, the traversal order of AVUI-FOC-003.",
       "verification": {
@@ -8961,7 +9190,7 @@
       "area": "FOC",
       "seq": 9,
       "file": "04-rendering-layout-input.md",
-      "line": 517,
+      "line": 525,
       "section": "5.6.9",
       "statement": "While a modal scope is topmost, key events MUST be consumed by the scope's subtree with no fall-through below `MODAL_SCOPE`; outside pointer presses MUST follow the scope's `OutsidePressPolicy`; focus MUST auto-enter the scope on push; trap violations MUST be counted and diagnosable. No binding may bypass a modal trap.",
       "verification": {
@@ -9106,7 +9335,7 @@
       "area": "LAY",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 335,
+      "line": 343,
       "section": "5.4.6",
       "statement": "Layout sizes MUST be expressed in the units of §5.4.1 (cells, percent, fr/weight with `*` = `1fr`, auto/intrinsic, fill, bounded minmax) and MUST resolve to non-negative integers before arrangement.",
       "verification": {
@@ -9135,7 +9364,7 @@
       "area": "LAY",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 336,
+      "line": 344,
       "section": "5.4.6",
       "statement": "The mandatory container set of Table 5.6 MUST be provided: vertical/horizontal stack, dock, overlay/absolute, and scroll view; placement MUST be expressed by container nesting with absolute placement confined to the overlay/absolute container.",
       "verification": {
@@ -9164,7 +9393,7 @@
       "area": "LAY",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 337,
+      "line": 345,
       "section": "5.4.6",
       "statement": "Track distribution MUST be integer-only and deterministic, resolving fixed → percent (floor of original extent) → auto (measure, clamped) → fr shares with the remainder distributed one cell at a time in declaration order; over-constrained layouts MUST shrink in the order fr → auto → percent → fixed to declared minima before reporting too-small.",
       "verification": {
@@ -9188,7 +9417,7 @@
       "area": "LAY",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 338,
+      "line": 346,
       "section": "5.4.6",
       "statement": "For every arrangement, the sum of assigned tracks plus gaps MUST equal the available extent exactly, and assigned extents MUST be monotonic non-decreasing in the available extent.",
       "verification": {
@@ -9212,7 +9441,7 @@
       "area": "LAY",
       "seq": 5,
       "file": "04-rendering-layout-input.md",
-      "line": 339,
+      "line": 347,
       "section": "5.4.6",
       "statement": "Intrinsic measurement MUST return a display-cell Size computed with the same wrapping semantics as paint, under the constraint the arranger will enforce; measurement MUST be pure and idempotent.",
       "verification": {
@@ -9236,7 +9465,7 @@
       "area": "LAY",
       "seq": 6,
       "file": "04-rendering-layout-input.md",
-      "line": 340,
+      "line": 348,
       "section": "5.4.6",
       "statement": "The box model MUST be margin → border → padding → content with margin never painted; when content extent falls below one cell the widget MUST render collapsed (border only, or `·` at 1×1), set its `too-small` flag, and emit `widget.collapsed` once per geometry epoch.",
       "verification": {
@@ -9265,7 +9494,7 @@
       "area": "LAY",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 341,
+      "line": 349,
       "section": "5.4.6",
       "statement": "Below `layout.min_size` (default 20×5) the runtime MUST suspend normal painting, display a centered too-small message, and keep input routing, emergency bindings, and shutdown functional; recovery MUST resume with a full correct frame.",
       "verification": {
@@ -9294,7 +9523,7 @@
       "area": "LAY",
       "seq": 8,
       "file": "04-rendering-layout-input.md",
-      "line": 342,
+      "line": 350,
       "section": "5.4.6",
       "statement": "Each widget MUST declare exactly one overflow policy — clip (default), wrap, ellipsis, scroll, marquee, or strict-error — and the policy decision MUST be recorded in layout inspection data; marquee MUST honor the reduced-motion preference.",
       "verification": {
@@ -9318,7 +9547,7 @@
       "area": "LAY",
       "seq": 9,
       "file": "04-rendering-layout-input.md",
-      "line": 343,
+      "line": 351,
       "section": "5.4.6",
       "statement": "Layout MUST converge within a bounded number of settle passes per frame (default 4); failure to converge MUST keep the last stable geometry and emit a `layout.oscillation` diagnostic naming participating widgets and per-pass requested/measured values; oscillation MUST NOT loop unboundedly.",
       "verification": {
@@ -9347,7 +9576,7 @@
       "area": "LAY",
       "seq": 10,
       "file": "04-rendering-layout-input.md",
-      "line": 344,
+      "line": 352,
       "section": "5.4.6",
       "statement": "Every arranged widget MUST record inspection data — requested constraints, measured result, arranged rect, clipping, overflow decision, invalidation cause, and configuration source location where applicable — sufficient to render the `explain-layout` output of [file 07] without re-running layout.",
       "verification": {
@@ -9376,7 +9605,7 @@
       "area": "LAY",
       "seq": 11,
       "file": "04-rendering-layout-input.md",
-      "line": 345,
+      "line": 353,
       "section": "5.4.6",
       "statement": "The staged container set of Table 5.6 — flex, grid, frame/panel, tabs/view stack, and split pane — MUST be complete before stable 1.0, conforming to the arrangement and measurement semantics of Table 5.6.",
       "verification": {
@@ -9405,7 +9634,7 @@
       "area": "LAY",
       "seq": 12,
       "file": "04-rendering-layout-input.md",
-      "line": 346,
+      "line": 354,
       "section": "5.4.6",
       "statement": "Scroll-indicator geometry MUST be a pure function of (axis, frame, viewport_extent, content_extent, offset, visibility) with integer cell math and pinned floor rounding: track = the outermost 1-cell frame strip on the axis; thumb extent = max(1, min(track, floor(track × viewport / max(1, content)))); thumb origin maps the clamped offset proportionally into the remaining track; visible iff the track is non-empty and (ALWAYS, or AUTO with content > viewport). Indicator geometry MUST NOT participate in measure/arrange and MUST NOT reserve layout extent.",
       "verification": {
@@ -9434,7 +9663,7 @@
       "area": "LAY",
       "seq": 13,
       "file": "04-rendering-layout-input.md",
-      "line": 347,
+      "line": 355,
       "section": "5.4.6",
       "statement": "ScrollView MUST expose a `scroll_bars` write property (enum none/auto/always, default auto) additive on `avui.widget/scroll-view.config/v1` and settable programmatically; a change MUST invalidate PAINT only; invalid values MUST fail as typed `avui.error/v1` ArgumentError records; the new symbols and the `scroll-bar` style role MUST enter the manifests and role registry in the same change set (provisional, proposed AVUI-API-006).",
       "verification": {
@@ -9468,7 +9697,7 @@
       "area": "LAY",
       "seq": 14,
       "file": "04-rendering-layout-input.md",
-      "line": 348,
+      "line": 356,
       "section": "5.4.6",
       "statement": "Scroll indicators MUST remain fully readable and operable keyboard-only (AVUI-A11Y-001): visibility is a passive position readout and scroll commands are the interaction. Pointer thumb-drag MUST be gated on the pointer capability and MUST be inert without it — degrade, never hang; thumb and track MUST be distinguishable in monochrome (AVUI-A11Y-002/007).",
       "verification": {
@@ -9502,7 +9731,7 @@
       "area": "LAY",
       "seq": 15,
       "file": "04-rendering-layout-input.md",
-      "line": 349,
+      "line": 357,
       "section": "5.4.6",
       "statement": "`scroll_into_view_offset(viewport_extent, content_extent, offset, target, align)` MUST return the minimally-moved clamped offset that reveals `target` under NEAREST (idempotent on already-visible targets) or CENTER (centering only when the target fits the axis); the result MUST be clamped to [0, max(0, content − viewport)] per axis; inputs violating type or range contracts MUST fail as typed ArgumentError records. Both runtimes MUST agree byte-identically.",
       "verification": {
@@ -9531,7 +9760,7 @@
       "area": "LAY",
       "seq": 16,
       "file": "04-rendering-layout-input.md",
-      "line": 350,
+      "line": 358,
       "section": "5.4.6",
       "statement": "`fit_popup_rect(anchor, size, viewport, preference, margin)` MUST place the popup on the preferred side of the anchor, flip to the opposite side when the preferred placement overflows the viewport, clamp into the viewport, and report `flipped`; CENTERED MUST reproduce the command-palette anchor (centered x, viewport.top + viewport.height // 4); margin MUST be bounded 0..8 at construction. The choice surfaces MUST delegate to it with golden-identical frames before and after migration.",
       "verification": {
@@ -9565,7 +9794,7 @@
       "area": "LAY",
       "seq": 17,
       "file": "04-rendering-layout-input.md",
-      "line": 351,
+      "line": 359,
       "section": "5.4.6",
       "statement": "Nested ScrollViews MUST compose: each level MUST clamp its own offsets against its own viewport/content extent at any nesting depth within the child-count caps; each level's visible-range computation MUST depend only on its own rows/offset/viewport; an unpinned inner ScrollView measured under a bounded outer constraint MUST fill the remaining available extent and scroll (the `_add_box` clamp), and a pinned outer track MUST bound its viewport exactly. Keyboard scroll MUST target the focused scrollable; in v1, scrolling at the innermost boundary MUST saturate without implicit hand-off.",
       "verification": {
@@ -9599,7 +9828,7 @@
       "area": "LAY",
       "seq": 18,
       "file": "04-rendering-layout-input.md",
-      "line": 352,
+      "line": 360,
       "section": "5.4.6",
       "statement": "Widget-state invalidation MUST remain writer-gated and cause-typed with the fixed dispatch (SEMANTICS → observability only; STYLE → style state + frame-rect damage; PAINT → frame-rect damage; ARRANGE/MEASURE/TREE/FULL → full damage + layout re-run), and arbitrary-rect paint damage MUST remain available; layout passes MUST stamp epoch and cause per pass and MUST terminate via bounded passes with settle detection. No future feature MAY introduce a cache keyed on a global mutation counter. Within an epoch the engine SHOULD skip re-measuring subtrees with unchanged inputs, with output proven byte-identical by goldens.",
       "verification": {
@@ -9633,7 +9862,7 @@
       "area": "LAY",
       "seq": 19,
       "file": "04-rendering-layout-input.md",
-      "line": 353,
+      "line": 361,
       "section": "5.4.6",
       "statement": "Conditional display MUST be expressed through `Visibility`: HIDDEN MUST reserve layout extent while unpainted; COLLAPSED MUST exclude the node from measure/arrange (empty-rect arrange) and from the a11y semantic tree, and focus traversal MUST skip non-VISIBLE nodes. Callable per-call filter containers MUST NOT be added (compute-on-call); a declarative conditional surface, if later demanded, MUST evaluate at property-transaction commit on the writer thread.",
       "verification": {
@@ -9662,7 +9891,7 @@
       "area": "LAY",
       "seq": 20,
       "file": "04-rendering-layout-input.md",
-      "line": 354,
+      "line": 362,
       "section": "5.4.6",
       "statement": "The virtualization primitives (VisibleRange, compute_visible_range, KeyedScrollAnchor with reanchor, EvictionMarker, SelectionSet) MUST remain content-agnostic and their bounds MUST be retained (row cap 2^32−1, overscan ≥ 0, MAX_SELECTIONS); non-uniform row heights and horizontal virtualization are DEFERRED, each with a named revisit trigger (a consumer fixture whose intrinsic row heights are non-uniform; a horizontally virtualized consumer).",
       "verification": {
@@ -9691,7 +9920,7 @@
       "area": "LAY",
       "seq": 21,
       "file": "04-rendering-layout-input.md",
-      "line": 355,
+      "line": 363,
       "section": "5.4.6",
       "statement": "The sizing-unit register is normative: viewport-percent units (vw/vh), fractional indicator glyphs, and callable sizing dimensions MUST NOT be added without an accepted ADR reopening the corresponding non-adoption row of this part (AVUI-DOC-018 register; AVUI-DOC-020 route).",
       "verification": {
@@ -9807,7 +10036,7 @@
       "area": "MAINT",
       "seq": 16,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 979,
+      "line": 998,
       "section": "16.3.1",
       "statement": "The nine-phase roadmap of Table 16.12 MUST be executed in phase order; a phase MUST NOT be declared complete until its exit criteria are evidenced by passing artifacts recorded in the traceability matrix.",
       "verification": {
@@ -9831,7 +10060,7 @@
       "area": "MAINT",
       "seq": 17,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 980,
+      "line": 999,
       "section": "16.3.1",
       "statement": "Each phase-gate review MUST record entry-criteria confirmation, exit-criteria evidence with artifact references, and the affected master files in the release journal.",
       "verification": {
@@ -9855,7 +10084,7 @@
       "area": "MAINT",
       "seq": 18,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 981,
+      "line": 1000,
       "section": "16.3.1",
       "statement": "Scope discovered during a phase MUST enter through the inventory/ADR process of [file 00, §1.2.3] with new canonical IDs; it MUST NOT be absorbed silently into existing requirement rows.",
       "verification": {
@@ -9879,7 +10108,7 @@
       "area": "MAINT",
       "seq": 19,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 982,
+      "line": 1001,
       "section": "16.3.1",
       "statement": "Phases 1–4 (pure core through models/tables) MUST complete before process-isolation hardening of providers begins, realizing the single-process-first sequencing rationale of [SRC-B §17].",
       "verification": {
@@ -9903,7 +10132,7 @@
       "area": "MAINT",
       "seq": 20,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 983,
+      "line": 1002,
       "section": "16.3.1",
       "statement": "Phase 9 (hardening/release) MUST include execution of the release qualification checklist of [file 14, §15.5] in both implementations, with results recorded against requirement IDs per AVUI-TEST-009.",
       "verification": {
@@ -9932,7 +10161,7 @@
       "area": "MAINT",
       "seq": 21,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1070,
+      "line": 1089,
       "section": "16.5.1",
       "statement": "The migration mapping of Table 16.16 MUST be normative for migrations from original AVUI and AVUI2: migration preserves user intent and data where feasible and MUST NOT preserve implementation accidents.",
       "verification": {
@@ -9961,7 +10190,7 @@
       "area": "MAINT",
       "seq": 22,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1071,
+      "line": 1090,
       "section": "16.5.1",
       "statement": "`avui config migrate` MUST recognize both demonstrated AVUI2 YAML dialects — the serialized window-layout form and the runnable system-monitor form — MUST identify the source dialect, and MUST emit `avui.app/v1` output plus a migration report with confidence ratings and enumerated manual actions.",
       "verification": {
@@ -9990,7 +10219,7 @@
       "area": "MAINT",
       "seq": 23,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1072,
+      "line": 1091,
       "section": "16.5.1",
       "statement": "The migrator MUST quarantine commands requiring a shell for manual security review and MUST NOT carry `shell: true` forward silently into migrated documents.",
       "verification": {
@@ -10014,7 +10243,7 @@
       "area": "MAINT",
       "seq": 24,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1073,
+      "line": 1092,
       "section": "16.5.1",
       "statement": "Non-serializable callbacks and unresolved behaviors in legacy documents MUST be reported as manual actions in the migration report; they MUST NOT be silently dropped or serialized as callables.",
       "verification": {
@@ -10038,7 +10267,7 @@
       "area": "MAINT",
       "seq": 25,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1074,
+      "line": 1093,
       "section": "16.5.1",
       "statement": "A compatibility shim (the `avui.compat` package or C++ compatibility header), when provided, MUST emit deprecation warnings, MUST delegate to the replacement mechanisms of Table 16.16, MUST NOT reintroduce the unsafe patterns of Table 16.17, and MUST carry a documented support and removal horizon.",
       "verification": {
@@ -10062,7 +10291,7 @@
       "area": "MAINT",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1075,
+      "line": 1094,
       "section": "16.5.1",
       "statement": "The unsafe legacy patterns of Table 16.17 — widget-owned rendering threads, broadcast events as a substitute for focus routing, serialized callables, shell-by-default execution, and direct curses coupling — MUST NOT be reintroduced by migration tooling, shims, or migrated documents.",
       "verification": {
@@ -10091,7 +10320,7 @@
       "area": "MAINT",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1076,
+      "line": 1095,
       "section": "16.5.1",
       "statement": "Migrated applications MUST be validated through the AC-21 migration fixture set: normalized widget-tree comparison, headless visual snapshots, action/command behavior tests, provider output fixtures, focus and navigation scenarios, a terminal-size matrix, and manual review of shell and process capabilities.",
       "verification": {
@@ -10115,7 +10344,7 @@
       "area": "MAINT",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1077,
+      "line": 1096,
       "section": "16.5.1",
       "statement": "The open-decision register of Table 16.19 MUST be reviewed at every phase gate from phase 7 onward, and OD-01 (package/release naming) MUST be closed before the consolidated Markdown and DOCX deliverables of [file 00, §1.3.2] are produced; OD-01 is recorded Closed per D-35 (ADR-0005), and release qualification re-runs the availability checks with the ADR-0005 §5 fallback rule before first publication.",
       "verification": {
@@ -12915,6 +13144,151 @@
       "tombstone": null
     },
     {
+      "id": "AVUI-PORT-010",
+      "area": "PORT",
+      "seq": 10,
+      "file": "14-quality-security-portability.md",
+      "line": 323,
+      "section": "15.4.2",
+      "statement": "The degradation ladder MUST gain one row per new mode (mouse motion, kitty flags, in-band resize, pixel mouse, clipboard write), each specifying its inert fallback and its never-hang budget.",
+      "verification": {
+        "raw": "Pseudo-terminal test with a VT parser (each ladder fallback exercised in budget); Specification review (ladder rows reviewed against §D19.1–D19.6)",
+        "phrases": [
+          {
+            "phrase": "Pseudo-terminal test with a VT parser (each ladder fallback exercised in budget)",
+            "base": "Pseudo-terminal test with a VT parser",
+            "method": "Test"
+          },
+          {
+            "phrase": "Specification review (ladder rows reviewed against §D19.1–D19.6)",
+            "base": "Specification review",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 portability ladder discipline; BCK-015…020 same-change-set; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-PORT-011",
+      "area": "PORT",
+      "seq": 11,
+      "file": "14-quality-security-portability.md",
+      "line": 324,
+      "section": "15.4.2",
+      "statement": "Every Windows tier MUST uphold the full Backend contract with truthful reduced capability stamps; tier selection MUST occur only at initialize; mid-session degradation MUST surface as recoverable error + full damage, never silent re-tier.",
+      "verification": {
+        "raw": "Backend conformance suite (per-tier contract matrix); CI matrix entry (Windows tiers)",
+        "phrases": [
+          {
+            "phrase": "Backend conformance suite (per-tier contract matrix)",
+            "base": "Backend conformance suite",
+            "method": "Test"
+          },
+          {
+            "phrase": "CI matrix entry (Windows tiers)",
+            "base": "CI matrix entry",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 §D19.9; p/00 hybrid-proxy counter-example; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-PORT-012",
+      "area": "PORT",
+      "seq": 12,
+      "file": "14-quality-security-portability.md",
+      "line": 325,
+      "section": "15.4.2",
+      "statement": "POSIX interactive backends MUST install SIGTSTP/SIGCONT restoration using the self-pipe flag pattern with previous-handler restore; handlers MUST be inert when the host owns suspension and in the no-side-effect embedding profile; Windows N/A MUST be documented.",
+      "verification": {
+        "raw": "Pseudo-terminal test with a VT parser (stop/continue: cooked modes restored, renegotiated modes + full repaint on continue); Unit or property test (embedding profile inert; `suspend_for` handler no-op)",
+        "phrases": [
+          {
+            "phrase": "Pseudo-terminal test with a VT parser (stop/continue: cooked modes restored, renegotiated modes + full repaint on continue)",
+            "base": "Pseudo-terminal test with a VT parser",
+            "method": "Test"
+          },
+          {
+            "phrase": "Unit or property test (embedding profile inert; `suspend_for` handler no-op)",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 §D19.8; t/08 SIGTSTP/SIGCONT pair; ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-PORT-013",
+      "area": "PORT",
+      "seq": 13,
+      "file": "14-quality-security-portability.md",
+      "line": 326,
+      "section": "15.4.2",
+      "statement": "The bundled profile DB (N-33) MUST be extended with per-profile expected-capability fixtures so discovery answers are pinned; fixtures MUST be shared cross-runtime.",
+      "verification": {
+        "raw": "Backend conformance suite (per-profile fixtures); Conformance parity suite (cross-runtime identical profiles for every fixture)",
+        "phrases": [
+          {
+            "phrase": "Backend conformance suite (per-profile fixtures)",
+            "base": "Backend conformance suite",
+            "method": "Test"
+          },
+          {
+            "phrase": "Conformance parity suite (cross-runtime identical profiles for every fixture)",
+            "base": "Conformance parity suite",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 profile DB (N-33); ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-PORT-014",
+      "area": "PORT",
+      "seq": 14,
+      "file": "14-quality-security-portability.md",
+      "line": 327,
+      "section": "15.4.2",
+      "statement": "Inline mode and web/Jupyter MUST be recorded as declines with the reasons and revisit triggers of § D19.11, mirrored into DESIGN/02's decision table on adoption.",
+      "verification": {
+        "raw": "Specification review (records present in Part 19 §D19.11 and the amended DESIGN/02 decision table); Traceability-matrix audit (no `inline`/`web` driver enum minted)",
+        "phrases": [
+          {
+            "phrase": "Specification review (records present in Part 19 §D19.11 and the amended DESIGN/02 decision table)",
+            "base": "Specification review",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Traceability-matrix audit (no `inline`/`web` driver enum minted)",
+            "base": "Traceability-matrix audit",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; Part 19 §D19.11; AVUI-ARCH-008 adjacency; DESIGN/02 decision-table amend (same change set); ratified from DESIGN 19 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
       "id": "AVUI-PY-001",
       "area": "PY",
       "seq": 1,
@@ -14179,7 +14553,7 @@
       "area": "REN",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 227,
+      "line": 235,
       "section": "5.2.8",
       "statement": "The widget tree MUST be rooted and acyclic with exactly one parent per mounted widget; multiply mounted instances MUST be rejected, and reparenting MUST be an explicit operation.",
       "verification": {
@@ -14203,7 +14577,7 @@
       "area": "REN",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 228,
+      "line": 236,
       "section": "5.2.8",
       "statement": "The Cell model MUST conform to Schema 5.2 (grapheme cluster, width ∈ {0, 1, 2}, continuation flag, foreground/background, attributes, optional hyperlink/metadata); a wide grapheme MUST occupy a lead cell plus a continuation cell, and painting over either half MUST clear the full footprint.",
       "verification": {
@@ -14232,7 +14606,7 @@
       "area": "REN",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 229,
+      "line": 237,
       "section": "5.2.8",
       "statement": "The Canvas and the DisplayList MUST be backend-neutral and fully serializable per Schema 5.2, with no implementation-object references, so that identical frames compare equal across backends and languages.",
       "verification": {
@@ -14261,7 +14635,7 @@
       "area": "REN",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 230,
+      "line": 238,
       "section": "5.2.8",
       "statement": "Widgets MUST paint only through a bounded Painter clipped to the widget's content rect intersected with ancestor clip rects and terminal bounds; paint MUST NOT perform backend I/O; strict/development mode MUST raise on out-of-bounds paint, and production MUST clip and count.",
       "verification": {
@@ -14290,7 +14664,7 @@
       "area": "REN",
       "seq": 5,
       "file": "04-rendering-layout-input.md",
-      "line": 231,
+      "line": 239,
       "section": "5.2.8",
       "statement": "Rendering MUST be a deterministic pure function of the view model, geometry, resolved style, and the capability profile; time ticks and provider deltas MUST enter a frame only as explicit inputs via the runtime queue or scheduler.",
       "verification": {
@@ -14314,7 +14688,7 @@
       "area": "REN",
       "seq": 6,
       "file": "04-rendering-layout-input.md",
-      "line": 232,
+      "line": 240,
       "section": "5.2.8",
       "statement": "`measure()` and `paint()` MUST be pure and idempotent; state mutation during paint MUST be detected and diagnosed in debug/test builds.",
       "verification": {
@@ -14338,7 +14712,7 @@
       "area": "REN",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 233,
+      "line": 241,
       "section": "5.2.8",
       "statement": "The frame pipeline MUST execute the ten stages of §5.2.5 in order, with exactly one backend commit transaction per frame and per-stage metrics emission.",
       "verification": {
@@ -14367,7 +14741,7 @@
       "area": "REN",
       "seq": 8,
       "file": "04-rendering-layout-input.md",
-      "line": 234,
+      "line": 242,
       "section": "5.2.8",
       "statement": "Frames MUST be produced only when damage is non-empty; an idle application MUST NOT schedule repaints, and frame frequency MUST be bounded by `target_fps` (default 30, range [1, 120]).",
       "verification": {
@@ -14396,7 +14770,7 @@
       "area": "REN",
       "seq": 9,
       "file": "04-rendering-layout-input.md",
-      "line": 235,
+      "line": 243,
       "section": "5.2.8",
       "statement": "Structural tree mutations MUST NOT occur between the layout and commit phases of a frame; mutation requests MUST be queued and applied at the next frame boundary.",
       "verification": {
@@ -14420,7 +14794,7 @@
       "area": "REN",
       "seq": 10,
       "file": "04-rendering-layout-input.md",
-      "line": 236,
+      "line": 244,
       "section": "5.2.8",
       "statement": "Damage MUST be tracked as a bounded set of at most 16 screen-coordinate rectangles computed after clipping; an incoming rect MUST merge when the union area is at most 1.25 times the summed areas; the set MUST promote to full-frame damage when the rect bound would be exceeded, when damaged area exceeds 60% of the viewport, on a geometry-epoch bump, or on a theme change.",
       "verification": {
@@ -14444,7 +14818,7 @@
       "area": "REN",
       "seq": 11,
       "file": "04-rendering-layout-input.md",
-      "line": 237,
+      "line": 245,
       "section": "5.2.8",
       "statement": "The diff MUST emit maximal styled runs with absolute cursor moves, MUST merge changed cells across gaps of at most `diff.gap_tolerance` (default 4) unchanged cells, MUST NOT split a wide grapheme, MUST extend differing regions to cover the full footprint of any overlapped old wide grapheme, and applying the transaction to the old frame MUST reproduce the new frame exactly.",
       "verification": {
@@ -14473,7 +14847,7 @@
       "area": "REN",
       "seq": 12,
       "file": "04-rendering-layout-input.md",
-      "line": 238,
+      "line": 246,
       "section": "5.2.8",
       "statement": "The committed canvas MUST advance only after the backend reports a successful commit; a failed commit MUST leave the previous frame as the diff base.",
       "verification": {
@@ -14502,7 +14876,7 @@
       "area": "REN",
       "seq": 13,
       "file": "04-rendering-layout-input.md",
-      "line": 239,
+      "line": 247,
       "section": "5.2.8",
       "statement": "An overlay stack for dialogs, menus, tooltips, notifications, and drag previews MUST composite in stack order over the base view with modal dimming applied at compose time; transparency MUST exist only at composition time, and the emitted DisplayList MUST be a resolved opaque frame.",
       "verification": {
@@ -14526,7 +14900,7 @@
       "area": "REN",
       "seq": 14,
       "file": "04-rendering-layout-input.md",
-      "line": 240,
+      "line": 248,
       "section": "5.2.8",
       "statement": "Exactly one effective terminal cursor MUST be resolved after composition from the focused widget's request, clipped to the viewport; requests from unfocused or obscured widgets MUST be ignored, and the resolved cursor and title MUST be recorded in the DisplayList.",
       "verification": {
@@ -14550,7 +14924,7 @@
       "area": "REN",
       "seq": 15,
       "file": "04-rendering-layout-input.md",
-      "line": 241,
+      "line": 249,
       "section": "5.2.8",
       "statement": "The escape sequences the render core may cause a backend to emit MUST come from a documented, versioned catalog (cursor positioning, SGR runs, erase, cursor show/hide/shape, synchronized-output brackets, hyperlink, title); synchronized-output brackets, hyperlinks, and title writes MUST be emitted only when the per-frame capability profile declares the capability, and the emitted byte stream for a given (DisplayList, capability profile) MUST be deterministic and free of sequences outside the catalog.",
       "verification": {
@@ -14579,7 +14953,7 @@
       "area": "REN",
       "seq": 16,
       "file": "04-rendering-layout-input.md",
-      "line": 242,
+      "line": 250,
       "section": "5.2.8",
       "statement": "Painter clip counts (`dropped_writes`), diff wide-footprint repair events, width anomalies, damage full-promotions, and wrap-cache hit/miss/invalidation counters MUST be surfaced through the diagnostics surface as bounded records/counters per DP-06, so width-lie and clipping incidents remain diagnosable in the field.",
       "verification": {
@@ -15745,7 +16119,7 @@
       "area": "RUN",
       "seq": 44,
       "file": "03-runtime-architecture.md",
-      "line": 416,
+      "line": 426,
       "section": "4.7",
       "statement": "The Application MUST expose a public scheduling facade — `call_later`/`call_at`/`call_every` returning opaque `TimerHandle`s with idempotent cancel, scope-bound ownership, visible per-scope overflow, and re-phasing (never bursting) of missed interval ticks. All timers MUST be virtual-clock-able and joined at teardown.",
       "verification": {
@@ -15774,7 +16148,7 @@
       "area": "RUN",
       "seq": 45,
       "file": "03-runtime-architecture.md",
-      "line": 417,
+      "line": 427,
       "section": "4.7",
       "statement": "The runtime MUST provide a scheduler-driven transition engine: frozen `TransitionSpec`, `TransitionHandle` with idempotent cancel, a shared byte-stable easing corpus mirroring textual's 33 easings, ticks admitted as explicit frame inputs on the injected Clock only, completion callbacks that always fire, and a bounded concurrent-transition ceiling with visible overflow.",
       "verification": {
@@ -15803,7 +16177,7 @@
       "area": "RUN",
       "seq": 46,
       "file": "03-runtime-architecture.md",
-      "line": 418,
+      "line": 428,
       "section": "4.7",
       "statement": "Transition motion MUST degrade across NONE/BASIC/FULL levels driven by `Scheduler.set_reduced_motion` and AVUI-A11Y-006: the level gates interpolation only; terminal state and completion callbacks are level-independent; time-varying decorative styles ride BASIC.",
       "verification": {
@@ -15934,6 +16308,64 @@
       "tombstone": null
     },
     {
+      "id": "AVUI-RUN-051",
+      "area": "RUN",
+      "seq": 51,
+      "file": "03-runtime-architecture.md",
+      "line": 407,
+      "section": "4.6.1",
+      "statement": "A running worker MUST be able to report scalar progress (completed, optional total) through its handle; delivery MUST be one latest-value-coalesced message per worker on the runtime queue's provider lane, bounded by that lane's capacity with counted rejection; a rejected or coalesced report MUST NOT raise inside the worker; the progress surface MUST NOT carry payloads beyond the scalar pair plus bounded fixed labels; the UI MUST NOT poll workers to obtain progress.",
+      "verification": {
+        "raw": "Headless golden display-list test; Unit or property test",
+        "phrases": [
+          {
+            "phrase": "Headless golden display-list test",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Unit or property test",
+            "base": "Unit or property test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; 02/30; t/12 §3 (pull-only upstream); r/05 §track, p/05 (bounded bridge, single-flight, ~3 Hz — adopted disciplines); DP-05; NEXT `wairu-participant-controls.md:17,32`; planned Part 16 consumer; ratified from DESIGN 17 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-RUN-052",
+      "area": "RUN",
+      "seq": 52,
+      "file": "03-runtime-architecture.md",
+      "line": 408,
+      "section": "4.6.1",
+      "statement": "Worker submissions MUST accept an optional per-call `deadline_ms` (explicit 0 = no deadline; 0 < deadline_ms ≤ 600,000) measured on the runtime monotonic/virtual clock; expiry MUST produce a cooperative cancel request plus a typed retry-safe `runtime.worker_deadline_exceeded` record, then the existing grace/abandoned policy; entered user code MUST never be force-stopped; deadlines MUST be fake-clock replayable in both runtimes.",
+      "verification": {
+        "raw": "Unit or property test; Headless golden display-list test",
+        "phrases": [
+          {
+            "phrase": "Unit or property test",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Headless golden display-list test",
+            "base": "Headless golden display-list test",
+            "method": "Test"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; 02/30; t/12 §7 (no upstream timeouts — native addition); RUN-037 ●; landed 30 s widget-worker completion timeout (`widget_worker.hpp:30`); DP-06; ratified from DESIGN 17 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
       "id": "AVUI-RUN-053",
       "area": "RUN",
       "seq": 53,
@@ -15963,6 +16395,35 @@
       "tombstone": null
     },
     {
+      "id": "AVUI-RUN-054",
+      "area": "RUN",
+      "seq": 54,
+      "file": "03-runtime-architecture.md",
+      "line": 409,
+      "section": "4.6.1",
+      "statement": "Submitting blocking or CPU work from inside a worker thread MUST fail with the structured writer-context record (`runtime.writer_context_violation`) instead of self-waiting; this landed guard is formalized by this row (ADR-0009 route) and MUST be covered by an explicit deadlock-regression test in both runtimes.",
+      "verification": {
+        "raw": "Unit or property test; Traceability-matrix audit",
+        "phrases": [
+          {
+            "phrase": "Unit or property test",
+            "base": "Unit or property test",
+            "method": "Test"
+          },
+          {
+            "phrase": "Traceability-matrix audit",
+            "base": "Traceability-matrix audit",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; ADR-0009; `workers.py:207-212`, `asyncio_runtime.py:127-153`; t/12 §7 (DeadlockError precedent); ratified from DESIGN 17 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
       "id": "AVUI-RUN-055",
       "area": "RUN",
       "seq": 55,
@@ -15988,6 +16449,93 @@
       "release_applicability": "core-1.0",
       "provenance": {
         "raw": "D-34; RUN-041/042 ●; 02/30; `worker_supervisor.hpp:113` inspect precedent; `docs/python_workers.md` (no-payload counters); DP-07; ratified from DESIGN 17 (2026-12-13)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-RUN-056",
+      "area": "RUN",
+      "seq": 56,
+      "file": "03-runtime-architecture.md",
+      "line": 410,
+      "section": "4.6.1",
+      "statement": "The C++ application worker surface MUST remain the three landed facilities — bounded `ThreadExecutor`, handle-bearing `WidgetWorkerFacility`, supervising `ViewWorkerSupervisor` — plus this part's handle extensions; C++ MUST NOT gain coroutine workers or an await-style facade; the Python/C++ pool-default divergence (`min(32, CPU+4)` vs `min(32, 2×CPU)`) MUST be recorded in the declared-difference register with both bounds intact.",
+      "verification": {
+        "raw": "Specification review; Traceability-matrix audit",
+        "phrases": [
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Traceability-matrix audit",
+            "base": "Traceability-matrix audit",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; D-31; invariant 10; RUN-017/040 ●, WID-034 ●; `executor.py:20-23` vs `executor.hpp:26-28`; ADR-0009; ratified from DESIGN 17 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-RUN-057",
+      "area": "RUN",
+      "seq": 57,
+      "file": "03-runtime-architecture.md",
+      "line": 411,
+      "section": "4.6.1",
+      "statement": "Every upstream concurrency discipline this part touches MUST carry an explicit adopt/decline record (AVUI-DOC-018): ADOPT bounded worker→async bridges, single-flight refresh with throttle, latest-value progress coalescing, abort-on-change, pull-only result readability, scope-filtered group cancel; DECLINE thread-based refresh/flush loops, silent write-thread death, app-death on worker failure, teardown-time exception swallowing, unbounded submission queues.",
+      "verification": {
+        "raw": "Specification review; Traceability-matrix audit",
+        "phrases": [
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Traceability-matrix audit",
+            "base": "Traceability-matrix audit",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; AVUI-DOC-017/018 ●; r/05, p/02, p/05, t/12; DP-02/03/04; comparison/00 §4/§7; ratified from DESIGN 17 (2026-12-14)"
+      },
+      "tombstone": null
+    },
+    {
+      "id": "AVUI-RUN-058",
+      "area": "RUN",
+      "seq": 58,
+      "file": "03-runtime-architecture.md",
+      "line": 412,
+      "section": "4.6.1",
+      "statement": "The managed runtime MUST own its event loop: ptk-`inputhook`-style foreign event-loop trampolining MUST NOT be added to the managed asyncio runtime; embedders needing a foreign loop MUST use the host-embedding mode or `suspend_for`; the decline MUST be recorded with the embedding pointer, and the RUN-024 row tension MUST be referenced, not reopened, by this row.",
+      "verification": {
+        "raw": "Specification review; Traceability-matrix audit",
+        "phrases": [
+          {
+            "phrase": "Specification review",
+            "base": "Specification review",
+            "method": "Inspection"
+          },
+          {
+            "phrase": "Traceability-matrix audit",
+            "base": "Traceability-matrix audit",
+            "method": "Inspection"
+          }
+        ]
+      },
+      "release_applicability": "core-1.0",
+      "provenance": {
+        "raw": "D-34; p/02 (inputhook); RUN-006 ●, RUN-024 ● (row tension — Part 00); API-001/002 ●; DP-04; ratified from DESIGN 17 (2026-12-14)"
       },
       "tombstone": null
     },
@@ -17691,7 +18239,7 @@
       "area": "STY",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 377,
+      "line": 385,
       "section": "5.5.2",
       "statement": "Styling MUST be expressed as semantic tokens, frozen typed Style records with field-wise merge, and bounded selector-based rules; a full CSS-like cascade MUST NOT be introduced.",
       "verification": {
@@ -17720,7 +18268,7 @@
       "area": "STY",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 378,
+      "line": 386,
       "section": "5.5.2",
       "statement": "The style selector surface MUST comprise type, class, ID, and descendant selectors plus the pseudo-states of §5.5.1, compiled through the shared bounded predicate core of [file 08]; pseudo-states MUST be projections of the state dimensions of [file 02, §3.4.1] with no new state storage.",
       "verification": {
@@ -17749,7 +18297,7 @@
       "area": "STY",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 379,
+      "line": 387,
       "section": "5.5.2",
       "statement": "Theme resolution MUST follow the fixed chain of §5.5.2 (defaults → class → class.part → tag in declaration order → instance style → state overlays in the order disabled → stale → error → selected → focus), with field-wise later-wins precedence within a tier.",
       "verification": {
@@ -17778,7 +18326,7 @@
       "area": "STY",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 380,
+      "line": 388,
       "section": "5.5.2",
       "statement": "When the capability profile requires it, colors MUST degrade along the ladder truecolor → 256 (CIE76 ΔE nearest xterm-cube) → 16 → 8 → mono (attributes only); `NO_COLOR` MUST be honored, `CLICOLOR_FORCE` MUST force color, and `--colors` MUST override both.",
       "verification": {
@@ -17807,7 +18355,7 @@
       "area": "STY",
       "seq": 5,
       "file": "04-rendering-layout-input.md",
-      "line": 381,
+      "line": 389,
       "section": "5.5.2",
       "statement": "Every semantic state distinguished by color MUST also be distinguished by a non-color indicator (glyph, attribute, or border weight).",
       "verification": {
@@ -17836,7 +18384,7 @@
       "area": "STY",
       "seq": 6,
       "file": "04-rendering-layout-input.md",
-      "line": 382,
+      "line": 390,
       "section": "5.5.2",
       "statement": "Glyph sets MUST be selected against the capability profile: unicode sets require `unicode.utf8`, the ASCII set MUST always be available, and no theme MUST assume UTF-8.",
       "verification": {
@@ -17865,7 +18413,7 @@
       "area": "STY",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 383,
+      "line": 391,
       "section": "5.5.2",
       "statement": "A theme change MUST apply as an atomic style invalidation: drop the color-pair cache, promote the DamageSet to full frame, and repaint completely on the next frame; live hot reload MUST be limited to theme/style documents.",
       "verification": {
@@ -17894,7 +18442,7 @@
       "area": "STY",
       "seq": 8,
       "file": "04-rendering-layout-input.md",
-      "line": 384,
+      "line": 392,
       "section": "5.5.2",
       "statement": "The attribute set MUST comprise exactly nine members — BOLD, DIM, ITALIC, UNDERLINE, REVERSE, BLINK, STRIKE, UNDERLINE_DOUBLE, CONCEAL — with the C++ representation widened to `std::uint16_t` and the Python `IntFlag` covering the same nine bits; merge semantics (field-wise set-wins, attribute OR-union), serialized-record bounds, and all existing members MUST be unchanged; UNDERLINE_DOUBLE MUST degrade to UNDERLINE under backends without SGR-21 support, and CONCEAL MUST NOT degrade to visible text (the mask-glyph discipline applies instead).",
       "verification": {
@@ -17923,7 +18471,7 @@
       "area": "STY",
       "seq": 9,
       "file": "04-rendering-layout-input.md",
-      "line": 385,
+      "line": 393,
       "section": "5.5.2",
       "statement": "Inline markup MUST be an opt-in bounded grammar — `[` word-list `]` open tags, `[/]` innermost close, `\\[` escape — whose vocabulary is exactly the nine attribute words plus TokenTable token names; color literals, `on`-colors, named close tags, and action words MUST NOT be accepted; parsing MUST be a pure function of (input, tokens) returning sanitized text, byte-domain spans (consumers convert via the TXT-014 index-domain API), and a bounded diagnostic list (`markup.unterminated_tag`, `markup.unknown_token`, `markup.unknown_word`, `markup.depth_overflow`); malformed input MUST render literally without crashing; depth and diagnostics MUST be capped by named constants; and non-markup call sites MUST NOT interpret bracket characters.",
       "verification": {
@@ -17952,7 +18500,7 @@
       "area": "STY",
       "seq": 10,
       "file": "04-rendering-layout-input.md",
-      "line": 386,
+      "line": 394,
       "section": "5.5.2",
       "statement": "Both runtimes MUST ship an identical, byte-stable, hash-pinned catalog of curated themes as `avui.theme/v1` JSON documents (proposed: avui-default, avui-light, avui-high-contrast, solarized-dark, solarized-light, gruvbox-dark, nord, dracula, monokai, flexoki); `builtin_theme_names()` and `load_builtin_theme(name)` MUST enumerate and load them through the existing `themes:` machinery; unknown names MUST fail with a structured ArgumentError; and installing a catalog theme MUST follow the STY-007 atomic contract.",
       "verification": {
@@ -17981,7 +18529,7 @@
       "area": "STY",
       "seq": 11,
       "file": "04-rendering-layout-input.md",
-      "line": 387,
+      "line": 395,
       "section": "5.5.2",
       "statement": "`derive_theme(name, seed, *, dark=True)` MUST be a pure deterministic function producing a complete Theme over the fixed token vocabulary from any non-DEFAULT seed color; the shade ladder MUST be computed in Lab space with a named luminosity-spread constant; NAMED and INDEXED seeds MUST be resolved through the active 16-color profile (STY-014) first; DEFAULT seeds MUST fail with `style.invalid_seed_color`; and the derived theme MUST serialize byte-stably in both runtimes.",
       "verification": {
@@ -18010,7 +18558,7 @@
       "area": "STY",
       "seq": 12,
       "file": "04-rendering-layout-input.md",
-      "line": 388,
+      "line": 396,
       "section": "5.5.2",
       "statement": "Widgets MUST expose `set_theme_scope(CompiledTheme | None)` pinning their subtree to an alternate compiled theme; the scope registry MUST be capped with visible overflow (diagnostic + counter, drop-newest); resolution MUST select the nearest scope root on the ancestor walk; a global theme change MUST bump the epoch and invalidate scoped entries in the same pass; scope set/clear MUST be writer-only through the internal queue lane; and widget destruction MUST clear the entry idempotently.",
       "verification": {
@@ -18039,7 +18587,7 @@
       "area": "STY",
       "seq": 13,
       "file": "04-rendering-layout-input.md",
-      "line": 389,
+      "line": 397,
       "section": "5.5.2",
       "statement": "Widgets declaring `style_parts` MUST expose `set_instance_part_style(part, patch | None)` adding one resolution tier after `instance_style` for that part, composited with the same set-wins semantics as every tier; part names MUST be validated against the widget's declared parts, with unknown names failing `style.unknown_part`; overrides per node MUST be bounded by the declared part count; and invalidation MUST reuse the existing `invalidate_state(node)` walk.",
       "verification": {
@@ -18068,7 +18616,7 @@
       "area": "STY",
       "seq": 14,
       "file": "04-rendering-layout-input.md",
-      "line": 390,
+      "line": 398,
       "section": "5.5.2",
       "statement": "A registry of named terminal palette profiles (16 RGB slots each; initial set: xterm, windows-console, vga) MUST replace the hardcoded `_SYSTEM_16` consultation at the →16 ladder step; profiles MUST be byte-stable shared data tables; the default profile MUST reproduce today's `_SYSTEM_16` values exactly; unknown names MUST fail `style.unknown_palette`; and the active profile MUST be settable at configuration time from Part 10's detection results (row-9 split, §Routing).",
       "verification": {
@@ -18102,7 +18650,7 @@
       "area": "STY",
       "seq": 15,
       "file": "04-rendering-layout-input.md",
-      "line": 391,
+      "line": 399,
       "section": "5.5.2",
       "statement": "A `BorderEdges` flag (NONE/TOP/RIGHT/BOTTOM/LEFT) MUST select partial borders; NONE MUST reproduce today's full-box behavior; partial edges MUST resolve junction/tick glyphs from the active GlyphSet with backward-compatible defaults such that every existing theme remains valid unedited; glyph byte bounds and the six `GlyphSetKind` charsets MUST be unchanged; and unsupported edge combinations MUST degrade to the full box with a diagnostic.",
       "verification": {
@@ -18131,7 +18679,7 @@
       "area": "STY",
       "seq": 16,
       "file": "04-rendering-layout-input.md",
-      "line": 392,
+      "line": 400,
       "section": "5.5.2",
       "statement": "The style layer MUST own a single shared Attr↔SGR mapping table (1, 2, 3, 4, 5, 7, 8, 9, 21) consumed by the render core's escape catalog (Part 10 REN-015); styled runs MUST end with one SGR 0, emitting per-attribute resets only mid-run; mono MUST emit no color SGRs while keeping every attribute; NO_COLOR MUST drop colors, keep attributes, and keep non-color indicators; BLINK MUST resolve steady under reduced motion; and backends without SGR-21 support MUST receive SGR 4 for UNDERLINE_DOUBLE.",
       "verification": {
@@ -18160,7 +18708,7 @@
       "area": "STY",
       "seq": 17,
       "file": "04-rendering-layout-input.md",
-      "line": 393,
+      "line": 401,
       "section": "5.5.2",
       "statement": "`Style` and `StylePatch` MUST gain an optional byte-bounded `link` field populating the already-carried `Cell.link` (Part 10 F1); over-length or malformed URLs MUST produce a structured diagnostic with the link dropped and the text unchanged; emission gating MUST remain REN-015's declared hyperlink capability; and adoption MUST be gated on Part 14's markdown adoption decision (the revisit trigger).",
       "verification": {
@@ -18908,7 +19456,7 @@
       "area": "TEST",
       "seq": 1,
       "file": "14-quality-security-portability.md",
-      "line": 354,
+      "line": 359,
       "section": "15.5.1",
       "statement": "A headless backend MUST drive real Applications deterministically (fake clock, scripted input, failure injection), and tests MUST assert on display lists against golden files as the primary assertion, with cell-matrix screenshots secondary.",
       "verification": {
@@ -18937,7 +19485,7 @@
       "area": "TEST",
       "seq": 2,
       "file": "14-quality-security-portability.md",
-      "line": 355,
+      "line": 360,
       "section": "15.5.1",
       "statement": "Golden files MUST regenerate only through an explicit update flow with reviewed diffs; CI MUST fail on unintentional golden changes.",
       "verification": {
@@ -18966,7 +19514,7 @@
       "area": "TEST",
       "seq": 3,
       "file": "14-quality-security-portability.md",
-      "line": 356,
+      "line": 361,
       "section": "15.5.1",
       "statement": "Property tests MUST cover text layout, layout solving, damage coalescing, buffers, and parsers with the invariants of Table 15.19.",
       "verification": {
@@ -18990,7 +19538,7 @@
       "area": "TEST",
       "seq": 4,
       "file": "14-quality-security-portability.md",
-      "line": 357,
+      "line": 362,
       "section": "15.5.1",
       "statement": "All shipped backends MUST pass one backend conformance suite against the normalized behavior contract, with deviations declared as capability differences.",
       "verification": {
@@ -19019,7 +19567,7 @@
       "area": "TEST",
       "seq": 5,
       "file": "14-quality-security-portability.md",
-      "line": 358,
+      "line": 363,
       "section": "15.5.1",
       "statement": "Pseudo-terminal tests with a VT parser MUST cover cursor/wide-character/color/flush fidelity and the §15.1.3 restoration exit paths.",
       "verification": {
@@ -19043,7 +19591,7 @@
       "area": "TEST",
       "seq": 6,
       "file": "14-quality-security-portability.md",
-      "line": 359,
+      "line": 364,
       "section": "15.5.1",
       "statement": "Fuzz corpora MUST cover the config loader (never executes, raises only typed config errors), parsers (totality, bounded memory), envelope decoders, and Unicode stress text.",
       "verification": {
@@ -19067,7 +19615,7 @@
       "area": "TEST",
       "seq": 7,
       "file": "14-quality-security-portability.md",
-      "line": 360,
+      "line": 365,
       "section": "15.5.1",
       "statement": "Soak runs MUST assert RSS ceiling, file-descriptor stability, absence of zombie processes, and input responsiveness under sustained multi-provider load.",
       "verification": {
@@ -19091,7 +19639,7 @@
       "area": "TEST",
       "seq": 8,
       "file": "14-quality-security-portability.md",
-      "line": 361,
+      "line": 366,
       "section": "15.5.1",
       "statement": "Failure injection MUST cover worker crash and hang, provider faults, signal storms, and backend loss, asserting containment per Table 15.1 and restoration per §15.1.3.",
       "verification": {
@@ -19115,7 +19663,7 @@
       "area": "TEST",
       "seq": 9,
       "file": "14-quality-security-portability.md",
-      "line": 362,
+      "line": 367,
       "section": "15.5.1",
       "statement": "The release qualification checklist MUST be executed for every release candidate in both implementations, with results recorded against requirement IDs.",
       "verification": {
@@ -19144,7 +19692,7 @@
       "area": "TEST",
       "seq": 10,
       "file": "14-quality-security-portability.md",
-      "line": 386,
+      "line": 391,
       "section": "15.5.2",
       "statement": "The local verification matrix MUST include `TERM=dumb` and `LC_ALL=C` entries exercising the degradation paths of Table 15.17, with no CI dependency (per ADR-0012 local-equivalent evidence).",
       "verification": {
@@ -19173,7 +19721,7 @@
       "area": "TEST",
       "seq": 11,
       "file": "14-quality-security-portability.md",
-      "line": 387,
+      "line": 392,
       "section": "15.5.2",
       "statement": "The local build-and-test matrix MUST cover the axis values of Table 15.21 for both implementations, including Windows first-class entries and mono-color profiles, with no CI dependency (per ADR-0012 local-equivalent evidence).",
       "verification": {
@@ -19197,7 +19745,7 @@
       "area": "TEST",
       "seq": 12,
       "file": "14-quality-security-portability.md",
-      "line": 388,
+      "line": 393,
       "section": "15.5.2",
       "statement": "C++ and Python MUST run the same implementation-neutral corpus — headless scenarios, config files, golden display lists, Unicode and parser corpora, acceptance tests — with differences only as capability-profile declarations.",
       "verification": {
@@ -19226,7 +19774,7 @@
       "area": "TEST",
       "seq": 13,
       "file": "14-quality-security-portability.md",
-      "line": 389,
+      "line": 394,
       "section": "15.5.2",
       "statement": "Shared-corpus expected outputs MUST be implementation-neutral artifacts; neither implementation MAY own the golden source of truth.",
       "verification": {
@@ -19255,7 +19803,7 @@
       "area": "TEST",
       "seq": 14,
       "file": "14-quality-security-portability.md",
-      "line": 399,
+      "line": 404,
       "section": "15.5.3",
       "statement": "Every requirement row in this chapter MUST trace to approved provenance per [file 00, §1.3.1] and MUST appear in the [file 15] traceability matrix with at least one verification artifact.",
       "verification": {
@@ -19279,7 +19827,7 @@
       "area": "TEST",
       "seq": 15,
       "file": "14-quality-security-portability.md",
-      "line": 400,
+      "line": 405,
       "section": "15.5.3",
       "statement": "Changes reopening decisions applied by this chapter MUST follow the ADR process of [file 00, §1.2.3], including same-change-set matrix updates and deprecation of affected IDs.",
       "verification": {
@@ -19308,7 +19856,7 @@
       "area": "TEST",
       "seq": 16,
       "file": "14-quality-security-portability.md",
-      "line": 401,
+      "line": 406,
       "section": "15.5.3",
       "statement": "Release checklists MUST reference requirement IDs per item and MUST NOT introduce normative content beyond the chapters they collect.",
       "verification": {
@@ -19332,7 +19880,7 @@
       "area": "TEST",
       "seq": 17,
       "file": "14-quality-security-portability.md",
-      "line": 430,
+      "line": 435,
       "section": "15.5.4",
       "statement": "The risk register MUST be maintained as a living artifact covering security, portability, parity, and schedule risks with likelihood, impact, mitigation, and residual disposition, and MUST be reviewed at every release gate.",
       "verification": {
@@ -19361,7 +19909,7 @@
       "area": "TEST",
       "seq": 18,
       "file": "14-quality-security-portability.md",
-      "line": 431,
+      "line": 436,
       "section": "15.5.4",
       "statement": "Each mitigation claimed in Table 15.24 MUST resolve to requirement IDs or chapter mechanisms; aspirational mitigations without a normative anchor MUST NOT be claimed.",
       "verification": {
@@ -19390,7 +19938,7 @@
       "area": "TEST",
       "seq": 19,
       "file": "14-quality-security-portability.md",
-      "line": 363,
+      "line": 368,
       "section": "15.5.1",
       "statement": "A local static-gate run MUST execute for both implementations on every change — typing, lint, architecture (dependency-layering and import/include rules), coverage against declared thresholds, and schema validation of shipped schemas, goldens, and corpus artifacts — and a gate failure MUST fail the local pipeline run, with no CI dependency (per ADR-0012 local-equivalent evidence).",
       "verification": {
@@ -19578,7 +20126,7 @@
       "area": "TEST",
       "seq": 26,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 838,
+      "line": 857,
       "section": "16.1.2",
       "statement": "Every `core-1.0` and `staged-1.0` requirement MUST satisfy the definition-of-done checklist of Table 16.4 for its requirement class before stable 1.0: implemented in both language realizations or declared absent in the machine-readable capability profile, its conformance verification present and passing in CI, and its documentation updated.",
       "verification": {
@@ -19607,7 +20155,7 @@
       "area": "TEST",
       "seq": 27,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 839,
+      "line": 858,
       "section": "16.1.2",
       "statement": "Every `optional-capability` requirement MUST be verified in every build and capability profile that enables the capability, and the capability profile MUST list optional requirements declared unimplemented so that absence is machine-distinguishable from failure.",
       "verification": {
@@ -19631,7 +20179,7 @@
       "area": "TEST",
       "seq": 28,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 840,
+      "line": 859,
       "section": "16.1.2",
       "statement": "A `deferred` requirement MUST NOT accumulate a partial implementation without an ADR that changes its release applicability, per [file 00, §1.2.3]; deferred design boundaries MUST be re-confirmed at each roadmap phase gate from phase 7 onward.",
       "verification": {
@@ -19655,7 +20203,7 @@
       "area": "TEST",
       "seq": 29,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 905,
+      "line": 924,
       "section": "16.2.1",
       "statement": "Every scenario of Table 16.7 MUST be implemented as a headless, replayable scenario with recorded inputs, deterministic virtual time, and golden display-list or machine-readable outputs, and MUST run unattended in CI for both language realizations.",
       "verification": {
@@ -19684,7 +20232,7 @@
       "area": "TEST",
       "seq": 30,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 906,
+      "line": 925,
       "section": "16.2.1",
       "statement": "Scenario AC-01 MUST exercise the full exit-path matrix — normal exit, cancellation chord, unhandled exception, `SIGTERM`, `SIGHUP`, worker crash, `kill -9` of a worker, and partial backend-initialization failure — asserting complete terminal restoration on every path.",
       "verification": {
@@ -19713,7 +20261,7 @@
       "area": "TEST",
       "seq": 31,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 907,
+      "line": 926,
       "section": "16.2.1",
       "statement": "Scenario AC-02 golden display lists MUST be byte-stable across repeated runs and across implementations within a declared capability profile, and MUST be shared corpus artifacts per [file 14, §15.5.2].",
       "verification": {
@@ -19737,7 +20285,7 @@
       "area": "TEST",
       "seq": 32,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 908,
+      "line": 927,
       "section": "16.2.1",
       "statement": "Every scenario run MUST emit a machine-readable (JSON) result record naming the scenario ID, the requirement IDs it evidences, the environment or profile, and pass/fail with diffs on failure; results MUST be recorded against requirement IDs in the traceability matrix.",
       "verification": {
@@ -19761,7 +20309,7 @@
       "area": "TEST",
       "seq": 33,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 909,
+      "line": 928,
       "section": "16.2.1",
       "statement": "A new acceptance scenario introduced by any chapter MUST be registered in the Table 16.7 catalog — with family, fixture, steps, and expected observable outcomes — in the same change set as the requirement rows that cite it.",
       "verification": {
@@ -19785,7 +20333,7 @@
       "area": "TEST",
       "seq": 34,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 910,
+      "line": 929,
       "section": "16.2.1",
       "statement": "A scenario that fails nondeterministically MUST be quarantined with a tracked defect and MUST NOT be retried silently to green; quarantine beyond one milestone MUST be dispositioned at a phase gate.",
       "verification": {
@@ -19809,7 +20357,7 @@
       "area": "TEST",
       "seq": 35,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 920,
+      "line": 939,
       "section": "16.2.2",
       "statement": "No stable 1.0 release MUST be declared until AVUI/C++ and AVUI/Python both pass the same shared conformance corpus — golden display lists, event and command names, configuration and snapshot schemas, control-plane schemas and capability IDs, and error codes — with differences present only as machine-readably declared capability-profile entries.",
       "verification": {
@@ -19838,7 +20386,7 @@
       "area": "TEST",
       "seq": 36,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 921,
+      "line": 940,
       "section": "16.2.2",
       "statement": "Every declared parity difference MUST name the affected requirement IDs, a cause class (platform, backend, capability, or deferred feature), and a remediation horizon; undocumented divergence MUST fail the parity gate.",
       "verification": {
@@ -19862,7 +20410,7 @@
       "area": "TEST",
       "seq": 37,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 922,
+      "line": 941,
       "section": "16.2.2",
       "statement": "The parity corpus MUST execute as scenario AC-20 on every release candidate and on a scheduled trunk cadence, in the reference environments of Table 16.10, for both build configurations of each implementation.",
       "verification": {
@@ -19891,7 +20439,7 @@
       "area": "TEST",
       "seq": 38,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 949,
+      "line": 968,
       "section": "16.2.3",
       "statement": "The reference environments and terminal profiles of Table 16.10 MUST be recorded — hardware, OS, terminal or multiplexer, implementation build configuration, and measurement-harness version — before any ceiling of [file 14, Table 15.15] becomes a release gate.",
       "verification": {
@@ -19920,7 +20468,7 @@
       "area": "TEST",
       "seq": 39,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 950,
+      "line": 969,
       "section": "16.2.3",
       "statement": "Performance gate runs (AC-18) MUST publish per-metric p50/p95 values, the environment and terminal-profile IDs, and the commit under test, and regressions beyond configured thresholds MUST fail or flag CI per AVUI-PERF-005.",
       "verification": {
@@ -19944,7 +20492,7 @@
       "area": "TEST",
       "seq": 40,
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 951,
+      "line": 970,
       "section": "16.2.3",
       "statement": "Source-draft microbenchmark baselines (for example the <2 ms five-widget 80×24 Python frame and <150 ms worker spawn of [SRC-B §4.6]) MUST remain labeled provisional in all published materials until reproduced in a recorded Table 16.10 environment.",
       "verification": {
@@ -19968,7 +20516,7 @@
       "area": "TXT",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 272,
+      "line": 280,
       "section": "5.3.5",
       "statement": "All text handling MUST be UTF-8 with UAX #29 grapheme segmentation before measurement and UAX #11 display widths; combining marks and zero-width joiners MUST have width 0 and attach to the preceding cluster; emoji sequences MUST measure width 2 when `unicode.emoji_wide` is set; East-Asian ambiguous characters MUST follow the profile's `ambiguous_width` policy.",
       "verification": {
@@ -19997,7 +20545,7 @@
       "area": "TXT",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 273,
+      "line": 281,
       "section": "5.3.5",
       "statement": "Control characters in display text MUST render per `render.control_policy` as U+FFFD or `^X`; tabs MUST be expanded at decode time (default width 8) and MUST NOT be expanded at paint time.",
       "verification": {
@@ -20021,7 +20569,7 @@
       "area": "TXT",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 274,
+      "line": 282,
       "section": "5.3.5",
       "statement": "Width-mismatch mitigations MUST include absolute cursor moves per emitted run (no relative motion), an optional startup width probe with per-TERM cache, and a `render.ascii_only` escape hatch.",
       "verification": {
@@ -20050,7 +20598,7 @@
       "area": "TXT",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 275,
+      "line": 283,
       "section": "5.3.5",
       "statement": "Bidirectional text MUST be documented as unsupported for the first release, with logical-order rendering, and cursor/selection/hit-test APIs MUST use the declared index domains of [file 02, §3.2.3] so future bidi support is not foreclosed; byte-offset-only cursor designs MUST NOT be introduced.",
       "verification": {
@@ -20079,7 +20627,7 @@
       "area": "TXT",
       "seq": 5,
       "file": "04-rendering-layout-input.md",
-      "line": 276,
+      "line": 284,
       "section": "5.3.5",
       "statement": "Truncation MUST occur only at grapheme boundaries with ellipsis at end, start, or middle; wrapping MUST support none/char/word modes; alignment MUST support left/center/right with justification where appropriate; wrapped layouts MUST be cached keyed by content identity and width and invalidated only on width change or content mutation.",
       "verification": {
@@ -20103,7 +20651,7 @@
       "area": "TXT",
       "seq": 6,
       "file": "04-rendering-layout-input.md",
-      "line": 277,
+      "line": 285,
       "section": "5.3.5",
       "statement": "ANSI/escape sequences in data text MUST be stripped by default; OSC sequences MUST always be stripped and MUST NOT be interpreted; SGR-to-style parsing MUST be an explicit per-view opt-in available only on designated text views and MUST still strip OSC.",
       "verification": {
@@ -20132,7 +20680,7 @@
       "area": "TXT",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 278,
+      "line": 286,
       "section": "5.3.5",
       "statement": "A reduced-motion preference MUST render marquees statically with ellipsis, render blink steady, replace indeterminate progress animation with a static indicator plus text, and complete transitions instantly.",
       "verification": {
@@ -20156,7 +20704,7 @@
       "area": "TXT",
       "seq": 8,
       "file": "04-rendering-layout-input.md",
-      "line": 279,
+      "line": 287,
       "section": "5.3.5",
       "statement": "The pinned Unicode (UCD) version MUST be declared as one named constant per runtime (`avui.text.UNICODE_VERSION`; `avui::text::kPinnedUnicodeVersion`); the active implementation and provenance MUST be declared through the manifest/capability surface (`UnicodeImplementationInfo`); and a runtime whose Unicode data version differs from the pin MUST fail explicitly at initialization (Python import-time error; C++ `verify_unicode_runtime()` throwing `runtime.unicode_runtime_mismatch`) unless every behavioral deviation is declared in the checked-in deviation ledger.",
       "verification": {
@@ -20185,7 +20733,7 @@
       "area": "TXT",
       "seq": 9,
       "file": "04-rendering-layout-input.md",
-      "line": 280,
+      "line": 288,
       "section": "5.3.5",
       "statement": "A Unicode version bump MUST be a sanctioned recalibration executed as one change set — regenerate the bundled tables via the generator, regenerate the shared Unicode stress corpus and goldens, bump the declared pin in both runtimes, and update the manifest and portability documentation — and per-runtime divergence of the pinned version and hand-edits of generated tables MUST NOT occur.",
       "verification": {
@@ -20214,7 +20762,7 @@
       "area": "TXT",
       "seq": 10,
       "file": "04-rendering-layout-input.md",
-      "line": 281,
+      "line": 289,
       "section": "5.3.5",
       "statement": "Wrapped layouts MUST be cached keyed by stable line identity + content revision + layout (wrap mode, content width); entries MUST be invalidated only by line revision change, layout change, or explicit clear; cache capacity MUST be bounded by the owning buffer's line bound; and hits, misses, and line/layout invalidations MUST be exposed as bounded counters.",
       "verification": {
@@ -20243,7 +20791,7 @@
       "area": "TXT",
       "seq": 11,
       "file": "04-rendering-layout-input.md",
-      "line": 282,
+      "line": 290,
       "section": "5.3.5",
       "statement": "Cluster width MUST follow the presentation-selector rule: U+FE0E (VS15) forces text presentation (never promoted by `emoji_wide`); U+FE0F (VS16) promotes the cluster to width 2 only when `emoji_wide` is set, `utf8` enabled, `ascii_only` disabled, and the underlying cluster width is nonzero; all other clusters follow the code-point width rules of AVUI-TXT-001.",
       "verification": {
@@ -20272,7 +20820,7 @@
       "area": "TXT",
       "seq": 12,
       "file": "04-rendering-layout-input.md",
-      "line": 283,
+      "line": 291,
       "section": "5.3.5",
       "statement": "Word wrap MUST place each break after the last whitespace cluster that fits (trailing whitespace rides the preceding row) and drop whitespace clusters at the head of a continuation row; a cluster that alone exceeds the content width MUST fold to its own row; breaks MUST occur only at cluster boundaries, never inside a cluster or a wide footprint; and the wrapped-row sequence MUST be a pure function of (text, TextPolicy, wrap mode, content width).",
       "verification": {
@@ -20301,7 +20849,7 @@
       "area": "TXT",
       "seq": 13,
       "file": "04-rendering-layout-input.md",
-      "line": 284,
+      "line": 292,
       "section": "5.3.5",
       "statement": "Widgets requiring intrinsic text extents (column widths, block sizing, truncation budgets) SHOULD compute them through the shared width and wrap primitives (`text_width`, `TextPolicy`, `TextWrapCache`) with paint's wrapping semantics (AVUI-LAY-005), and per-widget private measurement codepaths that can disagree with paint SHOULD NOT be introduced.",
       "verification": {
@@ -20330,7 +20878,7 @@
       "area": "TXT",
       "seq": 14,
       "file": "04-rendering-layout-input.md",
-      "line": 285,
+      "line": 293,
       "section": "5.3.5",
       "statement": "SGR-parsed styled text MUST carry spans in the byte domain (storage/serialization), and consumers mapping such spans onto cursor, selection, or hit-test semantics MUST convert through the declared index-domain API (`byte_to_grapheme`, `grapheme_to_cell`) rather than using byte offsets directly.",
       "verification": {
@@ -21629,36 +22177,36 @@
   "matrix": {
     "file": "15-acceptance-roadmap-migration.md",
     "table": "Table 16.3",
-    "rows": 753,
+    "rows": 772,
     "missing_ids": [],
     "unknown_ids": [],
     "mismatched": [
       {
         "id": "AVUI-AGT-021",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 455,
+        "line": 469,
         "message": "AVUI-AGT-021: matrix owning section §10.5.1 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 4
       },
       {
         "id": "AVUI-AGT-022",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 456,
+        "line": 470,
         "message": "AVUI-AGT-022: matrix owning section §10.5.2 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 5
       },
       {
         "id": "AVUI-AGT-023",
         "file": "15-acceptance-roadmap-migration.md",
-        "line": 457,
+        "line": 471,
         "message": "AVUI-AGT-023: matrix owning section §10.5.3 is not in the defining row's section chain 10 > 10.5 > 10.5.4",
         "accepted_by": 6
       }
     ]
   },
   "keyword_binding": {
-    "units": 26401,
-    "rows": 1304,
+    "units": 26893,
+    "rows": 1356,
     "cross_reference": 9,
     "unbound": [
       {
@@ -21689,32 +22237,32 @@
         "file": "05-widget-catalog.md",
         "line": 158,
         "quote": "order MUST NOT change the command schema.",
-        "accepted_by": 60
+        "accepted_by": 58
       },
       {
         "file": "06-data-command-sources.md",
         "line": 285,
         "quote": "Config-time validation: the target model MUST declare a field, and that field MUST exist in the record schema with a type compatible with equality comparison — violations are config validation errors before terminal mode.",
-        "accepted_by": 61
+        "accepted_by": 59
       },
       {
         "file": "09-agent-repl-profile.md",
         "line": 103,
         "quote": "Default MUST be deny unless the trusted profile explicitly configures otherwise (see below).",
-        "accepted_by": 62
+        "accepted_by": 60
       }
     ]
   },
   "table_references": {
     "captions": 271,
-    "references_checked": 706,
-    "affected_id_tokens_checked": 447,
+    "references_checked": 714,
+    "affected_id_tokens_checked": 461,
     "unresolved": [
       {
         "file": "00-governance.md",
         "line": 90,
         "reference": "Schema 10.2",
-        "accepted_by": 59
+        "accepted_by": 57
       }
     ]
   },
@@ -21757,9 +22305,9 @@
     },
     {
       "file": "03-runtime-architecture.md",
-      "version": "1.0.0-draft.3",
+      "version": "1.0.0-draft.4",
       "status": "draft",
-      "history_rows": 6,
+      "history_rows": 7,
       "fields": {
         "last_change": "2026-12-14",
         "change_summary_source": "bullet",
@@ -21769,9 +22317,9 @@
     },
     {
       "file": "04-rendering-layout-input.md",
-      "version": "1.0.0-draft.5",
+      "version": "1.0.0-draft.6",
       "status": "draft",
-      "history_rows": 9,
+      "history_rows": 10,
       "fields": {
         "last_change": "2026-12-14",
         "change_summary_source": "bullet",
@@ -21889,9 +22437,9 @@
     },
     {
       "file": "14-quality-security-portability.md",
-      "version": "1.0.0-draft.1",
+      "version": "1.0.0-draft.2",
       "status": "draft",
-      "history_rows": 3,
+      "history_rows": 4,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "history",
@@ -21901,9 +22449,9 @@
     },
     {
       "file": "15-acceptance-roadmap-migration.md",
-      "version": "1.0.0-draft.7",
+      "version": "1.0.0-draft.8",
       "status": "draft",
-      "history_rows": 10,
+      "history_rows": 11,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "history",
@@ -22719,40 +23267,6 @@
       "file": null,
       "id": null,
       "quote": null,
-      "area": "RUN",
-      "seqs": [
-        51,
-        52
-      ],
-      "justification": "AVUI-RUN-051/052 (worker progress reporting, per-call deadline_ms) are allocated to DESIGN 17 §F3/F4 and land in implementation wave R6 (engineering); their defining rows are ratified in that wave. The allocated IDs are never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining rows (stale-exception rule AUD-EXC-001).",
-      "disposition": "open — defining rows land in wave R6",
-      "owner": "design-implementation waves",
-      "matched_findings": 1,
-      "stale": false
-    },
-    {
-      "index": 56,
-      "check": "AUD-ID-004",
-      "file": null,
-      "id": null,
-      "quote": null,
-      "area": "RUN",
-      "seqs": [
-        54,
-        54
-      ],
-      "justification": "AVUI-RUN-054 (landed self-submission writer-guard formalization) is a DESIGN 17 Phase A docs-only row (:248/:283) routed to R6's docs pass; its defining row is ratified there. The allocated ID is never reused (AVUI-DOC-002); this entry must be removed in the same change set that lands the defining row (stale-exception rule AUD-EXC-001).",
-      "disposition": "open — defining row lands in R6's docs pass",
-      "owner": "design-implementation waves",
-      "matched_findings": 1,
-      "stale": false
-    },
-    {
-      "index": 57,
-      "check": "AUD-ID-004",
-      "file": null,
-      "id": null,
-      "quote": null,
       "area": "WID",
       "seqs": [
         37,
@@ -22765,7 +23279,7 @@
       "stale": false
     },
     {
-      "index": 58,
+      "index": 56,
       "check": "AUD-ID-004",
       "file": null,
       "id": null,
@@ -22782,7 +23296,7 @@
       "stale": false
     },
     {
-      "index": 59,
+      "index": 57,
       "check": "AUD-REF-001",
       "file": "00-governance.md",
       "id": null,
@@ -22796,7 +23310,7 @@
       "stale": false
     },
     {
-      "index": 60,
+      "index": 58,
       "check": "AUD-KEY-001",
       "file": "05-widget-catalog.md",
       "id": null,
@@ -22810,7 +23324,7 @@
       "stale": false
     },
     {
-      "index": 61,
+      "index": 59,
       "check": "AUD-KEY-001",
       "file": "06-data-command-sources.md",
       "id": null,
@@ -22824,7 +23338,7 @@
       "stale": false
     },
     {
-      "index": 62,
+      "index": 60,
       "check": "AUD-KEY-001",
       "file": "09-agent-repl-profile.md",
       "id": null,
@@ -23035,7 +23549,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "04-rendering-layout-input.md",
-      "line": 379,
+      "line": 387,
       "id": "AVUI-STY-003",
       "quote": null,
       "area": null,
@@ -23047,7 +23561,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "04-rendering-layout-input.md",
-      "line": 381,
+      "line": 389,
       "id": "AVUI-STY-005",
       "quote": null,
       "area": null,
@@ -23059,7 +23573,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "04-rendering-layout-input.md",
-      "line": 382,
+      "line": 390,
       "id": "AVUI-STY-006",
       "quote": null,
       "area": null,
@@ -23071,7 +23585,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "04-rendering-layout-input.md",
-      "line": 515,
+      "line": 523,
       "id": "AVUI-FOC-007",
       "quote": null,
       "area": null,
@@ -23299,7 +23813,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 979,
+      "line": 998,
       "id": "AVUI-MAINT-016",
       "quote": null,
       "area": null,
@@ -23311,7 +23825,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 980,
+      "line": 999,
       "id": "AVUI-MAINT-017",
       "quote": null,
       "area": null,
@@ -23323,7 +23837,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 982,
+      "line": 1001,
       "id": "AVUI-MAINT-019",
       "quote": null,
       "area": null,
@@ -23335,7 +23849,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 1076,
+      "line": 1095,
       "id": "AVUI-MAINT-027",
       "quote": null,
       "area": null,
@@ -23450,35 +23964,6 @@
       "line": 0,
       "id": null,
       "quote": null,
-      "area": "RUN",
-      "seqs": [
-        51,
-        52
-      ],
-      "message": "area RUN: allocated sequence gap 051..052 (no definition row; tombstones must keep the row present)",
-      "accepted_by": 55
-    },
-    {
-      "code": "AUD-ID-004",
-      "severity": "error",
-      "file": "00-governance.md",
-      "line": 0,
-      "id": null,
-      "quote": null,
-      "area": "RUN",
-      "seqs": [
-        54
-      ],
-      "message": "area RUN: allocated sequence gap 054..054 (no definition row; tombstones must keep the row present)",
-      "accepted_by": 56
-    },
-    {
-      "code": "AUD-ID-004",
-      "severity": "error",
-      "file": "00-governance.md",
-      "line": 0,
-      "id": null,
-      "quote": null,
       "area": "WID",
       "seqs": [
         37,
@@ -23490,7 +23975,7 @@
         43
       ],
       "message": "area WID: allocated sequence gap 037..043 (no definition row; tombstones must keep the row present)",
-      "accepted_by": 57
+      "accepted_by": 55
     },
     {
       "code": "AUD-ID-004",
@@ -23513,7 +23998,7 @@
         55
       ],
       "message": "area WID: allocated sequence gap 046..055 (no definition row; tombstones must keep the row present)",
-      "accepted_by": 57
+      "accepted_by": 55
     },
     {
       "code": "AUD-ID-004",
@@ -23527,7 +24012,7 @@
         57
       ],
       "message": "area WID: allocated sequence gap 057..057 (no definition row; tombstones must keep the row present)",
-      "accepted_by": 57
+      "accepted_by": 55
     },
     {
       "code": "AUD-ID-004",
@@ -23547,7 +24032,7 @@
         68
       ],
       "message": "area WID: allocated sequence gap 062..068 (no definition row; tombstones must keep the row present)",
-      "accepted_by": 58
+      "accepted_by": 56
     },
     {
       "code": "AUD-KEY-001",
@@ -23607,7 +24092,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or canonical-ID cross-reference: order MUST NOT change the command schema.",
-      "accepted_by": 60
+      "accepted_by": 58
     },
     {
       "code": "AUD-KEY-001",
@@ -23619,7 +24104,7 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or canonical-ID cross-reference: Config-time validation: the target model MUST declare a field, and that field MUST exist in the record schema with a type compatible with equality comparison — violations are config validation errors before terminal mode.",
-      "accepted_by": 61
+      "accepted_by": 59
     },
     {
       "code": "AUD-KEY-001",
@@ -23631,13 +24116,13 @@
       "area": null,
       "seqs": null,
       "message": "uppercase RFC 2119 keyword without a binding requirement row or canonical-ID cross-reference: Default MUST be deny unless the trusted profile explicitly configures otherwise (see below).",
-      "accepted_by": 62
+      "accepted_by": 60
     },
     {
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 455,
+      "line": 469,
       "id": "AVUI-AGT-021",
       "quote": null,
       "area": null,
@@ -23649,7 +24134,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 456,
+      "line": 470,
       "id": "AVUI-AGT-022",
       "quote": null,
       "area": null,
@@ -23661,7 +24146,7 @@
       "code": "AUD-MTX-003",
       "severity": "error",
       "file": "15-acceptance-roadmap-migration.md",
-      "line": 457,
+      "line": 471,
       "id": "AVUI-AGT-023",
       "quote": null,
       "area": null,
@@ -23679,20 +24164,20 @@
       "area": null,
       "seqs": null,
       "message": "'Schema 10.2' resolves to no '**Schema 10.2*' caption in chapter 10 (file 09)",
-      "accepted_by": 59
+      "accepted_by": 57
     }
   ],
   "summary": {
     "master_files": 17,
-    "requirements": 753,
-    "unique_ids": 753,
-    "matrix_rows": 753,
+    "requirements": 772,
+    "unique_ids": 772,
+    "matrix_rows": 772,
     "checks_total": 26,
     "checks_failed": [],
-    "findings_total": 65,
+    "findings_total": 63,
     "findings_uncovered": 0,
-    "accepted_findings": 65,
-    "exceptions_total": 63,
+    "accepted_findings": 63,
+    "exceptions_total": 61,
     "stale_exceptions": 0,
     "result": "pass"
   }

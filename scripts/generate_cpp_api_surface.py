@@ -569,7 +569,21 @@ def extract_declaration(
                     f"unrecognized operator declaration: {statement!r}"
                 )
         return name, "function"
-    if paren_open != -1 and (equals_open == -1 or paren_open < equals_open) and (
+    # A function-type template argument (std::function<void(int)> name;)
+    # puts the first '(' inside the template list; such a statement is a
+    # value declaration, not a call. Find the first '(' outside template
+    # brackets — operator forms above already returned before this point.
+    call_paren = paren_open
+    if call_paren != -1:
+        template_depth = 0
+        for char in statement[:call_paren]:
+            if char == "<":
+                template_depth += 1
+            elif char == ">":
+                template_depth -= 1
+        if template_depth > 0:
+            call_paren = -1
+    if call_paren != -1 and (equals_open == -1 or paren_open < equals_open) and (
         brace_open == -1 or paren_open < brace_open
     ):
         operator_keyword = re.search(r"\boperator\b", statement[: paren_open + 1])

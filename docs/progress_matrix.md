@@ -1,13 +1,14 @@
 # AVUI implementation progress matrix
 
-**Status date:** 2026-12-14 (DESIGN R0 governance + R1 complete, R2-a, R2-b, R3, and R4 and R5 ratified)
+**Status date:** 2026-12-14 (DESIGN R0 governance + R1 complete, R2-a, R2-b, R3, R4 and R5, and R6 ratified)
 **Scope:** the complete normative set in `docs/specs/00-governance.md` through
 `docs/specs/16-appendices.md`.
 
-The checked-in specification contains **753 unique canonical requirements in
-38 areas** (670 restored plus 83 ratified from the DESIGN program — 6 at R0,
+The checked-in specification contains **772 unique canonical requirements in
+38 areas** (670 restored plus 102 ratified from the DESIGN program — 6 at R0,
 2026-12-12, all 14 at R1, the first 5 at R2-a plus 2 at R2-b, all 24 at R3,
-2026-12-13, all 12 at R4 and all 20 at R5 (19 OBS + WID-056), 2026-12-14;
+2026-12-13, all 12 at R4 and all 20 at R5 (19 OBS + WID-056), 2026-12-14,
+and all 19 at R6 (15 engineering + the 4 Phase-A formalizations), 2026-12-14;
 the DESIGN-proposed remainder ratifies as its waves land). The original detailed rows below account for the 342 requirements
 from files 00–09; the recovered-chapter reconciliation table accounts for the
 328 additional requirements introduced by files 10–15 (327 restored plus
@@ -22,8 +23,8 @@ covered by the current automated suite in both realizations when the
 requirement applies to both.
 
 Current aggregate (post-ADR-0012 recount, N/A-aware combination):
-**572 Done**, **158 Partial**, **4 Not started**, **5 Deferred /
-optional**, and **12 not applicable**. That is 76.0% strictly closed;
+**591 Done**, **158 Partial**, **4 Not started**, **5 Deferred /
+optional**, and **12 not applicable**. That is 76.5% strictly closed;
 weighted practical completion ≈ 88%. All owner decisions are executed
 (perf ceilings recalibrated per ADR-0010; input-lane p95 ceiling revised
 per ADR-0011; Swift verified; Tab traversal and relocation-order
@@ -314,6 +315,11 @@ lands; capability truth is preserved until then.
 | AVUI-OBS-025/026/027/028 | Progress sample ring + progress transforms + detail_fields composition + speed/eta derivation | Done | Done | Both runtimes landed (agent-114, R5b; scope commit f50add8): ctest ^Progress legs 28/28 with the shared progress corpus (tests/golden/progress/progress_fixtures.jsonl, 15 entries) replayed cross-runtime, detail_fields `[]` byte-identical to the shipped value line, speed/eta rendered `"--"` on indeterminate/finished/zero-speed; auditor PASS at R5 ratification (2026-12-14). |
 | AVUI-OBS-029/030/036/037/038 | Animation arming contract + no-thread refresh + export declines + crash-export seam + pager non-adoption | Done | Done | Both runtimes landed (agent-115, R5c; scope commit f50add8): focused legs 16/16 (animation contract incl. failure paths, off-writer refresh queue routing, export-decline enums in both runtimes, crash-export seam equality through the registered traceback transform); the live-region fixture layout fix touched no product code; decline + non-adoptions register and suspend_for runbook texts delivered to the owning specs/docs; auditor PASS at R5 ratification (2026-12-14). |
 | AVUI-OBS-031…035/039/040 | Pretty/traceback render transforms + consumption seams + logging bridge + API-surface and manifest discipline | Done | Done | Both runtimes landed (agent-116, R5d; scope commit f50add8): ctest RenderTransforms|LoggingBridge 11/11 and a pytest 10-file sweep 188 passed incl. the five consumption-seam equality tests; the DevInspector pretty-lane is structurally unreachable in Python (the inspector embeds raw values in the `avui.inspector/v1` wire document) and is recorded as divergence prose, not a defect; discipline evidence folded here: api_surface regeneration zero-drift over all new symbols, the corpus manifest gained three domains plus the OBS-040 declared-difference pointer (16 domains, 5 pointers), and cross-runtime byte-identity holds over every new corpus; auditor PASS at R5 ratification (2026-12-14). |
+| AVUI-RUN-051/052/054/056/057/058 | Worker scalar progress reporting + per-call deadline_ms + the Phase-A formalizations (writer-context guard, C++ three-facility surface with the pool-default declared difference, upstream adopt/decline register, foreign-event-loop decline) | Done | Done | Both runtimes landed (agent-117, R6a + orchestrator docs pass; scope commit 98b939a): Python 54/54 (runtime_workers 16, widget_worker 18, progress_deadlines 18, property 2) + C++ 26/26 WidgetWorker|GoldenR6WorkerProgress ×2 runs + 15/15 regression legs; golden r6_worker_progress.jsonl byte-identical cross-runtime; C++ blocking-facility scope declared (progress/deadline widget-facility-scoped; blocking/CPU supervisor divergence recorded in the RUN-056 declared-difference register); deadlock-regression both runtimes for RUN-054; auditor PASS at R6 ratification. |
+| AVUI-BCK-015/017/018/019 | Any-motion SGR chain + sync-output DECRQSS probe + in-band resize `?2048`/`t` pixel report + pixel-mouse decode | Done | Done | Both runtimes landed (agent-118, R6b; scope commit 98b939a): C++ 17/17 own legs + Python 108/108 (ansi_vt 26, discovery 19, normalizer 42, posix_terminal 21) fresh; PTY harness exact-bytes; probe ≤100 ms measured; multiplexer stamps off; pixel clamp + teardown `?1016l`; the parent restored the dropped ansi_vt validate_config zero-bounds chain (windows_legacy/ncurses parity); auditor PASS at R6 ratification. |
+| AVUI-BCK-016/021 + PORT-012 | Kitty keyboard flags `1|8|16` policy + `AVUI_COLORS`/`NO_COLOR` env ladder + SIGTSTP/SIGCONT suspension pair | Done | Done | Both runtimes landed (agent-119, R6c; scope commit 98b939a): Python 21+87 green incl. real-PTY stop/continue; C++ 57/57 PosixTerminalTransport|AnsiVtBackend incl. 6 new transport legs + kitty policy/push legs + suspension pair; the 5 formerly link-blocked legs (4 AvuiColors + kitty text-gate) verified green by the parent after the sibling compile fix (50/50); relay topology setpgid/tcsetpgrp documented; auditor PASS at R6 ratification. |
+| AVUI-BCK-020 + PORT-010/011/014 | OSC52 bounded clipboard write + degradation ladder rows + Windows tier contract matrix + inline/web decline records | Done | Done | Both runtimes landed (agent-120, R6d; scope commit 98b939a): clipboard producer both runtimes — write_clipboard + MAX_CLIPBOARD_BYTES 131072 + counted drops + default off + no `?52c` (grep-proven); 24-run PTY harness 0 failed/0 hung; python legs 143 passed (40+36+3+64); PORT-011 tier matrix green incl. windows legacy stamps; PORT-010 ladder rows + PORT-014 decline records; DESIGN/02 row-38 + decision-table edits parent-landed; auditor PASS at R6 ratification. |
+| AVUI-BCK-022 + PORT-013 | Per-backend performance rows with wall-clock gate + shared profile fixtures pinning discovery answers | Done | Done | Both runtimes landed (agent-121, R6e; scope commit 98b939a): local.json performance section (`avui.backend-performance/v1`) gate PASS + seeded regression 6/6; measured rows py headless 26.9 commits/s / 6873 B/frame / 0.061 s, py ansi-vt 42.2/155/0.029 s, cpp headless 591.9/6873/0.0018 s, cpp ansi-vt 881.0/155/0.0009 s, bytes/frame parity exact; 13 shared profile fixtures pin size_capabilities; python 52 + C++ 23/23; auditor PASS at R6 ratification. |
 
 ## Recovered-chapter reconciliation
 

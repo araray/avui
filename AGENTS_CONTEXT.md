@@ -1,5 +1,105 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## DESIGN R6 wave — backend negotiation, env overrides, perf gates landing + ratification · 2026-12-14
+
+R6 landed its scope at 98b939a (agents 117-121) and ratified all 19
+DESIGN rows of the wave — 15 engineering rows plus the 4 Phase-A
+formalizations — at the wave end. Engineering scope: RUN-051/052
+(worker scalar progress with latest-value coalescing on the provider
+lane, bounded labels, no UI polling; per-call deadline_ms 0<x≤600,000
+with cooperative cancel, a typed retry-safe deadline record, and
+fake-clock replay), BCK-015/017/018/019 (mouse motion-mode
+negotiation clamped to SGR_1006, the bounded DECRQSS ?2026$p
+sync-output probe ≤100 ms with marker fallback and Apple_Terminal
+suppression, probe-gated in-band resize ?2048 + pixel-size t report
+with multiplexer stamps-off, and PIXEL_1016 gated/clamped with
+`?1016l` teardown), BCK-016/021 (kitty flags 1|8|16 push policy
+with LEGACY downgrade and zero non-kitty push; AVUI_COLORS
+mono|8|16|256|truecolor spellings feeding color_level_override under
+NO_COLOR precedence with one bounded diagnostic and the override
+source recorded), BCK-020 (the OSC52 bounded write_clipboard
+producer: base64, MAX_CLIPBOARD_BYTES 131,072, counted non-fatal
+drops, application default off, and grep-proven absence of any ?52c
+read-back query), PORT-010…014 (the degradation-ladder rows for every
+new mode, the Windows tier contract with truthful reduced stamps and
+no silent re-tier, relay-topology setpgid/tcsetpgrp, the perf-row
+portability ladder, and the inline+web theme declines with reasons and
+revisit triggers), and BCK-022/PORT-013 (per-backend performance
+rows — commits/s, bytes/frame, first-frame latency, each with a
+wall-clock ceiling whose breach fails the gate — published for every
+compiled backend in both runtimes under the avui.backend-
+performance/v1 schema extension, with exact bytes/frame parity: py
+headless 26.9 commits/s / 6873 B/frame / 0.061 s, py ansi-vt
+42.2/155/0.029 s, cpp headless 591.9/6873/0.0018 s, cpp ansi-vt
+881.0/155/0.0009 s; 13 shared profile fixtures pin size_capabilities).
+The Phase-A formalizations RUN-054/056/057/058 entered the corpus
+verbatim (the writer-context deadlock guard with its explicit
+deadlock-regression test in both runtimes, the C++ three-facility
+worker surface with the pool-default divergence recorded in the
+declared-difference register, the adopt/decline register over the
+upstream concurrency disciplines, and the ptk-inputhook foreign-loop
+decline). Evidence: Python 54/54 + 108/108 + 21 + 87 + 143 + 52
+legs; C++ 26/26 (incl. GoldenR6WorkerProgress ×2 runs) + 17/17 +
+57/57 + 23/23; the 24-run PTY clipboard harness 0 failed / 0 hung;
+golden r6_worker_progress.jsonl byte-identical cross-runtime;
+seeded perf-gate regression 6/6. Ratification: the 19 rows entered
+spec 03 draft.4 (6 RUN rows into Table 4.11 plus the new §4.6.2),
+spec 04 draft.6 (8 BCK rows into Table 5.3), spec 14 draft.2 (5 PORT
+rows into Table 15.18), provenance qualified "D-34; …; ratified from
+DESIGN 17/19 (2026-12-14)"; file-15 draft.8 mirrors all 19 rows
+string-identical (MTX-002). Matrix 753→772 unique / 83→102
+ratified / 591 Done / 76.5%; the governance test asserts 772 ×3 and
+the two stale RUN AUD-ID-004 exception entries were retired (the
+defining rows are now ratified). Regen: the C++ api-surface
+generator gained a template-depth scan (an
+`extern std::function<...>` declaration previously fell through to
+the call-like gate and aborted the run); the C++ surface
+regenerated deterministically at +18 symbols (2645→2663: the
+detail colors sink internal, 8 worker-progress provisional, 9
+backend/ansi_vt stable incl. PixelSize/SizeCapabilities/
+parse_avui_colors/TerminalSuspension/kitty flags/
+KeyboardEnhancementPolicy). Python surface zero-diff; config schema
+byte-identical; consolidated md+docx regenerated with --check
+green; reference docs regenerated; corpus manifest OK (16 domains,
+5 declared-difference pointers). The ratification chain surfaced and
+fixed three table defects: a blank line that orphaned the 6 new
+RUN rows from Table 4.11, file-15 RUN mirrors citing §4.6.2 where
+the owning chain is §4.6.1 (7 occurrences corrected), and raw pipes
+in the BCK-016/BCK-021 statements, provenance, and history rows
+(escaped `\|` per the STY-013 precedent; prose bullets outside
+tables keep literal pipes). DESIGN repo: first program commit
+587ed44c — 02-gap-matrix row 38 flipped to "OSC52 bounded write
+landed (BCK-020)" with the matching line-165 parenthetical, and
+the web-theme bullet replaced by the inline+web decline record
+(PORT-014/D19.11, reasons + revisit triggers). Auditors at
+ratification: main PASS (772 requirements, 63 findings, 63
+accepted, 0 routed, 0 stale); DESIGN PASS (179 proposed IDs, 426
+findings, 258 accepted by explicit exceptions, 168 routed to
+authors). End-of-wave battery (run 9, waveend worktree refreshed to
+the scope sha 98b939a, 4-core discipline): C++ build clean, ctest
+2599 tests: 2597 passed, 2 skipped, 0 failed (251.53 s, vs run 8's
+2529 at 322.5 s; the wall is a single pre-existing long pole —
+MarkdownView.OversizedBlocksHeadTruncateWithVisibleMarker, an R2-b
+leg from 71500dd, alone at 251.27 s; the two skips are the
+pre-existing EmbeddingNoSideEffects.SubprocessHarness and
+UnicodeSelection.IcuDeclaresDataProvenanceWithoutDownload legs).
+Python full suite in the main tree: the first pass surfaced one
+red — test_api_references (the api-cpp.md references drift gate, a
+regen-chain link the targeted 49-test set did not cover: the R6 C++
+surface regen's +18 symbols were not yet flowed into
+docs/reference/api-cpp.md). Fixed by regenerating via
+scripts/generate_api_references.py (api-python.md zero-diff,
+api-cpp.md +19/−1; the three doc-gate files then 26/26 green);
+the full re-run is green: 3792 passed, 19 skipped, 0 failed
+(303.53 s; skip profile shifted 30→19 vs run 8 — all 19 current
+skips are platform-conditional legs: Windows Job Objects/ConPTY/
+system counters, macOS system counters, one chown-permission
+fixture).
+
+Next batch: **R7** — testing/devtools wave (TEST-041…059 + REL-016…020/
+SEC-026/027) per DESIGN/22 and /tmp/r7_launch_kit.md, then the
+goal-exit audit.
+
 ## DESIGN R5 wave — progress/live-output/observability landing + ratification · 2026-12-14
 
 R5 landed its scope at f50add8 (agents 113-116; 74 files, +9529/−169) and
