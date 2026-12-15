@@ -17,6 +17,10 @@
 // structure (5), registry (6), references (7), semantics (8), security
 // (9), and the inert construction plan (10) in memory. The engine diffs
 // against the plan-canonical form, exactly as the focused engine tests do.
+// The revalidated document is returned through `normalize_app_document`,
+// so widget configs and generated-schema defaults materialize exactly as
+// the published `avui config normalize` form emits them (and exactly as
+// Python's `reload_candidate_from_result` does — cross-runtime parity).
 #pragma once
 
 #include <optional>
@@ -24,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include <avui/config/migration.hpp>
 #include <avui/config/reload.hpp>
 #include <avui/config/schema.hpp>
 #include <avui/config/source.hpp>
@@ -93,15 +98,7 @@ revalidate_reload_document(const nlohmann::json &document,
       !planned.plan.has_value()) {
     failure(planned.source.diagnostics);
   }
-  nlohmann::json canonical = planned.source.document->value;
-  const nlohmann::json &plan = planned.plan->value;
-  if (plan.contains("application")) {
-    canonical["application"] = plan.at("application");
-  }
-  if (plan.contains("effective_settings")) {
-    canonical["settings"] = plan.at("effective_settings");
-  }
-  return canonical;
+  return normalize_app_document(planned);
 }
 
 // Execute one reload end to end for the live target: revalidate (D3),

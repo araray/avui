@@ -21,13 +21,17 @@ from avui.backend import (
     ColorLevel,
     DiscoveryOptions,
     DiscoveryInfo,
+    INPUT_CHUNK_BYTES,
     InputCapabilities,
     InputModes,
+    KeyboardEnhancementPolicy,
     KeyboardProtocol,
     MouseMode,
     OutputCapabilities,
+    PixelSize,
     ReadResult,
     ReadStatus,
+    SizeCapabilities,
     TerminalInfo,
     TerminalControl,
     UnicodeCapabilities,
@@ -64,6 +68,7 @@ def profile(
     title: bool = True,
     links: bool = True,
     synchronized: bool = True,
+    size_caps: SizeCapabilities | None = None,
 ) -> CapabilityProfile:
     return CapabilityProfile(
         backend=BackendInfo("ansi-vt", "test"),
@@ -93,6 +98,9 @@ def profile(
             hyperlinks=links,
             clipboard=ClipboardMode.NONE,
             synchronized_output=synchronized,
+        ),
+        size_capabilities=(
+            size_caps if size_caps is not None else SizeCapabilities()
         ),
         discovery=DiscoveryInfo(("fixture",), (), 100),
     )
@@ -386,8 +394,8 @@ def test_input_modes_are_capability_negotiated_reversible_and_atomic() -> None:
     assert effective == InputModes(True, True, MouseMode.SGR_1006, True)
     assert transport.writes[-1] == (
         b"\x1b[?2004h\x1b[?1004h"
-        b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l"
-        b"\x1b[?1000h\x1b[?1006h\x1b[>1u"
+        b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1016l"
+        b"\x1b[?1000h\x1b[?1006h\x1b[>25u"
     )
     assert transport.modes[-1] == (True, MouseMode.SGR_1006)
     transport.write_results.append(False)
@@ -594,3 +602,303 @@ def test_runtime_session_owns_frame_input_and_ordered_restoration() -> None:
     assert application_state(application) is AppState.TERMINATED
     assert transport.actions[-1] == ("release",)
     session.close()
+
+
+MOUSE_DISABLE_ALL = (
+    b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1016l"
+)
+
+
+_MOUSE_RANK = {
+    MouseMode.NONE: 0,
+    MouseMode.X10: 1,
+    MouseMode.SGR_1006: 2,
+    MouseMode.BUTTON_EVENT_1002: 3,
+    MouseMode.ANY_MOTION_1003: 4,
+    MouseMode.PIXEL_1016: 5,
+}
+
+
+def test_mouse_ladder_negotiation_clamps_to_affirmed_support() -> None:
+    # BCK-015/019 negotiation table: exact affirmations hold; requests
+    # above the affirmed rank clamp to SGR_1006 (or the weaker affirmed
+    # mode); requests below it are affirmed by implication; pixel needs
+    # BCK-018's affirmed geometry whatever the affirmed mouse mode.
+    pixel_caps = SizeCapabilities(True, PixelSize(800, 600))
+    cases = (
+        # requested, affirmed, size_caps, expected
+        (MouseMode.NONE, MouseMode.SGR_1006, None, MouseMode.NONE),
+        (MouseMode.SGR_1006, MouseMode.NONE, None, MouseMode.NONE),
+        (MouseMode.BUTTON_EVENT_1002, MouseMode.BUTTON_EVENT_1002, None,
+         MouseMode.BUTTON_EVENT_1002),
+        (MouseMode.ANY_MOTION_1003, MouseMode.ANY_MOTION_1003, None,
+         MouseMode.ANY_MOTION_1003),
+        (MouseMode.PIXEL_1016, MouseMode.PIXEL_1016, pixel_caps,
+         MouseMode.PIXEL_1016),
+        (MouseMode.BUTTON_EVENT_1002, MouseMode.SGR_1006, None,
+         MouseMode.SGR_1006),
+        (MouseMode.ANY_MOTION_1003, MouseMode.SGR_1006, None,
+         MouseMode.SGR_1006),
+        (MouseMode.ANY_MOTION_1003, MouseMode.BUTTON_EVENT_1002, None,
+         MouseMode.SGR_1006),
+        (MouseMode.ANY_MOTION_1003, MouseMode.X10, None, MouseMode.X10),
+        (MouseMode.BUTTON_EVENT_1002, MouseMode.ANY_MOTION_1003, None,
+         MouseMode.BUTTON_EVENT_1002),
+        (MouseMode.PIXEL_1016, MouseMode.SGR_1006, None,
+         MouseMode.SGR_1006),
+        (MouseMode.PIXEL_1016, MouseMode.ANY_MOTION_1003, None,
+         MouseMode.ANY_MOTION_1003),
+        (MouseMode.PIXEL_1016, MouseMode.PIXEL_1016, None,
+         MouseMode.SGR_1006),
+        (MouseMode.PIXEL_1016, MouseMode.PIXEL_1016,
+         SizeCapabilities(in_band_resize=True), MouseMode.SGR_1006),
+        (MouseMode.X10, MouseMode.SGR_1006, None, MouseMode.SGR_1006),
+        (MouseMode.SGR_1006, MouseMode.X10, None, MouseMode.X10),
+    )
+    for requested, affirmed, size_caps, expected in cases:
+        backend, _transport = initialized(
+            FakeTransport(
+                selected_profile=profile(mouse=affirmed, size_caps=size_caps)
+            )
+        )
+        effective = backend.set_input_modes(
+            replace(backend.input_modes, mouse=requested)
+        )
+        assert effective.mouse is expected, (requested, affirmed, size_caps)
+
+
+def test_new_mouse_mode_enable_chains_are_exact_and_ordered() -> None:
+    # BCK-015: each new mode writes its exact enable chain after the
+    # ordered full-disable prefix, and the disable chain carries ?1016l.
+    for mode, chain in (
+        (
+            MouseMode.BUTTON_EVENT_1002,
+            b"\x1b[?1000h\x1b[?1002h\x1b[?1006h",
+        ),
+        (
+            MouseMode.ANY_MOTION_1003,
+            b"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h",
+        ),
+        (
+            MouseMode.PIXEL_1016,
+            b"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[?1016h",
+        ),
+    ):
+        backend, transport = initialized(
+            FakeTransport(
+                selected_profile=profile(
+                    mouse=mode,
+                    size_caps=SizeCapabilities(True, PixelSize(800, 600)),
+                )
+            )
+        )
+        assert backend.set_input_modes(
+            replace(backend.input_modes, mouse=mode)
+        ).mouse is mode
+        assert transport.writes[-1] == MOUSE_DISABLE_ALL + chain
+        assert transport.modes[-1] == (False, mode)
+
+
+def test_teardown_disables_1016_and_mode_reports_idempotently() -> None:
+    # BCK-018/019: ?1016l and ?2048l ride the ordered teardown; a
+    # second shutdown writes nothing new (idempotent).
+    backend, transport = initialized()
+    backend.shutdown()
+    leave = b"".join(transport.writes[1:])
+    assert b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1016l" in leave
+    assert b"\x1b[?2026l\x1b[?2048l" in leave
+    assert leave.index(b"\x1b[?1016l") < leave.index(b"\x1b[?2026l")
+    writes = len(transport.writes)
+    backend.shutdown()
+    assert len(transport.writes) == writes
+
+
+def test_pixel_mouse_decodes_clamped_coordinates_over_poll() -> None:
+    # BCK-019 acceptance: pixel coordinates decode on poll with the
+    # payload carrying sub-cell geometry clamped to the reported size.
+    backend, transport = initialized(
+        FakeTransport(
+            current_size=Size(80, 24),
+            selected_profile=profile(
+                size=Size(80, 24),
+                mouse=MouseMode.PIXEL_1016,
+                size_caps=SizeCapabilities(True, PixelSize(800, 600)),
+            ),
+        )
+    )
+    assert backend.set_input_modes(
+        replace(backend.input_modes, mouse=MouseMode.PIXEL_1016)
+    ).mouse is MouseMode.PIXEL_1016
+    transport.reads.append(
+        ReadResult(
+            ReadStatus.DATA,
+            b"\x1b[<0;400;300M\x1b[<0;801;601M\x1b[<35;1;1M",
+        )
+    )
+    pressed = backend.poll_event()
+    assert pressed is not None and pressed.type == "input.mouse.pressed"
+    assert pressed.payload["x"] == 39
+    assert pressed.payload["y"] == 11
+    assert pressed.payload["pixel"] == {"x": 399, "y": 299}
+    clamped = backend.poll_event()
+    assert clamped is not None and clamped.type == "input.mouse.pressed"
+    assert clamped.payload["x"] == 79
+    assert clamped.payload["y"] == 23
+    assert clamped.payload["pixel"] == {"x": 799, "y": 599}
+    moved = backend.poll_event()
+    assert moved is not None and moved.type == "input.mouse.moved"
+    assert moved.payload["pixel"] == {"x": 0, "y": 0}
+    # A pixel-ignoring downgrade: on a terminal that never affirmed pixel
+    # geometry the same bytes decode as plain cell coordinates and the
+    # payload carries no pixel key (BCK-019 degradation, no error).
+    sgr_backend, sgr_transport = initialized(
+        FakeTransport(
+            current_size=Size(80, 24),
+            selected_profile=profile(size=Size(80, 24), mouse=MouseMode.SGR_1006),
+        )
+    )
+    assert sgr_backend.set_input_modes(
+        replace(sgr_backend.input_modes, mouse=MouseMode.SGR_1006)
+    ).mouse is MouseMode.SGR_1006
+    sgr_transport.reads.append(
+        ReadResult(ReadStatus.DATA, b"\x1b[<0;400;300M")
+    )
+    cell_only = sgr_backend.poll_event()
+    assert cell_only is not None and cell_only.type == "input.mouse.pressed"
+    assert cell_only.payload["x"] == 399
+    assert cell_only.payload["y"] == 299
+    assert "pixel" not in cell_only.payload
+
+
+def test_motion_flood_coalesces_under_input_event_capacity() -> None:
+    # BCK-015 acceptance: a motion flood coalesces to one moved event
+    # per contiguous run and never exceeds INPUT_EVENT_CAPACITY.
+    backend, transport = initialized()
+    assert backend.set_input_modes(
+        replace(backend.input_modes, mouse=MouseMode.ANY_MOTION_1003)
+    ).mouse is MouseMode.SGR_1006  # unaffirmed: clamped (BCK-015)
+    flood = b"".join(
+        b"\x1b[<35;%d;%dM" % (index % 80 + 1, index % 24 + 1)
+        for index in range(200)
+    )
+    assert len(flood) <= INPUT_CHUNK_BYTES
+    transport.reads.append(ReadResult(ReadStatus.DATA, flood))
+    first = backend.poll_event()
+    assert first is not None and first.type == "input.mouse.moved"
+    assert backend.poll_event() is None
+    assert backend.pending_events == 0
+
+    # Alternating press/release events do not coalesce; the bounded
+    # queue drops past the configured capacity instead of growing.
+    bounded, bounded_transport = initialized(
+        FakeTransport(), AnsiVtConfig(max_pending_events=8)
+    )
+    bounded.set_input_modes(
+        replace(bounded.input_modes, mouse=MouseMode.ANY_MOTION_1003)
+    )
+    pairs = b"".join(
+        b"\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (n, n, n, n) for n in range(1, 41)
+    )
+    bounded_transport.reads.append(ReadResult(ReadStatus.DATA, pairs))
+    bounded.poll_event()
+    assert bounded.pending_events == 7
+    assert bounded.input_events_dropped == 72
+
+
+def test_keyboard_policy_validates_flags_and_derives_the_text_gate() -> None:
+    # AVUI-BCK-016: flags are a bounded kitty bitmask; the config-scoped
+    # policy and the normalizer's own flag both feed the derived
+    # associated-text gate.
+    assert KeyboardEnhancementPolicy().flags == 25
+    assert KeyboardEnhancementPolicy().push_flags == 25
+    assert KeyboardEnhancementPolicy(flags=1).push_flags == 1
+    assert KeyboardEnhancementPolicy(allow_associated_text=False).push_flags == 9
+    assert KeyboardEnhancementPolicy(flags=0).enabled is False
+    with pytest.raises(ValueError):
+        KeyboardEnhancementPolicy(flags=32)
+    with pytest.raises(ValueError):
+        KeyboardEnhancementPolicy(flags=-1)
+    with pytest.raises(ValueError):
+        KeyboardEnhancementPolicy(flags=True)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        KeyboardEnhancementPolicy(allow_associated_text=1)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        AnsiVtConfig(keyboard_enhancement_policy=object())  # type: ignore[arg-type]
+
+    # The backend derives the effective gate: policy text disallowed or
+    # flag 16 absent both drop the CSI u text parameter.
+    for policy in (
+        KeyboardEnhancementPolicy(allow_associated_text=False),
+        KeyboardEnhancementPolicy(flags=9),
+        KeyboardEnhancementPolicy(flags=1),
+    ):
+        transport = FakeTransport()
+        backend, _transport = initialized(
+            transport,
+            AnsiVtConfig(keyboard_enhancement_policy=policy),
+        )
+        transport.reads.append(ReadResult(ReadStatus.DATA, b"\x1b[97;5;97u"))
+        event = backend.poll_event()
+        assert event is not None
+        assert event.type == "input.key.pressed"
+        assert event.payload["key"] == "Ctrl+A", policy
+
+    transport = FakeTransport()
+    backend, _transport = initialized(transport)
+    transport.reads.append(ReadResult(ReadStatus.DATA, b"\x1b[97;5;97u"))
+    event = backend.poll_event()
+    assert event is not None
+    assert event.type == "input.text" and event.payload["text"] == "a"
+
+
+def test_kitty_push_bytes_follow_policy_and_probe_gate() -> None:
+    # AVUI-BCK-016 acceptance: the push is probe-gated and carries the
+    # policy flags; a LEGACY downgrade never pushes and a non-kitty
+    # profile receives no kitty writes at all.
+    for policy, pushed in (
+        (KeyboardEnhancementPolicy(), b"\x1b[>25u"),
+        (KeyboardEnhancementPolicy(flags=1), b"\x1b[>1u"),
+        (KeyboardEnhancementPolicy(allow_associated_text=False), b"\x1b[>9u"),
+    ):
+        backend, transport = initialized(
+            config=AnsiVtConfig(keyboard_enhancement_policy=policy)
+        )
+        effective = backend.set_input_modes(
+            InputModes(True, True, MouseMode.NONE, True)
+        )
+        assert effective.keyboard_enhancement
+        assert transport.writes[-1].endswith(pushed)
+
+        # Reversible: dropping the request pops with the protocol's pop.
+        assert backend.set_input_modes(InputModes()).keyboard_enhancement is False
+        assert transport.writes[-1].endswith(b"\x1b[<u")
+
+    # flags=0 selects LEGACY: enhancement never negotiates on, so the
+    # request degrades to no push and no kitty bytes are written.
+    backend, transport = initialized(
+        config=AnsiVtConfig(
+            keyboard_enhancement_policy=KeyboardEnhancementPolicy(flags=0)
+        )
+    )
+    writes = len(transport.writes)
+    effective = backend.set_input_modes(
+        InputModes(True, True, MouseMode.NONE, True)
+    )
+    assert effective.keyboard_enhancement is False
+    assert effective == InputModes(True, True, MouseMode.NONE, False)
+    assert len(transport.writes) == writes + 1
+    assert b"\x1b[>" not in transport.writes[-1]
+    assert b"\x1b[<u" not in transport.writes[-1]
+
+    # Non-kitty profile: zero kitty writes even with the default policy.
+    backend, transport = initialized(
+        FakeTransport(selected_profile=profile(keyboard=KeyboardProtocol.LEGACY))
+    )
+    writes = len(transport.writes)
+    effective = backend.set_input_modes(
+        InputModes(True, True, MouseMode.NONE, True)
+    )
+    assert effective.keyboard_enhancement is False
+    assert len(transport.writes) == writes + 1
+    assert not any(b"\x1b[>" in write or b"\x1b[<u" in write
+                   for write in transport.writes)

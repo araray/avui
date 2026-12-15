@@ -3,9 +3,12 @@
 
 Exercises the native runner (``avui-run``) under the degraded environments of
 AVUI-PORT-003..008 with strictly bounded runtimes: every probe has a wall-clock
-budget and classifies a breach as a ``hang`` failure, so "degrade, never hang,
-never crash" is measured, not assumed. The corpus is deliberately stdlib-only
-and runs only on POSIX hosts with a usable ``pty`` module.
+budget and classifies a breach as a ``hang`` failure, so "degrade-never-hang,
+never-crash" is measured, not assumed. The probe corpus is deliberately
+stdlib-only and runs only on POSIX hosts with a usable ``pty`` module; the
+BCK-022 performance stage is the one exception — it lazily imports
+``backend_performance`` (same directory), which loads the repository's Python
+``avui`` package.
 
 Probe classes:
 - capability-profile probes: run ``avui-run doctor`` on a PTY (or with pipes)
@@ -29,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import importlib.util
 import json
 import os
 import platform
@@ -41,7 +45,7 @@ import termios
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
@@ -646,6 +650,111 @@ def probe_doctor_environment_truth(runner: Runner) -> Outcome:
     )
 
 
+def probe_degradation_mouse_motion(runner: Runner) -> Outcome:
+    """PORT-010/D19.1: motion enables stay inert on a non-affirming PTY."""
+    name = "degradation.mouse-motion"
+    code, output, _ = runner.run_pty(
+        ["run", HELLO], runner.env(TERM="xterm-256color"), DEFAULT_TIMEOUT_S
+    )
+    if code == "timeout":
+        return Outcome(name, "hang", ("PORT-010",))
+    ok = (
+        code == 0
+        and "AVUI is running" in output
+        and "?1002h" not in output
+        and "?1003h" not in output
+    )
+    return Outcome(
+        name,
+        "pass" if ok else "fail",
+        ("PORT-010",),
+        "no ?1002h/?1003h enable on a plain PTY within budget",
+    )
+
+
+def probe_degradation_kitty_flags(runner: Runner) -> Outcome:
+    """PORT-010/D19.2: the kitty flag push stays inert without affirmation."""
+    name = "degradation.kitty-flags"
+    code, output, _ = runner.run_pty(
+        ["run", HELLO], runner.env(TERM="xterm-256color"), DEFAULT_TIMEOUT_S
+    )
+    if code == "timeout":
+        return Outcome(name, "hang", ("PORT-010",))
+    # The only ESC[> emitters are the flag push (>N u) and the XTVERSION
+    # query (>q); a digit before 'u' can only be the push.
+    pushed = re.search(r"\x1b\[>[0-9]+u", output) is not None
+    ok = code == 0 and "AVUI is running" in output and not pushed
+    return Outcome(
+        name,
+        "pass" if ok else "fail",
+        ("PORT-010",),
+        "no CSI > flag push on a plain PTY within budget",
+    )
+
+
+def probe_degradation_in_band_resize(runner: Runner) -> Outcome:
+    """PORT-010/D19.4: the ?2048 enable stays off inside a multiplexer."""
+    name = "degradation.in-band-resize"
+    code, output, _ = runner.run_pty(
+        ["run", HELLO], runner.env(TERM="screen-256color"), DEFAULT_TIMEOUT_S
+    )
+    if code == "timeout":
+        return Outcome(name, "hang", ("PORT-010",))
+    ok = (
+        code == 0
+        and "AVUI is running" in output
+        and "?2048h" not in output
+    )
+    return Outcome(
+        name,
+        "pass" if ok else "fail",
+        ("PORT-010",),
+        "no ?2048h enable under TERM=screen-256color within budget",
+    )
+
+
+def probe_degradation_pixel_mouse(runner: Runner) -> Outcome:
+    """PORT-010/D19.5: the pixel-mouse enable stays inert unaffirmed."""
+    name = "degradation.pixel-mouse"
+    code, output, _ = runner.run_pty(
+        ["run", HELLO], runner.env(TERM="xterm-256color"), DEFAULT_TIMEOUT_S
+    )
+    if code == "timeout":
+        return Outcome(name, "hang", ("PORT-010",))
+    ok = (
+        code == 0
+        and "AVUI is running" in output
+        and "?1016h" not in output
+    )
+    return Outcome(
+        name,
+        "pass" if ok else "fail",
+        ("PORT-010",),
+        "no ?1016h enable on a plain PTY within budget",
+    )
+
+
+def probe_degradation_clipboard_write(runner: Runner) -> Outcome:
+    """PORT-010/D19.6: OSC52 never reaches a default-off session."""
+    name = "degradation.clipboard-write"
+    code, output, _ = runner.run_pty(
+        ["run", HELLO], runner.env(TERM="xterm-256color"), DEFAULT_TIMEOUT_S
+    )
+    if code == "timeout":
+        return Outcome(name, "hang", ("PORT-010",))
+    ok = (
+        code == 0
+        and "AVUI is running" in output
+        and "]52;" not in output
+    )
+    return Outcome(
+        name,
+        "pass" if ok else "fail",
+        ("PORT-010",),
+        "no OSC 52 sequence on a default-off PTY within budget",
+    )
+
+
 PROBES: tuple[tuple[str, Callable[[Runner], Outcome]], ...] = (
     ("profile.term-dumb-refuses-interactive", probe_term_dumb_refuses_interactive),
     ("profile.term-dumb-render-once", probe_term_dumb_render_once),
@@ -665,6 +774,11 @@ PROBES: tuple[tuple[str, Callable[[Runner], Outcome]], ...] = (
     ("spawn.denied-validation", probe_spawn_denied_validation),
     ("spawn.denied-runtime", probe_spawn_denied_runtime),
     ("capability.environment-truth", probe_doctor_environment_truth),
+    ("degradation.mouse-motion", probe_degradation_mouse_motion),
+    ("degradation.kitty-flags", probe_degradation_kitty_flags),
+    ("degradation.in-band-resize", probe_degradation_in_band_resize),
+    ("degradation.pixel-mouse", probe_degradation_pixel_mouse),
+    ("degradation.clipboard-write", probe_degradation_clipboard_write),
 )
 
 
@@ -681,10 +795,100 @@ def environment_record(runner_path: Path) -> dict[str, Any]:
     }
 
 
+def _load_performance_harness() -> Any:
+    """Lazily load the BCK-022 harness (it imports the avui package)."""
+    spec = importlib.util.spec_from_file_location(
+        "avui_backend_performance", HERE / "backend_performance.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def run_performance_stage(
+    probe_path: Path,
+) -> tuple[list[Outcome], dict[str, Any] | None]:
+    """Per-backend performance rows for every compiled backend (AVUI-BCK-022).
+
+    Collects both runtimes' rows — Python in-process, C++ through the
+    native probe subprocess — evaluates the wall-clock ceiling gate, proves
+    it trips via the deterministic seeded regression, and publishes the
+    ``performance`` section for the results record. The probe subprocess
+    carries its own never-hang budget; a budget breach is a ``hang``.
+    """
+    perf = _load_performance_harness()
+    commits = int(perf.DEFAULT_COMMITS)
+    try:
+        rows = cast("list[dict[str, Any]]", perf.collect_python_rows(commits))
+    except RuntimeError as error:
+        return (
+            [
+                Outcome(
+                    "performance.per-backend-rows",
+                    "fail",
+                    ("AVUI-BCK-022",),
+                    f"python measurement failed: {error}",
+                )
+            ],
+            None,
+        )
+
+    try:
+        rows += cast(
+            "list[dict[str, Any]]", perf.collect_cpp_rows(probe_path, commits)
+        )
+    except RuntimeError as error:
+        status = "hang" if "(hang)" in str(error) else "fail"
+        return (
+            [
+                Outcome(
+                    "performance.per-backend-rows",
+                    status,
+                    ("AVUI-BCK-022",),
+                    f"native performance probe failed: {error}",
+                )
+            ],
+            None,
+        )
+
+    section = cast("dict[str, Any]", perf.build_performance_section(rows, commits))
+    gate = section["gate"]
+    seeded = section["seeded_regression"]
+    untripped = ", ".join(
+        f'{proof["runtime"]}/{proof["backend"]}/{proof["seeded_field"]}'
+        for proof in seeded["proofs"]
+        if not proof["tripped"]
+    )
+    return (
+        [
+            Outcome(
+                "performance.per-backend-rows",
+                "pass" if gate["status"] == "pass" else "fail",
+                ("AVUI-BCK-022",),
+                "; ".join(gate["violations"]),
+            ),
+            Outcome(
+                "performance.seeded-regression",
+                "pass" if seeded["status"] == "pass" else "fail",
+                ("AVUI-BCK-022",),
+                untripped or "every seeded ceiling breach tripped the gate",
+            ),
+        ],
+        section,
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="AVUI portability probe corpus")
     parser.add_argument("--runner", default=None, help="path to avui-run")
     parser.add_argument("--out", default=None, help="write a JSON record here")
+    parser.add_argument(
+        "--perf-probe",
+        default=None,
+        help="path to the native avui_backend_perf_probe binary",
+    )
     args = parser.parse_args()
 
     worktree = Path(__file__).resolve().parents[2]
@@ -711,12 +915,40 @@ def main() -> int:
     outcomes: list[Outcome] = []
     for name, probe in PROBES:
         outcomes.append(probe(runner))
+
+    # BCK-022 stage: per-backend performance rows + the ceiling gate.
+    default_perf_probe = (
+        worktree / "build" / "cpp" / "avui_backend_perf_probe"
+    )
+    perf_probe = (
+        Path(args.perf_probe)
+        if args.perf_probe
+        else default_perf_probe
+    )
+    performance_section: dict[str, Any] | None = None
+    if perf_probe.exists():
+        perf_outcomes, performance_section = run_performance_stage(
+            perf_probe.resolve()
+        )
+        outcomes.extend(perf_outcomes)
+    else:
+        outcomes.append(
+            Outcome(
+                "performance.per-backend-rows",
+                "skip",
+                ("AVUI-BCK-022",),
+                f"native performance probe not built ({perf_probe})",
+            )
+        )
+
     record = {
         "schema": "avui.portability-probe-results/v1",
         "runner": str(runner_path),
         "environment": environment_record(runner_path),
         "outcomes": [o.as_json() for o in outcomes],
     }
+    if performance_section is not None:
+        record["performance"] = performance_section
     text = json.dumps(record, indent=2, sort_keys=True) + "\n"
     if args.out:
         out_path = Path(args.out)

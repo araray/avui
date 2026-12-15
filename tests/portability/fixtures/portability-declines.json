@@ -1,0 +1,21 @@
+{
+  "schema": "avui.portability.declines/v1",
+  "declines": [
+    {
+      "id": "inline-mode",
+      "decision": "D19.11",
+      "row": "PORT-014",
+      "reason": "AVUI's model is full-screen alternate-screen; inline re-enters the shell-scroll model, re-couples rendering to the host prompt (ARCH-008 adjacency), and duplicates what the public API covers — Application.suspend_for hands the terminal to a supervised PTY, reacquires with a full repaint",
+      "revisit_trigger": "a named consumer requires inline chrome alongside a live shell without handoff semantics",
+      "parity": "ptk keeps the inline niche; AVUI cedes it deliberately and says so"
+    },
+    {
+      "id": "web-jupyter",
+      "decision": "D19.11",
+      "row": "PORT-014",
+      "reason": "a browser surface means either a networked server or a _repr_mimebundle_ hook; both conflict with AVUI's no-network degraded-infra stance and its no-side-effect embedding stance. Remote driving is already served by the control plane (avui.control.introspection.v1, avui.control.operations.v1.json) and by headless render-once frames — any consumer can capture without AVUI opening a port",
+      "revisit_trigger": "a consumer shows browser-frame needs headless render-once cannot serve (live input latency under 50 ms)",
+      "parity": "rich keeps Jupyter, textual keeps WebDriver; AVUI cedes both deliberately and says so"
+    }
+  ]
+}

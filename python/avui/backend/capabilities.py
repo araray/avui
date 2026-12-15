@@ -27,6 +27,9 @@ class MouseMode(str, Enum):
     NONE = "none"
     X10 = "x10"
     SGR_1006 = "sgr1006"
+    BUTTON_EVENT_1002 = "button-event-1002"
+    ANY_MOTION_1003 = "any-motion-1003"
+    PIXEL_1016 = "pixel-1016"
 
 
 class KeyboardProtocol(str, Enum):
@@ -42,6 +45,36 @@ class ClipboardMode(str, Enum):
 class AmbiguousWidth(str, Enum):
     NARROW = "narrow"
     WIDE = "wide"
+
+
+@dataclass(frozen=True, slots=True)
+class PixelSize:
+    """Window pixel geometry affirmed only by a parsed ``t`` report."""
+
+    width: int
+    height: int
+
+    def __post_init__(self) -> None:
+        for name, value in (("width", self.width), ("height", self.height)):
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"pixel {name} must be a positive integer")
+
+
+@dataclass(frozen=True, slots=True)
+class SizeCapabilities:
+    """In-band resize (DEC 2048) and pixel-geometry evidence (AVUI-BCK-018)."""
+
+    in_band_resize: bool = False
+    pixel_size: PixelSize | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.in_band_resize) is not bool:
+            raise TypeError("in_band_resize must be a boolean")
+        if self.pixel_size is not None and not isinstance(
+            self.pixel_size,
+            PixelSize,
+        ):
+            raise TypeError("pixel_size must be a PixelSize or None")
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +186,28 @@ def _strings(value: Any, name: str) -> tuple[str, ...]:
     return tuple(value)
 
 
+def _size_capabilities(value: Any) -> SizeCapabilities:
+    """Optional for pre-BCK-018 documents; absent means unaffirmed."""
+
+    root = _mapping(value, "size_capabilities")
+    pixel = root.get("pixel_size")
+    if pixel is None:
+        pixel_size = None
+    else:
+        pixel = _mapping(pixel, "size_capabilities.pixel_size")
+        pixel_size = PixelSize(
+            _integer(pixel.get("width"), "size_capabilities.pixel_size.width"),
+            _integer(pixel.get("height"), "size_capabilities.pixel_size.height"),
+        )
+    return SizeCapabilities(
+        in_band_resize=_boolean(
+            root.get("in_band_resize"),
+            "size_capabilities.in_band_resize",
+        ),
+        pixel_size=pixel_size,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class CapabilityProfile:
     SCHEMA = "avui.caps/v1"
@@ -161,6 +216,7 @@ class CapabilityProfile:
     backend: BackendInfo = BackendInfo()
     terminal: TerminalInfo = TerminalInfo()
     size: Size = Size(80, 24)
+    size_capabilities: SizeCapabilities = SizeCapabilities()
     color: ColorCapabilities = ColorCapabilities()
     attributes: AttributeCapabilities = AttributeCapabilities()
     unicode: UnicodeCapabilities = UnicodeCapabilities()
@@ -174,6 +230,17 @@ class CapabilityProfile:
             "backend": asdict(self.backend),
             "terminal": asdict(self.terminal),
             "size": {"width": self.size.width, "height": self.size.height},
+            "size_capabilities": {
+                "in_band_resize": self.size_capabilities.in_band_resize,
+                "pixel_size": (
+                    None
+                    if self.size_capabilities.pixel_size is None
+                    else {
+                        "width": self.size_capabilities.pixel_size.width,
+                        "height": self.size_capabilities.pixel_size.height,
+                    }
+                ),
+            },
             "color": {
                 "level": self.color.level.value,
                 "no_color": self.color.no_color,
@@ -217,6 +284,7 @@ class CapabilityProfile:
         backend = _mapping(root.get("backend"), "backend")
         terminal = _mapping(root.get("terminal"), "terminal")
         size = _mapping(root.get("size"), "size")
+        size_capabilities_value = root.get("size_capabilities")
         color = _mapping(root.get("color"), "color")
         attributes = _mapping(root.get("attributes"), "attributes")
         unicode_caps = _mapping(root.get("unicode"), "unicode")
@@ -238,6 +306,11 @@ class CapabilityProfile:
                 size=Size(
                     _integer(size.get("width"), "size.width"),
                     _integer(size.get("height"), "size.height"),
+                ),
+                size_capabilities=(
+                    SizeCapabilities()
+                    if size_capabilities_value is None
+                    else _size_capabilities(size_capabilities_value)
                 ),
                 color=ColorCapabilities(
                     _enum(ColorLevel, color.get("level"), "color.level"),

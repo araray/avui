@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -19,13 +20,55 @@ from .capabilities import (
     InputCapabilities,
     KeyboardProtocol,
     MouseMode,
+    PixelSize,
+    SizeCapabilities,
     TerminalInfo,
     UnicodeCapabilities,
 )
 
 
-_PROBE_NAMES = ("da1", "xtversion", "width", "kitty-keyboard")
+_PROBE_NAMES = (
+    "da1",
+    "xtversion",
+    "width",
+    "kitty-keyboard",
+    "modes",
+)
 _MAX_TERMINAL_PROGRAM_BYTES = 256
+
+# The reserved color-level channel (AVUI-BCK-021); the spellings mirror
+# the application `--colors` vocabulary exactly.
+AVUI_COLORS = "AVUI_COLORS"
+_AVUI_COLORS_ECHO_BYTES = 32
+
+
+class AvuiColorsWarning(UserWarning):
+    """One bounded diagnostic for an invalid AVUI_COLORS spelling."""
+
+
+_COLOR_LEVEL_SPELLINGS = {
+    spelling.value: spelling
+    for spelling in (
+        ColorLevel.MONO,
+        ColorLevel.COLORS_8,
+        ColorLevel.COLORS_16,
+        ColorLevel.COLORS_256,
+        ColorLevel.TRUECOLOR,
+    )
+}
+
+
+def parse_avui_colors(value: str) -> ColorLevel | None:
+    """Map one AVUI_COLORS spelling to its level; None when unrecognized."""
+
+    if not isinstance(value, str):
+        raise TypeError("AVUI_COLORS value must be a string")
+    return _COLOR_LEVEL_SPELLINGS.get(value)
+
+
+def _bounded_avui_colors_echo(value: str) -> str:
+    encoded = value.encode("utf-8", "ignore")[:_AVUI_COLORS_ECHO_BYTES]
+    return encoded.decode("utf-8", "ignore")
 
 
 def _optional_bool(value: bool | None, name: str) -> None:
@@ -111,7 +154,10 @@ class ActiveProbeResults:
     keyboard_protocol: KeyboardProtocol | None = None
     synchronized_output: bool | None = None
     hyperlinks: bool | None = None
+    clipboard: bool | None = None
     terminal_program: str | None = None
+    in_band_resize: bool | None = None
+    pixel_size: PixelSize | None = None
 
     def __post_init__(self) -> None:
         if type(self.enabled) is not bool or type(self.cached) is not bool:
@@ -132,8 +178,15 @@ class ActiveProbeResults:
             "emoji_wide",
             "synchronized_output",
             "hyperlinks",
+            "clipboard",
+            "in_band_resize",
         ):
             _optional_bool(getattr(self, name), name)
+        if self.pixel_size is not None and not isinstance(
+            self.pixel_size,
+            PixelSize,
+        ):
+            raise TypeError("pixel_size must be a PixelSize or None")
         if self.ambiguous_width is not None and not isinstance(
             self.ambiguous_width, AmbiguousWidth
         ):
@@ -184,6 +237,11 @@ class DiscoveryOptions:
             raise TypeError("probe_cache_path must be a pathlib.Path or None")
         if type(self.probe_timeout_ms) is not int or self.probe_timeout_ms <= 0:
             raise ValueError("probe_timeout_ms must be a positive integer")
+        if self.probe_timeout_ms > CapabilityProfile.PROBE_TIMEOUT_MS:
+            raise ValueError(
+                "probe_timeout_ms must not exceed "
+                f"{CapabilityProfile.PROBE_TIMEOUT_MS}"
+            )
 
 
 def _locale_is_utf8(value: str) -> bool:
@@ -234,6 +292,7 @@ def apply_bundled_profile(
     attributes = profile.attributes
     input_caps = profile.input
     output = profile.output
+    size_caps = profile.size_capabilities
     if term.startswith(("xterm-256color", "screen-256color", "tmux-256color")):
         known = True
         color = replace(color, level=ColorLevel.COLORS_256)
@@ -270,6 +329,10 @@ def apply_bundled_profile(
             synchronized_output=False,
             clipboard=ClipboardMode.NONE,
         )
+        # Multiplexer terminals swallow in-band resize reports (BCK-018); the
+        # profile stamp keeps the ?2048 enable off regardless of probe
+        # evidence arriving through the pane.
+        size_caps = replace(size_caps, in_band_resize=False, pixel_size=None)
     return (
         replace(
             profile,
@@ -277,6 +340,7 @@ def apply_bundled_profile(
             attributes=attributes,
             input=input_caps,
             output=output,
+            size_capabilities=size_caps,
         ),
         term,
     )
@@ -471,6 +535,7 @@ def discover_profile(
         output = profile.output
         unicode_caps = profile.unicode
         input_caps = profile.input
+        size_caps = profile.size_capabilities
         if probes.cursor_control is not None:
             output = replace(output, cursor_control=probes.cursor_control)
         if probes.emoji_wide is not None:
@@ -492,6 +557,34 @@ def discover_profile(
             )
         if probes.hyperlinks is not None:
             output = replace(output, hyperlinks=probes.hyperlinks)
+        if probes.clipboard is not None and not term.startswith(
+            ("screen", "tmux")
+        ):
+            # BCK-020: OSC52 clipboard is probe-affirmed only, and the
+            # multiplexer stamp stays authoritative (the BCK-018 rule);
+            # the config gate in AnsiVtBackend.initialize keeps it off
+            # unless the application opts in.
+            output = replace(
+                output,
+                clipboard=(
+                    ClipboardMode.OSC52
+                    if probes.clipboard
+                    else ClipboardMode.NONE
+                ),
+            )
+        if term.startswith(("screen", "tmux")):
+            # The multiplexer stamp is authoritative: a pane can forward
+            # replies the outer terminal generated without ever delivering
+            # an in-band report (BCK-018).
+            size_caps = replace(size_caps, in_band_resize=False, pixel_size=None)
+        else:
+            if probes.in_band_resize is not None:
+                size_caps = replace(
+                    size_caps,
+                    in_band_resize=probes.in_band_resize,
+                )
+            if probes.pixel_size is not None:
+                size_caps = replace(size_caps, pixel_size=probes.pixel_size)
         terminal = profile.terminal
         if probes.terminal_program is not None:
             terminal = replace(terminal, program=probes.terminal_program)
@@ -501,6 +594,7 @@ def discover_profile(
             unicode=unicode_caps,
             input=input_caps,
             output=output,
+            size_capabilities=size_caps,
             discovery=replace(profile.discovery, probes=probes.completed),
         )
 
@@ -509,6 +603,7 @@ def discover_profile(
             profile,
             color=replace(profile.color, level=ColorLevel.MONO),
             input=InputCapabilities(),
+            size_capabilities=SizeCapabilities(),
             output=replace(
                 profile.output,
                 cursor_control=False,
@@ -529,11 +624,34 @@ def discover_profile(
         sources.append("probe-cache")
     elif probes.enabled:
         sources.append("active-probe")
-    if options.color_level_override is not None:
+    # AVUI_COLORS feeds the color_level_override slot (AVUI-BCK-021) when
+    # the programmatic slot is free. NO_COLOR outranks it — an explicit
+    # disable beats an explicit enable — and an invalid spelling falls back
+    # to the discovered level with one bounded diagnostic, so discovery
+    # never fails.
+    override_level = options.color_level_override
+    if override_level is None and AVUI_COLORS in environment:
+        parsed_env_level = parse_avui_colors(environment[AVUI_COLORS])
+        if parsed_env_level is None:
+            warnings.warn(
+                "AVUI_COLORS="
+                f"{_bounded_avui_colors_echo(environment[AVUI_COLORS])!r} "
+                "is not one of mono|8|16|256|truecolor; "
+                "using the discovered color level",
+                AvuiColorsWarning,
+                stacklevel=2,
+            )
+        elif profile.color.no_color:
+            pass
+        else:
+            override_level = parsed_env_level
+    if override_level is not None:
+        # Explicit override wins over every discovered layer (Table 5.1);
+        # the override source records that the level was coerced.
         profile = replace(
             profile,
             color=ColorCapabilities(
-                options.color_level_override,
+                override_level,
                 False,
                 profile.color.default_colors,
             ),

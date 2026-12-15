@@ -32,6 +32,7 @@ from .ansi_vt import (
     ReadResult,
     ReadStatus,
     TerminalControl,
+    TerminalSuspension,
     TerminalTransport,
 )
 from .base import BackendError, BackendErrorKind
@@ -48,26 +49,47 @@ _POLL_TIMEOUT_MAX_MS = 2_147_483_647
 _RESIZE_BYTE = b"r"
 _INTERRUPT_BYTE = b"i"
 _QUIT_BYTE = b"q"
+_SUSPEND_BYTE = b"s"
+_CONTINUE_BYTE = b"c"
 
 
 @dataclass(frozen=True, slots=True)
 class PosixTerminalConfig:
+    """POSIX transport policy.
+
+    ``enable_signal_resize`` gates the shared SIGWINCH/SIGINT/SIGQUIT
+    self-pipe machinery. ``allow_terminal_signals`` additionally gates the
+    signal-posed suspension pair SIGTSTP/SIGCONT (AVUI-PORT-012): it is on
+    for interactive POSIX by default and must be off when an embedding host
+    owns suspension itself or in a no-side-effect embedding profile —
+    the handlers are then never installed and stay inert. Windows has no
+    job control: this module is POSIX-only and the Windows transports
+    never see the pair (PORT-012 Windows: N/A).
+    """
+
     enable_signal_resize: bool = True
+    allow_terminal_signals: bool = True
 
     def __post_init__(self) -> None:
         if type(self.enable_signal_resize) is not bool:
             raise TypeError("enable_signal_resize must be a boolean")
+        if type(self.allow_terminal_signals) is not bool:
+            raise TypeError("allow_terminal_signals must be a boolean")
 
 
 _signal_lock = threading.Lock()
-_terminal_owners: dict[tuple[int, int], tuple[int, int]] = {}
+_terminal_owners: dict[tuple[int, int], tuple[int, int, int]] = {}
 _resize_write_fds: tuple[int, ...] = ()
 _control_write_fds: tuple[int, ...] = ()
+_suspend_write_fds: tuple[int, ...] = ()
 _previous_sigwinch: Any = None
 _previous_sigint: Any = None
 _previous_sigquit: Any = None
+_previous_sigtstp: Any = None
+_previous_sigcont: Any = None
 _sigwinch_installed = False
 _control_signals_installed = False
+_suspend_signals_installed = False
 
 
 def _resize_signal_handler(_signum: int, _frame: FrameType | None) -> None:
@@ -87,6 +109,34 @@ def _control_signal_handler(signum: int, _frame: FrameType | None) -> None:
             continue
 
 
+def _suspend_signal_handler(signum: int, _frame: FrameType | None) -> None:
+    # Signal-context work is bounded to one self-pipe byte (AVUI-PORT-012):
+    # the runtime's own thread performs the termios restoration and the
+    # repaint after waking on the pipe.
+    selected = _SUSPEND_BYTE if signum == signal.SIGTSTP else _CONTINUE_BYTE
+    for descriptor in _suspend_write_fds:
+        try:
+            os.write(descriptor, selected)
+        except OSError:
+            continue
+
+
+def _complete_background_stop() -> None:
+    """Hand SIGTSTP to the default disposition and stop until SIGCONT.
+
+    Split from the transport so tests can seam the process-wide stop; the
+    SIGTSTP handler is reinstalled on resume so the pair keeps working
+    across stop/continue cycles.
+    """
+
+    previous = signal.getsignal(signal.SIGTSTP)
+    signal.signal(signal.SIGTSTP, signal.SIG_DFL)
+    try:
+        signal.raise_signal(signal.SIGTSTP)
+    finally:
+        signal.signal(signal.SIGTSTP, cast(Any, previous))
+
+
 def _terminal_identity(descriptor: int) -> tuple[int, int]:
     try:
         info = os.fstat(descriptor)
@@ -102,11 +152,14 @@ def _terminal_identity(descriptor: int) -> tuple[int, int]:
 def _register_signal_pipes(
     resize_write_fd: int,
     control_write_fd: int,
+    suspend_write_fd: int,
     terminal_fd: int,
 ) -> tuple[int, int]:
     global _control_signals_installed, _control_write_fds
     global _previous_sigint, _previous_sigquit, _previous_sigwinch
+    global _previous_sigcont, _previous_sigtstp
     global _resize_write_fds, _sigwinch_installed
+    global _suspend_signals_installed, _suspend_write_fds
     if threading.current_thread() is not threading.main_thread():
         raise BackendError(
             BackendErrorKind.FATAL,
@@ -162,12 +215,50 @@ def _register_signal_pipes(
                     "SIGINT/SIGQUIT handler installation failed",
                 ) from error
             _control_signals_installed = True
-        _terminal_owners[identity] = (resize_write_fd, control_write_fd)
+        if suspend_write_fd >= 0 and not _suspend_signals_installed:
+            try:
+                _previous_sigtstp = signal.getsignal(signal.SIGTSTP)
+                _previous_sigcont = signal.getsignal(signal.SIGCONT)
+                signal.signal(signal.SIGTSTP, _suspend_signal_handler)
+                try:
+                    signal.signal(signal.SIGCONT, _suspend_signal_handler)
+                except BaseException:
+                    signal.signal(signal.SIGTSTP, cast(Any, _previous_sigtstp))
+                    raise
+            except (OSError, ValueError) as error:
+                _previous_sigtstp = None
+                _previous_sigcont = None
+                if not _terminal_owners and _sigwinch_installed:
+                    signal.signal(signal.SIGWINCH, cast(Any, _previous_sigwinch))
+                    _previous_sigwinch = None
+                    _sigwinch_installed = False
+                if not _terminal_owners and _control_signals_installed:
+                    signal.signal(signal.SIGINT, cast(Any, _previous_sigint))
+                    signal.signal(signal.SIGQUIT, cast(Any, _previous_sigquit))
+                    _previous_sigint = None
+                    _previous_sigquit = None
+                    _control_signals_installed = False
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "initialize",
+                    "SIGTSTP/SIGCONT handler installation failed",
+                ) from error
+            _suspend_signals_installed = True
+        _terminal_owners[identity] = (
+            resize_write_fd,
+            control_write_fd,
+            suspend_write_fd,
+        )
         _resize_write_fds = tuple(
             descriptors[0] for descriptors in _terminal_owners.values()
         )
         _control_write_fds = tuple(
             descriptors[1] for descriptors in _terminal_owners.values()
+        )
+        _suspend_write_fds = tuple(
+            descriptors[2]
+            for descriptors in _terminal_owners.values()
+            if descriptors[2] >= 0
         )
     return identity
 
@@ -175,7 +266,9 @@ def _register_signal_pipes(
 def _unregister_signal_pipes(identity: tuple[int, int] | None) -> bool:
     global _control_signals_installed, _control_write_fds
     global _previous_sigint, _previous_sigquit, _previous_sigwinch
+    global _previous_sigcont, _previous_sigtstp
     global _resize_write_fds, _sigwinch_installed
+    global _suspend_signals_installed, _suspend_write_fds
     if identity is None:
         return True
     restored = True
@@ -186,6 +279,11 @@ def _unregister_signal_pipes(identity: tuple[int, int] | None) -> bool:
         )
         _control_write_fds = tuple(
             descriptors[1] for descriptors in _terminal_owners.values()
+        )
+        _suspend_write_fds = tuple(
+            descriptors[2]
+            for descriptors in _terminal_owners.values()
+            if descriptors[2] >= 0
         )
         if not _terminal_owners and _sigwinch_installed:
             try:
@@ -205,6 +303,16 @@ def _unregister_signal_pipes(identity: tuple[int, int] | None) -> bool:
                 _previous_sigint = None
                 _previous_sigquit = None
                 _control_signals_installed = False
+        if not _terminal_owners and _suspend_signals_installed:
+            try:
+                signal.signal(signal.SIGTSTP, cast(Any, _previous_sigtstp))
+                signal.signal(signal.SIGCONT, cast(Any, _previous_sigcont))
+            except (OSError, ValueError):
+                restored = False
+            else:
+                _previous_sigtstp = None
+                _previous_sigcont = None
+                _suspend_signals_installed = False
     return restored
 
 
@@ -278,6 +386,8 @@ class _PosixTerminalTransport:
         self._resize_write_fd = -1
         self._control_read_fd = -1
         self._control_write_fd = -1
+        self._suspend_read_fd = -1
+        self._suspend_write_fd = -1
         self._terminal_identity: tuple[int, int] | None = None
         self._acquired = False
         self._staged_input = bytearray()
@@ -325,9 +435,15 @@ class _PosixTerminalTransport:
             if self._config.enable_signal_resize:
                 self._resize_read_fd, self._resize_write_fd = _create_self_pipe()
                 self._control_read_fd, self._control_write_fd = _create_self_pipe()
+                if self._config.allow_terminal_signals:
+                    (
+                        self._suspend_read_fd,
+                        self._suspend_write_fd,
+                    ) = _create_self_pipe()
                 self._terminal_identity = _register_signal_pipes(
                     self._resize_write_fd,
                     self._control_write_fd,
+                    self._suspend_write_fd,
                     self._input_fd,
                 )
             raw = _raw_attributes(self._saved_termios)
@@ -384,6 +500,8 @@ class _PosixTerminalTransport:
             "_resize_write_fd",
             "_control_read_fd",
             "_control_write_fd",
+            "_suspend_read_fd",
+            "_suspend_write_fd",
         ):
             descriptor = cast(int, getattr(self, name))
             if descriptor >= 0:
@@ -470,6 +588,7 @@ class _PosixTerminalTransport:
                     self,
                     timeout_ms=options.probe_timeout_ms,
                     probe_width=passive.unicode.utf8,
+                    probe_modes=environment.get("TERM_PROGRAM") != "Apple_Terminal",
                 )
                 if run.end_of_input:
                     raise BackendError(
@@ -552,6 +671,8 @@ class _PosixTerminalTransport:
             descriptors.append(self._resize_read_fd)
         if include_resize and self._control_read_fd >= 0:
             descriptors.append(self._control_read_fd)
+        if include_resize and self._suspend_read_fd >= 0:
+            descriptors.append(self._suspend_read_fd)
         poller = select.poll()
         mask = select.POLLIN | select.POLLHUP | select.POLLERR
         for descriptor in descriptors:
@@ -616,6 +737,8 @@ class _PosixTerminalTransport:
             descriptors.add(self._resize_read_fd)
         if self._control_read_fd >= 0:
             descriptors.add(self._control_read_fd)
+        if self._suspend_read_fd >= 0:
+            descriptors.add(self._suspend_read_fd)
         installed: list[int] = []
         try:
             for descriptor in descriptors:
@@ -718,6 +841,69 @@ class _PosixTerminalTransport:
                 if selected == _INTERRUPT_BYTE
                 else TerminalControl.QUIT
             )
+
+    def consume_suspend_notification(self) -> TerminalSuspension:
+        """Drain at most one signal-posed job-control byte (AVUI-PORT-012)."""
+
+        self._require_acquired("suspension signal")
+        if self._suspend_read_fd < 0:
+            return TerminalSuspension.NONE
+        while True:
+            try:
+                selected = os.read(self._suspend_read_fd, 1)
+            except InterruptedError:
+                continue
+            except BlockingIOError:
+                return TerminalSuspension.NONE
+            except OSError as error:
+                if error.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    return TerminalSuspension.NONE
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "suspension signal",
+                    f"suspension self-pipe read failed (errno {error.errno})",
+                ) from error
+            if not selected:
+                return TerminalSuspension.NONE
+            if selected == _SUSPEND_BYTE:
+                return TerminalSuspension.STOP
+            if selected == _CONTINUE_BYTE:
+                return TerminalSuspension.CONTINUE
+            return TerminalSuspension.NONE
+
+    def complete_background_stop(self) -> None:
+        """Stop the process via the default SIGTSTP disposition.
+
+        Runs on the runtime's own thread after ``restore_input``: the
+        process stops inside this call and resumes on SIGCONT, at which
+        point the installed handler has already queued the continue byte.
+        """
+
+        self._require_acquired("suspension stop")
+        _complete_background_stop()
+
+    def reenter_negotiated_input(self) -> None:
+        """Re-apply the negotiated raw input modes after a continue."""
+
+        self._require_acquired("suspension resume")
+        assert self._saved_termios is not None
+        assert self._saved_input_flags is not None
+        try:
+            raw = _raw_attributes(self._saved_termios)
+            termios.tcsetattr(self._input_fd, termios.TCSAFLUSH, raw)
+            fcntl.fcntl(
+                self._input_fd,
+                fcntl.F_SETFL,
+                self._saved_input_flags | os.O_NONBLOCK,
+            )
+        except (OSError, termios.error) as error:
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "suspension resume",
+                f"raw mode re-entry failed: {type(error).__name__}",
+            ) from error
+        self._termios_changed = True
+        self._input_flags_changed = True
 
     def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None:
         if type(focus_events) is not bool or not isinstance(mouse, MouseMode):

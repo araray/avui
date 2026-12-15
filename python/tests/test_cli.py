@@ -2266,7 +2266,11 @@ def test_normalize_expands_imports_and_materializes_defaults(
     assert config.read_text(encoding="utf-8") == original
     assert "imports" not in normalized
     assert normalized["providers"]["metrics/source"]["value"] == 7
-    assert normalized["settings"] == {"target_fps": 45, "unknown_keys": "error"}
+    assert normalized["settings"] == {
+        "target_fps": 45,
+        "unknown_keys": "error",
+        "clipboard_write": "off",
+    }
     button = normalized["views"]["main"]["children"][0]
     assert button["variant"] == "default"
     assert button["disabled"] is False

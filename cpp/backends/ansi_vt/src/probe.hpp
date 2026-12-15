@@ -17,7 +17,8 @@ struct ProbeRun {
 };
 
 ProbeRun run_active_probes(TerminalTransport& terminal, const Clock& clock,
-                           std::int64_t timeout_ms, bool probe_width);
+                           std::int64_t timeout_ms, bool probe_width,
+                           bool probe_modes = false);
 
 std::filesystem::path default_probe_cache_path();
 std::optional<ActiveProbeResults>

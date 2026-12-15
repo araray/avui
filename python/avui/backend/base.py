@@ -60,6 +60,7 @@ class Backend(ABC):
             "commit",
             "set_title",
             "set_input_modes",
+            "write_clipboard",
         }
     )
 
@@ -204,6 +205,15 @@ class Backend(ABC):
 
     @abstractmethod
     def set_input_modes(self, requested: InputModes) -> InputModes: ...
+
+    def write_clipboard(self, text: str) -> bool:
+        """Bounded clipboard write; False (counted by the backend) when
+        the profile does not advertise output.clipboard (BCK-020)."""
+
+        self._assert_writer("backend.write_clipboard")
+        if not isinstance(text, str):
+            raise TypeError("clipboard text must be a string")
+        return False
 
     @property
     @abstractmethod

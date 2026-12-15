@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -28,6 +29,7 @@ from avui.text import sanitize
 from .base import Backend, BackendError, BackendErrorKind, InputModes
 from .capabilities import (
     CapabilityProfile,
+    ClipboardMode,
     KeyboardProtocol,
     MouseMode,
 )
@@ -40,18 +42,40 @@ INPUT_EVENT_CAPACITY = 4096
 TRANSACTION_CAPACITY_BYTES = 8 * 1024 * 1024
 MAX_HYPERLINK_BYTES = 2048
 MAX_TITLE_BYTES = 1024
+MAX_CLIPBOARD_BYTES = 131_072
 MAX_RECOVERABLE_COMMITS = 3
 
 _CSI = b"\x1b["
 _OSC = b"\x1b]"
 _ST = b"\x1b\\"
 _STARTUP = b"\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m"
+_MOUSE_DISABLE = (
+    b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1016l"
+)
+_MODE_REPORT_DISABLE = b"\x1b[?2026l\x1b[?2048l"
 _ROLLBACK = (
-    b"\x1b[?1049l\x1b[?2004l\x1b[?1004l\x1b[?1000l"
-    b"\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[<u\x1b[?2026l"
-    b"\x1b[?7h\x1b[0m"
+    b"\x1b[?1049l\x1b[?2004l\x1b[?1004l"
+    + _MOUSE_DISABLE
+    + b"\x1b[<u"
+    + _MODE_REPORT_DISABLE
+    + b"\x1b[?7h\x1b[0m"
 )
 _CURSOR_SHOW = b"\x1b[?25h"
+
+# Kitty progressive-enhancement flag bits (AVUI-BCK-016): 1 disambiguate
+# escape codes, 8 report all keys as escape codes, 16 report associated text.
+KITTY_FLAG_DISAMBIGUATE = 1
+KITTY_FLAG_REPORT_EVENT_TYPES = 2
+KITTY_FLAG_REPORT_ALTERNATE_KEYS = 4
+KITTY_FLAG_REPORT_ALL_KEYS = 8
+KITTY_FLAG_ASSOCIATED_TEXT = 16
+_KITTY_FLAG_MASK = (
+    KITTY_FLAG_DISAMBIGUATE
+    | KITTY_FLAG_REPORT_EVENT_TYPES
+    | KITTY_FLAG_REPORT_ALTERNATE_KEYS
+    | KITTY_FLAG_REPORT_ALL_KEYS
+    | KITTY_FLAG_ASSOCIATED_TEXT
+)
 
 
 class ReadStatus(str, Enum):
@@ -64,6 +88,14 @@ class TerminalControl(str, Enum):
     NONE = "none"
     INTERRUPT = "interrupt"
     QUIT = "quit"
+
+
+class TerminalSuspension(str, Enum):
+    """Signal-posed job-control observations (AVUI-PORT-012)."""
+
+    NONE = "none"
+    STOP = "stop"
+    CONTINUE = "continue"
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,12 +157,59 @@ class TerminalTransport(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class KeyboardEnhancementPolicy:
+    """Config-scoped kitty progressive-enhancement depth (AVUI-BCK-016).
+
+    ``flags`` is the kitty push bitmask: the default requests
+    disambiguate | report-all | associated text. A downgrade to
+    ``flags=1`` keeps disambiguation only; ``flags=0`` selects LEGACY —
+    no push is ever written. Flags beyond 1 stay gated on the probe-affirmed
+    KeyboardProtocol.KITTY profile.
+    """
+
+    flags: int = (
+        KITTY_FLAG_DISAMBIGUATE
+        | KITTY_FLAG_REPORT_ALL_KEYS
+        | KITTY_FLAG_ASSOCIATED_TEXT
+    )
+    # False drops flag 16 from the push only; the CSI u decoder then ignores
+    # associated-text parameters.
+    allow_associated_text: bool = True
+
+    def __post_init__(self) -> None:
+        if type(self.flags) is not int or not 0 <= self.flags <= _KITTY_FLAG_MASK:
+            raise ValueError(
+                "flags must be a bitmask of the kitty enhancement bits"
+            )
+        if type(self.allow_associated_text) is not bool:
+            raise TypeError("allow_associated_text must be a boolean")
+
+    @property
+    def push_flags(self) -> int:
+        """The flags actually pushed; flag 16 drops when text is disallowed."""
+
+        flags = self.flags
+        if not self.allow_associated_text:
+            flags &= ~KITTY_FLAG_ASSOCIATED_TEXT
+        return flags
+
+    @property
+    def enabled(self) -> bool:
+        """False selects the LEGACY downgrade: enhancement never negotiates on."""
+
+        return self.push_flags != 0
+
+
+@dataclass(frozen=True, slots=True)
 class AnsiVtConfig:
     backend_version: str = "1.0"
     initial_size: Size = Size(80, 24)
     environment: Mapping[str, str] | None = None
     discovery: DiscoveryOptions = DiscoveryOptions()
     normalizer: NormalizerConfig = NormalizerConfig()
+    keyboard_enhancement_policy: KeyboardEnhancementPolicy = (
+        KeyboardEnhancementPolicy()
+    )
     input_chunk_bytes: int = INPUT_CHUNK_BYTES
     max_pending_events: int = INPUT_EVENT_CAPACITY
     max_transaction_bytes: int = TRANSACTION_CAPACITY_BYTES
@@ -138,6 +217,8 @@ class AnsiVtConfig:
     max_title_bytes: int = MAX_TITLE_BYTES
     max_recoverable_commits: int = MAX_RECOVERABLE_COMMITS
     resize_settle_ms: int = RESIZE_SETTLE_MS
+    clipboard_write: str = "off"
+    max_clipboard_bytes: int = MAX_CLIPBOARD_BYTES
 
     def __post_init__(self) -> None:
         if not isinstance(self.backend_version, str) or not self.backend_version:
@@ -148,6 +229,12 @@ class AnsiVtConfig:
             raise TypeError("discovery must be DiscoveryOptions")
         if not isinstance(self.normalizer, NormalizerConfig):
             raise TypeError("normalizer must be a NormalizerConfig")
+        if not isinstance(
+            self.keyboard_enhancement_policy, KeyboardEnhancementPolicy
+        ):
+            raise TypeError(
+                "keyboard_enhancement_policy must be KeyboardEnhancementPolicy"
+            )
         for name, value in (
             ("input_chunk_bytes", self.input_chunk_bytes),
             ("max_pending_events", self.max_pending_events),
@@ -156,9 +243,14 @@ class AnsiVtConfig:
             ("max_title_bytes", self.max_title_bytes),
             ("max_recoverable_commits", self.max_recoverable_commits),
             ("resize_settle_ms", self.resize_settle_ms),
+            ("max_clipboard_bytes", self.max_clipboard_bytes),
         ):
             if type(value) is not int or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
+        if not isinstance(self.clipboard_write, str) or (
+            self.clipboard_write not in ("off", "bounded")
+        ):
+            raise ValueError('clipboard_write must be "off" or "bounded"')
         if self.environment is not None and (
             not isinstance(self.environment, Mapping)
             or any(
@@ -170,7 +262,57 @@ class AnsiVtConfig:
 
 
 def _mouse_disable() -> bytes:
-    return b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l"
+    return _MOUSE_DISABLE
+
+
+_MOUSE_MODE_RANK = {
+    MouseMode.NONE: 0,
+    MouseMode.X10: 1,
+    MouseMode.SGR_1006: 2,
+    MouseMode.BUTTON_EVENT_1002: 3,
+    MouseMode.ANY_MOTION_1003: 4,
+    MouseMode.PIXEL_1016: 5,
+}
+
+
+def _pixel_mouse_affirmed(profile: CapabilityProfile) -> bool:
+    """BCK-019: pixel mouse needs BCK-018's affirmed capabilities."""
+
+    caps = profile.size_capabilities
+    return caps.in_band_resize and caps.pixel_size is not None
+
+
+def _negotiated_mouse(
+    requested: MouseMode,
+    affirmed: MouseMode,
+    profile: CapabilityProfile,
+) -> MouseMode:
+    """Clamp mouse requests to affirmed terminal support (BCK-015/019)."""
+
+    if requested is MouseMode.NONE or affirmed is MouseMode.NONE:
+        return MouseMode.NONE
+    if requested is affirmed:
+        if (
+            requested is MouseMode.PIXEL_1016
+            and not _pixel_mouse_affirmed(profile)
+        ):
+            return MouseMode.SGR_1006
+        return requested
+    if requested is MouseMode.PIXEL_1016:
+        # Unaffirmed pixel request degrades to the D19.1 chain below it.
+        return affirmed
+    if requested in (MouseMode.BUTTON_EVENT_1002, MouseMode.ANY_MOTION_1003):
+        if _MOUSE_MODE_RANK[requested] > _MOUSE_MODE_RANK[affirmed]:
+            # BCK-015: unaffirmed motion requests clamp to SGR_1006 on
+            # SGR-capable terminals and never exceed a weaker affirmed mode.
+            if (
+                _MOUSE_MODE_RANK[affirmed]
+                >= _MOUSE_MODE_RANK[MouseMode.SGR_1006]
+            ):
+                return MouseMode.SGR_1006
+            return affirmed
+        return requested
+    return affirmed
 
 
 def _safe_osc_payload(value: str) -> bool:
@@ -196,23 +338,19 @@ def _truncate_utf8(value: str, limit: int) -> str:
 def _effective_modes(
     requested: InputModes,
     profile: CapabilityProfile,
+    policy: KeyboardEnhancementPolicy,
 ) -> InputModes:
-    mouse = MouseMode.NONE
-    if (
-        requested.mouse is not MouseMode.NONE
-        and profile.input.mouse is not MouseMode.NONE
-    ):
-        mouse = (
-            requested.mouse
-            if requested.mouse is profile.input.mouse
-            else profile.input.mouse
-        )
     return InputModes(
         bracketed_paste=(requested.bracketed_paste and profile.input.bracketed_paste),
         focus_events=requested.focus_events and profile.input.focus_events,
-        mouse=mouse,
+        mouse=_negotiated_mouse(
+            requested.mouse,
+            profile.input.mouse,
+            profile,
+        ),
         keyboard_enhancement=(
             requested.keyboard_enhancement
+            and policy.enabled
             and profile.input.keyboard_protocol is KeyboardProtocol.KITTY
         ),
     )
@@ -244,10 +382,22 @@ class AnsiVtBackend(Backend):
             self._clock,
             f"backend:{backend_name}",
         )
+        policy = self._config.keyboard_enhancement_policy
+        normalizer_config = self._config.normalizer
+        effective_associated_text = (
+            normalizer_config.kitty_associated_text
+            and policy.allow_associated_text
+            and bool(policy.flags & KITTY_FLAG_ASSOCIATED_TEXT)
+        )
+        if effective_associated_text is not normalizer_config.kitty_associated_text:
+            normalizer_config = replace(
+                normalizer_config,
+                kitty_associated_text=effective_associated_text,
+            )
         self._normalizer = InputNormalizer(
             self._clock,
             self._emitter,
-            self._config.normalizer,
+            normalizer_config,
         )
         self._size = self._config.initial_size
         self._profile: CapabilityProfile | None = None
@@ -270,6 +420,7 @@ class AnsiVtBackend(Backend):
         self._commits_succeeded = 0
         self._titles_dropped = 0
         self._hyperlinks_dropped = 0
+        self._clipboard_dropped = 0
         self._input_events_dropped = 0
         self._cleanup_errors = 0
 
@@ -315,6 +466,18 @@ class AnsiVtBackend(Backend):
             if not isinstance(profile, CapabilityProfile):
                 raise TypeError("transport discovery must return CapabilityProfile")
             profile = replace(profile, size=size)
+            if self._config.clipboard_write != "bounded":
+                # BCK-020: the OSC52 producer stays off unless the
+                # application config opts in; the profile then never
+                # advertises a clipboard writer.
+                if profile.output.clipboard is not ClipboardMode.NONE:
+                    profile = replace(
+                        profile,
+                        output=replace(
+                            profile.output,
+                            clipboard=ClipboardMode.NONE,
+                        ),
+                    )
             if environment.get("TERM") == "dumb" or not profile.output.cursor_control:
                 raise BackendError(
                     BackendErrorKind.FATAL,
@@ -327,6 +490,15 @@ class AnsiVtBackend(Backend):
                     "initialize",
                     "terminal setup flush would block",
                 )
+            if profile.size_capabilities.in_band_resize:
+                # BCK-018: the in-band resize enable is one write, only
+                # on probe/profile affirmation. SIGWINCH stays primary.
+                if not self._transport.write_all(b"\x1b[?2048h"):
+                    raise BackendError(
+                        BackendErrorKind.FATAL,
+                        "initialize",
+                        "in-band resize enable would block",
+                    )
             self._profile = profile
             self._size = size
             self._initialized = True
@@ -373,7 +545,9 @@ class AnsiVtBackend(Backend):
             leave.extend(_mouse_disable())
             if self._input_modes.keyboard_enhancement:
                 leave.extend(b"\x1b[<u")
-            leave.extend(b"\x1b]8;;\x1b\\\x1b[?2026l\x1b[?7h\x1b[0m")
+            leave.extend(b"\x1b]8;;\x1b\\")
+            leave.extend(_MODE_REPORT_DISABLE)
+            leave.extend(b"\x1b[?7h\x1b[0m")
             orderly = True
             try:
                 orderly = self._transport.write_all(bytes(leave))
@@ -505,6 +679,38 @@ class AnsiVtBackend(Backend):
             )
             for event in reversed(signalled.events):
                 self._enqueue_priority(event)
+        consume_suspension = getattr(
+            self._transport,
+            "consume_suspend_notification",
+            None,
+        )
+        suspension = (
+            consume_suspension()
+            if callable(consume_suspension)
+            else TerminalSuspension.NONE
+        )
+        if not isinstance(suspension, TerminalSuspension):
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "read",
+                "transport returned an invalid suspension notification",
+            )
+        if suspension is TerminalSuspension.STOP:
+            # Signal-posed stop (AVUI-PORT-012): restore cooked modes on
+            # this thread, hand the process back to the default stop
+            # disposition, and let the continue notification drive the
+            # renegotiation below on the next pump.
+            self._transport.restore_input()
+            complete_background_stop = getattr(
+                self._transport,
+                "complete_background_stop",
+                None,
+            )
+            if callable(complete_background_stop):
+                complete_background_stop()
+            return
+        if suspension is TerminalSuspension.CONTINUE:
+            self._resume_after_terminal_suspension()
         self._settle_resize()
         self._enqueue(self._normalizer.poll_timeouts().events)
         if self._end_of_input_seen or self._events:
@@ -529,6 +735,19 @@ class AnsiVtBackend(Backend):
             ended = self._normalizer.end_of_input()
             self._enqueue(ended.events)
             self._shutdown_requested = ended.shutdown_requested
+
+    def _resume_after_terminal_suspension(self) -> None:
+        """Re-enter negotiated modes and request full damage (AVUI-PORT-012)."""
+
+        reenter = getattr(self._transport, "reenter_negotiated_input", None)
+        if callable(reenter):
+            reenter()
+        self._normalizer.reset()
+        previous_modes = self._input_modes
+        self._input_modes = InputModes()
+        if previous_modes != InputModes():
+            self.set_input_modes(previous_modes)
+        self._full_damage_requested = True
 
     def poll_event(self) -> Event | None:
         self._require_initialized("poll_event")
@@ -791,6 +1010,40 @@ class AnsiVtBackend(Backend):
         if self._title_dirty and self._requested_title is not None:
             self._append(_OSC + b"2;" + self._requested_title.encode("utf-8") + _ST)
 
+    def write_clipboard(self, text: str) -> bool:
+        """Bounded fire-and-forget OSC52 write (BCK-020, D19.6).
+
+        The payload is base64 and never larger than the configured byte
+        bound; truncation counts one drop and still writes the bounded
+        prefix. Non-affirming or disabled targets count one drop and
+        return False with zero bytes on the wire. Never fatal, and no
+        read-back query is ever issued.
+        """
+
+        profile = self._require_initialized("write_clipboard")
+        if not isinstance(text, str):
+            raise TypeError("clipboard text must be a string")
+        if profile.output.clipboard is not ClipboardMode.OSC52:
+            self._clipboard_dropped += 1
+            return False
+        try:
+            encoded = text.encode("utf-8")
+        except UnicodeEncodeError:
+            self._clipboard_dropped += 1
+            return False
+        bounded = encoded
+        if len(encoded) > self._config.max_clipboard_bytes:
+            bounded = _truncate_utf8(
+                text,
+                self._config.max_clipboard_bytes,
+            ).encode("utf-8")
+            self._clipboard_dropped += 1
+        payload = base64.b64encode(bounded)
+        if not self._transport.write_all(_OSC + b"52;c;" + payload + _ST):
+            self._clipboard_dropped += 1
+            return False
+        return True
+
     def _recoverable_failure(self, profile: CapabilityProfile) -> None:
         self._full_damage_requested = True
         self._consecutive_commit_failures += 1
@@ -838,11 +1091,30 @@ class AnsiVtBackend(Backend):
         self._title_dirty = False
         return True
 
+    def _sync_pixel_mouse(
+        self,
+        effective: InputModes,
+        profile: CapabilityProfile,
+    ) -> None:
+        """Keep SGR pixel decoding aligned with the negotiated mode (BCK-019)."""
+
+        pixel_size = profile.size_capabilities.pixel_size
+        if effective.mouse is MouseMode.PIXEL_1016 and pixel_size is not None:
+            self._normalizer.configure_pixel_mouse(
+                pixel_size.width,
+                pixel_size.height,
+                profile.size.width,
+                profile.size.height,
+            )
+        else:
+            self._normalizer.clear_pixel_mouse()
+
     def set_input_modes(self, requested: InputModes) -> InputModes:
         profile = self._require_initialized("set_input_modes")
         if not isinstance(requested, InputModes):
             raise TypeError("requested input modes must be InputModes")
-        effective = _effective_modes(requested, profile)
+        effective = _effective_modes(requested, profile, self._config.keyboard_enhancement_policy)
+        self._sync_pixel_mouse(effective, profile)
         if effective == self._input_modes:
             return effective
         output = bytearray()
@@ -858,8 +1130,29 @@ class AnsiVtBackend(Backend):
                 output.extend(b"\x1b[?1000h")
             elif effective.mouse is MouseMode.SGR_1006:
                 output.extend(b"\x1b[?1000h\x1b[?1006h")
+            elif effective.mouse is MouseMode.BUTTON_EVENT_1002:
+                # BCK-015: the button-event chain.
+                output.extend(b"\x1b[?1000h\x1b[?1002h\x1b[?1006h")
+            elif effective.mouse is MouseMode.ANY_MOTION_1003:
+                # BCK-015: the any-motion chain.
+                output.extend(b"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h")
+            elif effective.mouse is MouseMode.PIXEL_1016:
+                # BCK-019: pixel encoding rides the full D19.1 motion
+                # chain; 1016-ignoring terminals degrade to it silently.
+                output.extend(
+                    b"\x1b[?1000h\x1b[?1002h\x1b[?1003h"
+                    b"\x1b[?1006h\x1b[?1016h"
+                )
         if effective.keyboard_enhancement != self._input_modes.keyboard_enhancement:
-            output.extend(b"\x1b[>1u" if effective.keyboard_enhancement else b"\x1b[<u")
+            # Probe-gated kitty push (AVUI-BCK-016): flags 1|8|16 by
+            # default, the policy's downgrade selects flags 1 or LEGACY
+            # (no push), and the pop stays the protocol's ordered pop.
+            output.extend(
+                f"\x1b[>{self._config.keyboard_enhancement_policy.push_flags}u"
+                .encode("ascii")
+                if effective.keyboard_enhancement
+                else b"\x1b[<u"
+            )
         if output and not self._transport.write_all(bytes(output)):
             return self._input_modes
         self._input_modes = effective
@@ -896,6 +1189,10 @@ class AnsiVtBackend(Backend):
     @property
     def hyperlinks_dropped(self) -> int:
         return self._hyperlinks_dropped
+
+    @property
+    def clipboard_dropped(self) -> int:
+        return self._clipboard_dropped
 
     @property
     def input_events_dropped(self) -> int:

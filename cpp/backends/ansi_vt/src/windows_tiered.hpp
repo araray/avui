@@ -46,6 +46,7 @@ public:
     void hide_cursor() override;
     bool commit() override;
     void set_title(const std::string& title) override;
+    bool write_clipboard(std::string_view text) override;
     InputModes set_input_modes(const InputModes& requested) override;
     const CapabilityProfile& capabilities() const override;
 

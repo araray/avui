@@ -16,6 +16,9 @@ namespace avui::backend::ansi_vt {
 
 enum class ReadStatus : std::uint8_t { Data, WouldBlock, EndOfInput };
 enum class TerminalControl : std::uint8_t { None, Interrupt, Quit };
+// Signal-posed job-control observation (AVUI-PORT-012): POSIX maps
+// SIGTSTP/SIGCONT here; Windows and inert transports never report one.
+enum class TerminalSuspension : std::uint8_t { None, Stop, Continue };
 
 struct ReadResult {
     ReadStatus status = ReadStatus::WouldBlock;
@@ -86,12 +89,30 @@ public:
     // Bytes discarded by a bounded native-input staging buffer. This stays
     // zero for transports that feed the normalizer directly.
     virtual std::uint64_t input_bytes_dropped() const noexcept { return 0; }
+
+    // Signal-posed suspension observation (AVUI-PORT-012). consume drains at
+    // most one SIGTSTP/SIGCONT self-pipe byte; complete_background_stop runs
+    // on the runtime's own thread after restore_input — it hands SIGTSTP to
+    // the default disposition and the process stops inside the call; and
+    // reenter_negotiated_input re-applies raw attributes after the continue.
+    // The default no-op keeps fake transports, Windows, and signal-disabled
+    // embeddings inert; only the POSIX transport overrides them.
+    virtual TerminalSuspension consume_suspend_notification() {
+        return TerminalSuspension::None;
+    }
+    virtual void complete_background_stop() {}
+    virtual void reenter_negotiated_input() {}
 };
 
 // Production transport for the current platform. The factory is inert; no
 // terminal state changes until acquire(). POSIX supplies termios/self-pipe
 // handling; Windows supplies Console VT modes/events and bounded waits.
+// The allow_terminal_signals overload (AVUI-PORT-012) gates the POSIX
+// SIGTSTP/SIGCONT pair; the Windows transport has no job control and
+// ignores the flag.
 std::unique_ptr<TerminalTransport> make_native_terminal_transport();
+std::unique_ptr<TerminalTransport>
+make_native_terminal_transport(bool allow_terminal_signals);
 
 // Explicit POSIX factory retained for embedding/tests on POSIX systems.
 #ifndef _WIN32

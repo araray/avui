@@ -48,6 +48,10 @@ struct NormalizerConfig {
     // Bound on a single incomplete escape sequence held in the pending
     // buffer; longer garbage is discarded byte-wise (P-7).
     std::size_t max_sequence_bytes = 64;
+    // BCK-016: decode the kitty CSI u associated-text parameter only
+    // while the flag-16 push is in force; the backend derives this from
+    // its KeyboardEnhancementPolicy before constructing the normalizer.
+    bool kitty_associated_text = true;
 };
 
 struct NormalizeResult {
@@ -78,6 +82,15 @@ class InputNormalizer {
     // then request shutdown.
     NormalizeResult end_of_input();
 
+    // BCK-019: decode SGR mouse coordinates as pixels clamped to the
+    // reported geometry; the backend re-affirms this at every mode
+    // negotiation. All four dimensions must be positive integers.
+    void configure_pixel_mouse(std::int64_t pixel_width,
+                              std::int64_t pixel_height,
+                              std::int64_t columns, std::int64_t rows);
+    // Return SGR mouse decoding to cell coordinates (BCK-019).
+    void clear_pixel_mouse() noexcept;
+
     // Discard every partially decoded input unit. Managed terminal
     // suspension calls this before reacquisition so a pre-suspend ESC,
     // paste, or UTF-8 prefix can never combine with post-resume bytes.
@@ -89,6 +102,7 @@ class InputNormalizer {
         paste_buf_.clear();
         paste_received_ = 0;
         paste_truncated_ = false;
+        pixel_bounds_.reset();
     }
 
     // True while a lone ESC or an incomplete sequence is held.
@@ -117,6 +131,8 @@ class InputNormalizer {
         int button = 0;   // raw button/modifier bits
         int x = 0, y = 0; // 0-based cell position
         bool mouse_release = false;
+        // BCK-019: 0-based pixel position; -1 when not decoded.
+        int pixel_x = -1, pixel_y = -1;
     };
 
     Step decode_step(std::string_view buf) const;
@@ -145,6 +161,16 @@ class InputNormalizer {
     std::string paste_buf_;
     std::size_t paste_received_ = 0; // total bytes before capping
     bool paste_truncated_ = false;
+
+    // BCK-019: reported pixel geometry for SGR pixel decoding; nullopt
+    // keeps SGR decoding in cell coordinates.
+    struct PixelBounds {
+        std::int64_t pixel_width = 0;
+        std::int64_t pixel_height = 0;
+        std::int64_t columns = 0;
+        std::int64_t rows = 0;
+    };
+    std::optional<PixelBounds> pixel_bounds_;
 };
 
 } // namespace avui::input

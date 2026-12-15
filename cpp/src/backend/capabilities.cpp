@@ -81,6 +81,12 @@ const char* mouse_mode_name(MouseMode m) {
         return "x10";
     case MouseMode::Sgr1006:
         return "sgr1006";
+    case MouseMode::ButtonEvent1002:
+        return "button-event-1002";
+    case MouseMode::AnyMotion1003:
+        return "any-motion-1003";
+    case MouseMode::Pixel1016:
+        return "pixel-1016";
     }
     return "none";
 }
@@ -94,6 +100,15 @@ MouseMode mouse_mode_from_name(const std::string& s) {
     }
     if (s == "sgr1006") {
         return MouseMode::Sgr1006;
+    }
+    if (s == "button-event-1002") {
+        return MouseMode::ButtonEvent1002;
+    }
+    if (s == "any-motion-1003") {
+        return MouseMode::AnyMotion1003;
+    }
+    if (s == "pixel-1016") {
+        return MouseMode::Pixel1016;
     }
     fail("unknown input.mouse '" + s + "'");
 }
@@ -187,6 +202,13 @@ nlohmann::json CapabilityProfile::to_json() const {
           {"profile", terminal.profile},
           {"cache_key", terminal.cache_key}}},
         {"size", {{"width", size.width}, {"height", size.height}}},
+        {"size_capabilities",
+         {{"in_band_resize", size_capabilities.in_band_resize},
+          {"pixel_size",
+           size_capabilities.pixel_size
+               ? nlohmann::json{{"width", size_capabilities.pixel_size->width},
+                                 {"height", size_capabilities.pixel_size->height}}
+               : nlohmann::json(nullptr)}}},
         {"color",
          {{"level", color_level_name(color.level)},
           {"no_color", color.no_color},
@@ -240,6 +262,22 @@ CapabilityProfile CapabilityProfile::from_json(const nlohmann::json& j) try {
     const auto& s = j.at("size");
     p.size = Size{static_cast<std::int32_t>(require_int(s, "width")),
                   static_cast<std::int32_t>(require_int(s, "height"))};
+    // BCK-018: optional for backward replay compatibility — recorded
+    // seeds embed caps/v1 documents predating the field.
+    if (j.contains("size_capabilities")) {
+        const auto& sc = j.at("size_capabilities");
+        p.size_capabilities.in_band_resize = require_bool(sc, "in_band_resize");
+        const auto& ps = sc.at("pixel_size");
+        if (ps.is_object()) {
+            PixelSize parsed{require_int(ps, "width"), require_int(ps, "height")};
+            if (parsed.width <= 0 || parsed.height <= 0) {
+                fail("size_capabilities.pixel_size must be positive");
+            }
+            p.size_capabilities.pixel_size = parsed;
+        } else if (!ps.is_null()) {
+            fail("size_capabilities.pixel_size must be an object or null");
+        }
+    }
     const auto& c = j.at("color");
     p.color.level = color_level_from_name(require_string(c, "level"));
     p.color.no_color = require_bool(c, "no_color");
@@ -305,6 +343,67 @@ CapabilityProfile CapabilityProfile::deserialize(const std::string& bytes) {
 
 // --- Discovery (AVUI-BCK-007) ---
 
+namespace detail {
+std::function<void(std::string_view)> avui_colors_diagnostic_sink;
+} // namespace detail
+
+std::optional<ColorLevel> parse_avui_colors(std::string_view value) {
+    if (value == "mono") {
+        return ColorLevel::Mono;
+    }
+    if (value == "8") {
+        return ColorLevel::Colors8;
+    }
+    if (value == "16") {
+        return ColorLevel::Colors16;
+    }
+    if (value == "256") {
+        return ColorLevel::Colors256;
+    }
+    if (value == "truecolor") {
+        return ColorLevel::TrueColor;
+    }
+    return std::nullopt;
+}
+
+namespace {
+
+// BCK-021: bound the echoed spelling to 32 bytes without ever splitting a
+// UTF-8 sequence (mirrors the Python decode bound).
+std::string bounded_avui_colors_echo(std::string_view value) {
+    constexpr std::size_t kMaxEchoBytes = 32;
+    if (value.size() <= kMaxEchoBytes) {
+        return std::string(value);
+    }
+    std::string_view truncated = value.substr(0, kMaxEchoBytes);
+    while (!truncated.empty()) {
+        const unsigned char last =
+            static_cast<unsigned char>(truncated.back());
+        if ((last & 0xC0) == 0x80) {
+            truncated.remove_suffix(1); // continuation byte: sequence was cut
+            continue;
+        }
+        if (last >= 0xC0) {
+            truncated.remove_suffix(1); // lead byte whose tail was cut
+        }
+        break;
+    }
+    return std::string(truncated);
+}
+
+void report_avui_colors_diagnostic(std::string_view value) {
+    if (!detail::avui_colors_diagnostic_sink) {
+        return;
+    }
+    const std::string message =
+        "AVUI_COLORS='" + bounded_avui_colors_echo(value) +
+        "' is not one of mono|8|16|256|truecolor; "
+        "using the discovered color level";
+    detail::avui_colors_diagnostic_sink(message);
+}
+
+} // namespace
+
 EnvHints EnvHints::from_process_env() {
     EnvHints hints;
     if (const char* v = std::getenv("TERM")) {
@@ -332,6 +431,11 @@ EnvHints EnvHints::from_process_env() {
         const std::string value(v);
         hints.clicolor_force = !value.empty() && value != "0";
     }
+    // BCK-021: capture the reserved channel whenever it is set — an empty
+    // spelling stays present and surfaces as the invalid diagnostic.
+    if (const char* v = std::getenv("AVUI_COLORS")) {
+        hints.avui_colors = v;
+    }
     return hints;
 }
 
@@ -353,6 +457,8 @@ std::optional<std::string> apply_bundled_profile(CapabilityProfile& profile,
         profile.color.level = ColorLevel::Mono;
         profile.output.cursor_control = false;
         profile.output.title = false;
+        profile.size_capabilities.in_band_resize = false;
+        profile.size_capabilities.pixel_size.reset();
         return std::string("dumb");
     }
     if (starts_with("xterm-256color") || starts_with("screen-256color") ||
@@ -386,6 +492,10 @@ std::optional<std::string> apply_bundled_profile(CapabilityProfile& profile,
         // rather than discovering it by corruption.
         profile.output.synchronized_output = false;
         profile.output.clipboard = ClipboardMode::None;
+        // BCK-018: the pane swallows in-band resize reports; the stamp
+        // keeps the ?2048 enable off regardless of probe evidence.
+        profile.size_capabilities.in_band_resize = false;
+        profile.size_capabilities.pixel_size.reset();
     }
     return term;
 }
@@ -397,6 +507,11 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
     profile.size = request.size;
 
     const EnvHints& env = request.env;
+    const std::string term = env.term.value_or("");
+    // Multiplexer panes (§5.1.6): their profile stamp is authoritative over
+    // any probe evidence arriving through the pane.
+    const bool multiplexer = term.rfind("screen", 0) == 0 ||
+                             term.rfind("tmux", 0) == 0;
     if (env.term.has_value()) {
         profile.terminal.term = *env.term;
         profile.terminal.cache_key = *env.term;
@@ -407,6 +522,12 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
     if (request.probe_timeout_ms <= 0) {
         throw std::invalid_argument(
             "avui::backend::discover_profile: probe timeout must be positive");
+    }
+    // BCK-017: the probe budget never exceeds 100 ms.
+    if (request.probe_timeout_ms > CapabilityProfile::kProbeTimeoutMs) {
+        throw std::invalid_argument(
+            "avui::backend::discover_profile: probe timeout must stay "
+            "within the 100 ms budget");
     }
     profile.discovery.probe_timeout_ms = request.probe_timeout_ms;
 
@@ -517,8 +638,29 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
         assign_if(request.probes.synchronized_output,
                   profile.output.synchronized_output);
         assign_if(request.probes.hyperlinks, profile.output.hyperlinks);
+        if (request.probes.clipboard.has_value() && !multiplexer) {
+            // BCK-020: OSC52 clipboard is probe-affirmed only, and the
+            // multiplexer stamp stays authoritative (the BCK-018 rule); the
+            // config gate in AnsiVtBackend::initialize keeps it off unless
+            // the application opts in.
+            profile.output.clipboard = *request.probes.clipboard
+                                          ? ClipboardMode::Osc52
+                                          : ClipboardMode::None;
+        }
         if (request.probes.terminal_program.has_value()) {
             profile.terminal.program = *request.probes.terminal_program;
+        }
+        // BCK-017/018: the DECRQSS replies and the window report land in
+        // size_capabilities; the multiplexer stamp stays authoritative.
+        if (multiplexer) {
+            profile.size_capabilities.in_band_resize = false;
+            profile.size_capabilities.pixel_size.reset();
+        } else {
+            assign_if(request.probes.in_band_resize,
+                      profile.size_capabilities.in_band_resize);
+            if (request.probes.pixel_size.has_value()) {
+                profile.size_capabilities.pixel_size = *request.probes.pixel_size;
+            }
         }
         profile.discovery.probes = request.probes.completed;
     }
@@ -535,6 +677,8 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
         profile.input.bracketed_paste = false;
         profile.input.keyboard_protocol = KeyboardProtocol::Legacy;
         profile.output.synchronized_output = false;
+        profile.size_capabilities.in_band_resize = false;
+        profile.size_capabilities.pixel_size.reset();
     }
 
     // Publish sources in the normative layer order independent of the merge
@@ -554,9 +698,25 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
         push_source(profile.discovery.sources, "active-probe");
     }
 
-    // Explicit override wins over every discovered layer (Table 5.1).
-    if (request.color_level_override.has_value()) {
-        profile.color.level = *request.color_level_override;
+    // AVUI_COLORS feeds the color_level_override slot (AVUI-BCK-021) when
+    // the programmatic slot is free. NO_COLOR outranks it — an explicit
+    // disable beats an explicit enable — and an invalid spelling falls
+    // back to the discovered level with one bounded diagnostic, so
+    // discovery never fails.
+    std::optional<ColorLevel> override_level = request.color_level_override;
+    if (!override_level.has_value() && env.avui_colors.has_value()) {
+        const std::optional<ColorLevel> parsed_env_level =
+            parse_avui_colors(*env.avui_colors);
+        if (!parsed_env_level.has_value()) {
+            report_avui_colors_diagnostic(*env.avui_colors);
+        } else if (!profile.color.no_color) {
+            override_level = parsed_env_level;
+        }
+    }
+    if (override_level.has_value()) {
+        // Explicit override wins over every discovered layer (Table 5.1);
+        // the override source records that the level was coerced.
+        profile.color.level = *override_level;
         profile.color.no_color = false;
         push_source(profile.discovery.sources, "override");
     }

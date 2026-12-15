@@ -147,6 +147,23 @@ def test_kitty_keyboard_text_keys_associated_text_repeat_and_release() -> None:
     assert harness.feed(b"\x1b[55296u") == ()
 
 
+def test_kitty_associated_text_flag_gates_the_text_parameter() -> None:
+    # AVUI-BCK-016: the associated-text parameter only decodes while the
+    # flag-16 push is in force; with the flag off the same bytes decode as
+    # an ordinary kitty key report.
+    normalizer, _clock = configured(NormalizerConfig(kitty_associated_text=False))
+    event = normalizer.feed(b"\x1b[97;5;97u").events[0]
+    assert event.type == "input.key.pressed"
+    assert event.payload["key"] == "Ctrl+A"
+    event = normalizer.feed(b"\x1b[101;1;101:769u").events[0]
+    assert event.type == "input.text" and event.payload["text"] == "e"
+    harness = Harness()
+    event = harness.feed(b"\x1b[97;5;97u")[0]
+    assert event.type == "input.text" and event.payload["text"] == "a"
+    with pytest.raises(TypeError):
+        NormalizerConfig(kitty_associated_text=1)  # type: ignore[arg-type]
+
+
 def test_escape_disambiguation_alt_chords_and_late_xtversion() -> None:
     harness = Harness()
     assert harness.feed(b"\x1b") == ()
@@ -235,3 +252,41 @@ def test_end_of_input_flushes_held_escape_and_requests_shutdown() -> None:
     result = harness.normalizer.end_of_input()
     assert result.shutdown_requested is True
     assert result.events[0].payload["key"] == "Esc"
+
+
+def test_pixel_mouse_configuration_validates_clamps_and_resets() -> None:
+    harness = Harness()
+    with pytest.raises(ValueError):
+        harness.normalizer.configure_pixel_mouse(0, 600, 80, 24)
+    with pytest.raises(ValueError):
+        harness.normalizer.configure_pixel_mouse(800, 600, 80, 0)
+    with pytest.raises(ValueError):
+        harness.normalizer.configure_pixel_mouse(800.0, 600, 80, 24)
+
+    harness.normalizer.configure_pixel_mouse(800, 600, 80, 24)
+    event = harness.feed(b"\x1b[<0;400;300M")[0]
+    assert event.type == "input.mouse.pressed"
+    assert (event.payload["x"], event.payload["y"]) == (39, 11)
+    assert event.payload["pixel"] == {"x": 399, "y": 299}
+
+    # Off-size reports clamp to the reported geometry (BCK-019).
+    event = harness.feed(b"\x1b[<0;9999;9999M")[0]
+    assert (event.payload["x"], event.payload["y"]) == (79, 23)
+    assert event.payload["pixel"] == {"x": 799, "y": 599}
+
+    # Motion coalescing keeps the pixel payload of the surviving event.
+    events = harness.feed(b"\x1b[<35;10;10M\x1b[<35;900;900M")
+    assert len(events) == 1
+    assert events[0].payload["pixel"] == {"x": 799, "y": 599}
+    assert events[0].payload["x"] == 79
+
+    harness.normalizer.clear_pixel_mouse()
+    event = harness.feed(b"\x1b[<0;400;300M")[0]
+    assert (event.payload["x"], event.payload["y"]) == (399, 299)
+    assert "pixel" not in event.payload
+
+    # reset() drops pixel bounds with the rest of the decoder state.
+    harness.normalizer.configure_pixel_mouse(800, 600, 80, 24)
+    harness.normalizer.reset()
+    event = harness.feed(b"\x1b[<0;400;300M")[0]
+    assert "pixel" not in event.payload

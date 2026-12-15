@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
+#include <cstring>
 #include <cstdlib>
 #include <memory>
 #include <optional>
@@ -10,8 +13,10 @@
 #include <vector>
 
 #include <fcntl.h>
+#include <poll.h>
 #include <pty.h>
 #include <sys/ioctl.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -81,10 +86,140 @@ private:
 volatile std::sig_atomic_t g_previous_handler_called = 0;
 volatile std::sig_atomic_t g_previous_interrupt_called = 0;
 volatile std::sig_atomic_t g_previous_quit_called = 0;
+volatile std::sig_atomic_t g_previous_stop_called = 0;
+volatile std::sig_atomic_t g_previous_continue_called = 0;
 
 void previous_resize_handler(int) { g_previous_handler_called = 1; }
 void previous_interrupt_handler(int) { g_previous_interrupt_called = 1; }
 void previous_quit_handler(int) { g_previous_quit_called = 1; }
+void previous_stop_handler(int) { g_previous_stop_called = 1; }
+void previous_continue_handler(int) { g_previous_continue_called = 1; }
+
+// PORT-012 test seam: records the stop handoff without really stopping.
+volatile std::sig_atomic_t g_stop_hook_calls = 0;
+void recording_stop_hook() { ++g_stop_hook_calls; }
+
+class StopHookGuard {
+public:
+    explicit StopHookGuard(PosixBackgroundStopHook hook) {
+        previous_ = set_posix_background_stop_hook(hook);
+    }
+    ~StopHookGuard() { (void)set_posix_background_stop_hook(previous_); }
+    StopHookGuard(const StopHookGuard&) = delete;
+    StopHookGuard& operator=(const StopHookGuard&) = delete;
+
+private:
+    PosixBackgroundStopHook previous_ = nullptr;
+};
+
+// Bounded marker read: appends until `needle` shows up or the deadline
+// passes; never blocks unboundedly and never splits a read on EINTR.
+std::string read_bounded(int fd, std::string_view needle, int timeout_ms) {
+    const int flags = ::fcntl(fd, F_GETFL);
+    if (flags >= 0) {
+        (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    }
+    std::string observed;
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeout_ms);
+    char buffer[4096];
+    while (observed.find(needle) == std::string::npos) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            ADD_FAILURE() << "marker " << needle
+                           << " never arrived: " << observed;
+            break;
+        }
+        const ssize_t count = ::read(fd, buffer, sizeof(buffer));
+        if (count > 0) {
+            observed.append(buffer, static_cast<std::size_t>(count));
+            continue;
+        }
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            struct pollfd descriptor {};
+            descriptor.fd = fd;
+            descriptor.events = POLLIN;
+            const int remaining = static_cast<int>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    deadline - now)
+                    .count());
+            (void)::poll(&descriptor, 1, std::max(remaining, 0));
+            continue;
+        }
+        ADD_FAILURE() << "pty closed before " << needle
+                      << " arrived: " << observed;
+        break;
+    }
+    return observed;
+}
+
+// Bounded waitpid: polls with WNOHANG until the deadline, then kills. The
+// final blocking wait is safe because the child is dead by then.
+int reap_bounded(pid_t pid, int timeout_ms) {
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeout_ms);
+    while (std::chrono::steady_clock::now() < deadline) {
+        int status = 0;
+        const pid_t reaped = ::waitpid(pid, &status, WNOHANG);
+        if (reaped == pid) {
+            return status;
+        }
+        if (reaped < 0 && errno == ECHILD) {
+            return 0;
+        }
+        struct pollfd idle {};
+        (void)::poll(&idle, 0, 2);
+    }
+    (void)::kill(pid, SIGKILL);
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    return status;
+}
+
+// Forked-relay cleanup: the worker dies first — killing the relay alone
+// would orphan the worker's process group and let it linger. SIGCONT
+// precedes SIGKILL so a still-stopped worker wakes before the kill.
+class ChildCleanup {
+public:
+    explicit ChildCleanup(pid_t relay_pid) : relay_pid_(relay_pid) {}
+    ~ChildCleanup() {
+        if (worker_pid_ > 0) {
+            for (int signal_number : {SIGCONT, SIGKILL}) {
+                if (::killpg(worker_pid_, signal_number) != 0 &&
+                    errno == ESRCH) {
+                    break;
+                }
+            }
+        }
+        if (relay_pid_ > 0) {
+            for (int signal_number : {SIGCONT, SIGKILL}) {
+                if (::kill(relay_pid_, signal_number) != 0 &&
+                    errno == ESRCH) {
+                    break;
+                }
+            }
+            int status = 0;
+            while (::waitpid(relay_pid_, &status, 0) < 0 && errno == EINTR) {
+            }
+        }
+    }
+    ChildCleanup(const ChildCleanup&) = delete;
+    ChildCleanup& operator=(const ChildCleanup&) = delete;
+
+    void set_worker_pid(pid_t pid) { worker_pid_ = pid; }
+    void disarm() {
+        worker_pid_ = 0;
+        relay_pid_ = 0;
+    }
+
+private:
+    pid_t worker_pid_ = 0;
+    pid_t relay_pid_ = 0;
+};
 
 std::string drain_fd(int fd) {
     const int flags = ::fcntl(fd, F_GETFL);
@@ -541,6 +676,409 @@ TEST(PosixTerminalTransport, RuntimeSessionOwnsRealPtyLoopAndRestoration) {
     EXPECT_EQ(after.c_oflag, before.c_oflag);
     EXPECT_EQ(after.c_cflag, before.c_cflag);
     EXPECT_EQ(after.c_lflag, before.c_lflag);
+}
+
+TEST(PosixTerminalTransport, SuspendSignalsQueueInOrderAndRestoreHostHandlers) {
+    PtyPair pty;
+    struct sigaction stop_action {};
+    stop_action.sa_handler = previous_stop_handler;
+    ::sigemptyset(&stop_action.sa_mask);
+    struct sigaction continue_action {};
+    continue_action.sa_handler = previous_continue_handler;
+    ::sigemptyset(&continue_action.sa_mask);
+    struct sigaction original_stop {};
+    struct sigaction original_continue {};
+    ASSERT_EQ(::sigaction(SIGTSTP, &stop_action, &original_stop), 0);
+    ASSERT_EQ(::sigaction(SIGCONT, &continue_action, &original_continue), 0);
+
+    auto terminal =
+        make_posix_terminal_transport_for_fds(pty.slave(), pty.slave());
+    terminal->acquire();
+    EXPECT_EQ(terminal->consume_suspend_notification(),
+              TerminalSuspension::None);
+    ASSERT_EQ(::raise(SIGTSTP), 0);
+    ASSERT_EQ(::raise(SIGCONT), 0);
+    EXPECT_TRUE(terminal->wait_for_activity(20));
+    EXPECT_EQ(terminal->consume_suspend_notification(),
+              TerminalSuspension::Stop);
+    EXPECT_EQ(terminal->consume_suspend_notification(),
+              TerminalSuspension::Continue);
+    EXPECT_EQ(terminal->consume_suspend_notification(),
+              TerminalSuspension::None);
+    EXPECT_EQ(g_previous_stop_called, 0);
+    EXPECT_EQ(g_previous_continue_called, 0);
+
+    terminal->release();
+    ASSERT_EQ(::raise(SIGTSTP), 0);
+    ASSERT_EQ(::raise(SIGCONT), 0);
+    EXPECT_EQ(g_previous_stop_called, 1);
+    EXPECT_EQ(g_previous_continue_called, 1);
+    EXPECT_EQ(::sigaction(SIGTSTP, &original_stop, nullptr), 0);
+    EXPECT_EQ(::sigaction(SIGCONT, &original_continue, nullptr), 0);
+    g_previous_stop_called = 0;
+    g_previous_continue_called = 0;
+}
+
+TEST(PosixTerminalTransport, AllowTerminalSignalsFalseKeepsThePairInert) {
+    // PORT-012: allow_terminal_signals=false registers the slot with a
+    // -1 suspend fd, so the pair never installs and host handlers keep
+    // firing — the no-side-effect embedding shape.
+    PtyPair pty;
+    struct sigaction stop_action {};
+    stop_action.sa_handler = previous_stop_handler;
+    ::sigemptyset(&stop_action.sa_mask);
+    struct sigaction continue_action {};
+    continue_action.sa_handler = previous_continue_handler;
+    ::sigemptyset(&continue_action.sa_mask);
+    struct sigaction original_stop {};
+    struct sigaction original_continue {};
+    ASSERT_EQ(::sigaction(SIGTSTP, &stop_action, &original_stop), 0);
+    ASSERT_EQ(::sigaction(SIGCONT, &continue_action, &original_continue), 0);
+
+    auto terminal =
+        make_posix_terminal_transport_for_fds(pty.slave(), pty.slave(),
+                                              /*allow_terminal_signals=*/false);
+    terminal->acquire();
+    ASSERT_EQ(::raise(SIGTSTP), 0);
+    ASSERT_EQ(::raise(SIGCONT), 0);
+    EXPECT_EQ(g_previous_stop_called, 1);
+    EXPECT_EQ(g_previous_continue_called, 1);
+    EXPECT_EQ(terminal->consume_suspend_notification(),
+              TerminalSuspension::None);
+    terminal->release();
+    EXPECT_EQ(::sigaction(SIGTSTP, &original_stop, nullptr), 0);
+    EXPECT_EQ(::sigaction(SIGCONT, &original_continue, nullptr), 0);
+    g_previous_stop_called = 0;
+    g_previous_continue_called = 0;
+}
+
+TEST(PosixTerminalTransport, ReleasedTransportLeavesSuspensionWithPreviousHandler) {
+    PtyPair pty;
+    struct sigaction stop_action {};
+    stop_action.sa_handler = previous_stop_handler;
+    ::sigemptyset(&stop_action.sa_mask);
+    struct sigaction original_stop {};
+    ASSERT_EQ(::sigaction(SIGTSTP, &stop_action, &original_stop), 0);
+
+    auto terminal =
+        make_posix_terminal_transport_for_fds(pty.slave(), pty.slave());
+    terminal->acquire();
+    terminal->release();
+    ASSERT_EQ(::raise(SIGTSTP), 0);
+    EXPECT_EQ(g_previous_stop_called, 1);
+    EXPECT_THROW(terminal->consume_suspend_notification(), BackendError);
+    EXPECT_EQ(::sigaction(SIGTSTP, &original_stop, nullptr), 0);
+    g_previous_stop_called = 0;
+}
+
+TEST(PosixTerminalTransport, NonKittyPtyReceivesNoKittyPush) {
+    // BCK-016 over a real PTY: without probe evidence the profile stays
+    // LEGACY and set_input_modes writes no kitty push or pop, ever.
+    ScopedTerm term("xterm-256color");
+    PtyPair pty(10, 3);
+    VirtualClock clock;
+    std::uint64_t sequence = 0;
+    AnsiVtBackend::Config config;
+    EnvHints env;
+    env.term = "xterm-256color";
+    env.lang = "C.UTF-8";
+    config.environment = env;
+    AnsiVtBackend backend(
+        make_posix_terminal_transport_for_fds(pty.slave(), pty.slave()),
+        clock, [&sequence] { return ++sequence; }, config);
+    EXPECT_EQ(backend.initialize().input.keyboard_protocol,
+              KeyboardProtocol::Legacy);
+    (void)drain_fd(pty.master());
+
+    InputModes requested;
+    requested.bracketed_paste = true;
+    requested.focus_events = true;
+    requested.mouse = MouseMode::Sgr1006;
+    requested.keyboard_enhancement = true;
+    EXPECT_FALSE(backend.set_input_modes(requested).keyboard_enhancement);
+    const std::string drained = drain_fd(pty.master());
+    EXPECT_NE(drained.find("\x1b[?2004h"), std::string::npos);
+    EXPECT_EQ(drained.find("\x1b[>"), std::string::npos);
+    EXPECT_EQ(drained.find("\x1b[<u"), std::string::npos);
+    backend.shutdown();
+}
+
+TEST(PosixTerminalTransport, StopPumpRestoresCookedAndContinueRenegotiates) {
+    // AVUI-PORT-012 in-process leg: the stop pump restores cooked modes,
+    // hands the stop to the seamed default disposition, and returns before
+    // reading input; the continue pump renegotiates raw modes, re-pushes
+    // the negotiated set, and requests full damage. The C++ POSIX
+    // transport feeds the normalizer directly — there is no Python-style
+    // staging buffer, and both restore_input() and the re-entry flush
+    // pending input (TCSAFLUSH), so bytes queued across the cycle
+    // cannot survive; fresh input is written after the renegotiation.
+    // setupterm() reads the process TERM, so the transport's terminfo
+    // layer needs xterm-256color in the environment to affirm cursor
+    // addressing (the config EnvHints alone do not reach setupterm).
+    ScopedTerm term("xterm-256color");
+    PtyPair pty(10, 3);
+    struct termios cooked_before {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &cooked_before), 0);
+    StopHookGuard guard(recording_stop_hook);
+
+    VirtualClock clock;
+    std::uint64_t sequence = 0;
+    AnsiVtBackend::Config config;
+    EnvHints env;
+    env.term = "xterm-256color";
+    env.lang = "C.UTF-8";
+    config.environment = env;
+    config.probe_results.enabled = true;
+    config.probe_results.keyboard_protocol = KeyboardProtocol::Kitty;
+    AnsiVtBackend backend(
+        make_posix_terminal_transport_for_fds(pty.slave(), pty.slave()),
+        clock, [&sequence] { return ++sequence; }, config);
+    EXPECT_EQ(backend.initialize().input.keyboard_protocol,
+              KeyboardProtocol::Kitty);
+    (void)drain_fd(pty.master());
+
+    InputModes requested;
+    requested.bracketed_paste = true;
+    requested.focus_events = true;
+    requested.mouse = MouseMode::Sgr1006;
+    requested.keyboard_enhancement = true;
+    EXPECT_TRUE(backend.set_input_modes(requested).keyboard_enhancement);
+    const std::string pushed_block = drain_fd(pty.master());
+    EXPECT_NE(pushed_block.find("\x1b[>25u"), std::string::npos);
+
+    ASSERT_EQ(::raise(SIGTSTP), 0);
+    EXPECT_TRUE(backend.wait_for_event(100));
+    EXPECT_FALSE(backend.poll_event().has_value());
+    EXPECT_EQ(g_stop_hook_calls, 1);
+    struct termios during_stop {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &during_stop), 0);
+    EXPECT_EQ(during_stop.c_iflag, cooked_before.c_iflag);
+    EXPECT_EQ(during_stop.c_oflag, cooked_before.c_oflag);
+    EXPECT_EQ(during_stop.c_cflag, cooked_before.c_cflag);
+    EXPECT_EQ(during_stop.c_lflag, cooked_before.c_lflag);
+    EXPECT_EQ(during_stop.c_cc[VMIN], cooked_before.c_cc[VMIN]);
+    EXPECT_EQ(during_stop.c_cc[VTIME], cooked_before.c_cc[VTIME]);
+    EXPECT_EQ(backend.pending_events(), 0u);
+    EXPECT_FALSE(backend.take_full_damage_request());
+
+    ASSERT_EQ(::raise(SIGCONT), 0);
+    EXPECT_TRUE(backend.wait_for_event(100));
+    EXPECT_FALSE(backend.poll_event().has_value());
+    EXPECT_TRUE(backend.take_full_damage_request());
+    EXPECT_FALSE(backend.take_full_damage_request());
+    struct termios renegotiated {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &renegotiated), 0);
+    EXPECT_EQ(renegotiated.c_lflag & (ECHO | ICANON | ISIG | IEXTEN), 0u);
+    const std::string renegotiated_block = drain_fd(pty.master());
+    EXPECT_NE(renegotiated_block.find(pushed_block), std::string::npos);
+
+    ASSERT_EQ(::write(pty.master(), "z", 1), 1);
+    const auto first = backend.poll_event();
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first->type, "input.text");
+    EXPECT_EQ(first->payload["text"], "z");
+    EXPECT_FALSE(backend.poll_event().has_value());
+    backend.shutdown();
+}
+
+[[noreturn]] void worker_stop_continue_session(int slave_fd) {
+    // Worker leg of the relay: the relay process already made the pty the
+    // controlling terminal. The worker joins its own process group and
+    // makes that group the terminal's foreground group: the relay then
+    // counts as a same-session parent OUTSIDE the group — the kernel
+    // (kernel/exit.c will_become_orphaned_pgrp) only honors
+    // default-action stops for groups kept alive by exactly such a
+    // parent — while staying foreground keeps the kernel's job-control
+    // signals (SIGTTIN/SIGTTOU) away from the worker's own reads and
+    // writes. The worker exits without shutdown() on purpose: the
+    // renegotiated raw modes must still be in effect when the test
+    // parent asserts them, and the forked throwaway process releases
+    // nothing anyway.
+    try {
+        if (::setpgid(0, 0) != 0) {
+            ::_exit(1);
+        }
+        // A background group's tcsetpgrp() would itself raise SIGTTOU and
+        // stop the worker before the handoff lands; ignoring the pair lets
+        // the call through, and once foreground the worker never sees them.
+        ::signal(SIGTTIN, SIG_IGN);
+        ::signal(SIGTTOU, SIG_IGN);
+        if (::tcsetpgrp(slave_fd, ::getpid()) != 0) {
+            ::_exit(1);
+        }
+        VirtualClock clock;
+        std::uint64_t sequence = 0;
+        AnsiVtBackend::Config config;
+        EnvHints env;
+        env.term = "xterm-256color";
+        env.lang = "C.UTF-8";
+        config.environment = env;
+        config.probe_results.enabled = true;
+        config.probe_results.keyboard_protocol = KeyboardProtocol::Kitty;
+        AnsiVtBackend backend(
+            make_posix_terminal_transport_for_fds(slave_fd, slave_fd),
+            clock, [&sequence] { return ++sequence; }, config);
+        if (backend.initialize().input.keyboard_protocol !=
+            KeyboardProtocol::Kitty) {
+            ::_exit(2);
+        }
+        InputModes requested;
+        requested.bracketed_paste = true;
+        requested.focus_events = true;
+        requested.mouse = MouseMode::Sgr1006;
+        requested.keyboard_enhancement = true;
+        if (!backend.set_input_modes(requested).keyboard_enhancement) {
+            ::_exit(3);
+        }
+        const std::string ready =
+            "CHILD:READY:" + std::to_string(::getpid()) + "\n";
+        if (::write(slave_fd, ready.data(), ready.size()) < 0) {
+            ::_exit(4);
+        }
+        const auto deadline = std::chrono::steady_clock::now() +
+                             std::chrono::seconds(30);
+        bool resumed = false;
+        while (std::chrono::steady_clock::now() < deadline) {
+            backend.wait_for_event(200);
+            backend.poll_event();
+            if (backend.take_full_damage_request()) {
+                resumed = true;
+                break;
+            }
+        }
+        if (!resumed) {
+            ::_exit(5);
+        }
+        backend.begin_transaction();
+        Cell damaged;
+        damaged.grapheme = "Z";
+        backend.write_run(Point{0, 0}, Style{}, {damaged});
+        if (!backend.commit()) {
+            ::_exit(6);
+        }
+        const char* marker = "CHILD:DAMAGED\n";
+        if (::write(slave_fd, marker, 13) < 0) {
+            ::_exit(7);
+        }
+        ::_exit(0);
+    } catch (...) {
+        ::_exit(85);
+    }
+}
+
+[[noreturn]] void stop_continue_relay(int slave_fd) {
+    // Relay leg: makes the pty its controlling terminal, ignores SIGTSTP so
+    // a group-directed stop can never take the relay down, and stays awake
+    // to report the worker's stop and relay its exit status. The worker
+    // runs in its own process group, which this same-session parent
+    // keeps non-orphaned.
+    try {
+        // setsid() returns the new session id on success, -1 on failure.
+        if (::setsid() == -1) {
+            ::_exit(1);
+        }
+        if (::ioctl(slave_fd, TIOCSCTTY, 0) != 0) {
+            ::_exit(1);
+        }
+        ::signal(SIGTSTP, SIG_IGN);
+        const pid_t worker_pid = ::fork();
+        if (worker_pid == 0) {
+            worker_stop_continue_session(slave_fd);
+        }
+        if (worker_pid < 0) {
+            ::_exit(1);
+        }
+        while (true) {
+            int status = 0;
+            if (::waitpid(worker_pid, &status, WUNTRACED) < 0) {
+                ::_exit(1);
+            }
+            if (WIFSTOPPED(status)) {
+                const char* stopped = "CHILD:STOPPED\n";
+                if (::write(slave_fd, stopped, 13) < 0) {
+                    ::_exit(1);
+                }
+                continue;
+            }
+            if (WIFEXITED(status)) {
+                ::_exit(WEXITSTATUS(status));
+            }
+            if (WIFSIGNALED(status)) {
+                ::_exit(1);
+            }
+        }
+    } catch (...) {
+        ::_exit(1);
+    }
+}
+
+TEST(PosixTerminalTransport, RealPtyStopContinueRestoresCookedAndRenegotiates) {
+    // AVUI-PORT-012 acceptance: a forked worker owning the pty as its
+    // controlling terminal is really stopped and continued. The middle
+    // relay process owns the session, the worker runs in its own process
+    // group, and the relay reports the stop, so the parent can assert the
+    // state transitions. Cooked modes are restored on stop; the continue
+    // renegotiates raw modes, re-pushes the negotiated mode set, and
+    // repaints.
+    // The forked relay and worker inherit this environment: setupterm()
+    // reads the process TERM, so the worker's initialize() needs
+    // xterm-256color there to affirm cursor addressing.
+    ScopedTerm term("xterm-256color");
+    PtyPair pty(10, 3);
+    struct termios cooked_before {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &cooked_before), 0);
+
+    const pid_t relay_pid = ::fork();
+    ASSERT_GE(relay_pid, 0);
+    if (relay_pid == 0) {
+        stop_continue_relay(pty.slave());
+    }
+    ChildCleanup cleanup(relay_pid);
+
+    const std::string pre =
+        read_bounded(pty.master(), "CHILD:READY:", 8000);
+    EXPECT_NE(pre.find("\x1b[>25u"), std::string::npos);
+    const std::size_t marker_at = pre.find("CHILD:READY:");
+    ASSERT_NE(marker_at, std::string::npos);
+    std::string digits;
+    for (std::size_t i = marker_at + std::strlen("CHILD:READY:");
+         i < pre.size() && pre[i] >= '0' && pre[i] <= '9'; ++i) {
+        digits.push_back(pre[i]);
+    }
+    ASSERT_FALSE(digits.empty());
+    const pid_t worker_pid = static_cast<pid_t>(std::stoi(digits));
+    cleanup.set_worker_pid(worker_pid);
+
+    ASSERT_EQ(::killpg(worker_pid, SIGTSTP), 0);
+    // Cooked modes restore the ONLCR bit, so the relay's marker arrives
+    // with CRLF; match the payload without the newline.
+    (void)read_bounded(pty.master(), "CHILD:STOPPED", 8000);
+    struct termios during_stop {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &during_stop), 0);
+    EXPECT_EQ(during_stop.c_iflag, cooked_before.c_iflag);
+    EXPECT_EQ(during_stop.c_oflag, cooked_before.c_oflag);
+    EXPECT_EQ(during_stop.c_cflag, cooked_before.c_cflag);
+    EXPECT_EQ(during_stop.c_lflag, cooked_before.c_lflag);
+    EXPECT_EQ(during_stop.c_cc[VMIN], cooked_before.c_cc[VMIN]);
+    EXPECT_EQ(during_stop.c_cc[VTIME], cooked_before.c_cc[VTIME]);
+    (void)drain_fd(pty.master());
+
+    ASSERT_EQ(::killpg(worker_pid, SIGCONT), 0);
+    const std::string post =
+        read_bounded(pty.master(), "CHILD:DAMAGED", 8000);
+    EXPECT_NE(post.find("\x1b[>25u"), std::string::npos);
+    EXPECT_NE(post.find("\x1b[?2004h"), std::string::npos);
+    EXPECT_NE(post.find("Z"), std::string::npos);
+    // The worker exits without shutdown() on purpose, so the
+    // renegotiated raw modes persist for this race-free assert.
+    struct termios raw_after {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &raw_after), 0);
+    EXPECT_EQ(raw_after.c_lflag & (ECHO | ICANON | ISIG | IEXTEN), 0u);
+
+    const int status = reap_bounded(relay_pid, 10000);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+    cleanup.disarm();
 }
 
 } // namespace

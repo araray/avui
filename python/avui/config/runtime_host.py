@@ -239,6 +239,7 @@ class RuntimeHostConfig:
     theme_executor: ThreadExecutor | None = None
     force_ascii: bool = False
     colors: str = "auto"
+    clipboard_write: str | None = None
     activate_providers: bool = True
     strict_paint: bool = False
     session: RuntimeSessionConfig = RuntimeSessionConfig()
@@ -297,6 +298,13 @@ class RuntimeHostConfig:
             raise TypeError("runtime host force_ascii must be a boolean")
         if self.colors not in {"auto", "truecolor", "256", "16", "8", "mono"}:
             raise ValueError("runtime host colors has an unknown value")
+        if self.clipboard_write is not None and self.clipboard_write not in {
+            "off",
+            "bounded",
+        }:
+            raise ValueError(
+                "runtime host clipboard_write has an unknown value"
+            )
         if type(self.activate_providers) is not bool:
             raise TypeError("runtime host provider activation must be a boolean")
         if type(self.strict_paint) is not bool:
@@ -480,6 +488,23 @@ def _target_fps(plan: ConstructionPlan, override: int | None) -> int:
             "expected an integer in [1, 120]",
         )
     return value
+
+
+def _clipboard_write(plan: ConstructionPlan, override: str | None) -> str:
+    """Resolve the bounded clipboard-write setting (BCK-020, D19.6)."""
+
+    if override is not None:
+        return override
+    settings = plan.value.get("effective_settings")
+    if not isinstance(settings, dict):
+        return "off"
+    value = settings.get("clipboard_write", "off")
+    if value not in ("off", "bounded"):
+        _fail(
+            "/effective_settings/clipboard_write",
+            "expected 'off' or 'bounded'",
+        )
+    return "off" if value == "off" else "bounded"
 
 
 def _interrupt_policy(
@@ -898,13 +923,20 @@ def _exclude_sensitive(
 def make_terminal_backend(
     application: Application,
     colors: str = "auto",
+    clipboard_write: str = "off",
 ) -> Backend:
     """Create the inert platform terminal backend for one application."""
 
     if not isinstance(application, Application):
         raise TypeError("terminal backend construction requires an Application")
+    if clipboard_write not in ("off", "bounded"):
+        _fail(
+            "/runtime/backend",
+            "clipboard_write must be 'off' or 'bounded'",
+        )
     config = AnsiVtConfig(
-        discovery=DiscoveryOptions(color_level_override=_color_level(colors))
+        discovery=DiscoveryOptions(color_level_override=_color_level(colors)),
+        clipboard_write=clipboard_write,
     )
     if os.name == "posix":
         from avui.backend import make_posix_terminal_backend
@@ -1009,7 +1041,9 @@ class DeclarativeRuntimeHost:
         self.application = Application(_application_value(plan, "id"))
         self.workers = ApplicationWorkers(self.application)
         self.backend = backend or make_terminal_backend(
-            self.application, self.config.colors
+            self.application,
+            self.config.colors,
+            _clipboard_write(self.plan, self.config.clipboard_write),
         )
         if not isinstance(self.backend, Backend):
             raise TypeError("runtime host backend has the wrong type")

@@ -36,6 +36,7 @@
   },
   "schema": "avui.app/v1",
   "settings": {
+    "clipboard_write": "off",
     "target_fps": 30,
     "unknown_keys": "error"
   },

@@ -1,0 +1,81 @@
+{
+  "$schema": "avui.portability.profile-fixture/v1",
+  "expected": {
+    "$schema": "avui.caps/v1",
+    "attributes": {
+      "blink": false,
+      "bold": true,
+      "dim": true,
+      "italic": false,
+      "reverse": true,
+      "strike": false,
+      "underline": true
+    },
+    "backend": {
+      "name": "fixture-probe",
+      "version": "1.0"
+    },
+    "color": {
+      "default_colors": true,
+      "level": "mono",
+      "no_color": false
+    },
+    "discovery": {
+      "probe_timeout_ms": 100,
+      "probes": [],
+      "sources": [
+        "env",
+        "profile-db"
+      ]
+    },
+    "input": {
+      "bracketed_paste": false,
+      "focus_events": false,
+      "keyboard_protocol": "legacy",
+      "mouse": "none"
+    },
+    "output": {
+      "clipboard": "none",
+      "cursor_control": false,
+      "cursor_shape": false,
+      "hyperlinks": false,
+      "synchronized_output": false,
+      "title": false
+    },
+    "size": {
+      "height": 30,
+      "width": 90
+    },
+    "size_capabilities": {
+      "in_band_resize": false,
+      "pixel_size": null
+    },
+    "terminal": {
+      "cache_key": "dumb",
+      "profile": "dumb",
+      "program": "",
+      "term": "dumb"
+    },
+    "unicode": {
+      "ambiguous_width": "narrow",
+      "emoji_wide": true,
+      "utf8": true
+    }
+  },
+  "name": "dumb-hints-degraded",
+  "request": {
+    "backend_name": "fixture-probe",
+    "backend_version": "1.0",
+    "env": {
+      "clicolor_force": true,
+      "colorterm": "truecolor",
+      "lang": "en_US.UTF-8",
+      "term": "dumb"
+    },
+    "probe_timeout_ms": 100,
+    "size": {
+      "height": 30,
+      "width": 90
+    }
+  }
+}

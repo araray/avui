@@ -168,6 +168,9 @@ class TieredWindowsBackend(Backend):
     def set_input_modes(self, requested: InputModes) -> InputModes:
         return self._selected("set_input_modes").set_input_modes(requested)
 
+    def write_clipboard(self, text: str) -> bool:
+        return self._selected("write_clipboard").write_clipboard(text)
+
     @property
     def capabilities(self) -> CapabilityProfile:
         return self._selected("capabilities").capabilities

@@ -574,6 +574,7 @@ def generated_schema() -> Json:
                 "approvals": approval_settings,
                 "log": string(minimum=1),
                 "colors": {"enum": ["auto", "mono", "8", "16", "256", "truecolor"]},
+                "clipboard_write": {"enum": ["off", "bounded"], "default": "off"},
                 "unknown_keys": {"enum": ["error", "warn"]},
                 "capabilities": array(string(minimum=1), unique=True),
                 "lint": strict_object(

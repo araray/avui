@@ -14,6 +14,7 @@ import pytest
 from avui.backend import (
     AnsiVtConfig,
     BackendError,
+    ClipboardMode,
     ColorLevel,
     HeadlessBackend,
     InputModes,
@@ -198,6 +199,7 @@ def test_backend_publishes_honest_reduced_capabilities_and_modes() -> None:
     assert not profile.output.cursor_shape
     assert profile.output.title
     assert not profile.output.hyperlinks
+    assert profile.output.clipboard is ClipboardMode.NONE
     assert not profile.output.synchronized_output
     assert profile.terminal.cache_key == "windows-console-legacy"
     assert profile.discovery.sources == ("windows-console", "override")

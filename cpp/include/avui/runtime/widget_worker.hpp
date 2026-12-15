@@ -38,6 +38,12 @@ constexpr std::size_t kMaxWorkerGroupChars = 64;
 constexpr std::size_t kWorkerCensusBound = 256;
 constexpr std::size_t kMaxWorkerObservers = 64;
 
+// Closed bound of the per-call deadline domain (RUN-052): the runtime
+// monotonic/virtual clock is the only measuring stick, 0 explicitly
+// disables the deadline, and every other accepted value must land in
+// (0, kMaxWorkerDeadlineMs].
+constexpr std::int64_t kMaxWorkerDeadlineMs = 600'000;
+
 // The monotonic per-call lifecycle of RUN-048 (six states, textual t/12 §2
 // mirror). Serialization uses the lowercase schema spellings.
 enum class WorkerState : std::uint8_t {
@@ -104,6 +110,47 @@ struct WorkerEventCounters {
     std::uint64_t overflow = 0;
     std::uint64_t observer_failures = 0;
 };
+
+// One latest-value scalar progress report (RUN-051). The surface carries
+// nothing beyond the scalar pair plus the bounded fixed identity labels
+// already shared with the lifecycle channel; `total` is nullopt when the
+// reporting call did not observe a denominator.
+struct WorkerProgressRecord {
+    std::uint64_t worker_id = 0;
+    std::string name;
+    std::string group;
+    std::uint64_t completed = 0;
+    std::optional<std::uint64_t> total;
+};
+
+// Canonical camelCase document projection and its deterministic JSON
+// (sorted keys, compact separators, raw UTF-8 — byte-identical to the
+// Python realization over the shared corpus).
+nlohmann::json worker_progress_document(const WorkerProgressRecord& record);
+std::string canonical_worker_progress(const WorkerProgressRecord& record);
+
+using WorkerProgressObserver =
+    std::function<void(const WorkerProgressRecord&)>;
+
+// Visible accounting for the coalesced progress channel (RUN-051):
+// `reported` counts every live-call report, `emitted`/`coalesced` count
+// the latest-value provider-lane post, `rejected` counts admission
+// rejections, and observer exceptions are contained observer failures.
+struct WorkerProgressCounters {
+    std::uint64_t reported = 0;
+    std::uint64_t emitted = 0;
+    std::uint64_t coalesced = 0;
+    std::uint64_t rejected = 0;
+    std::uint64_t observer_failures = 0;
+};
+
+// The thread-local reporter installed around running user code (RUN-051).
+// `total == 0` encodes "no total" (nullopt) — the C++ scalar surface has
+// no optional-argument position, so zero is the explicit encoding.
+// Outside a worker call this returns a no-op reporter, never null.
+using WorkerProgressReporter =
+    std::function<void(std::uint64_t, std::uint64_t)>;
+WorkerProgressReporter current_worker_progress() noexcept;
 
 using WidgetWorkerFunction =
     nlohmann::json (*)(const nlohmann::json& input);
@@ -178,6 +225,7 @@ enum class WidgetWorkerErrorCode : std::uint8_t {
     FunctionFailure,
     InvalidResult,
     CompletionTimeout,
+    DeadlineExceeded,
 };
 
 const char* to_string(WidgetWorkerErrorCode code) noexcept;
@@ -221,6 +269,12 @@ class WidgetWorkerFacility {
     using CompletionCallback =
         std::function<void(const WidgetWorkerCompletion&)>;
 
+    // Per-submission progress hook (RUN-051): invoked on the worker
+    // thread with the latest scalar pair after the report is posted.
+    // Exceptions are contained and counted as progress observer failures.
+    using ProgressCallback =
+        std::function<void(std::uint64_t, std::uint64_t)>;
+
     explicit WidgetWorkerFacility(
         Queue& queue, Scheduler& scheduler,
         std::shared_ptr<ThreadExecutor> executor = nullptr,
@@ -243,7 +297,10 @@ class WidgetWorkerFacility {
                                   Scope* scope = nullptr,
                                   std::string group = "",
                                   bool exclusive = false,
-                                  std::string name = "");
+                                  std::string name = "",
+                                  std::optional<std::int64_t> deadline_ms =
+                                      std::nullopt,
+                                  ProgressCallback progress_cb = nullptr);
     bool cancel(std::uint64_t task_id);
     void close();
     bool closed() const;
@@ -258,6 +315,29 @@ class WidgetWorkerFacility {
     // Remove one observer by token; false for unknown tokens.
     bool remove_worker_observer(int token);
     WorkerEventCounters event_counters() const;
+
+    // --- worker scalar progress channel (RUN-051) ----------------------
+
+    // Report scalar progress for one live call: one latest-value-coalesced
+    // provider-lane message per worker, bounded by lane capacity with
+    // counted rejection; unknown or terminal task ids refuse the report
+    // (false, uncounted) and `total == 0` encodes nullopt. This public
+    // path never invokes the submitter's progress hook.
+    bool report_progress(std::uint64_t task_id, std::uint64_t completed,
+                         std::uint64_t total = 0);
+    // Register one progress-record observer; returns its removal token.
+    // Throws a typed Error when the closed observer bound is exhausted.
+    int add_progress_observer(WorkerProgressObserver observer);
+    // Remove one progress observer by token; false for unknown tokens.
+    bool remove_progress_observer(int token);
+    WorkerProgressCounters progress_counters() const;
+
+    // --- per-call deadlines and cooperative cancel (RUN-052) ----------
+
+    // Cooperative cancellation probe for one call: a per-call deadline
+    // expiry, cancel(), or close() all set the flag while entered user
+    // code is still running; running threads are never force-stopped.
+    bool cancel_requested(std::uint64_t task_id) const;
 
     // Project one tracked call's current identity and state; nullopt for
     // unknown ids. Entries persist past their terminal transition.
@@ -286,6 +366,9 @@ class WidgetWorkerFacility {
         // entry posts the PENDING record first, so a worker thread that
         // starts before submit finishes cannot strand the entry.
         bool pending_emitted = false;
+        // Cooperative cancellation flag (RUN-052): set by a per-call
+        // deadline expiry, cancel(), or close() while the call runs.
+        bool cancel_requested = false;
     };
 
     static WorkerLifecycleRecord entry_record(
@@ -304,6 +387,16 @@ class WidgetWorkerFacility {
                                  const WorkerLifecycleRecord& record);
     static void deliver_worker_event(const std::shared_ptr<State>& state,
                                      const WorkerLifecycleRecord& record);
+    // Post one latest-value-coalesced progress message for one live call
+    // (RUN-051); rejection is counted, never raised. Called from the
+    // worker thread through the installed tls reporter and from the
+    // public report_progress.
+    static bool report_progress(std::shared_ptr<State> state,
+                               std::uint64_t task_id,
+                               std::uint64_t completed,
+                               std::uint64_t total);
+    static void deliver_progress(const std::shared_ptr<State>& state,
+                                const WorkerProgressRecord& record);
 
     std::shared_ptr<ThreadExecutor> ensure_executor();
     static bool validate_value(const nlohmann::json& value);

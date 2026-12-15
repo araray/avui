@@ -1,0 +1,75 @@
+{
+  "$schema": "avui.portability.profile-fixture/v1",
+  "expected": {
+    "$schema": "avui.caps/v1",
+    "attributes": {
+      "blink": false,
+      "bold": true,
+      "dim": true,
+      "italic": false,
+      "reverse": true,
+      "strike": false,
+      "underline": true
+    },
+    "backend": {
+      "name": "fixture-probe",
+      "version": "1.0"
+    },
+    "color": {
+      "default_colors": true,
+      "level": "8",
+      "no_color": false
+    },
+    "discovery": {
+      "probe_timeout_ms": 100,
+      "probes": [],
+      "sources": []
+    },
+    "input": {
+      "bracketed_paste": false,
+      "focus_events": false,
+      "keyboard_protocol": "legacy",
+      "mouse": "none"
+    },
+    "output": {
+      "clipboard": "none",
+      "cursor_control": true,
+      "cursor_shape": false,
+      "hyperlinks": false,
+      "synchronized_output": false,
+      "title": false
+    },
+    "size": {
+      "height": 30,
+      "width": 90
+    },
+    "size_capabilities": {
+      "in_band_resize": false,
+      "pixel_size": null
+    },
+    "terminal": {
+      "cache_key": "new-terminal",
+      "profile": "",
+      "program": "",
+      "term": "new-terminal"
+    },
+    "unicode": {
+      "ambiguous_width": "narrow",
+      "emoji_wide": false,
+      "utf8": false
+    }
+  },
+  "name": "unknown-terminal",
+  "request": {
+    "backend_name": "fixture-probe",
+    "backend_version": "1.0",
+    "env": {
+      "term": "new-terminal"
+    },
+    "probe_timeout_ms": 100,
+    "size": {
+      "height": 30,
+      "width": 90
+    }
+  }
+}

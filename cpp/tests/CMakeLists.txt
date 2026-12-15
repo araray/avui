@@ -53,6 +53,7 @@ add_executable(avui_tests
     test_render_diff.cpp
     test_render_pipeline.cpp
     test_backend_capabilities.cpp
+    backend/test_portability_profile_fixtures.cpp
     test_backend_event.cpp
     test_backend_headless.cpp
     text/test_text_utf8.cpp
@@ -167,6 +168,7 @@ add_executable(avui_tests
     golden/test_golden_overlays.cpp
     golden/test_golden_completion_menu.cpp
     golden/test_golden_r5_loading.cpp
+    golden/test_golden_r6_worker_progress.cpp
     observability/test_observability.cpp
     observability/test_logging_bridge.cpp
     i18n/test_i18n_catalog.cpp
@@ -337,6 +339,11 @@ target_compile_definitions(avui_tests
 # Shared implementation capability-profile parity corpus (Schema 11.3).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_CONTROL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/control")
+# Shared per-profile expected-capability fixtures (AVUI-PORT-013; the same
+# corpus feeds the Python mirror test).
+target_compile_definitions(avui_tests
+    PRIVATE
+    AVUI_PORTABILITY_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/portability/fixtures/profiles")
 # Shared structured error conformance corpus (Schema 15.1 avui.error/v1).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_ERROR_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/errors")
@@ -440,9 +447,11 @@ if(TARGET avui_backend_ansi_vt)
         backend/test_doctor.cpp
         backend/test_terminal_recovery.cpp
         backend/test_exit_matrix.cpp
+        backend/test_backend_performance_rows.cpp
         backend/test_windows_conpty.cpp
         backend/test_windows_input.cpp
-        backend/test_windows_legacy.cpp)
+        backend/test_windows_legacy.cpp
+        backend/test_portability_records.cpp)
     if(UNIX)
         list(APPEND AVUI_ANSI_VT_TEST_SOURCES
             backend/test_posix_terminal.cpp)
@@ -462,10 +471,16 @@ if(TARGET avui_backend_ansi_vt)
         ${CMAKE_CURRENT_SOURCE_DIR}/../apps
         ${CMAKE_CURRENT_SOURCE_DIR}/../backends/ansi_vt/src)
     target_link_libraries(avui_ansi_vt_tests PRIVATE
-        avui_backend_ansi_vt GTest::gtest_main)
+        avui_backend_ansi_vt yaml-cpp GTest::gtest_main)
     target_compile_definitions(avui_ansi_vt_tests
         PRIVATE AVUI_RUN_HAS_ANSI_VT=1
         AVUI_EMERGENCY_HELPER="$<TARGET_FILE:avui_emergency_helper>")
+    # PORT-010/PORT-014 shared fixtures (degradation ladder + recorded
+    # declines) and the source-scan roots for the records mirror test.
+    target_compile_definitions(avui_ansi_vt_tests
+        PRIVATE
+        AVUI_PORTABILITY_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/portability"
+        AVUI_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")
     target_compile_definitions(avui_ansi_vt_tests
         PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
     # B06 R2 end-to-end runner evidence: the emergency handler must be
@@ -491,4 +506,20 @@ if(TARGET avui_backend_ansi_vt)
     endif()
     avui_set_warnings(avui_ansi_vt_tests)
     gtest_discover_tests(avui_ansi_vt_tests)
+
+    # BCK-022 per-backend performance rows: standalone native probe binary
+    # (spawned by tests/portability/backend_performance.py, never ctest) +
+    # the optional ncurses backend for both it and the gtest above.
+    add_executable(avui_backend_perf_probe backend/perf_probe_main.cpp)
+    target_link_libraries(avui_backend_perf_probe PRIVATE avui_backend_ansi_vt)
+    avui_set_warnings(avui_backend_perf_probe)
+    if(TARGET avui_backend_ncurses)
+        target_link_libraries(avui_backend_perf_probe PRIVATE
+            avui_backend_ncurses)
+        target_compile_definitions(avui_backend_perf_probe PRIVATE
+            AVUI_PERF_HAS_NCURSES_BACKEND=1)
+        target_link_libraries(avui_ansi_vt_tests PRIVATE avui_backend_ncurses)
+        target_compile_definitions(avui_ansi_vt_tests PRIVATE
+            AVUI_PERF_HAS_NCURSES_BACKEND=1)
+    endif()
 endif()

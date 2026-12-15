@@ -251,4 +251,13 @@ std::unique_ptr<TerminalTransport> make_native_terminal_transport() {
     return std::make_unique<WindowsVtTerminalTransport>();
 }
 
+std::unique_ptr<TerminalTransport>
+make_native_terminal_transport(bool allow_terminal_signals) {
+    // PORT-012: Windows has no POSIX job control; the SIGTSTP/SIGCONT
+    // pair is N/A and the transport keeps its default no-op suspension
+    // methods whatever the flag says.
+    (void)allow_terminal_signals;
+    return std::make_unique<WindowsVtTerminalTransport>();
+}
+
 } // namespace avui::backend::ansi_vt

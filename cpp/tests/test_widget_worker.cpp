@@ -7,7 +7,10 @@
 #include <mutex>
 #include <thread>
 #include <type_traits>
+#include <utility>
 #include <vector>
+
+#include <atomic>
 
 #include <avui/core/error.hpp>
 #include <avui/runtime/application.hpp>
@@ -105,6 +108,78 @@ std::vector<std::string> sorted_keys(const nlohmann::json& object) {
 void drain_all(Queue& queue) {
     (void)queue.drain(256);
     (void)queue.drain(256);
+}
+
+// --- RUN-051/052 progress and deadline fixtures ------------------------
+
+nlohmann::json progressing_payload(const nlohmann::json& input) {
+    // Report every step scalar through the installed worker reporter,
+    // then park on the shared blocker gate (RUN-051).
+    const int steps = input.at("steps").get<int>();
+    const WorkerProgressReporter reporter = current_worker_progress();
+    for (int index = 1; index <= steps; ++index) {
+        reporter(static_cast<std::uint64_t>(index),
+                static_cast<std::uint64_t>(steps));
+    }
+    std::unique_lock<std::mutex> lock(blocker_mutex);
+    blocker_started = true;
+    blocker_cv.notify_all();
+    blocker_cv.wait(lock, [] { return blocker_release; });
+    return {{"value", steps}};
+}
+
+std::atomic<bool> context_captured{false};
+
+nlohmann::json capture_payload(const nlohmann::json&) {
+    // Reaching the invocation means the worker reporter was installed
+    // around running user code; invoking it reports through the owning
+    // facility (RUN-051).
+    current_worker_progress()(7, 7);
+    context_captured = true;
+    return nullptr;
+}
+
+// Cooperative-cancellation probe (RUN-052): the C++ probe goes through
+// the public facility method — the tls surface carries only the progress
+// reporter. Test files wire the globals before submitting.
+WidgetWorkerFacility* probe_facility = nullptr;
+std::atomic<std::uint64_t> probe_task_id = 0;
+std::atomic<bool> probe_abort{false};
+std::atomic<bool> probe_cancel_seen{false};
+std::atomic<bool> probe_finished{false};
+
+void reset_probe() {
+    probe_task_id = 0;
+    probe_abort = false;
+    probe_cancel_seen = false;
+    probe_finished = false;
+}
+
+nlohmann::json cancel_probe_payload(const nlohmann::json&) {
+    current_worker_progress()(1, 2);
+    const auto wall_deadline = std::chrono::steady_clock::now() +
+                             std::chrono::seconds(5);
+    while (probe_facility != nullptr &&
+           !probe_facility->cancel_requested(probe_task_id.load()) &&
+           !probe_abort.load() &&
+           std::chrono::steady_clock::now() < wall_deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    probe_cancel_seen =
+        probe_facility != nullptr &&
+        probe_facility->cancel_requested(probe_task_id.load());
+    probe_finished = true;
+    return {{"value", 1}};
+}
+
+bool wait_for_probe_finished() {
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(5);
+    while (!probe_finished.load() &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return probe_finished.load();
 }
 
 TEST(WidgetWorker, RegistryRequiresQualifiedFreeFunctionsAndBothOrigins) {
@@ -677,6 +752,610 @@ TEST(WidgetWorker, CensusCountsLiveEntriesAndCapsTheProjection) {
     executor->shutdown();
     facility.close();
     EXPECT_EQ(facility.live_worker_count(), 0u);
+}
+
+TEST(WidgetWorker, ProgressReportsCoalesceToLatestValuePerWorker) {
+    reset_blocker();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<progressing_payload>("test::progressing_payload",
+                                               "test")
+                    .ok);
+    std::vector<WorkerProgressRecord> records;
+    ASSERT_GE(facility.add_progress_observer(
+                  [&records](const WorkerProgressRecord& record) {
+                      records.push_back(record);
+                  }),
+              1);
+    std::vector<WidgetWorkerCompletion> completions;
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::progressing_payload", {{"steps", 12}},
+        [&](const WidgetWorkerCompletion& completion) {
+            completions.push_back(completion);
+        },
+        nullptr, "group", false, "worker");
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_blocker());
+
+    // All twelve reports are posted once the payload parks: one accepted
+    // provider-lane message plus eleven latest-value coalescings.
+    const WorkerProgressCounters counters = facility.progress_counters();
+    EXPECT_EQ(counters.reported, 12u);
+    EXPECT_EQ(counters.emitted, 1u);
+    EXPECT_EQ(counters.coalesced, 11u);
+    EXPECT_EQ(counters.rejected, 0u);
+    EXPECT_EQ(counters.observer_failures, 0u);
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    drain_all(queue);
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].worker_id, submission.task_id);
+    EXPECT_EQ(records[0].name, "worker");
+    EXPECT_EQ(records[0].group, "group");
+    EXPECT_EQ(records[0].completed, 12u);
+    ASSERT_TRUE(records[0].total.has_value());
+    EXPECT_EQ(*records[0].total, 12u);
+
+    release_blocker();
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    drain_all(queue);
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_TRUE(completions[0].ok);
+    EXPECT_EQ(completions[0].result, nlohmann::json({{"value", 12}}));
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, ProgressRejectionUnderShutdownAdmissionIsCounted) {
+    reset_blocker();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<progressing_payload>("test::progressing_payload",
+                                               "test")
+                    .ok);
+    std::vector<WidgetWorkerCompletion> completions;
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::progressing_payload", {{"steps", 12}},
+        [&](const WidgetWorkerCompletion& completion) {
+            completions.push_back(completion);
+        });
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_blocker());
+
+    queue.set_shutdown_admission(true);
+    EXPECT_FALSE(facility.report_progress(submission.task_id, 1, 10));
+    const WorkerProgressCounters counters = facility.progress_counters();
+    EXPECT_EQ(counters.reported, 13u);
+    EXPECT_EQ(counters.emitted, 1u);
+    EXPECT_EQ(counters.coalesced, 11u);
+    EXPECT_EQ(counters.rejected, 1u);
+    EXPECT_EQ(counters.observer_failures, 0u);
+    queue.set_shutdown_admission(false);
+
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    drain_all(queue);
+
+    release_blocker();
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    drain_all(queue);
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_TRUE(completions[0].ok);
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, ProgressPostAtLaneCapacityIsAcceptedWithDropOldest) {
+    reset_blocker();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<progressing_payload>("test::progressing_payload",
+                                               "test")
+                    .ok);
+    std::vector<WorkerProgressRecord> records;
+    facility.add_progress_observer(
+        [&records](const WorkerProgressRecord& record) {
+            records.push_back(record);
+        });
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::progressing_payload", {{"steps", 1}},
+        [](const WidgetWorkerCompletion&) {});
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_blocker());
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    drain_all(queue);
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].completed, 1u);
+
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Provider;
+        filler.coalesce_key =
+            "progress-filler:" + std::to_string(index);
+        filler.fn = [] {};
+        EXPECT_NE(queue.post(std::move(filler)), PostResult::Rejected);
+    }
+
+    // A coalescible post at lane capacity drops the oldest message and is
+    // admitted (Table 4.7), counted in the lane's `dropped` counter.
+    EXPECT_TRUE(facility.report_progress(submission.task_id, 2, 2));
+    const WorkerProgressCounters counters = facility.progress_counters();
+    EXPECT_EQ(counters.reported, 2u);
+    EXPECT_EQ(counters.emitted, 2u);
+    EXPECT_EQ(counters.coalesced, 0u);
+    EXPECT_EQ(counters.rejected, 0u);
+    EXPECT_EQ(queue.counters(Lane::Provider).dropped, 1u);
+    const auto records_deadline = std::chrono::steady_clock::now() +
+                               std::chrono::seconds(5);
+    while (records.size() < 2 &&
+           std::chrono::steady_clock::now() < records_deadline) {
+        (void)queue.drain(256);
+    }
+    ASSERT_EQ(records.size(), 2u);
+    EXPECT_EQ(records[1].completed, 2u);
+    ASSERT_TRUE(records[1].total.has_value());
+    EXPECT_EQ(*records[1].total, 2u);
+
+    release_blocker();
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, CurrentWorkerProgressIsScopedToRunningCalls) {
+    context_captured = false;
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<capture_payload>("test::capture_payload",
+                                           "test")
+                    .ok);
+    std::vector<WorkerProgressRecord> records;
+    facility.add_progress_observer(
+        [&records](const WorkerProgressRecord& record) {
+            records.push_back(record);
+        });
+
+    // Outside a worker call the reporter is a no-op: invoking it must
+    // not raise and must not count anything (the Python runtime raises
+    // WorkerContextError instead — a declared divergence).
+    (void)current_worker_progress()(1, 1);
+    const WorkerProgressCounters outside = facility.progress_counters();
+    EXPECT_EQ(outside.reported, 0u);
+    EXPECT_EQ(outside.emitted, 0u);
+    EXPECT_EQ(outside.coalesced, 0u);
+    EXPECT_EQ(outside.rejected, 0u);
+    EXPECT_EQ(outside.observer_failures, 0u);
+
+    std::vector<WidgetWorkerCompletion> completions;
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::capture_payload", nullptr,
+        [&](const WidgetWorkerCompletion& completion) {
+            completions.push_back(completion);
+        });
+    ASSERT_TRUE(submission.accepted);
+    // Drain until the completion lands: the progress message the payload
+    // posted precedes the delivery on the same lane, so one bounded
+    // poll-drain loop observes both deterministically.
+    const auto delivery_deadline = std::chrono::steady_clock::now() +
+                                 std::chrono::seconds(5);
+    while (completions.empty() &&
+           std::chrono::steady_clock::now() < delivery_deadline) {
+        (void)queue.drain(256);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_TRUE(completions[0].ok);
+    EXPECT_TRUE(context_captured.load());
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].worker_id, submission.task_id);
+    EXPECT_EQ(records[0].completed, 7u);
+    ASSERT_TRUE(records[0].total.has_value());
+    EXPECT_EQ(*records[0].total, 7u);
+    EXPECT_EQ(facility.progress_counters().reported, 1u);
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, ProgressObserversAreBoundedAndRemovable) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetWorkerFacility facility(queue, scheduler);
+    bool threw_argument = false;
+    try {
+        (void)facility.add_progress_observer(nullptr);
+    } catch (const std::invalid_argument&) {
+        threw_argument = true;
+    }
+    EXPECT_TRUE(threw_argument);
+
+    const auto noop_observer = [](const WorkerProgressRecord&) {};
+    std::vector<int> tokens;
+    for (std::size_t index = 0; index < kMaxWorkerObservers; ++index) {
+        tokens.push_back(facility.add_progress_observer(noop_observer));
+    }
+    ASSERT_EQ(tokens.size(), kMaxWorkerObservers);
+    bool threw = false;
+    std::string code;
+    bool retry_safe = false;
+    try {
+        (void)facility.add_progress_observer(noop_observer);
+    } catch (const Error& error) {
+        threw = true;
+        code = error.code();
+        retry_safe = error.retry_safe();
+    }
+    EXPECT_TRUE(threw);
+    EXPECT_EQ(code, "runtime.worker_observer_capacity_exhausted");
+    EXPECT_TRUE(retry_safe);
+    EXPECT_TRUE(facility.remove_progress_observer(tokens[0]));
+    EXPECT_GT(facility.add_progress_observer(noop_observer), 0);
+    EXPECT_FALSE(facility.remove_progress_observer(tokens[0]));
+    EXPECT_FALSE(facility.remove_progress_observer(0));
+    EXPECT_FALSE(facility.remove_progress_observer(999'999));
+    facility.close();
+}
+
+TEST(WidgetWorker, FailingProgressObserverIsCountedAndIsolated) {
+    reset_blocker();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<progressing_payload>("test::progressing_payload",
+                                               "test")
+                    .ok);
+    std::vector<WorkerProgressRecord> good;
+    facility.add_progress_observer(
+        [](const WorkerProgressRecord&) {
+            throw std::runtime_error("observer failed");
+        });
+    facility.add_progress_observer([&good](const WorkerProgressRecord& r) {
+        good.push_back(r);
+    });
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::progressing_payload", {{"steps", 1}},
+        [](const WidgetWorkerCompletion&) {});
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_blocker());
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    drain_all(queue);
+    ASSERT_EQ(good.size(), 1u);
+    EXPECT_EQ(good[0].completed, 1u);
+    EXPECT_EQ(facility.progress_counters().observer_failures, 1u);
+
+    release_blocker();
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, ProgressScalarsAndDocumentsAreValidated) {
+    const WorkerProgressRecord record{9, "worker", "group", 3,
+                                     std::nullopt};
+    EXPECT_EQ(worker_progress_document(record),
+              nlohmann::json({{"workerId", 9},
+                                {"name", "worker"},
+                                {"group", "group"},
+                                {"completed", 3},
+                                {"total", nullptr}}));
+    EXPECT_EQ(canonical_worker_progress(record),
+              "{\"completed\":3,\"group\":\"group\",\"name\":\"worker\","
+              "\"total\":null,\"workerId\":9}");
+
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<double_payload>("test::double_payload", "test")
+                    .ok);
+    // Unknown or malformed task ids refuse the report, uncounted.
+    EXPECT_FALSE(facility.report_progress(0, 1));
+    EXPECT_FALSE(facility.report_progress(999'999, 1));
+    EXPECT_EQ(facility.progress_counters().reported, 0u);
+
+    std::vector<WidgetWorkerCompletion> completions;
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::double_payload", {{"value", 1}},
+        [&](const WidgetWorkerCompletion& completion) {
+            completions.push_back(completion);
+        });
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, submission.task_id,
+                                     WorkerState::Completed));
+    drain_all(queue);
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_TRUE(completions[0].ok);
+    // Terminal calls refuse progress too (RUN-051).
+    EXPECT_FALSE(facility.report_progress(submission.task_id, 1, 1));
+    const WorkerProgressCounters counters = facility.progress_counters();
+    EXPECT_EQ(counters.reported, 0u);
+    EXPECT_EQ(counters.emitted, 0u);
+    EXPECT_EQ(counters.coalesced, 0u);
+    EXPECT_EQ(counters.rejected, 0u);
+    EXPECT_EQ(counters.observer_failures, 0u);
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, WorkerDeadlineValuesAreValidatedBeforeSubmission) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetWorkerFacility facility(queue, scheduler);
+    ASSERT_TRUE(facility.registry()
+                    .add<progressing_payload>("test::progressing_payload",
+                                               "test")
+                    .ok);
+    const auto ignore = [](const WidgetWorkerCompletion&) {};
+    bool threw = false;
+    try {
+        (void)facility.submit("test::progressing_payload", nullptr, ignore,
+                              nullptr, "", false, "",
+                              std::optional<std::int64_t>(-1));
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    EXPECT_TRUE(threw);
+    threw = false;
+    try {
+        (void)facility.submit("test::progressing_payload", nullptr, ignore,
+                              nullptr, "", false, "",
+                              std::optional<std::int64_t>(
+                                  kMaxWorkerDeadlineMs + 1));
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    EXPECT_TRUE(threw);
+    // Validation precedes every state mutation: nothing was counted.
+    EXPECT_EQ(facility.counters().rejected, 0u);
+    EXPECT_EQ(facility.progress_counters().reported, 0u);
+    facility.close();
+}
+
+TEST(WidgetWorker, WidgetDeadlineExpiresAsCooperativeCancel) {
+    reset_blocker();
+    reset_probe();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<cancel_probe_payload>("test::cancel_probe_payload",
+                                               "test")
+                    .ok);
+    std::vector<WorkerLifecycleRecord> lifecycle;
+    facility.add_worker_observer(
+        [&lifecycle](const WorkerLifecycleRecord& record) {
+            lifecycle.push_back(record);
+        });
+    std::vector<WidgetWorkerCompletion> completions;
+    probe_facility = &facility;
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::cancel_probe_payload", nullptr,
+        [&](const WidgetWorkerCompletion& completion) {
+            completions.push_back(completion);
+        },
+        nullptr, "", false, "", std::optional<std::int64_t>(50));
+    probe_task_id.store(submission.task_id);
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, submission.task_id,
+                                     WorkerState::Running));
+    EXPECT_FALSE(facility.cancel_requested(submission.task_id));
+
+    clock.advance_ms(50);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    drain_all(queue);
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_EQ(completions[0].error, WidgetWorkerErrorCode::DeadlineExceeded);
+    EXPECT_EQ(facility.counters().timed_out, 1u);
+    EXPECT_EQ(facility.counters().late_discarded, 1u);
+    EXPECT_TRUE(facility.cancel_requested(submission.task_id));
+    EXPECT_EQ(facility.snapshot(submission.task_id)->state,
+              WorkerState::Failed);
+    bool saw_failed_timeout = false;
+    for (const WorkerLifecycleRecord& record : lifecycle) {
+        if (record.worker_id == submission.task_id &&
+            record.new_state == WorkerState::Failed &&
+            record.exception_kind == "timeout") {
+            saw_failed_timeout = true;
+        }
+    }
+    EXPECT_TRUE(saw_failed_timeout);
+
+    // The parked payload observes the cooperative flag through the public
+    // probe and returns on its own; its late completion is discarded.
+    ASSERT_TRUE(wait_for_probe_finished());
+    EXPECT_TRUE(probe_cancel_seen.load());
+    drain_all(queue);
+    ASSERT_EQ(completions.size(), 1u);
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, WidgetDeadlineZeroDisablesTheTimer) {
+    reset_probe();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<cancel_probe_payload>("test::cancel_probe_payload",
+                                               "test")
+                    .ok);
+    std::vector<WidgetWorkerCompletion> completions;
+    probe_facility = &facility;
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::cancel_probe_payload", nullptr,
+        [&](const WidgetWorkerCompletion& completion) {
+            completions.push_back(completion);
+        },
+        nullptr, "", false, "", std::optional<std::int64_t>(0));
+    probe_task_id.store(submission.task_id);
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, submission.task_id,
+                                     WorkerState::Running));
+
+    clock.advance_ms(kMaxWorkerDeadlineMs);
+    EXPECT_EQ(scheduler.run_due(), 0u);
+    EXPECT_EQ(facility.snapshot(submission.task_id)->state,
+              WorkerState::Running);
+
+    EXPECT_TRUE(facility.cancel(submission.task_id));
+    ASSERT_TRUE(wait_for_probe_finished());
+    EXPECT_TRUE(probe_cancel_seen.load());
+    drain_all(queue);
+    EXPECT_TRUE(completions.empty());
+    EXPECT_EQ(facility.counters().cancelled, 1u);
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, WidgetDeadlineNoneKeepsCompletionTimeout) {
+    reset_probe();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor, 0, 4, 25);
+    ASSERT_TRUE(facility.registry()
+                    .add<cancel_probe_payload>("test::cancel_probe_payload",
+                                               "test")
+                    .ok);
+    std::vector<WidgetWorkerCompletion> completions;
+    probe_facility = &facility;
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::cancel_probe_payload", nullptr,
+        [&](const WidgetWorkerCompletion& completion) {
+            completions.push_back(completion);
+        });
+    probe_task_id.store(submission.task_id);
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_worker_state(facility, queue, submission.task_id,
+                                     WorkerState::Running));
+
+    clock.advance_ms(25);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    drain_all(queue);
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_EQ(completions[0].error,
+              WidgetWorkerErrorCode::CompletionTimeout);
+    // A facility completion timeout is not a cooperative cancel request.
+    EXPECT_FALSE(facility.cancel_requested(submission.task_id));
+
+    probe_abort = true;
+    ASSERT_TRUE(wait_for_probe_finished());
+    drain_all(queue);
+    ASSERT_EQ(completions.size(), 1u);
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, ProgressHookReceivesEveryScalarReport) {
+    reset_blocker();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<progressing_payload>("test::progressing_payload",
+                                               "test")
+                    .ok);
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> hook_calls;
+    std::vector<WidgetWorkerCompletion> completions;
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::progressing_payload", {{"steps", 12}},
+        [&](const WidgetWorkerCompletion& completion) {
+            completions.push_back(completion);
+        },
+        nullptr, "", false, "", std::nullopt,
+        [&hook_calls](std::uint64_t completed, std::uint64_t total) {
+            hook_calls.emplace_back(completed, total);
+        });
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_blocker());
+    EXPECT_EQ(facility.progress_counters().reported, 12u);
+    ASSERT_EQ(hook_calls.size(), 12u);
+    EXPECT_EQ(hook_calls.front().first, 1u);
+    EXPECT_EQ(hook_calls.front().second, 12u);
+    EXPECT_EQ(hook_calls.back().first, 12u);
+    EXPECT_EQ(hook_calls.back().second, 12u);
+
+    // Flush the coalesced progress message before releasing the parked call,
+    // so the next provider-lane arrival is exactly the completion
+    // delivery.
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    drain_all(queue);
+
+    release_blocker();
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    drain_all(queue);
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_TRUE(completions[0].ok);
+    facility.close();
+    executor->shutdown();
+}
+
+TEST(WidgetWorker, ThrowingProgressHookIsContainedAndWorkerCompletes) {
+    reset_blocker();
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
+    ASSERT_TRUE(facility.registry()
+                    .add<progressing_payload>("test::progressing_payload",
+                                               "test")
+                    .ok);
+    std::vector<WidgetWorkerCompletion> completions;
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::progressing_payload", {{"steps", 12}},
+        [&](const WidgetWorkerCompletion& completion) {
+            completions.push_back(completion);
+        },
+        nullptr, "", false, "", std::nullopt,
+        [](std::uint64_t, std::uint64_t) {
+            throw std::runtime_error("progress hook failed");
+        });
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_blocker());
+    // Every hook exception is contained and counted (RUN-051).
+    EXPECT_EQ(facility.progress_counters().observer_failures, 12u);
+    EXPECT_EQ(facility.progress_counters().reported, 12u);
+
+    // Flush the coalesced progress message before releasing the parked
+    // call; every hook exception was already contained above.
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    drain_all(queue);
+
+    release_blocker();
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+    drain_all(queue);
+    // The worker itself still completes.
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_TRUE(completions[0].ok);
+    facility.close();
+    executor->shutdown();
 }
 
 } // namespace

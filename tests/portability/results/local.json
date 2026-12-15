@@ -4,10 +4,10 @@
     "platform": {
       "machine": "x86_64",
       "python": "3.14.3",
-      "release": "6.8.0-138-generic",
+      "release": "6.8.0-149-generic",
       "system": "Linux"
     },
-    "runner": "/av/data/swarm/avui/B06/P1/build/cpp/avui-run"
+    "runner": "build-r6e/cpp/avui-run"
   },
   "outcomes": [
     {
@@ -261,8 +261,261 @@
         "AVUI-PORT-008"
       ],
       "status": "pass"
+    },
+    {
+      "detail": "no ?1002h/?1003h enable on a plain PTY within budget",
+      "name": "degradation.mouse-motion",
+      "observed": {},
+      "requirements": [
+        "PORT-010"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "no CSI > flag push on a plain PTY within budget",
+      "name": "degradation.kitty-flags",
+      "observed": {},
+      "requirements": [
+        "PORT-010"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "no ?2048h enable under TERM=screen-256color within budget",
+      "name": "degradation.in-band-resize",
+      "observed": {},
+      "requirements": [
+        "PORT-010"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "no ?1016h enable on a plain PTY within budget",
+      "name": "degradation.pixel-mouse",
+      "observed": {},
+      "requirements": [
+        "PORT-010"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "no OSC 52 sequence on a default-off PTY within budget",
+      "name": "degradation.clipboard-write",
+      "observed": {},
+      "requirements": [
+        "PORT-010"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "",
+      "name": "performance.per-backend-rows",
+      "observed": {},
+      "requirements": [
+        "AVUI-BCK-022"
+      ],
+      "status": "pass"
+    },
+    {
+      "detail": "every seeded ceiling breach tripped the gate",
+      "name": "performance.seeded-regression",
+      "observed": {},
+      "requirements": [
+        "AVUI-BCK-022"
+      ],
+      "status": "pass"
     }
   ],
-  "runner": "/av/data/swarm/avui/B06/P1/build/cpp/avui-run",
+  "performance": {
+    "ceilings_basis": "provisional local budgets, ~2x worst observed on the development host (ADR-0010 recalibration pattern); local-only evidence per ADR-0012",
+    "denominator": "headless",
+    "gate": {
+      "status": "pass",
+      "violations": []
+    },
+    "rows": [
+      {
+        "backend": "headless",
+        "bytes_per_frame": 6873.0,
+        "ceilings": {
+          "bytes_per_frame_max": 13700,
+          "commits_per_s_min": 14.0,
+          "first_frame_latency_s_max": 0.1
+        },
+        "commits": 40,
+        "commits_per_s": 26.90574300940642,
+        "elapsed_s": 1.548026682001364,
+        "first_frame_latency_s": 0.061355231002380606,
+        "measured": true,
+        "runtime": "python",
+        "status": "pass"
+      },
+      {
+        "backend": "ansi-vt",
+        "bytes_per_frame": 155.375,
+        "ceilings": {
+          "bytes_per_frame_max": 300,
+          "bytes_ratio_vs_headless_max": 3.0,
+          "commits_per_s_min": 21.0,
+          "commits_ratio_vs_headless_min": 0.15,
+          "first_frame_latency_s_max": 0.07,
+          "latency_ratio_vs_headless_max": 4.0
+        },
+        "commits": 40,
+        "commits_per_s": 42.17659167713113,
+        "elapsed_s": 0.9773320250023971,
+        "first_frame_latency_s": 0.028938653005752712,
+        "measured": true,
+        "runtime": "python",
+        "status": "pass"
+      },
+      {
+        "backend": "curses",
+        "ceilings": {},
+        "measured": false,
+        "reason": "measurement requires a real curses screen (a controlling TTY plus terminfo); the harness host process has no controlling terminal and will not rebind process stdio mid-corpus",
+        "runtime": "python",
+        "status": "unmeasurable"
+      },
+      {
+        "backend": "windows-conpty",
+        "ceilings": {},
+        "measured": false,
+        "reason": "hosted ConPTY session backend (Windows only); host is not Windows",
+        "runtime": "python",
+        "status": "unmeasurable"
+      },
+      {
+        "backend": "windows-console",
+        "ceilings": {},
+        "measured": false,
+        "reason": "Windows-only console backend; host is not Windows",
+        "runtime": "python",
+        "status": "unmeasurable"
+      },
+      {
+        "backend": "windows-console-legacy",
+        "ceilings": {},
+        "measured": false,
+        "reason": "Windows-only legacy console backend; host is not Windows",
+        "runtime": "python",
+        "status": "unmeasurable"
+      },
+      {
+        "backend": "headless",
+        "bytes_per_frame": 6873.0,
+        "ceilings": {
+          "bytes_per_frame_max": 13700,
+          "commits_per_s_min": 300.0,
+          "first_frame_latency_s_max": 0.0036
+        },
+        "commits": 40,
+        "commits_per_s": 591.8854341818515,
+        "first_frame_latency_s": 0.001818534,
+        "measured": true,
+        "runtime": "cpp",
+        "status": "pass"
+      },
+      {
+        "backend": "ansi-vt",
+        "bytes_per_frame": 155.375,
+        "ceilings": {
+          "bytes_per_frame_max": 300,
+          "bytes_ratio_vs_headless_max": 3.0,
+          "commits_per_s_min": 450.0,
+          "commits_ratio_vs_headless_min": 0.15,
+          "first_frame_latency_s_max": 0.0018,
+          "latency_ratio_vs_headless_max": 4.0
+        },
+        "commits": 40,
+        "commits_per_s": 881.0424617753671,
+        "first_frame_latency_s": 0.000874436,
+        "measured": true,
+        "runtime": "cpp",
+        "status": "pass"
+      },
+      {
+        "backend": "ncurses",
+        "ceilings": {},
+        "measured": false,
+        "reason": "backend target not built (AVUI_BACKEND_NCURSES off); enable the option to compile it",
+        "runtime": "cpp",
+        "status": "unmeasurable"
+      },
+      {
+        "backend": "windows-console",
+        "ceilings": {},
+        "measured": false,
+        "reason": "Windows-only console backend; host is not Windows",
+        "runtime": "cpp",
+        "status": "unmeasurable"
+      },
+      {
+        "backend": "windows-console-legacy",
+        "ceilings": {},
+        "measured": false,
+        "reason": "Windows-only legacy console backend; host is not Windows",
+        "runtime": "cpp",
+        "status": "unmeasurable"
+      },
+      {
+        "backend": "windows-conpty",
+        "ceilings": {},
+        "measured": false,
+        "reason": "hosted ConPTY session backend (Windows only); host is not Windows",
+        "runtime": "cpp",
+        "status": "unmeasurable"
+      }
+    ],
+    "schema": "avui.backend-performance/v1",
+    "seeded_regression": {
+      "proofs": [
+        {
+          "backend": "headless",
+          "runtime": "python",
+          "seeded_field": "commits_per_s",
+          "tripped": true
+        },
+        {
+          "backend": "headless",
+          "runtime": "python",
+          "seeded_field": "first_frame_latency_s",
+          "tripped": true
+        },
+        {
+          "backend": "headless",
+          "runtime": "python",
+          "seeded_field": "bytes_per_frame",
+          "tripped": true
+        },
+        {
+          "backend": "ansi-vt",
+          "runtime": "python",
+          "seeded_field": "commits_per_s",
+          "tripped": true
+        },
+        {
+          "backend": "ansi-vt",
+          "runtime": "python",
+          "seeded_field": "first_frame_latency_s",
+          "tripped": true
+        },
+        {
+          "backend": "ansi-vt",
+          "runtime": "python",
+          "seeded_field": "bytes_per_frame",
+          "tripped": true
+        }
+      ],
+      "status": "pass"
+    },
+    "workload": {
+      "commits": 40,
+      "mode": "full-frame content churn",
+      "size": "80x24",
+      "widgets": 5
+    }
+  },
+  "runner": "build-r6e/cpp/avui-run",
   "schema": "avui.portability-probe-results/v1"
 }

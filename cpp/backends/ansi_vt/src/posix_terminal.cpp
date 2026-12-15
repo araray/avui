@@ -25,7 +25,6 @@ namespace avui::backend::ansi_vt {
 namespace {
 
 constexpr std::size_t kMaxPhysicalTerminals = 32;
-
 struct SignalSlot {
     bool used = false;
     dev_t device = 0;
@@ -46,12 +45,23 @@ volatile std::sig_atomic_t g_control_write_fds[kMaxPhysicalTerminals] = {
     -1, -1, -1, -1, -1, -1, -1, -1,
     -1, -1, -1, -1, -1, -1, -1, -1,
 };
+// PORT-012: -1 marks a slot whose transport disallowed the suspension pair;
+// the handler then skips it and the pair stays inert.
+volatile std::sig_atomic_t g_suspend_write_fds[kMaxPhysicalTerminals] = {
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
+};
 std::size_t g_signal_slot_count = 0;
 struct sigaction g_previous_sigwinch {};
 struct sigaction g_previous_sigint {};
 struct sigaction g_previous_sigquit {};
+struct sigaction g_previous_sigtstp {};
+struct sigaction g_previous_sigcont {};
 bool g_sigwinch_installed = false;
 bool g_control_signals_installed = false;
+bool g_suspend_signals_installed = false;
 
 void resize_signal_handler(int) {
     const int saved_errno = errno;
@@ -78,6 +88,49 @@ void control_signal_handler(int signal_number) {
     }
     errno = saved_errno;
 }
+
+void suspend_signal_handler(int signal_number) {
+    // Signal-context work is bounded to one self-pipe byte (AVUI-PORT-012):
+    // the runtime's own thread performs the termios restoration and the
+    // renegotiation after waking on the pipe.
+    const int saved_errno = errno;
+    const unsigned char byte = signal_number == SIGTSTP ? 1U : 2U;
+    for (std::size_t i = 0; i < kMaxPhysicalTerminals; ++i) {
+        const int fd = static_cast<int>(g_suspend_write_fds[i]);
+        if (fd >= 0) {
+            const ssize_t ignored = ::write(fd, &byte, 1);
+            (void)ignored;
+        }
+    }
+    errno = saved_errno;
+}
+
+// Hand SIGTSTP to the default disposition and stop until SIGCONT. Split from
+// the transport so tests can seam the process-wide stop; the handler is
+// reinstalled on resume so the pair keeps working across stop/continue
+// cycles (AVUI-PORT-012).
+void complete_posix_background_stop() {
+    struct sigaction previous {};
+    if (::sigaction(SIGTSTP, nullptr, &previous) < 0) {
+        return;
+    }
+    struct sigaction stop_action {};
+    stop_action.sa_handler = SIG_DFL;
+    ::sigemptyset(&stop_action.sa_mask);
+    if (::sigaction(SIGTSTP, &stop_action, nullptr) < 0) {
+        return;
+    }
+    // The process stops inside this raise and resumes on SIGCONT, at which
+    // point the installed handler has already queued the continue byte.
+    (void)::raise(SIGTSTP);
+    (void)::sigaction(SIGTSTP, &previous, nullptr);
+}
+
+// PORT-012 test seam: the transport's complete_background_stop() goes
+// through this pointer so an in-process test can swap the process-wide
+// stop for a recording hook without ever really stopping.
+PosixBackgroundStopHook g_complete_background_stop =
+    &complete_posix_background_stop;
 
 std::string error_detail(const char* context, int error_number) {
     return std::string(context) + " failed (errno " +
@@ -126,7 +179,7 @@ std::pair<dev_t, ino_t> terminal_identity(int fd) {
 }
 
 std::size_t register_signal_pipes(int resize_write_fd, int control_write_fd,
-                                  int terminal_fd) {
+                                  int suspend_write_fd, int terminal_fd) {
     const auto identity = terminal_identity(terminal_fd);
     std::lock_guard<std::mutex> lock(g_signal_mutex);
 
@@ -191,11 +244,54 @@ std::size_t register_signal_pipes(int resize_write_fd, int control_write_fd,
         g_control_signals_installed = true;
     }
 
+    // PORT-012: the suspension pair installs only for transports that
+    // allow terminal signals; a -1 write fd keeps the slot inert.
+    if (suspend_write_fd >= 0 && !g_suspend_signals_installed) {
+        struct sigaction action {};
+        action.sa_handler = suspend_signal_handler;
+        ::sigemptyset(&action.sa_mask);
+        action.sa_flags = SA_RESTART;
+        if (::sigaction(SIGTSTP, &action, &g_previous_sigtstp) < 0) {
+            const int install_error = errno;
+            if (g_signal_slot_count == 0 && g_control_signals_installed) {
+                (void)::sigaction(SIGINT, &g_previous_sigint, nullptr);
+                (void)::sigaction(SIGQUIT, &g_previous_sigquit, nullptr);
+                g_control_signals_installed = false;
+            }
+            if (g_signal_slot_count == 0 && g_sigwinch_installed) {
+                (void)::sigaction(SIGWINCH, &g_previous_sigwinch, nullptr);
+                g_sigwinch_installed = false;
+            }
+            throw BackendError(BackendErrorKind::Fatal, "initialize",
+                               error_detail("SIGTSTP handler install",
+                                            install_error));
+        }
+        if (::sigaction(SIGCONT, &action, &g_previous_sigcont) < 0) {
+            const int install_error = errno;
+            (void)::sigaction(SIGTSTP, &g_previous_sigtstp, nullptr);
+            if (g_signal_slot_count == 0 && g_control_signals_installed) {
+                (void)::sigaction(SIGINT, &g_previous_sigint, nullptr);
+                (void)::sigaction(SIGQUIT, &g_previous_sigquit, nullptr);
+                g_control_signals_installed = false;
+            }
+            if (g_signal_slot_count == 0 && g_sigwinch_installed) {
+                (void)::sigaction(SIGWINCH, &g_previous_sigwinch, nullptr);
+                g_sigwinch_installed = false;
+            }
+            throw BackendError(
+                BackendErrorKind::Fatal, "initialize",
+                error_detail("SIGCONT handler install", install_error));
+        }
+        g_suspend_signals_installed = true;
+    }
+
     g_signal_slots[index] = SignalSlot{true, identity.first, identity.second};
     g_resize_write_fds[index] =
         static_cast<std::sig_atomic_t>(resize_write_fd);
     g_control_write_fds[index] =
         static_cast<std::sig_atomic_t>(control_write_fd);
+    g_suspend_write_fds[index] =
+        static_cast<std::sig_atomic_t>(suspend_write_fd);
     ++g_signal_slot_count;
     return index;
 }
@@ -211,6 +307,7 @@ void unregister_signal_pipes(std::size_t index) noexcept {
 
     g_resize_write_fds[index] = -1;
     g_control_write_fds[index] = -1;
+    g_suspend_write_fds[index] = -1;
     g_signal_slots[index] = SignalSlot{};
     --g_signal_slot_count;
     if (g_signal_slot_count == 0 && g_sigwinch_installed) {
@@ -222,12 +319,19 @@ void unregister_signal_pipes(std::size_t index) noexcept {
         (void)::sigaction(SIGQUIT, &g_previous_sigquit, nullptr);
         g_control_signals_installed = false;
     }
+    if (g_signal_slot_count == 0 && g_suspend_signals_installed) {
+        (void)::sigaction(SIGTSTP, &g_previous_sigtstp, nullptr);
+        (void)::sigaction(SIGCONT, &g_previous_sigcont, nullptr);
+        g_suspend_signals_installed = false;
+    }
 }
 
 class PosixTerminalTransport final : public TerminalTransport {
 public:
-    PosixTerminalTransport(int input_fd, int output_fd)
-        : input_fd_(input_fd), output_fd_(output_fd) {}
+    PosixTerminalTransport(int input_fd, int output_fd,
+                           bool allow_terminal_signals)
+        : input_fd_(input_fd), output_fd_(output_fd),
+          allow_terminal_signals_(allow_terminal_signals) {}
 
     ~PosixTerminalTransport() override { release(); }
 
@@ -252,8 +356,15 @@ public:
         try {
             make_self_pipe(resize_pipe_);
             make_self_pipe(control_pipe_);
+            if (allow_terminal_signals_) {
+                // PORT-012: the suspension pair exists only when allowed;
+                // otherwise the slot registers with a -1 write fd and the
+                // handlers are never installed.
+                make_self_pipe(suspend_pipe_);
+            }
             signal_slot_ = register_signal_pipes(
-                resize_pipe_[1], control_pipe_[1], input_fd_);
+                resize_pipe_[1], control_pipe_[1],
+                allow_terminal_signals_ ? suspend_pipe_[1] : -1, input_fd_);
 
             struct termios raw = saved_termios_;
             raw.c_iflag &= static_cast<tcflag_t>(
@@ -324,6 +435,14 @@ public:
         if (control_pipe_[1] >= 0) {
             (void)::close(control_pipe_[1]);
             control_pipe_[1] = -1;
+        }
+        if (suspend_pipe_[0] >= 0) {
+            (void)::close(suspend_pipe_[0]);
+            suspend_pipe_[0] = -1;
+        }
+        if (suspend_pipe_[1] >= 0) {
+            (void)::close(suspend_pipe_[1]);
+            suspend_pipe_[1] = -1;
         }
     }
 
@@ -461,6 +580,59 @@ public:
         }
     }
 
+    TerminalSuspension consume_suspend_notification() override {
+        require_acquired("suspension signal");
+        if (suspend_pipe_[0] < 0) {
+            return TerminalSuspension::None;
+        }
+        unsigned char byte = 0;
+        while (true) {
+            const ssize_t count = ::read(suspend_pipe_[0], &byte, 1);
+            if (count == 1) {
+                return byte == 1U ? TerminalSuspension::Stop
+                                 : TerminalSuspension::Continue;
+            }
+            if (count < 0 && errno == EINTR) {
+                continue;
+            }
+            if ((count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) ||
+                count == 0) {
+                return TerminalSuspension::None;
+            }
+            throw BackendError(BackendErrorKind::Fatal, "suspension signal",
+                               error_detail("suspension self-pipe read",
+                                            errno));
+        }
+    }
+
+    void complete_background_stop() override {
+        require_acquired("suspension stop");
+        g_complete_background_stop();
+    }
+
+    void reenter_negotiated_input() override {
+        // PORT-012: re-apply the negotiated raw attributes after the
+        // continue; the saved records are still the pre-acquisition truth.
+        require_acquired("suspension resume");
+        struct termios raw = saved_termios_;
+        raw.c_iflag &= static_cast<tcflag_t>(
+            ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL |
+              IXON));
+        raw.c_oflag &= static_cast<tcflag_t>(~OPOST);
+        raw.c_lflag &= static_cast<tcflag_t>(
+            ~(ECHO | ECHONL | ICANON | ISIG | IEXTEN));
+        raw.c_cflag &= static_cast<tcflag_t>(~(CSIZE | PARENB));
+        raw.c_cflag |= CS8;
+        raw.c_cc[VMIN] = 1;
+        raw.c_cc[VTIME] = 0;
+        if (::tcsetattr(input_fd_, TCSAFLUSH, &raw) < 0 ||
+            ::fcntl(input_fd_, F_SETFL,
+                    saved_input_flags_ | O_NONBLOCK) < 0) {
+            throw BackendError(BackendErrorKind::Fatal, "suspension resume",
+                               error_detail("raw mode re-entry", errno));
+        }
+    }
+
 private:
     bool wait_descriptors(std::int64_t timeout_ms, bool include_resize) {
         require_acquired("wait_for_event");
@@ -479,19 +651,24 @@ private:
             const int bounded = static_cast<int>(std::min<std::int64_t>(
                 std::max<std::int64_t>(remaining, 0),
                 std::numeric_limits<int>::max()));
-            std::array<struct pollfd, 3> descriptors{};
+            std::array<struct pollfd, 4> descriptors{};
             descriptors[0].fd = input_fd_;
             descriptors[0].events = POLLIN;
             descriptors[1].fd = include_resize ? resize_pipe_[0] : -1;
             descriptors[1].events = include_resize ? POLLIN : 0;
             descriptors[2].fd = include_resize ? control_pipe_[0] : -1;
             descriptors[2].events = include_resize ? POLLIN : 0;
-            const nfds_t count = include_resize ? 3 : 1;
+            // PORT-012: the suspension self-pipe rides the runtime wait too,
+            // so a stop/continue wakes the poll loop exactly like a resize.
+            descriptors[3].fd = include_resize ? suspend_pipe_[0] : -1;
+            descriptors[3].events = include_resize ? POLLIN : 0;
+            const nfds_t count = include_resize ? 4 : 1;
             const int result = ::poll(descriptors.data(), count, bounded);
             if (result > 0) {
                 if ((descriptors[0].revents & POLLNVAL) != 0 ||
                     (descriptors[1].revents & POLLNVAL) != 0 ||
-                    (descriptors[2].revents & POLLNVAL) != 0) {
+                    (descriptors[2].revents & POLLNVAL) != 0 ||
+                    (descriptors[3].revents & POLLNVAL) != 0) {
                     throw BackendError(BackendErrorKind::Fatal,
                                        "wait_for_event",
                                        "terminal input descriptor is invalid");
@@ -501,6 +678,8 @@ private:
                        (descriptors[1].revents &
                         (POLLIN | POLLHUP | POLLERR)) != 0 ||
                        (descriptors[2].revents &
+                        (POLLIN | POLLHUP | POLLERR)) != 0 ||
+                       (descriptors[3].revents &
                         (POLLIN | POLLHUP | POLLERR)) != 0;
             }
             if (result == 0) {
@@ -530,9 +709,11 @@ private:
     struct termios saved_termios_ {};
     int resize_pipe_[2] = {-1, -1};
     int control_pipe_[2] = {-1, -1};
+    int suspend_pipe_[2] = {-1, -1};
     std::size_t signal_slot_ = kMaxPhysicalTerminals;
     bool termios_changed_ = false;
     bool input_flags_changed_ = false;
+    bool allow_terminal_signals_ = true;
     bool acquired_ = false;
 };
 
@@ -547,8 +728,20 @@ std::unique_ptr<TerminalTransport> make_native_terminal_transport() {
 }
 
 std::unique_ptr<TerminalTransport>
-make_posix_terminal_transport_for_fds(int input_fd, int output_fd) {
-    return std::make_unique<PosixTerminalTransport>(input_fd, output_fd);
+make_native_terminal_transport(bool allow_terminal_signals) {
+    return make_posix_terminal_transport_for_fds(STDIN_FILENO,
+                                                 STDOUT_FILENO,
+                                                 allow_terminal_signals);
+}
+
+std::unique_ptr<TerminalTransport> make_posix_terminal_transport_for_fds(
+    int input_fd, int output_fd, bool allow_terminal_signals) {
+    return std::make_unique<PosixTerminalTransport>(
+        input_fd, output_fd, allow_terminal_signals);
+}
+
+PosixBackgroundStopHook set_posix_background_stop_hook(PosixBackgroundStopHook hook) {
+    return std::exchange(g_complete_background_stop, hook);
 }
 
 NativeTerminalInspection

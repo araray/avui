@@ -163,7 +163,7 @@ std::size_t FramePipeline::overlay_count() const {
 bool FramePipeline::work_pending() const {
     return !pending_damage_.empty() || !pending_mounts_.empty() ||
            !pending_unmounts_.empty() || backend_.size() != viewport_ ||
-           full_repair_pending_;
+           full_repair_pending_ || backend_.full_damage_requested();
 }
 
 std::int64_t FramePipeline::next_frame_deadline_ms() const {
@@ -179,11 +179,14 @@ std::int64_t FramePipeline::next_frame_deadline_ms() const {
 
 std::optional<FrameMetrics> FramePipeline::render_frame() {
     // Idle = zero work (AVUI-REN-008): no damage and no queued structural
-    // mutation means no frame, and the backend is never touched.
+    // mutation means no frame, and the backend is never touched. A pending
+    // backend full-damage request (AVUI-PORT-012) counts as work but is
+    // consumed only where a frame actually runs, below.
     const bool structural =
         !pending_mounts_.empty() || !pending_unmounts_.empty();
     if (pending_damage_.empty() && !structural &&
-        backend_.size() == viewport_ && !full_repair_pending_) {
+        backend_.size() == viewport_ && !full_repair_pending_ &&
+        !backend_.full_damage_requested()) {
         return std::nullopt;
     }
     // Render cap (AVUI-REN-008): at most one frame per 1000/target_fps ms.
@@ -218,6 +221,12 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
 
     // --- Stage 1: invalidation collection (§5.2.5, AVUI-REN-007) ---
     StageTimer timer(clock_);
+    // Backend-local cache invalidation (AVUI-PORT-012): consume the
+    // backend's full-repaint request through the existing channel — never
+    // a fabricated event — and promote full-frame damage.
+    if (backend_.take_full_damage_request()) {
+        pending_damage_.promote_full();
+    }
     // Structural mutations apply at the frame boundary (AVUI-REN-009).
     const bool structural =
         !pending_mounts_.empty() || !pending_unmounts_.empty();

@@ -16,8 +16,10 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -27,14 +29,37 @@
 
 namespace avui::backend {
 
-// input.mouse (Table 5.1).
-enum class MouseMode : std::uint8_t { None, X10, Sgr1006 };
+// input.mouse (Table 5.1). Declaration order is the negotiation ladder
+// (D19.1/D19.5): None < X10 < Sgr1006 < ButtonEvent1002 < AnyMotion1003
+// < Pixel1016.
+enum class MouseMode : std::uint8_t {
+    None,
+    X10,
+    Sgr1006,
+    ButtonEvent1002,
+    AnyMotion1003,
+    Pixel1016
+};
 // input.keyboard_protocol (Table 5.1).
 enum class KeyboardProtocol : std::uint8_t { Legacy, Kitty };
 // output.clipboard (Table 5.1).
 enum class ClipboardMode : std::uint8_t { None, Osc52 };
 // unicode.ambiguous_width (Table 5.1).
 enum class AmbiguousWidth : std::uint8_t { Narrow, Wide };
+
+// Reported pixel geometry (BCK-018, parsed from the "48;h;w;ph;pw t"
+// window report; both dimensions positive).
+struct PixelSize {
+    std::int64_t width = 0;
+    std::int64_t height = 0;
+};
+
+// size_capabilities (BCK-018): in-band resize (DEC 2048) affirmation and
+// the pixel geometry reported alongside it.
+struct SizeCapabilities {
+    bool in_band_resize = false;
+    std::optional<PixelSize> pixel_size;
+};
 
 // The immutable capability profile of Schema 5.1 (`avui.caps/v1`). Captured
 // at backend initialization; refreshed only at startup, managed-suspension
@@ -93,6 +118,7 @@ struct CapabilityProfile {
     BackendInfo backend;
     TerminalInfo terminal;
     Size size{80, 24};
+    SizeCapabilities size_capabilities;
     ColorCaps color;
     AttributeCaps attributes;
     UnicodeCaps unicode;
@@ -122,6 +148,9 @@ struct EnvHints {
     std::optional<std::string> lang; // LC_ALL if set, else LANG
     bool no_color = false;           // NO_COLOR present (any value)
     bool clicolor_force = false;     // CLICOLOR_FORCE set to a non-empty, non-"0" value
+    // BCK-021: the reserved color-level channel, captured whenever set (an
+    // empty spelling is just as invalid as an unknown one).
+    std::optional<std::string> avui_colors;
 
     static EnvHints from_process_env();
 };
@@ -157,8 +186,8 @@ struct TerminfoHints {
 
 // Results of the bounded startup probes owned by a concrete backend. The
 // completed list contains stable probe names ("da1", "xtversion", "width",
-// "kitty-keyboard"). `cached` records that the same observations came from
-// the per-TERM cache instead of touching the terminal this session.
+// "kitty-keyboard", "modes"). `cached` records that the same observations
+// came from the per-TERM cache instead of touching the terminal this session.
 struct ActiveProbeResults {
     bool enabled = false;
     bool cached = false;
@@ -169,7 +198,14 @@ struct ActiveProbeResults {
     std::optional<KeyboardProtocol> keyboard_protocol;
     std::optional<bool> synchronized_output;
     std::optional<bool> hyperlinks;
+    // OSC52 clipboard affirmation (AVUI-BCK-020): nullopt means the probe
+    // neither affirmed nor declined; true answers as a modern OSC52-capable
+    // program, false declines explicitly.
+    std::optional<bool> clipboard;
     std::optional<std::string> terminal_program;
+    // BCK-017/018: DECRQSS mode replies and the window report.
+    std::optional<bool> in_band_resize;
+    std::optional<PixelSize> pixel_size;
 };
 
 struct DiscoveryRequest {
@@ -197,6 +233,20 @@ struct DiscoveryRequest {
 // override to mirror §5.1.3. An unknown terminal degrades to a functional
 // profile; discovery never performs I/O, fails, or hangs.
 CapabilityProfile discover_profile(const DiscoveryRequest& request);
+
+// Map one AVUI_COLORS spelling to its color level (AVUI-BCK-021); the
+// spellings mirror the application `--colors` vocabulary exactly. Returns
+// nullopt when unrecognized — the caller falls back to the discovered
+// level with one bounded diagnostic instead of failing discovery.
+std::optional<ColorLevel> parse_avui_colors(std::string_view value);
+
+namespace detail {
+// BCK-021: settable sink for the one bounded diagnostic an invalid
+// AVUI_COLORS spelling produces. The default (null) drops it, matching
+// the embedding convention that nothing reaches host streams without an
+// installed sink; hosts and tests install a capture sink.
+extern std::function<void(std::string_view)> avui_colors_diagnostic_sink;
+} // namespace detail
 
 // The bundled terminal profile database (N-33): minimal overrides for known
 // terminals. Exposed for inspection/tests; consulted before probing.

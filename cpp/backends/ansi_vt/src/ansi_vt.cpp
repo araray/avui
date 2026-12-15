@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -84,27 +85,132 @@ bool safe_osc_payload(std::string_view value) {
     return true;
 }
 
+// RFC 4648 base64 for the OSC52 clipboard payload (BCK-020): the same
+// encoder the MCP transport uses, kept local so the backend target stays
+// self-contained.
+std::string base64_encode(const std::uint8_t* data, std::size_t size) {
+    static constexpr char kAlphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string output;
+    output.reserve(((size + 2) / 3) * 4);
+    for (std::size_t index = 0; index < size; index += 3) {
+        const std::uint32_t group =
+            (static_cast<std::uint32_t>(data[index]) << 16) |
+            (index + 1 < size
+                 ? (static_cast<std::uint32_t>(data[index + 1]) << 8)
+                 : 0u) |
+            (index + 2 < size ? static_cast<std::uint32_t>(data[index + 2])
+                              : 0u);
+        output.push_back(kAlphabet[(group >> 18) & 63]);
+        output.push_back(kAlphabet[(group >> 12) & 63]);
+        output.push_back(index + 1 < size ? kAlphabet[(group >> 6) & 63]
+                                         : '=');
+        output.push_back(index + 2 < size ? kAlphabet[group & 63] : '=');
+    }
+    return output;
+}
+
 void append_mouse_disable(std::string& output) {
-    output += "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l";
+    output += "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1016l";
+}
+
+// Ladder rank (D19.1/D19.5): None < X10 < Sgr1006 < ButtonEvent1002
+// < AnyMotion1003 < Pixel1016.
+int mouse_mode_rank(MouseMode mode) {
+    switch (mode) {
+    case MouseMode::None: return 0;
+    case MouseMode::X10: return 1;
+    case MouseMode::Sgr1006: return 2;
+    case MouseMode::ButtonEvent1002: return 3;
+    case MouseMode::AnyMotion1003: return 4;
+    case MouseMode::Pixel1016: return 5;
+    }
+    return 0;
+}
+
+// BCK-019: pixel mouse needs BCK-018's affirmed capabilities.
+bool pixel_mouse_affirmed(const CapabilityProfile& profile) {
+    return profile.size_capabilities.in_band_resize &&
+           profile.size_capabilities.pixel_size.has_value();
+}
+
+MouseMode negotiated_mouse(MouseMode requested, MouseMode affirmed,
+                           const CapabilityProfile& profile) {
+    // Clamp mouse requests to affirmed terminal support (BCK-015/019).
+    if (requested == MouseMode::None || affirmed == MouseMode::None) {
+        return MouseMode::None;
+    }
+    if (requested == affirmed) {
+        if (requested == MouseMode::Pixel1016 &&
+            !pixel_mouse_affirmed(profile)) {
+            return MouseMode::Sgr1006;
+        }
+        return requested;
+    }
+    if (requested == MouseMode::Pixel1016) {
+        // Unaffirmed pixel request degrades to the D19.1 chain below it.
+        return affirmed;
+    }
+    if (requested == MouseMode::ButtonEvent1002 ||
+        requested == MouseMode::AnyMotion1003) {
+        if (mouse_mode_rank(requested) > mouse_mode_rank(affirmed)) {
+            // BCK-015: unaffirmed motion requests clamp to SGR1006 on
+            // SGR-capable terminals and never exceed a weaker affirmed mode.
+            if (mouse_mode_rank(affirmed) >= mouse_mode_rank(MouseMode::Sgr1006)) {
+                return MouseMode::Sgr1006;
+            }
+            return affirmed;
+        }
+        return requested;
+    }
+    return affirmed;
 }
 
 InputModes negotiate_modes(const InputModes& requested,
-                           const CapabilityProfile& profile) {
+                           const CapabilityProfile& profile,
+                           const KeyboardEnhancementPolicy& policy) {
     InputModes effective;
     effective.bracketed_paste =
         requested.bracketed_paste && profile.input.bracketed_paste;
     effective.focus_events =
         requested.focus_events && profile.input.focus_events;
-    if (requested.mouse != MouseMode::None &&
-        profile.input.mouse != MouseMode::None) {
-        effective.mouse = requested.mouse == profile.input.mouse
-                              ? requested.mouse
-                              : profile.input.mouse;
-    }
+    effective.mouse =
+        negotiated_mouse(requested.mouse, profile.input.mouse, profile);
+    // BCK-016: the policy's LEGACY downgrade (flags 0) disables
+    // enhancement even when the probe affirmed kitty.
     effective.keyboard_enhancement =
-        requested.keyboard_enhancement &&
+        requested.keyboard_enhancement && policy.enabled() &&
         profile.input.keyboard_protocol == KeyboardProtocol::Kitty;
     return effective;
+}
+
+// BCK-019: keep SGR pixel decoding aligned with the negotiated mode; the
+// backend re-affirms the reported geometry at every negotiation.
+void sync_pixel_mouse(input::InputNormalizer& normalizer,
+                      const InputModes& effective,
+                      const CapabilityProfile& profile) {
+    const std::optional<PixelSize> pixel_size =
+        profile.size_capabilities.pixel_size;
+    if (effective.mouse == MouseMode::Pixel1016 && pixel_size.has_value()) {
+        normalizer.configure_pixel_mouse(pixel_size->width, pixel_size->height,
+                                        profile.size.width,
+                                        profile.size.height);
+    } else {
+        normalizer.clear_pixel_mouse();
+    }
+}
+
+// BCK-016: the backend derives the normalizer's associated-text gate from
+// the policy once, at construction — policy text disallowed or flag 16
+// absent both drop the CSI u text parameter.
+input::NormalizerConfig normalizer_with_policy(
+    const input::NormalizerConfig& base,
+    const KeyboardEnhancementPolicy& policy) {
+    input::NormalizerConfig config = base;
+    config.kitty_associated_text =
+        base.kitty_associated_text && policy.allow_associated_text &&
+        (policy.flags & kKittyFlagAssociatedText) != 0;
+    return config;
 }
 
 } // namespace
@@ -112,11 +218,16 @@ InputModes negotiate_modes(const InputModes& requested,
 AnsiVtBackend::AnsiVtBackend() : AnsiVtBackend(Config{}) {}
 
 AnsiVtBackend::AnsiVtBackend(Config config)
-    : config_(std::move(config)), terminal_(make_native_terminal_transport()),
+    : config_(std::move(config)),
+      terminal_(make_native_terminal_transport(
+          config_.allow_terminal_signals)),
       clock_(&owned_clock_),
       emitter_([this] { return ++local_seq_; }, *clock_,
                "backend:" + std::string(terminal_->backend_name())),
-      normalizer_(*clock_, emitter_, config_.normalizer) {}
+      normalizer_(*clock_, emitter_,
+                  normalizer_with_policy(config_.normalizer,
+                                         config_.keyboard_enhancement_policy)) {
+}
 
 AnsiVtBackend::AnsiVtBackend(std::unique_ptr<TerminalTransport> transport,
                              const Clock& clock,
@@ -127,7 +238,9 @@ AnsiVtBackend::AnsiVtBackend(std::unique_ptr<TerminalTransport> transport,
       emitter_(std::move(seq_source), *clock_,
                terminal_ ? "backend:" + std::string(terminal_->backend_name())
                          : "backend:invalid"),
-      normalizer_(*clock_, emitter_, config_.normalizer) {
+      normalizer_(*clock_, emitter_,
+                  normalizer_with_policy(config_.normalizer,
+                                         config_.keyboard_enhancement_policy)) {
     if (!terminal_) {
         throw std::invalid_argument(
             "avui::backend::ansi_vt: terminal transport must not be null");
@@ -144,6 +257,27 @@ void AnsiVtBackend::validate_config() const {
         config_.probe_timeout_ms <= 0) {
         throw BackendError(BackendErrorKind::Fatal, "initialize",
                            "all backend bounds must be positive");
+    }
+    // BCK-017: the probe budget never exceeds 100 ms.
+    if (config_.probe_timeout_ms > CapabilityProfile::kProbeTimeoutMs) {
+        throw BackendError(BackendErrorKind::Fatal, "initialize",
+                           "probe timeout must stay within the 100 ms budget");
+    }
+    if (config_.clipboard_write != "off" &&
+        config_.clipboard_write != "bounded") {
+        throw BackendError(BackendErrorKind::Fatal, "initialize",
+                           "clipboard_write must be 'off' or 'bounded'");
+    }
+    if (config_.max_clipboard_bytes == 0) {
+        throw BackendError(BackendErrorKind::Fatal, "initialize",
+                           "clipboard bound must be positive");
+    }
+    // BCK-016: the enhancement flags stay inside the kitty bitmask.
+    if (config_.keyboard_enhancement_policy.flags < 0 ||
+        config_.keyboard_enhancement_policy.flags > kKittyFlagMask) {
+        throw BackendError(BackendErrorKind::Fatal, "initialize",
+                           "keyboard enhancement flags must stay within the "
+                           "kitty bitmask");
     }
 }
 
@@ -215,7 +349,10 @@ const CapabilityProfile& AnsiVtBackend::initialize() {
             if (!probes.cached) {
                 ProbeRun live = run_active_probes(
                     *terminal_, *clock_, config_.probe_timeout_ms,
-                    profile_.unicode.utf8);
+                    profile_.unicode.utf8,
+                    // BCK-017: Apple_Terminal chokes on the mode queries;
+                    // the caller suppresses them for it.
+                    request.env.term_program.value_or("") != "Apple_Terminal");
                 if (live.end_of_input) {
                     throw BackendError(BackendErrorKind::Fatal, "initialize",
                                        "terminal input disconnected during probe");
@@ -227,6 +364,12 @@ const CapabilityProfile& AnsiVtBackend::initialize() {
         }
         request.probes = std::move(probes);
         profile_ = discover_profile(request);
+        if (config_.clipboard_write != "bounded") {
+            // BCK-020: the OSC52 producer stays off unless the application
+            // opts in; the profile then never advertises a clipboard
+            // writer, whatever the probe layer affirmed.
+            profile_.output.clipboard = ClipboardMode::None;
+        }
         if (!profile_.output.cursor_control) {
             throw BackendError(BackendErrorKind::Fatal, "initialize",
                                "interactive mode requires cursor addressing");
@@ -236,6 +379,14 @@ const CapabilityProfile& AnsiVtBackend::initialize() {
         if (!terminal_->write_all("\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m")) {
             throw BackendError(BackendErrorKind::Fatal, "initialize",
                                "terminal setup flush would block");
+        }
+        if (profile_.size_capabilities.in_band_resize) {
+            // BCK-018: the in-band resize enable is one write, only on
+            // probe/profile affirmation. SIGWINCH stays primary.
+            if (!terminal_->write_all("\x1b[?2048h")) {
+                throw BackendError(BackendErrorKind::Fatal, "initialize",
+                                   "in-band resize enable would block");
+            }
         }
         if (store_live_results && config_.enable_probe_cache &&
             !profile_.terminal.cache_key.empty()) {
@@ -261,8 +412,8 @@ void AnsiVtBackend::best_effort_startup_rollback() noexcept {
     try {
         (void)terminal_->write_all(
             "\x1b[?1049l\x1b[?2004l\x1b[?1004l\x1b[?1000l"
-            "\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[<u\x1b[?2026l"
-            "\x1b[?7h\x1b[0m");
+            "\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1016l\x1b[<u"
+            "\x1b[?2026l\x1b[?2048l\x1b[?7h\x1b[0m");
     } catch (...) {
         ++cleanup_errors_;
     }
@@ -289,7 +440,7 @@ void AnsiVtBackend::shutdown() {
         if (input_modes_.keyboard_enhancement) {
             leave += "\x1b[<u";
         }
-        leave += "\x1b]8;;\x1b\\\x1b[?2026l\x1b[?7h\x1b[0m";
+        leave += "\x1b]8;;\x1b\\\x1b[?2026l\x1b[?2048l\x1b[?7h\x1b[0m";
         try {
             orderly = terminal_->write_all(leave);
         } catch (...) {
@@ -316,7 +467,8 @@ void AnsiVtBackend::shutdown() {
                 (void)terminal_->write_all(
                     "\x1b[?1049l\x1b[?2004l\x1b[?1004l"
                     "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l"
-                    "\x1b[<u\x1b[?2026l\x1b[?7h\x1b[0m\x1b[?25h");
+                    "\x1b[?1016l\x1b[<u\x1b[?2026l\x1b[?2048l"
+                    "\x1b[?7h\x1b[0m\x1b[?25h");
             } catch (...) {
                 ++cleanup_errors_;
             }
@@ -537,6 +689,43 @@ void AnsiVtBackend::append_title() {
                   std::string(kStringTerminator));
 }
 
+bool AnsiVtBackend::write_clipboard(std::string_view text) {
+    // BCK-020 (D19.6): bounded fire-and-forget OSC52 write. The payload is
+    // base64 and never larger than the configured byte bound; truncation
+    // counts one drop and still writes the bounded prefix. Non-affirming or
+    // disabled targets count one drop and return false with zero bytes on
+    // the wire. Never fatal, and no read-back query is ever issued.
+    require_initialized("write_clipboard");
+    if (profile_.output.clipboard != ClipboardMode::Osc52) {
+        ++clipboard_dropped_;
+        return false;
+    }
+    std::string_view bounded = text;
+    if (bounded.size() > config_.max_clipboard_bytes) {
+        // Cut at a UTF-8 sequence boundary so the bounded prefix stays
+        // decodable (the safe_title rule).
+        std::size_t boundary = config_.max_clipboard_bytes;
+        while (boundary > 0 &&
+               (static_cast<unsigned char>(bounded[boundary]) & 0xC0) ==
+                   0x80) {
+            --boundary;
+        }
+        bounded = bounded.substr(0, boundary);
+        ++clipboard_dropped_;
+    }
+    const std::string sequence =
+        std::string(kOsc) + "52;c;" +
+        base64_encode(
+            reinterpret_cast<const std::uint8_t*>(bounded.data()),
+            bounded.size()) +
+        std::string(kStringTerminator);
+    if (!terminal_->write_all(sequence)) {
+        ++clipboard_dropped_;
+        return false;
+    }
+    return true;
+}
+
 void AnsiVtBackend::note_recoverable_commit_failure() {
     ++consecutive_commit_failures_;
     if (consecutive_commit_failures_ >=
@@ -600,7 +789,9 @@ bool AnsiVtBackend::commit() {
 
 InputModes AnsiVtBackend::set_input_modes(const InputModes& requested) {
     require_initialized("set_input_modes");
-    const InputModes effective = negotiate_modes(requested, profile_);
+    const InputModes effective = negotiate_modes(
+        requested, profile_, config_.keyboard_enhancement_policy);
+    sync_pixel_mouse(normalizer_, effective, profile_);
     if (effective == input_modes_) {
         return effective;
     }
@@ -618,11 +809,31 @@ InputModes AnsiVtBackend::set_input_modes(const InputModes& requested) {
             output += "\x1b[?1000h";
         } else if (effective.mouse == MouseMode::Sgr1006) {
             output += "\x1b[?1000h\x1b[?1006h";
+        } else if (effective.mouse == MouseMode::ButtonEvent1002) {
+            // BCK-015: the button-event chain.
+            output += "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
+        } else if (effective.mouse == MouseMode::AnyMotion1003) {
+            // BCK-015: the any-motion chain.
+            output += "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
+        } else if (effective.mouse == MouseMode::Pixel1016) {
+            // BCK-019: pixel encoding rides the full D19.1 motion chain;
+            // 1016-ignoring terminals degrade to it silently.
+            output +=
+                "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[?1016h";
         }
     }
     if (effective.keyboard_enhancement !=
         input_modes_.keyboard_enhancement) {
-        output += effective.keyboard_enhancement ? "\x1b[>1u" : "\x1b[<u";
+        // Probe-gated kitty push (AVUI-BCK-016): flags 1|8|16 by default,
+        // the policy's downgrade selects flags 1 or LEGACY (no push), and
+        // the pop stays the protocol's ordered pop.
+        output += effective.keyboard_enhancement
+                      ? "\x1b[>" +
+                            std::to_string(
+                                config_.keyboard_enhancement_policy
+                                    .push_flags()) +
+                            "u"
+                      : "\x1b[<u";
     }
 
     if (!output.empty() && !terminal_->write_all(output)) {
@@ -665,6 +876,20 @@ void AnsiVtBackend::pump_input() {
             enqueue_priority(std::move(*event));
         }
     }
+    const TerminalSuspension suspension =
+        terminal_->consume_suspend_notification();
+    if (suspension == TerminalSuspension::Stop) {
+        // Signal-posed stop (AVUI-PORT-012): restore cooked modes on this
+        // thread, hand the process back to the default stop disposition,
+        // and let the continue notification drive the renegotiation below
+        // on the next pump.
+        terminal_->restore_input();
+        terminal_->complete_background_stop();
+        return;
+    }
+    if (suspension == TerminalSuspension::Continue) {
+        resume_after_terminal_suspension();
+    }
     if (terminal_->consume_resize_notification()) {
         resize_deadline_ms_ = clock_->now_ms() + kResizeDebounceMs;
     }
@@ -697,6 +922,21 @@ void AnsiVtBackend::pump_input() {
         enqueue(std::move(ended.events));
         shutdown_requested_ = ended.shutdown_requested;
     }
+}
+
+void AnsiVtBackend::resume_after_terminal_suspension() {
+    // PORT-012: re-enter negotiated modes and request full damage. The
+    // transport re-applies raw attributes first; stale held decoder state
+    // is dropped so pre-suspend bytes never combine with post-resume
+    // input, and the mode rewrite emits the full enable chains again.
+    terminal_->reenter_negotiated_input();
+    normalizer_.reset();
+    const InputModes previous_modes = input_modes_;
+    input_modes_ = InputModes{};
+    if (previous_modes != InputModes{}) {
+        set_input_modes(previous_modes);
+    }
+    full_damage_requested_ = true;
 }
 
 std::optional<Event> AnsiVtBackend::poll_event() {

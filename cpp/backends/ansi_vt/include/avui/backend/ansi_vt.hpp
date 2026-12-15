@@ -43,6 +43,39 @@ struct NativeTerminalInspection {
 
 NativeTerminalInspection inspect_native_terminal_environment();
 
+// Kitty enhancement push bits (AVUI-BCK-016). The default requests
+// disambiguate | report-all-keys | associated text; the mask bounds the
+// policy's `flags` field.
+inline constexpr int kKittyFlagDisambiguate = 1;
+inline constexpr int kKittyFlagReportAllKeys = 8;
+inline constexpr int kKittyFlagAssociatedText = 16;
+inline constexpr int kKittyFlagMask = 31;
+
+// Config-scoped kitty progressive-enhancement depth (AVUI-BCK-016).
+// `flags` is the kitty push bitmask: the default requests disambiguate |
+// report-all | associated text. A downgrade to `flags = 1` keeps
+// disambiguation only; `flags = 0` selects LEGACY — no push is ever
+// written. Flags beyond 1 stay gated on the probe-affirmed
+// KeyboardProtocol::Kitty profile.
+struct KeyboardEnhancementPolicy {
+    int flags = kKittyFlagDisambiguate | kKittyFlagReportAllKeys |
+               kKittyFlagAssociatedText;
+    // False drops flag 16 from the push only; the CSI u decoder then
+    // ignores associated-text parameters.
+    bool allow_associated_text = true;
+
+    // The flags actually pushed; flag 16 drops when text is disallowed.
+    int push_flags() const noexcept {
+        int pushed = flags;
+        if (!allow_associated_text) {
+            pushed &= ~kKittyFlagAssociatedText;
+        }
+        return pushed;
+    }
+    // False selects the LEGACY downgrade: enhancement never negotiates on.
+    bool enabled() const noexcept { return push_flags() != 0; }
+};
+
 class AnsiVtBackend final : public Backend {
 public:
     struct Config {
@@ -63,6 +96,20 @@ public:
         std::size_t max_hyperlink_bytes = 2048;
         std::size_t max_title_bytes = 1024;
         std::size_t fatal_after_recoverable_commits = 3;
+        // BCK-016: probe-gated kitty push depth; see KeyboardEnhancementPolicy.
+        KeyboardEnhancementPolicy keyboard_enhancement_policy;
+        // PORT-012: the SIGTSTP/SIGCONT restoration pair is installed only
+        // while this is true. Embedding hosts that own suspension
+        // themselves (RuntimeSession::suspend_for) and no-side-effect
+        // profiles must turn it off; the handlers then stay inert. Windows
+        // has no job control: the Windows transport ignores the flag.
+        bool allow_terminal_signals = true;
+        // BCK-020 (D19.6): "off" (the default) never advertises or emits
+        // the OSC52 clipboard producer; "bounded" opts in and stays gated by
+        // probe affirmation. max_clipboard_bytes bounds the base64 payload
+        // source bytes; truncation counts one drop.
+        std::string clipboard_write = "off";
+        std::size_t max_clipboard_bytes = std::size_t{128} * 1024;
     };
 
     AnsiVtBackend();
@@ -93,6 +140,7 @@ public:
     void hide_cursor() override;
     bool commit() override;
     void set_title(const std::string& title) override;
+    bool write_clipboard(std::string_view text) override;
     InputModes set_input_modes(const InputModes& requested) override;
     const CapabilityProfile& capabilities() const override { return profile_; }
 
@@ -109,6 +157,9 @@ public:
     std::uint64_t hyperlinks_dropped() const noexcept {
         return hyperlinks_dropped_;
     }
+    std::uint64_t clipboard_dropped() const noexcept {
+        return clipboard_dropped_;
+    }
     std::uint64_t input_events_dropped() const noexcept {
         return input_events_dropped_;
     }
@@ -116,6 +167,17 @@ public:
         return terminal_ ? terminal_->input_bytes_dropped() : 0;
     }
     std::uint64_t cleanup_errors() const noexcept { return cleanup_errors_; }
+    // Backend-local cache invalidation (AVUI-PORT-012): true after a
+    // signal-posed continue; the render pipeline takes the request and
+    // repaints fully.
+    bool full_damage_requested() const noexcept override {
+        return full_damage_requested_;
+    }
+    bool take_full_damage_request() override {
+        const bool requested = full_damage_requested_;
+        full_damage_requested_ = false;
+        return requested;
+    }
 
 private:
     void validate_config() const;
@@ -129,6 +191,9 @@ private:
     void enqueue(std::vector<Event> events);
     void enqueue_priority(Event event);
     void pump_input();
+    // PORT-012: re-enter negotiated input modes after a signal-posed
+    // continue and request one full repaint.
+    void resume_after_terminal_suspension();
     void note_recoverable_commit_failure();
     void best_effort_startup_rollback() noexcept;
     std::optional<std::string> safe_hyperlink(const Cell& cell);
@@ -157,12 +222,15 @@ private:
     std::optional<std::int64_t> resize_deadline_ms_;
     bool end_of_input_seen_ = false;
     bool shutdown_requested_ = false;
+    // PORT-012: one full-repaint request consumed by the render pipeline.
+    bool full_damage_requested_ = false;
 
     std::size_t consecutive_commit_failures_ = 0;
     std::uint64_t commits_attempted_ = 0;
     std::uint64_t commits_succeeded_ = 0;
     std::uint64_t titles_dropped_ = 0;
     std::uint64_t hyperlinks_dropped_ = 0;
+    std::uint64_t clipboard_dropped_ = 0;
     std::uint64_t input_events_dropped_ = 0;
     std::uint64_t cleanup_errors_ = 0;
 };

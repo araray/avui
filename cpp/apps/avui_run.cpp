@@ -1239,6 +1239,12 @@ int run(const Options &options) {
   } else {
 #if AVUI_RUN_HAS_ANSI_VT
     avui::backend::ansi_vt::AnsiVtBackend::Config backend_config;
+    // BCK-020: the application settings channel opts into the bounded
+    // OSC52 clipboard producer. Schema validation fixed the spelling, and an
+    // absent setting keeps the backend's "off" default.
+    backend_config.clipboard_write =
+        result.plan->value.at("effective_settings")
+            .value("clipboard_write", std::string("off"));
     backend_config.enable_active_probes = true;
     backend_config.color_level_override =
         options.ascii ? std::optional<ColorLevel>(ColorLevel::Colors8)

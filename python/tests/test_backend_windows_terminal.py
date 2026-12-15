@@ -14,6 +14,7 @@ from avui.backend import (
     BackendErrorKind,
     CapabilityProfile,
     HeadlessBackend,
+    InputModes,
     MouseMode,
     ReadStatus,
 )
@@ -402,3 +403,224 @@ def test_native_record_mapping_is_closed_and_matches_win32_constants() -> None:
     assert _win32_console._signed_high_word(0xFF880000) == -120
     if os.name == "nt":
         assert ctypes.sizeof(_win32_console._INPUT_RECORD) == 20
+
+
+class RecordingTierBackend(HeadlessBackend):
+    """PORT-011: stands in for a tier's active backend and records ops."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.operations: list[str] = []
+        self.commit_results: deque[bool] = deque()
+        self.damage_flags: deque[bool] = deque()
+        self.fatal_operation: str | None = None
+
+    def _record(self, name: str) -> None:
+        self.operations.append(name)
+        if self.fatal_operation == name:
+            raise WindowsVtUnavailableError(f"injected {name} failure")
+
+    def initialize(self) -> CapabilityProfile:
+        self._record("initialize")
+        return super().initialize()
+
+    def shutdown(self) -> None:
+        self._record("shutdown")
+        super().shutdown()
+
+    @property
+    def size(self) -> Size:
+        self._record("size")
+        return super().size
+
+    def poll_event(self) -> object:
+        self._record("poll_event")
+        return super().poll_event()
+
+    @property
+    def pending_events(self) -> int:
+        self._record("pending_events")
+        return super().pending_events
+
+    def wait_for_event(self, timeout_ms: int) -> bool:
+        self._record("wait_for_event")
+        return super().wait_for_event(timeout_ms)
+
+    def take_shutdown_request(self) -> bool:
+        self._record("take_shutdown_request")
+        return super().take_shutdown_request()
+
+    def set_theme_epoch(self, epoch: int) -> None:
+        self._record("set_theme_epoch")
+        super().set_theme_epoch(epoch)
+
+    def begin_transaction(self) -> None:
+        self._record("begin_transaction")
+        super().begin_transaction()
+
+    def write_run(self, at: object, style: object, cells: object) -> None:
+        self._record("write_run")
+        super().write_run(at, style, cells)
+
+    def clear_region(self, rect: object, style: object) -> None:
+        self._record("clear_region")
+        super().clear_region(rect, style)
+
+    def set_cursor(self, cursor: object) -> None:
+        self._record("set_cursor")
+        super().set_cursor(cursor)
+
+    def hide_cursor(self) -> None:
+        self._record("hide_cursor")
+        super().hide_cursor()
+
+    def commit(self) -> bool:
+        self._record("commit")
+        if self.commit_results:
+            return self.commit_results.popleft()
+        return super().commit()
+
+    def set_title(self, title: str) -> None:
+        self._record("set_title")
+        super().set_title(title)
+
+    def set_input_modes(self, requested: object) -> object:
+        self._record("set_input_modes")
+        return super().set_input_modes(requested)
+
+    def write_clipboard(self, text: str) -> bool:
+        self._record("write_clipboard")
+        return super().write_clipboard(text)
+
+    @property
+    def capabilities(self) -> CapabilityProfile:
+        self._record("capabilities")
+        return super().capabilities
+
+    @property
+    def full_damage_requested(self) -> bool:
+        self._record("full_damage_requested")
+        return self.damage_flags.popleft() if self.damage_flags else False
+
+    def take_full_damage_request(self) -> bool:
+        self._record("take_full_damage_request")
+        return self.damage_flags.popleft() if self.damage_flags else False
+
+
+def _drive_full_contract(backend: object) -> None:
+    from avui.core import Point, Rect
+    from avui.render import Cell, Cursor, CursorShape, Style
+
+    backend.size
+    backend.pending_events
+    backend.capabilities
+    backend.full_damage_requested
+    backend.poll_event()
+    backend.wait_for_event(0)
+    backend.take_shutdown_request()
+    backend.set_theme_epoch(1)
+    backend.take_full_damage_request()
+    backend.begin_transaction()
+    backend.write_run(Point(), Style(), (Cell("A"),))
+    backend.clear_region(Rect.from_xywh(0, 0, 1, 1), Style())
+    backend.set_cursor(Cursor(Point(), CursorShape.BLOCK))
+    backend.hide_cursor()
+    backend.commit()
+    backend.set_title("tier")
+    backend.set_input_modes(InputModes())
+    assert backend.write_clipboard("hash") is False
+
+
+_DRIVEN_OPERATIONS = (
+    "size",
+    "pending_events",
+    "capabilities",
+    "full_damage_requested",
+    "poll_event",
+    "wait_for_event",
+    "take_shutdown_request",
+    "set_theme_epoch",
+    "take_full_damage_request",
+    "begin_transaction",
+    "write_run",
+    "clear_region",
+    "set_cursor",
+    "hide_cursor",
+    "commit",
+    "set_title",
+    "set_input_modes",
+    "write_clipboard",
+)
+
+
+def test_each_tier_upholds_the_full_backend_contract_with_delegation() -> None:
+    """PORT-011: every Backend op, write_clipboard included, reaches the
+    selected tier; tier selection happens only at initialize."""
+
+    vt_active = RecordingTierBackend()
+    legacy_active = RecordingTierBackend()
+    tier = TieredWindowsBackend(
+        lambda: vt_active,
+        lambda: legacy_active,
+    )
+    assert tier.initialize().backend.name == "headless"
+    assert tier.selected_tier is WindowsTerminalTier.VT
+    _drive_full_contract(tier)
+    assert vt_active.operations == ["initialize", *_DRIVEN_OPERATIONS]
+    assert legacy_active.operations == []
+    tier.shutdown()
+
+    unavailable = TieredWindowsBackend(
+        VtUnavailableBackend,
+        lambda: legacy_active,
+    )
+    assert unavailable.initialize().backend.name == "headless"
+    assert unavailable.selected_tier is WindowsTerminalTier.LEGACY
+    _drive_full_contract(unavailable)
+    assert legacy_active.operations == ["initialize", *_DRIVEN_OPERATIONS]
+    unavailable.shutdown()
+
+
+def test_mid_session_recoverable_failure_keeps_tier_and_requests_damage() -> None:
+    """PORT-011: commit() -> False is a recoverable degradation: the
+    full-damage request propagates, the tier stays selected, and no
+    re-initialization or re-tier happens."""
+
+    active = RecordingTierBackend()
+    active.commit_results.append(False)
+    active.damage_flags.extend((True, True))
+    tier = TieredWindowsBackend(lambda: active, HeadlessBackend)
+    tier.initialize()
+    assert tier.selected_tier is WindowsTerminalTier.VT
+    initial_initialize_calls = active.operations.count("initialize")
+
+    assert tier.commit() is False
+    assert tier.full_damage_requested is True
+    assert tier.take_full_damage_request() is True
+    assert tier.selected_tier is WindowsTerminalTier.VT
+    assert active.operations.count("initialize") == initial_initialize_calls
+    tier.shutdown()
+
+
+def test_mid_session_typed_failure_propagates_without_fallback() -> None:
+    """PORT-011: a WindowsVtUnavailableError raised mid-session by the
+    active tier propagates; the selector never silently re-tiers."""
+
+    fallbacks = 0
+
+    def legacy_factory() -> HeadlessBackend:
+        nonlocal fallbacks
+        fallbacks += 1
+        return HeadlessBackend()
+
+    active = RecordingTierBackend()
+    active.fatal_operation = "poll_event"
+    tier = TieredWindowsBackend(lambda: active, legacy_factory)
+    tier.initialize()
+    assert tier.selected_tier is WindowsTerminalTier.VT
+
+    with pytest.raises(WindowsVtUnavailableError):
+        tier.poll_event()
+    assert fallbacks == 0
+    assert tier.selected_tier is WindowsTerminalTier.VT
+    tier.shutdown()

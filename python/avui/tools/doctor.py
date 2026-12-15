@@ -265,6 +265,31 @@ def _backend_check(interactive: bool) -> dict[str, Any]:
                 if os.name == "nt"
                 else "Windows terminal backend is unavailable on this platform"
             ),
+            # PORT-011: each tier reports its own truth with a reason.
+            "tiers": [
+                {
+                    "name": "vt",
+                    "usable": os.name == "nt" and interactive,
+                    "detail": (
+                        "virtual-terminal tier is the preferred interactive tier"
+                        if os.name == "nt" and interactive
+                        else "virtual-terminal tier requires terminal input/output"
+                        if os.name == "nt"
+                        else "virtual-terminal tier is unavailable on this platform"
+                    ),
+                },
+                {
+                    "name": "legacy",
+                    "usable": os.name == "nt" and interactive,
+                    "detail": (
+                        "legacy Console tier is the semantic fallback"
+                        if os.name == "nt" and interactive
+                        else "legacy Console tier requires terminal input/output"
+                        if os.name == "nt"
+                        else "legacy Console tier is unavailable on this platform"
+                    ),
+                },
+            ],
         },
     ]
     if interactive:

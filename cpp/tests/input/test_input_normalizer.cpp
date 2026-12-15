@@ -202,6 +202,31 @@ TEST_F(NormFixture, KittyKeyboardAssociatedTextIsGraphemeSafe) {
     EXPECT_EQ(evs[0].payload["text"], "e\xCC\x81");
 }
 
+TEST_F(NormFixture, KittyAssociatedTextFlagGatesTheTextParameter) {
+    // AVUI-BCK-016: the associated-text parameter only decodes while the
+    // flag-16 push is in force; with the flag off the same bytes decode as
+    // an ordinary kitty key report and the text parameter is ignored.
+    NormalizerConfig gated_config;
+    gated_config.kitty_associated_text = false;
+    InputNormalizer gated{clock, emitter, gated_config};
+
+    auto gated_events = gated.feed("\x1b[97;5;97u").events;
+    ASSERT_EQ(gated_events.size(), 1u);
+    EXPECT_EQ(gated_events[0].type, "input.key.pressed");
+    EXPECT_EQ(gated_events[0].payload["key"], "Ctrl+A");
+
+    gated_events = gated.feed("\x1b[101;1;101:769u").events;
+    ASSERT_EQ(gated_events.size(), 1u);
+    EXPECT_EQ(gated_events[0].type, "input.text");
+    EXPECT_EQ(gated_events[0].payload["text"], "e");
+
+    // Default (flag on): associated text wins over the modified report.
+    const auto events = feed("\x1b[97;5;97u");
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].type, "input.text");
+    EXPECT_EQ(events[0].payload["text"], "a");
+}
+
 TEST_F(NormFixture, KittyKeyboardReleaseAndMalformedSequencesAreDropped) {
     EXPECT_TRUE(feed("\x1b[97;1:3u").empty());
     EXPECT_TRUE(feed("\x1b[999999999999999999999u").empty());
@@ -354,6 +379,53 @@ TEST_F(NormFixture, HeldSequenceTimesOutToEscPlusText) {
     EXPECT_EQ(evs[0].payload["key"], "Esc");
     EXPECT_EQ(evs[1].payload["text"], "[");
     EXPECT_EQ(evs[2].payload["text"], "1");
+}
+
+TEST_F(NormFixture, PixelMouseConfigurationValidatesClampsAndResets) {
+    // BCK-019: pixel geometry validates, clamps to the reported size, rides
+    // motion coalescing, and clears with reset().
+    EXPECT_THROW(norm.configure_pixel_mouse(0, 600, 80, 24),
+                 std::invalid_argument);
+    EXPECT_THROW(norm.configure_pixel_mouse(800, 600, 80, 0),
+                 std::invalid_argument);
+
+    norm.configure_pixel_mouse(800, 600, 80, 24);
+    auto events = feed("\x1b[<0;400;300M");
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].type, "input.mouse.pressed");
+    EXPECT_EQ(events[0].payload["x"], 39);
+    EXPECT_EQ(events[0].payload["y"], 11);
+    EXPECT_EQ(events[0].payload["pixel"]["x"], 399);
+    EXPECT_EQ(events[0].payload["pixel"]["y"], 299);
+
+    // Off-size reports clamp to the reported geometry (BCK-019).
+    events = feed("\x1b[<0;9999;9999M");
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].payload["x"], 79);
+    EXPECT_EQ(events[0].payload["y"], 23);
+    EXPECT_EQ(events[0].payload["pixel"]["x"], 799);
+    EXPECT_EQ(events[0].payload["pixel"]["y"], 599);
+
+    // Motion coalescing keeps the pixel payload of the surviving event.
+    events = feed("\x1b[<35;10;10M\x1b[<35;900;900M");
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].payload["x"], 79);
+    EXPECT_EQ(events[0].payload["pixel"]["x"], 799);
+    EXPECT_EQ(events[0].payload["pixel"]["y"], 599);
+
+    norm.clear_pixel_mouse();
+    events = feed("\x1b[<0;400;300M");
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].payload["x"], 399);
+    EXPECT_EQ(events[0].payload["y"], 299);
+    EXPECT_FALSE(events[0].payload.contains("pixel"));
+
+    // reset() drops pixel bounds with the rest of the decoder state.
+    norm.configure_pixel_mouse(800, 600, 80, 24);
+    norm.reset();
+    events = feed("\x1b[<0;400;300M");
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_FALSE(events[0].payload.contains("pixel"));
 }
 
 } // namespace

@@ -18,6 +18,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <avui/backend/capabilities.hpp>
@@ -95,6 +96,13 @@ public:
     // Event: the runtime consumes it and posts its lane-0 shutdown request.
     virtual bool take_shutdown_request() = 0;
 
+    // Backend-local cache invalidation (AVUI-PORT-012): true when external
+    // terminal damage (a signal-posed stop/continue) requires one full
+    // repaint. The render pipeline takes the request at the next frame;
+    // backends without local caches keep the truthful default.
+    virtual bool full_damage_requested() const noexcept { return false; }
+    virtual bool take_full_damage_request() { return false; }
+
     // Output transaction (AVUI-BCK-004): exactly one per frame, bracketed by
     // begin_transaction()/commit() with a single flush. Runs carry absolute
     // positions; no relative cursor motion (§5.2.7).
@@ -114,6 +122,13 @@ public:
     // Terminal title; silently dropped (and counted) when the profile does
     // not advertise output.title (Table 5.1).
     virtual void set_title(const std::string& title) = 0;
+
+    // Bounded fire-and-forget clipboard write (AVUI-BCK-020): true only when
+    // the profile advertises output.clipboard and the bounded payload was
+    // handed to the transport; a decline is counted by the backend, writes
+    // zero bytes, and is never fatal. The base default is the truthful
+    // decline of a backend with no clipboard producer.
+    virtual bool write_clipboard(std::string_view) { return false; }
 
     // Request optional input modes; returns the effective set after
     // negotiation against the capability profile (unsupported modes drop

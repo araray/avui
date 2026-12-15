@@ -202,6 +202,29 @@ std::optional<std::int64_t> InputNormalizer::esc_deadline_ms() const {
     return pending_since_ + config_.esc_delay_ms;
 }
 
+void InputNormalizer::configure_pixel_mouse(std::int64_t pixel_width,
+                                           std::int64_t pixel_height,
+                                           std::int64_t columns,
+                                           std::int64_t rows) {
+    const char* name = pixel_width <= 0    ? "pixel_width"
+                       : pixel_height <= 0 ? "pixel_height"
+                       : columns <= 0     ? "columns"
+                                          : "rows";
+    if (pixel_width <= 0 || pixel_height <= 0 || columns <= 0 || rows <= 0) {
+        throw std::invalid_argument(
+            std::string("avui::input::InputNormalizer: ") + name +
+            " must be a positive integer");
+    }
+    PixelBounds bounds;
+    bounds.pixel_width = pixel_width;
+    bounds.pixel_height = pixel_height;
+    bounds.columns = columns;
+    bounds.rows = rows;
+    pixel_bounds_ = bounds;
+}
+
+void InputNormalizer::clear_pixel_mouse() noexcept { pixel_bounds_.reset(); }
+
 InputNormalizer::Step
 InputNormalizer::decode_mouse_x10(std::string_view buf) const {
     // ESC [ M cb cx cy — each of cb/cx/cy is a raw byte with offset 32.
@@ -249,8 +272,27 @@ InputNormalizer::decode_mouse_sgr(std::string_view buf) const {
         return s;
     }
     s.button = parse_param(body.substr(0, p1), 0);
-    s.x = parse_param(body.substr(p1 + 1, p2 - p1 - 1), 1) - 1;
-    s.y = parse_param(body.substr(p2 + 1), 1) - 1;
+    if (!pixel_bounds_.has_value()) {
+        s.x = parse_param(body.substr(p1 + 1, p2 - p1 - 1), 1) - 1;
+        s.y = parse_param(body.substr(p2 + 1), 1) - 1;
+        return s;
+    }
+    // BCK-019: parameters are 1-based pixels; clamp into the reported
+    // geometry, then fold back to cell coordinates.
+    const PixelBounds& bounds = *pixel_bounds_;
+    const int pixel_x = std::clamp(
+        parse_param(body.substr(p1 + 1, p2 - p1 - 1), 1) - 1,
+        0, static_cast<int>(bounds.pixel_width) - 1);
+    const int pixel_y = std::clamp(parse_param(body.substr(p2 + 1), 1) - 1,
+                                  0, static_cast<int>(bounds.pixel_height) - 1);
+    s.x = std::min<int>(pixel_x * static_cast<int>(bounds.columns) /
+                           static_cast<int>(bounds.pixel_width),
+                       static_cast<int>(bounds.columns) - 1);
+    s.y = std::min<int>(pixel_y * static_cast<int>(bounds.rows) /
+                           static_cast<int>(bounds.pixel_height),
+                       static_cast<int>(bounds.rows) - 1);
+    s.pixel_x = pixel_x;
+    s.pixel_y = pixel_y;
     return s;
 }
 
@@ -421,8 +463,11 @@ InputNormalizer::Step InputNormalizer::decode_kitty(
     step.repeat = event_type == 2;
 
     // Associated text wins when present; it may contain a complete composed
-    // grapheme encoded as colon-separated Unicode scalar values.
-    if (fields.size() > 2 && !fields[2].empty()) {
+    // grapheme encoded as colon-separated Unicode scalar values. Decoded only
+    // while the flag-16 push is in force (BCK-016); otherwise the same
+    // bytes fall through to the ordinary key/text report branches.
+    if (config_.kitty_associated_text && fields.size() > 2 &&
+        !fields[2].empty()) {
         std::string associated;
         std::size_t text_begin = 0;
         while (text_begin <= fields[2].size()) {
@@ -706,6 +751,10 @@ void InputNormalizer::emit_mouse(NormalizeResult& out, const Step& s) {
                                    {"delta_x", delta_x},
                                    {"delta_y", delta_y},
                                    {"capture", false}});
+    if (s.pixel_x >= 0) {
+        // BCK-019: the pixel payload rides along only when decoded.
+        e.payload["pixel"] = {{"x", s.pixel_x}, {"y", s.pixel_y}};
+    }
     e.modifiers = mouse_modifiers(s.button);
     // Motion coalescing (§5.6.5): consecutive moves with identical button
     // and modifier state merge, keeping the latest position.
@@ -713,8 +762,7 @@ void InputNormalizer::emit_mouse(NormalizeResult& out, const Step& s) {
         Event& last = out.events.back();
         if (last.type == "input.mouse.moved" && last.modifiers == e.modifiers &&
             last.payload.value("button", "") == button) {
-            last.payload["x"] = s.x;
-            last.payload["y"] = s.y;
+            last = std::move(e);
             return;
         }
     }

@@ -12,13 +12,14 @@ from typing import Any, Protocol
 
 from .ansi_vt import ReadResult, ReadStatus
 from .base import BackendError, BackendErrorKind
-from .capabilities import AmbiguousWidth, KeyboardProtocol
+from .capabilities import AmbiguousWidth, KeyboardProtocol, PixelSize
 from .discovery import ActiveProbeResults
 
 
 MAX_PROBE_BYTES = 64 * 1024
 MAX_CACHE_BYTES = 64 * 1024
 MAX_CACHE_ENTRIES = 64
+MAX_PROBE_TIMEOUT_MS = 100
 MAX_TERMINAL_KEY_BYTES = 256
 MAX_TERMINAL_PROGRAM_BYTES = 256
 
@@ -68,6 +69,39 @@ def _parse_position(value: bytes) -> tuple[int, int] | None:
     return None if row is None or column is None else (row, column)
 
 
+def _parse_mode_reply(value: bytes) -> tuple[int, int] | None:
+    """Parse an exact DECRQM ``?<mode>;<setting>$`` reply body."""
+
+    if not value.startswith(b"?"):
+        return None
+    rest = value[1:]
+    if not rest.endswith(b"$"):
+        return None
+    fields = rest[:-1].split(b";")
+    if len(fields) != 2 or len(fields[1]) != 1:
+        return None
+    mode = _parse_positive(fields[0])
+    setting = fields[1][0]
+    if mode is None or not 0x30 <= setting <= 0x39:
+        return None
+    return (mode, setting - 0x30)
+
+
+def _parse_window_report(value: bytes) -> PixelSize | None:
+    """Parse an exact in-band ``48;<rows>;<cols>;<ph>;<pw>`` report body."""
+
+    fields = value.split(b";")
+    if len(fields) != 5 or _parse_positive(fields[0]) != 48:
+        return None
+    pixel_height = _parse_positive(fields[3])
+    pixel_width = _parse_positive(fields[4])
+    if _parse_positive(fields[1]) is None or _parse_positive(fields[2]) is None:
+        return None
+    if pixel_height is None or pixel_width is None:
+        return None
+    return PixelSize(pixel_width, pixel_height)
+
+
 def _safe_program(value: bytes) -> str | None:
     if (
         not value
@@ -78,13 +112,20 @@ def _safe_program(value: bytes) -> str | None:
     return value.decode("ascii")
 
 
-def parse_probe_responses(data: bytes, *, width_requested: bool) -> ProbeRun:
+def parse_probe_responses(
+    data: bytes,
+    *,
+    width_requested: bool,
+    modes_requested: bool = False,
+) -> ProbeRun:
     """Consume only exact probe replies and preserve unrelated user input."""
 
     if not isinstance(data, bytes):
         raise TypeError("probe input must be bytes")
     if type(width_requested) is not bool:
         raise TypeError("width_requested must be a boolean")
+    if type(modes_requested) is not bool:
+        raise TypeError("modes_requested must be a boolean")
     if len(data) > MAX_PROBE_BYTES:
         raise ValueError("probe input exceeds the configured bound")
 
@@ -93,10 +134,14 @@ def parse_probe_responses(data: bytes, *, width_requested: bool) -> ProbeRun:
     da1 = False
     xtversion = False
     kitty = False
+    modes_replied = False
     cursor_control: bool | None = None
     terminal_program: str | None = None
     synchronized_output: bool | None = None
     hyperlinks: bool | None = None
+    clipboard: bool | None = None
+    in_band_resize: bool | None = None
+    pixel_size: PixelSize | None = None
     keyboard_protocol: KeyboardProtocol | None = None
     offset = 0
     while offset < len(data):
@@ -135,6 +180,23 @@ def parse_probe_responses(data: bytes, *, width_requested: bool) -> ProbeRun:
                 if position is not None:
                     positions.append(position)
                     consumed = True
+            elif final_byte == ord("y") and modes_requested:
+                reply = _parse_mode_reply(body)
+                if reply is not None and reply[0] in (2026, 2048):
+                    mode, setting = reply
+                    affirmed = setting in (1, 2, 3)
+                    modes_replied = True
+                    if mode == 2026:
+                        synchronized_output = affirmed
+                    else:
+                        in_band_resize = affirmed
+                    consumed = True
+            elif final_byte == ord("t") and modes_requested:
+                report = _parse_window_report(body)
+                if report is not None:
+                    pixel_size = report
+                    modes_replied = True
+                    consumed = True
             if not consumed:
                 preserved.extend(data[offset : final + 1])
             offset = final + 1
@@ -157,10 +219,16 @@ def parse_probe_responses(data: bytes, *, width_requested: bool) -> ProbeRun:
                     for marker in ("kitty", "wezterm", "foot", "iterm")
                 )
                 link_capable = modern or "vte" in lowered
-                if modern:
+                # BCK-017: a DECRQSS reply outranks name inference; the
+                # marker only fills the gap when no query answered.
+                if modern and synchronized_output is None:
                     synchronized_output = True
                 if link_capable:
                     hyperlinks = True
+                if modern:
+                    # BCK-020: OSC52 clipboard affirms on the modern
+                    # marker set only (D19.6); vte stays unaffirmed.
+                    clipboard = True
             offset = end + 2
             continue
         preserved.append(data[offset])
@@ -192,6 +260,7 @@ def parse_probe_responses(data: bytes, *, width_requested: bool) -> ProbeRun:
             ("xtversion", xtversion),
             ("width", width),
             ("kitty-keyboard", kitty),
+            ("modes", modes_replied),
         )
         if observed
     )
@@ -205,18 +274,27 @@ def parse_probe_responses(data: bytes, *, width_requested: bool) -> ProbeRun:
             keyboard_protocol=keyboard_protocol,
             synchronized_output=synchronized_output,
             hyperlinks=hyperlinks,
+            clipboard=clipboard,
             terminal_program=terminal_program,
+            in_band_resize=in_band_resize,
+            pixel_size=pixel_size,
         ),
         bytes(preserved),
     )
 
 
-def probe_query(*, width: bool) -> bytes:
+def probe_query(*, width: bool, modes: bool = False) -> bytes:
     if type(width) is not bool:
         raise TypeError("width must be a boolean")
+    if type(modes) is not bool:
+        raise TypeError("modes must be a boolean")
     query = bytearray(b"\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m\x1b[c\x1b[>q")
     if width:
         query.extend("\x1b7\x1b[1;1H😀\x1b[6n¡\x1b[6n\x1b8".encode())
+    if modes:
+        # BCK-017/018: bounded DECRQSS mode queries. Apple_Terminal is
+        # suppressed by the caller, which never sets modes=True for it.
+        query.extend(b"\x1b[?2026$p\x1b[?2048$p")
     query.extend(b"\x1b[?u")
     return bytes(query)
 
@@ -226,15 +304,22 @@ def run_active_probes(
     *,
     timeout_ms: int,
     probe_width: bool,
+    probe_modes: bool = False,
 ) -> ProbeRun:
     """Run one bounded probe batch without allowing resize to spin it."""
 
     if type(timeout_ms) is not int or timeout_ms <= 0:
         raise ValueError("active probe timeout must be a positive integer")
+    if timeout_ms > MAX_PROBE_TIMEOUT_MS:
+        raise ValueError(
+            "active probe timeout must stay within the 100 ms budget"
+        )
     if type(probe_width) is not bool:
         raise TypeError("probe_width must be a boolean")
+    if type(probe_modes) is not bool:
+        raise TypeError("probe_modes must be a boolean")
     empty = ProbeRun(ActiveProbeResults(enabled=True))
-    if not transport.write_all(probe_query(width=probe_width)):
+    if not transport.write_all(probe_query(width=probe_width, modes=probe_modes)):
         return empty
 
     received = bytearray()
@@ -267,7 +352,11 @@ def run_active_probes(
         remaining_ms = max(1, (remaining_ns + 999_999) // 1_000_000)
         if not transport.wait_readable(remaining_ms):
             break
-    parsed = parse_probe_responses(bytes(received), width_requested=probe_width)
+    parsed = parse_probe_responses(
+        bytes(received),
+        width_requested=probe_width,
+        modes_requested=probe_modes,
+    )
     parsed.end_of_input = end_of_input
     return parsed
 
@@ -343,7 +432,9 @@ def _probe_to_json(results: ActiveProbeResults) -> dict[str, object]:
         "emoji_wide",
         "synchronized_output",
         "hyperlinks",
+        "clipboard",
         "terminal_program",
+        "in_band_resize",
     ):
         selected = getattr(results, name)
         if selected is not None:
@@ -352,6 +443,11 @@ def _probe_to_json(results: ActiveProbeResults) -> dict[str, object]:
         value["ambiguous_width"] = results.ambiguous_width.value
     if results.keyboard_protocol is not None:
         value["keyboard_protocol"] = results.keyboard_protocol.value
+    if results.pixel_size is not None:
+        value["pixel_size"] = {
+            "width": results.pixel_size.width,
+            "height": results.pixel_size.height,
+        }
     return value
 
 
@@ -388,6 +484,19 @@ def _probe_from_json(value: object) -> ActiveProbeResults | None:
         program_value = value.get("terminal_program")
         if program_value is not None and not isinstance(program_value, str):
             return None
+        pixel_value = value.get("pixel_size")
+        pixel = None
+        if pixel_value is not None:
+            if not isinstance(pixel_value, Mapping):
+                return None
+            pixel_width = pixel_value.get("width")
+            pixel_height = pixel_value.get("height")
+            if (
+                type(pixel_width) is not int
+                or type(pixel_height) is not int
+            ):
+                return None
+            pixel = PixelSize(pixel_width, pixel_height)
         return ActiveProbeResults(
             cached=True,
             completed=tuple(completed_value),
@@ -400,7 +509,10 @@ def _probe_from_json(value: object) -> ActiveProbeResults | None:
                 "synchronized_output",
             ),
             hyperlinks=_cached_optional_bool(value, "hyperlinks"),
+            clipboard=_cached_optional_bool(value, "clipboard"),
             terminal_program=program_value,
+            in_band_resize=_cached_optional_bool(value, "in_band_resize"),
+            pixel_size=pixel,
         )
     except (TypeError, ValueError):
         return None

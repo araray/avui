@@ -16,9 +16,11 @@ from avui.backend import (
     DiscoveryOptions,
     KeyboardProtocol,
     MouseMode,
+    PixelSize,
     TerminfoHints,
     discover_profile,
 )
+from avui.backend.discovery import AvuiColorsWarning, parse_avui_colors
 from avui.backend._probe import (
     load_probe_cache,
     parse_probe_responses,
@@ -264,3 +266,202 @@ def test_clicolor_force_does_not_beat_the_dumb_terminal_contract() -> None:
     assert profile.color.level is ColorLevel.MONO
     assert not profile.color.no_color
     assert not profile.output.cursor_control
+
+
+def test_avui_colors_spellings_feed_the_override_slot_and_record_source() -> None:
+    # AVUI-BCK-021: AVUI_COLORS fills the color_level_override slot when
+    # the programmatic slot is free; the override source is recorded.
+    for spelling, level in (
+        ("mono", ColorLevel.MONO),
+        ("8", ColorLevel.COLORS_8),
+        ("16", ColorLevel.COLORS_16),
+        ("256", ColorLevel.COLORS_256),
+        ("truecolor", ColorLevel.TRUECOLOR),
+    ):
+        profile = discovered(
+            environment={"TERM": "xterm-256color", "AVUI_COLORS": spelling}
+        )
+        assert profile.color.level is level, spelling
+        assert not profile.color.no_color
+        assert profile.discovery.sources[-1] == "override", spelling
+
+    # The programmatic slot outranks the environment spelling and the
+    # shared slot appends the override source only once.
+    profile = discovered(
+        environment={"TERM": "xterm-256color", "AVUI_COLORS": "8"},
+        options=DiscoveryOptions(color_level_override=ColorLevel.COLORS_16),
+    )
+    assert profile.color.level is ColorLevel.COLORS_16
+    assert profile.discovery.sources.count("override") == 1
+
+    # No AVUI_COLORS: discovery is untouched and no override is recorded.
+    profile = discovered(environment={"TERM": "xterm-256color"})
+    assert profile.discovery.sources == ("profile-db",)
+
+
+def test_no_color_outranks_avui_colors() -> None:
+    # AVUI-BCK-021: an explicit disable beats an explicit enable, so
+    # NO_COLOR keeps the monochrome level and records no override.
+    profile = discovered(
+        environment={
+            "TERM": "xterm-256color",
+            "NO_COLOR": "1",
+            "AVUI_COLORS": "truecolor",
+        }
+    )
+    assert profile.color.level is ColorLevel.MONO
+    assert profile.color.no_color
+    assert "override" not in profile.discovery.sources
+
+    # CLICOLOR_FORCE outranks NO_COLOR (AVUI-STY-004) and thereby
+    # re-opens the AVUI_COLORS channel above the forced level.
+    profile = discovered(
+        environment={
+            "TERM": "xterm-256color",
+            "NO_COLOR": "1",
+            "CLICOLOR_FORCE": "1",
+            "AVUI_COLORS": "8",
+        }
+    )
+    assert profile.color.level is ColorLevel.COLORS_8
+    assert not profile.color.no_color
+    assert profile.discovery.sources[-1] == "override"
+
+
+def test_invalid_avui_colors_falls_back_with_one_bounded_diagnostic() -> None:
+    # AVUI-BCK-021: an invalid spelling never fails discovery — it falls
+    # back to the discovered level with exactly one bounded diagnostic.
+    with pytest.warns(AvuiColorsWarning) as recorded:
+        profile = discovered(
+            environment={
+                "TERM": "xterm-256color",
+                "AVUI_COLORS": "x" * 40,
+            }
+        )
+    assert len(recorded) == 1
+    message = str(recorded[0].message)
+    assert "x" * 32 in message
+    assert "x" * 33 not in message
+    assert "mono|8|16|256|truecolor" in message
+    assert profile.color.level is ColorLevel.COLORS_256
+    assert "override" not in profile.discovery.sources
+
+    # An empty spelling is just as invalid, and discovery still succeeds.
+    with pytest.warns(AvuiColorsWarning):
+        profile = discovered(
+            environment={"TERM": "xterm-256color", "AVUI_COLORS": ""}
+        )
+    assert profile.color.level is ColorLevel.COLORS_256
+    assert "override" not in profile.discovery.sources
+
+
+def test_parse_avui_colors_validates_and_maps_spellings() -> None:
+    for spelling, level in (
+        ("mono", ColorLevel.MONO),
+        ("8", ColorLevel.COLORS_8),
+        ("16", ColorLevel.COLORS_16),
+        ("256", ColorLevel.COLORS_256),
+        ("truecolor", ColorLevel.TRUECOLOR),
+    ):
+        assert parse_avui_colors(spelling) is level
+    assert parse_avui_colors("TRUECOLOR") is None
+    assert parse_avui_colors("") is None
+    with pytest.raises(TypeError):
+        parse_avui_colors(8)  # type: ignore[arg-type]
+
+
+def test_probe_mode_queries_and_replies_parse_exactly() -> None:
+    # BCK-017/018: the DECRQSS/2048 block rides the query only when
+    # requested; exact replies are consumed and everything else preserved.
+    assert probe_query(width=True, modes=True) == (
+        probe_query(width=True)[:-len(b"\x1b[?u")]
+        + b"\x1b[?2026$p\x1b[?2048$p"
+        + b"\x1b[?u"
+    )
+    assert b"$p" not in probe_query(width=True)
+    source = (
+        b"user"
+        b"\x1b[?1;2c"
+        b"\x1b[?2026;2$y"
+        b"\x1b[?2048;1$y"
+        b"\x1b[48;24;80;600;800t"
+        b"\x1b[?1u"
+        b"tail"
+    )
+    run = parse_probe_responses(source, width_requested=False, modes_requested=True)
+    assert run.results.completed == ("da1", "kitty-keyboard", "modes")
+    assert run.results.synchronized_output is True
+    assert run.results.in_band_resize is True
+    assert run.results.pixel_size == PixelSize(800, 600)
+    assert run.preserved_input == b"usertail"
+
+    # Gated off: the mode machinery never consumes without the request.
+    gated = parse_probe_responses(source, width_requested=False)
+    assert gated.results.completed == ("da1", "kitty-keyboard")
+    assert b"\x1b[?2026;2$y" in gated.preserved_input
+    assert b"\x1b[48;24;80;600;800t" in gated.preserved_input
+    assert gated.results.in_band_resize is None
+    assert gated.results.pixel_size is None
+
+    # Only exact replies count; near-misses stay user input.
+    malformed = (
+        b"\x1b[?2025;1$y"
+        b"\x1b[?2026;$y"
+        b"\x1b[48;24;80;600t"
+        b"\x1b[49;24;80;600;800t"
+        b"\x1b[48;0;80;600;800t"
+        b"\x1b[48;24;80;600;800;1t"
+    )
+    rejected = parse_probe_responses(malformed, width_requested=False, modes_requested=True)
+    assert rejected.results.completed == ()
+    assert rejected.preserved_input == malformed
+
+
+def test_mode_reply_outranks_marker_and_marker_stays_fallback() -> None:
+    # BCK-017: the DECRQSS reply is authoritative in either arrival
+    # order; without one, the marker inference still fills the gap.
+    denied = (
+        b"\x1bP>|kitty 0.40\x1b\\"
+        b"\x1b[?2026;0$y"
+    )
+    run = parse_probe_responses(denied, width_requested=False, modes_requested=True)
+    assert run.results.synchronized_output is False
+    denied_first = (
+        b"\x1b[?2026;4$y"
+        b"\x1bP>|kitty 0.40\x1b\\"
+    )
+    rerun = parse_probe_responses(denied_first, width_requested=False, modes_requested=True)
+    assert rerun.results.synchronized_output is False
+    fallback = parse_probe_responses(
+        b"\x1bP>|kitty 0.40\x1b\\", width_requested=False, modes_requested=True
+    )
+    assert fallback.results.synchronized_output is True
+
+
+def test_probe_timeout_is_bounded_to_the_100ms_budget() -> None:
+    # BCK-017: the probe timeout may not exceed the 100 ms budget.
+    assert DiscoveryOptions(probe_timeout_ms=100).probe_timeout_ms == 100
+    with pytest.raises(ValueError):
+        DiscoveryOptions(probe_timeout_ms=101)
+    with pytest.raises(ValueError):
+        DiscoveryOptions(probe_timeout_ms=-1)
+
+
+def test_multiplexer_stamps_keep_in_band_resize_off_despite_probe_evidence() -> None:
+    # BCK-018: tmux/screen profiles never advertise the in-band
+    # resize enable, even when the pane forwarded affirmative replies.
+    evidence = ActiveProbeResults(
+        enabled=True,
+        completed=("da1", "modes"),
+        in_band_resize=True,
+        pixel_size=PixelSize(800, 600),
+    )
+    for term in ("tmux-256color", "screen-256color", "tmux", "screen"):
+        profile = discovered(environment={"TERM": term}, probes=evidence)
+        assert profile.size_capabilities.in_band_resize is False, term
+        assert profile.size_capabilities.pixel_size is None, term
+    affirming = discovered(
+        environment={"TERM": "xterm-256color"}, probes=evidence
+    )
+    assert affirming.size_capabilities.in_band_resize is True
+    assert affirming.size_capabilities.pixel_size == PixelSize(800, 600)

@@ -66,6 +66,64 @@ bool parse_position(std::string_view body, std::pair<int, int>& position) {
            parse_positive_int(body.substr(separator + 1), position.second);
 }
 
+// BCK-017: parse an exact DECRQM ``?<mode>;<setting>$`` reply body.
+bool parse_mode_reply(std::string_view body, int& mode, int& setting) {
+    if (body.empty() || body.front() != '?') {
+        return false;
+    }
+    const std::string_view rest = body.substr(1);
+    if (rest.empty() || rest.back() != '$') {
+        return false;
+    }
+    const std::string_view fields = rest.substr(0, rest.size() - 1);
+    const std::size_t separator = fields.find(';');
+    if (separator == std::string_view::npos ||
+        fields.find(';', separator + 1) != std::string_view::npos) {
+        return false;
+    }
+    const std::string_view setting_field = fields.substr(separator + 1);
+    if (setting_field.size() != 1 || setting_field[0] < '0' ||
+        setting_field[0] > '9') {
+        return false;
+    }
+    setting = setting_field[0] - '0';
+    return parse_positive_int(fields.substr(0, separator), mode);
+}
+
+// BCK-018: parse an exact in-band ``48;<rows>;<cols>;<ph>;<pw>`` report.
+bool parse_window_report(std::string_view body, PixelSize& size) {
+    std::array<std::string_view, 6> fields{};
+    std::size_t count = 0;
+    std::size_t start = 0;
+    while (count < fields.size()) {
+        const std::size_t separator = body.find(';', start);
+        if (separator == std::string_view::npos) {
+            fields[count++] = body.substr(start);
+            break;
+        }
+        fields[count++] = body.substr(start, separator - start);
+        start = separator + 1;
+    }
+    if (count != 5) {
+        return false;
+    }
+    int report = 0;
+    int rows = 0;
+    int columns = 0;
+    int pixel_height = 0;
+    int pixel_width = 0;
+    if (!parse_positive_int(fields[0], report) || report != 48 ||
+        !parse_positive_int(fields[1], rows) ||
+        !parse_positive_int(fields[2], columns) ||
+        !parse_positive_int(fields[3], pixel_height) ||
+        !parse_positive_int(fields[4], pixel_width)) {
+        return false;
+    }
+    size.width = pixel_width;
+    size.height = pixel_height;
+    return true;
+}
+
 bool safe_program_name(std::string_view value) {
     if (value.empty() || value.size() > kMaxTerminalProgramBytes) {
         return false;
@@ -84,12 +142,14 @@ std::string ascii_lower(std::string value) {
     return value;
 }
 
-ProbeRun parse_probe_responses(std::string_view input, bool width_requested) {
+ProbeRun parse_probe_responses(std::string_view input, bool width_requested,
+                             bool modes_requested) {
     ProbeRun run;
     run.results.enabled = true;
     bool da1 = false;
     bool xtversion = false;
     bool kitty = false;
+    bool modes_replied = false;
     std::vector<std::pair<int, int>> positions;
 
     std::size_t offset = 0;
@@ -134,6 +194,28 @@ ProbeRun parse_probe_responses(std::string_view input, bool width_requested) {
                     positions.push_back(position);
                     consumed = true;
                 }
+            } else if (final_byte == 'y' && modes_requested) {
+                int mode = 0;
+                int setting = 0;
+                if (parse_mode_reply(body, mode, setting) &&
+                    (mode == 2026 || mode == 2048)) {
+                    const bool affirmed =
+                        setting == 1 || setting == 2 || setting == 3;
+                    modes_replied = true;
+                    if (mode == 2026) {
+                        run.results.synchronized_output = affirmed;
+                    } else {
+                        run.results.in_band_resize = affirmed;
+                    }
+                    consumed = true;
+                }
+            } else if (final_byte == 't' && modes_requested) {
+                PixelSize size;
+                if (parse_window_report(body, size)) {
+                    run.results.pixel_size = size;
+                    modes_replied = true;
+                    consumed = true;
+                }
             }
             if (!consumed) {
                 run.preserved_input.append(input.substr(offset,
@@ -164,11 +246,18 @@ ProbeRun parse_probe_responses(std::string_view input, bool width_requested) {
                     lowered.find("iterm") != std::string::npos;
                 const bool hyperlinks =
                     modern || lowered.find("vte") != std::string::npos;
-                if (modern) {
+                // BCK-017: a DECRQM reply outranks name inference; the
+                // marker only fills the gap when no query answered.
+                if (modern && !run.results.synchronized_output.has_value()) {
                     run.results.synchronized_output = true;
                 }
                 if (hyperlinks) {
                     run.results.hyperlinks = true;
+                }
+                if (modern) {
+                    // BCK-020: only modern OSC52-capable programs affirm
+                    // the clipboard; vte keeps the hyperlinks-only answer.
+                    run.results.clipboard = true;
                 }
             } else {
                 run.preserved_input.append(
@@ -205,10 +294,12 @@ ProbeRun parse_probe_responses(std::string_view input, bool width_requested) {
         run.results.completed.emplace_back("width");
     if (kitty)
         run.results.completed.emplace_back("kitty-keyboard");
+    if (modes_replied)
+        run.results.completed.emplace_back("modes");
     return run;
 }
 
-std::string probe_query(bool width) {
+std::string probe_query(bool width, bool modes) {
     // The live path enters the alternate screen before displaying width-test
     // glyphs. AnsiVtBackend keeps it active after discovery and its normal
     // startup sequence reasserts the same known state.
@@ -216,6 +307,11 @@ std::string probe_query(bool width) {
         "\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m\x1b[c\x1b[>q";
     if (width) {
         query += "\x1b" "7\x1b[1;1H😀\x1b[6n¡\x1b[6n\x1b" "8";
+    }
+    if (modes) {
+        // BCK-017/018: bounded DECRQSS mode queries. Apple_Terminal is
+        // suppressed by the caller, which never sets modes=true for it.
+        query += "\x1b[?2026$p\x1b[?2048$p";
     }
     query += "\x1b[?u";
     return query;
@@ -333,7 +429,9 @@ nlohmann::json probe_to_json(const ActiveProbeResults& results) {
     put("emoji_wide", results.emoji_wide);
     put("synchronized_output", results.synchronized_output);
     put("hyperlinks", results.hyperlinks);
+    put("clipboard", results.clipboard);
     put("terminal_program", results.terminal_program);
+    put("in_band_resize", results.in_band_resize);
     if (results.ambiguous_width.has_value()) {
         value["ambiguous_width"] =
             *results.ambiguous_width == AmbiguousWidth::Wide ? "wide"
@@ -344,6 +442,10 @@ nlohmann::json probe_to_json(const ActiveProbeResults& results) {
             *results.keyboard_protocol == KeyboardProtocol::Kitty ? "kitty"
                                                                    : "legacy";
     }
+    if (results.pixel_size.has_value()) {
+        value["pixel_size"] = {{"width", results.pixel_size->width},
+                               {"height", results.pixel_size->height}};
+    }
     return value;
 }
 
@@ -351,11 +453,11 @@ std::optional<ActiveProbeResults> probe_from_json(const nlohmann::json& value) {
     try {
         if (!value.is_object() || !value.contains("completed") ||
             !value.at("completed").is_array() ||
-            value.at("completed").size() > 4) {
+            value.at("completed").size() > 5) {
             return std::nullopt;
         }
-        static const std::array<std::string_view, 4> allowed = {
-            "da1", "xtversion", "width", "kitty-keyboard"};
+        static const std::array<std::string_view, 5> allowed = {
+            "da1", "xtversion", "width", "kitty-keyboard", "modes"};
         ActiveProbeResults results;
         results.cached = true;
         std::size_t last_index = 0;
@@ -386,6 +488,8 @@ std::optional<ActiveProbeResults> probe_from_json(const nlohmann::json& value) {
         results.synchronized_output =
             optional_bool(value, "synchronized_output");
         results.hyperlinks = optional_bool(value, "hyperlinks");
+        results.clipboard = optional_bool(value, "clipboard");
+        results.in_band_resize = optional_bool(value, "in_band_resize");
         if (value.contains("ambiguous_width")) {
             const std::string width = value.at("ambiguous_width").get<std::string>();
             if (width != "narrow" && width != "wide") {
@@ -411,6 +515,18 @@ std::optional<ActiveProbeResults> probe_from_json(const nlohmann::json& value) {
                 return std::nullopt;
             }
             results.terminal_program = program;
+        }
+        if (value.contains("pixel_size")) {
+            const nlohmann::json& pixel = value.at("pixel_size");
+            if (!pixel.is_object() || !pixel.contains("width") ||
+                !pixel.contains("height") ||
+                !pixel.at("width").is_number_integer() ||
+                !pixel.at("height").is_number_integer()) {
+                return std::nullopt;
+            }
+            results.pixel_size =
+                PixelSize{pixel.at("width").get<std::int64_t>(),
+                          pixel.at("height").get<std::int64_t>()};
         }
         return results;
     } catch (const nlohmann::json::exception&) {
@@ -469,13 +585,18 @@ bool write_all_fd(int fd, std::string_view bytes) {
 } // namespace
 
 ProbeRun run_active_probes(TerminalTransport& terminal, const Clock& clock,
-                           std::int64_t timeout_ms, bool probe_width) {
+                           std::int64_t timeout_ms, bool probe_width,
+                           bool probe_modes) {
     if (timeout_ms <= 0) {
         throw std::invalid_argument("active probe timeout must be positive");
     }
+    if (timeout_ms > CapabilityProfile::kProbeTimeoutMs) {
+        throw std::invalid_argument(
+            "active probe timeout must stay within the 100 ms budget");
+    }
     ProbeRun run;
     run.results.enabled = true;
-    if (!terminal.write_all(probe_query(probe_width))) {
+    if (!terminal.write_all(probe_query(probe_width, probe_modes))) {
         return run;
     }
 
@@ -499,7 +620,7 @@ ProbeRun run_active_probes(TerminalTransport& terminal, const Clock& clock,
             break;
         }
     }
-    ProbeRun parsed = parse_probe_responses(input, probe_width);
+    ProbeRun parsed = parse_probe_responses(input, probe_width, probe_modes);
     parsed.end_of_input = end_of_input;
     return parsed;
 }

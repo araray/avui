@@ -127,6 +127,10 @@ void TieredWindowsBackend::set_title(const std::string& title) {
     active("set_title").set_title(title);
 }
 
+bool TieredWindowsBackend::write_clipboard(std::string_view text) {
+    return active("write_clipboard").write_clipboard(text);
+}
+
 InputModes TieredWindowsBackend::set_input_modes(const InputModes& requested) {
     return active("set_input_modes").set_input_modes(requested);
 }

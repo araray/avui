@@ -429,5 +429,234 @@ TEST(TieredWindowsBackend, FallsBackOnlyForTypedVtUnavailability) {
     EXPECT_EQ(fallbacks, 1u);
 }
 
+// PORT-011: every Backend contract operation must reach exactly the selected
+// tier, including the BCK-020 clipboard writer; mid-session failures
+// stay on the selected tier and never re-run initialization or fallback.
+// Recordings go into a test-owned sink: the tier wrapper destroys its
+// backend on shutdown(), so the double must not own the evidence.
+struct RecordingSink {
+    std::vector<std::string> operations;
+    std::vector<std::string> clipboard_texts;
+
+    std::size_t count(const std::string& name) const {
+        return static_cast<std::size_t>(std::count(
+            operations.begin(), operations.end(), name));
+    }
+};
+
+class RecordingBackend final : public HeadlessBackend {
+public:
+    explicit RecordingBackend(RecordingSink* sink) : sink_(sink) {}
+
+    const CapabilityProfile& initialize() override {
+        record("initialize");
+        return HeadlessBackend::initialize();
+    }
+    void shutdown() override {
+        record("shutdown");
+        HeadlessBackend::shutdown();
+    }
+    Size size() const override {
+        record("size");
+        return HeadlessBackend::size();
+    }
+    std::optional<Event> poll_event() override {
+        record("poll_event");
+        return HeadlessBackend::poll_event();
+    }
+    std::size_t pending_events() const override {
+        record("pending_events");
+        return HeadlessBackend::pending_events();
+    }
+    bool wait_for_event(std::int64_t timeout_ms) override {
+        record("wait_for_event");
+        return HeadlessBackend::wait_for_event(timeout_ms);
+    }
+    bool take_shutdown_request() override {
+        record("take_shutdown_request");
+        return HeadlessBackend::take_shutdown_request();
+    }
+    void begin_transaction() override {
+        record("begin_transaction");
+        HeadlessBackend::begin_transaction();
+    }
+    void write_run(Point at, const Style& style,
+                   const std::vector<Cell>& cells) override {
+        record("write_run");
+        HeadlessBackend::write_run(at, style, cells);
+    }
+    void clear_region(Rect rect, const Style& style) override {
+        record("clear_region");
+        HeadlessBackend::clear_region(rect, style);
+    }
+    void set_cursor(const Cursor& cursor) override {
+        record("set_cursor");
+        HeadlessBackend::set_cursor(cursor);
+    }
+    void hide_cursor() override {
+        record("hide_cursor");
+        HeadlessBackend::hide_cursor();
+    }
+    bool commit() override {
+        record("commit");
+        return HeadlessBackend::commit();
+    }
+    void set_title(const std::string& title) override {
+        record("set_title");
+        HeadlessBackend::set_title(title);
+    }
+    bool write_clipboard(std::string_view text) override {
+        record("write_clipboard");
+        sink_->clipboard_texts.emplace_back(text);
+        return HeadlessBackend::write_clipboard(text);
+    }
+    InputModes set_input_modes(const InputModes& requested) override {
+        record("set_input_modes");
+        return HeadlessBackend::set_input_modes(requested);
+    }
+    const CapabilityProfile& capabilities() const override {
+        record("capabilities");
+        return HeadlessBackend::capabilities();
+    }
+
+private:
+    void record(const std::string& name) const {
+        sink_->operations.push_back(name);
+    }
+    RecordingSink* sink_;
+};
+
+const std::vector<std::string>& driven_contract_operations() {
+    // The tier's initialize() fetches the freshly initialized tier's profile
+    // ("capabilities") before the driven contract continues.
+    static const std::vector<std::string> operations = {
+        "initialize", "capabilities", "size", "poll_event", "pending_events",
+        "wait_for_event", "take_shutdown_request", "begin_transaction",
+        "write_run", "clear_region", "set_cursor", "hide_cursor", "commit",
+        "set_title", "write_clipboard", "set_input_modes", "capabilities"};
+    return operations;
+}
+
+void drive_full_contract(Backend& backend) {
+    (void)backend.initialize();
+    (void)backend.size();
+    (void)backend.poll_event();
+    (void)backend.pending_events();
+    (void)backend.wait_for_event(0);
+    (void)backend.take_shutdown_request();
+    backend.begin_transaction();
+    Cell cell;
+    cell.grapheme = "A";
+    backend.write_run(Point{0, 0}, Style{}, {cell});
+    backend.clear_region(Rect{0, 0, 1, 1}, Style{});
+    backend.set_cursor(Cursor{});
+    backend.hide_cursor();
+    EXPECT_TRUE(backend.commit());
+    backend.set_title("tier");
+    EXPECT_FALSE(backend.write_clipboard("payload"));
+    (void)backend.set_input_modes(InputModes{});
+    (void)backend.capabilities();
+}
+
+TEST(TieredWindowsBackend, DelegatesTheFullContractToTheVtTier) {
+    RecordingSink sink;
+    RecordingBackend* vt = nullptr;
+    TieredWindowsBackend tiered(
+        [&sink, &vt]() -> std::unique_ptr<Backend> {
+            auto made = std::make_unique<RecordingBackend>(&sink);
+            vt = made.get();
+            return made;
+        },
+        [] { return std::make_unique<HeadlessBackend>(); });
+
+    drive_full_contract(tiered);
+    EXPECT_EQ(tiered.selected_tier(), WindowsTerminalTier::Vt);
+    ASSERT_NE(vt, nullptr);
+    EXPECT_EQ(sink.operations, driven_contract_operations());
+    EXPECT_EQ(sink.clipboard_texts, (std::vector<std::string>{"payload"}));
+
+    tiered.shutdown();
+    EXPECT_EQ(sink.operations.back(), "shutdown");
+}
+
+TEST(TieredWindowsBackend, DelegatesTheFullContractToTheLegacyTier) {
+    RecordingSink sink;
+    TieredWindowsBackend tiered(
+        [] { return std::make_unique<VtUnavailableBackend>(); },
+        [&sink]() -> std::unique_ptr<Backend> {
+            return std::make_unique<RecordingBackend>(&sink);
+        });
+
+    drive_full_contract(tiered);
+    EXPECT_EQ(tiered.selected_tier(), WindowsTerminalTier::Legacy);
+    EXPECT_EQ(sink.operations, driven_contract_operations());
+    EXPECT_EQ(sink.count("initialize"), 1u);
+
+    tiered.shutdown();
+}
+
+TEST(TieredWindowsBackend,
+     RecoverableCommitFailureStaysOnTierWithoutReinitializing) {
+    RecordingSink sink;
+    RecordingBackend* vt = nullptr;
+    TieredWindowsBackend tiered(
+        [&sink, &vt]() -> std::unique_ptr<Backend> {
+            auto made = std::make_unique<RecordingBackend>(&sink);
+            vt = made.get();
+            return made;
+        },
+        [] { return std::make_unique<HeadlessBackend>(); });
+    (void)tiered.initialize();
+    ASSERT_NE(vt, nullptr);
+
+    tiered.begin_transaction();
+    EXPECT_TRUE(tiered.commit());
+    vt->fail_next_commits(1);
+    tiered.begin_transaction();
+    EXPECT_FALSE(tiered.commit());
+
+    // A recoverable output error is tier-local: same tier, no second
+    // initialize(), and the next commit succeeds again.
+    EXPECT_EQ(tiered.selected_tier(), WindowsTerminalTier::Vt);
+    EXPECT_EQ(sink.count("initialize"), 1u);
+    tiered.begin_transaction();
+    EXPECT_TRUE(tiered.commit());
+    EXPECT_EQ(sink.count("initialize"), 1u);
+}
+
+TEST(TieredWindowsBackend, TypedMidSessionFailurePropagatesWithoutFallback) {
+    std::size_t fallbacks = 0;
+    RecordingSink sink;
+    RecordingBackend* vt = nullptr;
+    TieredWindowsBackend tiered(
+        [&sink, &vt]() -> std::unique_ptr<Backend> {
+            auto made = std::make_unique<RecordingBackend>(&sink);
+            vt = made.get();
+            return made;
+        },
+        [&fallbacks]() -> std::unique_ptr<Backend> {
+            ++fallbacks;
+            return std::make_unique<HeadlessBackend>();
+        });
+    (void)tiered.initialize();
+    ASSERT_NE(vt, nullptr);
+
+    vt->fail_next_commit_fatal();
+    tiered.begin_transaction();
+    EXPECT_THROW(tiered.commit(), BackendError);
+    EXPECT_EQ(tiered.selected_tier(), WindowsTerminalTier::Vt);
+    EXPECT_EQ(fallbacks, 0u);
+    EXPECT_EQ(sink.count("initialize"), 1u);
+}
+
+TEST(LegacyWindowsConsoleBackend, NeverAdvertisesClipboard) {
+    LegacyWindowsConsoleBackend::Config config;
+    config.environment = EnvHints{};
+    LegacyFixture fixture(config);
+    const CapabilityProfile& profile = fixture.backend->initialize();
+    EXPECT_EQ(profile.output.clipboard, ClipboardMode::None);
+    EXPECT_FALSE(fixture.backend->write_clipboard("legacy"));
+}
+
 } // namespace
 } // namespace avui::backend::ansi_vt

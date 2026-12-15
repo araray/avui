@@ -1,0 +1,61 @@
+schema: avui.portability.degradation-ladder/v1
+# PORT-010: one row per newly negotiated mode (D19.1-D19.6), each naming
+# its inert fallback and its never-hang budget. A plain PTY never affirms
+# any of these modes, so every row's fallback is the behavior actually
+# exercised by the PTY harness probes (degradation-ladder-* rows).
+rows:
+  - mode: mouse-motion
+    contract: BCK-015
+    decision: D19.1
+    inert_fallback: >-
+      A non-affirming terminal negotiates at most SGR_1006 (X10-only
+      terminals keep X10); the ?1002/?1003 enables are never written,
+      motion decodes never arrive, and the negotiated set stays clamped.
+    never_hang_budget_ms: 100
+    probe_assertion: >-
+      A PTY run of the hello fixture never emits ?1002h or ?1003h in its
+      startup bytes; the session stays inside the 25 s runner budget.
+  - mode: kitty-flags
+    contract: BCK-016
+    decision: D19.2
+    inert_fallback: >-
+      Without a probe-affirmed kitty keyboard reply the enhancement stays in
+      LEGACY: no CSI > flag push is written, the CSI u decoder serves plain
+      sequences, and teardown stays the ordered pop.
+    never_hang_budget_ms: 100
+    probe_assertion: >-
+      A PTY run of the hello fixture never emits a CSI > flag push (the
+      ">1u"-style enable) in its startup bytes.
+  - mode: in-band-resize
+    contract: BCK-018
+    decision: D19.4
+    inert_fallback: >-
+      Without a probe/profile affirmation (and always inside tmux/screen)
+      the ?2048 enable is never written; SIGWINCH remains the primary
+      resize signal and the settle path keeps its bounded deadline.
+    never_hang_budget_ms: 120
+    probe_assertion: >-
+      A PTY run under TERM=screen-256color never emits ?2048h; resize
+      settles within the 120 ms budget and never spins the event loop.
+  - mode: pixel-mouse
+    contract: BCK-019
+    decision: D19.5
+    inert_fallback: >-
+      Without D19.4's affirmed pixel geometry, a PIXEL_1016 request
+      degrades to the D19.1 chain below it; the ?1016 enable is never
+      written and decoded reports keep cell coordinates.
+    never_hang_budget_ms: 100
+    probe_assertion: >-
+      A PTY run of the hello fixture never emits ?1016h in its startup
+      bytes.
+  - mode: clipboard-write
+    contract: BCK-020
+    decision: D19.6
+    inert_fallback: >-
+      With clipboard_write off (the default) or without an affirming
+      terminal, write_clipboard counts one drop and writes zero bytes; no
+      read-back query is ever issued; fire-and-forget means zero wait.
+    never_hang_budget_ms: 0
+    probe_assertion: >-
+      A PTY run of the hello fixture never emits an OSC 52 sequence
+      ("]52;") in its startup or teardown bytes.

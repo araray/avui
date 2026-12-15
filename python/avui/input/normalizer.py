@@ -25,6 +25,10 @@ class NormalizerConfig:
     esc_delay_ms: int = ESC_DELAY_MS
     paste_cap_bytes: int = PASTE_CAP_BYTES
     max_sequence_bytes: int = MAX_SEQUENCE_BYTES
+    # CSI u associated-text parameters are decoded only while the kitty
+    # flag-16 push is in force (AVUI-BCK-016); when False the text
+    # parameter is ignored and the sequence decodes as a key.
+    kitty_associated_text: bool = True
 
     def __post_init__(self) -> None:
         if type(self.esc_delay_ms) is not int or self.esc_delay_ms < 0:
@@ -35,6 +39,8 @@ class NormalizerConfig:
         ):
             if type(value) is not int or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
+        if type(self.kitty_associated_text) is not bool:
+            raise TypeError("kitty_associated_text must be a boolean")
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +49,14 @@ class NormalizeResult:
     shutdown_requested: bool = False
 
 
-_StepKind = Literal["incomplete", "key", "text", "paste", "mouse", "drop"]
+_StepKind = Literal[
+    "incomplete",
+    "key",
+    "text",
+    "paste",
+    "mouse",
+    "drop",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +69,8 @@ class _Step:
     button: int = 0
     x: int = 0
     y: int = 0
+    pixel_x: int = -1
+    pixel_y: int = -1
     mouse_release: bool = False
 
 
@@ -228,6 +243,33 @@ class InputNormalizer:
         self._paste = bytearray()
         self._paste_received = 0
         self._paste_truncated = False
+        # BCK-019: pixel decoding returns to cell coordinates across a
+        # suspension; the backend re-affirms it on the next negotiation.
+        self._pixel_bounds: tuple[int, int, int, int] | None = None
+
+    def configure_pixel_mouse(
+        self,
+        pixel_width: int,
+        pixel_height: int,
+        columns: int,
+        rows: int,
+    ) -> None:
+        """Decode SGR mouse coordinates as pixels clamped to the reported size."""
+
+        for name, value in (
+            ("pixel_width", pixel_width),
+            ("pixel_height", pixel_height),
+            ("columns", columns),
+            ("rows", rows),
+        ):
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        self._pixel_bounds = (pixel_width, pixel_height, columns, rows)
+
+    def clear_pixel_mouse(self) -> None:
+        """Return SGR mouse decoding to cell coordinates (BCK-019)."""
+
+        self._pixel_bounds = None
 
     @property
     def holding(self) -> bool:
@@ -249,6 +291,7 @@ class InputNormalizer:
         self._paste.clear()
         self._paste_received = 0
         self._paste_truncated = False
+        self._pixel_bounds = None
 
     def _decode_mouse_x10(self, data: bytes) -> _Step:
         if len(data) < 6:
@@ -278,13 +321,29 @@ class InputNormalizer:
         fields = data[3:final].split(b";")
         if len(fields) != 3:
             return _Step("drop", final + 1)
+        button = _parameter(fields[0], 0)
+        mouse_release = data[final] == ord("m")
+        if self._pixel_bounds is None:
+            return _Step(
+                "mouse",
+                final + 1,
+                button=button,
+                x=_parameter(fields[1], 1) - 1,
+                y=_parameter(fields[2], 1) - 1,
+                mouse_release=mouse_release,
+            )
+        pixel_width, pixel_height, columns, rows = self._pixel_bounds
+        pixel_x = min(max(_parameter(fields[1], 1) - 1, 0), pixel_width - 1)
+        pixel_y = min(max(_parameter(fields[2], 1) - 1, 0), pixel_height - 1)
         return _Step(
             "mouse",
             final + 1,
-            button=_parameter(fields[0], 0),
-            x=_parameter(fields[1], 1) - 1,
-            y=_parameter(fields[2], 1) - 1,
-            mouse_release=data[final] == ord("m"),
+            button=button,
+            x=min(pixel_x * columns // pixel_width, columns - 1),
+            y=min(pixel_y * rows // pixel_height, rows - 1),
+            pixel_x=pixel_x,
+            pixel_y=pixel_y,
+            mouse_release=mouse_release,
         )
 
     def _decode_kitty(self, parameters: bytes, consumed: int) -> _Step:
@@ -306,7 +365,14 @@ class InputNormalizer:
             return _Step("drop", consumed)
         modifiers = _kitty_modifiers(encoded_modifiers)
 
-        if len(fields) > 2 and fields[2]:
+        # Associated text wins when present and the flag-16 push is in force
+        # (AVUI-BCK-016); it may contain a complete composed grapheme
+        # encoded as colon-separated Unicode scalar values.
+        if (
+            self._config.kitty_associated_text
+            and len(fields) > 2
+            and fields[2]
+        ):
             associated = ""
             for field in fields[2].split(b":"):
                 value = _code_point(field)
@@ -532,16 +598,19 @@ class InputNormalizer:
             for bit, name in ((4, "shift"), (8, "alt"), (16, "ctrl"))
             if step.button & bit
         )
+        payload = {
+            "x": step.x,
+            "y": step.y,
+            "button": button,
+            "delta_x": delta_x,
+            "delta_y": delta_y,
+            "capture": False,
+        }
+        if step.pixel_x >= 0:
+            payload["pixel"] = {"x": step.pixel_x, "y": step.pixel_y}
         event = self._emitter.emit(
             event_type,
-            {
-                "x": step.x,
-                "y": step.y,
-                "button": button,
-                "delta_x": delta_x,
-                "delta_y": delta_y,
-                "capture": False,
-            },
+            payload,
             modifiers=modifiers,
         )
         if event_type == "input.mouse.moved" and output:

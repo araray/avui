@@ -37,10 +37,18 @@ from .worker_types import (
     WORKER_EXCEPTION_KINDS,
     WORKER_TERMINAL_STATES,
     WORKER_TRANSITIONS,
+    WorkerDeadlineExceededError,
     WorkerEventCounters,
     WorkerEventObserver,
+    WorkerExecutionContext,
     WorkerLifecycleRecord,
+    WorkerProgressCounters,
+    WorkerProgressObserver,
+    WorkerProgressRecord,
     WorkerState,
+    installed_worker_context,
+    validated_worker_deadline,
+    validated_worker_progress,
     worker_group_text,
     worker_name_text,
 )
@@ -168,6 +176,9 @@ class _BlockingCall:
     abandoned: bool = False
     done: bool = False
     cancel_claimed: bool = False
+    deadline_ms: int | None = None
+    deadline_timer: int = 0
+    deadline_exceeded: bool = False
 
 
 @dataclass(slots=True, eq=False)
@@ -184,6 +195,9 @@ class _CpuWorkerCall:
     cancelled: bool = False
     done: bool = False
     cancel_claimed: bool = False
+    deadline_ms: int | None = None
+    deadline_timer: int = 0
+    deadline_exceeded: bool = False
 
 
 class WorkerHandle:
@@ -259,6 +273,19 @@ class WorkerHandle:
 
         return self._service._cancel_handle(self._call)
 
+    def progress(self, completed: int, total: int | None = None) -> bool:
+        """Report scalar progress for this call (RUN-051).
+
+        Safe from any thread. Rejected or coalesced delivery never raises;
+        True is returned when the report was accepted or coalesced onto the
+        provider lane, False when the call refused it (terminal or
+        untracked) or the queue rejected the message.
+        """
+
+        return self._service._report_progress(
+            self._call, completed, total
+        )
+
 
 class ApplicationWorkers:
     """Application-local, lazily started bounded worker facilities."""
@@ -295,6 +322,10 @@ class ApplicationWorkers:
         self._worker_observers: dict[int, WorkerEventObserver] = {}
         self._next_observer_id = 0
         self._event_counters = WorkerEventCounters()
+        self._progress_observers: dict[int, WorkerProgressObserver] = {}
+        self._next_progress_observer_id = 0
+        self._progress_counters = WorkerProgressCounters()
+        self._cancel_requests: set[int] = set()
         self._closing = False
         self._closed = False
         self._cpu = CpuWorkerFacility(
@@ -480,8 +511,12 @@ class ApplicationWorkers:
         timer, call.abandon_timer = call.abandon_timer, None
         if timer is not None:
             timer.cancel()
+        deadline_timer, call.deadline_timer = call.deadline_timer, 0
+        if deadline_timer:
+            self._application.scheduler.cancel(deadline_timer)
         with self._state_lock:
             self._calls.discard(call)
+            self._cancel_requests.discard(call.worker_id)
         self._release_slot()
         all_done = self._all_done
         if not self._calls and all_done is not None:
@@ -593,6 +628,129 @@ class ApplicationWorkers:
                         ),
                     )
 
+    # --- worker progress channel (RUN-051) ------------------------------
+
+    def add_progress_observer(
+        self, observer: WorkerProgressObserver
+    ) -> int:
+        """Register one progress-record observer; return its removal token."""
+
+        if not callable(observer):
+            raise TypeError("worker progress observer must be callable")
+        with self._state_lock:
+            if len(self._progress_observers) >= MAX_WORKER_OBSERVERS:
+                raise CommandError(
+                    "worker observer capacity is exhausted",
+                    code="runtime.worker_observer_capacity_exhausted",
+                    retry_safe=True,
+                    context={"maximum": MAX_WORKER_OBSERVERS},
+                    remediation="Remove an observer before adding another.",
+                )
+            self._next_progress_observer_id += 1
+            identifier = self._next_progress_observer_id
+            self._progress_observers[identifier] = observer
+            return identifier
+
+    def remove_progress_observer(self, identifier: int) -> bool:
+        """Remove one progress observer by token; False for unknown tokens."""
+
+        if type(identifier) is not int or identifier <= 0:
+            return False
+        with self._state_lock:
+            return self._progress_observers.pop(identifier, None) is not None
+
+    @property
+    def progress_counters(self) -> WorkerProgressCounters:
+        with self._state_lock:
+            return self._progress_counters
+
+    def _report_progress(
+        self,
+        call: _BlockingCall | _CpuWorkerCall,
+        completed: object,
+        total: object = None,
+    ) -> bool:
+        """Report scalar progress for one call (RUN-051).
+
+        Delivery is one latest-value-coalesced provider-lane message per
+        worker. Terminal or untracked calls refuse the report (False,
+        uncounted); a rejected or coalesced post never raises inside
+        the worker thread.
+        """
+
+        completed_value, total_value = validated_worker_progress(
+            completed, total
+        )
+        with self._state_lock:
+            state = call.state or WorkerState.PENDING
+            if not call.tracked or state in WORKER_TERMINAL_STATES:
+                return False
+            record = WorkerProgressRecord(
+                worker_id=call.worker_id,
+                name=call.name,
+                group=call.group,
+                completed=completed_value,
+                total=total_value,
+            )
+            self._progress_counters = replace(
+                self._progress_counters,
+                reported=self._progress_counters.reported + 1,
+            )
+
+            def deliver_progress() -> None:
+                self._deliver_progress(record)
+
+            post_result = self._application.queue.post(
+                Message(
+                    Lane.PROVIDER,
+                    deliver_progress,
+                    coalesce_key=f"worker-progress:{call.worker_id}",
+                    replace_on_coalesce=True,
+                )
+            )
+            if post_result is PostResult.ACCEPTED:
+                self._progress_counters = replace(
+                    self._progress_counters,
+                    emitted=self._progress_counters.emitted + 1,
+                )
+            elif post_result is PostResult.COALESCED:
+                self._progress_counters = replace(
+                    self._progress_counters,
+                    coalesced=self._progress_counters.coalesced + 1,
+                )
+            elif post_result is PostResult.REJECTED:
+                self._progress_counters = replace(
+                    self._progress_counters,
+                    rejected=self._progress_counters.rejected + 1,
+                )
+                return False
+            return True
+
+    def _deliver_progress(self, record: WorkerProgressRecord) -> None:
+        with self._state_lock:
+            observers = tuple(self._progress_observers.values())
+        for observer in observers:
+            try:
+                observer(record)
+            except BaseException:
+                with self._state_lock:
+                    self._progress_counters = replace(
+                        self._progress_counters,
+                        observer_failures=(
+                            self._progress_counters.observer_failures + 1
+                        ),
+                    )
+
+    def _cancel_requested(
+        self, call: _BlockingCall | _CpuWorkerCall
+    ) -> bool:
+        """Cooperative cancellation probe for one call (RUN-051/052)."""
+
+        if call.cancelled or call.deadline_exceeded:
+            return True
+        with self._state_lock:
+            return call.worker_id in self._cancel_requests
+
     def _cancel_exclusive(
         self, call: _BlockingCall | _CpuWorkerCall
     ) -> None:
@@ -671,7 +829,11 @@ class ApplicationWorkers:
         if call.tracked:
             self._apply_transition(call, WorkerState.ABANDONED)
 
-    def _cancel_on_loop(self, call: _BlockingCall) -> None:
+    def _cancel_on_loop(
+        self,
+        call: _BlockingCall,
+        deadline_error: WorkerDeadlineExceededError | None = None,
+    ) -> None:
         if call.done:
             return
         if not call.cancelled:
@@ -681,10 +843,14 @@ class ApplicationWorkers:
                     self._counters,
                     cancelled=self._counters.cancelled + 1,
                 )
+                self._cancel_requests.add(call.worker_id)
             if call.tracked:
                 self._apply_transition(call, WorkerState.CANCELLED)
         if not call.future.done():
-            call.future.cancel()
+            if deadline_error is not None:
+                call.future.set_exception(deadline_error)
+            else:
+                call.future.cancel()
         submission = call.submission
         if submission is not None and submission.cancel():
             call.done = True
@@ -716,7 +882,11 @@ class ApplicationWorkers:
                     call,
                 )
 
-    def _request_cancel(self, call: _BlockingCall) -> None:
+    def _request_cancel(
+        self,
+        call: _BlockingCall,
+        deadline_error: WorkerDeadlineExceededError | None = None,
+    ) -> None:
         loop = self._loop
         if loop is None or loop.is_closed():
             return
@@ -725,9 +895,30 @@ class ApplicationWorkers:
         except RuntimeError:
             running = None
         if running is loop:
-            self._cancel_on_loop(call)
+            self._cancel_on_loop(call, deadline_error)
             return
-        self._post_to_loop(lambda: self._cancel_on_loop(call))
+        self._post_to_loop(
+            lambda: self._cancel_on_loop(call, deadline_error)
+        )
+
+    def _on_deadline(self, call: _BlockingCall) -> None:
+        """Cooperative per-call deadline expiry (RUN-052).
+
+        Runs from the runtime scheduler; entered user code is never
+        force-stopped. The expiry marks the call, requests cancellation
+        cooperatively, and resolves the awaiter with the typed
+        retry-safe error while the existing cancellation grace applies.
+        """
+
+        if call.done or call.abandoned:
+            return
+        call.deadline_exceeded = True
+        with self._state_lock:
+            self._cancel_requests.add(call.worker_id)
+        deadline_error = WorkerDeadlineExceededError(
+            call.worker_id, call.deadline_ms or 0
+        )
+        self._request_cancel(call, deadline_error)
 
     async def _admit_blocking(
         self,
@@ -740,6 +931,7 @@ class ApplicationWorkers:
         record: bool,
         name: str | None,
         group: str,
+        deadline_ms: int | None = None,
     ) -> _BlockingCall:
         wake_callback = scope.on_cancel(self._wake_capacity_waiters)
         try:
@@ -758,7 +950,9 @@ class ApplicationWorkers:
         )
         selected_group = worker_group_text(group) if record else ""
         future: asyncio.Future[Any] = loop.create_future()
-        call = _BlockingCall(scope, future, tracked=record)
+        call = _BlockingCall(
+            scope, future, tracked=record, deadline_ms=deadline_ms
+        )
         if record:
             with self._state_lock:
                 self._next_worker_id += 1
@@ -779,7 +973,24 @@ class ApplicationWorkers:
                         "blocking work reached the UI-writer thread",
                         code="runtime.blocking_worker_writer_violation",
                     )
-                selected = function(*args, **kwargs)
+                if call.tracked:
+                    # The worker context is installed only for tracked
+                    # calls: the handle surface and the thread-local
+                    # reporter are the same facility channel (RUN-051).
+                    context = WorkerExecutionContext(
+                        progress_reporter=(
+                            lambda completed, total=None: (
+                                self._report_progress(
+                                    call, completed, total
+                                )
+                            )
+                        ),
+                        cancel_probe=lambda: self._cancel_requested(call),
+                    )
+                    with installed_worker_context(context):
+                        selected = function(*args, **kwargs)
+                else:
+                    selected = function(*args, **kwargs)
                 if inspect.isawaitable(selected):
                     close = getattr(selected, "close", None)
                     if callable(close):
@@ -842,6 +1053,42 @@ class ApplicationWorkers:
                     self._request_cancel(call)
 
             future.add_done_callback(future_done)
+        if deadline_ms:
+
+            def on_deadline() -> None:
+                self._on_deadline(call)
+
+            try:
+                call.deadline_timer = (
+                    self._application.scheduler.call_later(
+                        deadline_ms, on_deadline, scope
+                    )
+                )
+            except BaseException:
+                # Admission-failure cleanup (RUN-052): unwind the
+                # registration without rolling counters back, record the
+                # failure, and let an already-dispatched thread discard
+                # its late completion through the done flag.
+                if call.cancel_callback:
+                    call.scope.remove_cancel_callback(call.cancel_callback)
+                    call.cancel_callback = 0
+                submission = call.submission
+                if submission is not None:
+                    submission.cancel()
+                call.done = True
+                with self._state_lock:
+                    self._calls.discard(call)
+                    self._counters = replace(
+                        self._counters,
+                        active=max(0, self._counters.active - 1),
+                    )
+                if call.tracked:
+                    self._apply_transition(call, WorkerState.FAILED, "error")
+                self._release_slot()
+                all_done = self._all_done
+                if not self._calls and all_done is not None:
+                    all_done.set()
+                raise
         return call
 
     async def _run_blocking_internal(
@@ -854,10 +1101,12 @@ class ApplicationWorkers:
         name: str | None = None,
         group: str = "",
         exclusive: bool = False,
+        deadline_ms: int | None = None,
     ) -> Any:
         """Shared blocking admission; ``record=False`` keeps calls untracked."""
 
         loop, scope = self._ensure_active()
+        selected_deadline = validated_worker_deadline(deadline_ms)
         call = await self._admit_blocking(
             function,
             args,
@@ -867,6 +1116,7 @@ class ApplicationWorkers:
             record=record,
             name=name,
             group=group,
+            deadline_ms=selected_deadline,
         )
         if record:
             if exclusive:
@@ -883,9 +1133,16 @@ class ApplicationWorkers:
         function: Callable[_P, _R],
         /,
         *args: _P.args,
+        deadline_ms: int | None = None,
         **kwargs: _P.kwargs,
     ) -> _R:
-        """Run one synchronous callable off-loop under the current AVUI scope."""
+        """Run one synchronous callable off-loop under the current AVUI scope.
+
+        ``deadline_ms`` bounds the call on the runtime clock (RUN-052):
+        ``None`` keeps the facility default of no deadline, ``0``
+        explicitly disables it, and any other value must land in
+        ``(0, 600_000]``.
+        """
 
         if not callable(function):
             raise TypeError("run_blocking function must be callable")
@@ -896,6 +1153,7 @@ class ApplicationWorkers:
             cast(tuple[Any, ...], args),
             cast(dict[str, Any], kwargs),
             record=False,
+            deadline_ms=deadline_ms,
         )
 
     async def start_blocking(
@@ -906,6 +1164,7 @@ class ApplicationWorkers:
         name: str | None = None,
         group: str = "",
         exclusive: bool = False,
+        deadline_ms: int | None = None,
         **kwargs: _P.kwargs,
     ) -> WorkerHandle:
         """Start one blocking call and return its per-call handle (RUN-048)."""
@@ -928,6 +1187,7 @@ class ApplicationWorkers:
             name=name,
             group=group,
             exclusive=exclusive,
+            deadline_ms=deadline_ms,
         )
 
     # --- CPU calls -------------------------------------------------------
@@ -969,9 +1229,10 @@ class ApplicationWorkers:
         name: str | None = None,
         group: str = "",
         exclusive: bool = False,
+        deadline_ms: int | None = None,
         **kwargs: _P.kwargs,
     ) -> WorkerHandle:
-        """Start one CPU call and return its per-call handle (RUN-048)."""
+        """Start one CPU call and return its per-call handle (RUN-048/052)."""
 
         if not callable(function):
             raise TypeError("start_cpu function must be callable")
@@ -981,6 +1242,7 @@ class ApplicationWorkers:
             raise TypeError("worker group must be a string")
         if type(exclusive) is not bool:
             raise TypeError("worker exclusive flag must be a boolean")
+        selected_deadline = validated_worker_deadline(deadline_ms)
         loop, scope = self._ensure_active()
         with self._state_lock:
             self._next_worker_id += 1
@@ -994,6 +1256,7 @@ class ApplicationWorkers:
                 else (getattr(function, "__qualname__", "") or "")
             ),
             worker_group_text(group),
+            deadline_ms=selected_deadline,
         )
         with self._state_lock:
             self._cpu_calls.add(call)
@@ -1020,6 +1283,10 @@ class ApplicationWorkers:
             except asyncio.CancelledError:
                 self._apply_transition(call, WorkerState.CANCELLED)
                 self._finish_cpu_call(call)
+                if call.deadline_exceeded:
+                    raise WorkerDeadlineExceededError(
+                        call.worker_id, call.deadline_ms or 0
+                    ) from None
                 raise
             except BaseException:
                 self._apply_transition(call, WorkerState.FAILED, "error")
@@ -1041,13 +1308,46 @@ class ApplicationWorkers:
             self._finish_cpu_call(call)
             raise
         call.task = task
+        if selected_deadline:
+
+            def on_cpu_deadline() -> None:
+                self._on_cpu_deadline(call)
+
+            try:
+                call.deadline_timer = (
+                    self._application.scheduler.call_later(
+                        selected_deadline, on_cpu_deadline, scope
+                    )
+                )
+            except BaseException:
+                # Admission-failure cleanup (RUN-052): unwind the call,
+                # record the cooperative cancel, and stop the driver.
+                self._apply_transition(call, WorkerState.CANCELLED)
+                self._finish_cpu_call(call)
+                if not task.done():
+                    task.cancel()
+                raise
         task.add_done_callback(lambda done: self._cpu_task_done(call, done))
         return WorkerHandle(self, call)
 
     def _finish_cpu_call(self, call: _CpuWorkerCall) -> None:
         call.done = True
+        deadline_timer, call.deadline_timer = call.deadline_timer, 0
+        if deadline_timer:
+            self._application.scheduler.cancel(deadline_timer)
         with self._state_lock:
             self._cpu_calls.discard(call)
+            self._cancel_requests.discard(call.worker_id)
+
+    def _on_cpu_deadline(self, call: _CpuWorkerCall) -> None:
+        """Cooperative per-call deadline expiry for one CPU call (RUN-052)."""
+
+        if call.done:
+            return
+        call.deadline_exceeded = True
+        with self._state_lock:
+            self._cancel_requests.add(call.worker_id)
+        self._request_cpu_cancel(call)
 
     def _cpu_task_done(
         self, call: _CpuWorkerCall, task: asyncio.Task[Any]

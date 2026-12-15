@@ -29,9 +29,16 @@ from .worker_types import (
     WORKER_TRANSITIONS,
     WorkerEventCounters,
     WorkerEventObserver,
+    WorkerExecutionContext,
     WorkerLifecycleRecord,
+    WorkerProgressCounters,
+    WorkerProgressObserver,
+    WorkerProgressRecord,
     WorkerSnapshot,
     WorkerState,
+    installed_worker_context,
+    validated_worker_deadline,
+    validated_worker_progress,
     worker_group_text,
     worker_name_text,
 )
@@ -289,6 +296,7 @@ class WidgetWorkerErrorCode(str, Enum):
     FUNCTION_FAILURE = "function-failure"
     INVALID_RESULT = "invalid-result"
     COMPLETION_TIMEOUT = "completion-timeout"
+    DEADLINE_EXCEEDED = "deadline-exceeded"
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +351,7 @@ class _WidgetWorkerEntry:
     state: WorkerState = WorkerState.PENDING
     exception_kind: str = ""
     pending_emitted: bool = False
+    cancel_requested: bool = False
 
 
 def _entry_record(
@@ -420,6 +429,14 @@ class _WorkerState:
         self.events_emitted = 0
         self.events_rejected = 0
         self.event_observer_failures = 0
+        self.progress_observers: dict[int, WorkerProgressObserver] = {}
+        self.next_progress_observer_id = 0
+        self.progress_reported = 0
+        self.progress_emitted = 0
+        self.progress_coalesced = 0
+        self.progress_rejected = 0
+        self.progress_observer_failures = 0
+        self.per_call_deadline: set[int] = set()
         self.submitted = 0
         self.rejected = 0
         self.completed = 0
@@ -599,6 +616,126 @@ class WidgetWorkerFacility:
                 self._state.event_observer_failures,
             )
 
+    # --- worker progress channel (RUN-051) ------------------------------
+
+    def add_progress_observer(
+        self, observer: WorkerProgressObserver
+    ) -> int:
+        """Register one progress-record observer; return its removal token."""
+
+        if not callable(observer):
+            raise TypeError("worker progress observer must be callable")
+        with self._state.lock:
+            if len(self._state.progress_observers) >= MAX_WORKER_OBSERVERS:
+                raise CommandError(
+                    "worker observer capacity is exhausted",
+                    code="runtime.worker_observer_capacity_exhausted",
+                    retry_safe=True,
+                    context={"maximum": MAX_WORKER_OBSERVERS},
+                    remediation="Remove an observer before adding another.",
+                )
+            self._state.next_progress_observer_id += 1
+            identifier = self._state.next_progress_observer_id
+            self._state.progress_observers[identifier] = observer
+            return identifier
+
+    def remove_progress_observer(self, identifier: int) -> bool:
+        """Remove one progress observer by token; False for unknown tokens."""
+
+        if type(identifier) is not int or identifier <= 0:
+            return False
+        with self._state.lock:
+            return (
+                self._state.progress_observers.pop(identifier, None) is not None
+            )
+
+    @property
+    def progress_counters(self) -> WorkerProgressCounters:
+        with self._state.lock:
+            return WorkerProgressCounters(
+                self._state.progress_reported,
+                self._state.progress_emitted,
+                self._state.progress_coalesced,
+                self._state.progress_rejected,
+                self._state.progress_observer_failures,
+            )
+
+    def report_progress(
+        self,
+        task_id: object,
+        completed: object,
+        total: object = None,
+    ) -> bool:
+        """Report scalar progress for one live call (RUN-051).
+
+        Delivery is one latest-value-coalesced provider-lane message per
+        worker, bounded by lane capacity with counted rejection; a
+        rejected or coalesced post never raises inside the worker
+        thread. Malformed scalars raise; unknown or terminal task ids
+        refuse the report (False, uncounted).
+        """
+
+        completed_value, total_value = validated_worker_progress(
+            completed, total
+        )
+        if type(task_id) is not int or task_id <= 0:
+            return False
+        with self._state.lock:
+            entry = self._state.workers.get(task_id)
+            if (
+                entry is None
+                or entry.state
+                not in {WorkerState.PENDING, WorkerState.RUNNING}
+            ):
+                return False
+            record = WorkerProgressRecord(
+                task_id,
+                entry.name,
+                entry.group,
+                completed_value,
+                total_value,
+            )
+            self._state.progress_reported += 1
+
+            def deliver_progress() -> None:
+                self._deliver_progress(record)
+
+            post_result = self._queue.post(
+                Message(
+                    Lane.PROVIDER,
+                    deliver_progress,
+                    coalesce_key=f"worker-progress:{task_id}",
+                    replace_on_coalesce=True,
+                )
+            )
+            if post_result is PostResult.ACCEPTED:
+                self._state.progress_emitted += 1
+            elif post_result is PostResult.COALESCED:
+                self._state.progress_coalesced += 1
+            elif post_result is PostResult.REJECTED:
+                self._state.progress_rejected += 1
+                return False
+            return True
+
+    def cancel_requested(self, task_id: object) -> bool:
+        """Cooperative cancellation probe for one call (RUN-052)."""
+
+        if type(task_id) is not int or task_id <= 0:
+            return False
+        with self._state.lock:
+            entry = self._state.workers.get(task_id)
+            return entry is not None and entry.cancel_requested
+
+    def _deliver_progress(self, record: WorkerProgressRecord) -> None:
+        with self._state.lock:
+            observers = tuple(self._state.progress_observers.values())
+        for observer in observers:
+            try:
+                observer(record)
+            except BaseException:
+                with self._state.lock:
+                    self._state.progress_observer_failures += 1
+
     def submit(
         self,
         function_name: str,
@@ -609,9 +746,11 @@ class WidgetWorkerFacility:
         group: str = "",
         exclusive: bool = False,
         name: str = "",
+        deadline_ms: int | None = None,
     ) -> WidgetWorkerSubmission:
         if not callable(callback):
             raise TypeError("widget worker completion callback must be callable")
+        selected_deadline = validated_worker_deadline(deadline_ms)
         try:
             selected_name = _qualified_name_shape(function_name)
         except WidgetWorkerRegistrationError as error:
@@ -681,7 +820,21 @@ class WidgetWorkerFacility:
             try:
                 function = _resolve_qualified_name(selected_name)
                 try:
-                    raw_result = function(selected_payload)
+                    # The worker context is installed only around the
+                    # user function (RUN-051): the reporter and the
+                    # cancellation probe both cross the facility thread-
+                    # safely and never raise for rejection.
+                    def _report(
+                        completed: int, total: int | None = None
+                    ) -> bool:
+                        return self.report_progress(task_id, completed, total)
+
+                    context = WorkerExecutionContext(
+                        progress_reporter=_report,
+                        cancel_probe=lambda: self.cancel_requested(task_id),
+                    )
+                    with installed_worker_context(context):
+                        raw_result = function(selected_payload)
                 except BaseException:
                     completion = WidgetWorkerCompletion(
                         task_id,
@@ -733,6 +886,7 @@ class WidgetWorkerFacility:
                 scheduler: Scheduler | None = None
                 with delivery_state.lock:
                     deadline = delivery_state.deadlines.pop(task_id, 0)
+                    delivery_state.per_call_deadline.discard(task_id)
                     was_outstanding = task_id in delivery_state.outstanding
                     delivery_state.outstanding.discard(task_id)
                     completion_callback = delivery_state.callbacks.pop(
@@ -831,8 +985,17 @@ class WidgetWorkerFacility:
             selected_scope = None if scope_ref is None else scope_ref()
             completion_callback: WidgetWorkerCompletionCallback | None = None
             scope_cancelled = False
+            deadline_exceeded = False
             with state.lock:
                 state.deadlines.pop(task_id, None)
+                deadline_exceeded = task_id in state.per_call_deadline
+                state.per_call_deadline.discard(task_id)
+                entry = state.workers.get(task_id)
+                if deadline_exceeded and entry is not None:
+                    # Per-call deadline expiry is a cooperative cancel
+                    # request: entered user code observes it through the
+                    # worker context probe (RUN-052).
+                    entry.cancel_requested = True
                 if not state.active or task_id not in state.outstanding:
                     state.callbacks.pop(task_id, None)
                     return
@@ -857,7 +1020,9 @@ class WidgetWorkerFacility:
                 selected_name,
                 False,
                 None,
-                WidgetWorkerErrorCode.COMPLETION_TIMEOUT,
+                WidgetWorkerErrorCode.DEADLINE_EXCEEDED
+                if deadline_exceeded
+                else WidgetWorkerErrorCode.COMPLETION_TIMEOUT,
             )
             try:
                 completion_callback(completion)
@@ -868,25 +1033,35 @@ class WidgetWorkerFacility:
                 with state.lock:
                     state.delivered += 1
 
-        try:
-            deadline = scheduler.call_later(
-                self._completion_timeout_ms,
-                timeout,
-                scope,
-            )
-        except BaseException:
+        armed_ms = (
+            self._completion_timeout_ms
+            if selected_deadline is None
+            else selected_deadline
+        )
+        if selected_deadline:
             with self._state.lock:
-                self._state.outstanding.discard(task_id)
-                self._state.callbacks.pop(task_id, None)
-            self._apply_entry_state(task_id, WorkerState.FAILED, "error")
+                self._state.per_call_deadline.add(task_id)
+        if armed_ms:
+            try:
+                deadline = scheduler.call_later(
+                    armed_ms,
+                    timeout,
+                    scope,
+                )
+            except BaseException:
+                with self._state.lock:
+                    self._state.outstanding.discard(task_id)
+                    self._state.callbacks.pop(task_id, None)
+                    self._state.per_call_deadline.discard(task_id)
+                self._apply_entry_state(task_id, WorkerState.FAILED, "error")
+                with self._state.lock:
+                    self._state.workers.pop(task_id, None)
+                raise
             with self._state.lock:
-                self._state.workers.pop(task_id, None)
-            raise
-        with self._state.lock:
-            if self._state.active and task_id in self._state.outstanding:
-                self._state.deadlines[task_id] = deadline
-            else:
-                scheduler.cancel(deadline)
+                if self._state.active and task_id in self._state.outstanding:
+                    self._state.deadlines[task_id] = deadline
+                else:
+                    scheduler.cancel(deadline)
         return WidgetWorkerSubmission(True, task_id)
 
     def cancel(self, task_id: int) -> bool:
@@ -897,6 +1072,10 @@ class WidgetWorkerFacility:
                 return False
             self._state.outstanding.discard(task_id)
             deadline = self._state.deadlines.pop(task_id, 0)
+            self._state.per_call_deadline.discard(task_id)
+            entry = self._state.workers.get(task_id)
+            if entry is not None:
+                entry.cancel_requested = True
             self._state.callbacks.pop(task_id, None)
             scheduler = self._state.scheduler
             self._state.cancelled += 1
@@ -918,9 +1097,14 @@ class WidgetWorkerFacility:
                     if entry.state not in WORKER_TERMINAL_STATES
                 )
             )
+            for live_id in live_ids:
+                entry = self._state.workers.get(live_id)
+                if entry is not None:
+                    entry.cancel_requested = True
             self._state.outstanding.clear()
             deadlines = tuple(self._state.deadlines.values())
             self._state.deadlines.clear()
+            self._state.per_call_deadline.clear()
             self._state.callbacks.clear()
             scheduler, self._state.scheduler = self._state.scheduler, None
             self._state.queue = None

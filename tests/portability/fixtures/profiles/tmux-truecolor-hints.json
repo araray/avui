@@ -1,0 +1,80 @@
+{
+  "$schema": "avui.portability.profile-fixture/v1",
+  "expected": {
+    "$schema": "avui.caps/v1",
+    "attributes": {
+      "blink": false,
+      "bold": true,
+      "dim": true,
+      "italic": true,
+      "reverse": true,
+      "strike": true,
+      "underline": true
+    },
+    "backend": {
+      "name": "fixture-probe",
+      "version": "1.0"
+    },
+    "color": {
+      "default_colors": true,
+      "level": "truecolor",
+      "no_color": false
+    },
+    "discovery": {
+      "probe_timeout_ms": 100,
+      "probes": [],
+      "sources": [
+        "env",
+        "profile-db"
+      ]
+    },
+    "input": {
+      "bracketed_paste": true,
+      "focus_events": true,
+      "keyboard_protocol": "legacy",
+      "mouse": "sgr1006"
+    },
+    "output": {
+      "clipboard": "none",
+      "cursor_control": true,
+      "cursor_shape": true,
+      "hyperlinks": false,
+      "synchronized_output": false,
+      "title": true
+    },
+    "size": {
+      "height": 30,
+      "width": 90
+    },
+    "size_capabilities": {
+      "in_band_resize": false,
+      "pixel_size": null
+    },
+    "terminal": {
+      "cache_key": "tmux-256color",
+      "profile": "tmux-256color",
+      "program": "",
+      "term": "tmux-256color"
+    },
+    "unicode": {
+      "ambiguous_width": "narrow",
+      "emoji_wide": true,
+      "utf8": true
+    }
+  },
+  "name": "tmux-truecolor-hints",
+  "request": {
+    "backend_name": "fixture-probe",
+    "backend_version": "1.0",
+    "env": {
+      "colorterm": "truecolor",
+      "lang": "en_US.UTF-8",
+      "term": "tmux-256color"
+    },
+    "probe_timeout_ms": 100,
+    "size": {
+      "height": 30,
+      "width": 90
+    }
+  }
+}
