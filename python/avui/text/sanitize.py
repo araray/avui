@@ -106,6 +106,11 @@ def sanitize(value: str | bytes, options: SanitizeOptions | None = None) -> str:
     selected = options or SanitizeOptions()
     tab_width = selected.tab_width or 1
     data = _source_bytes(value)
+    if data.isascii():
+        text = data.decode("ascii")
+        if text.isprintable():
+            # Printable ASCII contains neither escapes nor column-dependent controls.
+            return text
     output: list[str] = []
     column = 0
     index = 0

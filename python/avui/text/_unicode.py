@@ -32,6 +32,8 @@ if ucd.unidata_version != UNICODE_VERSION:
 def scalar_text(text: str) -> str:
     """Replace Python-only surrogate code points with U+FFFD scalars."""
 
+    if type(text) is str and text.isascii():
+        return text
     return "".join(
         "\ufffd" if 0xD800 <= ord(character) <= 0xDFFF else character
         for character in text

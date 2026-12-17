@@ -40,6 +40,7 @@ from avui.text import (
     decode_one,
     decode_utf8,
     grapheme_clusters,
+    grapheme_count,
     grapheme_to_byte,
     grapheme_to_cell,
     grapheme_to_code_point,
@@ -62,6 +63,28 @@ def test_grapheme_targeted_sequences() -> None:
     assert graphemes("\u0600a") == ("\u0600a",)
     assert graphemes("a\u0903") == ("a\u0903",)
     assert graphemes("a\ud800b") == ("a", "\ufffd", "b")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("", ()),
+    ("\x00\t\x7f A", ("\x00", "\t", "\x7f", " ", "A")),
+    ("\r\n\r\n\rA\n", ("\r\n", "\r\n", "\r", "A", "\n")),
+])
+def test_ascii_grapheme_count_and_offsets_agree_with_clusters(text: str, expected: tuple[str, ...]) -> None:
+    assert graphemes(text) == expected
+    assert grapheme_count(text) == len(expected)
+    offset = 0
+    for cluster, value in zip(grapheme_clusters(text), expected, strict=True):
+        assert (cluster.byte_offset, cluster.codepoint_offset) == (offset, offset)
+        assert (cluster.byte_length, cluster.codepoint_length) == (len(value), len(value))
+        offset += len(value)
+
+
+@pytest.mark.parametrize("convert", [str, str.encode])
+def test_sanitize_ascii_preserves_text_and_still_processes_controls(convert) -> None:
+    options = SanitizeOptions(control=ControlPolicy.DROP, tab_width=4)
+    assert sanitize(convert("  draft --scope source.txt  "), options) == "  draft --scope source.txt  "
+    assert sanitize(convert("a\t\x1b[31mb\x1b[0m\r\nc\x7f"), options) == "a   b\nc"
 
 
 def _grapheme_break_case(line: str) -> tuple[str, list[int]] | None:

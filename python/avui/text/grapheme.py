@@ -58,6 +58,9 @@ def _is_break_between(
 
 def _cluster_codepoint_ranges(text: str) -> tuple[tuple[int, int], ...]:
     scalar = scalar_text(text)
+    if scalar.isascii() and "\r\n" not in scalar:
+        # CRLF is the only multi-code-point grapheme made entirely of ASCII.
+        return tuple((index, index + 1) for index in range(len(scalar)))
     characters = tuple(
         _SegChar(character, ucd.grapheme_cluster_break(character))
         for character in scalar
@@ -134,8 +137,12 @@ def grapheme_clusters(text: str) -> tuple[GraphemeCluster, ...]:
 
 def graphemes(text: str) -> tuple[str, ...]:
     scalar = scalar_text(text)
+    if scalar.isascii() and "\r\n" not in scalar:
+        return tuple(scalar)
     return tuple(scalar[start:end] for start, end in _cluster_codepoint_ranges(scalar))
 
 
 def grapheme_count(text: str) -> int:
+    if type(text) is str and text.isascii():
+        return len(text) - text.count("\r\n")
     return len(_cluster_codepoint_ranges(text))
