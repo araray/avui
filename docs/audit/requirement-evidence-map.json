@@ -556,6 +556,30 @@
       ]
     },
     {
+      "id": "AVUI-AGT-033",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-034",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-AGT-035",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
       "id": "AVUI-AHP-001",
       "matrixStatus": "done",
       "acceptance": [],
@@ -714,6 +738,14 @@
     {
       "id": "AVUI-API-005",
       "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-API-006",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -1333,7 +1365,7 @@
     },
     {
       "id": "AVUI-CLI-009",
-      "matrixStatus": "uncited",
+      "matrixStatus": "done",
       "acceptance": [
         "AC-08-BOUNDED-INPUTS",
         "AC-08-HOSTILE-MANIFEST",
@@ -1449,6 +1481,14 @@
       "guides": [
         "docs/guides/keyboard-input.md"
       ],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-CMD-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
       "adrs": []
     },
     {
@@ -2410,7 +2450,9 @@
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
-      "adrs": []
+      "adrs": [
+        "docs/decisions/ADR-0011-input-lane-p95-ceiling.md"
+      ]
     },
     {
       "id": "AVUI-DAT-028",
@@ -2675,16 +2717,40 @@
       "adrs": []
     },
     {
-      "id": "AVUI-DOM-001",
-      "matrixStatus": "done",
+      "id": "AVUI-DOC-016",
+      "matrixStatus": "na",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
       "adrs": []
     },
     {
-      "id": "AVUI-DOM-002",
-      "matrixStatus": "done",
+      "id": "AVUI-DOC-017",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-018",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-019",
+      "matrixStatus": "na",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-DOC-020",
+      "matrixStatus": "na",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -2692,14 +2758,6 @@
     },
     {
       "id": "AVUI-DOM-003",
-      "matrixStatus": "done",
-      "acceptance": [],
-      "referenceApps": [],
-      "guides": [],
-      "adrs": []
-    },
-    {
-      "id": "AVUI-DOM-004",
       "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
@@ -2836,7 +2894,9 @@
         "AC-05-RELOCATION-DETERMINISTIC"
       ],
       "referenceApps": [],
-      "guides": [],
+      "guides": [
+        "docs/guides/keyboard-input.md"
+      ],
       "adrs": [
         "docs/decisions/ADR-0009-emergency-chord-set.md"
       ]
@@ -2962,6 +3022,14 @@
     },
     {
       "id": "AVUI-FOC-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-FOC-009",
       "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
@@ -3100,6 +3168,62 @@
     },
     {
       "id": "AVUI-LAY-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-017",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-018",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-019",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-020",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-LAY-021",
       "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
@@ -4149,7 +4273,7 @@
     },
     {
       "id": "AVUI-PLG-023",
-      "matrixStatus": "partial",
+      "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -4164,6 +4288,14 @@
       "adrs": [
         "docs/decisions/ADR-0006-external-plugin-isolation-boundary.md"
       ]
+    },
+    {
+      "id": "AVUI-PLG-025",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
     },
     {
       "id": "AVUI-PLG-026",
@@ -4711,6 +4843,46 @@
       "adrs": []
     },
     {
+      "id": "AVUI-REL-016",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-017",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-018",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-019",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-REL-020",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
       "id": "AVUI-REN-001",
       "matrixStatus": "done",
       "acceptance": [],
@@ -4967,7 +5139,7 @@
     },
     {
       "id": "AVUI-RUN-016",
-      "matrixStatus": "done",
+      "matrixStatus": "partial",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -5123,7 +5295,9 @@
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
-      "adrs": []
+      "adrs": [
+        "docs/decisions/ADR-0009-emergency-chord-set.md"
+      ]
     },
     {
       "id": "AVUI-RUN-033",
@@ -5211,6 +5385,26 @@
       "id": "AVUI-RUN-043",
       "matrixStatus": "done",
       "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-048",
+      "matrixStatus": "uncited",
+      "acceptance": [
+        "AC-RUN-STOP-ONE-WORKER"
+      ],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-RUN-053",
+      "matrixStatus": "uncited",
+      "acceptance": [
+        "AC-RUN-STOP-ONE-WORKER"
+      ],
       "referenceApps": [],
       "guides": [],
       "adrs": []
@@ -5457,6 +5651,22 @@
     },
     {
       "id": "AVUI-SEC-025",
+      "matrixStatus": "partial",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-026",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-SEC-027",
       "matrixStatus": "partial",
       "acceptance": [],
       "referenceApps": [],
@@ -5919,7 +6129,9 @@
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
-      "adrs": []
+      "adrs": [
+        "docs/decisions/ADR-0013-style-cascade-boundary.md"
+      ]
     },
     {
       "id": "AVUI-STY-002",
@@ -5977,6 +6189,88 @@
     },
     {
       "id": "AVUI-STY-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": [
+        "docs/decisions/ADR-0013-style-cascade-boundary.md"
+      ]
+    },
+    {
+      "id": "AVUI-STY-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-014",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-015",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-016",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-STY-017",
       "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
@@ -6635,7 +6929,7 @@
     },
     {
       "id": "AVUI-TEST-034",
-      "matrixStatus": "done",
+      "matrixStatus": "partial",
       "acceptance": [],
       "referenceApps": [],
       "guides": [],
@@ -6706,6 +7000,158 @@
       "adrs": []
     },
     {
+      "id": "AVUI-TEST-041",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-042",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-043",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-044",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-045",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-046",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-047",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-048",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-049",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-050",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-051",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-052",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-053",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-054",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-055",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-056",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-057",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-058",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TEST-059",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
       "id": "AVUI-TXT-001",
       "matrixStatus": "done",
       "acceptance": [],
@@ -6760,6 +7206,62 @@
     },
     {
       "id": "AVUI-TXT-007",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-008",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-009",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-010",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-011",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-012",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-013",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
+    },
+    {
+      "id": "AVUI-TXT-014",
       "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
@@ -7063,20 +7565,28 @@
       "referenceApps": [],
       "guides": [],
       "adrs": []
+    },
+    {
+      "id": "AVUI-WID-069",
+      "matrixStatus": "done",
+      "acceptance": [],
+      "referenceApps": [],
+      "guides": [],
+      "adrs": []
     }
   ],
   "summary": {
-    "ids": 669,
-    "withAcceptance": 172,
+    "ids": 731,
+    "withAcceptance": 174,
     "withReference": 23,
-    "withGuides": 4,
+    "withGuides": 5,
     "matrix": {
       "deferred": 5,
-      "done": 505,
-      "na": 12,
+      "done": 558,
+      "na": 17,
       "not-started": 4,
-      "partial": 142,
-      "uncited": 1
+      "partial": 145,
+      "uncited": 2
     }
   }
 }

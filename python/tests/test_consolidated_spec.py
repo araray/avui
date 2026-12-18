@@ -1,4 +1,11 @@
-"""The consolidated specification stays regenerable and integral (G2)."""
+"""The consolidated specification stays regenerable and integral (G2).
+
+For the rows whose ratified deliverable is the specification text itself
+(the R3 docs-only ratification batch, spec 04 draft.4), this
+chapter-integrity + regenerability check is the automated cover of that
+docs deliverable: AVUI-LAY-012, AVUI-LAY-014, AVUI-STY-013,
+AVUI-STY-014, AVUI-STY-015, AVUI-STY-017, AVUI-TXT-009.
+"""
 
 from __future__ import annotations
 
