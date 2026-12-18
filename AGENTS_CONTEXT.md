@@ -1,5 +1,101 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## DESIGN R7 wave — testing/devtools harness landing + ratification · 2026-12-18
+
+R7 landed its scope at d2678d9 (agents 122-126) — the
+testing/devtools part (DESIGN 18) plus the quality-invariant rows of
+DESIGN 21 — and ratified all 26 rows of the wave at the end.
+Engineering scope, both runtimes: the public avui::testing header
+family mirroring the 13-symbol Python avui.testing facade
+(HeadlessHarness/HeadlessConfig with side-effect-free construction and
+bounded recorded state, harness/config, key/text injection, advance and
+monotonic advance_to — the backward jump fails testing.clock_non_monotonic
+— settle with per-lane drain + one frame commit + one virtual tick and
+the typed testing.harness_settle_timeout carrying per-lane pending
+counts, stop, normalized pointer injection through the real backend
+event path — verbs click/hover/down/up, hit-tested landing reports,
+out-of-screen offsets failing testing.harness_pointer_out_of_bounds —
+resize injection, the scoped opt-in observe_events ring (bounded 4096,
+counted visible overflow), golden asserts), the shared golden-manifest
+corpus machinery (avui.golden-manifest/v1: canonical sorted-key
+serialization byte-identical cross-runtime, closed normalization, first-
+difference artifacts, bounded retention, the explicit update flow —
+avui-test-golden update CLI + AVUI_TEST_GOLDEN_UPDATE with the
+deprecated AVUI_UPDATE_GOLDEN alias), the benchmark-protocol
+integrity rows, fault-to-requirement mapping, the acceptance
+meta-contract, cross-runtime scenario parity, provisional classification
+of every public testing symbol, and the static determinism gate;
+TEST-043 (settle) was pre-landed at agent-101 (50a57f9). The
+DESIGN 21 rows: REL-016…020 (the D-21.1 collection checklist, stable
+dotted failure codes with shared-corpus fixtures and tombstoning,
+scope mapping + boundary-matrix extension in the same change set,
+degradation rows with wall-clock-budgeted probes, exit-path matrix
+extension) and SEC-026/027 (recheck-at-the-sensitive-action with
+typed stale-generation conflict, every verdict audited; hostile-probe
+corpus rows mapped to their owning SEC row).
+
+Ratification: the 26 rows entered spec 15 draft.9 (19 TEST rows as the
+new Table 16.20 + §16.2.4) and spec 14 draft.3 (7 REL/SEC rows),
+provenance qualified "D-34; …; ratified from DESIGN 18/21
+(2026-12-14)"; file-15 mirrors string-identical (MTX-002). The
+progress matrix grew 772→798 unique (ratified 102→128: 19 TEST
+rows incl. the pre-landed TEST-043, REL-016..020, SEC-026/027) with
+five R7a-R7e evidence rows, the PLG-023 flip to Done|Done (native
+avui::Error re-rooting), new CLI-009 and PLG-025 rows, the deliberate
+OBS-018/019 duplicate+conflict canaries fixed ("017, 020..021"), and
+an honest 51-ID DESIGN-proposed remainder section outside the
+aggregate. The coverage-citation repair swarm (agents 127-137) cited
+184 of the 201 Done-gap requirements across ~160 test files; the
+honest disposition of the remaining 17 cites the 7 docs-only IDs
+(R3 batch) to the consolidated-spec integrity suite and flips 10 to
+Partial|Partial with truthful tails (RUN-016, RUN-054/056/057/058,
+TEST-034, SEC-027, DOM-001/002/004); aggregate 608 Done / 167 Partial /
+76.2% strict / ≈89% weighted; coverage --check exit 0. §G regen: the
+avui::testing namespace entered cpp/api_surface.json provisional (25
+symbols, 6 headers, the new avui/testing/ header rule per TEST-041),
+the Python policy flipped avui.testing to provisional (13 spellings,
+TEST-058), the consolidated md+docx regenerated with --check green,
+the CLI guide gained the avui-test-golden third entry point, and
+check_corpus_manifest stayed green (16 domains). The 13-vs-14
+facade-count question was adjudicated — the facade is and always was 13
+symbols; spec 15 erratum draft.10 and DESIGN 18 (docs-repo commit
+b6714fdf) corrected, and the two leftover 14-symbol mentions (the
+matrix R7a evidence row and the testing.hpp header comment) swept. Ruff debt from the waves cleared (21 errors:
+dead retry re-exports, unused imports, an E731 lambda, an F821
+TextLocation import); the coverage-report canary test updated to the
+post-R7d truth (OBS canaries gone, R7e evidence-row overlap is the
+informational duplicate set, missing_rows/status_conflicts pinned
+empty). Auditors at ratification: main PASS (798 requirements, 63
+findings, 63 accepted); DESIGN PASS (179 proposed IDs, 426 findings, 258
+accepted, 168 routed). End-of-wave battery: run 10 (waveend worktree refreshed to e3e3b5b,
+4-core discipline) caught four real re-rooting regressions — an
+interpolated tags-parser diagnostic embedding a raw NUL tripping the
+validating Error ctor, and three catch-chain wrap inversions letting
+re-rooted underlying errors escape unwrapped — plus the same-class
+tier-2 sites (stdio capture, plugin container, audit storage, ahp
+transport, five more C++ sanitize twins and two python twins) found by
+the explore swarm; repaired in ad61f87 with the ServiceContainer
+identity predicate corrected in bbcdacb (its capability.service.*
+errors were Error-rooted before the re-rooting and keep identity).
+Run 10b at the repair commits came back fully green: C++ build clean,
+ctest 2672 tests: 2670 passed, 2 skipped, 0 failed (351.0 s); Python
+full suite in the main tree: 3938 passed, 19 skipped, 0 real failures
+(three timing/subprocess legs — the backend performance gate, the
+boundary structured-errors exit path, the cpu-worker prepare-failure —
+tripped only under the external host load of that window, load average
+≈22, and each passes clean in isolation; adjudicated environmental per
+the run-7 precedent). The first full-suite pass since R6's run 9 also
+surfaced two real R7-window regressions the focused gate trios had
+missed — the stale empty-C++-testing promotion pin (§G had
+legitimately landed 25 provisional avui::testing symbols) and four
+tooling exceptions bypassing the structured AvuiError root
+(RetentionError, GoldenManifestError, CoverageError, PromotionError) —
+both fixed in 2946060 and green since. Tier-3 remainder recorded as an
+honest follow-up: ~24 wire-JSON-key/what() rewrap sites, 4
+needs-design-attention catches (retry.cpp:194, reload_operation.cpp:821,
+completion.cpp:217, plugin_boundary.hpp:167), and the python low-risk
+interpolation family.
+
 ## DESIGN R6 wave — backend negotiation, env overrides, perf gates landing + ratification · 2026-12-14
 
 R6 landed its scope at 98b939a (agents 117-121) and ratified all 19
