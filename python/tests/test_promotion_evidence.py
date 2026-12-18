@@ -350,9 +350,14 @@ def test_live_manifest_and_reference_agree() -> None:
     assert reference_issues(py, reference) == []
 
 
-def test_live_cpp_testing_set_is_empty_and_documented() -> None:
+def test_live_cpp_testing_set_is_fully_provisional() -> None:
     _, cpp, _ = _live_inputs()
-    assert cpp_testing_symbols(cpp) == {}
+    symbols = cpp_testing_symbols(cpp)
+    # TEST-041 (AVUI-API-006): the C++ avui::testing headers entered the
+    # surface at the R7 §G regen, every symbol provisional; TEST-058
+    # keeps the facade provisional until stable-1.0.
+    assert symbols
+    assert set(symbols.values()) == {"provisional"}
 
 
 def test_live_findings_are_classification_findings_only() -> None:

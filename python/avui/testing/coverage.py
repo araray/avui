@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from avui.errors import ValidationError
+from avui.errors import AvuiError, ValidationError
 
 SCHEMA_ID = "avui.coverage-report/v1"
 GENERATED_BY = "avui.testing.coverage"
@@ -64,7 +64,7 @@ _MAX_CITED_FILES = 4096
 _MAX_UNCITED_TESTS = 4096
 
 
-class CoverageError(ValueError):
+class CoverageError(AvuiError, ValueError):
     """The coverage inputs or report document are structurally invalid."""
 
 

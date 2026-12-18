@@ -17,7 +17,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from avui.errors import ValidationError
+from avui.errors import AvuiError, ValidationError
 
 SCHEMA_ID = "avui.test-evidence/v1"
 MANIFEST_SCHEMA_ID = "avui.test-evidence-manifest/v1"
@@ -67,7 +67,7 @@ _ENTRY_FIELDS = (
 _MANIFEST_NAME = "manifest.json"
 
 
-class RetentionError(ValueError):
+class RetentionError(AvuiError, ValueError):
     """Raised for invalid retention inputs or a corrupt evidence manifest."""
 
 

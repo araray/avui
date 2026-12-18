@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from avui.errors import ValidationError
+from avui.errors import AvuiError, ValidationError
 
 BUNDLE_SCHEMA = "avui.api-promotion/v1"
 REQUIRED_CLASSIFICATION = "provisional"
@@ -47,7 +47,7 @@ EXIT_FINDINGS = 1
 EXIT_USAGE = 2
 
 
-class PromotionError(ValueError):
+class PromotionError(AvuiError, ValueError):
     """Raised for unreadable promotion inputs or malformed manifests."""
 
 
@@ -107,8 +107,10 @@ def python_testing_symbols(manifest: Any) -> dict[str, str]:
 def cpp_testing_symbols(manifest: Any) -> dict[str, str]:
     """Map ``avui::testing::*`` manifest names to their stability.
 
-    The empty mapping is a legitimate, documented outcome: no C++ testing
-    headers exist yet, so nothing is wrong and nothing is hidden.
+    The R7 §G regen landed the C++ ``avui::testing`` headers, so the
+    live mapping is non-empty by design: every symbol enters provisional
+    (TEST-041 per AVUI-API-006; TEST-058 keeps the facade
+    provisional until stable-1.0).
     """
 
     return _manifest_symbols(

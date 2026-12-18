@@ -28,7 +28,7 @@ import re
 from typing import Any
 
 from avui.backend.headless import HeadlessBackend, TrailingSpacePolicy
-from avui.errors import ArgumentError
+from avui.errors import ArgumentError, AvuiError
 from avui.render.display_list import DisplayList
 
 _GOLDEN_SOURCE = "avui.testing.golden"
@@ -99,7 +99,7 @@ class UpdateMode(Enum):
     DEPRECATED_ALIAS = "deprecated-alias"
 
 
-class GoldenManifestError(ValueError):
+class GoldenManifestError(AvuiError, ValueError):
     """The golden manifest violates the closed avui.golden-manifest/v1 shape."""
 
 
