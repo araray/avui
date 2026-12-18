@@ -8,9 +8,11 @@ Implements the general (non-provider) failure boundaries of spec file 14
 * ordinary failures are contained behind user-visible structured state
   (:class:`BoundaryResult` carries the Schema 15.1 record — surfaces render
   the user-safe ``summary`` plus ``code`` only, AVUI-REL-009);
-* escalation is monotone to the application boundary and a boundary that
-  declines to decide behaves as ``propagate``; no path drops an error
-  without a typed diagnostic (AVUI-REL-005);
+* escalation is monotone to the application boundary; a boundary with
+  no decide function applies its Table 15.1 scope default
+  (AVUI-REL-002), a provided decide that declines (``None``) behaves
+  as ``propagate``, and no path drops an error without a typed
+  diagnostic (AVUI-REL-005);
 * process-fatal conditions (non-``Exception`` ``BaseException``) are never
   contained: one structured ``runtime.fatal_condition`` diagnostic is
   delivered and the original exception propagates untouched
@@ -152,6 +154,35 @@ _KIND_ORDER: Mapping[BoundaryKind, int] = {
     BoundaryKind.VIEW: 2,
     BoundaryKind.APPLICATION: 3,
 }
+
+
+def _table_15_1_default_policy(
+    error: AvuiError, retry_declared: bool
+) -> BoundaryPolicy:
+    """Table 15.1 per-scope default response (AVUI-REL-002).
+
+    The standing policy a boundary applies when no decide function is
+    provided: PROPERTY/WIDGET/VIEW failures replace at the nearest
+    boundary; PROVIDER failures retry only when the failure is retry-safe
+    and the boundary declares a bounded retry policy, else retain the
+    last good value; BACKEND failures retry under the same gate else shut
+    down in a controlled way; APPLICATION failures shut down. A provided
+    decide that declines never reaches this table (AVUI-REL-005), and
+    RETRY is never selected without a bounded policy (AVUI-REL-004).
+    """
+
+    if error.scope in (ErrorScope.PROPERTY, ErrorScope.WIDGET,
+                        ErrorScope.VIEW):
+        return BoundaryPolicy.REPLACE
+    if error.scope is ErrorScope.PROVIDER:
+        if error.retry_safe and retry_declared:
+            return BoundaryPolicy.RETRY
+        return BoundaryPolicy.REPLACE
+    if error.scope is ErrorScope.BACKEND:
+        if error.retry_safe and retry_declared:
+            return BoundaryPolicy.RETRY
+        return BoundaryPolicy.SHUTDOWN
+    return BoundaryPolicy.SHUTDOWN
 
 
 def escalation_rank(scope: ErrorScope) -> int:
@@ -333,10 +364,12 @@ class ErrorBoundary:
     """One containment boundary with an exactly-one policy decision.
 
     ``decide`` receives the structured failure and must return a
-    :class:`BoundaryPolicy` (returning ``None`` declines to decide, which
-    behaves as ``propagate`` per AVUI-REL-005). ``on_diagnostic`` is the
-    audit sink; every failure is delivered there exactly once, before the
-    policy dispatch, and a raising sink is contained.
+    :class:`BoundaryPolicy` (returning ``None`` declines to decide,
+    which behaves as ``propagate`` per AVUI-REL-005). When no ``decide``
+    is provided the Table 15.1 scope default applies (AVUI-REL-002).
+    ``on_diagnostic`` is the audit sink; every failure is delivered
+    there exactly once, before the policy dispatch, and a raising sink is
+    contained.
     """
 
     def __init__(
@@ -455,11 +488,18 @@ class ErrorBoundary:
             self._diagnose(structured)
             if self._quarantine is not None:
                 self._quarantine.record_failure()
-            decision = (
-                self._decide(structured) if self._decide is not None else None
-            )
-            if decision is None:
-                decision = BoundaryPolicy.PROPAGATE
+            decision: BoundaryPolicy | None
+            if self._decide is None:
+                # No decide function provided: the Table 15.1 scope
+                # default applies (AVUI-REL-002).
+                decision = _table_15_1_default_policy(
+                    structured, self._retry_policy is not None
+                )
+            else:
+                decision = self._decide(structured)
+                if decision is None:
+                    # A decline behaves as propagate (AVUI-REL-005).
+                    decision = BoundaryPolicy.PROPAGATE
             return self._dispatch(decision, structured, operation)
         except BaseException:
             # Process-fatal conditions are never contained (AVUI-REL-006):
@@ -565,10 +605,12 @@ class EscalationOutcome:
 class EscalationChain:
     """Monotone error escalation from innermost boundary to the application.
 
-    The chain is ordered innermost → outermost. Each boundary may decide;
-    a declined decision behaves as ``propagate`` and moves the error one
-    step outward, never to a lower scope rank. If every boundary declines,
-    the application boundary is forced to ``shutdown`` — the error is
+    The chain is ordered innermost → outermost. Each boundary may
+    decide: a boundary with no decide function applies its Table 15.1
+    scope default (AVUI-REL-002) and a declined decision behaves as
+    ``propagate``, moving the error one step outward, never to a lower
+    scope rank. If every boundary declines, the application boundary is
+    forced to ``shutdown`` — the error is
     escalated to Application scope and delivered to the terminal sink, so
     no path drops an error without a typed diagnostic (escalation
     liveness, AVUI-REL-005).
@@ -614,11 +656,13 @@ class EscalationChain:
             boundary._diagnose(current)
             if self._on_escalation is not None:
                 self._on_escalation(current, boundary.site.kind)
-            decision = (
-                boundary._decide(current)
-                if boundary._decide is not None
-                else None
-            )
+            decision: BoundaryPolicy | None
+            if boundary._decide is None:
+                decision = _table_15_1_default_policy(
+                    current, boundary._retry_policy is not None
+                )
+            else:
+                decision = boundary._decide(current)
             if decision in (
                 BoundaryPolicy.REPLACE, BoundaryPolicy.DISABLE,
                 BoundaryPolicy.SHUTDOWN,

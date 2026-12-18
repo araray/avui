@@ -5,6 +5,7 @@
 // fails negotiation.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -15,9 +16,17 @@
 
 namespace avui::ahp {
 
-class AhpError : public std::invalid_argument {
+class AhpError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit AhpError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the protocol value or state before retrying.";
+            return options;
+        }()) {}
 };
 
 // The pinned AHP baseline of the ratified contract (file 10, §11).

@@ -416,8 +416,14 @@ std::unique_ptr<data::Provider> construct_provider(
 
 ProviderConstructionError::ProviderConstructionError(
     std::string provider_id, std::string object_path, std::string detail)
-    : std::runtime_error(
-          error_message(provider_id, object_path, std::move(detail))),
+    : Error(
+          error_message(provider_id, object_path, std::move(detail)), [&] {
+        Error::Options options;
+        options.code = "config.error";
+        options.category = ErrorCategory::Config;
+        options.remediation = "Correct the configuration and retry construction.";
+        return options;
+    }()),
       provider_id_(std::move(provider_id)),
       object_path_(std::move(object_path)) {}
 

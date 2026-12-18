@@ -12,6 +12,7 @@
 
 #include <avui/control/capability_profile.hpp>
 #include <avui/control/operation_catalog.hpp>
+#include <avui/core/error.hpp>
 
 namespace avui::control {
 
@@ -31,7 +32,7 @@ enum class ControlErrorCode : std::uint8_t {
 
 const char *to_string(ControlErrorCode value) noexcept;
 
-class ControlEnvelopeError : public std::invalid_argument {
+class ControlEnvelopeError : public Error {
 public:
   ControlEnvelopeError(ControlErrorCode code, std::string message);
 

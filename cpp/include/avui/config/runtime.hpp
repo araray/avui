@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <avui/config/validation.hpp>
+#include <avui/core/error.hpp>
 #include <avui/widget/registry.hpp>
 
 namespace avui::data {
@@ -22,7 +23,7 @@ class ModelRegistry;
 
 namespace avui::config {
 
-class RuntimeConstructionError : public std::runtime_error {
+class RuntimeConstructionError : public Error {
   public:
     RuntimeConstructionError(std::string widget_id, std::string object_path,
                              std::string detail);

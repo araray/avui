@@ -27,6 +27,7 @@ dependencies = [
 
 [project.scripts]
 avui = "avui.cli:main"
+avui-test-golden = "avui.testing.golden:main"
 
 [project.optional-dependencies]
 # Table 13.9 extras and plugin gating matrix (AVUI-PY-024, AVUI-PY-027).

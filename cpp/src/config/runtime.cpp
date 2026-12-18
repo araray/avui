@@ -979,8 +979,14 @@ std::unique_ptr<Widget> create_planned_widget(
 RuntimeConstructionError::RuntimeConstructionError(std::string widget_id,
                                                    std::string object_path,
                                                    std::string detail)
-    : std::runtime_error(
-          error_message(widget_id, object_path, std::move(detail))),
+    : Error(
+          error_message(widget_id, object_path, std::move(detail)), [&] {
+        Error::Options options;
+        options.code = "config.error";
+        options.category = ErrorCategory::Config;
+        options.remediation = "Correct the configuration and retry construction.";
+        return options;
+    }()),
       widget_id_(std::move(widget_id)), object_path_(std::move(object_path)) {}
 
 Widget* RuntimeWidgetForest::find(std::string_view id) const {

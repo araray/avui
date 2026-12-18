@@ -201,7 +201,13 @@ const char* to_string(IpcErrorCode code) noexcept {
 }
 
 IpcCodecError::IpcCodecError(IpcErrorCode code, std::string message)
-    : std::runtime_error(std::move(message)), code_(code) {}
+    : Error(std::move(message), [&] {
+        Error::Options options;
+        options.code = "protocol.error";
+        options.category = ErrorCategory::Protocol;
+        options.remediation = "Correct the protocol value or state before retrying.";
+        return options;
+    }()), code_(code) {}
 
 IpcFrameDecoder::IpcFrameDecoder(std::size_t max_frame)
     : max_frame_(max_frame) {
@@ -694,7 +700,13 @@ bool ipc_payload_codec_from_string(std::string_view value,
 
 IpcHandshakeError::IpcHandshakeError(IpcHandshakeErrorCode code,
                                      std::string message)
-    : std::runtime_error(std::move(message)), code_(code) {}
+    : Error(std::move(message), [&] {
+        Error::Options options;
+        options.code = "protocol.error";
+        options.category = ErrorCategory::Protocol;
+        options.remediation = "Correct the protocol value or state before retrying.";
+        return options;
+    }()), code_(code) {}
 
 nlohmann::json ipc_hello_to_json(const IpcHello& hello) {
     IpcPeerRole parsed_role{};

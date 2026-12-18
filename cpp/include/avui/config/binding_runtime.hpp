@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include <avui/config/runtime.hpp>
+#include <avui/core/error.hpp>
 #include <avui/data/binding.hpp>
 
 namespace avui::data {
@@ -16,7 +17,7 @@ class ProviderManager;
 
 namespace avui::config {
 
-class BindingConstructionError : public std::runtime_error {
+class BindingConstructionError : public Error {
   public:
     BindingConstructionError(std::string binding_id, std::string object_path,
                              std::string detail);

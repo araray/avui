@@ -6,6 +6,7 @@
 // scope's own cleanup callbacks.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -26,7 +27,7 @@ enum class ScopeKind : std::uint8_t {
     Binding, // M3d: per-binding scopes (file 06 §7.6.2 teardown)
 };
 
-class ScopeCleanupError : public std::runtime_error {
+class ScopeCleanupError : public Error {
   public:
     explicit ScopeCleanupError(std::vector<std::exception_ptr> errors);
 

@@ -66,8 +66,13 @@ void run_hooks(std::initializer_list<const std::function<void()> *> hooks) {
 } // namespace
 
 SessionCleanupError::SessionCleanupError(std::vector<std::exception_ptr> errors)
-    : std::runtime_error(std::to_string(errors.size()) +
-                         " session cleanup callback(s) failed"),
+    : Error(std::to_string(errors.size()) +
+                         " session cleanup callback(s) failed", [&] {
+        Error::Options options;
+        options.code = "runtime.lifecycle_error";
+        options.remediation = "Perform the operation from a legal lifecycle state.";
+        return options;
+    }()),
       errors_(std::move(errors)) {}
 
 const char *to_string(SessionState value) noexcept {

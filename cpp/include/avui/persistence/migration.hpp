@@ -1,6 +1,7 @@
 // Versioned per-section snapshot migrations — AVUI-SER-006.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -24,7 +25,7 @@ enum class MigrationErrorCode : std::uint8_t {
 
 const char* to_string(MigrationErrorCode code) noexcept;
 
-class MigrationError : public std::runtime_error {
+class MigrationError : public Error {
 public:
     MigrationError(MigrationErrorCode code, std::string message);
     MigrationErrorCode code() const noexcept { return code_; }

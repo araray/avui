@@ -14,7 +14,13 @@ bool text_ok(const nlohmann::json &value) noexcept {
 
 McpProtocolError::McpProtocolError(int code, std::string message,
                                    nlohmann::json data)
-    : std::runtime_error(std::move(message)), code_(code),
+    : Error(std::move(message), [&] {
+        Error::Options options;
+        options.code = "protocol.error";
+        options.category = ErrorCategory::Protocol;
+        options.remediation = "Correct the protocol value or state before retrying.";
+        return options;
+    }()), code_(code),
       data_(std::move(data)) {}
 
 nlohmann::json McpProtocolError::to_error_json() const {

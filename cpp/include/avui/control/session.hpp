@@ -1,6 +1,7 @@
 // Agent control sessions, scoped grants, and revocable capability tokens.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -30,12 +31,20 @@ inline constexpr std::int64_t kMinimumCapabilityTokenTtlMs = 1'000;
 inline constexpr std::int64_t kMaximumCapabilityTokenTtlMs = 86'400'000;
 inline constexpr std::size_t kMaximumControlSessions = 8;
 
-class SessionError : public std::invalid_argument {
+class SessionError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit SessionError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the protocol value or state before retrying.";
+            return options;
+        }()) {}
 };
 
-class SessionCleanupError : public std::runtime_error {
+class SessionCleanupError : public Error {
 public:
   explicit SessionCleanupError(std::vector<std::exception_ptr> errors);
   const std::vector<std::exception_ptr> &errors() const noexcept {

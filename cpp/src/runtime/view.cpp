@@ -77,10 +77,15 @@ const char* to_string(ViewState state) noexcept {
 ViewLifecycleError::ViewLifecycleError(std::string view_id, ViewState current,
                                        ViewState target,
                                        ViewLifecycleMode mode)
-    : std::runtime_error(
+    : Error(
           "avui view lifecycle error: view '" + view_id + "' in state " +
           to_string(current) + " cannot transition to " + to_string(target) +
-          " in " + to_string(mode) + " mode"),
+          " in " + to_string(mode) + " mode", [&] {
+        Error::Options options;
+        options.code = "runtime.lifecycle_error";
+        options.remediation = "Perform the operation from a legal lifecycle state.";
+        return options;
+    }()),
       view_id_(std::move(view_id)), current_(current), target_(target),
       mode_(mode) {}
 

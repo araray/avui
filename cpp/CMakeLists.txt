@@ -629,6 +629,28 @@ if(AVUI_BUILD_EXAMPLES)
     endif()
 endif()
 
+# --- avui_testing: the deterministic test harness (AVUI-TEST-041/042) ---
+# The public C++ mirror of Python's avui.testing: HeadlessHarness over the
+# same runtime composition a real application uses, the VtScreen VT
+# projection, the golden assertions, and the virtual clock/observe drivers.
+add_library(avui_testing ${AVUI_LIBRARY_KIND}
+    src/testing/harness.cpp
+    src/testing/golden.cpp
+    src/testing/vt_screen.cpp
+    src/testing/clock.cpp
+    src/testing/observe.cpp
+)
+add_library(avui::testing ALIAS avui_testing)
+add_library(AVUI::testing ALIAS avui_testing)
+set_target_properties(avui_testing PROPERTIES EXPORT_NAME testing)
+target_include_directories(avui_testing
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_link_libraries(avui_testing PUBLIC avui_core)
+avui_set_warnings(avui_testing)
+
 # --- installable CMake and pkg-config package ---
 if(AVUI_INSTALL)
     set(AVUI_INSTALL_CMAKEDIR
@@ -674,6 +696,12 @@ if(AVUI_INSTALL)
             RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
             INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
     endif()
+    install(TARGETS avui_testing
+        EXPORT AVUITargets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
     if(TARGET avui_terminal)
         install(TARGETS avui_terminal
             EXPORT AVUITargets
@@ -761,6 +789,15 @@ if(AVUI_INSTALL)
             @ONLY)
         install(FILES
             "${CMAKE_CURRENT_BINARY_DIR}/avui-config.pc"
+            DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+    endif()
+    if(TARGET avui_testing)
+        configure_file(
+            cmake/pkgconfig/avui-testing.pc.in
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-testing.pc"
+            @ONLY)
+        install(FILES
+            "${CMAKE_CURRENT_BINARY_DIR}/avui-testing.pc"
             DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
     endif()
     if(TARGET avui_terminal)

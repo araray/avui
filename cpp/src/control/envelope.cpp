@@ -252,7 +252,13 @@ const char *to_string(ControlErrorCode value) noexcept {
 
 ControlEnvelopeError::ControlEnvelopeError(ControlErrorCode code,
                                            std::string message)
-    : std::invalid_argument(std::move(message)), code_(code) {}
+    : Error(std::move(message), [&] {
+        Error::Options options;
+        options.code = "protocol.error";
+        options.category = ErrorCategory::Protocol;
+        options.remediation = "Correct the protocol value or state before retrying.";
+        return options;
+    }()), code_(code) {}
 
 const OperationDescriptor &ControlEnvelope::descriptor() const {
   try {

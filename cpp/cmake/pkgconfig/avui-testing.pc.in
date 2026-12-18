@@ -1,0 +1,11 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/@AVUI_PC_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: AVUI testing
+Description: AVUI deterministic headless test harness and golden tooling
+Version: @AVUI_PC_VERSION@
+Requires: avui-core
+Libs: -L${libdir} -lavui_testing
+Cflags: -I${includedir}

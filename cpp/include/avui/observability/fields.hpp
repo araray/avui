@@ -14,6 +14,7 @@
 // Backend-neutral: no terminal I/O, no stdout/stderr, no ambient state.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -27,10 +28,17 @@
 namespace avui::observability {
 
 // Domain error for closed-grammar violations of the observability surface.
-class ObservabilityError : public std::invalid_argument {
+class ObservabilityError : public Error {
 public:
   explicit ObservabilityError(const std::string &message)
-      : std::invalid_argument("avui::observability: " + message) {}
+      : Error("avui::observability: " + message, [&] {
+          Error::Options options;
+          options.code = "validation.failed";
+          options.category = ErrorCategory::Config;
+          options.retry_safe = true;
+          options.remediation = "Correct the named argument and retry the operation.";
+          return options;
+      }()) {}
 };
 
 // Deterministic UTF-8 truncation with the visible ellipsis: `text` is clipped

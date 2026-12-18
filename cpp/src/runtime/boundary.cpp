@@ -50,6 +50,38 @@ int escalation_rank(ErrorScope scope) noexcept {
   return 0;
 }
 
+// Table 15.1 per-scope default response (AVUI-REL-002): the standing
+// policy a boundary applies when no decide function is provided.
+// PROPERTY/WIDGET/VIEW failures replace at the nearest boundary;
+// PROVIDER failures retry only when the failure is retry-safe and the
+// boundary declares a bounded retry policy, else retain the last good
+// value; BACKEND failures retry under the same gate else shut down in a
+// controlled way; APPLICATION failures shut down. A provided decide that
+// declines never reaches this table (AVUI-REL-005), and RETRY is
+// never selected without a bounded policy (AVUI-REL-004).
+BoundaryPolicy table_15_1_default_policy(const Error &error,
+                                       bool retry_declared) {
+  switch (error.scope()) {
+  case ErrorScope::Property:
+  case ErrorScope::Widget:
+  case ErrorScope::View:
+    return BoundaryPolicy::Replace;
+  case ErrorScope::Provider:
+    if (error.retry_safe() && retry_declared) {
+      return BoundaryPolicy::Retry;
+    }
+    return BoundaryPolicy::Replace;
+  case ErrorScope::Backend:
+    if (error.retry_safe() && retry_declared) {
+      return BoundaryPolicy::Retry;
+    }
+    return BoundaryPolicy::Shutdown;
+  case ErrorScope::Application:
+    break;
+  }
+  return BoundaryPolicy::Shutdown;
+}
+
 struct BoundedName {
   std::string value;
   bool valid = false;
@@ -470,6 +502,11 @@ BoundaryResult ErrorBoundary::run(const std::function<bool()> &operation) {
       if (selected.has_value()) {
         decision = *selected;
       }
+    } else {
+      // No decide function provided: the Table 15.1 scope default
+      // applies (AVUI-REL-002).
+      decision =
+          table_15_1_default_policy(structured, retry_policy_.has_value());
     }
     return dispatch(decision, std::move(structured), operation);
   }
@@ -561,6 +598,11 @@ EscalationOutcome EscalationChain::escalate(const std::exception &error) {
     std::optional<BoundaryPolicy> decided;
     if (boundary->decide_sink()) {
       decided = boundary->decide_sink()(current);
+    } else {
+      // No decide function provided: the Table 15.1 scope default
+      // applies (AVUI-REL-002).
+      decided = table_15_1_default_policy(
+          current, boundary->retry_policy() != nullptr);
     }
     if (decided == BoundaryPolicy::Replace ||
         decided == BoundaryPolicy::Disable ||

@@ -36,14 +36,23 @@
 #include <avui/control/adapter_host.hpp>
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/session.hpp>
+#include <avui/core/error.hpp>
 #include <avui/mcp/projection.hpp>
 #include <avui/mcp/protocol.hpp>
 
 namespace avui::mcp {
 
-class McpServerError : public std::runtime_error {
+class McpServerError : public Error {
 public:
-  using std::runtime_error::runtime_error;
+  explicit McpServerError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the protocol value or state before retrying.";
+            return options;
+        }()) {}
 };
 
 struct McpServerInfo {

@@ -12,6 +12,7 @@
 // target the plan denied.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -90,10 +91,16 @@ struct GroupSnapshotResult {
     nlohmann::json to_json() const;
 };
 
-class GroupOperationError : public std::runtime_error {
+class GroupOperationError : public Error {
 public:
     explicit GroupOperationError(std::string message)
-        : std::runtime_error(std::move(message)) {}
+        : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.widget_error";
+            options.scope = ErrorScope::Widget;
+            options.remediation = "Correct the widget identity, state, or tree operation.";
+            return options;
+        }()) {}
 };
 
 // --- externally initiated group command authority (AVUI-TAG-022) ---

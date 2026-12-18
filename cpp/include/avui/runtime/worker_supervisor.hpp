@@ -1,6 +1,7 @@
 // Deterministic isolated-View worker supervision — AVUI-RUN-017/020/042.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -71,9 +72,16 @@ enum class ViewWorkerStatus : std::uint8_t {
 
 const char* to_string(ViewWorkerStatus status) noexcept;
 
-class ViewWorkerSupervisorError : public std::runtime_error {
+class ViewWorkerSupervisorError : public Error {
 public:
-    using std::runtime_error::runtime_error;
+  explicit ViewWorkerSupervisorError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.lifecycle_error";
+            options.scope = ErrorScope::Property;
+            options.remediation = "Perform the operation from a legal lifecycle state.";
+            return options;
+        }()) {}
 };
 
 class ViewWorkerSupervisor {

@@ -20,6 +20,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -41,9 +42,17 @@ inline constexpr std::uint16_t kMaxParserTabWidth = 255;
 
 // Parser-kind configuration errors (bad options, unknown kind, uncompilable
 // pattern) — thrown at declaration time, never per record.
-class ParserError : public std::runtime_error {
-  public:
-    using std::runtime_error::runtime_error;
+class ParserError : public Error {
+public:
+  explicit ParserError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "config.validation_failed";
+            options.category = ErrorCategory::Config;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the configuration and retry construction.";
+            return options;
+        }()) {}
 };
 
 // Parser declaration (§7.4.1). `kind` is one of the eleven Table 7.12

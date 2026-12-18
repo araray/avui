@@ -18,6 +18,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -37,9 +38,17 @@ const char* to_string(SampleQuality quality) noexcept;
 bool sample_quality_from_string(std::string_view s, SampleQuality& out) noexcept;
 
 // Typed envelope error (schema/shape violation).
-class SampleError : public std::runtime_error {
-  public:
-    using std::runtime_error::runtime_error;
+class SampleError : public Error {
+public:
+  explicit SampleError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "config.validation_failed";
+            options.category = ErrorCategory::Config;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the configuration and retry construction.";
+            return options;
+        }()) {}
 };
 
 // The Schema 7.1 envelope record.

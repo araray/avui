@@ -440,7 +440,13 @@ def test_fatal_conditions_bypass_all_boundaries() -> None:
 
 
 def test_declined_decision_behaves_as_propagate() -> None:
-    inner = ErrorBoundary(make_boundary_site(BoundaryKind.HANDLER, "h"))
+    # An explicitly declining decide (None) still behaves as propagate
+    # (AVUI-REL-005); with no decide the Table 15.1 scope default would
+    # apply instead (covered by test_boundary_wiring.py).
+    inner = ErrorBoundary(
+        make_boundary_site(BoundaryKind.HANDLER, "h"),
+        decide=lambda error: None,
+    )
     with pytest.raises(AvuiError) as propagated:
         inner.run(lambda: 1 / 0)  # type: ignore[arg-type,return-value]
     # Propagate: the wrapped failure escapes the boundary to the caller.

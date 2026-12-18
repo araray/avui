@@ -1,6 +1,7 @@
 // Bounded, redacted avui.audit/v1 protocol audit records.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -24,9 +25,17 @@ inline constexpr std::size_t kDefaultMaximumAuditRecords = 10'000;
 inline constexpr std::size_t kDefaultMaximumAuditBytes = 32u * 1024u * 1024u;
 inline constexpr std::size_t kMinimumMaximumAuditBytes = 4'096;
 
-class AuditError : public std::invalid_argument {
+class AuditError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit AuditError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the protocol value or state before retrying.";
+            return options;
+        }()) {}
 };
 
 struct AuditClientIdentity {

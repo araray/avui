@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <avui/control/audit.hpp>
+#include <avui/core/error.hpp>
 
 namespace avui::persistence {
 
@@ -21,9 +22,17 @@ inline constexpr std::size_t kDefaultMaximumAuditSegmentBytes =
     4u * 1024u * 1024u;
 inline constexpr std::size_t kMinimumMaximumAuditSegmentBytes = 4'096;
 
-class AuditStorageError : public std::runtime_error {
+class AuditStorageError : public Error {
 public:
-  using std::runtime_error::runtime_error;
+  explicit AuditStorageError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "io.persistence_error";
+            options.category = ErrorCategory::Io;
+            options.scope = ErrorScope::Provider;
+            options.remediation = "Correct the snapshot or storage operation and retry safely.";
+            return options;
+        }()) {}
 };
 
 struct AuditStorageConfig {

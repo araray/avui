@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <avui/config/validation.hpp>
+#include <avui/core/error.hpp>
 #include <avui/persistence/migration.hpp>
 #include <avui/persistence/restore.hpp>
 #include <avui/persistence/widget_state.hpp>
@@ -18,7 +19,7 @@ class WidgetRegistry;
 
 namespace config {
 
-class RuntimePersistenceError : public std::runtime_error {
+class RuntimePersistenceError : public Error {
   public:
     RuntimePersistenceError(std::string key, std::string detail);
 

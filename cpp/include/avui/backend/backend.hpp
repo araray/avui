@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <avui/backend/capabilities.hpp>
+#include <avui/core/error.hpp>
 #include <avui/core/geometry.hpp>
 #include <avui/render/cell.hpp>
 #include <avui/render/display_list.hpp>
@@ -34,11 +35,18 @@ enum class BackendErrorKind : std::uint8_t { Recoverable, Fatal };
 
 // Typed backend error. Carries the operation name and capability context;
 // messages never contain raw control sequences (AVUI-BCK-013).
-class BackendError : public std::runtime_error {
+class BackendError : public Error {
 public:
     BackendError(BackendErrorKind kind, std::string operation,
                  std::string detail)
-        : std::runtime_error(operation + ": " + detail), kind_(kind),
+        : Error(operation + ": " + detail, [&] {
+            Error::Options options;
+            options.code = "io.backend_error";
+            options.category = ErrorCategory::Io;
+            options.scope = ErrorScope::Backend;
+            options.remediation = "Inspect backend capabilities and retry with a supported mode.";
+            return options;
+        }()), kind_(kind),
           operation_(std::move(operation)) {}
 
     BackendErrorKind kind() const noexcept { return kind_; }

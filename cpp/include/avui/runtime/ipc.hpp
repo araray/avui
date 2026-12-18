@@ -2,6 +2,7 @@
 // AVUI-RUN-018/019/022/023.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -77,7 +78,7 @@ struct IpcDecodeBatch {
     std::vector<IpcDecodeError> errors;
 };
 
-class IpcCodecError : public std::runtime_error {
+class IpcCodecError : public Error {
 public:
     IpcCodecError(IpcErrorCode code, std::string message);
     IpcErrorCode code() const noexcept { return code_; }
@@ -234,7 +235,7 @@ enum class IpcHandshakeErrorCode : std::uint8_t {
     NoCommonCodec,
 };
 
-class IpcHandshakeError : public std::runtime_error {
+class IpcHandshakeError : public Error {
 public:
     IpcHandshakeError(IpcHandshakeErrorCode code, std::string message);
     IpcHandshakeErrorCode code() const noexcept { return code_; }

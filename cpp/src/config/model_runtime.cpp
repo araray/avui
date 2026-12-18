@@ -544,8 +544,14 @@ make_model(RuntimeModelGraph& graph, const json& declaration,
 ModelConstructionError::ModelConstructionError(std::string model_id,
                                                std::string object_path,
                                                std::string detail)
-    : std::runtime_error(
-          error_message(model_id, object_path, std::move(detail))),
+    : Error(
+          error_message(model_id, object_path, std::move(detail)), [&] {
+        Error::Options options;
+        options.code = "config.error";
+        options.category = ErrorCategory::Config;
+        options.remediation = "Correct the configuration and retry construction.";
+        return options;
+    }()),
       model_id_(std::move(model_id)), object_path_(std::move(object_path)) {}
 
 std::unique_ptr<RuntimeModelGraph>

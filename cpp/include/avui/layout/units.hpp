@@ -9,6 +9,7 @@
 // Backend-neutral, no terminal I/O.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -20,9 +21,16 @@ namespace avui::layout {
 
 // Typed unit error (grammar or value-range violation); carries the offending
 // text like the M2a/M2b diagnostics style.
-class UnitError : public std::invalid_argument {
+class UnitError : public Error {
 public:
-    using std::invalid_argument::invalid_argument;
+  explicit UnitError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.layout_error";
+            options.scope = ErrorScope::View;
+            options.remediation = "Correct the layout value or constraints.";
+            return options;
+        }()) {}
 };
 
 enum class LengthKind : std::uint8_t { Cells, Percent, Fr, Auto, Fill, MinMax };

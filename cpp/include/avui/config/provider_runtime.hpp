@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <avui/config/validation.hpp>
+#include <avui/core/error.hpp>
 #include <avui/data/command.hpp>
 #include <avui/data/manager.hpp>
 #include <avui/data/providers.hpp>
@@ -26,7 +27,7 @@ class TypeRegistry;
 
 namespace avui::config {
 
-class ProviderConstructionError : public std::runtime_error {
+class ProviderConstructionError : public Error {
   public:
     ProviderConstructionError(std::string provider_id,
                               std::string object_path, std::string detail);

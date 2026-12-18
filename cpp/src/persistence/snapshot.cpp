@@ -446,7 +446,14 @@ const char* to_string(SnapshotErrorCode code) noexcept {
 }
 
 SnapshotError::SnapshotError(SnapshotErrorCode code, std::string message)
-    : std::runtime_error(std::move(message)), code_(code) {}
+    : Error(std::move(message), [&] {
+        Error::Options options;
+        options.code = "io.persistence_error";
+        options.category = ErrorCategory::Io;
+        options.scope = ErrorScope::Provider;
+        options.remediation = "Correct the snapshot or storage operation and retry safely.";
+        return options;
+    }()), code_(code) {}
 
 std::string sha256_digest(std::string_view bytes) { return sha256(bytes); }
 

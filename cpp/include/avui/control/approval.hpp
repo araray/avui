@@ -1,6 +1,7 @@
 // Addressable approval lifecycle and bounded retained registry.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -30,9 +31,17 @@ inline constexpr std::int64_t kMaximumApprovalTimeoutMs = 300'000;
 inline constexpr std::size_t kMaximumPendingApprovals = 64;
 inline constexpr std::size_t kMaximumRetainedApprovals = 1'024;
 
-class ApprovalError : public std::invalid_argument {
+class ApprovalError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit ApprovalError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "capability.unavailable";
+            options.category = ErrorCategory::Capability;
+            options.scope = ErrorScope::Application;
+            options.remediation = "Install, declare, and authorize the required capability.";
+            return options;
+        }()) {}
 };
 
 enum class ApprovalState : std::uint8_t {

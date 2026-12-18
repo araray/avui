@@ -1061,8 +1061,14 @@ void expose_builtin_write_adapters(data::WidgetBindingRegistry& registry,
 BindingConstructionError::BindingConstructionError(std::string binding_id,
                                                    std::string object_path,
                                                    std::string detail)
-    : std::runtime_error(
-          error_message(binding_id, object_path, std::move(detail))),
+    : Error(
+          error_message(binding_id, object_path, std::move(detail)), [&] {
+        Error::Options options;
+        options.code = "config.error";
+        options.category = ErrorCategory::Config;
+        options.remediation = "Correct the configuration and retry construction.";
+        return options;
+    }()),
       binding_id_(std::move(binding_id)),
       object_path_(std::move(object_path)) {}
 

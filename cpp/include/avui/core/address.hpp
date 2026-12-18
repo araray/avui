@@ -10,6 +10,7 @@
 // byte-identical.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -18,7 +19,7 @@
 
 namespace avui {
 
-class AddressError : public std::runtime_error {
+class AddressError : public Error {
 public:
     enum class Reason {
         InvalidScheme,          // not "avui://"
@@ -32,7 +33,13 @@ public:
     };
 
     AddressError(Reason reason, std::string detail)
-        : std::runtime_error(detail), reason_(reason) {}
+        : Error(detail, [&] {
+            Error::Options options;
+            options.code = "config.validation_failed";
+            options.category = ErrorCategory::Config;
+            options.remediation = "Correct the configuration and retry construction.";
+            return options;
+        }()), reason_(reason) {}
 
     Reason reason() const noexcept { return reason_; }
 

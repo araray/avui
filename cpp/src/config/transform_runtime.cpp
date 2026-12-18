@@ -31,8 +31,14 @@ std::string error_message(std::string_view transform_id,
 
 TransformConstructionError::TransformConstructionError(
     std::string transform_id, std::string object_path, std::string detail)
-    : std::runtime_error(
-          error_message(transform_id, object_path, std::move(detail))),
+    : Error(
+          error_message(transform_id, object_path, std::move(detail)), [&] {
+        Error::Options options;
+        options.code = "config.error";
+        options.category = ErrorCategory::Config;
+        options.remediation = "Correct the configuration and retry construction.";
+        return options;
+    }()),
       transform_id_(std::move(transform_id)),
       object_path_(std::move(object_path)) {}
 

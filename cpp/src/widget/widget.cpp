@@ -17,7 +17,16 @@ DuplicateIdError::DuplicateIdError(std::string id,
     : WidgetError("widget.duplicate-id: id '" + id +
                   "' is already claimed (existing claimant provenance: " +
                   existing_provenance + ", incoming claimant provenance: " +
-                  incoming_provenance + ") (AVUI-DOM-006)"),
+                  incoming_provenance + ") (AVUI-DOM-006)",
+                  [&] {
+                      Error::Options options;
+                      options.code = "runtime.duplicate_widget_id";
+                      options.scope = ErrorScope::Widget;
+                      options.remediation =
+                          "Correct the widget identity, state, or tree "
+                          "operation.";
+                      return options;
+                  }()),
       id_(std::move(id)), existing_provenance_(std::move(existing_provenance)),
       incoming_provenance_(std::move(incoming_provenance)) {}
 

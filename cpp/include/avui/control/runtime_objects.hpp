@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/control/snapshot_service.hpp>
+#include <avui/core/error.hpp>
 #include <avui/persistence/export.hpp>
 
 namespace avui {
@@ -37,9 +38,17 @@ namespace avui::control {
 class ApprovalRegistry;
 class SessionRegistry;
 
-class ControlObjectResolverError : public std::invalid_argument {
+class ControlObjectResolverError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit ControlObjectResolverError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the protocol value or state before retrying.";
+            return options;
+        }()) {}
 };
 
 struct InspectionReport {

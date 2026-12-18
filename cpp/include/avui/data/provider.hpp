@@ -30,6 +30,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -91,7 +92,7 @@ inline constexpr const char* kTeardownComplete = "teardown-complete";
 
 // Typed lifecycle error (AVUI-DAT-006): carries the current state and the
 // attempted operation, mirroring the M0 LifecycleError shape.
-class ProviderError : public std::runtime_error {
+class ProviderError : public Error {
   public:
     ProviderError(std::string current, std::string operation,
                   std::string provider_id);

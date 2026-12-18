@@ -158,9 +158,16 @@ bool valid_agent_session_fields(const nlohmann::json& fields) {
 
 RuntimePersistenceError::RuntimePersistenceError(std::string key,
                                                  std::string detail)
-    : std::runtime_error("config.persistence" +
+    : Error("config.persistence" +
                          (key.empty() ? std::string{} : " at '" + key + "'") +
-                         ": " + detail),
+                         ": " + detail, [&] {
+        Error::Options options;
+        options.code = "io.persistence_error";
+        options.category = ErrorCategory::Io;
+        options.scope = ErrorScope::Provider;
+        options.remediation = "Correct the snapshot or storage operation and retry safely.";
+        return options;
+    }()),
       key_(std::move(key)) {}
 
 std::vector<persistence::RestoreObject>

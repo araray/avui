@@ -7,6 +7,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -71,9 +72,16 @@ private:
     void touch(std::size_t index) { touched_[index] = true; }
 };
 
-class PaintError : public std::runtime_error {
+class PaintError : public Error {
 public:
-    using std::runtime_error::runtime_error;
+  explicit PaintError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.render_error";
+            options.scope = ErrorScope::Widget;
+            options.remediation = "Correct the paint operation or render input.";
+            return options;
+        }()) {}
 };
 
 enum class PainterMode : std::uint8_t {

@@ -40,6 +40,7 @@
 // ambient execution.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -73,7 +74,7 @@ enum class TimeTravelErrorCode : std::uint8_t {
 
 const char *to_string(TimeTravelErrorCode code) noexcept;
 
-class TimeTravelError : public std::runtime_error {
+class TimeTravelError : public Error {
 public:
   TimeTravelError(TimeTravelErrorCode code, std::string message);
   TimeTravelErrorCode code() const noexcept { return code_; }

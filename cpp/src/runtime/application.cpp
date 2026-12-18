@@ -20,9 +20,14 @@ const char* to_string(AppState state) {
 
 LifecycleError::LifecycleError(AppState current, std::string operation,
                                std::string app_id)
-    : std::runtime_error(std::string("avui lifecycle error: app '") + app_id +
+    : Error(std::string("avui lifecycle error: app '") + app_id +
                          "' in state " + to_string(current) +
-                         " cannot perform '" + operation + "'"),
+                         " cannot perform '" + operation + "'", [&] {
+        Error::Options options;
+        options.code = "runtime.lifecycle_error";
+        options.remediation = "Perform the operation from a legal lifecycle state.";
+        return options;
+    }()),
       current_(current),
       operation_(std::move(operation)),
       app_id_(std::move(app_id)) {}

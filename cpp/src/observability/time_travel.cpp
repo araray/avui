@@ -67,7 +67,11 @@ const char *to_string(TimeTravelErrorCode code) noexcept {
 }
 
 TimeTravelError::TimeTravelError(TimeTravelErrorCode code, std::string message)
-    : std::runtime_error(bounded(std::move(message))), code_(code) {}
+    : Error(bounded(std::move(message)), [&] {
+        Error::Options options;
+        options.code = "observability.time_travel_error";
+        return options;
+    }()), code_(code) {}
 
 nlohmann::json FrameEvidence::to_json() const {
   nlohmann::json causative = nlohmann::json::array();

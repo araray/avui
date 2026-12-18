@@ -37,6 +37,7 @@
 
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/session.hpp>
+#include <avui/core/error.hpp>
 #include <avui/host/protocol.hpp>
 #include <avui/runtime/ipc.hpp>
 #include <avui/runtime/queue.hpp>
@@ -126,9 +127,15 @@ struct HostServerCounters {
   std::uint64_t heartbeats_missed = 0;
 };
 
-class HostServerError : public std::runtime_error {
+class HostServerError : public Error {
 public:
-  using std::runtime_error::runtime_error;
+  explicit HostServerError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.host_server_error";
+            options.scope = ErrorScope::Application;
+            return options;
+        }()) {}
 };
 
 class HostServer {

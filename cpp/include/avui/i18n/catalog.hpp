@@ -18,6 +18,8 @@
 // load and safe to share across threads.
 #pragma once
 
+#include <avui/core/error.hpp>
+#include <avui/text/sanitize.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -33,10 +35,17 @@ namespace avui::i18n {
 // Domain error for closed-grammar violations of the localization surface:
 // malformed catalogs, invalid message IDs, invalid locale tags, and invalid
 // placeholder grammar.
-class I18nError : public std::invalid_argument {
+class I18nError : public Error {
 public:
   explicit I18nError(const std::string &message)
-      : std::invalid_argument("avui::i18n: " + message) {}
+      : Error(text::sanitize("avui::i18n: " + message), [&] {
+          Error::Options options;
+          options.code = "i18n.grammar";
+          options.category = ErrorCategory::Config;
+          options.retry_safe = true;
+          options.remediation = "Correct the named argument and retry the operation.";
+          return options;
+      }()) {}
 };
 
 // Typed placeholder kinds. `text` carries display text; `number` a numeric

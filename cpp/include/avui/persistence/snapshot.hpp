@@ -2,6 +2,7 @@
 // AVUI-SER-001/005.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -27,7 +28,7 @@ enum class SnapshotErrorCode : std::uint8_t {
 
 const char* to_string(SnapshotErrorCode code) noexcept;
 
-class SnapshotError : public std::runtime_error {
+class SnapshotError : public Error {
 public:
     SnapshotError(SnapshotErrorCode code, std::string message);
     SnapshotErrorCode code() const noexcept { return code_; }

@@ -2,6 +2,7 @@
 
 add_executable(avui_tests
     test_error.cpp
+    test_error_rerooting.cc
     test_geometry.cpp
     test_address.cpp
     control/test_audit.cpp
@@ -408,6 +409,19 @@ add_dependencies(avui_tests avui_c_consumer)
 # B05 U1 Unicode selection tests (bundled mode; ICU is K1's option).
 target_sources(avui_tests PRIVATE text/test_unicode_selection.cpp)
 target_compile_definitions(avui_tests PRIVATE AVUI_UNICODE_BUNDLED=1)
+
+# AVUI-TEST-041..046: the public C++ testing surface (avui_testing) and
+# its in-tree proof legs — the harness/surface and pointer/resize
+# injection, the clock and observe drivers, and the golden manifest
+# tooling mirror. The manifest test's quoted includes resolve relative
+# to golden/, like every other golden leg.
+target_sources(avui_tests PRIVATE
+    test_testing_surface.cc
+    test_testing_pointer.cc
+    test_testing_clock.cc
+    test_testing_observe.cc
+    golden/test_golden_manifest.cc)
+target_link_libraries(avui_tests PRIVATE avui_testing)
 
 include(GoogleTest)
 gtest_discover_tests(avui_tests)

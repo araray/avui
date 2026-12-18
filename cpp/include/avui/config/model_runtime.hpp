@@ -9,12 +9,13 @@
 #include <string_view>
 
 #include <avui/config/validation.hpp>
+#include <avui/core/error.hpp>
 #include <avui/data/models.hpp>
 #include <avui/runtime/application.hpp>
 
 namespace avui::config {
 
-class ModelConstructionError : public std::runtime_error {
+class ModelConstructionError : public Error {
   public:
     ModelConstructionError(std::string model_id, std::string object_path,
                            std::string detail);

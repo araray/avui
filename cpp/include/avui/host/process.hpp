@@ -14,6 +14,7 @@
 // pipe-EOF parent-death detection with PR_SET_PDEATHSIG on Linux.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -26,9 +27,15 @@
 
 namespace avui::host {
 
-class HostProcessError : public std::runtime_error {
+class HostProcessError : public Error {
 public:
-  using std::runtime_error::runtime_error;
+  explicit HostProcessError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.host_process_error";
+            options.scope = ErrorScope::Application;
+            return options;
+        }()) {}
 };
 
 #ifndef _WIN32

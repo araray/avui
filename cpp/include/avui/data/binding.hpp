@@ -32,6 +32,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <atomic>
 #include <cstdint>
 #include <deque>
@@ -70,9 +71,16 @@ class ProviderManager;
 
 inline constexpr std::int64_t kBindingPumpRecoveryMs = 50;
 
-class BindingError : public std::runtime_error {
-  public:
-    using std::runtime_error::runtime_error;
+class BindingError : public Error {
+public:
+  explicit BindingError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.binding_error";
+            options.scope = ErrorScope::Provider;
+            options.remediation = "Correct the binding declaration or endpoint.";
+            return options;
+        }()) {}
 };
 
 // --- Schema 7.2 `avui.binding/v1` (AVUI-DAT-032) ---

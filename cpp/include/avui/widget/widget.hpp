@@ -42,6 +42,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/core/address.hpp>
+#include <avui/core/error.hpp>
 #include <avui/core/persistence.hpp>
 #include <avui/core/state.hpp>
 #include <avui/events/node.hpp>
@@ -63,9 +64,20 @@ struct CompiledTheme;
 
 // Typed widget-contract error (AVUI-WID-003 illegal lifecycle transitions,
 // multi-mount, AVUI-WID-004 interaction-dimension violations).
-class WidgetError : public std::runtime_error {
-  public:
-    using std::runtime_error::runtime_error;
+class WidgetError : public Error {
+public:
+  explicit WidgetError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.widget_error";
+            options.scope = ErrorScope::Widget;
+            options.remediation = "Correct the widget identity, state, or tree operation.";
+            return options;
+        }()) {}
+
+protected:
+  explicit WidgetError(std::string message, const Error::Options &options)
+      : Error(std::move(message), options) {}
 };
 
 // Duplicate-ID construction error (AVUI-DOM-006): names both claimants and

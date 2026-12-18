@@ -4,6 +4,7 @@
 
 #include <avui/tags/tag.hpp>
 
+#include <avui/text/sanitize.hpp>
 #include <avui/text/utf8.hpp>
 
 namespace avui::tags {
@@ -36,10 +37,18 @@ bool is_framework_namespace(std::string_view ns) noexcept {
 
 TagError::TagError(Reason reason, std::string value, std::string source,
                    std::string detail)
-    : std::runtime_error(source.empty()
+    // Hostile tag bytes are sanitized, never rejected, so the typed
+    // rejection itself always surfaces (mirrors python free-text).
+    : Error(text::sanitize(source.empty()
                              ? "invalid tag '" + value + "': " + detail
                              : "invalid tag '" + value + "' (" + source +
-                                   "): " + detail),
+                                   "): " + detail), [&] {
+        Error::Options options;
+        options.code = "config.validation_failed";
+        options.category = ErrorCategory::Config;
+        options.remediation = "Correct the configuration and retry construction.";
+        return options;
+    }()),
       reason_(reason), value_(std::move(value)), source_(std::move(source)) {}
 
 namespace {

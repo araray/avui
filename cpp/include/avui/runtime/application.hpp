@@ -8,6 +8,7 @@
 // actions and performs terminal acquisition only through explicit startup.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -47,7 +48,7 @@ const char* to_string(AppState state);
 
 // Typed lifecycle error (AVUI-RUN-025): carries the current state, the
 // attempted operation, and the application identity.
-class LifecycleError : public std::runtime_error {
+class LifecycleError : public Error {
 public:
     LifecycleError(AppState current, std::string operation, std::string app_id);
 

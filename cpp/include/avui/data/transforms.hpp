@@ -30,6 +30,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -44,9 +45,17 @@
 
 namespace avui::data {
 
-class TransformError : public std::runtime_error {
-  public:
-    using std::runtime_error::runtime_error;
+class TransformError : public Error {
+public:
+  explicit TransformError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "config.validation_failed";
+            options.category = ErrorCategory::Config;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the configuration and retry construction.";
+            return options;
+        }()) {}
 };
 
 // The total-function result: either a computed value or an error

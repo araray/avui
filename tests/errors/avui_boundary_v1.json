@@ -1,7 +1,7 @@
 {
   "$schema": "avui.boundary_corpus/v1",
   "generated_by": "swarm/b06-r1 (shared retry/escalation corpus, AVUI-TEST-035 parity)",
-  "description": "Cross-runtime fixtures for the general failure boundaries: deterministic splitmix64 jitter streams, bounded retry delay schedules, monotone escalation outcomes, and quarantine circuit transitions. The Python realization (python/avui/runtime/{retry,boundary}.py) and the C++ realization (avui/runtime/{retry,boundary}.hpp) must reproduce every value exactly (spec file 14 \u00a715.1, AVUI-REL-003\u2026009).",
+  "description": "Cross-runtime fixtures for the general failure boundaries: deterministic splitmix64 jitter streams, bounded retry delay schedules, monotone escalation outcomes, and quarantine circuit transitions, and Table 15.1 per-scope default boundary responses (AVUI-REL-002). The Python realization (python/avui/runtime/{retry,boundary}.py) and the C++ realization (avui/runtime/{retry,boundary}.hpp) must reproduce every value exactly (spec file 14 \u00a715.1, AVUI-REL-003\u2026009).",
   "splitmix64": {
     "description": "Seeded 64-bit jitter streams; the outputs pin the exact arithmetic shared by both runtimes.",
     "sequences": {
@@ -59,12 +59,43 @@
         "reset_after_ms": 0,
         "seed": 7
       },
-      "delays_ms": [119, 202],
+      "delays_ms": [
+        119,
+        202
+      ],
       "full_32_attempt_delays_ms": [
-        119, 202, 580, 1033, 1962, 3599, 5000, 5000, 5000, 5000,
-        5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000,
-        5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000,
-        5000, 5000
+        119,
+        202,
+        580,
+        1033,
+        1962,
+        3599,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000
       ]
     },
     {
@@ -78,12 +109,45 @@
         "reset_after_ms": 0,
         "seed": 0
       },
-      "delays_ms": [40, 80, 160, 320],
+      "delays_ms": [
+        40,
+        80,
+        160,
+        320
+      ],
       "full_32_attempt_delays_ms": [
-        40, 80, 160, 320, 640, 1280, 2560, 5000, 5000, 5000,
-        5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000,
-        5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000,
-        5000, 5000
+        40,
+        80,
+        160,
+        320,
+        640,
+        1280,
+        2560,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000,
+        5000
       ]
     },
     {
@@ -97,12 +161,44 @@
         "reset_after_ms": 0,
         "seed": 0
       },
-      "delays_ms": [100, 300, 500],
+      "delays_ms": [
+        100,
+        300,
+        500
+      ],
       "full_32_attempt_delays_ms": [
-        100, 300, 500, 500, 500, 500, 500, 500, 500, 500,
-        500, 500, 500, 500, 500, 500, 500, 500, 500, 500,
-        500, 500, 500, 500, 500, 500, 500, 500, 500, 500,
-        500, 500
+        100,
+        300,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500
       ]
     },
     {
@@ -116,12 +212,44 @@
         "reset_after_ms": 0,
         "seed": 1
       },
-      "delays_ms": [211, 215, 219],
+      "delays_ms": [
+        211,
+        215,
+        219
+      ],
       "full_32_attempt_delays_ms": [
-        211, 215, 219, 209, 209, 215, 218, 210, 206, 216,
-        208, 212, 209, 211, 209, 203, 213, 216, 214, 218,
-        201, 202, 210, 202, 206, 201, 210, 214, 201, 220,
-        212, 212
+        211,
+        215,
+        219,
+        209,
+        209,
+        215,
+        218,
+        210,
+        206,
+        216,
+        208,
+        212,
+        209,
+        211,
+        209,
+        203,
+        213,
+        216,
+        214,
+        218,
+        201,
+        202,
+        210,
+        202,
+        206,
+        201,
+        210,
+        214,
+        201,
+        220,
+        212,
+        212
       ]
     }
   ],
@@ -129,8 +257,18 @@
     {
       "name": "all-decline-liveness",
       "description": "Every boundary declines; the chain must terminate at the application boundary with a forced shutdown and a typed diagnostic per hop (AVUI-REL-005 liveness).",
-      "chain": ["handler", "container", "view", "application"],
-      "decisions": [null, null, null, null],
+      "chain": [
+        "handler",
+        "container",
+        "view",
+        "application"
+      ],
+      "decisions": [
+        null,
+        null,
+        null,
+        null
+      ],
       "contained_by": "application",
       "policy": "shutdown",
       "diagnostics": 5,
@@ -140,8 +278,16 @@
     {
       "name": "view-replaces",
       "description": "The view boundary decides replace after one declined hop.",
-      "chain": ["handler", "view", "application"],
-      "decisions": [null, "replace", null],
+      "chain": [
+        "handler",
+        "view",
+        "application"
+      ],
+      "decisions": [
+        null,
+        "replace",
+        null
+      ],
       "contained_by": "view",
       "policy": "replace",
       "diagnostics": 2,
@@ -151,8 +297,16 @@
     {
       "name": "handler-shutdown",
       "description": "The innermost boundary escalates to shutdown; the terminal error carries Application scope and one diagnostic per hop plus the escalation diagnostic.",
-      "chain": ["handler", "view", "application"],
-      "decisions": ["shutdown", null, null],
+      "chain": [
+        "handler",
+        "view",
+        "application"
+      ],
+      "decisions": [
+        "shutdown",
+        null,
+        null
+      ],
       "contained_by": "handler",
       "policy": "shutdown",
       "diagnostics": 2,
@@ -162,31 +316,140 @@
   ],
   "wrapped_structured_error": {
     "description": "Wrapping a structured failure at a container boundary: the original code, trace id, retry safety, and cause chain are preserved and extended; the canonical serialization must be byte-identical in both runtimes.",
-    "site": { "kind": "container", "name": "box" },
+    "site": {
+      "kind": "container",
+      "name": "box"
+    },
     "original": {
       "message": "disk read failed",
       "code": "data.io_error",
       "retry_safe": true,
       "trace_id": "trace-42",
       "causes": [
-        { "type": "io", "message": "EIO while reading sector" }
+        {
+          "type": "io",
+          "message": "EIO while reading sector"
+        }
       ]
     },
     "wrapped_canonical_serialization": "{\"category\":\"widget\",\"causeChain\":[{\"message\":\"EIO while reading sector\",\"type\":\"io\"},{\"message\":\"contained at container boundary 'box'\",\"type\":\"boundary\"}],\"code\":\"data.io_error\",\"detail\":\"container boundary 'box' contained a failure\",\"remediation\":\"Inspect the structured context; retry the operation if the boundary declares it recoverable.\",\"retrySafe\":true,\"sanitized\":{\"applied\":true,\"removed\":[],\"secretsRedacted\":false},\"schema\":\"avui.error/v1\",\"summary\":\"container boundary 'box' contained a failure\",\"traceId\":\"trace-42\"}"
   },
   "quarantine_transitions": {
     "description": "Closed \u2192 open \u2192 half-open \u2192 closed circuit over a fake clock (threshold 3, reset window 1000 ms, one half-open success); an open circuit rejects before the operation with runtime.boundary_quarantined.",
-    "policy": { "threshold": 3, "reset_after_ms": 1000, "half_open_successes": 1 },
+    "policy": {
+      "threshold": 3,
+      "reset_after_ms": 1000,
+      "half_open_successes": 1
+    },
     "transitions": [
-      { "step": "initial", "state": "closed", "consecutive_failures": 0 },
-      { "step": "failure-1", "state": "closed", "consecutive_failures": 1 },
-      { "step": "failure-2", "state": "closed", "consecutive_failures": 2 },
-      { "step": "failure-3", "state": "open", "consecutive_failures": 3 },
-      { "step": "after-reset-window", "state": "half-open", "consecutive_failures": 3 },
-      { "step": "half-open-success", "state": "closed", "consecutive_failures": 0 }
+      {
+        "step": "initial",
+        "state": "closed",
+        "consecutive_failures": 0
+      },
+      {
+        "step": "failure-1",
+        "state": "closed",
+        "consecutive_failures": 1
+      },
+      {
+        "step": "failure-2",
+        "state": "closed",
+        "consecutive_failures": 2
+      },
+      {
+        "step": "failure-3",
+        "state": "open",
+        "consecutive_failures": 3
+      },
+      {
+        "step": "after-reset-window",
+        "state": "half-open",
+        "consecutive_failures": 3
+      },
+      {
+        "step": "half-open-success",
+        "state": "closed",
+        "consecutive_failures": 0
+      }
     ],
     "rejects_while_open": true,
     "reject_code": "runtime.boundary_quarantined",
     "half_open_failure_reopens": true
+  },
+  "default_policies": {
+    "description": "Table 15.1 default responses when a boundary provides no decide function (AVUI-REL-002): PROPERTY/WIDGET/VIEW replace at the nearest boundary; PROVIDER retries only when the failure is retry-safe and a bounded retry policy is declared, else retains the last good value; BACKEND retries under the same gate else shuts down in a controlled way; APPLICATION shuts down. An explicitly declining decide never consults this table (AVUI-REL-005).",
+    "rows": [
+      {
+        "name": "property-replaces",
+        "scope": "property",
+        "retry_safe": false,
+        "retry_policy": false,
+        "policy": "replace"
+      },
+      {
+        "name": "widget-replaces",
+        "scope": "widget",
+        "retry_safe": false,
+        "retry_policy": false,
+        "policy": "replace"
+      },
+      {
+        "name": "view-replaces",
+        "scope": "view",
+        "retry_safe": false,
+        "retry_policy": false,
+        "policy": "replace"
+      },
+      {
+        "name": "provider-retries-when-eligible",
+        "scope": "provider",
+        "retry_safe": true,
+        "retry_policy": true,
+        "policy": "retry"
+      },
+      {
+        "name": "provider-retains-without-retry-policy",
+        "scope": "provider",
+        "retry_safe": true,
+        "retry_policy": false,
+        "policy": "replace"
+      },
+      {
+        "name": "provider-retains-when-not-retry-safe",
+        "scope": "provider",
+        "retry_safe": false,
+        "retry_policy": true,
+        "policy": "replace"
+      },
+      {
+        "name": "backend-retries-when-eligible",
+        "scope": "backend",
+        "retry_safe": true,
+        "retry_policy": true,
+        "policy": "retry"
+      },
+      {
+        "name": "backend-shuts-down-without-retry-policy",
+        "scope": "backend",
+        "retry_safe": true,
+        "retry_policy": false,
+        "policy": "shutdown"
+      },
+      {
+        "name": "backend-shuts-down-when-not-retry-safe",
+        "scope": "backend",
+        "retry_safe": false,
+        "retry_policy": true,
+        "policy": "shutdown"
+      },
+      {
+        "name": "application-shuts-down",
+        "scope": "application",
+        "retry_safe": false,
+        "retry_policy": false,
+        "policy": "shutdown"
+      }
+    ]
   }
 }

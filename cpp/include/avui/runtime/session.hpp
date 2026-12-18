@@ -16,15 +16,23 @@
 #include <utility>
 
 #include <avui/backend/backend.hpp>
+#include <avui/core/error.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/print_above.hpp>
 
 namespace avui {
 
-class RuntimeSessionError : public std::runtime_error {
+class RuntimeSessionError : public Error {
 public:
-    using std::runtime_error::runtime_error;
+  explicit RuntimeSessionError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.lifecycle_error";
+            options.scope = ErrorScope::Property;
+            options.remediation = "Perform the operation from a legal lifecycle state.";
+            return options;
+        }()) {}
 };
 
 enum class SuspendFramePolicy : std::uint8_t {
@@ -85,8 +93,14 @@ public:
     RuntimeSession(const RuntimeSession&) = delete;
     RuntimeSession& operator=(const RuntimeSession&) = delete;
 
-    void set_event_handler(EventHandler handler) {
+    // Installs `handler` and returns the previously installed one, so a
+    // composition layer (e.g. the testing event tap) can observe the
+    // dispatched stream while forwarding to the prior handler, then restore
+    // it exactly on close.
+    EventHandler set_event_handler(EventHandler handler) {
+        EventHandler previous = std::move(event_handler_);
         event_handler_ = std::move(handler);
+        return previous;
     }
     void set_suspension_hooks(RuntimeSuspensionHooks hooks) {
         suspension_hooks_ = std::move(hooks);

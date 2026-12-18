@@ -6,6 +6,7 @@
 // frozen by tests/mcp/fixtures/mcp_contract_corpus.json.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -28,7 +29,7 @@ inline constexpr int kJsonRpcInternalError = -32603;
 inline constexpr int kJsonRpcServerError = -32000;
 inline constexpr int kJsonRpcRequestCancelled = -32800;
 
-class McpProtocolError : public std::runtime_error {
+class McpProtocolError : public Error {
 public:
   McpProtocolError(int code, std::string message,
                    nlohmann::json data = nullptr);

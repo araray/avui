@@ -9,6 +9,7 @@
 // report later unmounts as dangling.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -34,10 +35,16 @@ namespace tags {
 enum class SelectionMode : std::uint8_t { Live, Frozen };
 const char* to_string(SelectionMode mode) noexcept;
 
-class SelectionError : public std::runtime_error {
+class SelectionError : public Error {
 public:
     explicit SelectionError(std::string message)
-        : std::runtime_error(std::move(message)) {}
+        : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.widget_error";
+            options.scope = ErrorScope::Widget;
+            options.remediation = "Correct the widget identity, state, or tree operation.";
+            return options;
+        }()) {}
 };
 
 struct SelectionMember {

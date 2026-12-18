@@ -7,8 +7,13 @@
 namespace avui {
 
 ScopeCleanupError::ScopeCleanupError(std::vector<std::exception_ptr> errors)
-    : std::runtime_error(std::to_string(errors.size()) +
-                         " scope cleanup callback(s) failed"),
+    : Error(std::to_string(errors.size()) +
+                         " scope cleanup callback(s) failed", [&] {
+        Error::Options options;
+        options.code = "runtime.lifecycle_error";
+        options.remediation = "Perform the operation from a legal lifecycle state.";
+        return options;
+    }()),
       errors_(std::move(errors)) {}
 
 Scope::Scope(ScopeKind kind, std::string name, Scope* parent)

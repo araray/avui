@@ -49,6 +49,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/backend/capabilities.hpp>
+#include <avui/core/error.hpp>
 #include <avui/data/redaction.hpp>
 #include <avui/data/sample.hpp>
 #include <avui/render/display_list.hpp>
@@ -73,7 +74,7 @@ enum class RecordingErrorCode : std::uint8_t {
 
 const char *to_string(RecordingErrorCode code) noexcept;
 
-class RecordingError : public std::runtime_error {
+class RecordingError : public Error {
 public:
   RecordingError(RecordingErrorCode code, std::string message);
   RecordingErrorCode code() const noexcept { return code_; }

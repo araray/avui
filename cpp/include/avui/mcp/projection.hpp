@@ -32,6 +32,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/control/operation_catalog.hpp>
+#include <avui/core/error.hpp>
 #include <avui/mcp/protocol.hpp>
 
 namespace avui::mcp {
@@ -51,9 +52,17 @@ inline constexpr std::string_view kToolAddressDescription =
 // surface at all (AVUI-MCP-002: no tool without an authorizable object).
 extern const std::vector<std::string> kNonToolOperations;
 
-class McpProjectionError : public std::invalid_argument {
+class McpProjectionError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit McpProjectionError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the protocol value or state before retrying.";
+            return options;
+        }()) {}
 };
 
 // One typed command argument field (file 04 §5.6.7 declaration).

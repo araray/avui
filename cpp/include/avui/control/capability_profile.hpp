@@ -1,6 +1,7 @@
 // Strict Schema 11.3 `avui.capability/v1` implementation profile.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -29,9 +30,17 @@ const std::vector<std::string> &control_grants();
 void bind_config_reload_executor();
 bool config_reload_executor_bound();
 
-class CapabilityProfileError : public std::invalid_argument {
+class CapabilityProfileError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit CapabilityProfileError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "capability.unavailable";
+            options.category = ErrorCategory::Capability;
+            options.scope = ErrorScope::Application;
+            options.remediation = "Install, declare, and authorize the required capability.";
+            return options;
+        }()) {}
 };
 
 struct ImplementationIdentity {

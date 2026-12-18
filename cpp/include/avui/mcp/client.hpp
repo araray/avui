@@ -30,14 +30,23 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/control/adapter_host.hpp>
+#include <avui/core/error.hpp>
 #include <avui/mcp/projection.hpp>
 #include <avui/mcp/protocol.hpp>
 
 namespace avui::mcp {
 
-class McpClientError : public std::runtime_error {
+class McpClientError : public Error {
 public:
-  using std::runtime_error::runtime_error;
+  explicit McpClientError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the protocol value or state before retrying.";
+            return options;
+        }()) {}
 };
 
 // Request → response JSON-RPC plumbing injected by the transport layer.

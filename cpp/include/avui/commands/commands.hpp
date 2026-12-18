@@ -22,6 +22,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -40,9 +41,16 @@
 namespace avui::commands {
 
 // Typed command error (registration/lookup/argument validation).
-class CommandError : public std::runtime_error {
+class CommandError : public Error {
 public:
-  using std::runtime_error::runtime_error;
+  explicit CommandError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.command_error";
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the command ID, arguments, or invocation context.";
+            return options;
+        }()) {}
 };
 
 // --- command identity ---

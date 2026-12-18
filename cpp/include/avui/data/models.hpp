@@ -26,6 +26,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -81,9 +82,17 @@ enum class MergePolicy : std::uint8_t { Replace, Append, Upsert };
 bool merge_policy_from_string(std::string_view s, MergePolicy& out) noexcept;
 const char* to_string(MergePolicy p) noexcept;
 
-class ModelError : public std::runtime_error {
-  public:
-    using std::runtime_error::runtime_error;
+class ModelError : public Error {
+public:
+  explicit ModelError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "config.validation_failed";
+            options.category = ErrorCategory::Config;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the configuration and retry construction.";
+            return options;
+        }()) {}
 };
 
 // --- shared value helpers (model + binding layers) ---

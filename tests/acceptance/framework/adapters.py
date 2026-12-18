@@ -18,13 +18,17 @@ from avui.geometry import Size
 from avui.persistence import ApplicationRecorder, load_recording, verify_recording
 from avui.runtime.clock import VirtualClock
 from avui.runtime.event import Event
+from avui.testing.artifacts import visible_terminal_capabilities
 from avui.testing.harness import HeadlessHarness
 from avui.widget.widget import Widget
 
 RECORDING_SCHEMA_ID = "avui.record/v1"
 
 # Capabilities the local headless runtime provides out of the box.
-LOCAL_CAPABILITIES = frozenset({"display-list-golden", "headless", "virtual-time"})
+LOCAL_CAPABILITIES = (
+    frozenset({"display-list-golden", "headless", "virtual-time"})
+    | visible_terminal_capabilities()
+)
 
 DEFAULT_PROFILE_SIZES: dict[str, tuple[int, int]] = {
     "TP-HEADLESS-80x24": (80, 24),

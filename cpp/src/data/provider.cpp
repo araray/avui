@@ -103,11 +103,19 @@ bool legal_provider_transition(ProviderState from, ProviderState to) noexcept {
 
 ProviderError::ProviderError(std::string current, std::string operation,
                              std::string provider_id)
-    : std::runtime_error(l10n::translate(
+    : Error(l10n::translate(
           "data.provider.invalid_state",
           {{"provider", i18n::Argument::text("'" + provider_id + "'")},
            {"operation", i18n::Argument::text(operation)},
-           {"state", i18n::Argument::text(current)}})),
+           {"state", i18n::Argument::text(current)}}), [&] {
+        Error::Options options;
+        options.code = "io.provider_error";
+        options.category = ErrorCategory::Io;
+        options.scope = ErrorScope::Provider;
+        options.retry_safe = true;
+        options.remediation = "Correct the provider input or retry after recovery.";
+        return options;
+    }()),
       current_(std::move(current)), operation_(std::move(operation)),
       provider_id_(std::move(provider_id)) {}
 

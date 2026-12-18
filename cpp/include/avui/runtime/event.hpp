@@ -9,6 +9,7 @@
 // deliberately absent here.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -34,10 +35,16 @@ enum class EventErrorKind : std::uint8_t {
 };
 
 // Typed event-record error (taxonomy, payload, address, or shape violation).
-class EventError : public std::runtime_error {
+class EventError : public Error {
 public:
     EventError(EventErrorKind kind, std::string message)
-        : std::runtime_error(std::move(message)), kind_(kind) {}
+        : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "config.validation_failed";
+            options.category = ErrorCategory::Config;
+            options.remediation = "Correct the configuration and retry construction.";
+            return options;
+        }()), kind_(kind) {}
 
     EventErrorKind kind() const noexcept { return kind_; }
 

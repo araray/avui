@@ -23,6 +23,7 @@
 // Backend-neutral, header-only: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -64,9 +65,16 @@ inline const char* to_string(InvalidationClass c) noexcept {
 
 // Property validation/normalization failure (AVUI-STA-003): the offending
 // value is rejected; the property keeps its previous value.
-class PropertyError : public std::runtime_error {
-  public:
-    using std::runtime_error::runtime_error;
+class PropertyError : public Error {
+public:
+  explicit PropertyError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.widget_error";
+            options.scope = ErrorScope::Widget;
+            options.remediation = "Correct the widget identity, state, or tree operation.";
+            return options;
+        }()) {}
 };
 
 // Observer reentrancy bound (AVUI-STA-006; the §5.6.6 feedback-loop depth

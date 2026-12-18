@@ -743,7 +743,13 @@ void default_suspension_activity() {
 
 RuntimeHostError::RuntimeHostError(std::string object_path, std::string detail,
                                    bool environment_error)
-    : std::runtime_error(error_message(object_path, detail)),
+    : Error(error_message(object_path, detail), [&] {
+        Error::Options options;
+        options.code = "config.error";
+        options.category = ErrorCategory::Config;
+        options.remediation = "Correct the configuration and retry construction.";
+        return options;
+    }()),
       object_path_(std::move(object_path)),
       environment_error_(environment_error) {}
 

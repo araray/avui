@@ -9,6 +9,7 @@
 // by input normalization and keymap chord parsing.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -18,9 +19,17 @@
 namespace avui::input {
 
 // Typed key/chord error (unknown base name or modifier, malformed chord).
-class KeyError : public std::runtime_error {
-  public:
-    using std::runtime_error::runtime_error;
+class KeyError : public Error {
+public:
+  explicit KeyError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "config.validation_failed";
+            options.category = ErrorCategory::Config;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the configuration and retry construction.";
+            return options;
+        }()) {}
 };
 
 // Canonical modifier order inside a chord name (spec examples: "Shift+Tab",

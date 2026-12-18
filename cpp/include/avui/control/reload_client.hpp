@@ -28,6 +28,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/control/reload_operation.hpp>
+#include <avui/core/error.hpp>
 
 namespace avui::control {
 
@@ -43,7 +44,7 @@ enum class ConfigReloadClientStep : std::uint8_t {
 
 const char *to_string(ConfigReloadClientStep step) noexcept;
 
-class ConfigReloadTransportError : public std::runtime_error {
+class ConfigReloadTransportError : public Error {
 public:
   ConfigReloadTransportError(ConfigReloadClientStep step, std::string message);
 

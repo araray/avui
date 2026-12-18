@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/control/session.hpp>
+#include <avui/core/error.hpp>
 #include <avui/persistence/snapshot.hpp>
 
 namespace avui::control {
@@ -23,9 +24,17 @@ inline constexpr std::int64_t kDefaultRememberedPolicyTtlMs = 86'400'000;
 inline constexpr std::int64_t kMinimumRememberedPolicyTtlMs = 60'000;
 inline constexpr std::int64_t kMaximumRememberedPolicyTtlMs = 31'536'000'000;
 
-class RememberedPolicyError : public std::invalid_argument {
+class RememberedPolicyError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit RememberedPolicyError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "capability.unavailable";
+            options.category = ErrorCategory::Capability;
+            options.scope = ErrorScope::Application;
+            options.remediation = "Install, declare, and authorize the required capability.";
+            return options;
+        }()) {}
 };
 
 struct RememberedPolicyDecision {

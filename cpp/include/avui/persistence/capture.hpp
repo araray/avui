@@ -2,6 +2,7 @@
 // AVUI-SER-002…004.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -27,7 +28,7 @@ enum class CaptureErrorCode : std::uint8_t {
 
 const char* to_string(CaptureErrorCode code) noexcept;
 
-class CaptureError : public std::runtime_error {
+class CaptureError : public Error {
 public:
     CaptureError(CaptureErrorCode code, std::string message);
     CaptureErrorCode code() const noexcept { return code_; }

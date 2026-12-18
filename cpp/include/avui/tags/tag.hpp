@@ -14,6 +14,7 @@
 // normalization tables. Non-ASCII input is rejected at grammar validation.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -43,7 +44,7 @@ bool is_framework_namespace(std::string_view ns) noexcept; // sys / avui
 
 // Typed tag validation error (AVUI-TAG-003): carries the offending value and
 // its source location (config key, code site, …) for diagnostics.
-class TagError : public std::runtime_error {
+class TagError : public Error {
 public:
     enum class Reason {
         Empty,              // nothing left after trimming

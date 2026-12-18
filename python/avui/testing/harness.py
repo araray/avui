@@ -19,6 +19,8 @@ from avui.runtime.queue import Lane, Message, PostResult
 from avui.runtime.scheduler import NO_TIMER
 from avui.widget.widget import Widget
 
+from .clock import advance_to
+from .events import EventTap, observe_events
 from .golden import assert_display_list, assert_plain_text
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -180,6 +182,16 @@ class HeadlessHarness:
             raise AssertionError(
                 f"timed out after {float(timeout):g}s waiting for {description}"
             ) from error
+
+    def advance_to(self, target: int) -> int:
+        """Advance the virtual clock to ``target`` (monotonic-only)."""
+
+        return advance_to(self.clock, target, wake=self._wake)
+
+    def observe_events(self, capacity: int = 4096) -> EventTap:
+        """Open a scoped observation tap at the writer's observation point."""
+
+        return observe_events(self, capacity)
 
     async def wait_for_text(self, text: str, *, timeout: float = 1.0) -> None:
         if not isinstance(text, str) or not text:

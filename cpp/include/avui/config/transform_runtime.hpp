@@ -10,11 +10,12 @@
 #include <vector>
 
 #include <avui/config/validation.hpp>
+#include <avui/core/error.hpp>
 #include <avui/data/transforms.hpp>
 
 namespace avui::config {
 
-class TransformConstructionError : public std::runtime_error {
+class TransformConstructionError : public Error {
   public:
     TransformConstructionError(std::string transform_id,
                                std::string object_path, std::string detail);

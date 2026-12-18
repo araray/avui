@@ -9,6 +9,7 @@
 
 #include <avui/core/state.hpp>
 #include <avui/input/keys.hpp>
+#include <avui/text/sanitize.hpp>
 
 namespace avui::config {
 namespace {
@@ -231,8 +232,17 @@ commands::CommandExposure command_exposure(const json &declaration,
 CommandConstructionError::CommandConstructionError(std::string command_id,
                                                    std::string object_path,
                                                    std::string detail)
-    : std::runtime_error(
-          error_message(command_id, object_path, std::move(detail))),
+    // Hostile configuration bytes are sanitized, never rejected, so the
+    // typed construction failure always surfaces.
+    : Error(
+          text::sanitize(
+              error_message(command_id, object_path, std::move(detail))), [&] {
+        Error::Options options;
+        options.code = "config.error";
+        options.category = ErrorCategory::Config;
+        options.remediation = "Correct the configuration and retry construction.";
+        return options;
+    }()),
       command_id_(std::move(command_id)), object_path_(std::move(object_path)) {
 }
 

@@ -22,6 +22,7 @@
 #include <avui/config/provider_runtime.hpp>
 #include <avui/config/theme_runtime.hpp>
 #include <avui/config/validation.hpp>
+#include <avui/core/error.hpp>
 #include <avui/persistence/capture.hpp>
 #include <avui/runtime/interrupt.hpp>
 #include <avui/runtime/session.hpp>
@@ -81,7 +82,7 @@ class RuntimeProviderGraph;
 class RuntimeTransformGraph;
 class RuntimeWidgetForest;
 
-class RuntimeHostError : public std::runtime_error {
+class RuntimeHostError : public Error {
   public:
     RuntimeHostError(std::string object_path, std::string detail,
                      bool environment_error = false);

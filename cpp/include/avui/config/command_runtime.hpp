@@ -14,11 +14,12 @@
 #include <avui/commands/keymap.hpp>
 #include <avui/config/runtime.hpp>
 #include <avui/config/validation.hpp>
+#include <avui/core/error.hpp>
 #include <avui/tags/predicate.hpp>
 
 namespace avui::config {
 
-class CommandConstructionError : public std::runtime_error {
+class CommandConstructionError : public Error {
   public:
     CommandConstructionError(std::string command_id,
                              std::string object_path, std::string detail);

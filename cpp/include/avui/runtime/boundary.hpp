@@ -185,9 +185,10 @@ struct BoundaryResult {
 // One containment boundary with an exactly-one policy decision (AVUI-REL-003).
 // `decide` receives the structured failure and returns the selected policy;
 // a nullopt return declines to decide, which behaves as propagate
-// (AVUI-REL-005). `on_diagnostic` is the audit sink: every failure is
-// delivered there exactly once, before the policy dispatch, and a raising
-// sink is contained.
+// (AVUI-REL-005). When no `decide` is provided the Table 15.1 scope
+// default applies (AVUI-REL-002). `on_diagnostic` is the audit sink:
+// every failure is delivered there exactly once, before the policy
+// dispatch, and a raising sink is contained.
 class ErrorBoundary {
 public:
   explicit ErrorBoundary(

@@ -26,6 +26,7 @@
 
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/session.hpp>
+#include <avui/core/error.hpp>
 
 namespace avui {
 class Queue;
@@ -41,9 +42,17 @@ namespace detail {
 struct AdapterHostShared;
 } // namespace detail
 
-class AdapterHostError : public std::invalid_argument {
+class AdapterHostError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit AdapterHostError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the protocol value or state before retrying.";
+            return options;
+        }()) {}
 };
 
 inline constexpr std::size_t kDefaultMaxAdapterSessions = 4;

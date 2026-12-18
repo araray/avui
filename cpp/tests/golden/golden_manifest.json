@@ -1,0 +1,190 @@
+{
+  "$schema": "avui.golden-manifest/v1",
+  "corpus": {
+    "path": "tests/golden/display-lists"
+  },
+  "description": "Versioned index of the shared display-list golden corpus (AVUI-TEST-046): golden name -> corpus file -> schema id -> digest, with the closed normalization declaration and the bounded review-artifact retention. Both runtimes read and write this file identically.",
+  "entries": {
+    "basic_mount_and_edit": {
+      "digest": "sha256:c5b6f2a94600110c5218de9215245d96e03aeb146d5900bdf51c86f64fec2e84",
+      "file": "basic_mount_and_edit.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "completion_menu": {
+      "digest": "sha256:9c01ffadc2c27f533f13ad738999ca8a73133ee0f6847e6eedfd2c46541a9fee",
+      "file": "completion_menu.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "debug_overlays": {
+      "digest": "sha256:b681d6ea8d01ef6d808b71c3ad025522ded67ad1382312df349f811040d6d905",
+      "file": "debug_overlays.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "idle_and_ticks": {
+      "digest": "sha256:4937aceba50062a2742ff8c36ee58a61223a6e56286da656bf64dc33a39f10b4",
+      "file": "idle_and_ticks.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m2d_focus_activation": {
+      "digest": "sha256:c8d204591202c0dcc00db974ef1d7245ab0b73ab53a16253f186fbba1a550a25",
+      "file": "m2d_focus_activation.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m2d_mouse_activation": {
+      "digest": "sha256:40beafe6c161871d6907cd5a9c0b84730c70c7cf1c0287cae4aec5c3e0022da1",
+      "file": "m2d_mouse_activation.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m3a_widget_tree": {
+      "digest": "sha256:11654996bc95fc74c2efa2703e430e8745aa68d2c9c165370d5fc08110dd0b8a",
+      "file": "m3a_widget_tree.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m3d_binding_freshness": {
+      "digest": "sha256:5740fcf1117e29bf75b29967a6be54e68c073fe6e39019b3cf5aa62da40ad2d3",
+      "file": "m3d_binding_freshness.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m3e_baseline_widgets": {
+      "digest": "sha256:81d829c210b29aa9c4ac69a2425be8620bf63a271d05a81e052a5b32eb9cfe8e",
+      "file": "m3e_baseline_widgets.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m4_agent_composer_mention": {
+      "digest": "sha256:663145bc6b7f9cdf0e287f90cceea8a12b6e91d73748fdb6502462fe4af48eac",
+      "file": "m4_agent_composer_mention.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m4_agent_diff_view": {
+      "digest": "sha256:c90bc1730da7e65466ed4d979360fb53b1a7acb209503e7101729dcaf5011b35",
+      "file": "m4_agent_diff_view.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m4_agent_graph": {
+      "digest": "sha256:33b512395be1335cc2a818488bc51c97891423a49a934327acfb02eb28d86274",
+      "file": "m4_agent_graph.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m4_agent_tool_inspector": {
+      "digest": "sha256:d671c25f88ba242116cd40511df40048c5e224bdf8358213da08ebdce4187c46",
+      "file": "m4_agent_tool_inspector.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m4_agent_transcript_statuses": {
+      "digest": "sha256:d55db0025a7e6a03a5d63fda4a12c5f44e4277f61366c9737f6ae94d785db4a3",
+      "file": "m4_agent_transcript_statuses.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m5_flex_grid_containers": {
+      "digest": "sha256:59a0d81da332668ee70da5a33efbe71130477fc876d5daadfed5e0870f96a938",
+      "file": "m5_flex_grid_containers.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m5_frame_container": {
+      "digest": "sha256:d1cefb8b215a3a54618a349af182ec27c32180b921f250be15b8e7fd7515ea9a",
+      "file": "m5_frame_container.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m5_split_pane": {
+      "digest": "sha256:0af593f3b41b5ee7f40bdaa2dad5e80fdfa69d61eb7a0a8fef1de488ba5f0e91",
+      "file": "m5_split_pane.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "m5_tabs_view_stack": {
+      "digest": "sha256:3b446c5bec7c519b55b68cd41b199016d8b2ab6cfac428df005a69aa5a1ed0f1",
+      "file": "m5_tabs_view_stack.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "overlay_stack": {
+      "digest": "sha256:8837f47f1a9e78064e229184761810bf2e6a630c117542d444869eaa80ebcbac",
+      "file": "overlay_stack.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "r5_loading_spinners": {
+      "digest": "sha256:a6f0f3235b648ab2f883211c31461741384bec0c1bb6630fee726d252db87b35",
+      "file": "r5_loading_spinners.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "r6_worker_progress": {
+      "digest": "sha256:ce8836aed96e985f0d51b3a04ab73d3efe0933526534cefd819833949cbeb206",
+      "file": "r6_worker_progress.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "resize_settle": {
+      "digest": "sha256:18130c5bb9212e925ac430b10832bfe548c6a1015741e6486042966afe060200",
+      "file": "resize_settle.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_derived": {
+      "digest": "sha256:edf7ee5dde3af9d7b4c567255e7d3c762b3e58d305ef4bf7dbf9014f359479f0",
+      "file": "sty_derived.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_markup": {
+      "digest": "sha256:f8f35db453a52fe7365d6a687f0c3d0fe43feec4e26a706621c912ae1bbe43af",
+      "file": "sty_markup.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_avui-default": {
+      "digest": "sha256:9d6a822f15866d2e6acce54f7abcafcbc98967d76084502e8a70569aec94c845",
+      "file": "sty_theme_avui-default.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_avui-high-contrast": {
+      "digest": "sha256:2a32f0ebb2d67abe5bbb13c7bce8aa067757e50eccdbe9b60f38d9b9efc94fdb",
+      "file": "sty_theme_avui-high-contrast.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_avui-light": {
+      "digest": "sha256:5533dba8edb80039c0643244b98e1f68ebab4dd979e959595f1f17d9d5d8b00d",
+      "file": "sty_theme_avui-light.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_dracula": {
+      "digest": "sha256:645835dcb09b6fa366a105dab06e0834273dd8895532bae8a734fc9247813802",
+      "file": "sty_theme_dracula.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_flexoki": {
+      "digest": "sha256:6c190c7a83ca274d5327cf860ee6a66a6d2ae3023005f9ba297fbdb6b2b81216",
+      "file": "sty_theme_flexoki.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_gruvbox-dark": {
+      "digest": "sha256:2b22c4ca20c105c2e81619a59c4c301e952553625b2172e4bc70761622d958fb",
+      "file": "sty_theme_gruvbox-dark.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_monokai": {
+      "digest": "sha256:a5c8285acceee5d3c7606873016d5d314555b29e9cd786692112c51d19efbc06",
+      "file": "sty_theme_monokai.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_nord": {
+      "digest": "sha256:f87f1eb44b02bb334799eca83395f13c4fa8352fdf90e438488678c5d2d7969b",
+      "file": "sty_theme_nord.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_scope": {
+      "digest": "sha256:cab4474fe7603a8cc2d80a1c1342de670f90b2b3bbea7ccbd0e1f3a383c5da01",
+      "file": "sty_theme_scope.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_solarized-dark": {
+      "digest": "sha256:d44c72a140040c539005da22e0de758829183f624d2f630a3037f1b3114db5aa",
+      "file": "sty_theme_solarized-dark.jsonl",
+      "schema": "avui.display/v1"
+    },
+    "sty_theme_solarized-light": {
+      "digest": "sha256:8d30991928440db378270c9a424ac0e54693dcb1f59a07a8ceacf55ba2bd22ec",
+      "file": "sty_theme_solarized-light.jsonl",
+      "schema": "avui.display/v1"
+    }
+  },
+  "normalization": {
+    "suppressed": []
+  },
+  "retention": {
+    "max_artifact_files": 256
+  }
+}

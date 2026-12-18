@@ -21,6 +21,7 @@
 #define AVUI_CONTROL_INSPECTOR_HPP_INCLUDED
 
 #include <avui/core/address.hpp>
+#include <avui/core/error.hpp>
 #include <avui/core/geometry.hpp>
 #include <avui/core/persistence.hpp>
 
@@ -88,9 +89,16 @@ inline constexpr std::size_t kMaxInspectorPrecedenceSteps = 32;
 inline constexpr std::size_t kMaxInspectorTelemetryLabels = 16;
 inline constexpr std::size_t kMaxInspectorTelemetryLabelBytes = 96;
 
-class InspectorError : public std::invalid_argument {
+class InspectorError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit InspectorError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            return options;
+        }()) {}
 };
 
 struct StyleWhyStep {

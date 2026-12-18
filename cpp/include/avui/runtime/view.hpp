@@ -51,13 +51,20 @@ enum class ViewState : std::uint8_t {
 const char* to_string(ViewLifecycleMode mode) noexcept;
 const char* to_string(ViewState state) noexcept;
 
-class ViewRegistryError : public std::runtime_error {
+class ViewRegistryError : public Error {
 public:
-    using std::runtime_error::runtime_error;
+  explicit ViewRegistryError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.lifecycle_error";
+            options.scope = ErrorScope::Property;
+            options.remediation = "Perform the operation from a legal lifecycle state.";
+            return options;
+        }()) {}
 };
 
 // Typed illegal-edge failure (AVUI-RUN-027/028).
-class ViewLifecycleError : public std::runtime_error {
+class ViewLifecycleError : public Error {
 public:
     ViewLifecycleError(std::string view_id, ViewState current,
                        ViewState target, ViewLifecycleMode mode);

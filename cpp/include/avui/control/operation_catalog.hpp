@@ -1,6 +1,7 @@
 // Closed file-10 control operation metadata registry (AVUI-CTL-017).
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -42,9 +43,17 @@ const char *to_string(SideEffectLevel value) noexcept;
 const char *to_string(CancellationMode value) noexcept;
 const char *to_string(CapabilityMode value) noexcept;
 
-class OperationCatalogError : public std::invalid_argument {
+class OperationCatalogError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit OperationCatalogError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the protocol value or state before retrying.";
+            return options;
+        }()) {}
 };
 
 struct TimeoutPolicy {

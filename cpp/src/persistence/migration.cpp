@@ -61,7 +61,14 @@ const char* to_string(MigrationErrorCode code) noexcept {
 }
 
 MigrationError::MigrationError(MigrationErrorCode code, std::string message)
-    : std::runtime_error(std::move(message)), code_(code) {}
+    : Error(std::move(message), [&] {
+        Error::Options options;
+        options.code = "io.persistence_error";
+        options.category = ErrorCategory::Io;
+        options.scope = ErrorScope::Provider;
+        options.remediation = "Correct the snapshot or storage operation and retry safely.";
+        return options;
+    }()), code_(code) {}
 
 const char* to_string(MigrationDiagnosticCode code) noexcept {
     switch (code) {

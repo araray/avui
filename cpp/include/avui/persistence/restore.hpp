@@ -2,6 +2,7 @@
 // AVUI-SER-007/008.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <map>
 #include <stdexcept>
@@ -38,7 +39,7 @@ enum class RestoreErrorCode : std::uint8_t {
 
 const char* to_string(RestoreErrorCode code) noexcept;
 
-class RestoreError : public std::runtime_error {
+class RestoreError : public Error {
 public:
     RestoreError(RestoreErrorCode code, std::string message);
     RestoreErrorCode code() const noexcept { return code_; }

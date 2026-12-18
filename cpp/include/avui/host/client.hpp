@@ -18,6 +18,7 @@
 // invoke callbacks synchronously before start() returns.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -222,9 +223,15 @@ private:
   std::shared_ptr<std::uint8_t> lifetime_ = std::make_shared<std::uint8_t>(0);
 };
 
-class HostClientError : public std::runtime_error {
+class HostClientError : public Error {
 public:
-  using std::runtime_error::runtime_error;
+  explicit HostClientError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "runtime.host_client_error";
+            options.scope = ErrorScope::Application;
+            return options;
+        }()) {}
 };
 
 } // namespace avui::host

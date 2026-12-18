@@ -44,6 +44,7 @@
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/envelope.hpp>
 #include <avui/control/session.hpp>
+#include <avui/core/error.hpp>
 #include <avui/data/redaction.hpp>
 
 namespace avui::control {
@@ -62,9 +63,16 @@ inline constexpr std::string_view kReplayVerified = "verified";
 inline constexpr std::string_view kReplayDiverged = "diverged";
 inline constexpr std::string_view kReplayInvalid = "invalid-recording";
 
-class ProtocolRecordingError : public std::invalid_argument {
+class ProtocolRecordingError : public Error {
 public:
-  using std::invalid_argument::invalid_argument;
+  explicit ProtocolRecordingError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "control.protocol_recording";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            return options;
+        }()) {}
 };
 
 // One ordered envelope-stream entry: a request or its terminal result.

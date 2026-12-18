@@ -40,12 +40,21 @@
 #include <avui/ahp/host.hpp>
 #include <avui/ahp/version.hpp>
 #include <avui/control/session.hpp>
+#include <avui/core/error.hpp>
 
 namespace avui::ahp {
 
-class AhpTransportError : public std::runtime_error {
+class AhpTransportError : public Error {
 public:
-  using std::runtime_error::runtime_error;
+  explicit AhpTransportError(std::string message)
+      : Error(std::move(message), [&] {
+            Error::Options options;
+            options.code = "protocol.error";
+            options.category = ErrorCategory::Protocol;
+            options.scope = ErrorScope::Property;
+            options.remediation = "Correct the protocol value or state before retrying.";
+            return options;
+        }()) {}
 };
 
 // ---------------------------------------------------------------------------

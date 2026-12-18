@@ -111,7 +111,7 @@ RetryPolicy policy_from(const nlohmann::json &spec) {
 
 TEST(RetryCorpusTest, DelaySchedulesMatchCorpus) {
   const nlohmann::json corpus_local = corpus();
-  for (const auto &fixture : corpus_local[["retry_schedules"]]) {
+  for (const auto &fixture : corpus_local["retry_schedules"]) {
     const RetryPolicy policy = policy_from(fixture["policy"]);
     std::uint64_t state = policy.seed;
     std::uint32_t index = 1;
@@ -128,7 +128,7 @@ TEST(RetryCorpusTest, DelaySchedulesMatchCorpus) {
 
 TEST(RetryCorpusTest, Full32AttemptSchedulesMatchCorpus) {
   const nlohmann::json corpus_local = corpus();
-  for (const auto &fixture : corpus_local[["retry_schedules"]]) {
+  for (const auto &fixture : corpus_local["retry_schedules"]) {
     const RetryPolicy policy = policy_from(fixture["policy"]);
     std::uint64_t state = policy.seed;
     std::uint32_t index = 1;
@@ -312,13 +312,103 @@ TEST(BoundaryTest, StructuredWrapMatchesCorpusCanonicalSerialization) {
 }
 
 TEST(BoundaryTest, DeclinedDecisionBehavesAsPropagate) {
-  ErrorBoundary boundary(site_of(BoundaryKind::Handler, "h"));
+  // An explicitly declining decide (nullopt) still behaves as propagate
+  // (AVUI-REL-005); with no decide the Table 15.1 scope default applies
+  // instead (asserted row-by-row below).
+  ErrorBoundary boundary(
+      site_of(BoundaryKind::Handler, "h"),
+      [](const Error &) { return std::optional<BoundaryPolicy>{}; });
   try {
     boundary.run([]() { return false; });
     FAIL() << "expected the propagated boundary error";
   } catch (const Error &error) {
     EXPECT_EQ(error.code(), "runtime.boundary_error");
     EXPECT_EQ(error.context().at("boundary").at("name"), "h");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Table 15.1 per-scope default policies (AVUI-REL-002..006; corpus rows).
+// ---------------------------------------------------------------------------
+
+TEST(BoundaryCorpusTest, DefaultPoliciesMatchCorpus) {
+  const std::map<std::string, ErrorScope> scopes = {
+      {"property", ErrorScope::Property},
+      {"widget", ErrorScope::Widget},
+      {"provider", ErrorScope::Provider},
+      {"view", ErrorScope::View},
+      {"backend", ErrorScope::Backend},
+      {"application", ErrorScope::Application},
+  };
+  const std::map<std::string, BoundaryPolicy> policies = {
+      {"replace", BoundaryPolicy::Replace},
+      {"shutdown", BoundaryPolicy::Shutdown},
+      {"retry", BoundaryPolicy::Retry},
+      {"propagate", BoundaryPolicy::Propagate},
+      {"disable", BoundaryPolicy::Disable},
+  };
+  const nlohmann::json corpus_local = corpus();
+  for (const auto &row : corpus_local["default_policies"]["rows"]) {
+    const std::string name = row.at("name").get<std::string>();
+    const ErrorScope scope = scopes.at(row.at("scope").get<std::string>());
+    const bool retry_safe = row.at("retry_safe").get<bool>();
+    const bool retry_declared = row.at("retry_policy").get<bool>();
+    const BoundaryPolicy expected =
+        policies.at(row.at("policy").get<std::string>());
+    // A boundary WITHOUT a decide realizes the Table 15.1 default for its
+    // containment scope (AVUI-REL-002); the failure only contributes
+    // its retry_safe eligibility.
+    const auto site = runtime::make_boundary_site(BoundaryKind::Handler,
+                                                  "corpus", scope);
+    Error::Options failure_options;
+    failure_options.retry_safe = retry_safe;
+    int invocations = 0;
+    std::function<bool()> operation = [&invocations, &failure_options]() {
+      ++invocations;
+      if (invocations < 3) {
+        throw Error("corpus failure", failure_options);
+      }
+      return true;
+    };
+    std::optional<RetryPolicy> bounded;
+    if (retry_declared) {
+      RetryPolicy policy;
+      policy.max_attempts = 3;
+      policy.initial_backoff_ms = 1;
+      policy.max_backoff_ms = 2;
+      policy.multiplier = 1.0;
+      policy.jitter_fraction = 0.0;
+      bounded = policy;
+    }
+    ErrorBoundary boundary(site, nullptr, nullptr, bounded);
+    if (expected == BoundaryPolicy::Replace) {
+      const auto result = boundary.run(operation);
+      EXPECT_EQ(result.status, runtime::BoundaryStatus::Contained) << name;
+      EXPECT_FALSE(result.completed) << name;
+      ASSERT_TRUE(result.policy.has_value()) << name;
+      EXPECT_EQ(*result.policy, BoundaryPolicy::Replace) << name;
+      ASSERT_TRUE(result.error.has_value()) << name;
+      EXPECT_EQ(result.error->scope(), scope) << name;
+      EXPECT_EQ(result.error->code(), "runtime.error") << name;
+    } else if (expected == BoundaryPolicy::Retry) {
+      const auto result = boundary.run(operation);
+      EXPECT_EQ(result.status, runtime::BoundaryStatus::Completed) << name;
+      EXPECT_TRUE(result.completed) << name;
+      ASSERT_TRUE(result.policy.has_value()) << name;
+      EXPECT_EQ(*result.policy, BoundaryPolicy::Retry) << name;
+      EXPECT_EQ(result.attempts, 2U) << name;
+      EXPECT_EQ(invocations, 3) << name;
+    } else if (expected == BoundaryPolicy::Shutdown) {
+      try {
+        boundary.run(operation);
+        FAIL() << "expected the escalated shutdown error: " << name;
+      } catch (const Error &error) {
+        EXPECT_EQ(error.scope(), ErrorScope::Application) << name;
+        EXPECT_EQ(error.code(), "runtime.error") << name;
+      }
+    } else {
+      FAIL() << "corpus row has an unasserted default policy: " << name;
+    }
   }
 }
 
@@ -340,8 +430,16 @@ TEST(EscalationCorpusTest, ChainsMatchCorpus) {
       {"disable", BoundaryPolicy::Disable},
       {"retry", BoundaryPolicy::Retry},
   };
+  const std::map<std::string, ErrorScope> scopes = {
+      {"property", ErrorScope::Property},
+      {"widget", ErrorScope::Widget},
+      {"provider", ErrorScope::Provider},
+      {"view", ErrorScope::View},
+      {"backend", ErrorScope::Backend},
+      {"application", ErrorScope::Application},
+  };
   const nlohmann::json corpus_local = corpus();
-  for (const auto &fixture : corpus_local[["escalations"]]) {
+  for (const auto &fixture : corpus_local["escalations"]) {
     // Construct all owned boundaries first so pointers stay valid.
     std::vector<ErrorBoundary> owned;
     const size_t count = fixture["chain"].size();
@@ -372,16 +470,21 @@ TEST(EscalationCorpusTest, ChainsMatchCorpus) {
               policies.at(fixture["policy"].get<std::string>()));
     EXPECT_EQ(outcome.diagnostics, fixture["diagnostics"].get<std::uint32_t>());
     EXPECT_TRUE(outcome.error.has_value());
-    EXPECT_EQ(outcome.error->scope(), ErrorScope::Application);
+    EXPECT_EQ(outcome.error->scope(),
+              scopes.at(fixture["final_scope"].get<std::string>()));
     EXPECT_EQ(outcome.error->code(), fixture["final_code"].get<std::string>());
   }
 }
 
 TEST(EscalationCorpusTest, ChainOrderMustBeMonotone) {
-  // Ranks are strictly ordered toward the application boundary; a
-  // descending chain is rejected when the walk reaches the regression.
+  // Ranks are strictly ordered toward the application boundary; a descending
+  // chain is rejected when the walk reaches the regression. The wide
+  // boundary must decline so the walk actually reaches it.
+  const auto decline = [](const Error &) -> std::optional<BoundaryPolicy> {
+    return std::nullopt;
+  };
   std::vector<ErrorBoundary> owned;
-  owned.emplace_back(site_of(BoundaryKind::Application, "app"));
+  owned.emplace_back(site_of(BoundaryKind::Application, "app"), decline);
   owned.emplace_back(site_of(BoundaryKind::Handler, "h"));
   std::vector<ErrorBoundary *> chain = {&owned[0], &owned[1]};
   EscalationChain escalation(chain);

@@ -26,6 +26,7 @@ SUPPORTED_CAPABILITIES = (
     "display-list-golden",
     "headless",
     "recording",
+    "visible-terminal",
     "virtual-time",
 )
 IMPLEMENTATIONS = ("any", "cpp", "python")

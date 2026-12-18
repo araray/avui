@@ -193,7 +193,12 @@ const char *to_string(ConfigReloadClientStep step) noexcept {
 
 ConfigReloadTransportError::ConfigReloadTransportError(
     ConfigReloadClientStep step, std::string message)
-    : std::runtime_error(std::move(message)), step_(step) {}
+    : Error(std::move(message), [&] {
+        Error::Options options;
+        options.code = "config.reload.failed";
+        options.category = ErrorCategory::Protocol;
+        return options;
+    }()), step_(step) {}
 
 nlohmann::json
 build_config_reload_request(const ConfigReloadClientRequest &request,

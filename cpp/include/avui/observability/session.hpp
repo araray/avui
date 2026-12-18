@@ -21,6 +21,7 @@
 // shared corpus at tests/observability/avui_observability_v1.json.
 #pragma once
 
+#include <avui/core/error.hpp>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -49,11 +50,16 @@ inline constexpr std::string_view kObservabilitySchema =
 
 // Domain failure for operations on a closed session (Python: LifecycleError
 // with the stable code `observability.closed`).
-class ObservabilityClosedError : public std::runtime_error {
+class ObservabilityClosedError : public Error {
 public:
   explicit ObservabilityClosedError(const std::string &operation)
-      : std::runtime_error(
-            "avui::observability: observability session is closed"),
+      : Error(
+            "avui::observability: observability session is closed", [&] {
+          Error::Options options;
+          options.code = "observability.closed";
+          options.remediation = "Perform the operation from a legal lifecycle state.";
+          return options;
+      }()),
         operation_(operation) {}
 
   // Stable structured code (B00 error contract).
