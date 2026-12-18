@@ -5,7 +5,7 @@
   "mode": "design",
   "design_set": {
     "directory": "/av/data/repos/docs/avui/DESIGN",
-    "content_sha256": "8ce4987e1cdd599a07bb8ccc9f890c9f604a65304c1ea98369ccdaf324c524d3",
+    "content_sha256": "daa68ca2a7df768ae29bbe3a089791e8272d08bb6ceb127c6041c46850a1f5fd",
     "files": [
       {
         "file": "00-avui-baseline.md",
@@ -76,7 +76,7 @@
       {
         "file": "18-testing-devtools.md",
         "part": 18,
-        "sha256": "8871b34f7bb3063f618eb11164ff366888e09ea0b1d6112922caabc565ff9c89",
+        "sha256": "a8653b3bcf07acc1f81363756146321912dc6bb7a98beac2d4d97d5586f81db6",
         "proposed_ids": 19
       },
       {
@@ -3088,7 +3088,7 @@
       "status": "PROPOSED",
       "file": "18-testing-devtools.md",
       "line": 826,
-      "statement": "The testing harness MUST be a public surface in both runtimes: Python `avui.testing` (the 14-symbol surface, unchanged) and a new C++ `avui::testing` header family mirroring it — harness/config, key/text injection, `advance`, `settle`, `stop`, golden asserts. Import/link MUST be side-effect-free (no terminal acquisition, no provider start), recorded state MUST be bounded, and public failures MUST be `avui.Error`-derived records carrying the same codes the Python harness raises; the C++ module MUST enter `cpp/api_surface.json` as provisional per AVUI-API-006.",
+      "statement": "The testing harness MUST be a public surface in both runtimes: Python `avui.testing` (the 13-symbol surface, unchanged) and a new C++ `avui::testing` header family mirroring it — harness/config, key/text injection, `advance`, `settle`, `stop`, golden asserts. Import/link MUST be side-effect-free (no terminal acquisition, no provider start), recorded state MUST be bounded, and public failures MUST be `avui.Error`-derived records carrying the same codes the Python harness raises; the C++ module MUST enter `cpp/api_surface.json` as provisional per AVUI-API-006.",
       "verification": {
         "raw": "API surface inspection; Unit or property test; Specification review",
         "phrases": [

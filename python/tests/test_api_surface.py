@@ -133,7 +133,9 @@ def test_classifications_follow_core_and_staged_spec_boundaries() -> None:
     assert classifications["avui.layout.FlexLayout"] == "provisional"
     assert classifications["avui.data.Provider"] == "stable"
     assert classifications["avui.style.Theme"] == "stable"
-    assert classifications["avui.testing.HeadlessHarness"] == "stable"
+    # AVUI-TEST-058: every public testing symbol is provisional until the
+    # stable-1.0 promotion (R7 §G policy flip, mirrors the C++ rule).
+    assert classifications["avui.testing.HeadlessHarness"] == "provisional"
 
 
 def test_manifest_is_installed_as_package_data() -> None:

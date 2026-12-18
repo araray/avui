@@ -556,7 +556,7 @@ async def test_exclusive_cancel_is_scoped_to_one_group_and_scope() -> None:
     assert first.state is WorkerState.RUNNING
     assert second.state is WorkerState.RUNNING
 
-    third = await asyncio.wait_for(
+    await asyncio.wait_for(
         await runtime.async_runtime.create_task(
             scope_b, start_exclusive("c"), name="third-refresh"
         ),
@@ -745,7 +745,6 @@ async def test_observer_capacity_and_handle_input_validation_are_bounded() -> No
         workers.add_worker_observer(lambda _record: None)
         for _ in range(64)
     ]
-    from avui.runtime import MAX_WORKER_OBSERVERS
 
     with pytest.raises(CommandError) as exhausted:
         workers.add_worker_observer(lambda _record: None)

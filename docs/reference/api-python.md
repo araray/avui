@@ -5,7 +5,7 @@ shipped inside the wheel and verified by the classification gate).
 Do not edit by hand; regenerate with
 `scripts/generate_api_references.py`.
 
-741 exported spellings across 6 curated modules: 495 stable, 246 provisional, 0 internal.
+741 exported spellings across 6 curated modules: 482 stable, 259 provisional, 0 internal.
 
 ## `avui`
 
@@ -416,19 +416,19 @@ Do not edit by hand; regenerate with
 - `avui.style.resolve_patch` — function (stable)(patch: StylePatch, tokens: TokenTable, diagnostics: list[Diagnostic] | None, context: str = "")
 - `avui.style.select_glyph_set` — function (stable)(sets: tuple[GlyphSet, ...] | list[GlyphSet], requested: GlyphSetKind, capabilities: CapabilityProfile, force_ascii: bool = false)
 - `avui.style.valid_token_name` — function (stable)(name: str)
-- `avui.testing.Event` — class (stable)(type: str, seq: int = 0, ts_ms: int = 0, source: str = "", target: str | None, payload: Any, modifiers: tuple[str, ...] = {"tuple": []}, phase: EventPhase = {"enum": "avui.runtime.event.EventPhase.TARGET"}, handled: bool = false, default_prevented: bool = false, trace_id: str = "")
-- `avui.testing.HeadlessBackend` — class (stable)(config: HeadlessConfig | None, profile: CapabilityProfile | None)
-- `avui.testing.HeadlessConfig` — class (stable)(size: Size = {"repr": "Size(width=80, height=24)"}, backend_version: str = "1.0", max_recorded_frames: int = 1024)
-- `avui.testing.HeadlessHarness` — class (stable)(root: Widget, id: str = "test-app", title: str = "", size: Size = {"repr": "Size(width=80, height=24)"}, max_recorded_frames: int = 1024)
-- `avui.testing.TestProvider` — class (stable)(config: ProviderConfig, steps: Sequence[TestStep], repeat: bool = false)
-- `avui.testing.TestStep` — class (stable)(delay_ms: int = 0, kind: TestStepKind = {"enum": "avui.data.providers.TestStepKind.EMIT_VALUE"}, value: Any, error: str = "", exit_code: int = 1, malformed: int = 0, count: int = 0)
-- `avui.testing.TestStepKind` — class (stable)(values)
-- `avui.testing.TrailingSpacePolicy` — class (stable)(values)
-- `avui.testing.VirtualClock` — class (stable)(now_ms: int = 0)
-- `avui.testing.VtScreen` — class (stable)(size: Size, text_policy: TextPolicy | None)
-- `avui.testing.assert_display_list` — function (stable)(actual: DisplayList, expected: DisplayList | str, ignore_sequence: bool = false)
-- `avui.testing.assert_frame_sequence` — function (stable)(actual: Sequence[DisplayList], expected: Sequence[DisplayList | str], ignore_sequence: bool = false)
-- `avui.testing.assert_plain_text` — function (stable)(actual: HeadlessBackend | str, expected: str, trailing: TrailingSpacePolicy = {"enum": "avui.backend.headless.TrailingSpacePolicy.TRIM"})
+- `avui.testing.Event` — class (provisional)(type: str, seq: int = 0, ts_ms: int = 0, source: str = "", target: str | None, payload: Any, modifiers: tuple[str, ...] = {"tuple": []}, phase: EventPhase = {"enum": "avui.runtime.event.EventPhase.TARGET"}, handled: bool = false, default_prevented: bool = false, trace_id: str = "")
+- `avui.testing.HeadlessBackend` — class (provisional)(config: HeadlessConfig | None, profile: CapabilityProfile | None)
+- `avui.testing.HeadlessConfig` — class (provisional)(size: Size = {"repr": "Size(width=80, height=24)"}, backend_version: str = "1.0", max_recorded_frames: int = 1024)
+- `avui.testing.HeadlessHarness` — class (provisional)(root: Widget, id: str = "test-app", title: str = "", size: Size = {"repr": "Size(width=80, height=24)"}, max_recorded_frames: int = 1024)
+- `avui.testing.TestProvider` — class (provisional)(config: ProviderConfig, steps: Sequence[TestStep], repeat: bool = false)
+- `avui.testing.TestStep` — class (provisional)(delay_ms: int = 0, kind: TestStepKind = {"enum": "avui.data.providers.TestStepKind.EMIT_VALUE"}, value: Any, error: str = "", exit_code: int = 1, malformed: int = 0, count: int = 0)
+- `avui.testing.TestStepKind` — class (provisional)(values)
+- `avui.testing.TrailingSpacePolicy` — class (provisional)(values)
+- `avui.testing.VirtualClock` — class (provisional)(now_ms: int = 0)
+- `avui.testing.VtScreen` — class (provisional)(size: Size, text_policy: TextPolicy | None)
+- `avui.testing.assert_display_list` — function (provisional)(actual: DisplayList, expected: DisplayList | str, ignore_sequence: bool = false)
+- `avui.testing.assert_frame_sequence` — function (provisional)(actual: Sequence[DisplayList], expected: Sequence[DisplayList | str], ignore_sequence: bool = false)
+- `avui.testing.assert_plain_text` — function (provisional)(actual: HeadlessBackend | str, expected: str, trailing: TrailingSpacePolicy = {"enum": "avui.backend.headless.TrailingSpacePolicy.TRIM"})
 - `avui.widgets.AGENT_PROFILE_WIDGET_NAMES` — value (provisional)
 - `avui.widgets.APPROVAL_PRESENTER_RETRY_MS` — value (provisional)
 - `avui.widgets.AgentApproval` — class (provisional)(config: WidgetConfig)

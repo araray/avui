@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 
-from avui.errors import ArgumentError
 from avui.render import Attr, Color, Style, degrade_attrs
 from avui.render.display_list import style_from_json, style_to_json
 from avui.style.theme import _ATTR_NAMES, _attrs_from_json, _attrs_to_json

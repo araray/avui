@@ -13,8 +13,8 @@
   "package": "avui",
   "summary": {
     "internal": 0,
-    "provisional": 246,
-    "stable": 495,
+    "provisional": 259,
+    "stable": 482,
     "symbols": 741
   },
   "symbols": [
@@ -12177,7 +12177,7 @@
       "source": "avui.style.tokens"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "class",
       "name": "avui.testing.Event",
       "signature": {
@@ -12257,7 +12257,7 @@
       "source": "avui.runtime.event"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "class",
       "name": "avui.testing.HeadlessBackend",
       "signature": {
@@ -12280,7 +12280,7 @@
       "source": "avui.backend.headless"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "class",
       "name": "avui.testing.HeadlessConfig",
       "signature": {
@@ -12311,7 +12311,7 @@
       "source": "avui.backend.headless"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "class",
       "name": "avui.testing.HeadlessHarness",
       "signature": {
@@ -12353,7 +12353,7 @@
       "source": "avui.testing.harness"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "class",
       "name": "avui.testing.TestProvider",
       "signature": {
@@ -12380,7 +12380,7 @@
       "source": "avui.data.providers"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "class",
       "name": "avui.testing.TestStep",
       "signature": {
@@ -12435,7 +12435,7 @@
       "source": "avui.data.providers"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "class",
       "name": "avui.testing.TestStepKind",
       "signature": {
@@ -12449,7 +12449,7 @@
       "source": "avui.data.providers"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "class",
       "name": "avui.testing.TrailingSpacePolicy",
       "signature": {
@@ -12463,7 +12463,7 @@
       "source": "avui.backend.headless"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "class",
       "name": "avui.testing.VirtualClock",
       "signature": {
@@ -12480,7 +12480,7 @@
       "source": "avui.runtime.clock"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "class",
       "name": "avui.testing.VtScreen",
       "signature": {
@@ -12502,7 +12502,7 @@
       "source": "avui.testing.vt_screen"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "function",
       "name": "avui.testing.assert_display_list",
       "signature": {
@@ -12529,7 +12529,7 @@
       "source": "avui.testing.golden"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "function",
       "name": "avui.testing.assert_frame_sequence",
       "signature": {
@@ -12556,7 +12556,7 @@
       "source": "avui.testing.golden"
     },
     {
-      "classification": "stable",
+      "classification": "provisional",
       "kind": "function",
       "name": "avui.testing.assert_plain_text",
       "signature": {

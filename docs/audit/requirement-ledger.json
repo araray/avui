@@ -4,7 +4,7 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "7bc847bebca4313d3bd0a1aeb449d352c0bfe976eeb415372b463df8342e3f88",
+    "content_sha256": "ee05da52a7578bcf1e2ab305bd5dbf660563c0820d9d231afc2384cf3d8011a7",
     "files": [
       {
         "file": "00-governance.md",
@@ -100,7 +100,7 @@
         "file": "15-acceptance-roadmap-migration.md",
         "chapter": 16,
         "chapter_title": "16. Acceptance, Roadmap, and Migration",
-        "sha256": "cb34ca2ba0057305124929b2a2c0f109adb233cf161978c15cd96ca037fa36cf"
+        "sha256": "14728277078d8c6f6de5b29baf54713a2868024767e29a77fd7564c4ce0394dc"
       },
       {
         "file": "16-appendices.md",
@@ -20721,7 +20721,7 @@
       "file": "15-acceptance-roadmap-migration.md",
       "line": 1006,
       "section": "16.2.4",
-      "statement": "The testing harness MUST be a public surface in both runtimes: Python `avui.testing` (the 14-symbol surface, unchanged) and a new C++ `avui::testing` header family mirroring it — harness/config, key/text injection, `advance`, `settle`, `stop`, golden asserts. Import/link MUST be side-effect-free (no terminal acquisition, no provider start), recorded state MUST be bounded, and public failures MUST be `avui.Error`-derived records carrying the same codes the Python harness raises; the C++ module MUST enter `cpp/api_surface.json` as provisional per AVUI-API-006.",
+      "statement": "The testing harness MUST be a public surface in both runtimes: Python `avui.testing` (the 13-symbol surface, unchanged) and a new C++ `avui::testing` header family mirroring it — harness/config, key/text injection, `advance`, `settle`, `stop`, golden asserts. Import/link MUST be side-effect-free (no terminal acquisition, no provider start), recorded state MUST be bounded, and public failures MUST be `avui.Error`-derived records carrying the same codes the Python harness raises; the C++ module MUST enter `cpp/api_surface.json` as provisional per AVUI-API-006.",
       "verification": {
         "raw": "API surface inspection; Unit or property test; Specification review",
         "phrases": [
@@ -22994,7 +22994,7 @@
     ]
   },
   "keyword_binding": {
-    "units": 27599,
+    "units": 27608,
     "rows": 1410,
     "cross_reference": 9,
     "unbound": [
@@ -23238,9 +23238,9 @@
     },
     {
       "file": "15-acceptance-roadmap-migration.md",
-      "version": "1.0.0-draft.9",
+      "version": "1.0.0-draft.10",
       "status": "draft",
-      "history_rows": 12,
+      "history_rows": 13,
       "fields": {
         "last_change": "2026-09-01",
         "change_summary_source": "history",

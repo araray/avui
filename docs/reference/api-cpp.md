@@ -4,7 +4,7 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2663 namespace-scope declarations across 221 installed headers: 1704 stable, 948 provisional, 11 internal.
+2688 namespace-scope declarations across 227 installed headers: 1704 stable, 973 provisional, 11 internal.
 
 ## `avui/ahp/channel.hpp`
 
@@ -2704,6 +2704,49 @@ with `scripts/generate_api_references.py`.
 - `avui::tags::provenance_from_string` — function (stable)
 - `avui::tags::to_string` — function (stable)
 - `avui::tags::validate_assignment` — function (stable)
+
+## `avui/testing/clock.hpp`
+
+- `avui::testing::ClockNonMonotonicError` — class (provisional)
+- `avui::testing::advance_to` — function (provisional)
+
+## `avui/testing/golden.hpp`
+
+- `avui::testing::GoldenDiffError` — class (provisional)
+- `avui::testing::TrailingSpacePolicy` — alias (provisional)
+- `avui::testing::assert_display_list` — function (provisional)
+- `avui::testing::assert_frame_sequence` — function (provisional)
+- `avui::testing::assert_plain_text` — function (provisional)
+
+## `avui/testing/harness.hpp`
+
+- `avui::testing::HarnessPointerOutOfBoundsError` — class (provisional)
+- `avui::testing::HarnessSettleTimeoutError` — class (provisional)
+- `avui::testing::HeadlessConfig` — alias (provisional)
+- `avui::testing::HeadlessHarness` — class (provisional)
+- `avui::testing::HeadlessHarnessConfig` — struct (provisional)
+- `avui::testing::PointerReport` — struct (provisional)
+- `avui::testing::PointerVerb` — enum (provisional)
+- `avui::testing::TrailingSpacePolicy` — alias (provisional)
+- `avui::testing::to_string` — function (provisional)
+
+## `avui/testing/observe.hpp`
+
+- `avui::testing::EventTap` — class (provisional)
+- `avui::testing::observe_events` — function (provisional)
+
+## `avui/testing/testing.hpp`
+
+- `avui::testing::Event` — alias (provisional)
+- `avui::testing::HeadlessBackend` — alias (provisional)
+- `avui::testing::TestProvider` — alias (provisional)
+- `avui::testing::TestStep` — alias (provisional)
+- `avui::testing::TestStepKind` — alias (provisional)
+- `avui::testing::VirtualClock` — alias (provisional)
+
+## `avui/testing/vt_screen.hpp`
+
+- `avui::testing::VtScreen` — class (provisional)
 
 ## `avui/text/grapheme.hpp`
 

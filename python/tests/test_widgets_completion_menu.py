@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from avui.commands import CommandRegistry
-from avui.core import Point, Rect, Size
+from avui.core import Rect, Size
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig, TrapState
 from avui.input.completion import (

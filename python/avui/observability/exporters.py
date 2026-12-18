@@ -27,7 +27,7 @@ canonical serialization.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Final, Union
 import json
@@ -116,9 +116,9 @@ def register_builtin_exporters(
     factories, AVUI-PLG-003/004).
     """
 
-    factory: Callable[[], AuditRecordSink] = lambda: make_jsonl_audit_sink(
-        jsonl_destination
-    )
+    def factory() -> AuditRecordSink:
+        return make_jsonl_audit_sink(jsonl_destination)
+
     register_audit_sink(
         registry,
         name=JSONL_EXPORTER_NAME,

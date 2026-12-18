@@ -449,13 +449,18 @@ def test_live_matrix_data_quality_is_surfaced() -> None:
     report = build_default_report()
     matrix = report["matrix"]
     assert matrix["parse_issues"] == []
-    assert "AVUI-OBS-018" in matrix["duplicate_ids"]
-    assert "AVUI-OBS-019" in matrix["duplicate_ids"]
-    assert matrix["missing_rows"]
-    assert set(matrix["missing_rows"]) <= {
-        entry["id"] for entry in report["requirements"]
-    }
-    assert matrix["status_conflicts"]
+    # R7 wave-end matrix hygiene (commit c15925d) fixed the deliberate
+    # AVUI-OBS-018/019 duplicate+conflict canaries (the group row now
+    # reads "017, 020..021"). The live data-quality shape to surface now
+    # is the informational R7e evidence-row overlap — requirement rows
+    # cited again by the swarm evidence row — plus the cleaned state:
+    # no missing rows, no status conflicts.
+    assert "AVUI-REL-016" in matrix["duplicate_ids"]
+    assert "AVUI-TEST-041" in matrix["duplicate_ids"]
+    assert "AVUI-OBS-018" not in matrix["duplicate_ids"]
+    assert "AVUI-OBS-019" not in matrix["duplicate_ids"]
+    assert matrix["missing_rows"] == []
+    assert matrix["status_conflicts"] == []
     by_id = {entry["id"]: entry for entry in report["requirements"]}
     assert by_id["AVUI-OBS-018"]["done"] is True
     assert by_id["AVUI-OBS-018"]["cpp_status"] == "Done"

@@ -856,8 +856,6 @@ class Application:
         if not result.correlation_id:
             from dataclasses import replace
 
-            from avui.widgets.dialog import DialogCloseResult
-
             result = replace(result, correlation_id=entry.correlation_id)
         entry.handle._deliver(result)
         if entry.on_close is not None:

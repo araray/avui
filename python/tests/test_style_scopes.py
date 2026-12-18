@@ -27,7 +27,6 @@ from avui.render import (
 from avui.runtime import PostResult, RuntimeQueue
 from avui.style import (
     MAX_THEME_SCOPES,
-    CompiledTheme,
     DiagnosticSeverity,
     StyleEngine,
     load_builtin_theme,

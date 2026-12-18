@@ -63,7 +63,6 @@ class SpinnerRegistrationResult:
 
 
 def _validate_spec(spec: object) -> SpinnerRegistrationResult:
-    source = f"{_SOURCE}._validate_spec"
     if not isinstance(spec, SpinnerSpec):
         return SpinnerRegistrationResult(
             False, "spinner registry: a SpinnerSpec is required"

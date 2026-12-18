@@ -255,14 +255,6 @@ from .cpu_workers import (
     default_cpu_worker_count,
 )
 from .retry import (
-    MAX_BACKOFF_MS,
-    MAX_JITTER_FRACTION,
-    MAX_MULTIPLIER,
-    MAX_RESET_AFTER_MS,
-    MAX_RETRY_ATTEMPTS,
-    MAX_RETRY_SEED,
-    RETRY_EXHAUSTED_CODE,
-    RETRY_INELIGIBLE_CODE,
     RetryBudget,
     RetryClock,
     RetryExhaustedError,

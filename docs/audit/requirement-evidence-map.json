@@ -7044,7 +7044,9 @@
       "matrixStatus": "done",
       "acceptance": [],
       "referenceApps": [],
-      "guides": [],
+      "guides": [
+        "docs/guides/cli.md"
+      ],
       "adrs": []
     },
     {
@@ -7579,7 +7581,7 @@
     "ids": 731,
     "withAcceptance": 174,
     "withReference": 23,
-    "withGuides": 5,
+    "withGuides": 6,
     "matrix": {
       "deferred": 5,
       "done": 558,

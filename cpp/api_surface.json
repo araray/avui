@@ -3408,6 +3408,73 @@
       "tier": "public-cpp-api"
     },
     {
+      "apiStability": "provisional",
+      "path": "avui/testing/clock.hpp",
+      "symbols": [
+        "avui::testing::ClockNonMonotonicError",
+        "avui::testing::advance_to"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/testing/golden.hpp",
+      "symbols": [
+        "avui::testing::GoldenDiffError",
+        "avui::testing::TrailingSpacePolicy",
+        "avui::testing::assert_display_list",
+        "avui::testing::assert_frame_sequence",
+        "avui::testing::assert_plain_text"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/testing/harness.hpp",
+      "symbols": [
+        "avui::testing::HarnessPointerOutOfBoundsError",
+        "avui::testing::HarnessSettleTimeoutError",
+        "avui::testing::HeadlessConfig",
+        "avui::testing::HeadlessHarness",
+        "avui::testing::HeadlessHarnessConfig",
+        "avui::testing::PointerReport",
+        "avui::testing::PointerVerb",
+        "avui::testing::TrailingSpacePolicy",
+        "avui::testing::to_string"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/testing/observe.hpp",
+      "symbols": [
+        "avui::testing::EventTap",
+        "avui::testing::observe_events"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/testing/testing.hpp",
+      "symbols": [
+        "avui::testing::Event",
+        "avui::testing::HeadlessBackend",
+        "avui::testing::TestProvider",
+        "avui::testing::TestStep",
+        "avui::testing::TestStepKind",
+        "avui::testing::VirtualClock"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "provisional",
+      "path": "avui/testing/vt_screen.hpp",
+      "symbols": [
+        "avui::testing::VtScreen"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
       "apiStability": "stable",
       "path": "avui/text/grapheme.hpp",
       "symbols": [
@@ -4215,15 +4282,15 @@
   "summary": {
     "apiStability": {
       "internal": 11,
-      "provisional": 948,
+      "provisional": 973,
       "stable": 1704
     },
-    "headers": 221,
-    "symbols": 2663,
+    "headers": 227,
+    "symbols": 2688,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 221,
+      "public-cpp-api": 227,
       "stable-c-abi": 0
     }
   },
@@ -17475,6 +17542,156 @@
       "header": "avui/tags/tag.hpp",
       "kind": "function",
       "name": "avui::tags::validate_assignment"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/clock.hpp",
+      "kind": "class",
+      "name": "avui::testing::ClockNonMonotonicError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/testing.hpp",
+      "kind": "alias",
+      "name": "avui::testing::Event"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/observe.hpp",
+      "kind": "class",
+      "name": "avui::testing::EventTap"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/golden.hpp",
+      "kind": "class",
+      "name": "avui::testing::GoldenDiffError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/harness.hpp",
+      "kind": "class",
+      "name": "avui::testing::HarnessPointerOutOfBoundsError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/harness.hpp",
+      "kind": "class",
+      "name": "avui::testing::HarnessSettleTimeoutError"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/testing.hpp",
+      "kind": "alias",
+      "name": "avui::testing::HeadlessBackend"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/harness.hpp",
+      "kind": "alias",
+      "name": "avui::testing::HeadlessConfig"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/harness.hpp",
+      "kind": "class",
+      "name": "avui::testing::HeadlessHarness"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/harness.hpp",
+      "kind": "struct",
+      "name": "avui::testing::HeadlessHarnessConfig"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/harness.hpp",
+      "kind": "struct",
+      "name": "avui::testing::PointerReport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/harness.hpp",
+      "kind": "enum",
+      "name": "avui::testing::PointerVerb"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/testing.hpp",
+      "kind": "alias",
+      "name": "avui::testing::TestProvider"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/testing.hpp",
+      "kind": "alias",
+      "name": "avui::testing::TestStep"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/testing.hpp",
+      "kind": "alias",
+      "name": "avui::testing::TestStepKind"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/golden.hpp",
+      "kind": "alias",
+      "name": "avui::testing::TrailingSpacePolicy"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/harness.hpp",
+      "kind": "alias",
+      "name": "avui::testing::TrailingSpacePolicy"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/testing.hpp",
+      "kind": "alias",
+      "name": "avui::testing::VirtualClock"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/vt_screen.hpp",
+      "kind": "class",
+      "name": "avui::testing::VtScreen"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/clock.hpp",
+      "kind": "function",
+      "name": "avui::testing::advance_to"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/golden.hpp",
+      "kind": "function",
+      "name": "avui::testing::assert_display_list"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/golden.hpp",
+      "kind": "function",
+      "name": "avui::testing::assert_frame_sequence"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/golden.hpp",
+      "kind": "function",
+      "name": "avui::testing::assert_plain_text"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/observe.hpp",
+      "kind": "function",
+      "name": "avui::testing::observe_events"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/testing/harness.hpp",
+      "kind": "function",
+      "name": "avui::testing::to_string"
     },
     {
       "apiStability": "stable",

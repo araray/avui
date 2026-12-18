@@ -46,6 +46,7 @@ from avui.widgets import (
     ManagedComposerExternalEditor,
     PromptTemplateAsset,
     PromptTemplateRegistry,
+    TextLocation,
     register_agent_profile_widgets,
 )
 

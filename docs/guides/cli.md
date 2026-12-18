@@ -1,6 +1,6 @@
 # CLI reference
 
-The complete command-line surface of the two standalone entry points:
+The complete command-line surface of the three standalone entry points:
 
 - **`avui`** — the AVUI/Python console script (`avui.cli:main`). Full
   command set.
@@ -8,8 +8,12 @@ The complete command-line surface of the two standalone entry points:
   `build/cpp/avui-run`). The same stable command set, plus
   `reset-terminal`; the flag-style legacy spellings (`run CONFIG
   --explain-layout`, `--doctor`) are also accepted.
+- **`avui-test-golden`** — the golden-manifest tool
+  (`avui.testing.golden:main`), the explicit update flow for the
+  shared display-list corpus (AVUI-TEST-046/047); documented in its
+  own section below.
 
-Both implement the same contract (specification `docs/specs/
+The first two implement the same contract (specification `docs/specs/
 07-declarative-cli.md`, Tables 8.10–8.11): the same commands, the same
 flag spellings, the same exit codes, and the same JSON shapes. Differences
 are noted below. The two optional tooling commands (`theme preview`,
@@ -297,6 +301,26 @@ avui config migrate legacy.yaml --to avui.app/v1 --dry-run --format json
 # environment triage
 avui doctor --format json | jq '.status, [.checks[].id]'
 ```
+
+## Golden-manifest tool (`avui-test-golden`)
+
+The golden-corpus tool (`avui.testing.golden:main`, also
+`python -m avui.testing.golden`) maintains the shared display-list
+golden manifest (`avui.golden-manifest/v1`, committed at
+`cpp/tests/golden/golden_manifest.json`; AVUI-TEST-046/047). It is
+test tooling, not a document runner. Exit codes: 0 success, 1 manifest
+or verification failure; usage faults exit 2.
+
+| Invocation | Effect |
+|---|---|
+| `avui-test-golden check` | Verify every manifest digest, corpus coverage, and orphan goldens; prints one `FAIL` line per finding (exit 1) or the `golden manifest OK` summary (exit 0) |
+| `avui-test-golden update [NAMES…]` | Record digest changes for the named goldens (default: the whole corpus) and emit the old/new review diffs |
+| `--manifest PATH` | Manifest path (default: `AVUI_GOLDEN_MANIFEST`, then the committed location) |
+
+The update flow is also reachable from inside the test suites without
+the CLI: `AVUI_TEST_GOLDEN_UPDATE=1` opts in on the C++-shared
+path, and the legacy `AVUI_UPDATE_GOLDEN=1` spelling stays accepted as
+a deprecated alias for one release.
 
 ## Keyboard bindings
 

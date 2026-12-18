@@ -27,7 +27,7 @@ def test_relocation_uses_traversal_order_with_wrap() -> None:
     wrapping), not declaration preorder."""
 
     from avui.focus.manager import FocusManager, ScopeConfig
-    from avui.runtime import Event, EventEmitter, VirtualClock
+    from avui.runtime import EventEmitter, VirtualClock
 
     @dataclass
     class Node:

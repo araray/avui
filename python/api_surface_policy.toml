@@ -16,7 +16,7 @@ deprecations = []
 "avui.layout" = "stable"
 "avui.data" = "stable"
 "avui.style" = "stable"
-"avui.testing" = "stable"
+"avui.testing" = "provisional"
 
 # File 05's staged widget families and file 09's agent profile remain
 # provisional until their stable-1.0 promotion. The generated manifest expands

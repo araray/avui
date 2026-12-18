@@ -18,7 +18,6 @@ from avui.widget import (
     WidgetTreeConfig,
 )
 from avui.widgets import KeyedCursor
-from avui.widgets.agent_graph import AgentTaskState
 from avui.widgets.agent_participants import (
     DEFAULT_PARTICIPANT_CAPACITY,
     MAX_PARTICIPANT_CAPACITY,

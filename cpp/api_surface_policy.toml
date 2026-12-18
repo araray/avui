@@ -326,3 +326,14 @@ classification = "provisional"
 path_prefix = "avui/widgets/markdown_view.hpp"
 tier = "public-cpp-api"
 classification = "provisional"
+
+# R7 TEST-001..059 testing tooling wave: the installed test-support
+# surfaces (headless harness + pointer reports, virtual clock, golden
+# asserts, observation, vt screen) under avui/testing/ are new this
+# batch — the whole namespace first appears in the R7 scope, so every
+# symbol is new and provisional until the stable-1.0 promotion
+# (mirrors the Python policy's avui.testing = "provisional").
+[[header_rules]]
+path_prefix = "avui/testing/"
+tier = "public-cpp-api"
+classification = "provisional"
