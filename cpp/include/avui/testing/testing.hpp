@@ -1,5 +1,5 @@
 // avui::testing — the public C++ testing surface (AVUI-TEST-041), the
-// mirror of Python's 14-symbol avui.testing package:
+// mirror of Python's 13-symbol avui.testing package:
 //
 //   Event, HeadlessBackend, HeadlessConfig, HeadlessHarness,
 //   TestProvider, TestStep, TestStepKind, TrailingSpacePolicy,
