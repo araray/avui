@@ -12,6 +12,12 @@ Scenarios that assert real terminal output declare the visible-terminal
 capability in the shared acceptance framework registry; where the
 environment cannot allocate a PTY the scenario skips with a permitted
 reason, and the environment identity travels in the result record.
+
+The registry/runner/result round-trip here also covers the acceptance
+framework contract: AVUI-TEST-033 (new scenarios register with family,
+fixture steps, and exact requirement IDs) and AVUI-TEST-056 (canonical,
+integrity-checked results under the closed pass/skip state set with
+permitted reasons).
 """
 
 from __future__ import annotations

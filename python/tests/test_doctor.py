@@ -1,6 +1,11 @@
 """Focused tests for the completed doctor diagnostics (AVUI-OBS-006/009,
 AVUI-PLG-015, AVUI-CLI-011): read-only, side-effect-free, offline, no plugin
-import, no provider start, redaction, and bounded diagnostics."""
+import, no provider start, redaction, and bounded diagnostics.
+
+These are the devtools-decline obligations of AVUI-TEST-049: diagnostics
+ship in-tree, run terminal-inert, start nothing, and stay bounded with
+visible omission (silent drop is a defect).
+"""
 
 from __future__ import annotations
 
@@ -48,6 +53,7 @@ def test_default_report_keeps_stable_check_set_and_adds_environment() -> None:
     assert platform_module.node() not in json.dumps(report)
 
 
+# Covers AVUI-TXT-008: the pinned Unicode 15.1 version is surfaced.
 def test_environment_reports_unicode_source_version_and_locale() -> None:
     environment = build_doctor_report()["environment"]
     framework = environment["framework"]

@@ -1,3 +1,5 @@
+"""Documentation examples stay executable and validating (AVUI-MAINT-003)."""
+
 from __future__ import annotations
 
 from pathlib import Path

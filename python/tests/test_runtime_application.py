@@ -30,6 +30,8 @@ def enable_first_frame(application: Application) -> None:
     )
 
 
+# Covers AVUI-BCK-001: acquire_backend/restore_terminal run only as the
+# fixed, single-writer runtime startup/shutdown steps.
 def test_construction_is_inert_and_startup_order_is_fixed() -> None:
     application = Application("test-app")
     assert application.state is AppState.CREATED
@@ -171,6 +173,8 @@ def test_running_is_guarded_by_first_successful_frame() -> None:
     assert_state(application, AppState.TERMINATED)
 
 
+# Covers AVUI-RUN-030: shutdown follows the §4.3.3 step order with an
+# immutable reason, rejects new work, and tears down the root scope.
 def test_shutdown_order_rejects_work_and_tears_down_root_scope() -> None:
     application = Application("test-app")
     enable_first_frame(application)

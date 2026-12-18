@@ -126,6 +126,8 @@ TEST(AgentComposer, MultilineUndoRedoAndBoundedHistoryRecall) {
     EXPECT_FALSE(restored.draft_restored());
 }
 
+// Covers AVUI-AGT-007: paste sanitizes strictly, inserts one atomic
+// marked region, rejects oversize, and never submits.
 TEST(AgentComposer, PasteIsAtomicSanitizedMarkedAndStrictlyBounded) {
     AgentComposerConfig limits;
     limits.max_paste_bytes = 64;
@@ -540,7 +542,7 @@ TEST(AgentComposer, EvictedSubmissionCompletionTimesOutAndRestoresComposer) {
               diagnostics.end());
 }
 
-// WID-069 migration guard: replay the mention-by-ID flow against the current
+// AVUI-WID-069 migration guard: replay the mention-by-ID flow against the current
 // AgentCompletionRegistry path and byte-compare the canonical record stream
 // against the golden shared with the Python runtime. Cursor positions are
 // recorded as [line_index, grapheme] because raw line ids differ across

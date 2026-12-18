@@ -310,6 +310,8 @@ def test_directory_inspect_reports_entries_and_bounds() -> None:
     assert bounds["max_observers"] == participants_module._MAX_DIRECTORY_OBSERVERS
 
 
+# Covers AVUI-AGT-028: the roster/detail panes compose from existing
+# widgets and register no new widget type.
 def test_pane_boundary_and_non_registration() -> None:
     with pytest.raises(ArgumentError) as invalid_config:
         ParticipantPane(object())  # type: ignore[arg-type]

@@ -201,6 +201,8 @@ TEST(WindowsConptyNative, PreservesDirectArgvAndExplicitEnvironment) {
     EXPECT_EQ(*env_session->exit_code(), 0u);
 }
 
+// Covers AVUI-BCK-009: the hosted ConPTY child session carries
+// input, output, resize, and exit with bounded I/O.
 TEST(WindowsConptyNative, HostsVtChildInputResizeOutputAndExit) {
     HostedTerminalSpec spec;
     spec.argv = {AVUI_EXEC_TEST_HELPER, "conpty-dialog"};

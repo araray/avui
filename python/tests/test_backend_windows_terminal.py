@@ -1,3 +1,9 @@
+"""Tiered Windows Console/VT backend tests (AVUI-PY-017).
+
+Console API with VT processing, typed-VT-unavailability fallback, polling,
+and windows-console capability reporting in the backend profile.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -352,6 +358,8 @@ class OtherInitializationFailureBackend(HeadlessBackend):
         )
 
 
+# Covers AVUI-BCK-009: the Windows tier selector prefers VT and
+# falls back to the legacy console API only on typed VT failure.
 def test_tier_selector_falls_back_only_for_typed_vt_unavailability() -> None:
     fallbacks = 0
 

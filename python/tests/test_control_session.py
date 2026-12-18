@@ -295,6 +295,9 @@ def test_disconnect_withdraws_only_its_pending_approvals() -> None:
     assert other is not None and other.state.value == "REQUESTED"
 
 
+# Covers AVUI-CTL-002: grants are bounded per application and the
+# baseline is fail-closed — without an explicit grant no address is
+# visible.
 def test_grant_bounds_cross_application_and_fail_closed_baseline() -> None:
     harness = Harness(max_sessions=1)
     harness.connect()

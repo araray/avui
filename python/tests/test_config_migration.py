@@ -53,6 +53,9 @@ def _write_migrated_fixture(tmp_path: Path, name: str):  # type: ignore[no-untyp
     return migrated, output, loaded
 
 
+# Covers AVUI-DOM-009: legacy Window/Component names delegate to the
+# canonical frame/stack/label model — pure mapping, never forked
+# semantics (the legacy fixture is left untouched).
 def test_serialized_window_layout_is_purely_mapped_to_responsive_v1(
     tmp_path: Path,
 ) -> None:

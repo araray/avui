@@ -1,4 +1,4 @@
-// Input normalization tests (§5.6.5, AVUI-EVT-004/005) + key naming.
+// Input normalization tests (§5.6.5, AVUI-EVT-004/AVUI-EVT-005) + key naming.
 #include <gtest/gtest.h>
 
 #include <string>

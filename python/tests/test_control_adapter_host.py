@@ -261,6 +261,9 @@ class Harness:
         ).token.value
 
 
+# Covers AVUI-CTL-001: adapters are disabled by default, start only
+# after explicit enablement, and disable stops them and disconnects
+# sessions (test below); removability is the packaging extras contract.
 def test_registration_is_disabled_by_default_and_start_requires_enablement():
     harness = Harness()
     fake = harness.register_fake()
@@ -552,6 +555,9 @@ def test_disable_stops_adapter_and_disconnects_sessions():
     assert api.running() is False
 
 
+# Covers AVUI-CTL-012: adapter sessions never mutate state directly —
+# every request is submitted to the central queue (quarantine is
+# applied by the queue, not inline).
 def test_rate_limit_quarantines_session_through_central_queue():
     harness = Harness(
         limits=AdapterHostLimits(max_requests_per_window=2, request_window_ms=1_000)
@@ -619,6 +625,9 @@ def test_oversized_envelope_fails_before_parsing():
     assert harness.dispatcher.counters.accepted == 0
 
 
+# Covers AVUI-CTL-015: an unresolvable cross-application target is the
+# structured address.unresolvable error with no structural-path
+# fallback (the dispatcher never accepts it).
 def test_cross_application_targets_are_denied_without_broker():
     harness = Harness()
     fake = harness.register_fake()

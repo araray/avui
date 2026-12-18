@@ -1,4 +1,4 @@
-"""OBS-033 consumption seams: the safe-mode crash display equals the
+"""AVUI-OBS-033 consumption seams: the safe-mode crash display equals the
 exported artifact byte for byte, and TEXT/MARKDOWN export cells route
 container values through the registered `pretty` transform."""
 

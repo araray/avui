@@ -1211,6 +1211,9 @@ def test_external_session_rechecks_state_and_filters_all_read_membership(
     assert outcomes[0].error.code is ControlErrorCode.SESSION_NOT_ACTIVE
 
 
+# Covers AVUI-A11Y-004: semantic tree served via the control plane
+# only under a live scoped tree.read grant.
+# AVUI-SEC-026: grant/revocation rechecked at execution, verdicts audited.
 def test_get_requires_live_scoped_token_and_returns_typed_object_state(
     runtime: RuntimeFixture,
 ) -> None:
@@ -2681,6 +2684,9 @@ def test_binding_update_requires_scoped_write_grant_and_execution_recheck(
     assert target_model.value_at("value") == 7
 
 
+# Covers AVUI-CTL-012 (dispatcher leg): mutating operations are
+# submitted to the central queue and applied by the single writer,
+# with authority rechecked at execution time.
 def test_property_set_requires_scoped_write_grant_and_rechecks_at_execution(
     runtime: RuntimeFixture,
 ) -> None:

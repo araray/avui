@@ -80,6 +80,8 @@ def test_model_redacts_before_storage_bounds_and_tracks_duration() -> None:
     assert model.inspect()["dropped_calls"] == 1
 
 
+# Covers AVUI-AGT-021: tool-call events traverse the generic bounded
+# adapter and surface gap/drop loss accounting visibly.
 def test_stream_uses_generic_bounded_adapter_and_surfaces_loss() -> None:
     model = AgentToolInspectorModel()
     stream = AgentToolInspectorStream(model, capacity=3)

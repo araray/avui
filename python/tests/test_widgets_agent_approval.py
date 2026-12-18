@@ -213,6 +213,8 @@ def harness() -> Harness:
         selected.approvals.close()
 
 
+# Covers AVUI-AGT-010: the overlay states risk, capability, origin,
+# redacted arguments, and the diff preview truthfully.
 def test_truthful_diff_presentation_scope_details_and_accessibility(
     harness: Harness,
 ) -> None:
@@ -311,6 +313,8 @@ def test_truthful_diff_presentation_scope_details_and_accessibility(
     assert decided.scope is ApprovalScope.REMEMBERED
 
 
+# Covers AVUI-AGT-011: Esc denies, Enter allows, and pointer and
+# keyboard activation converge on the same semantic commands.
 def test_keyboard_escape_denies_and_queue_advances(harness: Harness) -> None:
     harness.request("first", preview=False)
     harness.request("second", preview=False)

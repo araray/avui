@@ -463,6 +463,7 @@ def test_validate_never_executes_declared_command(
     assert not marker.exists()
 
 
+# Covers AVUI-ARCH-002: the CLI runner drives the same semantic core.
 def test_run_constructs_python_runtime_host_with_stable_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1065,6 +1066,9 @@ def test_live_fatal_report_is_written_only_after_host_cleanup(
     assert report["recentEvents"][-1]["summary"] == "bounded diagnostic"
 
 
+# Covers AVUI-CFG-030: explain-layout reports the stable JSON derivation
+# (avui.layout-explanation/v1) from the file alone, never executing
+# providers or constructing the live host.
 def test_explain_layout_runs_in_process_with_selector_and_stable_report(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1943,6 +1947,9 @@ def test_native_runner_resolves_config_state_path_and_honors_cli_overrides(
     assert not disabled.exists()
 
 
+# Covers AVUI-CFG-030: the human table and --format json forms carry the
+# same requested/measured/arranged/overflow/source fields, with the
+# include-provenance source line.
 def test_native_explain_layout_is_structured_filtered_and_non_executing(
     tmp_path: Path,
 ) -> None:

@@ -2,7 +2,7 @@
 
 Mirrors cpp/tests/widgets/test_progress_engine.cpp step for step over the
 shared fixture corpus tests/golden/progress/progress_fixtures.jsonl
-(OBS-025/026/027/028).
+(AVUI-OBS-025, AVUI-OBS-026, AVUI-OBS-027, AVUI-OBS-028).
 """
 
 from __future__ import annotations

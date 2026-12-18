@@ -81,6 +81,8 @@ TEST(AgentToolInspectorModel, RedactsBeforeStorageBoundsAndDistinguishesEmpty) {
   EXPECT_EQ(model.dropped_calls(), 1u);
 }
 
+// Covers AVUI-AGT-021: tool-call events traverse the generic bounded
+// adapter and surface gap/drop loss accounting visibly.
 TEST(AgentToolInspectorStream, UsesBoundedEventAdapterAndSurfacesLoss) {
   AgentToolInspectorModel model;
   AgentToolInspectorStream stream(model, 3);

@@ -1,4 +1,4 @@
-"""Release-gate runner tests (AGT-035; DESIGN 20-next §D8 legs 1–8).
+"""Release-gate runner tests (AVUI-AGT-035; DESIGN 20-next §D8 legs 1–8).
 
 The scenario scripts must pass standalone, a leg subset must auto-run its
 wheel/environment prerequisites, and the failure-injection path must hold

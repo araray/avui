@@ -1,4 +1,8 @@
-"""Native Python parity for the complete AVUI layout/container layer."""
+"""Native Python parity for the complete AVUI layout/container layer.
+
+Scroll offset clamps and the box-model fill (AVUI-LAY-017), Visibility
+HIDDEN/COLLAPSED extents (AVUI-LAY-019), and the closed sizing-unit
+register rejecting viewport/fractional spellings (AVUI-LAY-021)."""
 
 from __future__ import annotations
 

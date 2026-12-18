@@ -68,6 +68,8 @@ TEST(AgentTranscriptModel, EnforcesMetadataStatusAndBlockRetention) {
                  std::invalid_argument);
 }
 
+// Covers AVUI-AGT-005: chunks append through the bounded stream
+// adapter and a detected gap becomes an INTERRUPTED-GAP block.
 TEST(AgentTranscriptStream, CoalescesTokensAndMaterializesOrderedGapBlocks) {
     AgentTranscriptModel model;
     AgentTranscriptStream stream(model, TranscriptRole::Assistant, 2000, {},

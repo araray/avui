@@ -1,4 +1,9 @@
-"""Python registry/reference parity tests (Table 8.8 stages 6-7)."""
+"""Python registry/reference parity tests (Table 8.8 stages 6-7).
+
+Covers AVUI-AGT-002: agent-repl is selected through
+application.profile and gated by the same registry diagnostics as
+every other named profile.
+"""
 
 from __future__ import annotations
 
@@ -55,6 +60,9 @@ def diagnostic(result: SourceResult, code: str) -> Diagnostic | None:
     return next((item for item in result.diagnostics if item.code == code), None)
 
 
+# Covers AVUI-CFG-010: declarable types are registered stable names
+# independent of implementation classes — an unknown type name is a
+# AVC-REGISTRY-TYPE diagnostic, never an arbitrary module import.
 def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     catalog = core_declarative_catalog()
     assert {
@@ -517,6 +525,9 @@ views:
     assert {item.code for item in diagnostics} == {"AVC-STRUCTURE-RANGE"}
 
 
+# Covers AVUI-CFG-024 (denial leg): declaring content unavailable in the
+# active profile is a validation error; the closed six-profile matrix
+# itself is pinned in test_config_schema.py.
 def test_staged_form_controls_require_full_catalog_profile() -> None:
     core = registry_validate(
         """
@@ -698,6 +709,9 @@ plugins: [{name: charts, version: "1.0.0"}]
     assert registry_validate(source, RegistryValidationOptions(catalog=catalog)).ok
 
 
+# Covers AVUI-CFG-011: no serialized callables or load-time code —
+# expressions must be registered names or the bounded restricted
+# grammar, and dialog actions reference registered command names only.
 def test_transform_names_or_bounded_restricted_expressions_only() -> None:
     result = registry_validate(
         """
@@ -816,6 +830,9 @@ x-vendor: {source: "provider:not-a-symbol"}
     assert result.ok
 
 
+# Covers AVUI-CFG-008: composition is children sequences or named slots
+# only — children/slots on a slot-less label and undeclared slot names
+# (next test) are validation errors.
 def test_duplicate_widget_ids_and_invalid_composition_are_rejected() -> None:
     result = reference_validate(
         """

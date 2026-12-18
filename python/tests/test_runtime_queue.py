@@ -1,4 +1,9 @@
-"""Bounded runtime queue parity and thread-safe wake behavior."""
+"""Bounded runtime queue parity and thread-safe wake behavior.
+
+Bounded lanes with drop-oldest overload and coalescing (AVUI-PERF-007).
+
+Bounded lanes with a closed-set overflow policy (AVUI-REL-016).
+"""
 
 from __future__ import annotations
 
@@ -186,6 +191,9 @@ def test_external_sequence_domain_and_coalesced_posts_do_not_consume_it() -> Non
     assert sequence == 102
 
 
+# Covers AVUI-RUN-034: posts from concurrent worker contexts are all
+# accepted and wake the owner; sequence numbers order acceptance and
+# preemption follows the lane policy (see the tests above).
 def test_worker_posts_are_safe_and_wake_the_owner() -> None:
     queue = RuntimeQueue()
     log: list[int] = []

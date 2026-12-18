@@ -113,6 +113,8 @@ class TestVersion:
                 SemanticVersion.parse(bad)
 
     def test_negotiation_matrix(self) -> None:
+        # Covers AVUI-AHP-008: negotiation proceeds at the highest
+        # mutually supported version; an empty intersection fails.
         pinned = VersionRange.pinned(SemanticVersion(0, 8, 0))
         highest = negotiate_version(
             VersionRange(SemanticVersion(0, 8, 0), SemanticVersion(0, 9, 2)),
@@ -142,6 +144,8 @@ class TestVersion:
 
 class TestReducerCorpus:
     def test_cases_match_exactly(self) -> None:
+        # Covers AVUI-AHP-003: pure reducers, no hidden state; identical
+        # (state, action) inputs produce identical next state.
         corpus = load_corpus("reducer_corpus.json")
         for entry in corpus["cases"]:
             act = ChannelAction.from_json(entry["action"])
@@ -187,6 +191,9 @@ class TestChannelLog:
     def test_stale_base_carries_current_head_and_precondition_invalidation(
         self,
     ) -> None:
+        # Covers AVUI-AHP-011: a stale base or an invalidated
+        # precondition is rejected with the current head in context.
+        # AVUI-SEC-026: stale generations fail typed, never resurrect.
         log = make_log()
         assert log.apply(
             action("C", 1, 0, "message.append", {"id": "m1", "text": "draft"})

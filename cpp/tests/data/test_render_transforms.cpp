@@ -1,7 +1,7 @@
-// Render transform tests — 16.4 (AVUI-OBS-031/032): the pretty and
-// traceback twins, their committed byte-parity corpora, and the crash-seam
-// equivalence (the traceback transform renders exactly what the crash
-// capture produced, with planted secrets absent end-to-end).
+// Render transform tests — 16.4 (AVUI-OBS-031, AVUI-OBS-032): the
+// pretty and traceback twins, their committed byte-parity corpora, and
+// the crash-seam equivalence (the traceback transform renders exactly
+// what the crash capture produced, with planted secrets absent end-to-end).
 #include <gtest/gtest.h>
 
 #include <chrono>

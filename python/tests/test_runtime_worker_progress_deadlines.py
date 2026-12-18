@@ -1,4 +1,4 @@
-"""Worker scalar progress and per-call deadlines (AVUI-RUN-051/052).
+"""Worker scalar progress and per-call deadlines (AVUI-RUN-051, AVUI-RUN-052).
 
 RUN-051: one latest-value-coalesced PROVIDER message per worker with counted
 rejection, a bounded observer channel, and a thread-local worker context

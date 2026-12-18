@@ -41,6 +41,11 @@ bindings: [{id: bind, source: 7, target: widget:missing.text}]
     assert "AVC-STRUCTURE-TYPE" in codes
 
 
+# Covers AVUI-CFG-014: unknown keys are errors with an edit-distance
+# "did you mean" suggestion; the warn relaxation is the explicit
+# settings.unknown_keys knob only (next test).
+# Covers AVUI-CFG-015: keys under x- are the extension namespace,
+# never rejected as unknown (normalize preserves them verbatim).
 def test_unknown_keys_suggest_and_extensions_remain_open() -> None:
     result = validate(
         """

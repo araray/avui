@@ -4,6 +4,7 @@
 // Consumes the cross-runtime fixture at
 // tests/errors/avui_boundary_v1.json and pins parity with the Python
 // realization (AVUI-TEST-035).
+// AVUI-PLG-025: retry_safe gates bounded re-invocation truthfully.
 //
 // This file is NOT CMake-registered (integrator-owned central list); it is
 // built and run with the manual focused-test link: compile this file

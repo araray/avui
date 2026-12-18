@@ -1,4 +1,6 @@
-"""Dialog overlay, focus, action, and confirmation conformance tests."""
+"""Dialog overlay, focus, action, and confirmation conformance tests.
+
+Modal focus trap/restore and modal semantic state (AVUI-A11Y-005)."""
 
 from __future__ import annotations
 

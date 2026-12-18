@@ -1,4 +1,6 @@
-"""Semantic tree projection contract (AVUI-A11Y-003/005)."""
+"""Semantic tree projection contract (AVUI-A11Y-003/005).
+
+Modal overlays project the modal state onto the tree (AVUI-A11Y-005)."""
 
 from __future__ import annotations
 

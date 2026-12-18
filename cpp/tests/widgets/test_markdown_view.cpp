@@ -1,5 +1,5 @@
 // Native MarkdownView parsing, registry, projection, and navigation
-// contracts (AVUI-WID-044/045) — byte-parity twin of
+// contracts (AVUI-WID-044, AVUI-WID-045) — byte-parity twin of
 // python/tests/test_widgets_markdown_view.py (16 legs; the widget-worker
 // round-trip leg is Python-only because the C++ twin parses inline).
 #include <gtest/gtest.h>

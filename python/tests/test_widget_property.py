@@ -1,4 +1,4 @@
-"""Reactive property parity for AVUI-STA-003/005/006."""
+"""Reactive property parity for AVUI-STA-002/003/006."""
 
 from __future__ import annotations
 

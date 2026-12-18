@@ -3,7 +3,7 @@
 //
 // Mirrors python/tests/test_progress_engine.py step for step over the shared
 // fixture corpus tests/golden/progress/progress_fixtures.jsonl
-// (OBS-025/026/027/028).
+// (AVUI-OBS-025, AVUI-OBS-026, AVUI-OBS-027, AVUI-OBS-028).
 #include <gtest/gtest.h>
 
 #include <algorithm>

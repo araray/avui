@@ -1,4 +1,4 @@
-"""Foreign-thread UI adapters from recovered AVUI-PY-014."""
+"""Foreign-thread UI adapters from recovered AVUI-PY-014 (AVUI-STA-004)."""
 
 from __future__ import annotations
 

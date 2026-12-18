@@ -314,6 +314,9 @@ def test_multiline_grapheme_undo_redo_and_bounded_history_recall() -> None:
     assert not restored.draft_restored
 
 
+# Covers AVUI-AGT-007: bracketed paste passes the strict composer
+# sanitizer, inserts one atomic marked region, rejects oversize, and
+# never submits.
 def test_paste_is_atomic_sanitized_marked_never_submitted_and_rejects_oversize() -> (
     None
 ):
@@ -731,6 +734,9 @@ def test_evicted_submission_completion_times_out_without_losing_the_draft() -> N
     assert any("submission timed out" in message for message in harness.diagnostics)
 
 
+# Covers AVUI-AGT-008: the external editor runs through managed
+# suspension with capability/resize rediscovery and full frame repair,
+# and its re-read passes the same strict paste sanitizer.
 def test_managed_python_editor_adapter_releases_and_fully_repairs_runtime_session() -> (
     None
 ):
@@ -819,7 +825,7 @@ def _canonical(record: dict[str, Any]) -> str:
 
 
 def drive_mention_transcript() -> list[str]:
-    """Replay the mention-by-ID flow (WID-069) against the current
+    """Replay the mention-by-ID flow (AVUI-WID-069) against the current
     AgentCompletionRegistry path and return one canonical JSON record per
     observable step. C++ replays the identical script against the shared
     golden file, so every value here must stay runtime-neutral: cursor

@@ -1,4 +1,4 @@
-// Spinner-backed LOADING surfaces (AVUI-OBS-022/023/024, WID-056).
+// Spinner-backed LOADING surfaces (AVUI-OBS-022/023/024, AVUI-WID-056).
 //
 // Coverage mirrors python/tests/test_loading_spinners.py: the registered
 // spinner catalog, the animated LOADING placeholder, the StatusBar busy
@@ -384,7 +384,7 @@ TEST(AnimatedLoading, UnregisteredSpinnerNameRejectedAtConfigTime) {
         << message;
 }
 
-// -- OBS-023: the StatusBar busy field --------------------------------------
+// -- AVUI-OBS-023: the StatusBar busy field --------------------------------------
 
 TEST(StatusBarBusyField, ComposesFrameAndAnnouncesLoading) {
     auto owner = std::make_unique<StatusBar>(config("status"));
@@ -519,7 +519,7 @@ TEST(ContainerOverlay, CoversChildrenWithoutInputInterference) {
     EXPECT_EQ(restored.substr(0, 5), "[Run]");
 }
 
-// -- OBS-024: composition, no new family -------------------------------------
+// -- AVUI-OBS-024: composition, no new family -------------------------------------
 
 TEST(BusyDisplays, ComposeWithoutANewSpinnerFamily) {
     WidgetRegistry registry;

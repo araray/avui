@@ -1,4 +1,8 @@
-"""Column, filtering, interaction, and virtualization parity for Table."""
+"""Column, filtering, interaction, and virtualization parity for Table
+(AVUI-WID-018, AVUI-WID-019, AVUI-WID-021, AVUI-WID-029).
+
+Intrinsic column widths via shared text_width (AVUI-TXT-013) and
+viewport-only paint over a 100k model (AVUI-PERF-002)."""
 
 from __future__ import annotations
 

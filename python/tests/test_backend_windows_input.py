@@ -60,6 +60,9 @@ def test_surrogate_pairs_alt_gr_and_malformed_utf16() -> None:
     assert input_.take(4096) == "😀é�\x1b[D".encode()
 
 
+# Covers AVUI-RUN-012 (Windows half): with no signals, console input
+# records (mouse, focus, resize) replace signal-based notification and
+# are mode-gated by the translator.
 def test_mouse_focus_and_resize_are_mode_gated() -> None:
     input_ = WindowsInputTranslator()
     input_.push_mouse(

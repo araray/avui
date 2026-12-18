@@ -90,6 +90,9 @@ def test_syntax_diagnostics_have_stable_shape_and_location() -> None:
     }
 
 
+# Covers AVUI-CFG-005: the safe loader accepts only the YAML 1.2 core
+# schema plus the registered !append tag; native object-construction
+# tags (!python/object) are rejected, never evaluated.
 def test_only_append_custom_tag_is_accepted() -> None:
     accepted = parse_app_source(
         "schema: avui.app/v1\nitems: !append [one, two]\n"

@@ -1,4 +1,10 @@
-"""Local fault-injection harness: config, injection, result, and suite runs."""
+"""Local fault-injection harness: config, injection, result, and suite runs.
+
+AVUI-TEST-051: the declared scenarios prove containment and restoration
+through recorded checks, production gaps surface as failed checks to be
+routed (never patched in the harness), and the per-scenario evidence
+lands in the canonical, regenerable result document.
+"""
 
 from __future__ import annotations
 

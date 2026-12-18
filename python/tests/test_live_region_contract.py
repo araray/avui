@@ -1,4 +1,4 @@
-"""Live-region widget contract (OBS-029/030).
+"""Live-region widget contract (AVUI-OBS-029, AVUI-OBS-030).
 
 Codifies the shipped pattern (progress_bar.py:485-548 and its Label marquee
 twin) as the reference shape every time-varying widget implements: a scoped

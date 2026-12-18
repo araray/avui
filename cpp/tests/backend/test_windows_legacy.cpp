@@ -389,6 +389,8 @@ public:
     }
 };
 
+// Covers AVUI-BCK-009: the tiered selector prefers VT and falls
+// back to the legacy console API only on typed VT unavailability.
 TEST(TieredWindowsBackend, FallsBackOnlyForTypedVtUnavailability) {
     std::size_t fallbacks = 0;
     TieredWindowsBackend preferred(

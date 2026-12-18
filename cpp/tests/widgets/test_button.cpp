@@ -1,4 +1,4 @@
-// Button command/confirmation/rendering contract (AVUI-WID-013/014).
+// Button command/confirmation/rendering contract (AVUI-WID-013, AVUI-WID-014).
 #include <gtest/gtest.h>
 
 #include <memory>

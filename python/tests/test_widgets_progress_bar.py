@@ -1,4 +1,6 @@
-"""Native ProgressBar range, formatting, paint, and animation contracts."""
+"""Native ProgressBar range, formatting, paint, and animation contracts.
+
+Reduced motion renders progress statically (AVUI-A11Y-006)."""
 
 from __future__ import annotations
 

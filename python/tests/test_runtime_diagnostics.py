@@ -217,6 +217,7 @@ def test_invalidation_history_rejects_unknown_class_with_structured_error() -> (
         InvalidationDiagnostics(MAX_INVALIDATION_HISTORY + 1)
 
 
+# Covers AVUI-LAY-018: cause-typed invalidation dispatch per class.
 def test_widget_tree_invalidation_sink_records_history_and_metric() -> None:
     from avui.backend import HeadlessBackend, HeadlessConfig
     from avui.core import Rect, Size
@@ -516,6 +517,9 @@ def _diag_blocking_payload(payload: object) -> object:
     return payload
 
 
+# Covers AVUI-RUN-055: the diagnostics adapter carries a worker census —
+# frozen section grammar, per-facility bounds and live worker projections
+# with a documented, visibly-truncating cap — and no payload values.
 def test_worker_census_sections_match_the_frozen_grammar() -> None:
     keys = corpus()["sectionKeys"]
     runtime = Application("census-keys")

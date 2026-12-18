@@ -95,6 +95,8 @@ TEST(AhpVersion, StrictParsing) {
 }
 
 TEST(AhpVersion, NegotiationMatrix) {
+  // Covers AVUI-AHP-008: negotiation proceeds at the highest
+  // mutually supported version; an empty intersection fails.
   const VersionRange pinned = VersionRange::pinned({0, 8, 0});
   // Highest mutually supported version wins.
   const auto highest = negotiate_version(VersionRange{{0, 8, 0}, {0, 9, 2}},
@@ -115,6 +117,8 @@ TEST(AhpVersion, NegotiationMatrix) {
 }
 
 TEST(AhpReducer, CorpusCasesMatchExactly) {
+  // Covers AVUI-AHP-003: pure reducers, no hidden state; identical
+  // (state, action) inputs produce identical next state.
   const nlohmann::json corpus = load_corpus("reducer_corpus.json");
   for (const nlohmann::json &entry : corpus.at("cases")) {
     const ChannelAction act = ChannelAction::from_json(entry.at("action"));
@@ -167,6 +171,8 @@ TEST(AhpChannel, SnapshotThenOrderedStreamReconstructs) {
 }
 
 TEST(AhpChannel, StaleBaseCarriesCurrentHeadAndPreconditionInvalidation) {
+  // Covers AVUI-AHP-011: a stale base or an invalidated
+  // precondition is rejected with the current head in context.
   ChannelLog log = make_log();
   ASSERT_TRUE(log.apply(action("C", 1, 0, "message.append",
                                {{"id", "m1"}, {"text", "draft"}}))

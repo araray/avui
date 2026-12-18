@@ -1655,6 +1655,8 @@ views:
     after_revoke.close()
 
 
+# Covers AVUI-SER-020: the resumable session ID stays stable
+# across restarts and rotates only on explicit session.new.
 def test_agent_session_id_survives_restart_and_session_new_rotates_it(
     tmp_path: Path,
 ) -> None:
@@ -1723,6 +1725,8 @@ views:
     restarted.close()
 
 
+# Covers AVUI-AGT-020: resume restores persisted fields exactly, marks
+# absent opt-in content distinctly, and never fabricates history.
 def test_agent_transcript_snapshot_defaults_to_metadata_only_and_restores_honestly(
     tmp_path: Path,
 ) -> None:
@@ -1788,6 +1792,8 @@ views:
     resumed.close()
 
 
+# Covers AVUI-AGT-019: content persistence stays default-off and
+# redacted, audited at every enable edge.
 def test_agent_transcript_opt_in_content_is_saved_restored_and_audited(
     tmp_path: Path,
 ) -> None:

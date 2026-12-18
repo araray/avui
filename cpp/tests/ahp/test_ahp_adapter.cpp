@@ -322,6 +322,8 @@ TEST(AhpHostAdapter, DisabledByDefaultAndStartRequiresEnablement) {
 }
 
 TEST(AhpHostAdapter, NegotiationFailureEstablishesNoSession) {
+  // Covers AVUI-AHP-008: initialize-time SemVer negotiation failure
+  // establishes no session.
   Harness harness;
   ConnectedHost host = make_host(harness);
   const AhpNegotiationResult result =
@@ -340,6 +342,8 @@ TEST(AhpHostAdapter, NegotiationFailureEstablishesNoSession) {
 }
 
 TEST(AhpHostAdapter, OneSessionPerPeerAndSupersede) {
+  // Covers AVUI-AHP-014: one §11.2.2 agent session per peer, and the
+  // superseded session is torn down through the ordinary path.
   Harness harness;
   ConnectedHost host = make_host(harness);
   const AhpNegotiationResult first = connect_and_activate(*host.core, "C", "1");
@@ -359,6 +363,8 @@ TEST(AhpHostAdapter, OneSessionPerPeerAndSupersede) {
 }
 
 TEST(AhpHostAdapter, SessionGatingAroundGrace) {
+  // Covers AVUI-AHP-014: reconnect handling within the grace policy,
+  // and exhaustion sweeps to full session teardown.
   Harness harness;
   ConnectedHost host = make_host(harness);
   const AhpNegotiationResult negotiation =
@@ -392,6 +398,8 @@ TEST(AhpHostAdapter, SessionGatingAroundGrace) {
 }
 
 TEST(AhpHostAdapter, MultiClientOrderingAndConvergence) {
+  // Covers AVUI-AHP-011: the stale rejection carries the current
+  // head so the client can roll back its provisional effect.
   Harness harness;
   ConnectedHost host = make_host(harness);
   connect_and_activate(*host.core, "C", "c");
@@ -448,6 +456,8 @@ TEST(AhpHostAdapter, MultiClientOrderingAndConvergence) {
 }
 
 TEST(AhpHostAdapter, DegradedChannelRejectsActionsButServesSnapshots) {
+  // Covers AVUI-AHP-009: the degraded channel is read-only with a
+  // diagnostic, while snapshots still serve.
   Harness harness;
   ConnectedHost host = make_host(harness);
   connect_and_activate(*host.core, "C", "c");
@@ -511,6 +521,9 @@ TEST(AhpHostAdapter, ProjectionFlowsThroughTheNeutralSeam) {
 }
 
 TEST(AhpClientAdapter, StabilityMismatchDegradesReadOnly) {
+  // Covers AVUI-AHP-009 and AVUI-AHP-012: the stability check
+  // degrades the affected channel read-only with a diagnostic
+  // instead of failing the session.
   Harness harness;
   auto client = std::make_shared<AhpClientCore>(
       AhpClientOptions{}, harness.queue, "local-ipc", "C");
@@ -546,6 +559,8 @@ TEST(AhpClientAdapter, StabilityMismatchDegradesReadOnly) {
 }
 
 TEST(AhpClientAdapter, VersionMismatchEstablishesNoSession) {
+  // Covers AVUI-AHP-008: client-side negotiation failure
+  // establishes no session.
   Harness harness;
   auto client = std::make_shared<AhpClientCore>(
       AhpClientOptions{}, harness.queue, "local-ipc", "C");
@@ -563,6 +578,11 @@ TEST(AhpClientAdapter, VersionMismatchEstablishesNoSession) {
 }
 
 TEST(AhpClientAdapter, TiersStaySeparateAndProvisionalIsMarked) {
+  // Covers AVUI-AHP-004 (external channels render through the
+  // provider-backed frame projection; user actions go to the host),
+  // AVUI-AHP-005 (write-ahead optimism visibly marked provisional),
+  // AVUI-AHP-006 (authority tiers stay separate), and AVUI-AHP-007
+  // (frames reach the canvas only as frame inputs through the queue).
   Harness harness;
   auto client = std::make_shared<AhpClientCore>(
       AhpClientOptions{}, harness.queue, "local-ipc", "C");
@@ -653,6 +673,10 @@ TEST(AhpClientAdapter, GapAndDuplicateStreamHandling) {
 // The §11.5.3 worked example, end to end through both adapter cores and the
 // C1 seam, driven by the shared corpus.
 TEST(AhpReconnect, WorkedExampleCorpus) {
+  // Covers AVUI-AHP-010 (reconnect snapshot catch-up and ordered
+  // replay from the last accepted sequence), AVUI-AHP-005 (origin
+  // carry, rebase, resubmission, rollback), and AVUI-AHP-011 (stale
+  // rejection with the current head, provisional discarded).
   const nlohmann::json corpus = load_corpus("reconnect_corpus.json");
   const std::string channel = corpus.at("channel").get<std::string>();
   Harness harness;

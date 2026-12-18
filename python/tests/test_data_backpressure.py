@@ -1,4 +1,6 @@
-"""Per-binding queue modes, overflow, and exact accounting."""
+"""Per-binding queue modes, overflow, and exact accounting.
+
+Flooding stays bounded with visible drops (AVUI-PERF-007)."""
 
 from __future__ import annotations
 

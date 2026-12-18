@@ -1,4 +1,7 @@
-"""Common widget, tree, and presentation truth tables (AVUI-WID-001...010)."""
+"""Common widget, tree, and presentation truth tables (AVUI-WID-001...010).
+
+Public state stays on orthogonal dimension enums (AVUI-STA-001).
+"""
 
 from __future__ import annotations
 
@@ -698,6 +701,8 @@ def test_shutdown_unmounts_and_disposes_every_widget_before_scope_teardown() -> 
     owner.shutdown_unmount_all()
 
 
+# Covers AVUI-REN-001: reparenting is an explicit operation that
+# keeps the mounted tree rooted, acyclic, and single-parented.
 def test_reparent_preserves_lifecycle_indexes_paths_visibility_and_order() -> None:
     queue = RuntimeQueue()
     tags = TagIndex()
@@ -797,6 +802,8 @@ def test_tags_state_interactions_inspection_persistence_and_address() -> None:
     assert widget.address == "avui://app/myapp/view/main/widget/title%20space"
 
 
+# Covers AVUI-TAG-006: registered named derivations over declared property
+# dependencies, read-only, recomputed only on dependency invalidation.
 def test_derived_tags_follow_only_declared_dependencies_and_are_read_only() -> None:
     queue = RuntimeQueue()
     tags = TagIndex()

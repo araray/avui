@@ -6,6 +6,7 @@
 // every exit path where the in-process restoration owner — the B05 E1
 // RuntimeSession/TerminalSession layer — runs, plus the graceful-shutdown
 // ceiling measurement of Table 15.15.
+// AVUI-REL-020: exit-path rows restore on failure paths, idempotently.
 // The 24-case exit-recovery matrix runs against a real POSIX pseudo-terminal; the Windows equivalents are the ConPTY/backend
 // suites of the ansi_vt target, so this file is POSIX-only.
 #if !defined(_WIN32)
@@ -429,6 +430,7 @@ TEST(ExitMatrix, NormalHostExitRestoresWithinShutdownCeiling) {
 
   // AVUI-REL-015: graceful shutdown completes within the Table 15.15
   // ceiling after cancellation is requested.
+  // AVUI-PERF-008: the same ceiling is the local perf gate.
   EXPECT_LT(elapsed, kShutdownCeiling);
   EXPECT_TRUE(fx.backend()->shutdown_called());
   EXPECT_EQ(fx.runtime->application().shutdown_reason(), "host normal exit");

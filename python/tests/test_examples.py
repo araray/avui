@@ -1,4 +1,7 @@
-"""Keep the checked-in consumer examples runnable and schema-current."""
+"""Keep the checked-in consumer examples runnable and schema-current.
+
+Examples run as library consumers and via the CLI (AVUI-ARCH-002).
+"""
 
 from __future__ import annotations
 

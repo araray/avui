@@ -142,6 +142,7 @@ def test_construction_is_inert_and_startup_commits_before_running() -> None:
     session.close()
 
 
+# Covers AVUI-PLG-027: stray writes are attributed and routed to diagnostics.
 def test_terminal_active_stdio_is_sanitized_and_routed_to_diagnostics(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -205,6 +206,7 @@ def test_managed_suspension_releases_and_then_reinstalls_stdio_capture(
     session.close()
 
 
+# Covers AVUI-PLG-028: strict stdio escalates stray writes to errors.
 def test_strict_stdio_turns_terminal_active_write_into_structured_failure() -> None:
     fixture = Fixture(
         TerminalHeadlessBackend(HeadlessConfig(Size(20, 5), backend_version="test"))

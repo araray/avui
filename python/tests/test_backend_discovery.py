@@ -371,7 +371,7 @@ def test_parse_avui_colors_validates_and_maps_spellings() -> None:
 
 
 def test_probe_mode_queries_and_replies_parse_exactly() -> None:
-    # BCK-017/018: the DECRQSS/2048 block rides the query only when
+    # AVUI-BCK-017/AVUI-BCK-018: the DECRQSS/2048 block rides the query only when
     # requested; exact replies are consumed and everything else preserved.
     assert probe_query(width=True, modes=True) == (
         probe_query(width=True)[:-len(b"\x1b[?u")]
@@ -418,7 +418,7 @@ def test_probe_mode_queries_and_replies_parse_exactly() -> None:
 
 
 def test_mode_reply_outranks_marker_and_marker_stays_fallback() -> None:
-    # BCK-017: the DECRQSS reply is authoritative in either arrival
+    # AVUI-BCK-017: the DECRQSS reply is authoritative in either arrival
     # order; without one, the marker inference still fills the gap.
     denied = (
         b"\x1bP>|kitty 0.40\x1b\\"
@@ -439,7 +439,7 @@ def test_mode_reply_outranks_marker_and_marker_stays_fallback() -> None:
 
 
 def test_probe_timeout_is_bounded_to_the_100ms_budget() -> None:
-    # BCK-017: the probe timeout may not exceed the 100 ms budget.
+    # AVUI-BCK-017: the probe timeout may not exceed the 100 ms budget.
     assert DiscoveryOptions(probe_timeout_ms=100).probe_timeout_ms == 100
     with pytest.raises(ValueError):
         DiscoveryOptions(probe_timeout_ms=101)
@@ -448,7 +448,7 @@ def test_probe_timeout_is_bounded_to_the_100ms_budget() -> None:
 
 
 def test_multiplexer_stamps_keep_in_band_resize_off_despite_probe_evidence() -> None:
-    # BCK-018: tmux/screen profiles never advertise the in-band
+    # AVUI-BCK-018: tmux/screen profiles never advertise the in-band
     # resize enable, even when the pane forwarded affirmative replies.
     evidence = ActiveProbeResults(
         enabled=True,

@@ -1,6 +1,7 @@
-// Index-domain tests (Table 3.4; AVUI-API-001/002, AVUI-DOM-005,
+// Index-domain tests (Table 3.4; AVUI-API-001, AVUI-API-002, AVUI-DOM-005,
 // AVUI-TXT-004): strong domain types with explicit, potentially failing
 // conversions over a mixed string, verified against hand-computed positions.
+// AVUI-ARCH-006: cursor/selection APIs are not byte-offset-only.
 #include <gtest/gtest.h>
 
 #include <type_traits>

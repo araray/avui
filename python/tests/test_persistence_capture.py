@@ -58,6 +58,8 @@ def test_sensitive_value_may_be_excluded_but_never_bypasses_redaction() -> None:
     assert caught.value.code is CaptureErrorCode.REDACTOR_REQUIRED
 
 
+# Covers AVUI-AGT-019: a secret value reaching the capture boundary
+# is a hard failure, and sensitive values never bypass redaction.
 def test_secret_value_reaching_capture_is_a_hard_failure() -> None:
     with pytest.raises(CaptureError) as caught:
         capture_declared_fields(

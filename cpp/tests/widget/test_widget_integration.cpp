@@ -161,6 +161,7 @@ TEST_F(WidgetIntegrationFixture, EnginesOperateOnRealWidgetTree) {
                                              "show:first", "show:second"}));
 
     // ID index (file 02 §3.3.1).
+    // The ID index is the O(1) lookup primitive (AVUI-PERF-003).
     EXPECT_EQ(tree->find("first"), first);
     EXPECT_EQ(tree->mounted_count(), 3u);
 

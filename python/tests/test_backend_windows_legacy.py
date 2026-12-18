@@ -341,6 +341,8 @@ def test_input_resize_wait_bounds_and_shutdown_restoration() -> None:
     ]
 
 
+# Covers AVUI-AGT-017: console control notifications become queued
+# input events and never tear the frame transaction.
 def test_control_notifications_cannot_tear_frame_transaction() -> None:
     backend, transport = initialized()
     transport.control_notifications.append(TerminalControl.INTERRUPT)

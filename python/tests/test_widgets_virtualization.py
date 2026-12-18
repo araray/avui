@@ -1,4 +1,8 @@
-"""Visible windows and stable-key virtualization state."""
+"""Visible windows and stable-key virtualization state
+(AVUI-WID-029, AVUI-WID-030, AVUI-WID-031).
+
+Bounded ranges, anchors, selection bounds (AVUI-LAY-020) and
+O(visible-rows) iteration over a 100k domain (AVUI-PERF-002)."""
 
 from __future__ import annotations
 

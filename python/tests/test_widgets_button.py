@@ -1,4 +1,5 @@
-"""Native Button rendering, commands, confirmation, and lifecycle contracts."""
+"""Native Button rendering, commands, confirmation, and lifecycle contracts
+(AVUI-WID-014)."""
 
 from __future__ import annotations
 

@@ -240,7 +240,7 @@ def test_worker_entry_point_round_trips_parser_state() -> None:
         parse_markdown_append({"pending": {"ordinal": 0}, "text": "x"})
 
 
-# -- registry (WID-045) --------------------------------------------------------
+# -- registry (AVUI-WID-045) ------------------------------------------
 
 
 def test_registry_reports_exact_duplicate_override_and_full_diagnostics() -> None:

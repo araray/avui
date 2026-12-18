@@ -99,6 +99,9 @@ def test_exact_prefix_expiry_and_revocation_are_enforced() -> None:
     assert registry.active == ()
 
 
+# Covers AVUI-AGT-020: restore revalidates remembered approvals
+# against the current trust stance and drops stale grants with a
+# diagnostic.
 def test_restore_revalidates_trust_and_preserves_other_session_fields() -> None:
     diagnostics: list[str] = []
     trusted = RememberedPolicyRegistry(

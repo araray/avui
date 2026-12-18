@@ -1,6 +1,9 @@
 """PORT-010/PORT-014: the degradation-ladder rows and the recorded
 inline/web declines (D19.11) are well-formed, complete, and mirrored by
-the PTY harness probes; no inline/web/jupyter driver vocabulary exists."""
+the PTY harness probes; no inline/web/jupyter driver vocabulary exists.
+
+Every ladder row carries a wall-clock hang budget (AVUI-REL-019).
+"""
 
 from __future__ import annotations
 

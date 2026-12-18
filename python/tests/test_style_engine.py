@@ -1,4 +1,10 @@
-"""Native Python semantic style/theme parity and pipeline wiring."""
+"""Native Python semantic style/theme parity and pipeline wiring.
+
+Non-color state indicators under mono degradation (AVUI-A11Y-002) and
+reduced-motion blink suppression (AVUI-A11Y-006).
+
+Semantic tokens and bounded selectors, no cascade (AVUI-ARCH-007).
+"""
 
 from __future__ import annotations
 
@@ -139,6 +145,9 @@ def test_color_degradation_matches_cie76_reference_table() -> None:
     assert nearest_system_16(255, 0, 0) == 9
 
 
+# Covers AVUI-STY-016: mono keeps every attribute while colors drop
+# (no color SGRs downstream); NO_COLOR and reduced-motion BLINK hold the
+# same table below.
 def test_degradation_ladder_and_mono_attributes() -> None:
     rgb = Color.rgb(123, 200, 45)
     assert degrade_color(rgb, ColorLevel.TRUECOLOR) == rgb

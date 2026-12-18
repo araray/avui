@@ -359,6 +359,9 @@ async def _collect_records(
     assert len(records) == expected
 
 
+# Covers AVUI-RUN-049: lifecycle transitions arrive as structured
+# records on a bounded observer channel — worker id, name, group, scope,
+# prior and new state — with payload-free records and visible overflow.
 @pytest.mark.asyncio
 async def test_start_blocking_handle_round_trips_value_and_lifecycle() -> None:
     app, running = await _start_application(blocking_workers=1)
@@ -500,6 +503,9 @@ async def test_handle_cancel_after_grace_decays_to_abandoned() -> None:
     await _stop_application(app, running)
 
 
+# Covers AVUI-RUN-050: exclusivity removes queued same-group, same-scope
+# predecessors and cooperatively cancels running ones; it never crosses
+# scope boundaries and cancel_group counts without error on unknown groups.
 @pytest.mark.asyncio
 async def test_exclusive_cancel_is_scoped_to_one_group_and_scope() -> None:
     runtime = RuntimeApplication("exclusive-workers")
@@ -595,6 +601,9 @@ async def test_exclusive_cancel_is_scoped_to_one_group_and_scope() -> None:
     runtime.writer_context.unbind()
 
 
+# Covers AVUI-RUN-053: cancel() removes queued work, requests
+# cooperative cancellation, stays idempotent, and handles of foreign
+# scopes are refused with a typed record instead of being missed.
 @pytest.mark.asyncio
 async def test_handle_cancel_from_foreign_scope_is_refused() -> None:
     runtime = RuntimeApplication("refused-cancel")

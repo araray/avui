@@ -15,6 +15,8 @@ An explicitly DECLINING decide (returning ``None``) stays distinct
 (AVUI-REL-005): it propagates instead of consulting the table, RETRY is
 never selected without a declared bounded policy (AVUI-REL-004), and
 fatal conditions bypass every default (AVUI-REL-006).
+
+The fatal carve-out beats every scope default (AVUI-REL-018).
 """
 
 from __future__ import annotations

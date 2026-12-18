@@ -30,6 +30,9 @@ def diagnostic(result: SourceResult, code: str) -> Diagnostic | None:
     return next((item for item in result.diagnostics if item.code == code), None)
 
 
+# Covers AVUI-CFG-018: typed overlay substitution — mappings
+# deep-merge, sequences/scalars replace, !append concatenates, and
+# type mismatches name both files (two tests below).
 def test_imports_deep_merge_replace_and_namespace_declarations(
     tmp_path: Path,
 ) -> None:
@@ -147,6 +150,8 @@ def test_import_cycle_reports_full_path_and_chain(tmp_path: Path) -> None:
     assert [site.file for site in cycle.import_chain] == [str(first), str(second)]
 
 
+# Covers AVUI-CFG-017: network imports are disabled by default — the
+# https:// source fails closed as AVC-IMPORT-NETWORK.
 def test_import_sources_roots_and_bounds_are_closed(tmp_path: Path) -> None:
     write(
         tmp_path,

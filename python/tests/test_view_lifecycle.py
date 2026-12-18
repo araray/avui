@@ -101,6 +101,9 @@ def test_full_mode_implements_the_exact_six_state_matrix() -> None:
     assert caught.value.mode is ViewLifecycleMode.ISOLATION_WARMTH
 
 
+# Covers AVUI-RUN-043: an atomic switch publishes after both states
+# commit and damages once, and retained focus, scroll, selection, and
+# filters survive the switch (and a failed worker reap).
 def test_atomic_switch_publishes_after_both_states_and_damages_once() -> None:
     app = Application("switch", VirtualClock())
     views = app.views
@@ -306,6 +309,9 @@ def test_presentation_scope_suppresses_and_removes_owned_timers() -> None:
     assert not views.contains("report")
 
 
+# Covers AVUI-RUN-028: the in-process profile uses only the three
+# in-process states — AVAILABLE never enters play (can_transition
+# rejects it) and view removal stays frame-bound.
 def test_in_process_profile_uses_only_three_states_and_frame_bound_removal() -> None:
     app = Application("local", VirtualClock())
     views = app.views

@@ -1,10 +1,14 @@
-"""Mechanical coverage-report contract (AVUI-TEST-053).
+"""Mechanical coverage-report contract (AVUI-TEST-053, AVUI-TEST-025).
 
 Fixtures prove the report mechanics: ID-expression expansion, progress-matrix
 parsing (including raw-pipe evidence cells), specific-row status override,
 test-tree citation scanning, evidence-map artifacts, orphans both ways, and
 the loud Done-row coverage-gap failure. Live-corpus tests assert only
 input-derived invariants so they stay green across ratification fold-ins.
+
+This is the AVUI-TEST-025 release tooling: the machine-readable scan of
+AVUI-* identifiers across code and tests that reports requirement IDs
+lacking a covering test or artifact.
 """
 
 from __future__ import annotations

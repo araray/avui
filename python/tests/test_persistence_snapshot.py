@@ -68,6 +68,9 @@ def test_snapshot_round_trips_as_canonical_integrity_checked_json() -> None:
     assert decoded.digest == snapshot.digest
 
 
+# Covers AVUI-CFG-032 (snapshot leg): avui.snapshot/v1 is its own
+# JSON-only schema family, separate from avui.app/v1 configuration —
+# the YAML payload below is rejected.
 def test_snapshot_schema_artifact_is_shared_and_validates_output() -> None:
     root = Path(__file__).parents[2]
     shared = root / "schemas" / "avui.snapshot.v1.schema.json"

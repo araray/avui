@@ -71,7 +71,7 @@ std::string read_bytes(const std::filesystem::path& path) {
                         std::istreambuf_iterator<char>());
 }
 
-// --- OBS-036: the six text-safe formats, and nothing else ---
+// --- AVUI-OBS-036: the six text-safe formats, and nothing else ---
 
 TEST(ExportDeclines, ExportFormatEnumIsExactlyTheSixTextSafeFormats) {
     EXPECT_STREQ(to_string(ExportFormat::Csv), "csv");
@@ -87,7 +87,7 @@ TEST(ExportDeclines, ExportFormatEnumIsExactlyTheSixTextSafeFormats) {
     EXPECT_FALSE(export_format_from_string("html", parsed));
 }
 
-// --- OBS-038: suspend_for remains the sanctioned runtime seam ---
+// --- AVUI-OBS-038: suspend_for remains the sanctioned runtime seam ---
 
 TEST(ExportDeclines, SuspendForRemainsTheRuntimeSeam) {
     // Compile-time presence of the RUN-006 seam on both session shapes:
@@ -100,7 +100,7 @@ TEST(ExportDeclines, SuspendForRemainsTheRuntimeSeam) {
     SUCCEED();
 }
 
-// --- OBS-037: one traceback renderer for artifact and surface ---
+// --- AVUI-OBS-037: one traceback renderer for artifact and surface ---
 
 nlohmann::json decline_report() {
     avui::persistence::CrashReportContext context;

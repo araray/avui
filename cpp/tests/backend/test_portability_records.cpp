@@ -4,6 +4,7 @@
 // exercised by the shared PTY harness; the backend sources contain no OSC52
 // read-back query; and the clipboard vocabulary admits no producerless
 // inline/web/jupyter driver spelling.
+// AVUI-REL-019: ladder rows carry wall-clock hang budgets.
 #include <gtest/gtest.h>
 
 #include <algorithm>

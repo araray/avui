@@ -5,6 +5,7 @@
 // Table 15.1 code/category/scope/retry_safe/remediation mapping, which
 // must stay stable for the user surface, the diagnostics sink, and the
 // future C ABI translation (AVUI-ABI-007/008).
+// AVUI-REL-017: dotted codes map to one Table 15.1 row in both runtimes.
 //
 // Deliberate carve-outs, not asserted here:
 //  - avui::plugins::FatalCondition and std::bad_alloc are fatal markers

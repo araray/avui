@@ -1,5 +1,5 @@
 // Select/Menu/CommandPalette overlay and command conformance —
-// AVUI-WID-024/036.
+// AVUI-WID-024, AVUI-WID-036.
 #include <gtest/gtest.h>
 
 #include <algorithm>

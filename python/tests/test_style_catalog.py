@@ -1,4 +1,7 @@
-"""Bundled theme catalog: manifest pinning, loaders, selection, goldens (STY-010)."""
+"""Bundled theme catalog: manifest pinning, loaders, selection, goldens (STY-010).
+
+Golden frames pin state glyphs per theme across MONO..TRUECOLOR
+(AVUI-A11Y-002)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,9 @@
-"""Shared generated-schema drift and publication tests."""
+"""Shared generated-schema drift and publication tests.
+
+Covers AVUI-AGT-001 and AVUI-AGT-002: agent-repl extends dashboard
+through this one shared generated matrix, admitting ordinary widgets
+through the same schema gates with no parallel framework.
+"""
 
 from __future__ import annotations
 
@@ -22,6 +27,8 @@ def test_generated_schema_has_no_drift() -> None:
     )
 
 
+# Covers AVUI-PY-022: Python validates against the same published
+# schema artifact the C++ loader consumes.
 def test_python_publishes_the_same_valid_schema() -> None:
     published = json.loads(
         (ROOT / "schemas/avui.app.v1.schema.json").read_text(encoding="utf-8")
@@ -134,6 +141,9 @@ def test_test_provider_schema_exposes_and_bounds_every_fault_field() -> None:
     assert provider["properties"]["steps"]["maxItems"] == 65_536
 
 
+# Covers AVUI-CFG-032 (config leg): persistence is opt-in under
+# persistence:, closed-typed, and never embeds snapshot values; the
+# JSON-only avui.snapshot/v1 family is pinned in the snapshot tests.
 def test_persistence_declarations_require_explicit_defaults_and_sensitivity() -> None:
     persistence = app_schema()["$defs"]["persistence"]
     validator = Draft202012Validator(persistence)
@@ -289,6 +299,9 @@ def test_approval_policy_schema_is_closed_typed_and_request_class_bounded() -> N
         assert tuple(validator.iter_errors(invalid))
 
 
+# Covers AVUI-CFG-024: the six named profiles of Table 8.6 published
+# as avui.profiles/v1 with single-inheritance extends and no
+# wildcard grants; denials are pinned in test_config_validation.py.
 def test_python_publishes_the_same_closed_profile_matrix() -> None:
     published = json.loads(
         (ROOT / "schemas/avui.profiles.v1.json").read_text(encoding="utf-8")

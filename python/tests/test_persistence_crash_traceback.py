@@ -1,4 +1,5 @@
-"""The crash-report traceback consumption seams (OBS-033/OBS-037 parity)."""
+"""The crash-report traceback consumption seams (AVUI-OBS-033,
+AVUI-OBS-037 parity)."""
 
 from __future__ import annotations
 

@@ -120,6 +120,9 @@ def _fixture(
     return clock, application, manager, samples
 
 
+# Covers AVUI-PY-021: argv-list execution with no shell by default (the
+# shell path below needs the explicit opt-in warning) and supervised
+# real-command execution through the manager and parser.
 def test_configuration_is_inert_closed_and_warns_only_for_shell(
     executor_factory: Callable[[int], CommandExecutor],
 ) -> None:

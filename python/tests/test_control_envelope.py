@@ -33,6 +33,8 @@ def _fixtures(name: str) -> list[dict[str, object]]:
     return cast(list[dict[str, object]], selected)
 
 
+# Covers AVUI-CTL-015 (envelope leg): every invocation travels in the
+# Schema 11.1 envelope with required fields validated pre-execution.
 def test_published_schema_is_packaged_identically_and_accepts_valid_corpus() -> None:
     published_text = (ROOT / "schemas/avui.control.v1.schema.json").read_text(
         encoding="utf-8"

@@ -1,4 +1,9 @@
-"""Python headless backend conformance (AVUI-BCK-004/006/008/013)."""
+"""Python headless backend conformance (AVUI-BCK-004/006/008/013).
+
+Headless first-tier conformance (AVUI-PY-016) and the full inspection
+surface: cell matrix, trailing-space-aware plain text, styled runs, and
+the canonical serialized display-list snapshot (AVUI-PY-020).
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Cross-language raw VT input normalization parity (AVUI-EVT-004/005)."""
+"""Cross-language raw VT input normalization parity (AVUI-EVT-004/AVUI-EVT-005)."""
 
 from __future__ import annotations
 

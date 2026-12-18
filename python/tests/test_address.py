@@ -122,6 +122,9 @@ def test_invalid_schemes_segments_and_chains_are_rejected() -> None:
     assert all(not validate_address(address) for address in invalid)
 
 
+# Covers AVUI-CTL-006: the avui:// grammar carries identity and the
+# terminal class only — envelopes, capabilities, and result schemas are
+# owned by the control plane, never by addresses.
 def test_parse_exposes_decoded_identity_and_terminal_class() -> None:
     address = parse_address("avui://app/ops/view/main/widget/log%2Ferrors")
     assert address == Address(

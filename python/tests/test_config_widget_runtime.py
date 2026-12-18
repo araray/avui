@@ -1,4 +1,4 @@
-"""Live Python widget-forest construction from declarative plans."""
+"""Live Python widget-forest construction from declarative plans (AVUI-ARCH-003)."""
 
 from __future__ import annotations
 

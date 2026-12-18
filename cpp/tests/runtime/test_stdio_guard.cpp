@@ -1,6 +1,8 @@
 // Focused conformance tests for the terminal-active stdio capture guard and
 // strict development mode (AVUI-PLG-026/027/028; spec file 13 §14.3.7,
 // spec file 14 §15.1.3 restoration priority).
+// AVUI-PLG-027: stray writes are attributed and routed to diagnostics.
+// AVUI-PLG-028: strict mode escalates any stray write to an error.
 //
 // This file is NOT CMake-registered (integrator-owned central list); it is
 // built and run with the manual focused-test link (see the P6 worklog

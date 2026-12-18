@@ -1,4 +1,4 @@
-"""StatusBar and NotificationCenter conformance tests."""
+"""StatusBar and NotificationCenter conformance tests (AVUI-WID-027)."""
 
 from __future__ import annotations
 

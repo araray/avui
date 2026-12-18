@@ -96,6 +96,7 @@ def test_duplicate_registration_fails_atomically_with_both_sides() -> None:
     assert container.resolve("clock") is not None
 
 
+# Covers AVUI-PLG-018: services swap to doubles without monkey-patching.
 def test_override_is_explicit_and_never_silent() -> None:
     container = ServiceContainer(ServiceScope.APPLICATION, "app")
     container.register(
@@ -119,6 +120,7 @@ def test_registration_scope_must_match_container_scope() -> None:
     assert excinfo.value.code == "capability.service.scope_mismatch"
 
 
+# Covers AVUI-PLG-021: cycles fail at resolution naming the full path.
 def test_cycle_fails_naming_the_full_path() -> None:
     container = ServiceContainer(ServiceScope.APPLICATION, "app")
 
@@ -196,6 +198,7 @@ def test_command_scope_singleton_is_cached_per_invocation_container() -> None:
     assert first.resolve("invocation") is first.resolve("invocation")
 
 
+# Covers AVUI-PLG-020: teardown disposes in exact reverse order.
 def test_teardown_is_exact_reverse_construction_order() -> None:
     container = ServiceContainer(ServiceScope.APPLICATION, "app")
     disposal: list[str] = []

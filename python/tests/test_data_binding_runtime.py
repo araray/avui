@@ -1,4 +1,4 @@
-"""Scoped live one-way binding delivery and failure policies."""
+"""Scoped live one-way binding delivery and failure policies (AVUI-STA-002)."""
 
 from __future__ import annotations
 

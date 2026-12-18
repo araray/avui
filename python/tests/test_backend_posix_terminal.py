@@ -1,4 +1,6 @@
-"""Real-PTY POSIX ANSI/VT transport conformance (AVUI-BCK-007/011/014)."""
+"""Real-PTY POSIX ANSI/VT transport conformance (AVUI-BCK-007/011/014).
+
+Startup width probe with a per-TERM cache (AVUI-TXT-003)."""
 
 from __future__ import annotations
 
@@ -901,7 +903,7 @@ def _probe_responder(
 def test_live_mode_probes_assert_exact_query_bytes_and_parse_replies(
     tmp_path: Path,
 ) -> None:
-    # BCK-017/018 acceptance over a real PTY: the query carries the
+    # AVUI-BCK-017/AVUI-BCK-018 acceptance over a real PTY: the query carries the
     # DECRQSS/2048 block, exact replies are consumed, unrelated input is
     # preserved, the run stays inside the bounded never-hang budget, and
     # the cache round-trips the new capabilities.
@@ -964,7 +966,7 @@ def test_live_mode_probes_assert_exact_query_bytes_and_parse_replies(
 def test_apple_terminal_suppresses_the_mode_probe_queries(
     tmp_path: Path,
 ) -> None:
-    # BCK-017: Apple_Terminal never receives the mode-query block; the
+    # AVUI-BCK-017: Apple_Terminal never receives the mode-query block; the
     # wire bytes stay exactly the pre-existing query.
     cache = tmp_path / "cache" / "terminal-probes.json"
     options = DiscoveryOptions(
@@ -1002,7 +1004,7 @@ def test_apple_terminal_suppresses_the_mode_probe_queries(
 def test_backend_pty_enables_2048_and_writes_exact_mouse_chains(
     tmp_path: Path,
 ) -> None:
-    # BCK-015/018 acceptance end-to-end: the ?2048 enable follows the
+    # AVUI-BCK-015/AVUI-BCK-018 acceptance end-to-end: the ?2048 enable follows the
     # startup write only on probe affirmation; unaffirmed motion clamps
     # to SGR_1006 with the exact disable/enable bytes on the wire; the
     # ordered teardown carries ?1016l and ?2048l.
@@ -1061,7 +1063,7 @@ def test_backend_pty_enables_2048_and_writes_exact_mouse_chains(
 def test_backend_pty_pixel_mouse_decodes_reported_geometry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # BCK-019 acceptance: pixel coordinates decode over a real PTY with
+    # AVUI-BCK-019 acceptance: pixel coordinates decode over a real PTY with
     # the geometry a probe/bundled stamp affirmed; values clamp to the
     # reported size and the teardown disables 1016.
     with PtyPair(80, 24) as pair:

@@ -1,4 +1,7 @@
-"""AVUI/Python rendering and C++ display-artifact parity tests."""
+"""AVUI/Python rendering and C++ display-artifact parity tests.
+
+Diff runs carry absolute positions, never relative cursor motion
+(AVUI-TXT-003)."""
 
 from __future__ import annotations
 

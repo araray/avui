@@ -63,6 +63,10 @@ def test_geometry_and_text_are_leaf_packages() -> None:
         assert external_edges == set(), f"{path.name}: {sorted(external_edges)}"
 
 
+# Covers AVUI-PY-018: curses_backend is the sole curses importer and the
+# core stays importable with curses absent (next test).
+# Covers AVUI-BCK-005: only the curses backend may import curses, so
+# widgets, layout, and style resolution stay free of terminal APIs.
 def test_only_curses_backend_imports_curses() -> None:
     owners = {
         path.relative_to(PACKAGE_ROOT).as_posix()

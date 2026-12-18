@@ -157,6 +157,7 @@ def test_store_writes_canonical_records_and_prunes_to_retention() -> None:
         record.unlink()
 
 
+# Covers AVUI-PERF-005: threshold breaches fail the local perf gate.
 def test_run_case_discards_warmup_and_flags_threshold_failures() -> None:
     from avui.testing.bench.runner import BenchmarkCase
 

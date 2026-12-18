@@ -5,6 +5,11 @@ in-process Python adapter executor over the M0 corpus, including the
 headless render-golden equivalence check, and pins the machine-readable
 qualification result against the frozen document at
 tests/migration/qualification/avui.ac21-results-python.v1.json.
+
+The AC-21 definition is the AVUI-TEST-057 live case: one scenario
+definition runs in both runtimes (the native executor mirrors it in
+cpp/tests/config/test_migration_qualification.cpp) over the shared M0
+corpus, with canonical results pinned byte-for-byte.
 """
 
 from __future__ import annotations

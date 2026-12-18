@@ -112,6 +112,8 @@ TEST(TerminalSession, AcquisitionNegotiatesThroughFirstFrame) {
     EXPECT_FALSE(runtime.writer_bound());
 }
 
+// Covers AVUI-BCK-001: duplicate terminal acquisition is a structured
+// error; the single-writer terminal owner stays intact.
 TEST(TerminalSession, DuplicateAcquisitionIsStructuredError) {
     Fixture fixture;
     avui::Runtime runtime(fixture.options);

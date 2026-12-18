@@ -66,6 +66,8 @@ def test_local_command_invocation_producer_emits_correlated_record() -> None:
     assert producers.counters.contained == 0
 
 
+# Covers AVUI-SER-018: exports produce their operator audit
+# records (data.export/model.export) with mandatory trace IDs.
 def test_process_execution_file_write_reload_export_producers() -> None:
     log = _log()
     producers = LocalAuditProducers(log)

@@ -1,7 +1,7 @@
-// The stdlib logging bridge seam tests — 16.5 (AVUI-OBS-034/035).
+// The stdlib logging bridge seam tests — 16.5 (AVUI-OBS-034, AVUI-OBS-035).
 //
 // The Python runtime ships AvuiLogHandler (a logging.Handler adapter); the
-// declared C++ difference (OBS-040) is that there is no C++ bridge
+// declared C++ difference (AVUI-OBS-040) is that there is no C++ bridge
 // module — the C++ side binds ObservabilitySession::emit_log directly.
 // This test drives the SAME shared corpus
 // (tests/observability/logging_bridge_corpus.jsonl) through emit_log

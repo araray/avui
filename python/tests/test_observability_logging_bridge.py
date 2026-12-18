@@ -1,4 +1,10 @@
-"""The stdlib logging bridge onto the observability pipeline (OBS-034/035)."""
+"""The stdlib logging bridge onto the observability pipeline
+(OBS-034, AVUI-OBS-035).
+
+Also covers the AVUI-TEST-049 channel-bounding obligation for this
+bridge: extras overflow is counted on both sides and non-scalar extras
+are counted, never silently dropped.
+"""
 
 from __future__ import annotations
 

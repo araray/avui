@@ -164,6 +164,7 @@ def test_observers_detach_and_notification_snapshots_are_stable() -> None:
     assert buffer.observer_count == 0
 
 
+# Covers AVUI-TXT-012: word wrap breaks at whitespace/cluster boundaries.
 def test_wrap_none_char_and_word_are_grapheme_and_cell_safe() -> None:
     line = TextLine(7, 1, "ab🙂 cd")
     cache = TextWrapCache()
@@ -190,6 +191,7 @@ def test_wrap_none_char_and_word_are_grapheme_and_cell_safe() -> None:
     ]
 
 
+# Covers AVUI-TXT-010: wrap-cache keys, invalidation, capacity, counters.
 def test_wrap_cache_hits_until_layout_or_line_revision_changes() -> None:
     line = TextLine(9, 1, "alpha beta")
     cache = TextWrapCache()

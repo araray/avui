@@ -49,6 +49,8 @@ def _run_export(
         service.close()
 
 
+# Covers AVUI-SER-015: all six formats (CSV, TSV, JSON, JSONL,
+# Markdown, text) stream the expected projection rows.
 def test_export_formats_stream_expected_projection(tmp_path: Path) -> None:
     dataset = ExportDataset(
         (
@@ -76,6 +78,8 @@ def test_export_formats_stream_expected_projection(tmp_path: Path) -> None:
         expected = expected.replace("\r\n", "\n") == expected
 
 
+# Covers AVUI-SER-018: secret-typed fields are excluded from
+# exported output and explicit secret values are masked.
 def test_export_excludes_sensitive_fields_and_masks_explicit_values(
     tmp_path: Path,
 ) -> None:
@@ -107,6 +111,9 @@ def test_export_excludes_sensitive_fields_and_masks_explicit_values(
     assert "***REDACTED***" in payload
 
 
+# Covers AVUI-SER-017: overwriting an existing destination needs
+# the explicit force flag, and cancelled writes remove their
+# same-dir temporary (see the cancellation test below).
 def test_export_never_silently_overwrites(tmp_path: Path) -> None:
     destination = tmp_path / "existing.json"
     destination.write_text("original", encoding="utf-8")

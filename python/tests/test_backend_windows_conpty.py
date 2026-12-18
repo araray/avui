@@ -284,6 +284,8 @@ def test_buffers_chunk_output_wait_eof_and_sticky_failures() -> None:
         io_failed.wait_for_activity(-1)
 
 
+# Covers AVUI-BCK-009: a hosted ConPTY child session transports
+# input, output, resize, exit, and async wake with bounded I/O.
 def test_session_transports_input_output_resize_exit_and_async_wake() -> None:
     process = FakeConptyProcess()
     api = FakeConptyApi(process)

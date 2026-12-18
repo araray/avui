@@ -3,6 +3,7 @@
 // state version, capabilities, origin), duplicate rules with both-origins
 // diagnostics, and the §6.5.2 `avui::registry::register_widget<T>` sketch
 // shape.
+// AVUI-ARCH-005: the pinned builtin set ships no VT-emulator widget.
 #include <gtest/gtest.h>
 
 #include <map>

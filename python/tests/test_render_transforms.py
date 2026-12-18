@@ -1,4 +1,6 @@
-"""Executable pretty/traceback render transforms and their shared corpora (OBS-031/032)."""
+"""Executable pretty/traceback render transforms and their shared corpora
+(OBS-031, AVUI-OBS-032).
+"""
 
 from __future__ import annotations
 

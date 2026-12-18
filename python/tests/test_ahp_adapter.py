@@ -368,6 +368,8 @@ class TestHostAdapter:
         assert core.running
 
     def test_negotiation_failure_establishes_no_session(self) -> None:
+        # Covers AVUI-AHP-008: initialize-time SemVer negotiation
+        # failure establishes no session.
         harness = Harness()
         core, _wire = make_host(harness)
         result = core.connect_peer(
@@ -388,6 +390,8 @@ class TestHostAdapter:
         assert harness.host.snapshot(core.descriptor().name).sessions == ()
 
     def test_one_session_per_peer_and_supersede(self) -> None:
+        # Covers AVUI-AHP-014: one §11.2.2 agent session per peer, and
+        # the superseded session is torn down through the ordinary path.
         harness = Harness()
         core, _wire = make_host(harness)
         first = connect_and_activate(core, "C", "1")
@@ -407,6 +411,8 @@ class TestHostAdapter:
         assert core.negotiated_version("C") == SemanticVersion(0, 8, 0)
 
     def test_session_gating_around_grace(self) -> None:
+        # Covers AVUI-AHP-014: reconnect handling within the grace
+        # policy, and exhaustion sweeps to full session teardown.
         harness = Harness()
         core, _wire = make_host(harness)
         negotiation = connect_and_activate(core, "C", "g")
@@ -446,6 +452,8 @@ class TestHostAdapter:
             )
 
     def test_multi_client_ordering_and_convergence(self) -> None:
+        # Covers AVUI-AHP-011: the stale rejection carries the current
+        # head so the client can roll back its provisional effect.
         harness = Harness()
         core, wire = make_host(harness)
         connect_and_activate(core, "C", "c")
@@ -517,6 +525,8 @@ class TestHostAdapter:
         assert replay.error.code is ControlErrorCode.VALIDATION_FAILED
 
     def test_degraded_channel_rejects_actions_but_serves_snapshots(self) -> None:
+        # Covers AVUI-AHP-009: the degraded channel is read-only with
+        # a diagnostic, while snapshots still serve.
         harness = Harness()
         core, wire = make_host(harness)
         connect_and_activate(core, "C", "c")
@@ -594,6 +604,9 @@ def make_client(harness: Harness, own_client_id: str = "C") -> AhpClientCore:
 
 class TestClientAdapter:
     def test_stability_mismatch_degrades_read_only(self) -> None:
+        # Covers AVUI-AHP-009 and AVUI-AHP-012: the stability check
+        # degrades the affected channel read-only with a diagnostic
+        # instead of failing the session.
         harness = Harness()
         client = make_client(harness)
         client.attach_channel(AhpChannelExpectation(CHANNEL, 1, transcript_reducer))
@@ -622,6 +635,8 @@ class TestClientAdapter:
         assert client.negotiated_version == SemanticVersion(0, 8, 0)
 
     def test_version_mismatch_establishes_no_session(self) -> None:
+        # Covers AVUI-AHP-008: client-side negotiation failure
+        # establishes no session.
         harness = Harness()
         client = make_client(harness)
         hello = AhpHostHello(VersionRange.pinned(SemanticVersion(0, 7, 0)))
@@ -635,6 +650,12 @@ class TestClientAdapter:
         assert harness.host.snapshot(client.descriptor().name).sessions == ()
 
     def test_tiers_stay_separate_and_provisional_is_marked(self) -> None:
+        # Covers AVUI-AHP-004 (external channels render through the
+        # provider-backed frame projection; user actions go to the
+        # host), AVUI-AHP-005 (write-ahead optimism visibly marked
+        # provisional), AVUI-AHP-006 (authority tiers stay separate),
+        # and AVUI-AHP-007 (frames reach the canvas only as frame
+        # inputs through the runtime queue).
         harness = Harness()
         client = make_client(harness)
         client.attach_channel(AhpChannelExpectation(CHANNEL, 1, transcript_reducer))
@@ -723,6 +744,10 @@ class TestClientAdapter:
 def test_reconnect_worked_example_corpus() -> None:
     """The §11.5.3 worked example, end to end through both adapter cores and
     the C1 seam, driven by the shared corpus."""
+    # Covers AVUI-AHP-010 (reconnect snapshot catch-up and ordered
+    # replay from the last accepted sequence), AVUI-AHP-005 (origin
+    # carry, rebase, resubmission, rollback), and AVUI-AHP-011 (stale
+    # rejection with the current head, provisional discarded).
     corpus = load_corpus("reconnect_corpus.json")
     channel_uri = corpus["channel"]
     harness = Harness()

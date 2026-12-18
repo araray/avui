@@ -72,6 +72,9 @@ def _fixture_document(fixture: dict[str, object]) -> dict[str, object]:
 def test_v2_schema_is_valid_draft_and_accepts_v2_documents(
     corpus: dict[str, object],
 ) -> None:
+    # Covers AVUI-AHP-012: the v2 profile must declare the AHP
+    # version and any degradation (versions, state.degraded,
+    # state.degradedReasons) rather than diverge silently.
     schema = json.loads(SCHEMA_V2_PATH.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)

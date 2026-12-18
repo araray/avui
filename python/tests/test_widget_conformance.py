@@ -4,6 +4,8 @@ The kit itself lives in :mod:`avui.testing.widget_conformance`; these tests
 pin the canonical result document, the shared cross-runtime check catalog at
 ``tests/widget/widget_conformance_checks.json`` (consumed byte-stable by the
 native suite), and the failure containment of the check runner.
+
+Purity checks pin paint-twice-identical and measure (AVUI-STA-005).
 """
 
 from __future__ import annotations

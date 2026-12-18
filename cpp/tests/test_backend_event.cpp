@@ -1,4 +1,4 @@
-// Normalized event record (Schema 5.3 `avui.event/v1`, AVUI-EVT-001/002):
+// Normalized event record (Schema 5.3 `avui.event/v1`, AVUI-EVT-001/AVUI-EVT-002):
 // taxonomy validation (Table 5.9, AVUI-EVT-003), canonical JSON round-trip,
 // monotonic sequencing via EventEmitter under VirtualClock.
 #include <gtest/gtest.h>

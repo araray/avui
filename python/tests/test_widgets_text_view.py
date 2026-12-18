@@ -503,6 +503,8 @@ def test_presentation_states_are_distinct_and_empty_clears_selection() -> None:
     assert paint(view, 10, 1)[0] == ["(denied)  "]
 
 
+# Covers AVUI-REN-016: wrap-cache hit and invalidation counters
+# surface through inspect() and stay bounded by the line cap.
 def test_wrap_cache_invalidates_only_mutated_layout_or_evicted_lines() -> None:
     buffer = TextBuffer(TextBufferConfig(max_lines=3))
     buffer.set_text("alpha beta\ngamma delta\nthird")

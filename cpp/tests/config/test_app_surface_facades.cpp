@@ -1,4 +1,4 @@
-// DeclarativeRuntimeHost application surface facades — AVUI-WID-058/059.
+// DeclarativeRuntimeHost application surface facades — AVUI-WID-058, AVUI-WID-059.
 // Mirrors python/tests/test_app_notify_dialog.py: notify routing, dialog
 // handles, the pending bound, typed failures, and shutdown discards.
 #include <gtest/gtest.h>

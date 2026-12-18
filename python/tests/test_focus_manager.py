@@ -91,6 +91,7 @@ class Harness:
         ]
 
 
+# Covers AVUI-LAY-019: traversal skips COLLAPSED, relocation skips HIDDEN.
 def test_focus_eligibility_traversal_wrap_and_derived_state() -> None:
     harness = Harness()
     harness.push()

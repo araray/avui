@@ -1,4 +1,7 @@
-"""Python ten-stage frame-pipeline parity with the C++ core."""
+"""Python ten-stage frame-pipeline parity with the C++ core.
+
+Cause-typed invalidation and bounded epoch-stamped layout passes
+(AVUI-LAY-018); bounded per-stage duration metrics (AVUI-PERF-005)."""
 
 from __future__ import annotations
 
@@ -233,6 +236,10 @@ def fixture(
     return clock, backend, FramePipeline(backend, clock, config)
 
 
+# Covers AVUI-RUN-013: the frame pipeline is the only call path that
+# reaches backend output — an idle frame and a strict paint fault both
+# leave commits_attempted at zero, so painting cannot touch the backend
+# outside the bounded paint phase.
 def test_idle_pipeline_touches_no_backend() -> None:
     clock, backend, pipeline = fixture()
     assert pipeline.render_frame() is None
@@ -242,6 +249,7 @@ def test_idle_pipeline_touches_no_backend() -> None:
     assert pipeline.next_frame_deadline_ms == -1
 
 
+# Covers AVUI-STA-005: strict paint faults are diagnosed, zero commits.
 def test_config_validation_and_strict_paint_fault() -> None:
     with pytest.raises(ValueError):
         PipelineConfig(target_fps=0)
@@ -527,6 +535,8 @@ def test_resize_bumps_epoch_and_resets_diff_base() -> None:
     assert backend.committed_canvas.cell(Point(5, 0)).grapheme == "e"
 
 
+# Covers AVUI-REN-009: structural mutations queue and apply only
+# at the frame boundary, never between layout and commit.
 def test_structural_changes_apply_only_at_frame_boundary() -> None:
     clock, backend, pipeline = fixture()
     old = TextNode("old")
@@ -606,6 +616,9 @@ def test_overlay_close_damages_only_last_painted_footprint() -> None:
     assert empty.damage_rects == empty.damaged_area == 0
 
 
+# Covers AVUI-REN-014: the single effective cursor resolves from
+# the focused widget, respects caps and higher overlays, and is
+# recorded with the title; unfocused/obscured are ignored.
 def test_cursor_and_title_respect_capabilities_and_higher_overlays() -> None:
     clock, backend, pipeline = fixture()
     base = TextNode("base")
@@ -669,6 +682,8 @@ def test_too_small_fallback_suspends_normal_paint_and_recovers() -> None:
     assert "terminal too small" not in backend.plain_text()
 
 
+# Covers AVUI-REN-016: painter clip/drop counts surface as
+# bounded per-frame metrics records.
 def test_clip_and_count_surfaces_painter_drops_in_metrics() -> None:
     _clock, _backend, pipeline = fixture()
     pipeline.mount("bad", OutOfBoundsNode())

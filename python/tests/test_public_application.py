@@ -1,4 +1,4 @@
-"""Recovered chapter-12 public library contract."""
+"""Recovered chapter-12 public library contract (AVUI-ARCH-003)."""
 
 from __future__ import annotations
 
@@ -77,6 +77,8 @@ class _PathSecrets(SecretProvider):
         return SecretProbeResult.reachable_result()
 
 
+# Covers AVUI-PY-006: the public import stays terminal-inert and the
+# explicit builtin bootstrap (next test) is idempotent per application.
 def test_public_import_is_backend_and_terminal_inert() -> None:
     result = subprocess.run(
         [
@@ -285,6 +287,8 @@ async def test_public_terminal_suspension_restores_or_stops(ending: str) -> None
         await asyncio.wait_for(runner, timeout=3)
 
 
+# Covers AVUI-PY-015: the sync run() wrapper matches run_until_stopped()
+# snapshot-for-snapshot; its active-loop retryable failure is covered above.
 def test_sync_and_async_runs_are_observationally_equivalent() -> None:
     class StopAfterRowsBackend(HeadlessBackend):
         def __init__(self) -> None:

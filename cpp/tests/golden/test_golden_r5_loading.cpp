@@ -1,6 +1,7 @@
-// Golden E2E for the spinner-backed LOADING surfaces (AVUI-OBS-022/023/
-// 024, WID-056): one busy StatusBar field, one container `loading` overlay
-// over a live child, and one animated LOADING DataWidget placeholder — all
+// Golden E2E for the spinner-backed LOADING surfaces (AVUI-OBS-022,
+// AVUI-OBS-023, AVUI-OBS-024, WID-056): one busy StatusBar field,
+// one container `loading` overlay over a live child, and one animated
+// LOADING DataWidget placeholder — all
 // three composition sites advancing the shared `dots` catalog frames on the
 // same virtual-clock ticks, then pinned statically by the reduced-motion
 // preference. Cross-runtime parity with the Python golden

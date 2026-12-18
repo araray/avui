@@ -267,6 +267,7 @@ def test_bounded_retry_exhaustion_raises_structured_state() -> None:
     assert len(attempts) == 3
 
 
+# Covers AVUI-PLG-025: retry_safe gates idempotent re-invocation.
 def test_retry_eligibility_requires_retry_safe_flag() -> None:
     policy = RetryPolicy(max_attempts=5, seed=0, jitter_fraction=0.0)
     clock = VirtualRetryClock()

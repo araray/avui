@@ -90,7 +90,7 @@ def _stub_traceback(value: Any, _args: Mapping[str, Any]) -> TransformResult:
     return TransformResult.success("\n".join(lines))
 
 
-# --- OBS-036: the six text-safe formats, and nothing else ---
+# --- AVUI-OBS-036: the six text-safe formats, and nothing else ---
 
 
 def test_export_format_enum_is_exactly_the_six_text_safe_formats() -> None:
@@ -120,7 +120,7 @@ def test_no_svg_or_html_writer_code_has_landed() -> None:
     assert scanned > 20, "the absence scan must cover the real source tree"
 
 
-# --- OBS-038: no pager code; suspend_for is the sanctioned seam ---
+# --- AVUI-OBS-038: no pager code; suspend_for is the sanctioned seam ---
 
 
 def test_no_pager_code_has_landed() -> None:
@@ -141,7 +141,7 @@ def test_suspend_for_remains_the_runtime_seam_both_languages_shape() -> None:
     assert callable(Application.suspend_for)
 
 
-# --- OBS-037: one traceback renderer for artifact and surface ---
+# --- AVUI-OBS-037: one traceback renderer for artifact and surface ---
 
 
 def test_crash_text_export_equals_the_registered_traceback_rendering(

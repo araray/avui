@@ -1,4 +1,4 @@
-"""Terminal-free agent-UI profile tests (AGT-034; DESIGN 20-next §D8).
+"""Terminal-free agent-UI profile tests (AVUI-AGT-034; DESIGN 20-next §D8).
 
 The one-call lookup must answer the six profile questions by aggregating
 the existing manifests (no second catalog), must stay inert (no terminal,

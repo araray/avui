@@ -5,6 +5,7 @@
 // with only the deviations declared for its UCD version in
 // data/unicode_icu_deviations.json (regenerate via compare_unicode_dumps.py
 // --write).
+// AVUI-TXT-008: pinned version, implementation info, deviation ledger.
 #include <gtest/gtest.h>
 
 #include <fstream>

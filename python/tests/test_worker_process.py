@@ -1,4 +1,7 @@
-"""Real POSIX isolated-View process transport coverage (RUN-017/023)."""
+"""Real POSIX isolated-View process transport coverage (RUN-017/023).
+
+Process isolation stays opt-in behind capability policy (AVUI-ARCH-004).
+"""
 
 from __future__ import annotations
 
@@ -53,6 +56,8 @@ def _wait_until(
     assert predicate()
 
 
+# Covers AVUI-BCK-003: the isolated worker's standard streams arrive
+# redirected (no terminal handles) over the backend-neutral transport.
 def test_real_worker_handshake_redirected_stdio_and_graceful_exit(
     tmp_path: Path,
 ) -> None:

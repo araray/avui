@@ -309,6 +309,8 @@ TEST(RenderPipeline, ResizeBumpsEpochAndRepaintsFully) {
     EXPECT_EQ(f.backend.committed_canvas().cell(Point{5, 0}).grapheme, "e");
 }
 
+// Covers AVUI-REN-009: structural mutations queue and apply only
+// at the frame boundary, never between layout and commit.
 TEST(RenderPipeline, StructuralMutationAppliesAtFrameBoundary) {
     Fixture f;
     f.pipeline.mount("main/a", std::make_unique<TextNode>("aaa", Point{0, 0}));
@@ -424,6 +426,9 @@ TEST(RenderPipeline, ClosingOverlayDamagesOnlyItsLastPaintedFootprint) {
     EXPECT_EQ(empty_closed->damaged_area, 0);
 }
 
+// Covers AVUI-REN-014: the single effective cursor resolves from
+// the focused widget, respects caps and higher overlays, and is
+// recorded with the title; unfocused/obscured are ignored.
 TEST(RenderPipeline, EffectiveCursorAndTitleRespectHigherOverlays) {
     Fixture f;
     auto base = std::make_unique<TextNode>("base", Point{0, 0});

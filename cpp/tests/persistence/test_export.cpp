@@ -63,6 +63,8 @@ ExportOperationResult run_export(ExportRequest request, ExportDataset dataset,
 
 } // namespace
 
+// Covers AVUI-SER-015: all six safe formats (CSV, TSV, JSON,
+// JSONL, Markdown, text) stream their expected projection rows.
 TEST(PersistenceExport, StreamsAllSixSafeFormats) {
   const std::filesystem::path directory = temporary_directory();
   ExportDataset dataset;
@@ -101,6 +103,10 @@ TEST(PersistenceExport, StreamsAllSixSafeFormats) {
   std::filesystem::remove_all(directory);
 }
 
+// Covers AVUI-SER-017 and AVUI-SER-018: the export redacts
+// secret fields and values before anything reaches the file, and
+// overwriting an existing destination requires the explicit
+// force flag.
 TEST(PersistenceExport, RedactsBeforeWriteAndNeverSilentlyOverwrites) {
   const std::filesystem::path directory = temporary_directory();
   const std::filesystem::path destination = directory / "data.json";

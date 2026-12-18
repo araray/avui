@@ -1,5 +1,6 @@
 // Baseline-widget virtualization primitives — stable visible windows,
-// keyed cursor/scroll anchoring, and bounded selection (AVUI-WID-028…031).
+// keyed cursor/scroll anchoring, and bounded selection (AVUI-WID-028,
+// AVUI-WID-029, AVUI-WID-030, AVUI-WID-031).
 #include <gtest/gtest.h>
 
 #include <algorithm>

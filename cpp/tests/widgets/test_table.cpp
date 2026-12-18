@@ -1,5 +1,5 @@
 // Table column/filter/sort/selection/virtualization contract
-// (AVUI-WID-020/021).
+// (AVUI-WID-020, AVUI-WID-021).
 #include <gtest/gtest.h>
 
 #include <chrono>

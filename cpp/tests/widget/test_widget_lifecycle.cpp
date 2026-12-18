@@ -234,6 +234,8 @@ TEST_F(LifecycleFixture, UnmountedNeverMountedDisposalIsLegal) {
     EXPECT_EQ(d.lifecycle(), Lifecycle::DISPOSED);
 }
 
+// Covers AVUI-REN-001: reparenting is explicit and keeps the tree
+// rooted, acyclic, and single-parented through the move.
 TEST_F(LifecycleFixture, ReparentIsExplicitAndKeepsMounted) {
     std::vector<std::string> log;
     WidgetTree tree(queue_only(queue));
@@ -254,6 +256,8 @@ TEST_F(LifecycleFixture, ReparentIsExplicitAndKeepsMounted) {
     EXPECT_EQ(b->parent_widget(), &root_ref);
     EXPECT_EQ(tree.roots().size(), 1u);
 
+    // AVUI-CTL-005: the address is run-stable — it survives re-root and
+    // overlay reparenting; only the structural path may change.
     const std::string view_address = b->address();
     Widget& overlay = tree.mount_overlay_root(
         std::make_unique<RecordingWidget>("palette", log));

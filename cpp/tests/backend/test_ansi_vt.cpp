@@ -301,6 +301,9 @@ TEST(AnsiVtBackend, DumbTerminalRefusesInteractiveAndRollsBack) {
     EXPECT_FALSE(fixture.backend->initialized());
 }
 
+// Covers AVUI-BCK-012 and AVUI-REN-015: one synchronized
+// transaction emits the exact catalog bytes (truecolor SGR, ?2026
+// brackets, OSC 8 link, title, cursor) and nothing else.
 TEST(AnsiVtBackend, EncodesOneExactTruecolorSynchronizedTransaction) {
     AnsiVtBackend::Config config;
     config.color_level_override = ColorLevel::TrueColor;
@@ -1028,7 +1031,7 @@ struct LadderCase {
 };
 
 TEST(AnsiVtBackend, MouseLadderNegotiationClampsToAffirmedSupport) {
-    // BCK-015/019 negotiation table: exact affirmations hold; requests
+    // AVUI-BCK-015/AVUI-BCK-019 negotiation table: exact affirmations hold; requests
     // above the affirmed rank clamp to SGR1006 (or the weaker affirmed
     // mode); requests below it are affirmed by implication; pixel needs
     // BCK-018's affirmed geometry whatever the affirmed mouse mode.
@@ -1092,7 +1095,7 @@ TEST(AnsiVtBackend, MouseLadderNegotiationClampsToAffirmedSupport) {
 }
 
 TEST(AnsiVtBackend, NewMouseModeEnableChainsAreExactAndOrdered) {
-    // BCK-015: each new mode writes its exact enable chain after the
+    // AVUI-BCK-015: each new mode writes its exact enable chain after the
     // ordered full-disable prefix, and the disable prefix carries ?1016l.
     struct ChainCase {
         MouseMode mode;
@@ -1123,7 +1126,7 @@ TEST(AnsiVtBackend, NewMouseModeEnableChainsAreExactAndOrdered) {
 }
 
 TEST(AnsiVtBackend, TeardownDisables1016AndModeReportsIdempotently) {
-    // BCK-018/019: ?1016l and ?2048l ride the ordered teardown; a second
+    // AVUI-BCK-018/AVUI-BCK-019: ?1016l and ?2048l ride the ordered teardown; a second
     // shutdown writes nothing new (idempotent).
     BackendFixture fixture;
     fixture.backend->initialize();
@@ -1272,7 +1275,7 @@ TEST(AnsiVtBackend, LiveModeProbesAssertExactQueryBytesAndParseReplies) {
 }
 
 TEST(AnsiVtBackend, ModeReplyOutranksMarkerAndMarkerStaysFallback) {
-    // BCK-017: the DECRQM reply is authoritative in either arrival order;
+    // AVUI-BCK-017: the DECRQM reply is authoritative in either arrival order;
     // without one, the marker inference still fills the gap.
     const auto probe = [](const char* reply) {
         FakeTerminal terminal;
@@ -1299,7 +1302,7 @@ TEST(AnsiVtBackend, ModeReplyOutranksMarkerAndMarkerStaysFallback) {
 }
 
 TEST(AnsiVtBackend, ModeProbeNearMissRepliesStayUserInput) {
-    // BCK-017/018: only exact replies count; near-misses stay user input
+    // AVUI-BCK-017/AVUI-BCK-018: only exact replies count; near-misses stay user input
     // and never mark the probe completed.
     const std::string malformed =
         "\x1b[?2025;1$y"
@@ -1319,7 +1322,7 @@ TEST(AnsiVtBackend, ModeProbeNearMissRepliesStayUserInput) {
 }
 
 TEST(AnsiVtBackend, AppleTerminalSuppressesTheModeProbeQueries) {
-    // BCK-017: Apple_Terminal never receives the mode-query block; the
+    // AVUI-BCK-017: Apple_Terminal never receives the mode-query block; the
     // wire bytes stay exactly the pre-existing query.
     AnsiVtBackend::Config config;
     config.enable_active_probes = true;

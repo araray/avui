@@ -1,4 +1,4 @@
-"""Spinner-backed LOADING surfaces (AVUI-OBS-022/023/024, WID-056).
+"""Spinner-backed LOADING surfaces (AVUI-OBS-022/023/024, AVUI-WID-056).
 
 Coverage for the registered spinner catalog, the animated LOADING
 placeholder, the StatusBar busy field, and the container `loading`
@@ -393,7 +393,7 @@ def test_unregistered_spinner_name_is_rejected_at_config_time() -> None:
         box.set_spinner("never-registered")
 
 
-# -- OBS-023: the StatusBar busy field --------------------------------------
+# -- AVUI-OBS-023: the StatusBar busy field --------------------------------------
 
 
 def test_status_bar_busy_field_composes_frame_and_announces_loading() -> None:
@@ -526,7 +526,7 @@ def test_container_overlay_covers_children_without_input_interference() -> None:
     assert restored.startswith("[Run]")
 
 
-# -- OBS-024: composition, no new family -------------------------------------
+# -- AVUI-OBS-024: composition, no new family -------------------------------------
 
 
 def test_busy_displays_compose_without_a_new_spinner_family() -> None:

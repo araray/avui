@@ -345,6 +345,7 @@ def test_container_setters_validate_and_fill_sparse_policy_entries() -> None:
     assert overlay.placements[1].origin == Point(1, 2)
 
 
+# Covers AVUI-LAY-017: ScrollView clamps offsets to its own viewport.
 def test_scroll_view_retains_request_clamps_and_clips_paint() -> None:
     scroll = ScrollView(WidgetConfig("scroll"))
     scroll.set_scroll_axes(False, True)

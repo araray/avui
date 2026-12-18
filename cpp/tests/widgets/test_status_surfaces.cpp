@@ -1,4 +1,4 @@
-// StatusBar and NotificationCenter conformance — AVUI-WID-007/027.
+// StatusBar and NotificationCenter conformance — AVUI-WID-007, AVUI-WID-027.
 #include <gtest/gtest.h>
 
 #include <memory>

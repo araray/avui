@@ -308,6 +308,10 @@ def test_initialization_contains_transport_details_and_rolls_back() -> None:
     assert not transport.acquired
 
 
+# Covers AVUI-BCK-012 and AVUI-REN-015: the synchronized
+# transaction emits the exact catalog bytes (truecolor SGR, ?2026
+# brackets, OSC 8 link, title, cursor) only under affirmed caps;
+# the tests just below degrade when the profile withholds them.
 def test_exact_truecolor_synchronized_transaction_title_link_and_cursor() -> None:
     backend, transport = initialized()
     backend.set_title("hello\nworld")
@@ -620,10 +624,10 @@ _MOUSE_RANK = {
 
 
 def test_mouse_ladder_negotiation_clamps_to_affirmed_support() -> None:
-    # BCK-015/019 negotiation table: exact affirmations hold; requests
-    # above the affirmed rank clamp to SGR_1006 (or the weaker affirmed
-    # mode); requests below it are affirmed by implication; pixel needs
-    # BCK-018's affirmed geometry whatever the affirmed mouse mode.
+    # AVUI-BCK-015/AVUI-BCK-019 negotiation table: exact affirmations
+    # hold; requests above the affirmed rank clamp to SGR_1006 (or the
+    # weaker affirmed mode); requests below it are affirmed by implication;
+    # pixel needs BCK-018's affirmed geometry whatever the mouse mode.
     pixel_caps = SizeCapabilities(True, PixelSize(800, 600))
     cases = (
         # requested, affirmed, size_caps, expected
@@ -668,7 +672,7 @@ def test_mouse_ladder_negotiation_clamps_to_affirmed_support() -> None:
 
 
 def test_new_mouse_mode_enable_chains_are_exact_and_ordered() -> None:
-    # BCK-015: each new mode writes its exact enable chain after the
+    # AVUI-BCK-015: each new mode writes its exact enable chain after the
     # ordered full-disable prefix, and the disable chain carries ?1016l.
     for mode, chain in (
         (
@@ -700,8 +704,8 @@ def test_new_mouse_mode_enable_chains_are_exact_and_ordered() -> None:
 
 
 def test_teardown_disables_1016_and_mode_reports_idempotently() -> None:
-    # BCK-018/019: ?1016l and ?2048l ride the ordered teardown; a
-    # second shutdown writes nothing new (idempotent).
+    # AVUI-BCK-018/AVUI-BCK-019: ?1016l and ?2048l ride the ordered
+    # teardown; a second shutdown writes nothing new (idempotent).
     backend, transport = initialized()
     backend.shutdown()
     leave = b"".join(transport.writes[1:])
@@ -714,7 +718,7 @@ def test_teardown_disables_1016_and_mode_reports_idempotently() -> None:
 
 
 def test_pixel_mouse_decodes_clamped_coordinates_over_poll() -> None:
-    # BCK-019 acceptance: pixel coordinates decode on poll with the
+    # AVUI-BCK-019 acceptance: pixel coordinates decode on poll with the
     # payload carrying sub-cell geometry clamped to the reported size.
     backend, transport = initialized(
         FakeTransport(
@@ -750,7 +754,7 @@ def test_pixel_mouse_decodes_clamped_coordinates_over_poll() -> None:
     assert moved.payload["pixel"] == {"x": 0, "y": 0}
     # A pixel-ignoring downgrade: on a terminal that never affirmed pixel
     # geometry the same bytes decode as plain cell coordinates and the
-    # payload carries no pixel key (BCK-019 degradation, no error).
+    # payload carries no pixel key (AVUI-BCK-019 degradation, no error).
     sgr_backend, sgr_transport = initialized(
         FakeTransport(
             current_size=Size(80, 24),
@@ -771,12 +775,12 @@ def test_pixel_mouse_decodes_clamped_coordinates_over_poll() -> None:
 
 
 def test_motion_flood_coalesces_under_input_event_capacity() -> None:
-    # BCK-015 acceptance: a motion flood coalesces to one moved event
+    # AVUI-BCK-015 acceptance: a motion flood coalesces to one moved event
     # per contiguous run and never exceeds INPUT_EVENT_CAPACITY.
     backend, transport = initialized()
     assert backend.set_input_modes(
         replace(backend.input_modes, mouse=MouseMode.ANY_MOTION_1003)
-    ).mouse is MouseMode.SGR_1006  # unaffirmed: clamped (BCK-015)
+    ).mouse is MouseMode.SGR_1006  # unaffirmed: clamped (AVUI-BCK-015)
     flood = b"".join(
         b"\x1b[<35;%d;%dM" % (index % 80 + 1, index % 24 + 1)
         for index in range(200)

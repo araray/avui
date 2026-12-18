@@ -1,4 +1,4 @@
-"""Release-identity contract tests (AGT-033; DESIGN 20-next §D8 legs 1+8).
+"""Release-identity contract tests (AVUI-AGT-033; DESIGN 20-next §D8 legs 1+8).
 
 The committed ``pyproject.toml`` keeps the placeholder ``0.0.0`` on
 purpose; the promotion verdicts below prove tooling rejects it, that a

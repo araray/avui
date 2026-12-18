@@ -1,4 +1,4 @@
-"""Cross-runtime Schema 5.3 and fail-fast payload conformance."""
+"""Cross-runtime Schema 5.3 and fail-fast payload conformance (AVUI-EVT-002)."""
 
 from __future__ import annotations
 

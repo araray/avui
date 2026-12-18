@@ -1,5 +1,5 @@
 // Agent participant directory, roster projection, and lifecycle parity tests
-// (AVUI-AGT-026/028).
+// (AVUI-AGT-026 and AVUI-AGT-028).
 #include <gtest/gtest.h>
 
 #include <memory>

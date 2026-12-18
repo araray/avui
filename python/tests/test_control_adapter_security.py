@@ -454,6 +454,9 @@ def _run_case(case: Mapping[str, object]) -> tuple[SecurityHarness, list[str]]:
     return harness, parked_ids
 
 
+# Covers AVUI-CTL-002: the corpus pins the deny-by-default posture —
+# inspect-only baselines, grantless denials of every mutation class,
+# and scoped-grant boundaries.
 @pytest.mark.parametrize("case_name", sorted(CASES), ids=sorted(CASES))
 def test_adapter_security_corpus_case(case_name: str) -> None:
     case = CASES[case_name]

@@ -32,12 +32,17 @@ def _pyproject() -> dict[str, object]:
     return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
 
 
+# Covers AVUI-CTL-001: MCP/AHP adapters ship as the removable
+# avui[mcp]/avui[ahp] extras, outside the core dependency set.
 def test_extras_match_the_capability_truth_gates() -> None:
     extras = set(_pyproject()["project"]["optional-dependencies"])
     assert extras == DECLARED_EXTRAS
     assert set(GATES) == GATED_EXTRAS
 
 
+# Covers AVUI-PY-025: an absent gated module surfaces as a structured
+# CapabilityError naming the extra and the pip-install remediation,
+# never a bare ImportError.
 def test_extra_gate_reports_structured_missing_and_unimplemented() -> None:
     from avui.errors import CapabilityError
 
@@ -92,6 +97,8 @@ def test_sbom_is_committed_and_well_formed() -> None:
     )
 
 
+# Covers AVUI-PY-010: the pure py3-none-any wheel is the local proof that
+# the complete realization installs with no C++ core artifacts.
 def test_local_distribution_build_produces_sdist_and_pure_wheel(
     tmp_path: Path,
 ) -> None:

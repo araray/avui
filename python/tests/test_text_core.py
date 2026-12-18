@@ -1,4 +1,10 @@
-"""Python Unicode 15.1/text/Painter conformance and C++ corpus parity."""
+"""Python Unicode 15.1/text/Painter conformance and C++ corpus parity.
+
+VS15/VS16 presentation-selector widths (AVUI-TXT-011); SGR spans in
+the byte domain with declared index-domain conversion (AVUI-TXT-014).
+
+Cursor conversions span byte/cell/codepoint/grapheme (AVUI-ARCH-006).
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
 // Focused tests for the scoped DI container (AVUI-PLG-017…021).
+// AVUI-PLG-020: teardown disposes in exact reverse construction order.
+// AVUI-PLG-021: cycles fail at resolution naming the full path.
 
 #include <gtest/gtest.h>
 

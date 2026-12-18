@@ -1,4 +1,11 @@
-"""Generated classified Python API surface and compatibility contract."""
+"""Generated classified Python API surface and compatibility contract.
+
+Covers AVUI-OBS-039: regeneration zero-drift against the committed
+manifest, exact curated coverage, and the staged provisional
+classifications.
+
+The manifest keeps state enums orthogonal per Table 3.7 (AVUI-STA-001).
+"""
 
 from __future__ import annotations
 

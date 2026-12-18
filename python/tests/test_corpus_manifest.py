@@ -1,4 +1,12 @@
-"""The shared corpus manifest stays integral (B07-P1 drift gate)."""
+"""The shared corpus manifest stays integral (B07-P1 drift gate).
+
+Covers AVUI-OBS-040: the manifest's observability-logging domain and
+its declared-difference pointer stay valid.
+
+Covers AVUI-TEST-057's register half: both runtimes consume the shared
+corpus paths, and every declared-difference pointer (the AC-13 wire
+diffs, the live AC13-WD-1 register) must resolve.
+"""
 
 from __future__ import annotations
 

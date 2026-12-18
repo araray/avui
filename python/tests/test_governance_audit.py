@@ -4,6 +4,13 @@ Covers AVUI-DOC-001..011 evidence, ARCH-001 structural evidence,
 AVUI-TEST-020..024 matrix mechanics, and the task-card acceptance classes:
 the former letter-only area parser failure, duplicate IDs, invalid ranges,
 unbound MUST/SHALL, missing control fields, and the full current corpus.
+
+Matrix mechanics named per ID: AVUI-TEST-021 regeneration currency (a
+stale committed audit fails review), AVUI-TEST-022 artifact-mapping
+grammar with verification-field parity, AVUI-TEST-023 forbidden "code
+exists" and empty artifact columns, AVUI-TEST-024 phrase-registry
+audit, and the AVUI-TEST-055 plan meta-contract clauses the same audit
+enforces (registered vocabulary, AC-family artifact joins).
 """
 
 from __future__ import annotations

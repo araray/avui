@@ -3,6 +3,8 @@
 Consumes the cross-runtime fixture at ``tests/errors/avui_error_v1.json``;
 the C++ realization (``cpp/tests/test_error.cpp``) applies the same corpus,
 so sanitized expectations are byte-parity-checked in both runtimes.
+
+One dotted code means the same thing in both runtimes (AVUI-REL-017).
 """
 
 from __future__ import annotations

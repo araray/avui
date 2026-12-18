@@ -1,4 +1,5 @@
 // Designated TextView SGR parsing and hostile-sequence stripping.
+// Spans are stored in the byte domain (AVUI-TXT-014).
 #include <gtest/gtest.h>
 
 #include <avui/text/styled_sanitize.hpp>

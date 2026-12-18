@@ -1,4 +1,4 @@
-// Live-region widget contract (OBS-029/030) — the C++ mirror of
+// Live-region widget contract (AVUI-OBS-029, AVUI-OBS-030) — the C++ mirror of
 // python/tests/test_live_region_contract.py: a scoped scheduler timer
 // holding its owner through a weak guard, armed only through the
 // contract gates, idempotent swap-to-zero cancellation, the six re-arm

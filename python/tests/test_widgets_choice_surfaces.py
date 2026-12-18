@@ -1,4 +1,5 @@
-"""Select/Menu/CommandPalette overlay and command conformance tests."""
+"""Select/Menu/CommandPalette overlay and command conformance tests
+(AVUI-WID-036)."""
 
 from __future__ import annotations
 

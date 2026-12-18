@@ -2,6 +2,9 @@
 // (AVUI-CLI-005, AVUI-CFG-012, AVUI-MAINT-021..024/026/027, AC-21) —
 // B02/M3.
 //
+// AVUI-TEST-057: the both-runtime case — this native executor and the
+// Python executor run one scenario definition over the shared M0 corpus.
+//
 // Mirrors python/avui/migration_scenarios.py exactly: it runs the M0
 // corpus fixtures and the five no-clobber cases through the isolated
 // native `config migrate` adapter and produces the machine-readable

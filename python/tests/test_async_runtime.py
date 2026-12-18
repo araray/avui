@@ -1,3 +1,9 @@
+"""Asyncio-native runtime coordination tests (AVUI-PY-011).
+
+Scoped TaskGroups cancel downward without crossing parents, loop timers are
+scope-owned, and the single-writer identity is asserted on its loop.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -189,6 +195,12 @@ def test_explicit_loop_timer_cancellation_updates_scope_accounting() -> None:
     asyncio.run(scenario())
 
 
+# Covers AVUI-RUN-008, AVUI-RUN-009, and AVUI-RUN-014: exactly one
+# writer context owns the backend and mounted state, so foreign threads
+# that drain the queue, open backend transactions, or mutate mounted
+# widgets and properties directly are refused with a writer-context
+# violation instead of corrupting shared state.
+# AVUI-STA-004: mounted state mutates only on queue or scoped tasks.
 def test_queue_backend_and_mounted_state_share_writer_identity() -> None:
     application = Application("writer-check")
     backend = HeadlessBackend(HeadlessConfig(Size(20, 4)))

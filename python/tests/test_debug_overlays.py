@@ -191,6 +191,8 @@ def test_clamped_to_frame_and_bounded() -> None:
     )
 
 
+# Covers AVUI-REN-016: width anomalies are collected as bounded
+# per-frame records that mark leads, not continuation pairs.
 def test_width_anomaly_detection_marks_leads_not_pairs() -> None:
     canvas = Canvas(Size(6, 1))
     canvas.set_cell(Point(0, 0), Cell.wide_lead("世"))

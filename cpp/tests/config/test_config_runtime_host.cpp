@@ -1037,6 +1037,8 @@ TEST(ConfigRuntimeHost, RememberedApprovalsPersistReloadAndStayRevocable) {
               0);
 }
 
+// Covers AVUI-SER-020: the resumable session ID stays stable
+// across restarts and rotates only on explicit session.new.
 TEST(ConfigRuntimeHost,
      AgentSessionIdSurvivesRestartAndSessionNewRotatesIt) {
     RuntimeStateDirectory state;

@@ -1,4 +1,9 @@
-"""Deterministic conformance tests for the POSIX stdlib-curses Backend."""
+"""Deterministic conformance tests for the POSIX stdlib-curses Backend.
+
+First-tier curses conformance with real-PTY coverage (AVUI-PY-016), and
+the curses mechanics: single-window batched doupdate commits, bounded
+color-pair cache, nonblocking fd input, typed failures (AVUI-PY-019).
+"""
 
 from __future__ import annotations
 
@@ -380,6 +385,8 @@ def test_commit_failure_is_recoverable_then_escalates_without_false_success() ->
         close(backend, read_fd, write_fd)
 
 
+# Covers AVUI-BCK-012: evicting the bounded (fg, bg) color-pair
+# cache requests backend-neutral full damage of dependent cells.
 def test_color_pair_eviction_requests_backend_neutral_full_damage() -> None:
     backend, _api, read_fd, write_fd = initialized(max_color_pairs=1)
     try:
@@ -559,6 +566,11 @@ def test_async_wait_uses_fd_reader_and_does_not_block_ui_thread() -> None:
 
 
 @pytest.mark.skipif(not hasattr(signal, "SIGWINCH"), reason="POSIX signal only")
+# Covers AVUI-AGT-017: signal handlers only queue input and resize
+# events across the self-pipe seam, and shutdown restores the host's
+# exact handlers.
+# Covers AVUI-RUN-012 (POSIX half): signal handlers only queue
+# self-pipe bytes; all handling executes on the runtime queue.
 def test_signal_handlers_queue_controls_resize_and_restore_host_handlers() -> None:
     clock = VirtualClock()
     read_fd, write_fd = os.pipe()

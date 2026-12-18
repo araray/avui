@@ -1,7 +1,7 @@
 // Golden E2E (M3e): construct every baseline widget through the core
 // registry, mount the resulting real widget tree, run layout and the full
 // headless frame pipeline, and pin their representative rendering in one
-// compact display-list fixture.
+// compact display-list fixture (AVUI-ARCH-003 headless display-list pin).
 #include <gtest/gtest.h>
 
 #include <memory>

@@ -1,4 +1,9 @@
-"""MCP projection tests: tools, resources, prompts, pagination, hints."""
+"""MCP projection tests: tools, resources, prompts, pagination, hints.
+
+Every projected tool names exactly one catalog capability — no MCP-side
+operation, capability, or error code exists without a control-plane
+counterpart (AVUI-MCP-014).
+"""
 
 from __future__ import annotations
 

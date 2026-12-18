@@ -98,7 +98,7 @@ TEST(ThreadExecutor, ShutdownRejectsNewSubmissions) {
 TEST(ThreadExecutor, SubmissionHandleCancelsOnlyQueuedWork) {
     // AVUI-RUN-048: one typed handle removes its work while still queued;
     // a claimed or finished work refuses cancellation instead of pretending
-    // success (AVUI-ADR-0009: running threads are never force-stopped).
+    // success (ADR-0009: running threads are never force-stopped).
     ThreadExecutor exec(1, 4);
     std::mutex m;
     std::condition_variable cv;

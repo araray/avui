@@ -219,6 +219,7 @@ async def test_notify_from_a_worker_thread_routes_through_call_in_loop() -> None
         assert await task == 0
 
 
+# Covers AVUI-WID-059: typed single-shot show_dialog/show_dialog_async facades.
 def test_show_dialog_before_startup_fails_visibly() -> None:
     app, _clock = _compose()
     handle = app.show_dialog("Not ready", body="no tree yet", id="pre")

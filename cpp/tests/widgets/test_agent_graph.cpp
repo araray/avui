@@ -111,6 +111,9 @@ std::string widget_address(const tags::TaggableNode& node) {
     return dynamic_cast<const Widget&>(node).address();
 }
 
+// Covers AVUI-AGT-015: the native graph keeps the closed state set,
+// validated dependency edges, and tag-batch retry with per-target
+// capability checks.
 TEST(AgentGraphModel, PreservesHierarchyValidatesDagStatesAndBounds) {
     AgentGraphModel model;
     AgentGraphNode root = task("root", "Coordinator", AgentTaskState::Running);

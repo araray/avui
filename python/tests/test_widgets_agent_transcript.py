@@ -87,6 +87,9 @@ def test_model_enforces_metadata_status_retention_and_sanitization() -> None:
         )
 
 
+# Covers AVUI-AGT-005 and AVUI-AGT-021: chunks append exclusively
+# through the shared bounded token adapter, and a detected sequence gap
+# materializes an ordered INTERRUPTED-GAP marker block.
 def test_stream_coalesces_tokens_and_materializes_ordered_gap_blocks() -> None:
     model = AgentTranscriptModel()
     stream = AgentTranscriptStream(model, TranscriptRole.ASSISTANT, 2000, frame_ms=33)
@@ -402,6 +405,8 @@ def test_shutdown_exhausts_transcript_and_inherited_text_view_cleanup(
     assert view.lifecycle is Lifecycle.DISPOSED
 
 
+# Covers AVUI-AGT-001: agent widgets register through the ordinary
+# WidgetRegistry and construct from ordinary WidgetConfig.
 def test_agent_profile_registration_is_atomic_focusable_and_constructible() -> None:
     registry = WidgetRegistry()
     assert register_agent_profile_widgets(registry).ok

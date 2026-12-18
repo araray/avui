@@ -132,6 +132,7 @@ class Harness:
         )
 
 
+# Covers AVUI-PERF-003: targeted routing walks only the ancestor path.
 def test_capture_target_bubble_stop_and_final_flags() -> None:
     harness = Harness()
     order: list[str] = []
@@ -359,6 +360,9 @@ def test_keymap_default_unhandled_activation_repeat_and_emergency_order() -> Non
     assert not any("misbehaving" in item for item in harness.diagnostics)
 
 
+# Covers AVUI-RUN-011: a handler that recursively re-dispatches stays
+# bounded and an exception in one handler is contained — user callbacks
+# run without the router holding a lock across them.
 def test_handler_exception_and_recursive_dispatch_are_contained() -> None:
     harness = Harness(max_depth=4)
     second: list[bool] = []

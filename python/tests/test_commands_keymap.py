@@ -125,6 +125,8 @@ def test_interrupt_quit_and_diagnostics_defaults_are_rebindable() -> None:
     assert selected is not None and selected.command == "user.force"
 
 
+# Covers AVUI-AGT-017: chords rebind through the keymap layers with
+# conflict diagnostics, and the F10/F12 fallbacks stay reserved.
 def test_keymap_conflicts_exclusive_rows_tracking_and_emergencies() -> None:
     keymap = Keymap()
     first = binding(

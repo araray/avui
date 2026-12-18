@@ -15,6 +15,10 @@
 //     cpp/tests/plugins/test_plugin_registry_entry_corpus.cpp
 //     cpp/src/plugins/entry.cpp cpp/src/plugins/semver.cpp
 //     build-P3-scratch/libavui_core.a -lgtest -lgtest_main -pthread
+//
+// The explicit -std=c++17 link is the C++17-floor witness (AVUI-CPP-001):
+// core headers and libavui_core.a stay C++17-buildable, with newer
+// language facilities available only as gated optional extensions.
 #include <avui/plugins/entry.hpp>
 #include <avui/plugins/manager.hpp>
 #include <avui/plugins/registry.hpp>

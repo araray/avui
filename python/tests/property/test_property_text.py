@@ -1,7 +1,8 @@
 """Property tests for the text domain: graphemes, width, sanitize, UTF-8.
 
-Covers AVUI-TEST-003 / PY-030 property portion for text/grapheme/width/
-sanitization. Seeds, bounds, and replay instructions: see ``_harness``.
+Covers AVUI-TEST-003 / AVUI-PY-030 property portion for
+text/grapheme/width/sanitization. Seeds, bounds, and replay
+instructions: see ``_harness``.
 """
 
 from __future__ import annotations

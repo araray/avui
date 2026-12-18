@@ -1,4 +1,11 @@
-"""Stable public typing and headless test-support surface."""
+"""Stable public typing and headless test-support surface.
+
+The public test-support layer of AVUI-PY-030: HeadlessHarness drives
+the real Application with a virtual clock, provider doubles, frame
+history, and readable plain-text/display-list golden diffs.
+
+Harness clock and filesystem arrive as injected fakes (AVUI-PLG-018).
+"""
 
 from __future__ import annotations
 

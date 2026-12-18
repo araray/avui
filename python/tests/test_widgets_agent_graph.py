@@ -269,6 +269,8 @@ def test_widget_boundary_and_explicit_command_target_limit_are_structured() -> N
     ) == ()
 
 
+# Covers AVUI-AGT-015: nodes keep the closed state set with validated
+# dependency edges and bounds.
 def test_model_preserves_hierarchy_validates_dag_states_and_bounds() -> None:
     model = AgentGraphModel()
     root = replace_kind(
@@ -605,6 +607,8 @@ def test_shutdown_exhausts_graph_children_targets_and_observers_after_failures(
     assert view.task_target("late") is None
 
 
+# Covers AVUI-AGT-015: frozen tag batches reach task retry/cancel with
+# per-target capability checks.
 def test_frozen_tag_selection_batch_retry_uses_per_target_checks() -> None:
     clock = VirtualClock()
     app = Application("agent-batch", clock)

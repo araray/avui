@@ -141,6 +141,8 @@ def assert_state(provider: Provider, expected: ProviderState) -> None:
     assert provider.state is expected
 
 
+# Covers AVUI-PY-021: providers run in asyncio provider scopes off the
+# writer thread, with native async callables supported.
 def test_callable_runs_off_writer_and_supports_async_functions() -> None:
     application = Application("callable-async", VirtualClock())
     manager = ProviderManager(application)

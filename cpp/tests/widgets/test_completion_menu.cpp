@@ -1,4 +1,4 @@
-// Completion menu (WID-061): ChoiceSurface popup with bounded height and
+// Completion menu (AVUI-WID-061): ChoiceSurface popup with bounded height and
 // scrolling, consuming the shared completion service (WID-060).
 #include <gtest/gtest.h>
 

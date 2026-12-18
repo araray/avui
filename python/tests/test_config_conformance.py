@@ -1,4 +1,10 @@
-"""Shared C++/Python declarative conformance corpus (AVUI-CFG-006)."""
+"""Shared C++/Python declarative conformance corpus (AVUI-CFG-006).
+
+The ten-stage shared corpus replays with identical verdicts and codes —
+the Python loader-parity leg (AVUI-PY-022). Stage 1-5 cases pin the
+closed top-level section set (AVUI-CFG-007): schema and application
+required, every other section optional.
+"""
 
 from __future__ import annotations
 
