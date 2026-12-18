@@ -9,6 +9,7 @@
 
 #include <avui/core/address.hpp>
 #include <avui/runtime/application.hpp>
+#include <avui/text/sanitize.hpp>
 #include <avui/text/utf8.hpp>
 
 namespace avui::tags {
@@ -249,7 +250,7 @@ SelectionSet& SelectionManager::create(std::string id, std::string name,
 
     CompileResult compiled = compile_widget_targeting(query, &index_->types());
     if (!compiled.ok())
-        throw SelectionError(compile_failure(compiled));
+        throw SelectionError(text::sanitize(compile_failure(compiled)));
 
     const std::string address =
         "avui://app/" + encode_segment(app_->app_id()) + "/selection/" +

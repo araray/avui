@@ -625,6 +625,11 @@ public:
       return rpc_error(id, kInvalidParams, failure.what());
     } catch (const control::AdapterHostError &failure) {
       return rpc_error(id, kServerError, failure.what());
+    } catch (const avui::Error &failure) {
+      // Re-rooted domain errors (SessionError, ControlEnvelopeError, ...)
+      // were std::invalid_argument before the avui::Error re-rooting
+      // and answered kInvalidParams; keep that reply contract.
+      return rpc_error(id, kInvalidParams, failure.what());
     } catch (const std::invalid_argument &failure) {
       return rpc_error(id, kInvalidParams, failure.what());
     }

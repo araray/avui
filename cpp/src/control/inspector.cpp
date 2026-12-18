@@ -23,6 +23,7 @@
 #include <avui/style/theme.hpp>
 #include <avui/tags/index.hpp>
 #include <avui/tags/predicate.hpp>
+#include <avui/text/sanitize.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
 
@@ -737,10 +738,11 @@ InspectorSnapshot DevInspectorModel::node_views(std::string_view selected_id,
       compiled = tags::compile_query(text.substr(1), &sources_.tags->types());
     }
     if (!compiled.ok()) {
-      throw InspectorError("inspector tag query is invalid: " +
-                           (compiled.diagnostics.empty()
-                                ? std::string("invalid query")
-                                : compiled.diagnostics.front().message));
+      throw InspectorError(text::sanitize(
+          "inspector tag query is invalid: " +
+          (compiled.diagnostics.empty()
+               ? std::string("invalid query")
+               : compiled.diagnostics.front().message)));
     }
     matcher = &compiled.matcher.value();
     try {

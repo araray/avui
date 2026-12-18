@@ -875,6 +875,9 @@ void AuditSegmentStore::append(
     const std::vector<control::AuditRecord> &records) {
   try {
     impl_->append(records);
+  } catch (const control::AuditError &) {
+    throw; // record validation rethrew clean as std::invalid_argument
+           // before the avui::Error re-rooting; keep that.
   } catch (const std::invalid_argument &) {
     throw;
   } catch (...) {

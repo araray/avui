@@ -483,8 +483,24 @@ void TerminalStdioCapture::activate() {
     stderr_buf_.reset();
     try {
       throw;
-    } catch (const avui::Error &) {
-      throw;
+    } catch (const avui::Error &error) {
+      // Errors already scoped to the stdio capture domain keep their
+      // identity; every other failure — including the re-rooted runtime
+      // and backend errors, plain std::exception before the avui::Error
+      // re-rooting — surfaces as the structured capture failure.
+      const std::string_view code(error.code());
+      if (code == kStdioCaptureFailedCode ||
+          code == kStdioCaptureConflictCode) {
+        throw;
+      }
+      avui::Error::Options options;
+      options.code = std::string(kStdioCaptureFailedCode);
+      options.category = ErrorCategory::Io;
+      options.scope = ErrorScope::Backend;
+      options.remediation = std::string(kCaptureFailedRemediation);
+      throw avui::Error("stdio capture activation failed; the "
+                        "process streams were restored",
+                        options);
     } catch (const std::exception &) {
       avui::Error::Options options;
       options.code = std::string(kStdioCaptureFailedCode);

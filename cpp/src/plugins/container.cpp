@@ -1,4 +1,5 @@
 #include <avui/plugins/container.hpp>
+#include <avui/plugins/plugin_boundary.hpp>
 
 #include <algorithm>
 #include <sstream>
@@ -296,8 +297,18 @@ ServiceContainer::construct(const ServiceRegistration &registration,
   std::shared_ptr<void> instance;
   try {
     instance = registration.factory(resolver);
-  } catch (const Error &) {
-    throw; // already structured
+  } catch (const Error &error) {
+    if (std::string_view(error.code()) == kPluginErrorCode) {
+      throw; // already structured by the plugin hook boundary
+    }
+    // Re-rooted service-factory errors were plain std::exception before
+    // the avui::Error re-rooting and surfaced as the
+    // service-construction failure; keep that contract.
+    fail_service(
+        kServiceConstructionFailedCode.data(), "service factory failed",
+        nlohmann::json{{"service", registration.name},
+                       {"original.classification", typeid(error).name()}},
+        "Inspect the service factory failure cause.");
   } catch (const std::exception &error) {
     fail_service(
         kServiceConstructionFailedCode.data(), "service factory failed",

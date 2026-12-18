@@ -21,6 +21,7 @@
 #include <avui/tags/predicate.hpp>
 #include <avui/tags/selection.hpp>
 #include <avui/tags/tag.hpp>
+#include <avui/text/sanitize.hpp>
 #include <avui/widget/property.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -377,7 +378,7 @@ GroupOperations::resolve(std::string_view query) const {
 
     CompileResult compiled = compile_widget_targeting(query, &index->types());
     if (!compiled.ok())
-        throw GroupOperationError(query_failure(compiled));
+        throw GroupOperationError(text::sanitize(query_failure(compiled)));
 
     const QueryResult matched = index->query(*compiled.matcher);
     std::vector<Target> targets;

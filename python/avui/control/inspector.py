@@ -43,6 +43,7 @@ from avui.observability.telemetry_projection import (
 from avui.render import style_to_json
 from avui.runtime import Application
 from avui.tags import TagIndex, compile_query
+from avui.text.sanitize import sanitize
 from avui.widget import Widget, WidgetTree
 
 from .approval import ApprovalRegistry
@@ -920,7 +921,7 @@ class DevInspectorModel:
                 if compiled.diagnostics
                 else "invalid query"
             )
-            raise InspectorError(f"inspector tag query is invalid: {detail}")
+            raise InspectorError(sanitize(f"inspector tag query is invalid: {detail}"))
         return compiled.matcher
 
     @staticmethod

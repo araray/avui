@@ -13,6 +13,7 @@ import math
 from typing import Any, Final
 
 from avui.errors import ArgumentError, AvuiError, ValidationError
+from avui.text.sanitize import sanitize
 
 from .models import json_type_name
 from .regex_lite import BudgetRegex, RegexCompileError
@@ -190,7 +191,9 @@ class _Lexer:
                     escaped = source[self.position + 1]
                     if escaped not in escapes:
                         raise TransformCompileError(
-                            f"transform grammar: unknown escape '\\{escaped}'",
+                            sanitize(
+                                f"transform grammar: unknown escape '\\{escaped}'"
+                            ),
                             self.position,
                         )
                     value.append(escapes[escaped])

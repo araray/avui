@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <avui/text/sanitize.hpp>
 #include <avui/text/utf8.hpp>
 #include <avui/text/width.hpp>
 
@@ -626,8 +627,8 @@ class LinesParser final : public RecordParser {
         if (!pattern.empty()) {
             BudgetRegex::CompileError error;
             if (!BudgetRegex::compile(pattern, skip_pattern_, error)) {
-                throw ParserError("lines: skip_pattern does not compile: " +
-                                  error.message);
+                throw ParserError(text::sanitize(
+                    "lines: skip_pattern does not compile: " + error.message));
             }
             has_skip_pattern_ = true;
         }
@@ -1031,8 +1032,8 @@ class RegexParser final : public RecordParser {
             opt_int(o, "budget", 0, "regex")); // 0 → engine default
         BudgetRegex::CompileError error;
         if (!BudgetRegex::compile(pattern, regex_, error, multiline_)) {
-            throw ParserError("regex: pattern does not compile: " +
-                              error.message);
+            throw ParserError(text::sanitize(
+                "regex: pattern does not compile: " + error.message));
         }
     }
 

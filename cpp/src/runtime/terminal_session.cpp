@@ -5,6 +5,7 @@
 #include <utility>
 
 #include <avui/core/error.hpp>
+#include <avui/text/sanitize.hpp>
 
 namespace avui {
 
@@ -65,7 +66,9 @@ const char* exception_type_name(const std::exception& error) {
     if (cause_type != nullptr) {
         options.causes = {ErrorCause{cause_type, message}};
     }
-    throw Error(message, options);
+    // The underlying message may carry raw control bytes; sanitize so the
+    // wrap itself can never fail to raise.
+    throw Error(text::sanitize(message), options);
 }
 
 } // namespace
@@ -195,8 +198,17 @@ void TerminalSession::acquire(Runtime& runtime, TerminalOptions options) {
 
         try {
             std::rethrow_exception(failure);
-        } catch (const Error&) {
-            throw;
+        } catch (const Error& error) {
+            // Errors already scoped to the terminal domain keep their
+            // identity; every other failure — including the re-rooted
+            // runtime/backend/session errors, plain std::exception before
+            // the avui::Error re-rooting — surfaces as the structured
+            // acquisition failure with its cause attached.
+            if (error.code().rfind("terminal.", 0) == 0) {
+                throw;
+            }
+            throw_acquisition_failed(error.what(),
+                                     exception_type_name(error));
         } catch (const std::exception& error) {
             throw_acquisition_failed(error.what(),
                                      exception_type_name(error));

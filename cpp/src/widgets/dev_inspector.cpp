@@ -7,6 +7,7 @@
 #include <avui/core/state.hpp>
 #include <avui/render/canvas.hpp>
 #include <avui/tags/predicate.hpp>
+#include <avui/text/sanitize.hpp>
 #include <avui/text/width.hpp>
 
 #include <algorithm>
@@ -53,10 +54,11 @@ std::string check_query(const std::string &value) {
       !value.empty() && value.front() == '@' ? value.substr(1) : value;
   const tags::CompileResult compiled = tags::compile_query(text, nullptr);
   if (!compiled.ok()) {
-    throw PropertyError("dev-inspector.filter: invalid tag query: " +
-                        (compiled.diagnostics.empty()
-                             ? std::string("invalid query")
-                             : compiled.diagnostics.front().message));
+    throw PropertyError(
+        text::sanitize("dev-inspector.filter: invalid tag query: " +
+                       (compiled.diagnostics.empty()
+                            ? std::string("invalid query")
+                            : compiled.diagnostics.front().message)));
   }
   return value;
 }
