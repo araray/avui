@@ -6,7 +6,7 @@ Result: **PASS** — 63 finding(s), 63 accepted by explicit data exceptions, 0 u
 
 ## Corpus
 
-Master set `docs/specs`: 17 files, 772 five-field requirement rows, 772 unique canonical IDs, 772 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
+Master set `docs/specs`: 17 files, 798 five-field requirement rows, 798 unique canonical IDs, 798 matrix rows. Chapter 03 is the language-neutral architecture and chapters 11/12 the exactly-two implementation realizations (AVUI-ARCH-001 structural evidence); file 16 allocates no requirement IDs.
 
 | file | chapter | title |
 |---|---|---|
@@ -159,15 +159,15 @@ None. The audit passes on the current corpus.
 | PLG | 28 | 001 | 028 | true | — |
 | PORT | 14 | 001 | 014 | true | — |
 | PY | 30 | 001 | 030 | true | — |
-| REL | 15 | 001 | 015 | true | — |
+| REL | 20 | 001 | 020 | true | — |
 | REN | 16 | 001 | 016 | true | — |
 | RUN | 58 | 001 | 058 | true | — |
-| SEC | 25 | 001 | 025 | true | — |
+| SEC | 27 | 001 | 027 | true | — |
 | SER | 29 | 001 | 029 | true | — |
 | STA | 6 | 001 | 006 | true | — |
 | STY | 17 | 001 | 017 | true | — |
 | TAG | 26 | 001 | 026 | true | — |
-| TEST | 40 | 001 | 040 | true | — |
+| TEST | 59 | 001 | 059 | true | — |
 | TXT | 14 | 001 | 014 | true | — |
 | WID | 44 | 001 | 069 | false | 037..043; 046..055; 057..057; 062..068 |
 

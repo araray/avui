@@ -256,10 +256,12 @@ def test_current_corpus_inventory() -> None:
     # DOM/RUN/CMD/FOC/WID rows of the R4 wave-end ratification, and the 20
     # OBS/WID rows of the R5 wave-end ratification, and the 19 rows of the
     # R6 wave-end ratification (15 BCK/PORT/RUN engineering + the four
-    # Phase-A formalizations).
-    assert ledger["summary"]["requirements"] == 772
-    assert ledger["summary"]["unique_ids"] == 772
-    assert ledger["summary"]["matrix_rows"] == 772
+    # Phase-A formalizations), and the 26 rows of the R7 wave-end
+    # ratification (19 TEST harness/goldens/devtools rows incl. the
+    # pre-landed TEST-043, plus REL-016..020/SEC-026/027 from DESIGN 21).
+    assert ledger["summary"]["requirements"] == 798
+    assert ledger["summary"]["unique_ids"] == 798
+    assert ledger["summary"]["matrix_rows"] == 798
     ids = [r["id"] for r in ledger["requirements"]]
     assert len(ids) == len(set(ids))
     assert "AVUI-DOC-001" in ids and "AVUI-TEST-037" in ids
