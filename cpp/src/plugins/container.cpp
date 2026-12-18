@@ -298,8 +298,10 @@ ServiceContainer::construct(const ServiceRegistration &registration,
   try {
     instance = registration.factory(resolver);
   } catch (const Error &error) {
-    if (std::string_view(error.code()) == kPluginErrorCode) {
-      throw; // already structured by the plugin hook boundary
+    const std::string_view code(error.code());
+    if (code == kPluginErrorCode ||
+        code.rfind("capability.service.", 0) == 0) {
+      throw; // plugin-boundary and container-scoped errors keep identity
     }
     // Re-rooted service-factory errors were plain std::exception before
     // the avui::Error re-rooting and surfaced as the
