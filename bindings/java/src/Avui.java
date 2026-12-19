@@ -112,7 +112,7 @@ public final class Avui {
         JAVA_INT.withName("thread"),
         MemoryLayout.paddingLayout(4));
 
-    /* --- the 22 downcalls of the manifest --- */
+    /* --- the 23 downcalls of the manifest --- */
     private static final MethodHandle ABI_VERSION_DOWN =
         dc("avui_abi_version", FunctionDescriptor.of(JAVA_INT));
     private static final MethodHandle ALLOC =
@@ -165,6 +165,10 @@ public final class Avui {
     private static final MethodHandle TERMINAL_ACQUIRE =
         dc("avui_terminal_acquire",
             FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    private static final MethodHandle SESSION_RESIZE =
+        dc("avui_session_resize",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT,
+                ADDRESS, ADDRESS, ADDRESS));
     private static final MethodHandle SESSION_RELEASE =
         dc("avui_session_release", FunctionDescriptor.ofVoid(ADDRESS));
     private static final MethodHandle SESSION_DESTROY =
@@ -472,6 +476,13 @@ public final class Avui {
                                     MemorySegment out, MemorySegment err)
             throws Throwable {
         return (int) TERMINAL_ACQUIRE.invoke(rt, opts, out, err);
+    }
+
+    public static int sessionResize(MemorySegment session, int cols, int rows,
+                                  MemorySegment outCols, MemorySegment outRows,
+                                  MemorySegment err) throws Throwable {
+        return (int) SESSION_RESIZE.invoke(session, cols, rows, outCols,
+            outRows, err);
     }
 
     public static void sessionRelease(MemorySegment session) throws Throwable {

@@ -4,8 +4,10 @@
  * Acquires the deterministic in-memory headless backend at an explicit
  * size with an explicit input-mode bit set, proves the busy-runtime
  * double-acquisition failure (structured "terminal.already_acquired"),
- * then exercises release idempotency and the exactly-once session
- * destruction, ending child-before-parent. */
+ * then exercises release idempotency, re-acquisition after release
+ * (fresh application lifecycle), host-driven resize with the effective
+ * size reported back, and the exactly-once session destruction, ending
+ * child-before-parent. */
 import java.nio.charset.StandardCharsets;
 import java.lang.foreign.MemorySegment;
 
@@ -72,8 +74,38 @@ public final class HeadlessTerminal {
         Avui.sessionRelease(session);
         say("release ok idempotent");
 
+        /* Re-acquisition after release starts a fresh application lifecycle
+         * (the released lifecycle stays terminated). */
+        check(Avui.terminalAcquire(rt, term, sessOut, err) == Avui.STATUS_OK,
+            "re-acquire == OK");
+        session = Avui.readPtr(sessOut);
+        check(!Avui.isNull(session), "session re-acquired");
+        say("re-acquire ok after release");
+
+        /* Host-driven resize through the session's backend, reported back. */
+        MemorySegment colsOut = Avui.outSlot(4);
+        MemorySegment rowsOut = Avui.outSlot(4);
+        check(Avui.sessionResize(session, 100, 30, colsOut, rowsOut, err)
+            == Avui.STATUS_OK, "resize == OK");
+        check(Avui.readInt(colsOut) == 100 && Avui.readInt(rowsOut) == 30,
+            "cols == 100 && rows == 30");
+        say("resize ok " + Avui.readInt(colsOut) + "x" + Avui.readInt(rowsOut)
+            + " reported");
+
+        check(Avui.sessionResize(session, 0, 30, colsOut, rowsOut, err)
+            == Avui.STATUS_INVALID_ARGUMENT, "resize zero == INVALID_ARGUMENT");
+        say("resize zero rejected invalid-argument");
+
+        Avui.sessionRelease(session);
+        say("release ok re-acquired");
+
+        check(Avui.sessionResize(session, 100, 30, colsOut, rowsOut, err)
+            == Avui.STATUS_ERROR, "resize released == ERROR");
+        check(Avui.codeStringIs(err, "terminal.not_acquired"),
+            "code_string == terminal.not_acquired");
+        say("resize released rejected terminal.not_acquired");
         Avui.sessionDestroy(session);
-        say("destroy ok session");
+        say("destroy ok session re-acquired");
 
         Avui.runtimeDestroy(rt);
 

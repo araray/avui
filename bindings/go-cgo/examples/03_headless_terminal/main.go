@@ -4,8 +4,10 @@
 // Acquires the deterministic in-memory headless backend at an explicit
 // size with an explicit input-mode bit set, proves the busy-runtime
 // double-acquisition failure (structured "terminal.already_acquired"),
-// then exercises release idempotency and the exactly-once session
-// destruction, ending child-before-parent.
+// then exercises release idempotency, re-acquisition after release
+// (fresh application lifecycle), host-driven resize with the effective
+// size reported back, and the exactly-once session destruction, ending
+// child-before-parent.
 //
 // Run from bindings/go-cgo:
 //
@@ -87,17 +89,56 @@ func main() {
 	}
 	fmt.Println("double-acquire ok error=terminal.already_acquired")
 
-	// Release is idempotent; the handle stays valid for Close. That the
-	// session still closes cleanly after two releases is the proof the
-	// handle survived both.
+	// Release is idempotent; the handle stays valid for the re-acquire
+	// below and for Close.
 	check(s != nil, "session handle live at release")
 	s.Release()
 	fmt.Println("release ok")
 	s.Release()
 	fmt.Println("release ok idempotent")
 
+	// Re-acquisition after release starts a fresh application lifecycle
+	// (the released lifecycle stays terminated). The first Session value
+	// stays runtime-tracked and is destroyed by Runtime.Close.
+	s, err = rt.AcquireTerminal(opts)
+	check(err == nil, "re-acquire after release")
+	check(s != nil, "re-acquired session handle")
+	if s == nil {
+		bail()
+	}
+	fmt.Println("re-acquire ok after release")
+
+	// Host-driven resize through the session's backend, reported back.
+	cols, rows, rerr := s.Resize(100, 30)
+	check(rerr == nil, "resize live session")
+	check(cols == 100 && rows == 30, "resize must report the effective size")
+	fmt.Printf("resize ok %dx%d reported\n", cols, rows)
+
+	// Zero columns or rows are a boundary contract violation.
+	_, _, rerr = s.Resize(0, 30)
+	var zerr *avui.Error
+	check(errors.As(rerr, &zerr), "zero resize must fail structured")
+	if zerr != nil {
+		check(zerr.Status == avui.StatusInvalidArgument, "zero-resize status")
+	}
+	fmt.Println("resize zero rejected invalid-argument")
+
+	s.Release()
+	fmt.Println("release ok re-acquired")
+
+	// The released (but not destroyed) handle fails resize structured.
+	_, _, rerr = s.Resize(100, 30)
+	var nerr *avui.Error
+	check(errors.As(rerr, &nerr), "released resize must fail structured")
+	if nerr != nil {
+		check(nerr.Status == avui.StatusError, "not-acquired status")
+		check(nerr.Category == avui.CategoryRuntime, "not-acquired category")
+		check(nerr.CodeString == "terminal.not_acquired", "not-acquired code")
+	}
+	fmt.Println("resize released rejected terminal.not_acquired")
+
 	check(s.Close() == nil, "session destroy")
-	fmt.Println("destroy ok session")
+	fmt.Println("destroy ok session re-acquired")
 
 	check(rt.Close() == nil, "runtime close")
 

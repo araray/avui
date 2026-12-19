@@ -6,14 +6,17 @@
  * in-memory headless backend at an explicit size with an explicit
  * input-mode bit set, proves the busy-runtime double-acquisition
  * failure (structured "terminal.already_acquired"), then exercises
- * release idempotency and the exactly-once session destruction,
- * ending child-before-parent.
+ * release idempotency, re-acquisition after release (fresh
+ * application lifecycle), host-driven resize with the effective size
+ * reported back, and the exactly-once session destruction, ending
+ * child-before-parent.
  */
 import {
   AVUI_INPUT_MODE_BRACKETED_PASTE, AVUI_INPUT_MODE_FOCUS_EVENTS,
-  AVUI_INPUT_MODE_MOUSE_SGR1006, AVUI_STATUS_ERROR, AVUI_STATUS_OK,
+  AVUI_INPUT_MODE_MOUSE_SGR1006, AVUI_STATUS_ERROR,
+  AVUI_STATUS_INVALID_ARGUMENT, AVUI_STATUS_OK,
   errorCodeString, expect, f, isNull, newError, newRuntimeOptions,
-  newTerminalOptions, out64, report, runExample, strPtr,
+  newTerminalOptions, out32, out64, report, runExample, strPtr,
   terminalOptionsFlags, terminalOptionsHeight, terminalOptionsWidth,
 } from '../avui_ffi.ts';
 
@@ -83,8 +86,39 @@ runExample('03_headless_terminal', (): void => {
   f.sessionRelease(session);
   report('release ok idempotent');
 
+  /* Re-acquisition after release starts a fresh application lifecycle
+   * (the released lifecycle stays terminated). */
+  const again = out64();
+  expect(f.terminalAcquire(rt, term, again, err) === AVUI_STATUS_OK,
+         'avui_terminal_acquire(rt, &term, &session, &err) == AVUI_STATUS_OK');
+  session = again[0];
+  expect(!isNull(session), 'session != NULL');
+  report('re-acquire ok after release');
+
+  /* Host-driven resize through the session's backend, reported back. */
+  const cols = out32();
+  const rows = out32();
+  expect(f.sessionResize(session, 100, 30, cols, rows, err) === AVUI_STATUS_OK,
+         'avui_session_resize(session, 100, 30, &cols, &rows, &err) == AVUI_STATUS_OK');
+  expect(cols[0] === 100 && rows[0] === 30, 'cols == 100u && rows == 30u');
+  report(`resize ok ${cols[0]}x${rows[0]} reported`);
+
+  expect(f.sessionResize(session, 0, 30, cols, rows, err)
+         === AVUI_STATUS_INVALID_ARGUMENT,
+         'avui_session_resize(session, 0, 30, &cols, &rows, &err) == AVUI_STATUS_INVALID_ARGUMENT');
+  report('resize zero rejected invalid-argument');
+
+  f.sessionRelease(session);
+  report('release ok re-acquired');
+
+  expect(f.sessionResize(session, 100, 30, cols, rows, err) === AVUI_STATUS_ERROR,
+         'avui_session_resize(session, 100, 30, &cols, &rows, &err) == AVUI_STATUS_ERROR');
+  expect(errorCodeString(err) === 'terminal.not_acquired',
+         'err.code_string == "terminal.not_acquired"');
+  report('resize released rejected terminal.not_acquired');
+
   f.sessionDestroy(session); session = 0n;
-  report('destroy ok session');
+  report('destroy ok session re-acquired');
 
   f.runtimeDestroy(rt); rt = 0n;
 

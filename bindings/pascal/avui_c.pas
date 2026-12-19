@@ -3,7 +3,7 @@ unit avui_c;
 { Free Pascal binding of the avui_c C ABI facade (AVUI-ABI-001..010):
   * headers: cpp/include/avui/c/ - avui_c.h, error.h, export.h,
   *   runtime.h, version.h
-  * symbol manifest: cpp/abi/avui_c_abi.json (22 functions, pure C surface)
+  * symbol manifest: cpp/abi/avui_c_abi.json (23 functions, pure C surface)
   *
   * The C headers are the source of truth; every record below is a packed
   * record with explicit padding bytes so the field offsets match the C
@@ -232,6 +232,10 @@ function avui_terminal_acquire(rt: TAvuiRuntimeHandle;
   opts: PAvuiTerminalOptions; var session: TAvuiSessionHandle;
   err: PAvuiError): TAvuiStatus; cdecl;
   external 'avui_c' name 'avui_terminal_acquire';
+function avui_session_resize(s: TAvuiSessionHandle; cols: cuint32;
+  rows: cuint32; out_cols: PCuInt32; out_rows: PCuInt32;
+  err: PAvuiError): TAvuiStatus; cdecl;
+  external 'avui_c' name 'avui_session_resize';
 procedure avui_session_release(s: TAvuiSessionHandle); cdecl;
   external 'avui_c' name 'avui_session_release';
 procedure avui_session_destroy(s: TAvuiSessionHandle); cdecl;

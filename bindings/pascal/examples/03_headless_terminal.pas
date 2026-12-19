@@ -6,8 +6,10 @@ program headless_terminal;
   * Acquires the deterministic in-memory headless backend at an explicit
   * size with an explicit input-mode bit set, proves the busy-runtime
   * double-acquisition failure (structured "terminal.already_acquired"),
-  * then exercises release idempotency and the exactly-once session
-  * destruction, ending child-before-parent. }
+  * then exercises release idempotency, re-acquisition after release
+  * (fresh application lifecycle), host-driven resize with the effective
+  * size reported back, and the exactly-once session destruction, ending
+  * child-before-parent. }
 
 {$mode objfpc}{$H+}
 
@@ -36,6 +38,7 @@ end;
 const
   APP_ID = 'avui-examples/headless-terminal';
   ALREADY_ACQUIRED_CODE = 'terminal.already_acquired';
+  NOT_ACQUIRED_CODE = 'terminal.not_acquired';
 
 var
   opts: TAvuiRuntimeOptions;
@@ -43,6 +46,7 @@ var
   err: TAvuiError;
   rt: TAvuiRuntimeHandle;
   session, second: TAvuiSessionHandle;
+  cols, rows: cuint32;
 
 begin
   AvuiRuntimeOptionsInit(opts);
@@ -93,8 +97,39 @@ begin
   avui_session_release(session);
   WriteLn('release ok idempotent');
 
+  { Re-acquisition after release starts a fresh application lifecycle
+    (the released lifecycle stays terminated). }
+  Check(avui_terminal_acquire(rt, @term, session, @err) = AVUI_STATUS_OK,
+    're-acquire after release');
+  Check(session <> nil, 're-acquired session handle non-null');
+  WriteLn('re-acquire ok after release');
+
+  { Host-driven resize through the session's backend, reported back. }
+  cols := 0;
+  rows := 0;
+  Check(avui_session_resize(session, 100, 30, @cols, @rows, @err)
+    = AVUI_STATUS_OK, 'avui_session_resize');
+  Check((cols = 100) and (rows = 30), 'resize reported effective size');
+  WriteLn('resize ok ', cols, 'x', rows, ' reported');
+
+  Check(avui_session_resize(session, 0, 30, @cols, @rows, @err)
+    = AVUI_STATUS_INVALID_ARGUMENT, 'resize zero rejected');
+  WriteLn('resize zero rejected invalid-argument');
+
+  avui_session_release(session);
+  WriteLn('release ok re-acquired');
+
+  { The released-but-not-destroyed session rejects resize structured. }
+  Check(avui_session_resize(session, 100, 30, @cols, @rows, @err)
+    = AVUI_STATUS_ERROR, 'resize on released session fails');
+  Check(err.code_string <> nil, 'not_acquired code_string present');
+  Check(err.code_string_len = csize_t(Length(NOT_ACQUIRED_CODE)),
+    'not_acquired code_string length');
+  Check(BufToStr(err.code_string, err.code_string_len) = NOT_ACQUIRED_CODE,
+    'not_acquired code_string value');
+  WriteLn('resize released rejected terminal.not_acquired');
   avui_session_destroy(session);
-  WriteLn('destroy ok session');
+  WriteLn('destroy ok session re-acquired');
 
   avui_runtime_destroy(rt);
 

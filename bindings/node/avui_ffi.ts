@@ -2,7 +2,7 @@
  *
  * Loads the staged libavui_c.so (bindings/.native; the library's $ORIGIN
  * runpath resolves the sibling core libraries) and binds the full
- * 22-function manifest of cpp/abi/avui_c_abi.json.
+ * 23-function manifest of cpp/abi/avui_c_abi.json.
  *
  * node:ffi has no malloc, so every struct that must outlive the call that
  * reads it is allocated with the ABI's own avui_alloc()/avui_free() pair
@@ -67,7 +67,7 @@ export const AVUI_RUNTIME_OPTIONS_T_SIZE = 64;
 export const AVUI_TERMINAL_OPTIONS_T_SIZE = 40;
 export const AVUI_EVENT_SUBSCRIPTION_T_SIZE = 48;
 
-/* --- library load and the 22-function manifest --- */
+/* --- library load and the 23-function manifest --- */
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SO_PATH = join(here, '..', '.native', 'libavui_c.so');
@@ -106,6 +106,7 @@ export const f = {
   offEvent: bind('avui_off_event', { return: 'int32', arguments: ['pointer', 'pointer', 'pointer', 'pointer'] }),
   appEmitEvent: bind('avui_app_emit_event', { return: 'int32', arguments: ['pointer', 'string', 'uint64', 'pointer'] }),
   terminalAcquire: bind('avui_terminal_acquire', { return: 'int32', arguments: ['pointer', 'pointer', 'pointer', 'pointer'] }),
+  sessionResize: bind('avui_session_resize', { return: 'int32', arguments: ['pointer', 'uint32', 'uint32', 'pointer', 'pointer', 'pointer'] }),
   sessionRelease: bind('avui_session_release', { arguments: ['pointer'] }),
   sessionDestroy: bind('avui_session_destroy', { arguments: ['pointer'] }),
 } as Record<string, (...args: unknown[]) => unknown> as {
@@ -129,6 +130,7 @@ export const f = {
   offEvent: (app: bigint, fn: bigint, userData: bigint, err: bigint) => number;
   appEmitEvent: (app: bigint, event: string, eventLen: bigint, err: bigint) => number;
   terminalAcquire: (rt: bigint, opts: bigint, out: unknown, err: bigint) => number;
+  sessionResize: (s: bigint, cols: number, rows: number, outCols: unknown, outRows: unknown, err: bigint) => number;
   sessionRelease: (s: bigint) => void;
   sessionDestroy: (s: bigint) => void;
 };

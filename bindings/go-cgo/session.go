@@ -55,7 +55,9 @@ func finalizeSession(s *Session) {
 // AcquireTerminal acquires the terminal through the runtime's backend (or
 // the headless backend when requested) and binds the calling thread as the
 // UI writer. A second acquisition on a busy runtime fails with the
-// structured "terminal.already_acquired" error.
+// structured "terminal.already_acquired" error. After a Release (and
+// before Close), acquisition succeeds again and starts a fresh application
+// lifecycle; the released lifecycle stays terminated.
 func (r *Runtime) AcquireTerminal(opts *TerminalOptions) (*Session, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -96,6 +98,21 @@ func (s *Session) Release() {
 		return
 	}
 	cSessionRelease(s.h)
+}
+
+// Resize host-resizes the live terminal through the session's backend and
+// returns the effective post-resize cell dimensions; the runtime settles
+// the matching view.resized notification before returning. Zero columns or
+// rows fail with StatusInvalidArgument; a released (but not destroyed)
+// session fails with the structured "terminal.not_acquired" error. Call it
+// from the UI thread.
+func (s *Session) Resize(cols, rows uint32) (uint32, uint32, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.h == nil {
+		return 0, 0, ErrClosed
+	}
+	return cSessionResize(s.h, cols, rows)
 }
 
 // Close releases (if needed) and destroys the session handle. Idempotent; a

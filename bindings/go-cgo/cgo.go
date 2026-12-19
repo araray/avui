@@ -281,6 +281,19 @@ func cTerminalAcquire(rt cRuntime, o *cTerminalOptions) (cSession, error) {
 	return h, nil
 }
 
+// cSessionResize host-resizes through the session's backend. The Go binding
+// always wants the effective size, so the out pointers are never NULL.
+func cSessionResize(h cSession, cols, rows uint32) (uint32, uint32, error) {
+	cerr := newCError()
+	var outCols, outRows C.uint32_t
+	st := C.avui_session_resize(h, C.uint32_t(cols), C.uint32_t(rows),
+		&outCols, &outRows, &cerr)
+	if st != C.AVUI_STATUS_OK {
+		return 0, 0, extractError(st, &cerr)
+	}
+	return uint32(outCols), uint32(outRows), nil
+}
+
 func cSessionRelease(h cSession) { C.avui_session_release(h) }
 
 func cSessionDestroy(h cSession) { C.avui_session_destroy(h) }
