@@ -248,5 +248,128 @@ TEST_F(WiringFixture, ReducedMotionFlowsIntoLayoutContext_TXT007) {
     EXPECT_TRUE(overflow.ellipsis_x);
 }
 
+TEST_F(WiringFixture, SetLayoutRootRejectsUnpairedArguments) {
+    auto root_owner = std::make_unique<WiredLabel>("root", "text", nullptr);
+    WiredLabel& root = *root_owner;
+    pipeline.set_layout_root(&root, &layout);
+    pipeline.mount("root", std::move(root_owner));
+    ASSERT_TRUE(pipeline.render_frame().has_value());
+    ASSERT_FALSE(pipeline.damage_pending());
+
+    // One-null-one-not is rejected before any state changes.
+    EXPECT_THROW(pipeline.set_layout_root(&root, nullptr),
+                 std::invalid_argument);
+    EXPECT_THROW(pipeline.set_layout_root(nullptr, &layout),
+                 std::invalid_argument);
+    EXPECT_EQ(pipeline.layout_root(), &root);
+    EXPECT_EQ(pipeline.layout_engine(), &layout);
+    EXPECT_FALSE(pipeline.damage_pending());
+
+    // Detach is the one paired-null form.
+    pipeline.set_layout_root(nullptr, nullptr);
+    EXPECT_EQ(pipeline.layout_root(), nullptr);
+    EXPECT_EQ(pipeline.layout_engine(), nullptr);
+
+    // The matcher validates its expected pair with the same rule.
+    EXPECT_THROW(pipeline.replace_layout_root_if(&root, nullptr, nullptr,
+                                                 nullptr),
+                 std::invalid_argument);
+    EXPECT_THROW(pipeline.replace_layout_root_if(nullptr, &layout, &root,
+                                                 &layout),
+                 std::invalid_argument);
+}
+
+TEST_F(WiringFixture, SetLayoutRootSamePairIsNoOp) {
+    auto root_owner = std::make_unique<WiredLabel>("root", "text", nullptr);
+    WiredLabel& root = *root_owner;
+    pipeline.set_layout_root(&root, &layout);
+    pipeline.mount("root", std::move(root_owner));
+    ASSERT_TRUE(pipeline.render_frame().has_value());
+    ASSERT_FALSE(pipeline.damage_pending());
+    ASSERT_EQ(pipeline.layout_recorder().records().size(), 1u);
+
+    // Re-asserting the attached pair touches nothing: no fresh damage, the
+    // frame's inspection record survives, and the pipeline stays idle.
+    pipeline.set_layout_root(&root, &layout);
+    EXPECT_EQ(pipeline.layout_root(), &root);
+    EXPECT_EQ(pipeline.layout_engine(), &layout);
+    EXPECT_FALSE(pipeline.damage_pending());
+    ASSERT_EQ(pipeline.layout_recorder().records().size(), 1u);
+
+    clock.advance_ms(34);
+    EXPECT_FALSE(pipeline.render_frame().has_value());
+}
+
+TEST_F(WiringFixture, FreshAttachResetsSettleStateAndPromotesFullDamage) {
+    auto first_owner = std::make_unique<WiredLabel>("first", "one", nullptr);
+    WiredLabel& first = *first_owner;
+    auto second_owner = std::make_unique<WiredLabel>("second", "two", nullptr);
+    WiredLabel& second = *second_owner;
+
+    pipeline.set_layout_root(&first, &layout);
+    pipeline.mount("first", std::move(first_owner));
+    ASSERT_TRUE(pipeline.render_frame().has_value());
+    ASSERT_FALSE(pipeline.damage_pending());
+    ASSERT_EQ(pipeline.layout_recorder().records().size(), 1u);
+    EXPECT_EQ(pipeline.layout_recorder().records().front().node_id, "first");
+    EXPECT_EQ(pipeline.layout_recorder().records().front().cause,
+              layout::InvalidationCause::Initial);
+
+    // Wiring a different pair resets the settle bookkeeping and promotes a
+    // full frame: the swapped tree must measure/arrange/paint from scratch.
+    clock.advance_ms(34);
+    pipeline.set_layout_root(&second, &layout);
+    EXPECT_EQ(pipeline.layout_root(), &second);
+    EXPECT_EQ(pipeline.layout_engine(), &layout);
+    EXPECT_TRUE(pipeline.damage_pending());
+    EXPECT_TRUE(pipeline.layout_recorder().records().empty());
+
+    ASSERT_TRUE(pipeline.render_frame().has_value());
+    ASSERT_EQ(pipeline.layout_recorder().records().size(), 1u);
+    EXPECT_EQ(pipeline.layout_recorder().records().front().node_id, "second");
+    // ran-once was reset: the swapped frame re-runs layout with the Initial
+    // cause instead of ContentChange.
+    EXPECT_EQ(pipeline.layout_recorder().records().front().cause,
+              layout::InvalidationCause::Initial);
+}
+
+TEST_F(WiringFixture, ReplaceLayoutRootIfSwapsOnlyMatchingPair) {
+    auto first_owner = std::make_unique<WiredLabel>("first", "one", nullptr);
+    WiredLabel& first = *first_owner;
+    auto second_owner = std::make_unique<WiredLabel>("second", "two", nullptr);
+    WiredLabel& second = *second_owner;
+
+    pipeline.set_layout_root(&first, &layout);
+    pipeline.mount("first", std::move(first_owner));
+    ASSERT_TRUE(pipeline.render_frame().has_value());
+    ASSERT_FALSE(pipeline.damage_pending());
+    ASSERT_EQ(pipeline.layout_recorder().records().size(), 1u);
+
+    // Expected pair does not match the attached one: no swap, no reset.
+    EXPECT_FALSE(pipeline.replace_layout_root_if(&second, &layout, &second,
+                                                 &layout));
+    EXPECT_EQ(pipeline.layout_root(), &first);
+    EXPECT_FALSE(pipeline.damage_pending());
+    ASSERT_EQ(pipeline.layout_recorder().records().size(), 1u);
+
+    // Matching expected pair: the swap goes through set_layout_root, so it
+    // promotes full damage for the replacement tree.
+    clock.advance_ms(34);
+    EXPECT_TRUE(pipeline.replace_layout_root_if(&first, &layout, &second,
+                                                &layout));
+    EXPECT_EQ(pipeline.layout_root(), &second);
+    EXPECT_EQ(pipeline.layout_engine(), &layout);
+    EXPECT_TRUE(pipeline.damage_pending());
+    EXPECT_TRUE(pipeline.layout_recorder().records().empty());
+    ASSERT_TRUE(pipeline.render_frame().has_value());
+
+    // A matcher hit whose replacement equals the current pair is a no-op
+    // swap that still reports success.
+    EXPECT_FALSE(pipeline.damage_pending());
+    EXPECT_TRUE(pipeline.replace_layout_root_if(&second, &layout, &second,
+                                                 &layout));
+    EXPECT_FALSE(pipeline.damage_pending());
+}
+
 } // namespace
 } // namespace avui::render::test

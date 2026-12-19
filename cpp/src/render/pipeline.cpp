@@ -123,6 +123,7 @@ bool FramePipeline::unmount(const std::string& id) {
                 layout_root_ = nullptr;
                 layout_engine_ = nullptr;
                 layout_ran_once_ = false;
+                layout_recorder_.clear();
             }
             PendingUnmount pending{id, it->node, it->overlay,
                                      it->last_overlay_damage};
@@ -144,6 +145,7 @@ bool FramePipeline::unmount(const std::string& id) {
                 layout_root_ = nullptr;
                 layout_engine_ = nullptr;
                 layout_ran_once_ = false;
+                layout_recorder_.clear();
             }
             pending_mounts_.erase(it);
             return true;

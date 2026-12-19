@@ -256,10 +256,49 @@ class FramePipeline {
     // per-node full-viewport measure/arrange. The engine's own min_size gate
     // should be disabled (Config::min_size = std::nullopt) — the pipeline's
     // PipelineConfig::min_size owns the too-small fallback presentation.
+    //
+    // Root and engine attach and detach together (both null = detach).
+    // Wiring a different pair — or detaching — resets the settle
+    // bookkeeping (ran-once state and the inspection recorder) and promotes
+    // full-frame damage so the new tree paints from scratch; re-asserting
+    // the current pair is a no-op (Python parity, avui.render.pipeline).
     void set_layout_root(layout::LayoutNode* root,
                          layout::LayoutEngine* engine) {
+        if ((root == nullptr) != (engine == nullptr)) {
+            throw std::invalid_argument(
+                "layout root and engine must be attached together");
+        }
+        if (root == layout_root_ && engine == layout_engine_) {
+            return;
+        }
         layout_root_ = root;
         layout_engine_ = engine;
+        layout_ran_once_ = false;
+        layout_recorder_.clear();
+        pending_damage_.promote_full();
+    }
+
+    layout::LayoutNode* layout_root() const { return layout_root_; }
+    layout::LayoutEngine* layout_engine() const { return layout_engine_; }
+
+    // Compare-and-swap seam for reactive root swaps: applies the replacement
+    // pair only when the current pair is exactly the expected one, so racing
+    // writers never clobber each other's attach. The replacement pair is
+    // validated by set_layout_root itself.
+    bool replace_layout_root_if(layout::LayoutNode* expected_root,
+                               layout::LayoutEngine* expected_engine,
+                               layout::LayoutNode* replacement_root,
+                               layout::LayoutEngine* replacement_engine) {
+        if ((expected_root == nullptr) != (expected_engine == nullptr)) {
+            throw std::invalid_argument(
+                "expected layout root and engine must be paired");
+        }
+        if (layout_root_ != expected_root ||
+            layout_engine_ != expected_engine) {
+            return false;
+        }
+        set_layout_root(replacement_root, replacement_engine);
+        return true;
     }
 
     const std::optional<FrameMetrics>& last_metrics() const {

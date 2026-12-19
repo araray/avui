@@ -888,14 +888,14 @@ std::vector<Widget*> WidgetTree::overlay_roots() const {
 // BOTH the pipeline and the engine are configured, so every existing manual
 // wiring keeps today's behavior exactly.
 //
-// The FramePipeline exposes no layout-root getters and no
-// replace_layout_root_if matcher, so the Python twin's relinquish/reacquire
-// protocol is approximated ownership-lite: the tree remembers the pair it
-// last pushed and rewrites only on change, which also means an embedder's
-// manual set_layout_root override survives until the first base root actually
-// changes. The pipeline's own unmount clears its layout root whenever the
-// unmounted root WAS that layout root, so a sync write never resurrects a
-// dangling node.
+// The pipeline exposes layout_root()/layout_engine() and the
+// replace_layout_root_if matcher, but the remembered-pair sync below is
+// the better fit for the tree's role: it rewrites only on change (the
+// matcher's same-pair semantics now hold inside set_layout_root itself),
+// so an embedder's manual set_layout_root override survives until the
+// first base root actually changes. The pipeline's own unmount clears its
+// layout root whenever the unmounted root WAS that layout root, so a sync
+// write never resurrects a dangling node.
 void WidgetTree::sync_layout_root() {
     if (config_.pipeline == nullptr || config_.layout_engine == nullptr) {
         return;
