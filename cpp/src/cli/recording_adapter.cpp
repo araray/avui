@@ -12,8 +12,14 @@
 #include <io.h>
 #endif
 
+#include <avui/backend/headless.hpp>
+#include <avui/config/runtime_host.hpp>
+#include <avui/config/schema.hpp>
+#include <avui/config/source.hpp>
 #include <avui/config/validation.hpp>
 #include <avui/persistence/replay.hpp>
+#include <avui/runtime/application.hpp>
+#include <avui/runtime/scheduler.hpp>
 
 #include <algorithm>
 #include <array>
@@ -32,11 +38,15 @@
 namespace avui::cli::recording {
 namespace {
 
+using avui::persistence::ApplicationRecorder;
 using avui::persistence::load_recording;
 using avui::persistence::LoadedRecording;
+using avui::persistence::ReconstructionSpec;
 using avui::persistence::RecordingError;
+using avui::persistence::RecordingErrorCode;
 using avui::persistence::RecordingIOError;
 using avui::persistence::RecordingMetadata;
+using avui::persistence::RecordingOptions;
 using avui::persistence::RecordingScrubber;
 using avui::persistence::replay_mode_from_string;
 using avui::persistence::replay_recording;
@@ -53,6 +63,12 @@ constexpr std::array<const char *, 3> kTrustStances{"inspect-only",
 constexpr std::array<const char *, 6> kColorChoices{
     "auto", "truecolor", "256", "16", "8", "mono"};
 constexpr std::array<const char *, 2> kFormats{"text", "json"};
+
+// Headless-capture bounds, mirroring the repo record harnesses: at most
+// kMaxHeadlessCycles cycles after start(), ending early once
+// kQuietHeadlessCycles consecutive cycles do no work.
+constexpr std::size_t kMaxHeadlessCycles = 4096;
+constexpr std::size_t kQuietHeadlessCycles = 64;
 
 RecordingRunner &installed_runner() {
   static RecordingRunner runner;
@@ -433,6 +449,103 @@ int replay_main(const std::filesystem::path &recording_path,
                                              : kExitContentFailure;
 }
 
+// First error-severity diagnostic of a failed load, for the stable
+// exit-category text (bounded; the validation pipeline's own message).
+std::string first_error_diagnostic(const avui::config::SourceResult &source) {
+  for (const avui::config::Diagnostic &diagnostic :
+       source.diagnostics) {
+    if (diagnostic.severity == avui::config::DiagnosticSeverity::Error) {
+      return diagnostic.code + ": " + diagnostic.message;
+    }
+  }
+  return "validation failed";
+}
+
+// The built-in headless runner body (ADR-0003 §6): load under the same
+// restricted posture as `run` without flags, execute on the deterministic
+// in-memory backend under a virtual clock, and capture frames, capabilities,
+// and provider samples exactly like the repo record harnesses. No input is
+// injected and no terminal is touched: the session settles into its startup
+// frame, then the shutdown handshake ends it.
+RecordingMetadata headless_record_run(
+    const std::filesystem::path &config_path,
+    const std::filesystem::path &recording_path) {
+  avui::config::RegistryValidationOptions registry;
+  registry.profile_override = "restricted";
+  registry.allow_optional_plugin_declarations = true;
+  avui::config::SecurityValidationOptions security;
+  security.trust = avui::config::TrustStance::Restricted;
+  security.profile_override = "restricted";
+  avui::config::ConstructionPlanOptions construction;
+  construction.profile_override = "restricted";
+  const avui::config::ConstructionResult loaded =
+      avui::config::load_fully_validated_app(
+          config_path, avui::config::CompositionOptions{},
+          avui::config::StructuralValidationOptions{}, std::move(registry),
+          avui::config::SemanticValidationOptions{}, std::move(security),
+          std::move(construction));
+  if (!loaded.ok() || !loaded.plan.has_value() ||
+      !loaded.source.document.has_value()) {
+    const std::string detail =
+        "cannot load " + config_path.string() + ": " +
+        first_error_diagnostic(loaded.source);
+    if (loaded.source.environment_error) {
+      throw RecordingIOError(detail);
+    }
+    throw RecordingError(RecordingErrorCode::Malformed, detail);
+  }
+
+  RecordingOptions options;
+  const nlohmann::json &application = loaded.plan->value.at("application");
+  options.application_id = application.value("id", "avui");
+  options.application_version = application.value("version", "0");
+  options.configuration = loaded.source.document->value;
+  options.reconstruction.kind = ReconstructionSpec::Kind::Declarative;
+  ApplicationRecorder recorder(std::move(options));
+
+  avui::VirtualClock clock;
+  backend::HeadlessBackend backend(backend::HeadlessBackend::Config{{80, 24}});
+  avui::config::RuntimeHostConfig host_config;
+  host_config.activate_providers = true;
+  host_config.persistence_enabled = false;
+  host_config.watch_theme = false;
+  avui::config::DeclarativeRuntimeHost host(*loaded.plan, backend, clock,
+                                            host_config);
+
+  host.pipeline().set_frame_observer([&](const DisplayList &frame) {
+    const backend::CapabilityProfile *capabilities =
+        host.session().capabilities();
+    if (capabilities != nullptr) {
+      (void)recorder.capture_capabilities(frame.seq, *capabilities);
+    }
+    (void)recorder.capture_frame(clock.now_ms(), frame);
+  });
+  for (const std::string &provider_id : host.providers().provider_order()) {
+    host.providers().manager().subscribe(
+        provider_id, [&recorder](const avui::data::Sample &sample) {
+          (void)recorder.capture_provider(sample);
+        });
+  }
+
+  host.start();
+  std::size_t quiet = 0;
+  for (std::size_t iteration = 0; iteration < kMaxHeadlessCycles; ++iteration) {
+    const avui::RuntimeCycle cycle = host.run_cycle();
+    if (cycle.did_work()) {
+      quiet = 0;
+      continue;
+    }
+    if (++quiet >= kQuietHeadlessCycles) {
+      break;
+    }
+  }
+  (void)host.request_shutdown("record complete");
+  while (host.application().state() != avui::AppState::TERMINATED) {
+    (void)host.run_cycle();
+  }
+  return recorder.finalize(recording_path);
+}
+
 int record_main(const std::filesystem::path &config,
                 const std::filesystem::path &recording_path,
                 const ParsedArguments &parsed,
@@ -475,6 +588,11 @@ void install_recording_runner(RecordingRunner runner) {
 }
 
 void clear_recording_runner() { installed_runner() = nullptr; }
+
+RecordingMetadata headless_recording_runner(
+    const RecordInvocation &invocation) {
+  return headless_record_run(invocation.config, invocation.recording_path);
+}
 
 int record_command(int argc, char **argv, const RecordingRunner *runner) {
   return guarded([&] {

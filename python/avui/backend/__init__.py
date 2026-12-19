@@ -52,6 +52,13 @@ from .headless import (
     HeadlessConfig,
     TrailingSpacePolicy,
 )
+from .memory import (
+    MEMORY_CAPACITY_BYTES,
+    MEMORY_TERMINFO_HINTS,
+    MemoryTransport,
+    MemoryTransportConfig,
+    make_memory_transport,
+)
 from .curses_backend import CursesBackend, CursesConfig
 from .windows_legacy import (
     LegacyConsoleCell,
@@ -137,6 +144,11 @@ __all__ = [
     "LegacyConsoleTransport",
     "LegacyWindowsConsoleBackend",
     "LegacyWindowsConsoleConfig",
+    "make_memory_transport",
+    "MEMORY_CAPACITY_BYTES",
+    "MEMORY_TERMINFO_HINTS",
+    "MemoryTransport",
+    "MemoryTransportConfig",
     "MouseMode",
     "MAX_CLIPBOARD_BYTES",
     "MAX_HYPERLINK_BYTES",

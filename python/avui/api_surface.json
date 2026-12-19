@@ -13,9 +13,9 @@
   "package": "avui",
   "summary": {
     "internal": 0,
-    "provisional": 259,
+    "provisional": 260,
     "stable": 482,
-    "symbols": 741
+    "symbols": 742
   },
   "symbols": [
     {
@@ -14688,6 +14688,53 @@
       "source": "avui.widgets.label"
     },
     {
+      "classification": "provisional",
+      "kind": "class",
+      "name": "avui.widgets.LazyTableModel",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "identifier"
+          },
+          {
+            "annotation": "str",
+            "kind": "positional-or-keyword",
+            "name": "row_key"
+          },
+          {
+            "annotation": "Sequence[ColumnMeta]",
+            "kind": "positional-or-keyword",
+            "name": "columns"
+          },
+          {
+            "annotation": "int",
+            "kind": "positional-or-keyword",
+            "name": "row_count"
+          },
+          {
+            "annotation": "Callable[[int], JsonValue]",
+            "kind": "positional-or-keyword",
+            "name": "row_at"
+          },
+          {
+            "annotation": "Callable[[int], StableKey]",
+            "kind": "positional-or-keyword",
+            "name": "key_at"
+          },
+          {
+            "annotation": "Callable[[JsonValue], int | None] | None",
+            "default": null,
+            "kind": "positional-or-keyword",
+            "name": "find_key"
+          }
+        ],
+        "return": "None"
+      },
+      "source": "avui.widgets.table"
+    },
+    {
       "classification": "stable",
       "kind": "class",
       "name": "avui.widgets.ListFilterCase",
@@ -16726,7 +16773,7 @@
             "name": "config"
           },
           {
-            "annotation": "TableModel | None",
+            "annotation": "TableModel | LazyTableModel | None",
             "default": null,
             "kind": "positional-or-keyword",
             "name": "model"

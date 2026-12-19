@@ -94,6 +94,14 @@ class WidgetTree {
         // When set, mounted roots are attached to the pipeline non-owningly
         // (mount_ref) and unmounted roots are dropped from it.
         render::FramePipeline* pipeline = nullptr;
+        // Python parity (avui.widget.tree WidgetTreeConfig.layout_engine):
+        // when set together with `pipeline`, the tree keeps the pipeline's
+        // layout root pointed at the first base root with this engine after
+        // every mount/unmount/reparent/view activation — embedders never
+        // wire set_layout_root by hand (the Python tree's _sync_layout_root).
+        // Null (the default) keeps today's fully manual behavior. Non-owning;
+        // must outlive the tree.
+        layout::LayoutEngine* layout_engine = nullptr;
         // Scheduler for widget-driven animations (M3e: label marquee,
         // progress-bar indeterminate; AVUI-WID-012/016, C-11) and the
         // reduced-motion preference projection (AVUI-TXT-007).
@@ -424,6 +432,7 @@ class WidgetTree {
     static void dispose_subtree(Widget& root,
                                 std::vector<std::exception_ptr>& errors);
     void sync_router_roots();
+    void sync_layout_root();
     bool presentation_active(std::string_view root_id) const;
     std::string presentation_root_for(const Widget& widget) const;
     std::vector<Widget*> presented_preorder() const;
@@ -456,6 +465,12 @@ class WidgetTree {
     std::string active_address_prefix_;
     bool presentation_mode_ = false;
     std::string active_base_root_;
+    // The layout-root/engine pair sync_layout_root() last pushed into the
+    // pipeline. The pipeline exposes no layout-root getters, so this shadow
+    // copy is what lets the sync leave an embedder's manual set_layout_root
+    // override alone until the first base root actually changes.
+    layout::LayoutNode* layout_root_set_ = nullptr;
+    layout::LayoutEngine* layout_engine_set_ = nullptr;
     std::vector<std::unique_ptr<Widget>> roots_; // mount order = doc order
     std::unordered_set<std::string> overlay_roots_;
     std::unordered_map<std::string, std::string> overlay_owners_;

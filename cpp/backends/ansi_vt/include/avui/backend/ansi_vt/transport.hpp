@@ -119,4 +119,11 @@ make_native_terminal_transport(bool allow_terminal_signals);
 std::unique_ptr<TerminalTransport> make_posix_terminal_transport();
 #endif
 
+// In-memory transport for tests, tools, and byte capture (AVUI-BCK-004):
+// a fixed size, bounded all-or-nothing writes, no input, and the default
+// sane capability evidence. The typed surface — MemoryTransport,
+// MemoryTransportConfig, and the config-taking factory overload — lives
+// in avui/backend/ansi_vt/memory_transport.hpp.
+std::unique_ptr<TerminalTransport> make_memory_transport();
+
 } // namespace avui::backend::ansi_vt

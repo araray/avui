@@ -1,7 +1,7 @@
 """AVUI color roundtrip — the ANSI/VT end-to-end proof pair (Arcade Wing I).
 
-One ``avui.backend.AnsiVtBackend`` over an in-memory
-``avui.backend.TerminalTransport`` renders three deterministic scenes — an
+One ``avui.backend.AnsiVtBackend`` over the public in-memory
+``avui.backend.MemoryTransport`` renders three deterministic scenes — an
 SGR color gradient, a hyperlink + cursor-visibility probe, and a
 markup-styled text frame — and every byte it emits is projected back to
 visible cells by ``avui.testing.VtScreen``.
@@ -40,22 +40,15 @@ bytes on every host, no wall clock, no randomness.
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Mapping
 from pathlib import Path
 import sys
 
 from avui.backend import (
-    ActiveProbeResults,
     AnsiVtBackend,
     AnsiVtConfig,
-    CapabilityProfile,
-    DiscoveryOptions,
-    ReadResult,
-    ReadStatus,
-    TerminalControl,
-    TerminalTransport,
+    MemoryTransportConfig,
     TerminfoHints,
-    discover_profile,
+    make_memory_transport,
 )
 from avui.core import Point, Size
 from avui.render import Attr, Cell, Color, Cursor, CursorShape, Style
@@ -96,89 +89,6 @@ CAPABILITY_HINTS = TerminfoHints(
 
 GRADIENT_RUNS = 16
 BAR_BLOCK = "█"
-
-
-class BufferTransport(TerminalTransport):
-    """The smallest in-memory transport: capture writes, report a fixed size.
-
-    Every write_all() byte is retained for the fixture; discovery is the
-    public layered avui.backend.discover_profile over fixed evidence, so the
-    profile is a pure function of the constants above.
-    """
-
-    def __init__(self, size: Size) -> None:
-        self._size = size
-        self._acquired = False
-        self._captured = bytearray()
-
-    @property
-    def acquired(self) -> bool:
-        return self._acquired
-
-    @property
-    def backend_name(self) -> str:
-        return "avui-example-buffer"
-
-    def acquire(self) -> None:
-        self._acquired = True
-
-    def restore_input(self) -> None:
-        return None
-
-    def release(self) -> None:
-        self._acquired = False
-
-    def query_size(self) -> Size:
-        return self._size
-
-    def discover_profile(
-        self,
-        environment: Mapping[str, str],
-        size: Size,
-        backend_version: str,
-        options: DiscoveryOptions,
-    ) -> CapabilityProfile:
-        return discover_profile(
-            environment=environment,
-            terminfo=CAPABILITY_HINTS,
-            probes=ActiveProbeResults(),
-            size=size,
-            backend_name=self.backend_name,
-            backend_version=backend_version,
-            options=options,
-        )
-
-    def read(self, max_bytes: int) -> ReadResult:
-        return ReadResult(ReadStatus.END_OF_INPUT)
-
-    def wait_readable(self, timeout_ms: int) -> bool:
-        return False
-
-    def wait_for_activity(self, timeout_ms: int) -> bool:
-        return False
-
-    async def wait_for_activity_async(self, timeout_ms: int) -> bool:
-        return False
-
-    def write_all(self, data: bytes) -> bool:
-        self._captured.extend(data)
-        return True
-
-    def consume_resize_notification(self) -> bool:
-        return False
-
-    def consume_control_notification(self) -> TerminalControl:
-        return TerminalControl.NONE
-
-    def input_modes_changed(self, focus_events: bool, mouse: object) -> None:
-        return None
-
-    def take(self) -> bytes:
-        """Drain and return every byte captured since the last take()."""
-
-        captured = bytes(self._captured)
-        self._captured.clear()
-        return captured
 
 
 def cells(text: str, link: str | None = None) -> tuple[Cell, ...]:
@@ -351,7 +261,14 @@ def band_text(screen: VtScreen, index: int) -> str:
 def render_session() -> tuple[bytes, list[str]]:
     """Render the three proof frames; return (raw VT bytes, per-band texts)."""
 
-    transport = BufferTransport(SCREEN)
+    transport = make_memory_transport(
+        MemoryTransportConfig(
+            size=SCREEN,
+            backend_name="avui-example-buffer",
+            environment=ENVIRONMENT,
+            terminfo=CAPABILITY_HINTS,
+        )
+    )
     backend = AnsiVtBackend(
         transport,
         AnsiVtConfig(initial_size=SCREEN, environment=ENVIRONMENT),

@@ -32,6 +32,7 @@ using avui::Canvas;
 using avui::Cell;
 using avui::Color;
 using avui::DisplayList;
+using avui::Hyperlink;
 using avui::Point;
 using avui::Size;
 using avui::Style;
@@ -309,6 +310,139 @@ std::vector<std::string> markup_frames() {
 
 TEST(StyleMarkup, GoldenFramesMatchPython) {
     expect_golden_stream("sty_markup", markup_frames());
+}
+
+// AVUI-STY-009 link attribute: link="<uri>" opens a hyperlink span
+// (last link in a tag wins, nested tags override, enclosed words inherit)
+// and the extraction is pure. Byte-parity twin of
+// python/tests/test_style_markup.py.
+TEST(StyleMarkup, LinkAttributeGrammarAndInheritance) {
+    TokenTable table;
+    Style title_em;
+    title_em.attrs = avui::Attrs{}.with(avui::Attr::Bold);
+    EXPECT_TRUE(table.define("title.em", title_em));
+
+    Style bold_linked;
+    bold_linked.attrs = avui::Attrs{}.with(avui::Attr::Bold);
+    bold_linked.link = Hyperlink("https://x.example/a");
+    MarkupResult result =
+        parse_markup("[bold link=\"https://x.example/a\"]hi[/]", table);
+    EXPECT_EQ(result.text, "hi");
+    EXPECT_TRUE(result.diagnostics.empty());
+    ASSERT_EQ(result.spans.size(), 1u);
+    EXPECT_EQ(result.spans[0].style, bold_linked);
+    EXPECT_EQ(result.spans[0].start, 0u);
+    EXPECT_EQ(result.spans[0].end, 2u);
+
+    // A link-only tag is a valid tag: no unknown-word diagnostic.
+    Style linked_only;
+    linked_only.link = Hyperlink("https://x.example/b");
+    result = parse_markup("[link=\"https://x.example/b\"]go[/]", table);
+    EXPECT_EQ(result.text, "go");
+    EXPECT_TRUE(result.diagnostics.empty());
+    ASSERT_EQ(result.spans.size(), 1u);
+    EXPECT_EQ(result.spans[0].style, linked_only);
+
+    // Nested link tags override inside and resume outside.
+    result = parse_markup(
+        "[link=\"https://outer\"]a[link=\"https://inner\"]b[/]c[/]", table);
+    EXPECT_EQ(result.text, "abc");
+    EXPECT_TRUE(result.diagnostics.empty());
+    ASSERT_EQ(result.spans.size(), 2u);
+    EXPECT_EQ(result.spans[0].start, 1u);
+    EXPECT_EQ(result.spans[0].end, 2u);
+    ASSERT_TRUE(result.spans[0].style.link.has_value());
+    EXPECT_EQ(*result.spans[0].style.link, Hyperlink("https://inner"));
+    EXPECT_EQ(result.spans[1].start, 0u);
+    EXPECT_EQ(result.spans[1].end, 3u);
+    ASSERT_TRUE(result.spans[1].style.link.has_value());
+    EXPECT_EQ(*result.spans[1].style.link, Hyperlink("https://outer"));
+
+    // A nested attr-only tag inherits the enclosing link: the inner span
+    // carries bold + the outer link, the enclosing span the link alone.
+    Style bold_outer_link;
+    bold_outer_link.attrs = avui::Attrs{}.with(avui::Attr::Bold);
+    bold_outer_link.link = Hyperlink("https://outer");
+    result = parse_markup("[link=\"https://outer\"]a[bold]b[/]c[/]", table);
+    EXPECT_TRUE(result.diagnostics.empty());
+    ASSERT_EQ(result.spans.size(), 2u);
+    EXPECT_EQ(result.spans[0].start, 1u);
+    EXPECT_EQ(result.spans[0].end, 2u);
+    EXPECT_EQ(result.spans[0].style, bold_outer_link);
+    EXPECT_EQ(result.spans[1].start, 0u);
+    EXPECT_EQ(result.spans[1].end, 3u);
+    Style outer_link;
+    outer_link.link = Hyperlink("https://outer");
+    EXPECT_EQ(result.spans[1].style, outer_link);
+
+    // The last link attribute in one tag wins.
+    result = parse_markup(
+        "[link=\"https://one\" link=\"https://two\"]x[/]", table);
+    ASSERT_EQ(result.spans.size(), 1u);
+    ASSERT_TRUE(result.spans[0].style.link.has_value());
+    EXPECT_EQ(*result.spans[0].style.link, Hyperlink("https://two"));
+
+    // Purity: identical inputs parse to equal results.
+    const MarkupResult first =
+        parse_markup("[bold link=\"https://p\"]q[/]", table);
+    const MarkupResult second =
+        parse_markup("[bold link=\"https://p\"]q[/]", table);
+    EXPECT_EQ(first, second);
+
+    // Baseline without links is untouched.
+    Style plain_bold;
+    plain_bold.attrs = avui::Attrs{}.with(avui::Attr::Bold);
+    result = parse_markup("[bold title.em]x[/]", table);
+    EXPECT_TRUE(result.diagnostics.empty());
+    ASSERT_EQ(result.spans.size(), 1u);
+    EXPECT_EQ(result.spans[0].style, plain_bold);
+
+    // The escape path is unaffected by the attribute scan.
+    result = parse_markup("\\[link=\"x\"]", table);
+    EXPECT_EQ(result.text, "[link=\"x\"]");
+    EXPECT_TRUE(result.diagnostics.empty());
+}
+
+namespace {
+
+// AVUI-STY-009 link attribute rejects: a blink="..." value, an empty
+// value, single quotes, and identifier-prefixed forms stay unknown words;
+// an unknown word alongside a valid link aborts the whole tag.
+void expect_literal_tag(const TokenTable& table, const std::string& raw,
+                        const std::string& word) {
+    const MarkupResult result = parse_markup(raw, table);
+    EXPECT_EQ(result.text, raw) << "case: " << raw;
+    ASSERT_FALSE(result.diagnostics.empty()) << "case: " << raw;
+    EXPECT_EQ(result.diagnostics.front().code, "markup.unknown_word")
+        << "case: " << raw;
+    EXPECT_EQ(result.diagnostics.front().context, word) << "case: " << raw;
+    EXPECT_EQ(result.diagnostics.back().code, "markup.unterminated_tag")
+        << "case: " << raw;
+}
+
+} // namespace
+
+TEST(StyleMarkup, LinkAttributeRejectsMalformedTags) {
+    const TokenTable table;
+
+    expect_literal_tag(table, "[blink=\"https://x\"]hi[/]",
+                       "blink=\"https://x\"");
+    expect_literal_tag(table, "[link=\"\"]x[/]", "link=\"\"");
+    expect_literal_tag(table, "[link='https://x']y[/]", "link='https://x'");
+    expect_literal_tag(table, "[mylink=\"x\"]y[/]", "mylink=\"x\"");
+
+    // An unknown word alongside a valid link aborts the whole tag.
+    expect_literal_tag(table, "[bold link=\"https://x\" bogus]hi[/]", "bogus");
+
+    // A URI containing ] is inexpressible: the segment cuts at the
+    // first ], the word goes unknown, and the tag renders literally.
+    expect_literal_tag(table, "[link=\"https://a]b\"]x[/]",
+                       "link=\"https://a");
+
+    // A non-ASCII identifier character before link= extracts the link but
+    // leaves an unknown word, so the tag renders literally; both
+    // runtimes must agree the diagnostic context is the leftover word.
+    expect_literal_tag(table, "[élink=\"https://x\"]y[/]", "é");
 }
 
 } // namespace

@@ -3,9 +3,14 @@
 // The grammar accepts `[` word-list `]` open tags, `[/]` innermost closes,
 // and the `\[`/`\\` escapes. The vocabulary is exactly the nine
 // attribute words plus TokenTable token names — attribute words take
-// precedence over same-named tokens. Color literals, `on`-colors, named
-// close tags, and action words are rejected with `markup.unknown_word`
-// diagnostics and render literally.
+// precedence over same-named tokens. A tag may additionally carry
+// `link="<uri>"` attributes (double-quoted, non-empty, case-sensitive,
+// and `link=` never directly follows an ASCII identifier character, so
+// `blink="..."` stays an attribute word); the last one in a tag wins
+// and later tags override enclosing ones. URIs containing `]` or `"`
+// cannot be expressed. Color literals, `on`-colors, named close tags,
+// and action words are rejected with `markup.unknown_word` diagnostics
+// and render literally.
 //
 // Parsing is a pure function of (input, tokens). The input is sanitized
 // first (AVUI-TXT-002), so invisible control sequences never masquerade

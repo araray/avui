@@ -221,8 +221,15 @@ class Painter:
         ):
             self._violation(1, "put")
             return
+        selected = style or Style()
         self._canvas.set_cell(
-            Point(x, y), Cell(grapheme=grapheme, width=width, style=style or Style())
+            Point(x, y),
+            Cell(
+                grapheme=grapheme,
+                width=width,
+                style=selected,
+                link=selected.link.uri if selected.link is not None else None,
+            ),
         )
 
     def write_text(

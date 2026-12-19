@@ -34,6 +34,7 @@ from .capabilities import (
     MouseMode,
 )
 from .discovery import DiscoveryOptions
+from .headless import TrailingSpacePolicy
 
 
 RESIZE_SETTLE_MS = 120
@@ -423,10 +424,50 @@ class AnsiVtBackend(Backend):
         self._clipboard_dropped = 0
         self._input_events_dropped = 0
         self._cleanup_errors = 0
+        # Plain-text frame mirror (AVUI-BCK-004 parity with the headless
+        # backend): graphemes of the last successfully flushed frame.
+        # Placements accumulate per transaction and replay only on a
+        # successful commit, so a failed or overflowing transaction
+        # never advances the mirror. The grid starts empty — there is no
+        # frame before initialize() — and is rebuilt blank at the real
+        # size there and at every resize settle.
+        self._frame_grid: list[list[str]] = []
+        self._frame_ops: list[tuple[str, object]] = []
 
     def _next_sequence(self) -> int:
         self._local_sequence += 1
         return self._local_sequence
+
+    @staticmethod
+    def _blank_frame_grid(size: Size) -> list[list[str]]:
+        return [[" "] * size.width for _ in range(size.height)]
+
+    def _apply_frame_ops(self) -> None:
+        """Replay one transaction's placements into the plain-text mirror."""
+
+        grid = self._frame_grid
+        for kind, payload in self._frame_ops:
+            if kind == "blank":
+                clipped = payload  # Rect, clipped at record time
+                for row in range(clipped.top, clipped.bottom):
+                    if not 0 <= row < len(grid):
+                        continue
+                    line = grid[row]
+                    for column in range(clipped.left, clipped.right):
+                        if column < len(line):
+                            line[column] = " "
+            else:  # "paint": (row, placements)
+                row_index, placements = payload
+                if not 0 <= row_index < len(grid):
+                    continue
+                line = grid[row_index]
+                for column, grapheme, width in placements:
+                    if not 0 <= column < len(line):
+                        continue
+                    line[column] = grapheme
+                    if width == 2 and column + 1 < len(line):
+                        line[column + 1] = ""
+        self._frame_ops = []
 
     def _environment(self) -> dict[str, str]:
         return dict(
@@ -501,6 +542,8 @@ class AnsiVtBackend(Backend):
                     )
             self._profile = profile
             self._size = size
+            self._frame_grid = self._blank_frame_grid(size)
+            self._frame_ops = []
             self._initialized = True
             return profile
         except BaseException as error:
@@ -540,6 +583,7 @@ class AnsiVtBackend(Backend):
             return
         self._in_transaction = False
         self._transaction.clear()
+        self._frame_ops = []
         if self._transport.acquired:
             leave = bytearray(b"\x1b[?1049l\x1b[?2004l\x1b[?1004l")
             leave.extend(_mouse_disable())
@@ -644,6 +688,7 @@ class AnsiVtBackend(Backend):
             return
         self._profile = replace(profile, size=new_size)
         self._size = new_size
+        self._frame_grid = self._blank_frame_grid(new_size)
         self._full_damage_requested = True
         self._enqueue_priority(
             self._emitter.emit(
@@ -810,6 +855,26 @@ class AnsiVtBackend(Backend):
         self._full_damage_requested = False
         return requested
 
+    def plain_text(self, policy: TrailingSpacePolicy = TrailingSpacePolicy.TRIM) -> str:
+        """The last successfully flushed frame as SGR-stripped plain text.
+
+        Mirrors :meth:`HeadlessBackend.plain_text`: one line per row,
+        ``'\\n'``-joined with no trailing newline, continuation cells of
+        wide graphemes skipped, trailing spaces trimmed under the TRIM
+        policy. The mirror advances only on a successful commit; a failed
+        or overflowing transaction leaves the previous frame, and a resize
+        resettles the mirror to blanks until the next full frame.
+        """
+
+        grid = self._frame_grid
+        lines: list[str] = []
+        for row in grid:
+            line = "".join(grapheme for grapheme in row if grapheme)
+            lines.append(
+                line.rstrip(" ") if policy is TrailingSpacePolicy.TRIM else line
+            )
+        return "\n".join(lines)
+
     def begin_transaction(self) -> None:
         self._require_initialized("begin_transaction")
         if self._in_transaction:
@@ -821,6 +886,7 @@ class AnsiVtBackend(Backend):
         self._transaction.clear()
         self._overflow = False
         self._staged_cursor = None
+        self._frame_ops = []
         self._in_transaction = True
 
     def _append(self, data: bytes) -> None:
@@ -891,6 +957,43 @@ class AnsiVtBackend(Backend):
             return None
         return link
 
+    def _safe_link_id(self, style: Style, profile: CapabilityProfile) -> str | None:
+        """Validate the run-level OSC 8 id; an unusable id drops alone (AVUI-REN-002).
+
+        The URI itself stays live: only the terminal-side deduplication id
+        is lost, and one drop is counted.
+        """
+
+        hyperlink = style.link
+        if hyperlink is None or hyperlink.id is None:
+            return None
+        identifier = hyperlink.id
+        try:
+            encoded = identifier.encode("utf-8")
+        except UnicodeEncodeError:
+            encoded = b""
+        if (
+            not profile.output.hyperlinks
+            or len(encoded) > self._config.max_hyperlink_bytes
+            or not _safe_osc_payload(identifier)
+        ):
+            self._hyperlinks_dropped += 1
+            return None
+        return identifier
+
+    @staticmethod
+    def _hyperlink_open(uri: str, link_id: str | None) -> bytes:
+        """OSC 8 open; the id param rides only when a safe id is present."""
+
+        params = f"id={link_id};" if link_id is not None else ";"
+        return (
+            _OSC
+            + b"8;"
+            + params.encode("utf-8")
+            + uri.encode("utf-8")
+            + _ST
+        )
+
     def write_run(self, at: Point, style: Style, cells: Sequence[Cell]) -> None:
         profile = self._require_transaction("write_run")
         if not isinstance(at, Point) or not isinstance(style, Style):
@@ -929,6 +1032,8 @@ class AnsiVtBackend(Backend):
             return
         started = False
         current_link: str | None = None
+        link_id = self._safe_link_id(style, profile)
+        placements: list[tuple[int, str, int]] = []
         for index, cell in enumerate(copied):
             if cell.continuation:
                 continue
@@ -947,11 +1052,14 @@ class AnsiVtBackend(Backend):
                 if current_link is not None:
                     self._append(_OSC + b"8;;" + _ST)
                 if link is not None:
-                    self._append(_OSC + b"8;;" + link.encode("utf-8") + _ST)
+                    self._append(self._hyperlink_open(link, link_id))
                 current_link = link
             self._append(cell.grapheme.encode("utf-8"))
+            placements.append((column, cell.grapheme, cell.width))
         if current_link is not None:
             self._append(_OSC + b"8;;" + _ST)
+        if placements:
+            self._frame_ops.append(("paint", (at.y, tuple(placements))))
 
     def clear_region(self, rect: Rect, style: Style) -> None:
         profile = self._require_transaction("clear_region")
@@ -965,6 +1073,7 @@ class AnsiVtBackend(Backend):
             self._move(Point(clipped.left, row))
             self._style(style, profile)
             self._append(blanks)
+        self._frame_ops.append(("blank", clipped))
 
     def set_cursor(self, cursor: Cursor) -> None:
         self._require_transaction("set_cursor")
@@ -1063,6 +1172,7 @@ class AnsiVtBackend(Backend):
         self._commits_attempted += 1
         if self._overflow:
             self._transaction.clear()
+            self._frame_ops = []
             self._recoverable_failure(profile)
             return False
         if profile.output.synchronized_output:
@@ -1072,6 +1182,7 @@ class AnsiVtBackend(Backend):
                 prefix
             ) - len(suffix):
                 self._transaction.clear()
+                self._frame_ops = []
                 self._recoverable_failure(profile)
                 return False
             output = prefix + bytes(self._transaction) + suffix
@@ -1084,11 +1195,13 @@ class AnsiVtBackend(Backend):
             self._consecutive_commit_failures = 0
             raise
         if not succeeded:
+            self._frame_ops = []
             self._recoverable_failure(profile)
             return False
         self._consecutive_commit_failures = 0
         self._commits_succeeded += 1
         self._title_dirty = False
+        self._apply_frame_ops()
         return True
 
     def _sync_pixel_mouse(

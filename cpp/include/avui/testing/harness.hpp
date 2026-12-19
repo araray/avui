@@ -154,6 +154,12 @@ class HeadlessHarness {
     const Widget& root() const { return *root_; }
     Widget& root() { return *root_; }
 
+    // The live runtime session: observation layers (the event tap,
+    // AVUI-TEST-044) wrap its delivered-event handler, exactly like
+    // Python's harness.observe_events.
+    RuntimeSession& session() { return session_; }
+    const RuntimeSession& session() const { return session_; }
+
     // --- lifecycle ---
     // Runs ordered startup through the first committed frame (the runtime
     // session start). Throws the avui::Error record

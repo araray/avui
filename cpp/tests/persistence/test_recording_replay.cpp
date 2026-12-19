@@ -4,15 +4,9 @@
 // shared record corpus at tests/recording/ via
 // tests/recording/parity.v1.json.
 //
-// This file is NOT CMake-registered (integrator-owned central list); it is
-// built and run with the manual focused-test link (see B02/R3 report):
-//   g++ -std=c++17 $(pkg-config --cflags nlohmann_json) -I cpp/include \
-//     -DAVUI_RECORDING_DATA_DIR=\"<abs>/tests/recording\" \
-//     cpp/tests/persistence/test_recording_replay.cpp \
-//     cpp/src/persistence/replay.cpp cpp/src/persistence/recording.cpp \
-//     build-R3/cpp/libavui_config.a build-R3/cpp/libavui_core.a \
-//     <libyaml-cpp.a from the cmake-resolved yaml-cpp 0.7> \
-//     -lgtest -lgtest_main -pthread -ldl -o build-R3/replay_tests
+// This file is registered in the avui_tests suite (cpp/tests/
+// CMakeLists.txt); run its cases through the built suite, e.g.:
+//   build/cpp/avui_tests --gtest_filter='Replay*'
 #include <avui/persistence/replay.hpp>
 
 #include <gtest/gtest.h>
@@ -269,6 +263,24 @@ TEST(ReplayReconstruction,
   EXPECT_FALSE(metadata["network_accessed"].get<bool>());
   EXPECT_EQ(metadata["recording"]["reconstructable"], true);
   EXPECT_EQ(metadata["$schema"], "avui.replay-metadata/v1");
+}
+
+// The headless CLI capture injects no input: the startup frame, the
+// capabilities, and the provider samples alone (with live providers active)
+// replay-verify — the direct underpinning of `record` without a
+// terminal.
+TEST(ReplayReconstruction, StartupOnlyCaptureWithProvidersReplaysVerified) {
+  const RecordedProbe probe = record_probe(kProbeApp, {});
+  const LoadedRecording recording = load_recording(probe.recording);
+  ASSERT_TRUE(recording.reconstruction.has_value());
+  EXPECT_EQ(recording.display.size(), 1u);
+  EXPECT_TRUE(recording.inputs.empty());
+  EXPECT_GE(recording.providers.size(), 1u);
+  const ReplayResult result = replay_recording(recording);
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.outcome, "verified");
+  EXPECT_EQ(result.strategy, "reconstructed");
+  EXPECT_EQ(result.frames_verified, 1u);
 }
 
 TEST(ReplayReconstruction,

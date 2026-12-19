@@ -5,8 +5,14 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include <nlohmann/json.hpp>
 
 #include <avui/backend/headless.hpp>
+#include <avui/render/display_list.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/runtime/scheduler.hpp>
 
@@ -15,13 +21,19 @@ namespace {
 using avui::Cell;
 using avui::Canvas;
 using avui::Cursor;
+using avui::DisplayList;
+using avui::Hyperlink;
 using avui::Painter;
 using avui::PaintError;
 using avui::Point;
 using avui::Rect;
+using avui::RunOp;
 using avui::Size;
 using avui::Style;
 using avui::VirtualClock;
+using avui::display_list_from_canvas;
+using avui::style_from_json;
+using avui::style_to_json;
 using avui::backend::HeadlessBackend;
 using avui::render::FramePipeline;
 using avui::render::Paintable;
@@ -458,6 +470,88 @@ TEST(RenderPipeline, EffectiveCursorAndTitleRespectHigherOverlays) {
     ASSERT_TRUE(f.backend.recorded_frames().back().cursor.has_value());
     EXPECT_EQ(f.backend.recorded_frames().back().cursor->at, (Point{7, 1}));
     EXPECT_EQ(f.backend.current_title(), "overlay-title");
+}
+
+// Covers AVUI-REN-002: Style.link bridges into per-cell URIs with zero
+// widget changes, runs split at the link boundary the style equality
+// creates, and the link round-trips display-list JSON. Byte-parity
+// twin of test_style_link_flows_to_cells_runs_and_display_json in
+// python/tests/test_render_pipeline.py.
+TEST(RenderPipeline, StyleLinkFlowsToCellsRunsAndDisplayJson) {
+    Fixture f;
+    const std::string uri = "https://example/pipeline";
+    Style linked_style;
+    linked_style.link = Hyperlink(uri, "run-1");
+    f.pipeline.mount(
+        "linked",
+        std::make_unique<TextNode>("ab", Point{0, 0}, linked_style));
+    f.pipeline.mount(
+        "plain", std::make_unique<TextNode>("cd", Point{2, 0}));
+    const auto metrics = f.pipeline.render_frame();
+    ASSERT_TRUE(metrics.has_value());
+    EXPECT_TRUE(metrics->commit_succeeded);
+
+    const Canvas& canvas = f.backend.committed_canvas();
+    ASSERT_TRUE(canvas.cell(Point{0, 0}).link.has_value());
+    EXPECT_EQ(*canvas.cell(Point{0, 0}).link, uri);
+    ASSERT_TRUE(canvas.cell(Point{1, 0}).link.has_value());
+    EXPECT_EQ(*canvas.cell(Point{1, 0}).link, uri);
+    EXPECT_FALSE(canvas.cell(Point{2, 0}).link.has_value());
+    ASSERT_TRUE(canvas.cell(Point{0, 0}).style.link.has_value());
+    EXPECT_EQ(*canvas.cell(Point{0, 0}).style.link, (Hyperlink(uri, "run-1")));
+
+    // Runs split at the style-equality boundary the link creates.
+    const DisplayList list = display_list_from_canvas(canvas);
+    std::vector<const RunOp*> runs;
+    for (const auto& op : list.ops) {
+        if (const auto* run = std::get_if<RunOp>(&op)) {
+            runs.push_back(run);
+        }
+    }
+    ASSERT_EQ(runs.size(), 2u);
+    EXPECT_EQ(runs.front()->at, (Point{0, 0}));
+    ASSERT_TRUE(runs.front()->style.link.has_value());
+    EXPECT_EQ(*runs.front()->style.link, (Hyperlink(uri, "run-1")));
+    EXPECT_EQ(runs.back()->at, (Point{2, 0}));
+    EXPECT_FALSE(runs.back()->style.link.has_value());
+    std::string glyphs;
+    for (const RunOp* run : runs) {
+        for (const Cell& cell : run->cells) {
+            glyphs += cell.grapheme;
+        }
+    }
+    EXPECT_EQ(glyphs, "abcd");
+
+    const nlohmann::json encoded = style_to_json(linked_style);
+    ASSERT_TRUE(encoded.contains("link"));
+    EXPECT_EQ(encoded.at("link").at("uri").get<std::string>(), uri);
+    EXPECT_EQ(encoded.at("link").at("id").get<std::string>(), "run-1");
+    EXPECT_EQ(style_from_json(encoded), linked_style);
+
+    Style uri_only;
+    uri_only.link = Hyperlink(uri);
+    const nlohmann::json uri_json = style_to_json(uri_only);
+    ASSERT_TRUE(uri_json.contains("link"));
+    EXPECT_EQ(uri_json.at("link").at("uri").get<std::string>(), uri);
+    EXPECT_TRUE(uri_json.at("link").at("id").is_null());
+    EXPECT_EQ(style_from_json(uri_json), uri_only);
+
+    const Style plain;
+    const nlohmann::json plain_json = style_to_json(plain);
+    EXPECT_FALSE(plain_json.contains("link"));
+    EXPECT_EQ(style_from_json(plain_json), plain);
+
+    // A link object with an empty uri is rejected by the decoder.
+    nlohmann::json empty_uri = plain_json;
+    empty_uri["link"] = nlohmann::json{{"uri", ""}, {"id", nullptr}};
+    EXPECT_THROW((void)style_from_json(empty_uri), std::invalid_argument);
+    // The id key is required: a link object without it is rejected
+    // (nlohmann's at() throws out_of_range, the twin of Python's
+    // required-key DisplayListError).
+    nlohmann::json missing_id = plain_json;
+    missing_id["link"] = nlohmann::json{{"uri", uri}};
+    EXPECT_THROW((void)style_from_json(missing_id),
+                 nlohmann::json::out_of_range);
 }
 
 } // namespace

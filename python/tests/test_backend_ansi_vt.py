@@ -26,6 +26,8 @@ from avui.backend import (
     InputModes,
     KeyboardEnhancementPolicy,
     KeyboardProtocol,
+    MemoryTransport,
+    MemoryTransportConfig,
     MouseMode,
     OutputCapabilities,
     PixelSize,
@@ -34,7 +36,9 @@ from avui.backend import (
     SizeCapabilities,
     TerminalInfo,
     TerminalControl,
+    TrailingSpacePolicy,
     UnicodeCapabilities,
+    make_memory_transport,
 )
 from avui.core import Point, Rect, Size
 from avui.render import (
@@ -44,6 +48,7 @@ from avui.render import (
     Cursor,
     CursorShape,
     FramePipeline,
+    Hyperlink,
     Paintable,
     Painter,
     Style,
@@ -906,3 +911,146 @@ def test_kitty_push_bytes_follow_policy_and_probe_gate() -> None:
     assert len(transport.writes) == writes + 1
     assert not any(b"\x1b[>" in write or b"\x1b[<u" in write
                    for write in transport.writes)
+
+
+# Covers AVUI-BCK-004: AnsiVtBackend.plain_text mirrors the last
+# successfully flushed frame with HeadlessBackend.plain_text semantics.
+def test_plain_text_mirrors_last_flushed_frame() -> None:
+    backend, transport = initialized()
+    assert backend.plain_text() == "\n" * 4  # five blank rows trim to empty
+
+    backend.begin_transaction()
+    backend.write_run(Point(1, 0), Style(), (Cell("a"), Cell("b"), Cell("c")))
+    backend.write_run(
+        Point(0, 1),
+        Style(),
+        (Cell.wide_lead("漢"), Cell.wide_continuation(), Cell("x")),
+    )
+    assert backend.commit()
+    rows = backend.plain_text().split("\n")
+    assert rows[0] == " abc"  # leading spaces stay, trailing spaces trim
+    assert rows[1] == "漢x"  # the continuation cell vanishes
+    preserved = backend.plain_text(TrailingSpacePolicy.PRESERVE).split("\n")
+    assert preserved[0] == " abc" + " " * 16
+    assert preserved[1] == "漢x" + " " * 17
+    assert preserved[2] == " " * 20  # untouched rows keep their blanks
+
+    # A refused flush leaves the mirror on the last good frame.
+    transport.write_results.append(False)
+    backend.begin_transaction()
+    backend.write_run(Point(0, 2), Style(), (Cell("z"), Cell("z")))
+    assert backend.commit() is False
+    assert backend.plain_text().split("\n")[2] == ""
+    backend.begin_transaction()
+    backend.write_run(Point(0, 2), Style(), (Cell("z"), Cell("z")))
+    assert backend.commit()
+    assert backend.plain_text().split("\n")[2] == "zz"
+
+    # A resize settle blanks the mirror until the next full frame.
+    clock = VirtualClock()
+    backend, transport = initialized(clock=clock)
+    backend.begin_transaction()
+    backend.write_run(Point(0, 0), Style(), (Cell("k"),))
+    assert backend.commit()
+    transport.resize_pending = True
+    transport.current_size = Size(30, 8)
+    assert backend.poll_event() is None
+    clock.advance_ms(120)
+    event = backend.poll_event()
+    assert event is not None and event.type == "view.resized"
+    assert backend.plain_text() == "\n" * 7
+
+
+def test_plain_text_starts_empty_before_initialize() -> None:
+    backend = AnsiVtBackend(
+        FakeTransport(),
+        AnsiVtConfig(environment={"TERM": "xterm-256color"}),
+    )
+    assert backend.plain_text() == ""
+
+
+# Covers AVUI-REN-002: the OSC 8 id rides the run style; an unusable id
+# drops alone and the URI stays live.
+def test_hyperlink_id_rides_style_span_and_invalid_ids_drop_alone() -> None:
+    backend, transport = initialized(
+        FakeTransport(selected_profile=profile(synchronized=False))
+    )
+    backend.begin_transaction()
+    linked = Style(link=Hyperlink("https://example/target", "id-42"))
+    backend.write_run(
+        Point(0, 0), linked, (Cell("X", link="https://example/target"),)
+    )
+    assert backend.commit()
+    assert transport.writes[-1] == (
+        b"\x1b[1;1H\x1b[0m"
+        b"\x1b]8;id=id-42;https://example/target\x1b\\X\x1b]8;;\x1b\\"
+        b"\x1b[?25l"
+    )
+    assert backend.hyperlinks_dropped == 0
+
+    backend.begin_transaction()
+    backend.write_run(
+        Point(0, 1),
+        Style(link=Hyperlink("https://example/bad", "bad\x7f id")),
+        (Cell("W", link="https://example/bad"),),
+    )
+    assert backend.commit()
+    assert transport.writes[-1] == (
+        b"\x1b[2;1H\x1b[0m"
+        b"\x1b]8;;https://example/bad\x1b\\W\x1b]8;;\x1b\\"
+        b"\x1b[?25l"
+    )
+    assert backend.hyperlinks_dropped == 1
+
+    # A style-span link without a per-cell URI never opens OSC 8.
+    backend.begin_transaction()
+    backend.write_run(
+        Point(0, 2), Style(link=Hyperlink("https://example/nope")), (Cell("N"),)
+    )
+    assert backend.commit()
+    assert b"\x1b]8;" not in transport.writes[-1]
+
+
+# Covers AVUI-BCK-004: the public in-memory transport captures bytes,
+# enforces its bound all-or-nothing, and drives the backend end to end.
+def test_memory_transport_captures_bounds_and_drives_the_backend() -> None:
+    transport = make_memory_transport(
+        MemoryTransportConfig(
+            size=Size(10, 2),
+            capacity_bytes=8,
+            backend_name="memory-test",
+        )
+    )
+    assert transport.query_size() == Size(10, 2)
+    assert transport.backend_name == "memory-test"
+    assert transport.read(16).status is ReadStatus.END_OF_INPUT
+    assert transport.write_all(b"12345") is True
+    assert transport.write_all(b"678") is True  # exactly at the bound
+    assert transport.write_all(b"9") is False  # refused whole
+    assert transport.captured == b"12345678"
+    assert transport.writes_refused == 1
+    assert transport.take() == b"12345678"
+    assert transport.captured == b""
+
+    with pytest.raises(ValueError):
+        MemoryTransportConfig(capacity_bytes=0)
+    with pytest.raises(TypeError):
+        MemoryTransport("not a config")
+
+    memory = make_memory_transport()
+    backend = AnsiVtBackend(
+        memory,
+        AnsiVtConfig(
+            initial_size=Size(80, 24),
+            environment={"TERM": "xterm-256color", "COLORTERM": "truecolor"},
+        ),
+    )
+    discovered = backend.initialize()
+    assert discovered.output.cursor_control
+    assert discovered.output.hyperlinks
+    backend.begin_transaction()
+    backend.write_run(Point(0, 0), Style(), (Cell("h"), Cell("i")))
+    assert backend.commit()
+    assert b"hi" in memory.take()
+    backend.shutdown()
+    assert memory.take() != b""

@@ -1,6 +1,7 @@
 // Table (`table`) — file 05 §6.2.7, AVUI-WID-020/021.
-// Stable-key tabular interaction over a TableModel. Filtering and sorting
-// produce a separate index vector; painting materializes viewport cells only.
+// Stable-key tabular interaction over a TableModel or a LazyTableModel
+// (§6.4.2). Filtering and sorting produce a separate index vector;
+// painting materializes viewport cells only.
 #pragma once
 
 #include <atomic>
@@ -104,6 +105,77 @@ struct TableCellKey {
     }
 };
 
+// Built-in keyed lazy row source (file 05 §6.4.2, AVUI-WID-028/030): rows
+// and stable keys are computed on demand from user callbacks and never
+// stored, so a stock Table can present a million-row provider with
+// viewport-bounded materialization. Rows materialized through
+// record_at() are accounted per frame.
+class LazyTableModel final : public data::RecordModel,
+                            public data::KeySource {
+  public:
+    static constexpr std::uint64_t kMaxRowCount = 0xFFFF'FFFFULL;
+
+    using RowAt = std::function<nlohmann::json(std::size_t row)>;
+    using KeyAt = std::function<nlohmann::json(std::size_t row)>;
+    using FindKey =
+        std::function<std::optional<std::size_t>(const nlohmann::json&)>;
+
+    LazyTableModel(std::string id,
+                   std::string row_key,
+                   std::vector<data::ColumnMeta> columns,
+                   std::uint64_t row_count,
+                   RowAt row_at,
+                   KeyAt key_at,
+                   FindKey find_key = nullptr);
+
+    const std::string& declared_key() const override { return row_key_; }
+    const std::vector<data::ColumnMeta>& columns() const {
+        return columns_;
+    }
+
+    std::uint64_t row_count() const { return row_count_; }
+    void set_row_count(std::uint64_t row_count);
+
+    // Materialize one row (std::out_of_range outside [0, row_count()); user
+    // callback exceptions propagate). Counted in materialized_total() and
+    // the current frame set.
+    nlohmann::json record_at(std::size_t row) const;
+    // Pure stable key (no materialization accounting).
+    // std::out_of_range outside range; ModelError when the callback yields
+    // a non-scalar key.
+    nlohmann::json key_at(std::size_t row) const;
+    bool has_find_key() const { return find_key_ != nullptr; }
+    // Row of `key`: the find_key callback when supplied, otherwise a linear
+    // key_at scan. Pure.
+    std::optional<std::size_t> find_key(const nlohmann::json& key) const;
+    bool contains_key(const nlohmann::json& key) const override;
+
+    data::MergeOutcome apply_merge(const nlohmann::json& batch,
+                                   data::MergePolicy policy) override;
+    std::uint64_t malformed_count() const override { return 0; }
+    std::uint64_t key_collisions() const override { return 0; }
+
+    // Materialization accounting (mirrors the million_rows contract):
+    // distinct rows realized since the last begin_frame(), and the
+    // saturating total since construction.
+    void begin_frame() const;
+    std::size_t frame_materialized() const;
+    std::uint64_t materialized_total() const;
+
+    nlohmann::json to_json() const override;
+
+  private:
+    std::string row_key_;
+    std::vector<data::ColumnMeta> columns_;
+    std::uint64_t row_count_ = 0;
+    RowAt row_at_;
+    KeyAt key_at_;
+    FindKey find_key_;
+
+    mutable std::uint64_t materialized_total_ = 0;
+    mutable std::set<std::size_t> frame_rows_;
+};
+
 class Table final : public DataWidget {
   public:
     static constexpr std::size_t kDefaultAutoSampleBound = 1000;
@@ -121,6 +193,7 @@ class Table final : public DataWidget {
 
     explicit Table(WidgetConfig config);
     Table(WidgetConfig config, data::TableModel& model);
+    Table(WidgetConfig config, LazyTableModel& model);
     ~Table() override;
 
     Property<bool>& header_property() { return header_; }
@@ -134,8 +207,11 @@ class Table final : public DataWidget {
     Property<std::string>& row_renderer_property() { return row_renderer_; }
     Property<std::string>& extra_cells_property() { return extra_cells_; }
 
-    data::TableModel& model() { return model_; }
-    const data::TableModel& model() const { return model_; }
+    // The eager backing model. Throws WidgetError when the table is backed
+    // by a lazy model (use lazy_model()).
+    data::TableModel& model();
+    const data::TableModel& model() const;
+    LazyTableModel* lazy_model() const { return lazy_model_; }
 
     const std::vector<TableColumnSpec>& columns() const { return columns_; }
     void set_columns(std::vector<TableColumnSpec> columns);
@@ -234,6 +310,8 @@ class Table final : public DataWidget {
 
   private:
     Table(WidgetConfig config, std::shared_ptr<data::TableModel> owned_model);
+    Table(WidgetConfig config, data::RecordModel& model,
+          data::TableModel* eager_model, LazyTableModel* lazy_model);
     struct CompiledFilter {
         std::string column; // empty = global over all filterable cells
         bool negate = false;
@@ -254,10 +332,16 @@ class Table final : public DataWidget {
     static std::string filter_name(TableFilterMode mode);
 
     const data::BufferedRecord& buffered_at(RowIndex row) const;
-    const nlohmann::json& record_at(RowIndex row) const;
+    nlohmann::json record_at(RowIndex row) const;
     nlohmann::json key_at(RowIndex row) const;
     std::optional<RowIndex> find_visible_key(const nlohmann::json& key) const;
     bool contains_row_key(const nlohmann::json& key) const;
+    // Model-kind seams: `model_` may be a TableModel (eager) or a
+    // LazyTableModel; these resolve the kind so eager paths stay untouched.
+    const std::vector<data::ColumnMeta>& model_columns() const;
+    std::uint64_t model_row_count() const;
+    std::uint64_t model_dropped() const;
+    bool model_contains_key(const nlohmann::json& key) const;
     std::vector<std::size_t> visible_column_indices() const;
     std::optional<std::size_t> find_column(std::string_view key) const;
     std::optional<std::size_t> find_visible_column(std::string_view key) const;
@@ -309,7 +393,9 @@ class Table final : public DataWidget {
     void diagnose(std::string message) const;
 
     std::shared_ptr<data::TableModel> owned_model_;
-    data::TableModel& model_;
+    data::RecordModel* model_ = nullptr;
+    data::TableModel* eager_model_ = nullptr;
+    LazyTableModel* lazy_model_ = nullptr;
     std::uint64_t model_subscription_ = 0;
     std::vector<TableColumnSpec> columns_;
     std::vector<std::size_t> indices_;

@@ -180,6 +180,153 @@ std::vector<RowIndex> uniform_sample(std::size_t count, std::size_t bound) {
 
 } // namespace
 
+LazyTableModel::LazyTableModel(std::string id,
+                              std::string row_key,
+                              std::vector<data::ColumnMeta> columns,
+                              std::uint64_t row_count,
+                              RowAt row_at,
+                              KeyAt key_at,
+                              FindKey find_key)
+    : RecordModel(data::ModelKind::Table, std::move(id)),
+      row_key_(std::move(row_key)),
+      columns_(std::move(columns)),
+      row_count_(row_count),
+      row_at_(std::move(row_at)),
+      key_at_(std::move(key_at)),
+      find_key_(std::move(find_key)) {
+    if (row_key_.empty()) {
+        throw data::ModelError("lazy table '" + Model::id() +
+                              "': a declared row key is required");
+    }
+    if (columns_.empty() || columns_.size() > 256) {
+        throw data::ModelError("lazy table '" + Model::id() +
+                              "': expected 1..256 columns");
+    }
+    std::set<std::string> names;
+    for (const data::ColumnMeta& column : columns_) {
+        if (!names.insert(column.name).second) {
+            throw data::ModelError("lazy table '" + Model::id() +
+                                   "': duplicate column '" + column.name +
+                                   "'");
+        }
+    }
+    bool key_column = false;
+    for (const data::ColumnMeta& column : columns_) {
+        if (column.name == row_key_) {
+            key_column = true;
+            break;
+        }
+    }
+    if (!key_column) {
+        throw data::ModelError("lazy table '" + Model::id() + "': row key '" +
+                              row_key_ +
+                              "' has no matching column declaration");
+    }
+    if (row_count_ > kMaxRowCount) {
+        throw data::ModelError("lazy table '" + Model::id() +
+                              "': row count exceeds the 32-bit "
+                              "virtualization domain");
+    }
+    if (row_at_ == nullptr || key_at_ == nullptr) {
+        throw data::ModelError("lazy table '" + Model::id() +
+                              "': row_at and key_at callbacks are required");
+    }
+}
+
+void LazyTableModel::set_row_count(std::uint64_t row_count) {
+    if (row_count > kMaxRowCount) {
+        throw data::ModelError("lazy table '" + Model::id() +
+                              "': row count exceeds the 32-bit "
+                              "virtualization domain");
+    }
+    if (row_count == row_count_) {
+        return;
+    }
+    row_count_ = row_count;
+    notify_change();
+}
+
+nlohmann::json LazyTableModel::record_at(std::size_t row) const {
+    if (row >= row_count_) {
+        throw std::out_of_range("lazy table '" + Model::id() + "': row " +
+                               std::to_string(row) +
+                               " is outside the declared row count");
+    }
+    nlohmann::json record = row_at_(row);
+    if (materialized_total_ !=
+        std::numeric_limits<std::uint64_t>::max()) {
+        ++materialized_total_;
+    }
+    frame_rows_.insert(row);
+    return record;
+}
+
+nlohmann::json LazyTableModel::key_at(std::size_t row) const {
+    if (row >= row_count_) {
+        throw std::out_of_range("lazy table '" + Model::id() + "': row " +
+                               std::to_string(row) +
+                               " is outside the declared row count");
+    }
+    const nlohmann::json key = key_at_(row);
+    if (key.is_null() || key.is_object() || key.is_array() ||
+        key.is_discarded() ||
+        (key.is_number_float() && !std::isfinite(key.get<double>()))) {
+        throw data::ModelError("lazy table '" + Model::id() +
+                              "': key_at must return a non-null finite "
+                              "JSON scalar");
+    }
+    return key;
+}
+
+std::optional<std::size_t>
+LazyTableModel::find_key(const nlohmann::json& key) const {
+    if (find_key_ != nullptr) {
+        return find_key_(key);
+    }
+    for (std::size_t row = 0; row < row_count_; ++row) {
+        if (key_at(row) == key) {
+            return row;
+        }
+    }
+    return std::nullopt;
+}
+
+bool LazyTableModel::contains_key(const nlohmann::json& key) const {
+    const std::optional<std::size_t> found = find_key(key);
+    return found.has_value() && *found < row_count_;
+}
+
+data::MergeOutcome
+LazyTableModel::apply_merge(const nlohmann::json&,
+                            data::MergePolicy) {
+    data::MergeOutcome outcome;
+    outcome.error = "lazy table model does not accept merges";
+    return outcome;
+}
+
+void LazyTableModel::begin_frame() const {
+    frame_rows_.clear();
+}
+
+std::size_t LazyTableModel::frame_materialized() const {
+    return frame_rows_.size();
+}
+
+std::uint64_t LazyTableModel::materialized_total() const {
+    return materialized_total_;
+}
+
+nlohmann::json LazyTableModel::to_json() const {
+    nlohmann::json columns = nlohmann::json::array();
+    for (const data::ColumnMeta& column : columns_) {
+        columns.push_back(column.to_json());
+    }
+    return nlohmann::json{{"key", row_key_},
+                          {"columns", std::move(columns)},
+                          {"row_count", row_count_},
+                          {"materialized", materialized_total_}};
+}
+
 WidgetConfig Table::table_config(WidgetConfig config) {
     if (config.type_name == "Widget") {
         config.type_name = "Table";
@@ -204,8 +351,15 @@ Table::Table(WidgetConfig config, std::shared_ptr<data::TableModel> owned_model)
 }
 
 Table::Table(WidgetConfig config, data::TableModel& model)
+    : Table(std::move(config), model, &model, nullptr) {}
+
+Table::Table(WidgetConfig config, LazyTableModel& model)
+    : Table(std::move(config), model, nullptr, &model) {}
+
+Table::Table(WidgetConfig config, data::RecordModel& model,
+             data::TableModel* eager_model, LazyTableModel* lazy_model)
     : DataWidget(table_config(std::move(config))), owned_model_(),
-      model_(model),
+      model_(&model), eager_model_(eager_model), lazy_model_(lazy_model),
       header_(&properties(), "header",
               [] {
                   PropertyDeclaration<bool> declaration;
@@ -342,8 +496,8 @@ Table::Table(WidgetConfig config, data::TableModel& model)
                                                {}});
 
     std::vector<TableColumnSpec> initial;
-    initial.reserve(model_.columns().size());
-    for (const data::ColumnMeta& meta : model_.columns()) {
+    initial.reserve(model_columns().size());
+    for (const data::ColumnMeta& meta : model_columns()) {
         TableColumnSpec column;
         column.key = meta.name;
         column.header = meta.header.empty() ? meta.name : meta.header;
@@ -423,17 +577,31 @@ Table::Table(WidgetConfig config, data::TableModel& model)
                                                 : TableExtraCellPolicy::Ignore;
     });
 
-    model_subscription_ = model_.subscribe(
+    model_subscription_ = model_->subscribe(
         [this](data::Model& changed) { note_model_change(changed); });
-    seen_dropped_ = model_.buffer().dropped();
+    seen_dropped_ = model_dropped();
     rebuild_index();
 }
 
 Table::~Table() {
     detach_runtime_services();
     if (model_subscription_ != 0) {
-        model_.unsubscribe(model_subscription_);
+        model_->unsubscribe(model_subscription_);
     }
+}
+
+data::TableModel& Table::model() {
+    if (eager_model_ == nullptr) {
+        throw WidgetError("table.model: table is backed by a lazy model");
+    }
+    return *eager_model_;
+}
+
+const data::TableModel& Table::model() const {
+    if (eager_model_ == nullptr) {
+        throw WidgetError("table.model: table is backed by a lazy model");
+    }
+    return *eager_model_;
 }
 
 std::string Table::selection_name(TableSelectionMode mode) {
@@ -558,17 +726,23 @@ Table::find_visible_column(std::string_view key) const {
 }
 
 const data::BufferedRecord& Table::buffered_at(RowIndex row) const {
-    return model_.buffer().at(indices_.at(row));
+    return eager_model_->buffer().at(indices_.at(row));
 }
 
-const nlohmann::json& Table::record_at(RowIndex row) const {
-    return buffered_at(row).record;
+nlohmann::json Table::record_at(RowIndex row) const {
+    if (lazy_model_ != nullptr) {
+        return lazy_model_->record_at(indices_.at(row));
+    }
+    return eager_model_->buffer().at(indices_.at(row)).record;
 }
 
 nlohmann::json Table::key_at(RowIndex row) const {
+    if (lazy_model_ != nullptr) {
+        return lazy_model_->key_at(indices_.at(row));
+    }
     const data::BufferedRecord& buffered = buffered_at(row);
     if (buffered.record.is_object()) {
-        const auto found = buffered.record.find(model_.declared_key());
+        const auto found = buffered.record.find(model_->declared_key());
         if (found != buffered.record.end() && !found->is_null()) {
             return *found;
         }
@@ -580,6 +754,13 @@ nlohmann::json Table::key_at(RowIndex row) const {
 
 std::optional<RowIndex>
 Table::find_visible_key(const nlohmann::json& key) const {
+    if (lazy_model_ != nullptr) {
+        const std::optional<std::size_t> found = lazy_model_->find_key(key);
+        if (found.has_value() && *found < indices_.size()) {
+            return static_cast<RowIndex>(*found);
+        }
+        return std::nullopt;
+    }
     for (std::size_t row = 0; row < indices_.size(); ++row) {
         if (key_at(static_cast<RowIndex>(row)) == key) {
             return static_cast<RowIndex>(row);
@@ -589,10 +770,14 @@ Table::find_visible_key(const nlohmann::json& key) const {
 }
 
 bool Table::contains_row_key(const nlohmann::json& key) const {
-    for (std::size_t index = 0; index < model_.buffer().size(); ++index) {
-        const data::BufferedRecord& buffered = model_.buffer().at(index);
+    if (lazy_model_ != nullptr) {
+        return lazy_model_->contains_key(key);
+    }
+    for (std::size_t index = 0; index < eager_model_->buffer().size();
+         ++index) {
+        const data::BufferedRecord& buffered = eager_model_->buffer().at(index);
         if (buffered.record.is_object()) {
-            const auto found = buffered.record.find(model_.declared_key());
+            const auto found = buffered.record.find(model_->declared_key());
             if (found != buffered.record.end() && !found->is_null() &&
                 *found == key) {
                 return true;
@@ -603,6 +788,25 @@ bool Table::contains_row_key(const nlohmann::json& key) const {
         }
     }
     return false;
+}
+
+const std::vector<data::ColumnMeta>& Table::model_columns() const {
+    return lazy_model_ != nullptr ? lazy_model_->columns()
+                                  : eager_model_->columns();
+}
+
+std::uint64_t Table::model_row_count() const {
+    return lazy_model_ != nullptr ? lazy_model_->row_count()
+                                 : eager_model_->row_count();
+}
+
+std::uint64_t Table::model_dropped() const {
+    return lazy_model_ != nullptr ? 0 : eager_model_->buffer().dropped();
+}
+
+bool Table::model_contains_key(const nlohmann::json& key) const {
+    return lazy_model_ != nullptr ? lazy_model_->contains_key(key)
+                                 : eager_model_->contains_key(key);
 }
 
 std::optional<nlohmann::json> Table::cursor_identity() const {
@@ -1041,8 +1245,8 @@ bool Table::cycle_sort(std::string_view column, bool multi) {
 }
 
 int Table::compare_rows(std::size_t left_index, std::size_t right_index) const {
-    const nlohmann::json& left = model_.buffer().at(left_index).record;
-    const nlohmann::json& right = model_.buffer().at(right_index).record;
+    const nlohmann::json& left = eager_model_->buffer().at(left_index).record;
+    const nlohmann::json& right = eager_model_->buffer().at(right_index).record;
     for (const TableSortDescriptor& descriptor : sorting_) {
         const nlohmann::json* a = nullptr;
         const nlohmann::json* b = nullptr;
@@ -1104,7 +1308,8 @@ bool Table::submit_sort(std::uint64_t generation, bool announce_sort_change) {
     std::vector<SortSnapshotRow> snapshot;
     snapshot.reserve(indices_.size());
     for (const RowIndex row_index : indices_) {
-        const nlohmann::json& record = model_.buffer().at(row_index).record;
+        const nlohmann::json& record =
+            eager_model_->buffer().at(row_index).record;
         SortSnapshotRow row;
         row.index = row_index;
         row.values.reserve(sorting_.size());
@@ -1313,14 +1518,22 @@ void Table::rebuild_index(bool announce_filter_change,
         compile_filters(filters);
     }
 
+    // A lazy row provider materializes rows on demand; pattern evaluation
+    // would force the whole model through the row callbacks. Reject like
+    // any other filter error.
+    if (filter_error_.empty() && lazy_model_ != nullptr && !filters.empty()) {
+        filter_error_ = "filtering is unavailable over a lazy row provider";
+    }
+
     // Budget-probe a bounded uniform sample first. A hostile pattern aborts
     // before the full 10^5-row scan (DS:CMP-133).
     if (filter_error_.empty() && !filters.empty()) {
-        const std::vector<RowIndex> probe =
-            uniform_sample(model_.row_count(), kRegexProbeBound);
+        const std::vector<RowIndex> probe = uniform_sample(
+            static_cast<std::size_t>(model_row_count()), kRegexProbeBound);
         for (const RowIndex row : probe) {
             bool exceeded = false;
-            row_matches(model_.buffer().at(row).record, filters, exceeded);
+            row_matches(eager_model_->buffer().at(row).record, filters,
+                        exceeded);
             if (exceeded) {
                 filter_error_ = "pattern too slow; filter aborted";
                 break;
@@ -1329,25 +1542,43 @@ void Table::rebuild_index(bool announce_filter_change,
     }
 
     if (filter_error_.empty()) {
-        const std::size_t count = std::min<std::size_t>(
-            model_.row_count(), std::numeric_limits<RowIndex>::max());
+        const std::size_t count =
+            static_cast<std::size_t>(std::min<std::uint64_t>(
+                model_row_count(), std::numeric_limits<RowIndex>::max()));
         indices_.reserve(count);
-        for (std::size_t index = 0; index < count; ++index) {
-            bool exceeded = false;
-            if (filters.empty() || row_matches(model_.buffer().at(index).record,
-                                               filters, exceeded)) {
+        if (filters.empty()) {
+            // No filter: the visible index is every model row in model
+            // order, filled without touching any record.
+            for (std::size_t index = 0; index < count; ++index) {
                 indices_.push_back(index);
             }
-            if (exceeded) {
-                indices_.clear();
-                filter_error_ = "pattern too slow; filter aborted";
-                break;
+        } else {
+            for (std::size_t index = 0; index < count; ++index) {
+                bool exceeded = false;
+                if (row_matches(eager_model_->buffer().at(index).record,
+                                filters, exceeded)) {
+                    indices_.push_back(index);
+                }
+                if (exceeded) {
+                    indices_.clear();
+                    filter_error_ = "pattern too slow; filter aborted";
+                    break;
+                }
             }
         }
     }
 
-    if (filter_error_.empty() && !sorting_.empty() && !indices_.empty() &&
-        !visible_column_indices().empty()) {
+    const bool sort_eligible = filter_error_.empty() && !sorting_.empty() &&
+                             !indices_.empty() &&
+                             !visible_column_indices().empty();
+    if (sort_eligible && lazy_model_ != nullptr) {
+        // Sorting would materialize every row; refuse exactly like a failed
+        // managed sort so callers see an honest rejection.
+        sort_error_ = "sorting is unavailable over a lazy row provider";
+        sorting_.clear();
+        diagnose(command_error("sort", sort_error_));
+        announce_sort_change = false;
+    } else if (sort_eligible) {
         sorting_active_ = true;
         set_interaction("sorting", "active");
         mark_invalidated(InvalidationClass::Paint);
@@ -1403,7 +1634,7 @@ void Table::rebuild_index(bool announce_filter_change,
 void Table::reconcile_identity() {
     const std::optional<nlohmann::json> previous_anchor = scroll_.key();
     const std::uint64_t seen_dropped = seen_dropped_;
-    seen_dropped_ = model_.buffer().dropped();
+    seen_dropped_ = model_dropped();
     row_selection_.prune(
         [this](const nlohmann::json& key) { return contains_row_key(key); });
     for (auto it = cell_selection_.begin(); it != cell_selection_.end();) {
@@ -1771,7 +2002,7 @@ bool Table::activate_cursor() {
     if (!mounted() || !cursor_.key().has_value() || cursor_column_.empty()) {
         return false;
     }
-    const nlohmann::json& record = record_at(cursor_.row());
+    const nlohmann::json record = record_at(cursor_.row());
     nlohmann::json value;
     if (record.is_object()) {
         const auto found = record.find(cursor_column_);
@@ -1891,16 +2122,16 @@ Table::intrinsic_column_width(std::size_t column_index,
     const bool last = !visible.empty() && visible.back() == column_index;
     for (const RowIndex row : sample) {
         bool error = false;
+        const nlohmann::json record = record_at(row);
         std::string value = !row_renderer_.get().empty() && first
-                                ? render_row(record_at(row), error)
+                                ? render_row(record, error)
                             : !row_renderer_.get().empty()
                                 ? std::string()
-                                : format_cell(record_at(row), column, error);
+                                : format_cell(record, column, error);
         if (last && extra_cells_value_ == TableExtraCellPolicy::Surface &&
-            record_at(row).is_object()) {
+            record.is_object()) {
             std::size_t surplus = 0;
-            for (auto it = record_at(row).begin(); it != record_at(row).end();
-                 ++it) {
+            for (auto it = record.begin(); it != record.end(); ++it) {
                 if (!find_column(it.key()).has_value()) {
                     ++surplus;
                 }
@@ -2228,7 +2459,7 @@ void Table::restore_persistence_field(std::string_view key,
         }
         row_selection_.clear();
         for (const auto& item : value) {
-            if (model_.contains_key(item)) {
+            if (model_contains_key(item)) {
                 row_selection_.select(item);
             }
         }
@@ -2285,12 +2516,13 @@ void Table::note_visible_overflow() {
         const std::int32_t width = resolved_widths_.at(column.key);
         for (RowIndex row = range.first; row < range.end(); ++row) {
             bool error = false;
+            const nlohmann::json record = record_at(row);
             const std::string value =
                 !row_renderer_.get().empty() && column_index == first_visible
-                    ? render_row(record_at(row), error)
+                    ? render_row(record, error)
                 : !row_renderer_.get().empty()
                     ? std::string()
-                    : format_cell(record_at(row), column, error);
+                    : format_cell(record, column, error);
             if (static_cast<std::int32_t>(text::text_width(value)) >
                 width + kOverflowSlack) {
                 schedule_overflow_autowidth();
@@ -2413,7 +2645,7 @@ void Table::paint_content(Painter& painter) const {
     for (RowIndex row = range.first; row < range.end(); ++row) {
         const std::int32_t y = rows_origin_y() + marker_offset +
                                static_cast<std::int32_t>(row - range.first);
-        const nlohmann::json& record = record_at(row);
+        const nlohmann::json record = record_at(row);
         const nlohmann::json row_key = key_at(row);
         Style row_style = resolved_style();
         if (zebra_.get() && row % 2 == 1) {
@@ -2522,13 +2754,13 @@ void Table::paint_content(Painter& painter) const {
 
     if (show_counts_.get() && content.size.height > 0) {
         std::string count = std::to_string(indices_.size()) + "/" +
-                            std::to_string(model_.row_count());
-        if (model_.buffer().dropped() != 0) {
-            count += " · " + std::to_string(model_.buffer().dropped()) +
+                            std::to_string(model_row_count());
+        if (model_dropped() != 0) {
+            count += " · " + std::to_string(model_dropped()) +
                      " dropped";
         }
-        if (model_.malformed_count() != 0) {
-            count += " · " + std::to_string(model_.malformed_count()) +
+        if (model_->malformed_count() != 0) {
+            count += " · " + std::to_string(model_->malformed_count()) +
                      " malformed";
         }
         Style count_style = resolved_style();
@@ -2550,7 +2782,7 @@ void Table::announce_filter() {
          {"column_filters", column_filters_},
          {"mode", filter_mode_.get()},
          {"matched", indices_.size()},
-         {"total", model_.row_count()},
+         {"total", model_row_count()},
          {"error", filter_error_.empty() ? nlohmann::json(nullptr)
                                          : nlohmann::json(filter_error_)}});
 }
@@ -2591,7 +2823,7 @@ void Table::on_enter_presentation_state(PresentationState state) {
     cursor_.scroll_to(0, 0, {});
     scroll_.scroll_to(0, 0, {});
     set_interaction("cursor", "none");
-    if (model_.row_count() == 0) {
+    if (model_row_count() == 0) {
         hidden_cursor_key_.reset();
         row_selection_.clear();
         cell_selection_.clear();
@@ -2816,16 +3048,33 @@ void Table::register_commands() {
                         }
                         for (const std::size_t index : indices_) {
                             dataset.records.push_back(
-                                model_.buffer().at(index).record);
+                                lazy_model_ != nullptr
+                                    ? lazy_model_->record_at(index)
+                                    : eager_model_->buffer().at(index).record);
                         }
                     } else {
-                        for (const data::ColumnMeta& column : model_.columns()) {
+                        for (const data::ColumnMeta& column :
+                             model_columns()) {
                             dataset.columns.push_back(column.name);
                         }
-                        for (std::size_t index = 0;
-                             index < model_.buffer().size(); ++index) {
-                            dataset.records.push_back(
-                                model_.buffer().at(index).record);
+                        if (lazy_model_ != nullptr) {
+                            // Export is an explicit user command: the full
+                            // sweep materializes every logical row.
+                            const std::size_t count =
+                                static_cast<std::size_t>(
+                                    model_row_count());
+                            for (std::size_t index = 0; index < count;
+                                 ++index) {
+                                dataset.records.push_back(
+                                    lazy_model_->record_at(index));
+                            }
+                        } else {
+                            for (std::size_t index = 0;
+                                 index < eager_model_->buffer().size();
+                                 ++index) {
+                                dataset.records.push_back(
+                                    eager_model_->buffer().at(index).record);
+                            }
                         }
                     }
                     dataset.validate();
@@ -3076,7 +3325,7 @@ nlohmann::json Table::inspect() const {
     const auto visible = visible_column_indices();
     for (RowIndex row = range.first; row < range.end(); ++row) {
         nlohmann::json cells = nlohmann::json::array();
-        const nlohmann::json& record = record_at(row);
+        const nlohmann::json record = record_at(row);
         const nlohmann::json row_key = key_at(row);
         for (std::size_t position = 0; position < visible.size(); ++position) {
             const std::size_t column_index = visible[position];
@@ -3142,13 +3391,13 @@ nlohmann::json Table::inspect() const {
          filter_.get().empty() && column_filters_.empty()
              ? nlohmann::json(nullptr)
              : nlohmann::json(std::to_string(indices_.size()) + " of " +
-                              std::to_string(model_.row_count()) + " rows")},
+                              std::to_string(model_row_count()) + " rows")},
     };
     const std::optional<nlohmann::json> logical_cursor = cursor_identity();
     out["table"] = {
-        {"model", model_.id()},
-        {"row_key", model_.declared_key()},
-        {"model_size", model_.row_count()},
+        {"model", model_->id()},
+        {"row_key", model_->declared_key()},
+        {"model_size", model_row_count()},
         {"visible_size", indices_.size()},
         {"columns", std::move(column_json)},
         {"header", header_.get()},
@@ -3176,13 +3425,24 @@ nlohmann::json Table::inspect() const {
         {"pin_columns", pin_columns_.get()},
         {"show_counts", show_counts_.get()},
         {"model_counters",
-         {{"capacity", model_.buffer().capacity()},
-          {"eviction", data::to_string(model_.buffer().policy())},
-          {"dropped", model_.buffer().dropped()},
-          {"ingested", model_.buffer().ingested()},
-          {"summarized", model_.buffer().summarized()},
-          {"malformed", model_.malformed_count()},
-          {"key_collisions", model_.key_collisions()}}},
+         lazy_model_ != nullptr
+             ? nlohmann::json{{"capacity", nullptr},
+                               {"eviction", "none"},
+                               {"dropped", 0},
+                               {"ingested", 0},
+                               {"summarized", 0},
+                               {"malformed", 0},
+                               {"key_collisions", 0},
+                               {"materialized",
+                                lazy_model_->materialized_total()}}
+             : nlohmann::json{
+                 {"capacity", eager_model_->buffer().capacity()},
+                 {"eviction", data::to_string(eager_model_->buffer().policy())},
+                 {"dropped", eager_model_->buffer().dropped()},
+                 {"ingested", eager_model_->buffer().ingested()},
+                 {"summarized", eager_model_->buffer().summarized()},
+                 {"malformed", model_->malformed_count()},
+                 {"key_collisions", model_->key_collisions()}}},
         {"row_renderer", row_renderer_.get()},
         {"extra_cells", extra_cells_.get()},
         {"cursor_key", logical_cursor.has_value() ? *logical_cursor

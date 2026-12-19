@@ -26,6 +26,8 @@ from avui.i18n import (
     Locale,
     LocalizationService,
     PluralCategory,
+    ascii_fold,
+    ascii_number,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -349,3 +351,65 @@ def test_formatter_is_thread_safe() -> None:
     for thread in threads:
         thread.join()
     assert results == ["Completed 3 of 10 tasks."] * 100
+
+
+def test_ascii_fold_bounded_plain_ascii() -> None:
+    # The bounded plain-ASCII fold: Latin letters lose their accents,
+    # symbols gain named spellings, typographic punctuation maps to its
+    # ASCII lookalike, unmapped clusters collapse to one '?' per cluster.
+    assert ascii_fold("Olá, AVUI.") == "Ola, AVUI."
+    assert ascii_fold("café — naïve “quotes”…") == 'cafe - naive "quotes"...'
+    assert ascii_fold("e\u0301tude") == "etude"
+    assert ascii_fold("こんにちは、AVUI。") == "?????,AVUI."
+    assert ascii_fold("50°C ±1") == "50degC +/-1"
+    assert ascii_fold("£¥ ©®") == "GBPYEN (c)(R)"
+    assert ascii_fold("¼ ½ ¾") == "1/4 1/2 3/4"
+    assert ascii_fold("ß æ Ø þ") == "ss ae O th"
+    assert ascii_fold("¡¿!") == "!?!"
+    assert ascii_fold("AVUI") == "AVUI"
+    # Fold is not a sanitizer: C0 controls inside ASCII clusters pass.
+    assert ascii_fold("a\x01b") == "a\x01b"
+
+
+def test_ascii_fold_cluster_rules() -> None:
+    # Zero-width attachments fold away; a cluster whose code points all
+    # fold away vanishes (the renderer skips width-0 clusters too).
+    assert ascii_fold("\u00ad") == ""  # soft hyphen (Cf)
+    assert ascii_fold("\u0301") == ""  # lone combining mark (Mn)
+    assert ascii_fold("\u200d") == ""  # zero-width joiner (Cf)
+    # An unmapped code point collapses its whole cluster to one '?'.
+    assert ascii_fold("aαb") == "a?b"
+    assert ascii_fold("eα\u0301") == "e?"
+    assert ascii_fold("😀") == "?"
+    assert ascii_fold("あ") == "?"
+    # U+FFFD — including ones decoded from lone surrogates — folds to '?'.
+    assert ascii_fold("\ufffd") == "?"
+    assert ascii_fold("a\ud800b") == "a?b"
+    # A surrogate lead in raw bytes stops at the lead alone, so the bytes
+    # path carries one U+FFFD per byte — the str mirror of the C++ case.
+    assert ascii_fold("a\ufffd\ufffd\ufffdb") == "a???b"
+
+
+def test_ascii_fold_covers_latin1_supplement() -> None:
+    # Every Latin-1 Supplement code point except the soft hyphen
+    # (U+00AD, a zero-width format control that folds away) maps to
+    # non-empty plain ASCII.
+    for code_point in range(0xA0, 0x100):
+        folded = ascii_fold(chr(code_point))
+        assert folded.isascii(), hex(code_point)
+        if code_point == 0xAD:
+            assert folded == ""
+        else:
+            assert folded, hex(code_point)
+
+
+def test_ascii_number_public_helper() -> None:
+    # Public parity mirror of the C++ avui::i18n::ascii_number.
+    assert ascii_number(0.0) == "0"
+    assert ascii_number(-0.0) == "0"
+    assert ascii_number(42.0) == "42"
+    assert ascii_number(3.5) == "3.5"
+    assert ascii_number(1234567.891) == "1234567.891"
+    assert ascii_number(math.nan) == "nan"
+    assert ascii_number(math.inf) == "inf"
+    assert ascii_number(-math.inf) == "-inf"

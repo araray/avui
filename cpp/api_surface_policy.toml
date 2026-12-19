@@ -80,6 +80,23 @@ declaration_macros = []
 "avui::style::state_overlay_from_name" = "stable"
 "avui::style::state_overlay_name" = "stable"
 
+# R-fix wave defect-fix batch: the ten spellings below are new this batch but
+# share stable-classified headers, so they are pinned provisional here until
+# their stable-1.0 promotion. The wave's avui::i18n::ascii_fold and
+# avui::i18n::ascii_number additions already ride the provisional avui/i18n/
+# header rule, and VtScreen's SGR/region members ride the provisional
+# avui::testing::VtScreen class, so neither needs an override.
+"avui::Hyperlink" = "provisional"
+"avui::backend::ansi_vt::MemoryTransport" = "provisional"
+"avui::backend::ansi_vt::MemoryTransportConfig" = "provisional"
+"avui::backend::ansi_vt::make_memory_transport" = "provisional"
+"avui::backend::ansi_vt::sane_memory_terminfo_hints" = "provisional"
+"avui::cli::recording::headless_recording_runner" = "provisional"
+"avui::text::GraphemeSpan" = "provisional"
+"avui::text::apply_sgr" = "provisional"
+"avui::text::grapheme_spans" = "provisional"
+"avui::widgets::LazyTableModel" = "provisional"
+
 # Framework core: everything installed under avui/ is public C++ API and
 # stable unless a staged family below says otherwise.
 [[header_rules]]

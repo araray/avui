@@ -86,62 +86,6 @@ void apply_extended_color(const std::vector<int>& values, std::size_t& index,
     }
 }
 
-void apply_sgr(std::string_view parameters, const Style& base, Style& style) {
-    std::vector<int> values;
-    if (!parse_parameters(parameters, values)) {
-        return;
-    }
-    for (std::size_t i = 0; i < values.size(); ++i) {
-        const int value = values[i];
-        if (value == 0) {
-            style = base;
-        } else if (value == 1) {
-            style.attrs = style.attrs.with(Attr::Bold);
-        } else if (value == 2) {
-            style.attrs = style.attrs.with(Attr::Dim);
-        } else if (value == 3) {
-            style.attrs = style.attrs.with(Attr::Italic);
-        } else if (value == 4) {
-            style.attrs = style.attrs.with(Attr::Underline);
-        } else if (value == 5) {
-            style.attrs = style.attrs.with(Attr::Blink);
-        } else if (value == 7) {
-            style.attrs = style.attrs.with(Attr::Reverse);
-        } else if (value == 9) {
-            style.attrs = style.attrs.with(Attr::Strike);
-        } else if (value == 22) {
-            set_attr(style, base, Attr::Bold, false);
-            set_attr(style, base, Attr::Dim, false);
-        } else if (value == 23) {
-            set_attr(style, base, Attr::Italic, false);
-        } else if (value == 24) {
-            set_attr(style, base, Attr::Underline, false);
-        } else if (value == 25) {
-            set_attr(style, base, Attr::Blink, false);
-        } else if (value == 27) {
-            set_attr(style, base, Attr::Reverse, false);
-        } else if (value == 29) {
-            set_attr(style, base, Attr::Strike, false);
-        } else if (value >= 30 && value <= 37) {
-            style.fg = Color::named(static_cast<std::uint8_t>(value - 30));
-        } else if (value >= 90 && value <= 97) {
-            style.fg = Color::named(static_cast<std::uint8_t>(value - 90 + 8));
-        } else if (value == 38) {
-            apply_extended_color(values, i, style.fg);
-        } else if (value == 39) {
-            style.fg = base.fg;
-        } else if (value >= 40 && value <= 47) {
-            style.bg = Color::named(static_cast<std::uint8_t>(value - 40));
-        } else if (value >= 100 && value <= 107) {
-            style.bg = Color::named(static_cast<std::uint8_t>(value - 100 + 8));
-        } else if (value == 48) {
-            apply_extended_color(values, i, style.bg);
-        } else if (value == 49) {
-            style.bg = base.bg;
-        }
-    }
-}
-
 void append_styled(StyledText& out, std::string_view bytes,
                    const Style& style) {
     if (bytes.empty()) {
@@ -174,6 +118,63 @@ std::size_t consume_string(std::string_view bytes, std::size_t begin) {
 }
 
 } // namespace
+
+Style apply_sgr(std::string_view parameters, const Style& base, Style style) {
+  std::vector<int> values;
+  if (!parse_parameters(parameters, values)) {
+    return style;
+  }
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    const int value = values[i];
+    if (value == 0) {
+      style = base;
+    } else if (value == 1) {
+      style.attrs = style.attrs.with(Attr::Bold);
+    } else if (value == 2) {
+      style.attrs = style.attrs.with(Attr::Dim);
+    } else if (value == 3) {
+      style.attrs = style.attrs.with(Attr::Italic);
+    } else if (value == 4) {
+      style.attrs = style.attrs.with(Attr::Underline);
+    } else if (value == 5) {
+      style.attrs = style.attrs.with(Attr::Blink);
+    } else if (value == 7) {
+      style.attrs = style.attrs.with(Attr::Reverse);
+    } else if (value == 9) {
+      style.attrs = style.attrs.with(Attr::Strike);
+    } else if (value == 22) {
+      set_attr(style, base, Attr::Bold, false);
+      set_attr(style, base, Attr::Dim, false);
+    } else if (value == 23) {
+      set_attr(style, base, Attr::Italic, false);
+    } else if (value == 24) {
+      set_attr(style, base, Attr::Underline, false);
+    } else if (value == 25) {
+      set_attr(style, base, Attr::Blink, false);
+    } else if (value == 27) {
+      set_attr(style, base, Attr::Reverse, false);
+    } else if (value == 29) {
+      set_attr(style, base, Attr::Strike, false);
+    } else if (value >= 30 && value <= 37) {
+      style.fg = Color::named(static_cast<std::uint8_t>(value - 30));
+    } else if (value >= 90 && value <= 97) {
+      style.fg = Color::named(static_cast<std::uint8_t>(value - 90 + 8));
+    } else if (value == 38) {
+      apply_extended_color(values, i, style.fg);
+    } else if (value == 39) {
+      style.fg = base.fg;
+    } else if (value >= 40 && value <= 47) {
+      style.bg = Color::named(static_cast<std::uint8_t>(value - 40));
+    } else if (value >= 100 && value <= 107) {
+      style.bg = Color::named(static_cast<std::uint8_t>(value - 100 + 8));
+    } else if (value == 48) {
+      apply_extended_color(values, i, style.bg);
+    } else if (value == 49) {
+      style.bg = base.bg;
+    }
+  }
+  return style;
+}
 
 StyledText sanitize_sgr(std::string_view bytes, const Style& base,
                         const SanitizeOptions& options) {
@@ -212,8 +213,8 @@ StyledText sanitize_sgr(std::string_view bytes, const Style& base,
                     break;
                 }
                 if (final == 'm') {
-                    apply_sgr(bytes.substr(index + 2, end - index - 2), base,
-                              style);
+                    style = apply_sgr(bytes.substr(index + 2, end - index - 2),
+                                      base, style);
                 }
                 index = end + 1;
                 continue;

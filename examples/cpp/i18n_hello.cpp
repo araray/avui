@@ -154,8 +154,7 @@ const std::vector<Section> kSections = {
     {"greetings", "Greetings — one card per locale"},
     {"plural", "Plural — format_plural(count) per locale"},
     {"duration", "Duration — {elapsed:duration} per locale"},
-    {"ascii fallback",
-     "ASCII fallback — raw utf-8, no public fold seam"},
+    {"ascii fallback", "ASCII fallback — raw utf-8 and ascii_fold(text)"},
 };
 
 const std::vector<int> kPluralCounts = {1, 4};
@@ -316,10 +315,13 @@ private:
   std::unique_ptr<Frame> ascii_frame() {
     auto holder = view("ascii-view");
     const Locale c = Locale::c();
+    const std::string raw_pt = pt_.format("example.hello.greeting").text;
+    const std::string raw_ja = ja_.format("example.hello.greeting").text;
     const std::vector<std::string> lines = {
-        "raw pt-BR: " + pt_.format("example.hello.greeting").text,
-        "raw ja:    " + ja_.format("example.hello.greeting").text,
-        "fold:      unavailable (no public ascii-fold seam ships)",
+        "raw pt-BR: " + raw_pt,
+        "raw ja:    " + raw_ja,
+        "fold pt:   " + avui::i18n::ascii_fold(raw_pt),
+        "fold ja:   " + avui::i18n::ascii_fold(raw_ja),
         "locale c:  tag=" + c.to_tag() +
             " (ascii-degraded LC_ALL=C model)",
     };

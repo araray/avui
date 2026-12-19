@@ -168,6 +168,53 @@ std::vector<std::string> split_words(std::string_view value) {
     return words;
 }
 
+// ASCII identifier byte: digits, letters, underscore. UTF-8 continuation
+// bytes never qualify, so a multibyte character before `link=` counts
+// as a boundary on both runtimes.
+bool is_ascii_identifier_byte(unsigned char b) {
+    return (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') ||
+           (b >= 'a' && b <= 'z') || b == '_';
+}
+
+// link="<uri>" attribute scan (the AVUI-REN-002 grammar extension),
+// mirroring Python's regex byte-exactly without <regex>: adjacent
+// `link=`, double quotes, a non-empty value, and a boundary (start of
+// the tag body or a preceding byte that is not an ASCII identifier
+// byte), so `blink="..."` never matches. Each match folds to one
+// space in the scrubbed copy; URIs collect in order (the last one wins
+// through merge).
+struct LinkAttributeScan {
+    std::vector<std::string> uris;
+    std::string scrubbed;
+};
+
+LinkAttributeScan scan_link_attributes(std::string_view inner) {
+    LinkAttributeScan out;
+    for (std::size_t i = 0; i < inner.size();) {
+        bool matched = false;
+        if (inner.size() - i >= 6 && inner.compare(i, 6, "link=\"") == 0) {
+            const bool boundary =
+                i == 0 ||
+                !is_ascii_identifier_byte(static_cast<unsigned char>(inner[i - 1]));
+            if (boundary) {
+                const std::size_t close_quote = inner.find('"', i + 6);
+                if (close_quote != std::string::npos && close_quote > i + 6) {
+                    out.uris.emplace_back(
+                        inner.substr(i + 6, close_quote - (i + 6)));
+                    out.scrubbed.push_back(' ');
+                    i = close_quote + 1;
+                    matched = true;
+                }
+            }
+        }
+        if (!matched) {
+            out.scrubbed.push_back(inner[i]);
+            ++i;
+        }
+    }
+    return out;
+}
+
 struct AttrWord {
     const char* name;
     Attr attr;
@@ -267,9 +314,13 @@ MarkupResult parse_markup(std::string_view text, const TokenTable& tokens) {
             literal_start = close + 1;
             input_bytes += segment.size();
             index = close + 1;
-            const std::vector<std::string> words = split_words(
+            // link="<uri>" extraction happens before the word split, so a
+            // link-only tag is a valid open tag (AVUI-REN-002).
+            const LinkAttributeScan link_scan = scan_link_attributes(
                 data.substr(open_index + 1, close - open_index - 1));
-            if (words.empty()) {
+            const std::vector<std::string> words =
+                split_words(link_scan.scrubbed);
+            if (words.empty() && link_scan.uris.empty()) {
                 record("markup.unknown_word", preview(segment),
                        "markup tag at byte " +
                            std::to_string(segment_start) + " has no words",
@@ -331,6 +382,10 @@ MarkupResult parse_markup(std::string_view text, const TokenTable& tokens) {
                        "close an open tag before opening another");
                 out.append(segment);
                 continue;
+            }
+            for (const auto& uri : link_scan.uris) {
+                style = style.merge(
+                    Style{std::nullopt, std::nullopt, Attrs{}, Hyperlink(uri)});
             }
             Style cumulative{};
             for (const auto& enclosing : stack) {

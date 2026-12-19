@@ -144,6 +144,20 @@ public:
     InputModes set_input_modes(const InputModes& requested) override;
     const CapabilityProfile& capabilities() const override { return profile_; }
 
+    // Trailing-space policy for plain_text() (AVUI-BCK-004), mirroring
+    // HeadlessBackend::TrailingSpacePolicy: TRIM strips each row's
+    // trailing spaces, PRESERVE keeps them.
+    enum class TrailingSpacePolicy : std::uint8_t { Trim, Preserve };
+
+    // The last successfully flushed frame as SGR-stripped plain text:
+    // one line per row, '\n'-joined with no trailing newline,
+    // continuation cells of wide graphemes skipped. The mirror advances
+    // only on a successful commit; a failed or overflowing transaction
+    // leaves the previous frame, and a resize resettles the mirror to
+    // blanks until the next full frame.
+    std::string plain_text(
+        TrailingSpacePolicy policy = TrailingSpacePolicy::Trim) const;
+
     bool initialized() const noexcept { return initialized_; }
     bool shutdown_called() const noexcept { return shutdown_; }
     const InputModes& input_modes() const noexcept { return input_modes_; }
@@ -198,6 +212,30 @@ private:
     void best_effort_startup_rollback() noexcept;
     std::optional<std::string> safe_hyperlink(const Cell& cell);
     std::string safe_title(const std::string& title) const;
+    // Validate the run-level OSC 8 id; an unusable id drops alone
+    // (AVUI-REN-002): the URI itself stays live, only the terminal-side
+    // deduplication id is lost, and one drop is counted.
+    std::optional<std::string> safe_link_id(const Style& style);
+
+    // Plain-text frame mirror (AVUI-BCK-004 parity with the headless
+    // backend): graphemes of the last successfully flushed frame. Ops
+    // accumulate per transaction and replay only on a successful commit,
+    // so a failed or overflowing transaction never advances the mirror.
+    struct FramePlacement {
+        std::int32_t column = 0;
+        std::string grapheme;
+        std::uint8_t width = 1;
+    };
+    struct FrameOp {
+        enum class Kind : std::uint8_t { Paint, Blank };
+        Kind kind = Kind::Paint;
+        std::int32_t row = 0;                    // Paint
+        std::vector<FramePlacement> placements;   // Paint
+        Rect blank{0, 0, 0, 0};                  // Blank, clipped at record
+    };
+    static std::vector<std::vector<std::string>>
+    blank_frame_grid(Size size);
+    void apply_frame_ops();
 
     Config config_;
     std::unique_ptr<TerminalTransport> terminal_;
@@ -233,6 +271,13 @@ private:
     std::uint64_t clipboard_dropped_ = 0;
     std::uint64_t input_events_dropped_ = 0;
     std::uint64_t cleanup_errors_ = 0;
+
+    // The plain-text mirror state: an empty grid before initialize(), a
+    // blank grid at the real size after it and at every resize settle,
+    // and the pending per-transaction ops (cleared at begin/shutdown and
+    // replayed only on a successful commit).
+    std::vector<std::vector<std::string>> frame_grid_;
+    std::vector<FrameOp> frame_ops_;
 };
 
 // Production terminal backend for the current platform. POSIX selects the

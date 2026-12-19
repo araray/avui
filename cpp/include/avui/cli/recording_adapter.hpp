@@ -13,9 +13,11 @@
 // the terminal-acquisition rule: verification replay never touches the
 // terminal; only interactive scrub acquires it (through the injected hooks).
 //
-// The record path reaches the interactive runner only through the explicitly
+// The record path reaches the recording runner only through the explicitly
 // installed recording-runner hook — the same installation pattern as the
-// dispatcher's runner entry. No ambient execution happens in this module.
+// dispatcher's runner entry. The executable below provides the shipped
+// headless runner; an integrator's interactive runner replaces it through
+// the same hook. No ambient execution happens in this module.
 #pragma once
 
 #include <functional>
@@ -46,6 +48,15 @@ using RecordingRunner = std::function<avui::persistence::RecordingMetadata(
 
 void install_recording_runner(RecordingRunner runner);
 void clear_recording_runner();
+
+// The built-in headless recording runner (ADR-0003 §6): executes the
+// validated application on the deterministic in-memory backend under the
+// same load posture as `run` without flags (restricted trust/profile),
+// capturing frames, capabilities, and provider samples exactly like the
+// repo record harnesses. Terminal-free by construction — nothing on this
+// path reads stdin, so `record` completes with no TTY anywhere.
+avui::persistence::RecordingMetadata headless_recording_runner(
+    const RecordInvocation &invocation);
 
 // Interactive-scrub hooks. The default hooks acquire a real terminal
 // (cbreak mode on a live TTY pair); tests inject scripted hooks. Verification

@@ -1,5 +1,6 @@
 """Column, filtering, interaction, and virtualization parity for Table
-(AVUI-WID-018, AVUI-WID-019, AVUI-WID-021, AVUI-WID-029).
+(AVUI-WID-018, AVUI-WID-019, AVUI-WID-021, AVUI-WID-029), plus the
+built-in lazy row provider (AVUI-WID-028, AVUI-WID-030, AVUI-DAT-031).
 
 Intrinsic column widths via shared text_width (AVUI-TXT-013) and
 viewport-only paint over a 100k model (AVUI-PERF-002)."""
@@ -19,7 +20,8 @@ import pytest
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
 from avui.control import AuditLog
 from avui.core import Point, Rect, Size
-from avui.data import ColumnMeta, MergePolicy, TableModel, TransformExecutor
+from avui.data import ColumnMeta, MergePolicy, ModelError, TableModel, TransformExecutor
+from avui.errors import ArgumentError
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.layout import Length
@@ -41,6 +43,7 @@ from avui.widget import (
     PresentationState,
     PropertyError,
     WidgetConfig,
+    WidgetError,
     WidgetRegistry,
     WidgetTree,
     WidgetTreeConfig,
@@ -61,6 +64,8 @@ from avui.widgets import (
     TableSortDirection,
     register_baseline_widgets,
 )
+from avui.widgets.table import LazyTableModel
+from avui.widgets.virtualization import MAX_ROW_COUNT
 
 
 def standard_columns() -> tuple[ColumnMeta, ...]:
@@ -1020,3 +1025,249 @@ def test_empty_loading_and_all_hidden_column_states_remain_distinct() -> None:
     table.set_columns([replace(table.columns[0], hidden=True, width=Length.cells(8))])
     hidden_state: object = table.presentation_state
     assert hidden_state is PresentationState.ERROR
+
+
+def lazy_key_text(row: int) -> str:
+    return f"row-{row:07d}"
+
+
+def parse_lazy_row_key(key: object) -> int | None:
+    if not isinstance(key, str) or len(key) != 11 or not key.startswith("row-"):
+        return None
+    digits = key[4:]
+    if not digits.isdigit():
+        return None
+    return int(digits)
+
+
+def lazy_ledger(row_count: int, *, with_find_key: bool = True) -> LazyTableModel:
+    def find_key(key: object) -> int | None:
+        row = parse_lazy_row_key(key)
+        if row is None or row >= row_count:
+            return None
+        return row
+
+    return LazyTableModel(
+        "lazy-ledger",
+        "row",
+        (
+            ColumnMeta("row", "string", "fixed(12)"),
+            ColumnMeta("label", "string", "fixed(10)"),
+        ),
+        row_count,
+        lambda row: {"row": lazy_key_text(row), "label": f"entry {row}"},
+        lazy_key_text,
+        find_key if with_find_key else None,
+    )
+
+
+def test_lazy_table_million_row_crawl_jump_and_settle() -> None:
+    model = lazy_ledger(1_000_000)
+    table = Table(model=model, id="lazy-million")
+    runtime = harness()
+    runtime.mount(table, width=40, height=10)
+    assert table.visible_row_count == 1_000_000
+    assert table.scroll_row == 0
+    assert table.lazy_model is model
+    # Mounting a million-row provider materializes almost nothing.
+    assert model.materialized_total < 100
+
+    peak = 0
+    beats = 0
+
+    def render_frame() -> list[str]:
+        nonlocal peak
+        model.begin_frame()
+        lines, _canvas = paint(table, 40, 10)
+        frame = model.frame_materialized
+        peak = max(peak, frame)
+        assert frame <= table.visible_range.overscan_count
+        assert frame < 100
+        return lines
+
+    assert table.scroll_rows(3)
+    assert table.move_cursor(0, 3)
+    beats += 1
+    crawled = render_frame()
+    assert table.scroll_row == 3
+    assert "row-0000003" in crawled[1]
+
+    # Jump: the cursor rides along (a stock Table keeps the cursor row
+    # inside the viewport), landing on the jump row itself.
+    assert table.move_cursor(0, 999_981 - 3)
+    table.scroll_to(999_981)
+    beats += 1
+    jumped = render_frame()
+    assert table.scroll_row == 999_981
+    assert table.scroll_anchor == "row-0999981"
+    assert "row-0999981" in jumped[1]
+
+    # Settle: identical columns force a rebuild, which re-resolves the keyed
+    # scroll anchor — stable identity, not a positional reset.
+    table.set_columns(table.columns)
+    beats += 1
+    settled = render_frame()
+
+    assert beats == 3
+    assert table.scroll_row == 999_981
+    assert table.scroll_anchor == "row-0999981"
+    assert "row-0999981" in settled[1]
+    assert 0 < model.materialized_total < 1_000
+    assert 0 < peak <= table.visible_range.overscan_count
+
+
+def test_lazy_table_model_contract_rejects_merges_sort_and_filters() -> None:
+    columns = (ColumnMeta("id", "string", "fixed(20)"),)
+
+    def row_at(row: int) -> dict[str, object]:
+        return {"id": f"r{row}"}
+
+    def key_at(row: int) -> str:
+        return f"r{row}"
+
+    with pytest.raises(ModelError, match="a declared row key is required"):
+        LazyTableModel("lazy", "", columns, 8, row_at, key_at)
+    with pytest.raises(ModelError, match="expected 1..256 columns"):
+        LazyTableModel("lazy", "id", (), 8, row_at, key_at)
+    with pytest.raises(ModelError, match="expected 1..256 columns"):
+        LazyTableModel(
+            "lazy",
+            "c0",
+            tuple(
+                ColumnMeta(f"c{index}", "string", "fixed(4)")
+                for index in range(257)
+            ),
+            8,
+            row_at,
+            key_at,
+        )
+    with pytest.raises(ModelError, match="duplicate column 'id'"):
+        LazyTableModel("lazy", "id", (columns[0], columns[0]), 8, row_at, key_at)
+    with pytest.raises(ModelError, match="no matching column declaration"):
+        LazyTableModel("lazy", "key", columns, 8, row_at, key_at)
+    with pytest.raises(ModelError, match="32-bit virtualization domain"):
+        LazyTableModel("lazy", "id", columns, MAX_ROW_COUNT + 1, row_at, key_at)
+    with pytest.raises(ArgumentError, match="non-negative integer"):
+        LazyTableModel("lazy", "id", columns, -1, row_at, key_at)
+    with pytest.raises(ModelError, match="row_at and key_at"):
+        LazyTableModel("lazy", "id", columns, 8, None, key_at)
+    with pytest.raises(ModelError, match="row_at and key_at"):
+        LazyTableModel("lazy", "id", columns, 8, row_at, None)
+
+    model = LazyTableModel("lazy", "id", columns, 8, row_at, key_at)
+    assert model.id == "lazy"
+    assert model.declared_key == "id"
+    assert model.columns == columns
+    assert model.row_count == 8
+    assert model.malformed_count == 0
+    assert model.key_collisions == 0
+    with pytest.raises(IndexError):
+        model.record_at(8)
+    with pytest.raises(IndexError):
+        model.key_at(8)
+
+    junk = LazyTableModel("lazy-junk", "id", columns, 8, row_at, lambda row: None)
+    with pytest.raises(ModelError, match="non-null finite JSON scalar"):
+        junk.key_at(0)
+
+    outcome = model.apply_merge([{"id": "x"}], MergePolicy.UPSERT)
+    assert not outcome.ok
+    assert outcome.error == "lazy table model does not accept merges"
+
+    model.begin_frame()
+    assert model.frame_materialized == 0
+    assert model.record_at(0)["id"] == "r0"
+    assert model.record_at(0)["id"] == "r0"
+    assert model.record_at(2)["id"] == "r2"
+    assert model.frame_materialized == 2
+    assert model.materialized_total == 3
+    model.begin_frame()
+    assert model.frame_materialized == 0
+    assert model.materialized_total == 3
+
+    assert not model.has_find_key()
+    assert model.find_key("r3") == 3
+    assert model.find_key("missing") is None
+    assert model.contains_key("r3")
+    assert not model.contains_key("missing")
+
+    def parse_indexed(key: object) -> int | None:
+        if not isinstance(key, str) or not key.startswith("r"):
+            return None
+        digits = key[1:]
+        if not digits.isdigit():
+            return None
+        return int(digits)
+
+    indexed = LazyTableModel(
+        "lazy-indexed", "id", columns, 8, row_at, key_at, parse_indexed
+    )
+    assert indexed.has_find_key()
+    assert indexed.find_key("r7") == 7
+    assert indexed.find_key("r9") == 9  # beyond the declared row count
+    assert not indexed.contains_key("r9")
+
+    described = model.to_json()
+    assert described["key"] == "id"
+    assert len(described["columns"]) == 1
+    assert described["columns"][0]["name"] == "id"
+    assert described["row_count"] == 8
+    assert described["materialized"] == model.materialized_total
+
+    table = Table(model=model, id="lazy-table")
+    assert table.lazy_model is model
+    with pytest.raises(WidgetError, match="backed by a lazy model"):
+        table.model  # property access on a lazy-backed table raises
+
+    runtime = harness()
+    runtime.mount(table, width=20, height=4)
+    assert table.visible_row_count == 8
+
+    assert not table.set_sort((TableSortDescriptor("id"),))
+    assert table.sort_error == "sorting is unavailable over a lazy row provider"
+    assert table.sorting == ()
+    lines, _canvas = paint(table, 20, 2)
+    assert " SORT ERROR" in lines[0]
+
+    with pytest.raises(WidgetError, match="sort restore was rejected"):
+        table.restore_persistence_field(
+            "sort",
+            [{"column": "id", "direction": "asc", "nulls": "last"}],
+        )
+
+    table.set_filter("r")
+    assert table.filter_error == "filtering is unavailable over a lazy row provider"
+    assert not table.set_column_filter("id", "r")
+    assert table.filter_error == "filtering is unavailable over a lazy row provider"
+    assert table.presentation_state is PresentationState.ERROR
+    lines, _canvas = paint(table, 20, 1)
+    assert "(error)" in lines[0]
+
+    table.restore_persistence_field("selection_keys", ["r3", "missing"])
+    assert table.capture_persistence_field("selection_keys") == ["r3"]
+
+    state = table.inspect()["table"]
+    assert state["model"] == "lazy"
+    assert state["row_key"] == "id"
+    assert state["model_size"] == 8
+    counters = state["model_counters"]
+    assert counters["capacity"] is None
+    assert counters["eviction"] == "none"
+    assert counters["dropped"] == 0
+    assert counters["ingested"] == 0
+    assert counters["summarized"] == 0
+    assert counters["malformed"] == 0
+    assert counters["key_collisions"] == 0
+    assert counters["materialized"] == model.materialized_total
+
+    table.set_column_filter("id", "")
+    table.set_filter("")
+    assert table.filter_error == ""
+    assert table.visible_row_count == 8
+    with pytest.raises(ModelError, match="32-bit virtualization domain"):
+        model.set_row_count(MAX_ROW_COUNT + 1)
+    assert model.row_count == 8
+    model.set_row_count(10)
+    runtime.queue.drain()
+    assert model.row_count == 10
+    assert table.visible_row_count == 10

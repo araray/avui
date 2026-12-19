@@ -23,6 +23,9 @@ struct SegChar {
 
 // Decode with U+FFFD substitution; each ill-formed subpart becomes one
 // pseudo character with GraphemeBreak::Other (so GB999 breaks around it).
+// The pseudo character's byte length is the subpart's true extent, so the
+// accumulated byte offsets stay in lockstep with the source bytes (a
+// truncated tail consumes one byte per step, matching decode_to_utf32).
 std::vector<SegChar> decode_all(std::string_view utf8) {
     std::vector<SegChar> out;
     std::size_t i = 0;
@@ -32,8 +35,10 @@ std::vector<SegChar> decode_all(std::string_view utf8) {
             out.push_back({r.code_point, r.length, ucd::grapheme_break(r.code_point)});
             i += r.length;
         } else {
-            out.push_back({kReplacementChar, 1, GraphemeBreak::Other});
-            i += r.status == DecodeStatus::Invalid ? r.length : 1;
+            const std::uint8_t len =
+                r.status == DecodeStatus::Invalid ? r.length : 1;
+            out.push_back({kReplacementChar, len, GraphemeBreak::Other});
+            i += len;
         }
     }
     return out;

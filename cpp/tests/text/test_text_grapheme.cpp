@@ -76,6 +76,33 @@ TEST(TextGrapheme, PrependAndSpacingMark) {
               (std::vector<std::string>{"a\xE0\xA4\x83"}));
 }
 
+TEST(TextGrapheme, IllFormedMaximalSubpartByteExtents) {
+    // An invalid maximal subpart occupies its full byte extent in the
+    // cluster record (regression: it used to record length 1 while the
+    // decoder advanced by the subpart extent, corrupting every later
+    // cluster's byte offset). "\xE1\x80" before 'b' is one subpart of
+    // extent 2; "\xF0\x90\x80" before 'c' is one of extent 3. (A surrogate
+    // lead like "\xED\xA0\x80" stops at the lead alone: the second byte
+    // fails the surrogate range check, so the subpart is extent 1.)
+    const std::string ill = "a\xE1\x80" "b\xF0\x90\x80" "c";
+    const std::vector<GraphemeCluster> clusters = grapheme_clusters(ill);
+    ASSERT_EQ(clusters.size(), std::size_t{5});
+    EXPECT_EQ(clusters[0].byte_offset, std::size_t{0});
+    EXPECT_EQ(clusters[0].byte_length, std::size_t{1}); // "a"
+    EXPECT_EQ(clusters[1].byte_offset, std::size_t{1});
+    EXPECT_EQ(clusters[1].byte_length, std::size_t{2}); // E1 80 subpart
+    EXPECT_EQ(clusters[2].byte_offset, std::size_t{3});
+    EXPECT_EQ(clusters[2].byte_length, std::size_t{1}); // "b"
+    EXPECT_EQ(clusters[3].byte_offset, std::size_t{4});
+    EXPECT_EQ(clusters[3].byte_length, std::size_t{3}); // F0 90 80 subpart
+    EXPECT_EQ(clusters[4].byte_offset, std::size_t{7});
+    EXPECT_EQ(clusters[4].byte_length, std::size_t{1}); // "c"
+    EXPECT_EQ(clusters[0].byte_offset + clusters[0].byte_length,
+             clusters[1].byte_offset);
+    EXPECT_EQ(clusters[4].byte_offset + clusters[4].byte_length,
+             std::size_t{ill.size()});
+}
+
 // --- Full UCD conformance corpus (GraphemeBreakTest.txt, Unicode 15.1.0) ---
 
 struct GbtCase {

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from ._unicode import ucd
-from .grapheme import graphemes
+from ._unicode import scalar_text, ucd
+from .grapheme import _cluster_codepoint_ranges, graphemes
+from .utf8 import REPLACEMENT_CHAR, DecodeStatus, decode_one
 
 _VS15 = "\ufe0e"
 _VS16 = "\ufe0f"
@@ -17,6 +18,15 @@ class TextPolicy:
     emoji_wide: bool = True
     ambiguous_wide: bool = False
     ascii_only: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class GraphemeSpan:
+    """One grapheme cluster: byte range into the source plus display width."""
+
+    byte_offset: int
+    byte_length: int
+    width: int
 
 
 def code_point_width(character: str | int, policy: TextPolicy | None = None) -> int:
@@ -69,3 +79,48 @@ def grapheme_width(cluster: str, policy: TextPolicy | None = None) -> int:
 def text_width(text: str, policy: TextPolicy | None = None) -> int:
     selected = policy or TextPolicy()
     return sum(grapheme_width(cluster, selected) for cluster in graphemes(text))
+
+
+def grapheme_spans(
+    value: str | bytes, policy: TextPolicy | None = None
+) -> tuple[GraphemeSpan, ...]:
+    """Grapheme clusters of raw UTF-8 bytes with byte spans and widths.
+
+    One :class:`GraphemeSpan` per extended grapheme cluster, carrying the
+    cluster's byte range into the source and its display width — the single
+    record callers need to validate display width (sum the widths, compare
+    :func:`text_width`) and fold at cluster boundaries (cut at a span
+    edge). ``str`` input is UTF-8 encoded first (lone surrogates become
+    U+FFFD, matching :func:`grapheme_clusters`); ill-formed byte
+    sequences become one U+FFFD cluster per maximal subpart, spanning the
+    subpart's bytes and measuring one cell.
+    """
+
+    selected = policy or TextPolicy()
+    data = value if isinstance(value, bytes) else scalar_text(value).encode("utf-8")
+    characters: list[str] = []
+    byte_lengths: list[int] = []
+    position = 0
+    while position < len(data):
+        result = decode_one(data, position)
+        if result.status is DecodeStatus.OK:
+            characters.append(chr(result.code_point))
+            byte_lengths.append(result.length)
+            position += result.length
+        else:
+            consumed = result.length if result.status is DecodeStatus.INVALID else 1
+            characters.append(REPLACEMENT_CHAR)
+            byte_lengths.append(consumed)
+            position += consumed
+    scalar = "".join(characters)
+    starts = [0]
+    for length in byte_lengths:
+        starts.append(starts[-1] + length)
+    return tuple(
+        GraphemeSpan(
+            starts[start],
+            starts[end] - starts[start],
+            grapheme_width(scalar[start:end], selected),
+        )
+        for start, end in _cluster_codepoint_ranges(scalar)
+    )

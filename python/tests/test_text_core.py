@@ -31,6 +31,7 @@ from avui.text import (
     ControlPolicy,
     DecodeStatus,
     GraphemeIndex,
+    GraphemeSpan,
     PositionError,
     SanitizeOptions,
     TextPolicy,
@@ -47,6 +48,7 @@ from avui.text import (
     decode_utf8,
     grapheme_clusters,
     grapheme_count,
+    grapheme_spans,
     grapheme_to_byte,
     grapheme_to_cell,
     grapheme_to_code_point,
@@ -332,3 +334,67 @@ def test_painter_write_text_segments_before_width_and_paints_atomically() -> Non
     assert canvas.cell(Point(2, 0)).continuation
     assert canvas.cell(Point(3, 0)).grapheme == "👨‍👩"
     assert canvas.cell(Point(4, 0)).continuation
+
+
+def test_grapheme_spans_offset_width_sum() -> None:
+    spans = grapheme_spans("ae\u0301你🇦🇺")
+    assert isinstance(spans[0], GraphemeSpan)
+    assert [(s.byte_offset, s.byte_length, s.width) for s in spans] == [
+        (0, 1, 1),   # "a"
+        (1, 3, 1),   # "e" + combining acute
+        (4, 3, 2),   # 你
+        (7, 8, 2),   # regional-indicator flag
+    ]
+    assert spans[-1].byte_offset + spans[-1].byte_length == 15
+    assert sum(s.width for s in spans) == text_width("ae\u0301你🇦🇺") == 6
+    assert grapheme_spans("") == ()
+
+
+def test_grapheme_spans_cluster_shapes() -> None:
+    crlf = grapheme_spans("a\r\nb")
+    assert [(s.byte_offset, s.byte_length, s.width) for s in crlf] == [
+        (0, 1, 1),
+        (1, 2, 0),  # CRLF is one zero-width cluster
+        (3, 1, 1),
+    ]
+    assert [(s.byte_length, s.width) for s in grapheme_spans("😀")] == [(4, 2)]
+    assert grapheme_spans("#\ufe0f\u20e3")[0].width == 2
+    assert grapheme_spans("☹\ufe0e")[0].width == 1
+    narrow = TextPolicy(emoji_wide=False)
+    assert grapheme_spans("🇦🇺", narrow)[0].width == 1
+    assert grapheme_spans("#\ufe0f\u20e3", narrow)[0].width == 1
+
+
+def test_grapheme_spans_ill_formed_maximal_subparts() -> None:
+    # An invalid maximal subpart spans its full byte extent (regression:
+    # the span length used to be 1 while the walk advanced by the
+    # subpart extent), so later spans keep correct offsets.
+    spans = grapheme_spans(b"a\xe1\x80b")
+    assert [(s.byte_offset, s.byte_length, s.width) for s in spans] == [
+        (0, 1, 1),
+        (1, 2, 1),  # E1 80 subpart -> U+FFFD, one cell
+        (3, 1, 1),
+    ]
+    spans = grapheme_spans(b"a\xf0\x90\x80c")
+    assert [(s.byte_offset, s.byte_length, s.width) for s in spans] == [
+        (0, 1, 1),
+        (1, 3, 1),  # F0 90 80 subpart -> U+FFFD, one cell
+        (4, 1, 1),
+    ]
+    # A surrogate lead stops at the lead alone (the second byte fails the
+    # range check), so the walk emits one U+FFFD per byte.
+    spans = grapheme_spans(b"a\xed\xa0\x80c")
+    assert [(s.byte_offset, s.byte_length, s.width) for s in spans] == [
+        (0, 1, 1),
+        (1, 1, 1),
+        (2, 1, 1),
+        (3, 1, 1),
+        (4, 1, 1),
+    ]
+    # The str path (lone surrogate -> one U+FFFD) agrees with a well-formed
+    # U+FFFD in the bytes path.
+    assert [(s.byte_offset, s.byte_length, s.width) for s in grapheme_spans("a\ud800b")] == [
+        (0, 1, 1),
+        (1, 3, 1),
+        (4, 1, 1),
+    ]

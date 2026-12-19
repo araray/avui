@@ -429,11 +429,36 @@ std::vector<char *> split_forwarded(int argc, char **argv, int first,
   return forwarded;
 }
 
+// True when the forwarded `run` argument list names the recording surface
+// (`--record PATH` / `--replay PATH`), which the recording adapter owns
+// (Table 8.10): such invocations route to the adapter with the command
+// respelled `run`, so the adapter's own closed flag set governs them and
+// the interactive runner entry is never reached.
+bool requests_recording_surface(const std::vector<char *> &forwarded) {
+  for (std::size_t index = 1; index < forwarded.size(); ++index) {
+    const std::string argument = forwarded[index];
+    if (argument == "--record" || argument == "--replay" ||
+        argument.rfind("--record=", 0) == 0 ||
+        argument.rfind("--replay=", 0) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 int run_command(int argc, char **argv) {
   GlobalOptions global;
   const std::vector<char *> forwarded = split_forwarded(argc, argv, 2, global);
   LogSink log(global);
   log.install_stderr_mirror();
+  if (requests_recording_surface(forwarded)) {
+    static char run_spelling[] = "run";
+    std::vector<char *> recording_argv{forwarded[0], run_spelling};
+    recording_argv.insert(recording_argv.end(), forwarded.begin() + 1,
+                          forwarded.end());
+    return recording::run_recording_command(
+        static_cast<int>(recording_argv.size()), recording_argv.data());
+  }
   return invoke_runner(forwarded, "run");
 }
 

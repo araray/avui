@@ -77,12 +77,33 @@ class Attr(IntFlag):
 
 
 @dataclass(frozen=True, slots=True)
+class Hyperlink:
+    """One OSC 8 hyperlink attribute (AVUI-REN-002, Schema 5.2).
+
+    ``uri`` is the target the terminal opens around a hyperlink-marked
+    run; ``id`` is the optional stable identity parameter terminals use
+    to deduplicate consecutive opens. The URI itself travels per cell
+    (``Cell.link``); the id rides the run style.
+    """
+
+    uri: str
+    id: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.uri, str) or not self.uri:
+            raise TypeError("hyperlink uri must be a non-empty string")
+        if self.id is not None and not isinstance(self.id, str):
+            raise TypeError("hyperlink id must be a string or None")
+
+
+@dataclass(frozen=True, slots=True)
 class Style:
     """Resolved frame style; ``None`` colors mean terminal default/inherit."""
 
     fg: Color | None = None
     bg: Color | None = None
     attrs: Attr = Attr.NONE
+    link: Hyperlink | None = None
 
     def __post_init__(self) -> None:
         if self.fg is not None and not isinstance(self.fg, Color):
@@ -91,6 +112,8 @@ class Style:
             raise TypeError("style background must be a Color or None")
         if not isinstance(self.attrs, Attr):
             raise TypeError("style attrs must be an Attr set")
+        if self.link is not None and not isinstance(self.link, Hyperlink):
+            raise TypeError("style link must be a Hyperlink or None")
 
     def merge(self, overlay: Style) -> Style:
         """Apply the field-wise AVUI style merge."""
@@ -99,6 +122,7 @@ class Style:
             fg=overlay.fg if overlay.fg is not None else self.fg,
             bg=overlay.bg if overlay.bg is not None else self.bg,
             attrs=self.attrs | overlay.attrs,
+            link=overlay.link if overlay.link is not None else self.link,
         )
 
 
@@ -241,11 +265,14 @@ def degrade_style(style: Style, level: ColorLevel) -> Style:
         raise TypeError("degrade_style requires a Style")
     spelling = _color_level_spelling(level)
     if spelling == "mono":
-        return Style(attrs=style.attrs)
+        # Colors drop; attributes and the hyperlink attribute survive
+        # (AVUI-STY-004: the ladder degrades colors, never structure).
+        return Style(attrs=style.attrs, link=style.link)
     return Style(
         fg=degrade_color(style.fg, level) if style.fg is not None else None,
         bg=degrade_color(style.bg, level) if style.bg is not None else None,
         attrs=style.attrs,
+        link=style.link,
     )
 
 

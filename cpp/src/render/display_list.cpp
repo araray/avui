@@ -118,10 +118,19 @@ nlohmann::json style_to_json(const Style& s) {
     if (s.attrs.has(Attr::Conceal)) {
         attrs["conceal"] = true;
     }
-    return nlohmann::json{
+    nlohmann::json encoded{
         {"fg", s.fg.has_value() ? color_to_json(*s.fg) : nlohmann::json(nullptr)},
         {"bg", s.bg.has_value() ? color_to_json(*s.bg) : nlohmann::json(nullptr)},
         {"attrs", attrs}};
+    // The hyperlink attribute is emitted only when set, so hyperlink-free
+    // display lists stay byte-identical (AVUI-REN-002).
+    if (s.link.has_value()) {
+        encoded["link"] = nlohmann::json{
+            {"uri", s.link->uri},
+            {"id", s.link->id.has_value() ? nlohmann::json(*s.link->id)
+                                          : nlohmann::json(nullptr)}};
+    }
+    return encoded;
 }
 
 Style style_from_json(const nlohmann::json& j) {
@@ -168,6 +177,25 @@ Style style_from_json(const nlohmann::json& j) {
         attrs = attrs | Attr::Conceal;
     }
     s.attrs = attrs;
+    if (j.contains("link") && !j.at("link").is_null()) {
+        const auto& l = j.at("link");
+        if (!l.is_object()) {
+            fail("style link must be an object");
+        }
+        const std::string uri = require_string(l, "uri");
+        if (uri.empty()) {
+            fail("style link uri must be a non-empty string");
+        }
+        const auto& id_field = l.at("id");
+        std::optional<std::string> id;
+        if (!id_field.is_null()) {
+            if (!id_field.is_string()) {
+                fail("style link id must be a string or null");
+            }
+            id = id_field.get<std::string>();
+        }
+        s.link = Hyperlink(uri, id);
+    }
     return s;
 }
 

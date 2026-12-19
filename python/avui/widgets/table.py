@@ -28,7 +28,11 @@ from avui.core import Point, Rect, Size
 from avui.data import (
     ColumnMeta,
     JsonValue,
+    MergeOutcome,
     MergePolicy,
+    ModelError,
+    ModelKind,
+    RecordModel,
     StableKey,
     TableModel,
     TransformExecutor,
@@ -671,19 +675,222 @@ class _IdentitySet:
         return len(discarded)
 
 
+class LazyTableModel(RecordModel):
+    """Built-in keyed lazy row source (AVUI-WID-028/030).
+
+    Rows and stable keys are computed on demand from user callbacks and never
+    stored, so a stock Table can present a million-row provider with
+    viewport-bounded materialization. Rows realized through ``record_at``
+    are accounted per frame.
+    """
+
+    MAX_COLUMNS = 256
+
+    def __init__(
+        self,
+        identifier: str,
+        row_key: str,
+        columns: Sequence[ColumnMeta],
+        row_count: int,
+        row_at: Callable[[int], JsonValue],
+        key_at: Callable[[int], StableKey],
+        find_key: Callable[[JsonValue], int | None] | None = None,
+    ) -> None:
+        super().__init__(ModelKind.TABLE, identifier)
+        if not isinstance(row_key, str):
+            raise self._argument_failure(
+                "__init__", "row_key", "lazy table row key must be a string"
+            )
+        if not row_key:
+            raise ModelError(
+                f"lazy table {identifier!r}: a declared row key is required"
+            )
+        if not isinstance(columns, Sequence) or isinstance(columns, (str, bytes)):
+            raise self._argument_failure(
+                "__init__",
+                "columns",
+                "lazy table columns must be a ColumnMeta sequence",
+            )
+        if not columns or len(columns) > self.MAX_COLUMNS:
+            raise ModelError(
+                f"lazy table {identifier!r}: "
+                f"expected 1..{self.MAX_COLUMNS} columns"
+            )
+        copied: list[ColumnMeta] = []
+        names: set[str] = set()
+        for column in columns:
+            if not isinstance(column, ColumnMeta):
+                raise self._argument_failure(
+                    "__init__",
+                    "columns",
+                    "lazy table columns must contain ColumnMeta values",
+                )
+            if column.name in names:
+                raise ModelError(
+                    f"lazy table {identifier!r}: "
+                    f"duplicate column {column.name!r}"
+                )
+            names.add(column.name)
+            copied.append(column)
+        if row_key not in names:
+            raise ModelError(
+                f"lazy table {identifier!r}: row key {row_key!r} has no "
+                "matching column declaration"
+            )
+        if type(row_count) is not int or row_count < 0:
+            raise self._argument_failure(
+                "__init__",
+                "row_count",
+                "lazy table row count must be a non-negative integer",
+            )
+        if row_count > MAX_ROW_COUNT:
+            raise ModelError(
+                f"lazy table {identifier!r}: row count exceeds the 32-bit "
+                "virtualization domain"
+            )
+        if not callable(row_at) or not callable(key_at):
+            raise ModelError(
+                f"lazy table {identifier!r}: row_at and key_at callbacks "
+                "are required"
+            )
+        if find_key is not None and not callable(find_key):
+            raise self._argument_failure(
+                "__init__", "find_key", "lazy table find_key must be callable"
+            )
+        self._row_key = row_key
+        self._columns = tuple(copied)
+        self._row_count = row_count
+        self._row_at = row_at
+        self._key_at = key_at
+        self._find_key = find_key
+        self._materialized_total = 0
+        self._frame_rows: set[int] = set()
+
+    @property
+    def declared_key(self) -> str:
+        return self._row_key
+
+    @property
+    def columns(self) -> tuple[ColumnMeta, ...]:
+        return self._columns
+
+    @property
+    def row_count(self) -> int:
+        return self._row_count
+
+    def set_row_count(self, row_count: int) -> None:
+        if type(row_count) is not int or row_count < 0:
+            raise self._argument_failure(
+                "set_row_count",
+                "row_count",
+                "lazy table row count must be a non-negative integer",
+            )
+        if row_count > MAX_ROW_COUNT:
+            raise ModelError(
+                f"lazy table {self.id!r}: row count exceeds the 32-bit "
+                "virtualization domain"
+            )
+        if row_count == self._row_count:
+            return
+        self._row_count = row_count
+        self._notify_change()
+
+    def record_at(self, row: int) -> JsonValue:
+        """Materialize one row; counted per frame and in the running total."""
+
+        if type(row) is not int or not 0 <= row < self._row_count:
+            raise IndexError(
+                f"lazy table {self.id!r}: row {row} is outside the "
+                "declared row count"
+            )
+        record = self._row_at(row)
+        self._materialized_total += 1
+        self._frame_rows.add(row)
+        return record
+
+    def key_at(self, row: int) -> StableKey:
+        """Pure stable row identity (no materialization accounting)."""
+
+        if type(row) is not int or not 0 <= row < self._row_count:
+            raise IndexError(
+                f"lazy table {self.id!r}: row {row} is outside the "
+                "declared row count"
+            )
+        key = self._key_at(row)
+        if type(key) not in {bool, int, float, str} or (
+            type(key) is float and not math.isfinite(key)
+        ):
+            raise ModelError(
+                f"lazy table {self.id!r}: key_at must return a non-null "
+                "finite JSON scalar"
+            )
+        return cast(StableKey, key)
+
+    def has_find_key(self) -> bool:
+        return self._find_key is not None
+
+    def find_key(self, key: JsonValue) -> int | None:
+        """Row of ``key``: the callback when supplied, else a key_at scan."""
+
+        if self._find_key is not None:
+            return self._find_key(key)
+        for row in range(self._row_count):
+            if self.key_at(row) == key:
+                return row
+        return None
+
+    def contains_key(self, key: object) -> bool:
+        found = self.find_key(key)
+        return found is not None and 0 <= found < self._row_count
+
+    def apply_merge(self, batch: object, policy: MergePolicy) -> MergeOutcome:
+        return MergeOutcome(error="lazy table model does not accept merges")
+
+    @property
+    def malformed_count(self) -> int:
+        return 0
+
+    @property
+    def key_collisions(self) -> int:
+        return 0
+
+    def begin_frame(self) -> None:
+        """Open one frame's materialization accounting window."""
+
+        self._frame_rows.clear()
+
+    @property
+    def frame_materialized(self) -> int:
+        """Distinct rows realized since the last ``begin_frame``."""
+
+        return len(self._frame_rows)
+
+    @property
+    def materialized_total(self) -> int:
+        return self._materialized_total
+
+    def to_json(self) -> JsonValue:
+        return {
+            "key": self._row_key,
+            "columns": [column.to_json() for column in self._columns],
+            "row_count": self._row_count,
+            "materialized": self._materialized_total,
+        }
+
+
 class Table(DataWidget):
     """A virtualized, sortable, filterable grid over a bounded TableModel."""
 
     def __init__(
         self,
         config: WidgetConfig | None = None,
-        model: TableModel | None = None,
+        model: TableModel | LazyTableModel | None = None,
         *,
         id: str | None = None,
     ) -> None:
-        if model is not None and not isinstance(model, TableModel):
+        if model is not None and not isinstance(model, (TableModel, LazyTableModel)):
             raise _table_argument(
-                "table.model must be a TableModel",
+                "table.model must be a TableModel or LazyTableModel",
                 "model",
                 "avui.widgets.Table",
             )
@@ -714,6 +921,7 @@ class Table(DataWidget):
                 (ColumnMeta("id", "string", "auto"),),
             )
         )
+        self._lazy = isinstance(self._model, LazyTableModel)
         self._columns: list[TableColumnSpec] = []
         self._indices: list[int] = []
         self._sorting: list[TableSortDescriptor] = []
@@ -727,7 +935,7 @@ class Table(DataWidget):
         self._hidden_cursor_identity: _RowIdentity | None = None
         self._scroll = _RowAnchor()
         self._eviction_marker = EvictionMarker()
-        self._seen_dropped = self._model.buffer.dropped
+        self._seen_dropped = self._model_dropped()
         self._pre_update_at_tail = False
         self._row_selection = _IdentitySet()
         self._cell_selection: dict[tuple[_IdentityToken, str], _RowIdentity] = {}
@@ -1007,7 +1215,15 @@ class Table(DataWidget):
 
     @property
     def model(self) -> TableModel:
+        if self._lazy:
+            raise WidgetError(
+                "table.model: table is backed by a lazy model"
+            )
         return self._model
+
+    @property
+    def lazy_model(self) -> LazyTableModel | None:
+        return self._model if self._lazy else None
 
     @property
     def owns_model(self) -> bool:
@@ -1404,10 +1620,17 @@ class Table(DataWidget):
                 return position
         return None
 
+    def _model_dropped(self) -> int:
+        return 0 if self._lazy else self._model.buffer.dropped
+
     def _record_at(self, row: int) -> JsonValue:
+        if self._lazy:
+            return self._model.record_at(self._indices[row])
         return self._model._record_ref(self._indices[row])
 
     def _identity_at(self, row: int) -> _RowIdentity:
+        if self._lazy:
+            return self._model.key_at(self._indices[row])
         buffered = self._model._buffered_ref(self._indices[row])
         record = buffered.record
         if isinstance(record, dict):
@@ -1419,6 +1642,11 @@ class Table(DataWidget):
         return _SequenceKey(buffered.seq)
 
     def _find_visible_identity(self, identity: _RowIdentity) -> int | None:
+        if self._lazy:
+            found = self._model.find_key(_identity_json(identity))
+            if found is not None and found < len(self._indices):
+                return found
+            return None
         wanted = _identity_token(identity)
         for row in range(len(self._indices)):
             if _identity_token(self._identity_at(row)) == wanted:
@@ -1427,7 +1655,9 @@ class Table(DataWidget):
 
     def _contains_row_identity(self, identity: _RowIdentity) -> bool:
         if isinstance(identity, _SequenceKey):
-            return self._model.buffer.contains_seq(identity.sequence)
+            return not self._lazy and self._model.buffer.contains_seq(
+                identity.sequence
+            )
         return self._model.contains_key(identity)
 
     def _default_cell_text(
@@ -2039,6 +2269,12 @@ class Table(DataWidget):
                     break
 
         filters = [] if self._filter_error else self._compile_filters()
+        # A lazy row provider materializes rows on demand; pattern evaluation
+        # would force the whole model through the row callbacks.
+        if not self._filter_error and self._lazy and filters:
+            self._filter_error = (
+                "filtering is unavailable over a lazy row provider"
+            )
         if not self._filter_error and filters:
             for row in _uniform_sample(self._model.row_count, REGEX_PROBE_ROWS):
                 _matched, exceeded = self._row_matches(
@@ -2050,23 +2286,36 @@ class Table(DataWidget):
 
         if not self._filter_error:
             count = min(self._model.row_count, MAX_ROW_COUNT)
-            for index in range(count):
-                matched, exceeded = self._row_matches(
-                    self._model._record_ref(index), filters
-                )
-                if matched:
-                    self._indices.append(index)
-                if exceeded:
-                    self._indices.clear()
-                    self._filter_error = "pattern too slow; filter aborted"
-                    break
+            if filters:
+                for index in range(count):
+                    matched, exceeded = self._row_matches(
+                        self._model._record_ref(index), filters
+                    )
+                    if matched:
+                        self._indices.append(index)
+                    if exceeded:
+                        self._indices.clear()
+                        self._filter_error = "pattern too slow; filter aborted"
+                        break
+            else:
+                # No filter: the visible index is every model row in model
+                # order, filled without touching any record.
+                self._indices.extend(range(count))
 
-        if (
+        sort_eligible = (
             not self._filter_error
             and self._sorting
             and self._indices
             and self._visible_column_indices()
-        ):
+        )
+        if sort_eligible and self._lazy:
+            # Sorting would materialize every row; refuse exactly like a
+            # failed managed sort so callers see an honest rejection.
+            self._sort_error = "sorting is unavailable over a lazy row provider"
+            self._sorting.clear()
+            self._diagnose(f"table.sort: {self._sort_error}")
+            announce_sort = False
+        elif sort_eligible:
             self._sorting_active = True
             self.set_interaction("sorting", "active")
             self.mark_invalidated(InvalidationClass.PAINT)
@@ -2112,7 +2361,7 @@ class Table(DataWidget):
     def _reconcile_identity(self) -> None:
         previous_anchor = self._scroll.identity
         seen_dropped = self._seen_dropped
-        dropped = self._model.buffer.dropped
+        dropped = self._model_dropped()
         self._seen_dropped = dropped
         self._row_selection.prune(self._contains_row_identity)
         for key, identity in tuple(self._cell_selection.items()):
@@ -3197,8 +3446,8 @@ class Table(DataWidget):
 
         if self._show_counts.get() and content.size.height > 0:
             count = f"{len(self._indices)}/{self._model.row_count}"
-            if self._model.buffer.dropped:
-                count += f" · {self._model.buffer.dropped} dropped"
+            if self._model_dropped():
+                count += f" · {self._model_dropped()} dropped"
             if self._model.malformed_count:
                 count += f" · {self._model.malformed_count} malformed"
             count_style = self.resolved_style()
@@ -3560,13 +3809,27 @@ class Table(DataWidget):
             if scope is ExportScope.WHAT_I_SEE:
                 return ExportDataset(
                     tuple(
-                        deepcopy(self._model._record_ref(index))
+                        deepcopy(
+                            self._model.record_at(index)
+                            if self._lazy
+                            else self._model._record_ref(index)
+                        )
                         for index in self._indices
                     ),
                     tuple(
                         self._columns[index].key
                         for index in self._visible_column_indices()
                     ),
+                )
+            if self._lazy:
+                # Export is an explicit user command: the full sweep
+                # materializes every logical row.
+                return ExportDataset(
+                    tuple(
+                        deepcopy(self._model.record_at(index))
+                        for index in range(self._model.row_count)
+                    ),
+                    tuple(column.name for column in self._model.columns),
                 )
             return ExportDataset(
                 tuple(deepcopy(item.record) for item in self._model.rows),
@@ -3945,15 +4208,28 @@ class Table(DataWidget):
             "renderer_configuration_error": self._renderer_configuration_error,
             "pin_columns": self._pin_columns.get(),
             "show_counts": self._show_counts.get(),
-            "model_counters": {
-                "capacity": self._model.buffer.capacity,
-                "eviction": self._model.buffer.policy.value,
-                "dropped": self._model.buffer.dropped,
-                "ingested": self._model.buffer.ingested,
-                "summarized": self._model.buffer.summarized,
-                "malformed": self._model.malformed_count,
-                "key_collisions": self._model.key_collisions,
-            },
+            "model_counters": (
+                {
+                    "capacity": None,
+                    "eviction": "none",
+                    "dropped": 0,
+                    "ingested": 0,
+                    "summarized": 0,
+                    "malformed": 0,
+                    "key_collisions": 0,
+                    "materialized": self._model.materialized_total,
+                }
+                if self._lazy
+                else {
+                    "capacity": self._model.buffer.capacity,
+                    "eviction": self._model.buffer.policy.value,
+                    "dropped": self._model.buffer.dropped,
+                    "ingested": self._model.buffer.ingested,
+                    "summarized": self._model.buffer.summarized,
+                    "malformed": self._model.malformed_count,
+                    "key_collisions": self._model.key_collisions,
+                }
+            ),
             "row_renderer": self._row_renderer.get(),
             "extra_cells": self._extra_cells.get(),
             "cursor_key": self.cursor_identity,
@@ -3995,6 +4271,7 @@ class Table(DataWidget):
 __all__ = [
     "CELL_ERROR_GLYPH",
     "DEFAULT_AUTO_SAMPLE_BOUND",
+    "LazyTableModel",
     "MAX_RENDERED_CELL_BYTES",
     "MAX_TABLE_FILTER_BYTES",
     "REGEX_ROW_BUDGET",

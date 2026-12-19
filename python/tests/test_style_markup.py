@@ -24,6 +24,7 @@ from avui.render import (
     Cell,
     Canvas,
     Color,
+    Hyperlink,
     Style,
     display_list_from_canvas,
 )
@@ -231,3 +232,96 @@ def test_markup_golden_frames() -> None:
         f"markup frame stream diverged from {path} "
         f"(regenerate with AVUI_UPDATE_GOLDEN=1)"
     )
+
+
+# AVUI-STY-009 link attribute: ``link="<uri>"`` opens a hyperlink span
+# (last link in a tag wins, nested tags override, enclosed words inherit),
+# and the extraction is pure. Byte-parity twin:
+# ``cpp/tests/style/test_style_markup.cpp``.
+def test_link_attribute_grammar_and_inheritance() -> None:
+    table = TokenTable()
+    assert table.define("title.em", Style(attrs=Attr.BOLD))
+
+    result = parse_markup('[bold link="https://x.example/a"]hi[/]', table)
+    assert result.text == "hi"
+    assert result.diagnostics == ()
+    assert len(result.spans) == 1
+    assert result.spans[0].style == Style(
+        attrs=Attr.BOLD, link=Hyperlink("https://x.example/a")
+    )
+    assert (result.spans[0].start, result.spans[0].end) == (0, 2)
+
+    # A link-only tag is a valid tag: no unknown-word diagnostic.
+    result = parse_markup('[link="https://x.example/b"]go[/]', table)
+    assert result.text == "go"
+    assert result.diagnostics == ()
+    assert result.spans[0].style == Style(link=Hyperlink("https://x.example/b"))
+
+    # Nested link tags override inside and resume outside; a nested
+    # attr-only tag inherits the enclosing link.
+    result = parse_markup('[link="https://outer"]a[link="https://inner"]b[/]c[/]', table)
+    assert result.text == "abc"
+    assert result.diagnostics == ()
+    assert len(result.spans) == 2
+    inner, outer = result.spans
+    assert (inner.start, inner.end) == (1, 2)
+    assert inner.style.link == Hyperlink("https://inner")
+    assert (outer.start, outer.end) == (0, 3)
+    assert outer.style.link == Hyperlink("https://outer")
+
+    result = parse_markup('[link="https://outer"]a[bold]b[/]c[/]', table)
+    assert result.diagnostics == ()
+    assert [(span.start, span.end, span.style) for span in result.spans] == [
+        (1, 2, Style(attrs=Attr.BOLD, link=Hyperlink("https://outer"))),
+        (0, 3, Style(link=Hyperlink("https://outer"))),
+    ]
+
+    # The last link attribute in one tag wins.
+    result = parse_markup('[link="https://one" link="https://two"]x[/]', table)
+    assert result.spans[0].style.link == Hyperlink("https://two")
+
+    # Purity: identical inputs parse to equal results.
+    first = parse_markup('[bold link="https://p"]q[/]', table)
+    second = parse_markup('[bold link="https://p"]q[/]', table)
+    assert first == second
+
+    # Baseline without links is untouched.
+    result = parse_markup("[bold title.em]x[/]", table)
+    assert result.diagnostics == ()
+    assert result.spans[0].style == Style(attrs=Attr.BOLD)
+
+    # The escape path is unaffected by the attribute scan.
+    result = parse_markup('\\[link="x"]', table)
+    assert result.text == '[link="x"]'
+    assert result.diagnostics == ()
+
+
+# AVUI-STY-009 link attribute rejects: a ``blink="..."`` value, an
+# empty value, single quotes, and identifier-prefixed forms stay unknown
+# words; an unknown word alongside a valid link aborts the whole tag.
+def test_link_attribute_rejects_malformed_tags() -> None:
+    table = TokenTable()
+
+    def literal(raw: str, word: str) -> None:
+        result = parse_markup(raw, table)
+        assert result.text == raw, raw
+        assert result.diagnostics[0].code == "markup.unknown_word", raw
+        assert result.diagnostics[0].context == word, raw
+        assert result.diagnostics[-1].code == "markup.unterminated_tag", raw
+
+    literal('[blink="https://x"]hi[/]', 'blink="https://x"')
+    literal('[link=""]x[/]', 'link=""')
+    literal("[link='https://x']y[/]", "link='https://x'")
+    literal('[mylink="x"]y[/]', 'mylink="x"')
+
+    # An unknown word alongside a valid link aborts the whole tag.
+    literal('[bold link="https://x" bogus]hi[/]', "bogus")
+
+    # A URI containing ] is inexpressible: the segment cuts at the
+    # first ], the word goes unknown, and the tag renders literally.
+    literal('[link="https://a]b"]x[/]', 'link="https://a')
+
+    # A non-ASCII identifier character before link= extracts the link but
+    # leaves an unknown word, so the tag renders literally; both runtimes
+    # must agree the diagnostic context is the leftover word alone.
+    literal('[élink="https://x"]y[/]', "é")

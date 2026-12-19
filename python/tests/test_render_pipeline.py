@@ -35,13 +35,19 @@ from avui.render import (
     Color,
     Cursor,
     CursorShape,
+    DisplayListError,
     FramePipeline,
+    Hyperlink,
     OverlayOptions,
     PaintError,
     Paintable,
     Painter,
     PipelineConfig,
+    RunOp,
     Style,
+    display_list_from_canvas,
+    style_from_json,
+    style_to_json,
 )
 from avui.runtime import VirtualClock
 
@@ -680,6 +686,50 @@ def test_too_small_fallback_suspends_normal_paint_and_recovers() -> None:
     assert node.log.count("paint") == 2
     assert "hello" in backend.plain_text()
     assert "terminal too small" not in backend.plain_text()
+
+
+# Covers AVUI-REN-002: painter.put bridges Style.link into per-cell URIs
+# with zero widget changes, runs split at the link boundary the style
+# equality creates, and the link round-trips display-list JSON.
+def test_style_link_flows_to_cells_runs_and_display_json() -> None:
+    _clock, backend, pipeline = fixture()
+    uri = "https://example/pipeline"
+    linked_style = Style(link=Hyperlink(uri, "run-1"))
+    pipeline.mount("linked", TextNode("ab", style=linked_style))
+    pipeline.mount("plain", TextNode("cd", Point(2, 0)))
+    metrics = pipeline.render_frame()
+    assert metrics is not None and metrics.commit_succeeded
+
+    canvas = backend.committed_canvas
+    assert canvas.cell(Point(0, 0)).link == uri
+    assert canvas.cell(Point(1, 0)).link == uri
+    assert canvas.cell(Point(2, 0)).link is None
+    assert canvas.cell(Point(0, 0)).style.link == Hyperlink(uri, "run-1")
+
+    runs = [
+        op for op in display_list_from_canvas(canvas).ops if isinstance(op, RunOp)
+    ]
+    assert [(run.at, run.style.link) for run in runs] == [
+        (Point(0, 0), Hyperlink(uri, "run-1")),
+        (Point(2, 0), None),
+    ]
+    assert "".join(cell.grapheme for run in runs for cell in run.cells) == "abcd"
+
+    encoded = style_to_json(linked_style)
+    assert encoded["link"] == {"uri": uri, "id": "run-1"}
+    assert style_from_json(encoded) == linked_style
+    uri_only = style_to_json(Style(link=Hyperlink(uri)))
+    assert uri_only["link"] == {"uri": uri, "id": None}
+    assert style_from_json(uri_only) == Style(link=Hyperlink(uri))
+
+    plain_encoded = style_to_json(Style())
+    assert "link" not in plain_encoded
+    assert style_from_json(plain_encoded) == Style()
+
+    with pytest.raises(DisplayListError):
+        style_from_json({**plain_encoded, "link": {"uri": ""}})
+    with pytest.raises(DisplayListError):
+        style_from_json({**plain_encoded, "link": {"uri": uri}})
 
 
 # Covers AVUI-REN-016: painter clip/drop counts surface as

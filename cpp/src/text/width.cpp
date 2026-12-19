@@ -109,4 +109,20 @@ std::uint32_t text_width(std::string_view utf8, const TextPolicy& policy) {
     return total;
 }
 
+std::vector<GraphemeSpan> grapheme_spans(std::string_view utf8,
+                                        const TextPolicy& policy) {
+    const std::vector<GraphemeCluster> clusters = grapheme_clusters(utf8);
+    std::vector<GraphemeSpan> out;
+    out.reserve(clusters.size());
+    for (const GraphemeCluster& c : clusters) {
+        GraphemeSpan span;
+        span.byte_offset = c.byte_offset;
+        span.byte_length = c.byte_length;
+        span.width = grapheme_width(utf8.substr(c.byte_offset, c.byte_length),
+                                    policy);
+        out.push_back(span);
+    }
+    return out;
+}
+
 } // namespace avui::text

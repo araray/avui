@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 namespace avui::text {
 
@@ -37,6 +38,15 @@ struct TextPolicy {
     bool ascii_only = false;    // render.ascii_only (AVUI-TXT-003)
 };
 
+// One extended grapheme cluster as a byte range into the source bytes plus its
+// display width — the record callers need to validate display width and
+// fold at cluster boundaries (AVUI-TXT-001, AVUI-DOM-005).
+struct GraphemeSpan {
+    std::size_t byte_offset = 0;
+    std::size_t byte_length = 0;
+    std::uint8_t width = 0;     // display cells under the policy
+};
+
 // Width of a single code point in display cells: 0, 1, or 2. Control
 // characters (Cc) report 0 — they must have been sanitized already.
 std::uint8_t code_point_width(char32_t cp, const TextPolicy& policy = {});
@@ -49,5 +59,16 @@ std::uint8_t grapheme_width(std::string_view cluster_utf8,
 // Total display width of a string: sum of its cluster widths. Ill-formed
 // UTF-8 decodes as U+FFFD clusters of width 1.
 std::uint32_t text_width(std::string_view utf8, const TextPolicy& policy = {});
+
+// Raw-byte grapheme segmentation with display widths (AVUI-TXT-001): one
+// GraphemeSpan per extended grapheme cluster of `utf8`, carrying the
+// cluster's byte range into the source bytes and its display width under
+// `policy`. Ill-formed UTF-8 decodes with U+FFFD substitution of maximal
+// subparts; each replacement is its own cluster spanning the subpart's
+// bytes and measuring one cell. The spans are the single record a caller
+// needs to validate display width (sum the widths, compare text_width)
+// and to fold lines at cluster boundaries (cut at a span edge).
+std::vector<GraphemeSpan> grapheme_spans(std::string_view utf8,
+                                        const TextPolicy& policy = {});
 
 } // namespace avui::text

@@ -23,10 +23,9 @@ header:
   ``core.operation.duration`` message and the demo
   ``example.hello.sync`` message, with the ASCII-safe ``5m 30s`` /
   ``1h 2m 5.5s`` decomposition produced by ``AsciiLocalization``.
-* **ascii fallback** — the raw UTF-8 greeting beside the C locale
-  (``Locale.c()``, the ``LC_ALL=C`` model, AVUI-I18N-004). No public
-  ASCII-fold seam ships in either runtime, so the row states the gap
-  honestly instead of hand-rolling transliteration.
+* **ascii fallback** — the raw UTF-8 greetings, their ``ascii_fold()``
+  approximations (AVUI-I18N-004's public fold seam), and the C locale
+  (``Locale.c()``, the ``LC_ALL=C`` model).
 
 Run it:
 
@@ -55,6 +54,7 @@ from avui.i18n import (
     CatalogChain,
     Formatter,
     Locale,
+    ascii_fold,
 )
 from avui.layout import (
     Axis,
@@ -151,7 +151,7 @@ SECTIONS: tuple[tuple[str, str], ...] = (
     ("greetings", "Greetings — one card per locale"),
     ("plural", "Plural — format_plural(count) per locale"),
     ("duration", "Duration — {elapsed:duration} per locale"),
-    ("ascii fallback", "ASCII fallback — raw utf-8, no public fold seam"),
+    ("ascii fallback", "ASCII fallback — raw utf-8 and ascii_fold(text)"),
 )
 
 PLURAL_COUNTS: tuple[int, ...] = (1, 4)
@@ -326,14 +326,17 @@ class Wall:
         return self._framed("i18n-duration", SECTIONS[2][1], view)
 
     def _ascii_frame(self) -> Frame:
-        """Raw utf-8 greetings plus the honest no-fold-gap statement."""
+        """Raw utf-8 greetings plus their ascii_fold() approximations."""
 
         view = self._view("ascii-view")
         c_locale = Locale.c()
+        raw_pt = self._pt.format("example.hello.greeting").text
+        raw_ja = self._ja.format("example.hello.greeting").text
         lines = [
-            "raw pt-BR: " + self._pt.format("example.hello.greeting").text,
-            "raw ja:    " + self._ja.format("example.hello.greeting").text,
-            "fold:      unavailable (no public ascii-fold seam ships)",
+            "raw pt-BR: " + raw_pt,
+            "raw ja:    " + raw_ja,
+            "fold pt:   " + ascii_fold(raw_pt),
+            "fold ja:   " + ascii_fold(raw_ja),
             "locale c:  tag="
             + c_locale.to_tag()
             + " (ascii-degraded LC_ALL=C model)",

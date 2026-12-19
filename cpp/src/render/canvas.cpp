@@ -205,6 +205,12 @@ void Painter::put(Point rel, std::string grapheme, std::uint8_t width,
     c.grapheme = std::move(grapheme);
     c.width = width;
     c.style = style;
+    // The style-span hyperlink bridge (AVUI-REN-002): a run painted under
+    // a linked Style carries its URI per cell, so widgets that merge span
+    // styles into paint styles emit links with no widget-side changes.
+    if (style.link.has_value()) {
+        c.link = style.link->uri;
+    }
     canvas_->set_cell(p, std::move(c));
 }
 

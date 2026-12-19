@@ -355,6 +355,97 @@ TEST(VtScreen, TwoByteEscapesAreConsumed) {
     EXPECT_EQ(screen.plain_text(), "ok");
 }
 
+TEST(VtScreen, SgrStyleIsTrackedAndStamped) {
+    avui::testing::VtScreen screen(avui::Size{10, 4});
+    screen.feed("\x1b[?1049h");
+    screen.feed("\x1b[1;31mHi");
+    EXPECT_EQ(screen.style().attrs.bits, 1u); // bold
+    ASSERT_TRUE(screen.style().fg.has_value());
+    EXPECT_EQ(*screen.style().fg, avui::Color::named(1));
+    screen.feed("\x1b[0;38;5;196mYo");
+    screen.feed("\x1b[4mZ");
+    screen.feed("\x1b[48;2;10;20;30mW\r");
+    EXPECT_EQ(screen.plain_text(), "HiYoZW\n\n\n");
+
+    const avui::Rect row{avui::Point{0, 0}, avui::Size{10, 1}};
+    EXPECT_EQ(screen.region_foreground_codes(row), "1 1 ic4 ic4 ic4 ic4");
+    EXPECT_EQ(screen.region_background_codes(row), ". . . . . r0a141e");
+    EXPECT_EQ(screen.region_attribute_codes(row), "001 001 000 000 008 008");
+
+    // A sub-rect band projects only its own cells.
+    const avui::Rect sub{avui::Point{2, 0}, avui::Size{2, 1}};
+    EXPECT_EQ(screen.region_text(sub), "Yo");
+    EXPECT_EQ(screen.region_foreground_codes(sub), "ic4 ic4");
+    EXPECT_EQ(screen.region_background_codes(sub), "");
+    EXPECT_EQ(screen.region_attribute_codes(sub), "");
+
+    // The full-screen text band equals plain_text().
+    EXPECT_EQ(screen.region_text(avui::Rect{avui::Point{0, 0},
+                                   avui::Size{10, 4}}),
+              screen.plain_text());
+}
+
+TEST(VtScreen, SgrStylePersistsAcrossClear) {
+    avui::testing::VtScreen screen(avui::Size{10, 4});
+    screen.feed("\x1b[?1049h");
+    screen.feed("\x1b[0;38;5;196;48;2;10;20;30mW\r");
+    const avui::Style before = screen.style();
+    screen.feed("\x1b[2J"); // clear resets cells, never the style
+    EXPECT_EQ(screen.style(), before);
+    screen.feed("\x1b[H");
+    screen.feed("Q\r");
+    EXPECT_EQ(screen.plain_text(), "Q\n\n\n");
+    const avui::Rect row{avui::Point{0, 0}, avui::Size{10, 1}};
+    EXPECT_EQ(screen.region_foreground_codes(row), "ic4");
+    EXPECT_EQ(screen.region_background_codes(row), "r0a141e");
+    EXPECT_EQ(screen.region_attribute_codes(row), "");
+}
+
+TEST(VtScreen, SgrTrackedOutsideAlternateAndBareReset) {
+    avui::testing::VtScreen screen(avui::Size{10, 2});
+    screen.feed("\x1b[31m"); // tracked even before the alternate screen
+    ASSERT_TRUE(screen.style().fg.has_value());
+    EXPECT_EQ(*screen.style().fg, avui::Color::named(1));
+    screen.feed("\x1b[?1049h");
+    screen.feed("\x1b[?1049l");
+    screen.feed("\x1b[92m"); // bright green fg, still tracked
+    ASSERT_TRUE(screen.style().fg.has_value());
+    EXPECT_EQ(*screen.style().fg, avui::Color::named(10));
+    screen.feed("\x1b[101m"); // bright red bg
+    ASSERT_TRUE(screen.style().bg.has_value());
+    EXPECT_EQ(*screen.style().bg, avui::Color::named(9));
+    screen.feed("\x1b[m"); // bare SGR: reset to terminal default
+    EXPECT_EQ(screen.style(), avui::Style{});
+}
+
+TEST(VtScreen, WideGraphemeBandsCountLeadCellsOnly) {
+    avui::testing::VtScreen screen(avui::Size{10, 2});
+    screen.feed("\x1b[?1049h\x1b[38;5;196m\xE6\x97\xA5\r"); // 日
+    EXPECT_EQ(screen.plain_text(), "\xE6\x97\xA5\n");
+    const avui::Rect row{avui::Point{0, 0}, avui::Size{10, 1}};
+    // One foreground token for the two-column footprint; the continuation
+    // cell contributes none, so the default-only tail trims to nothing.
+    EXPECT_EQ(screen.region_foreground_codes(row), "ic4");
+    EXPECT_EQ(screen.region_attribute_codes(row), "");
+    EXPECT_EQ(screen.region_background_codes(row), "");
+}
+
+TEST(VtScreen, RegionBandsClipAndTrim) {
+    avui::testing::VtScreen screen(avui::Size{10, 2});
+    screen.feed("\x1b[?1049h\x1b[38;5;196m\xE6\x97\xA5\r");
+    // Fully outside: empty.
+    EXPECT_EQ(screen.region_text(avui::Rect{20, 20, 2, 2}), "");
+    EXPECT_EQ(screen.region_foreground_codes(avui::Rect{20, 20, 2, 2}), "");
+    // Negative origin clips to the screen; the wide lead cell lands inside.
+    EXPECT_EQ(screen.region_text(avui::Rect{-3, -2, 5, 5}),
+              "\xE6\x97\xA5\n");
+    // Overhang past the right edge clips to the two blank columns.
+    EXPECT_EQ(screen.region_text(avui::Rect{8, 0, 5, 1}), "");
+    EXPECT_EQ(screen.region_foreground_codes(avui::Rect{8, 0, 5, 1}), "");
+    // Zero-sized rects are empty.
+    EXPECT_EQ(screen.region_text(avui::Rect{2, 0, 0, 3}), "");
+}
+
 // --- GoldenAsserts: the golden assertions (AVUI-TEST-041) ---
 
 TEST(GoldenAsserts, PlainTextMatchAndMismatch) {

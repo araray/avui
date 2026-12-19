@@ -3,9 +3,13 @@
 The grammar accepts ``[`` word-list ``]`` open tags, ``[/]`` innermost
 closes, and the ``\\\\[``/``\\\\\\\\`` escapes. The vocabulary is exactly
 the nine attribute words plus ``TokenTable`` token names — attribute
-words take precedence over same-named tokens. Color literals,
-``on``-colors, named close tags, and action words are rejected with
-``markup.unknown_word`` diagnostics and render literally.
+words take precedence over same-named tokens. A tag may additionally
+carry ``link="<uri>"`` attributes (double-quoted, non-empty,
+case-sensitive, and ``link=`` never directly follows an ASCII
+identifier character, so ``blink="..."`` stays an attribute word);
+the last one in a tag wins and later tags override enclosing ones.
+URIs containing ``]`` or ``"`` cannot be expressed. Color literals, ``on``-colors, named close tags, and action words are
+rejected with ``markup.unknown_word`` diagnostics and render literally.
 
 Parsing is a pure function of (input, tokens). The input is sanitized
 first (AVUI-TXT-002), so invisible control sequences never masquerade
@@ -24,7 +28,7 @@ from typing import Any
 import re
 
 from avui.errors import ArgumentError
-from avui.render import Attr, Style
+from avui.render import Attr, Hyperlink, Style
 from avui.text import sanitize
 
 from .tokens import Diagnostic, DiagnosticSeverity, TokenTable, valid_token_name
@@ -65,6 +69,13 @@ def _markup_argument(
 
 _ASCII_WHITESPACE = " \t\n\v\f\r"
 _ASCII_WHITESPACE_RUN = re.compile(r"[ \t\n\v\f\r]+")
+
+# link="<uri>" attribute: adjacent `link=`, double quotes, non-empty value.
+# The ASCII identifier lookbehind keeps `blink="..."` (an attribute
+# word, not a link) from matching and agrees byte-exactly with the C++
+# hand-scan; single quotes and empty values never match and stay unknown
+# words.
+_LINK_ATTRIBUTE = re.compile(r'(?<![0-9A-Za-z_])link="([^"]+)"')
 
 
 def _preview(value: str) -> str:
@@ -285,8 +296,10 @@ def parse_markup(text: str, tokens: TokenTable) -> MarkupResult:
             literal_start = close + 1
             input_bytes += segment_bytes
             index = close + 1
-            words = _split_words(data[open_index + 1 : close])
-            if not words:
+            inner = data[open_index + 1 : close]
+            links = _LINK_ATTRIBUTE.findall(inner)
+            words = _split_words(_LINK_ATTRIBUTE.sub(" ", inner))
+            if not words and not links:
                 record(
                     "markup.unknown_word",
                     _preview(segment),
@@ -317,6 +330,8 @@ def parse_markup(text: str, tokens: TokenTable) -> MarkupResult:
                 )
                 emit(segment)
                 continue
+            for uri in links:
+                style = style.merge(Style(link=Hyperlink(uri)))
             cumulative = Style()
             for enclosing in stack:
                 cumulative = cumulative.merge(enclosing.style)

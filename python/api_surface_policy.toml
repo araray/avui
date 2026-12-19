@@ -101,3 +101,7 @@ classification = "provisional"
 # checkpoints and already carry their curated-module classifications.
 "avui.style.derive_theme" = "provisional"
 "avui.style.LUMINOSITY_SPREAD" = "provisional"
+
+# R-fix wave: LazyTableModel is new this batch — provisional until its
+# stable-1.0 promotion.
+"avui.widgets.LazyTableModel" = "provisional"

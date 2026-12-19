@@ -135,6 +135,17 @@
     },
     {
       "apiStability": "stable",
+      "path": "avui/backend/ansi_vt/memory_transport.hpp",
+      "symbols": [
+        "avui::backend::ansi_vt::MemoryTransport",
+        "avui::backend::ansi_vt::MemoryTransportConfig",
+        "avui::backend::ansi_vt::make_memory_transport",
+        "avui::backend::ansi_vt::sane_memory_terminfo_hints"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "stable",
       "path": "avui/backend/ansi_vt/transport.hpp",
       "symbols": [
         "avui::backend::ansi_vt::ReadResult",
@@ -142,6 +153,7 @@
         "avui::backend::ansi_vt::TerminalControl",
         "avui::backend::ansi_vt::TerminalSuspension",
         "avui::backend::ansi_vt::TerminalTransport",
+        "avui::backend::ansi_vt::make_memory_transport",
         "avui::backend::ansi_vt::make_native_terminal_transport",
         "avui::backend::ansi_vt::make_posix_terminal_transport"
       ],
@@ -237,6 +249,7 @@
         "avui::cli::recording::RecordingRunner",
         "avui::cli::recording::ScrubHooks",
         "avui::cli::recording::clear_recording_runner",
+        "avui::cli::recording::headless_recording_runner",
         "avui::cli::recording::install_recording_runner",
         "avui::cli::recording::kExitContentFailure",
         "avui::cli::recording::kExitSuccess",
@@ -1597,6 +1610,8 @@
         "avui::i18n::AsciiLocalization",
         "avui::i18n::LocalizationService",
         "avui::i18n::PluralCategory",
+        "avui::i18n::ascii_fold",
+        "avui::i18n::ascii_number",
         "avui::i18n::plural_category_from_name",
         "avui::i18n::plural_category_name"
       ],
@@ -2698,6 +2713,7 @@
         "avui::Attrs",
         "avui::Color",
         "avui::ColorLevel",
+        "avui::Hyperlink",
         "avui::Style",
         "avui::degrade_attrs",
         "avui::degrade_color",
@@ -3532,6 +3548,7 @@
       "symbols": [
         "avui::text::StyledText",
         "avui::text::StyledTextSpan",
+        "avui::text::apply_sgr",
         "avui::text::sanitize_sgr"
       ],
       "tier": "public-cpp-api"
@@ -3567,8 +3584,10 @@
       "apiStability": "stable",
       "path": "avui/text/width.hpp",
       "symbols": [
+        "avui::text::GraphemeSpan",
         "avui::text::TextPolicy",
         "avui::text::code_point_width",
+        "avui::text::grapheme_spans",
         "avui::text::grapheme_width",
         "avui::text::text_width"
       ],
@@ -4166,6 +4185,7 @@
       "path": "avui/widgets/table.hpp",
       "symbols": [
         "avui::widgets::ItemRendererRegistry",
+        "avui::widgets::LazyTableModel",
         "avui::widgets::Table",
         "avui::widgets::TableCellKey",
         "avui::widgets::TableColumnSpec",
@@ -4282,15 +4302,15 @@
   "summary": {
     "apiStability": {
       "internal": 11,
-      "provisional": 973,
+      "provisional": 986,
       "stable": 1704
     },
-    "headers": 227,
-    "symbols": 2688,
+    "headers": 228,
+    "symbols": 2701,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 227,
+      "public-cpp-api": 228,
       "stable-c-abi": 0
     }
   },
@@ -4588,6 +4608,12 @@
       "header": "avui/widget/presentation.hpp",
       "kind": "enum",
       "name": "avui::Freshness"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/render/style.hpp",
+      "kind": "struct",
+      "name": "avui::Hyperlink"
     },
     {
       "apiStability": "stable",
@@ -6276,6 +6302,18 @@
       "name": "avui::backend::ansi_vt::KeyboardEnhancementPolicy"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/backend/ansi_vt/memory_transport.hpp",
+      "kind": "class",
+      "name": "avui::backend::ansi_vt::MemoryTransport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/backend/ansi_vt/memory_transport.hpp",
+      "kind": "struct",
+      "name": "avui::backend::ansi_vt::MemoryTransportConfig"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/backend/ansi_vt.hpp",
       "kind": "struct",
@@ -6348,6 +6386,18 @@
       "name": "avui::backend::ansi_vt::make_conpty_hosted_terminal"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/backend/ansi_vt/memory_transport.hpp",
+      "kind": "function",
+      "name": "avui::backend::ansi_vt::make_memory_transport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/backend/ansi_vt/transport.hpp",
+      "kind": "function",
+      "name": "avui::backend::ansi_vt::make_memory_transport"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/backend/ansi_vt.hpp",
       "kind": "function",
@@ -6364,6 +6414,12 @@
       "header": "avui/backend/ansi_vt/transport.hpp",
       "kind": "function",
       "name": "avui::backend::ansi_vt::make_posix_terminal_transport"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/backend/ansi_vt/memory_transport.hpp",
+      "kind": "function",
+      "name": "avui::backend::ansi_vt::sane_memory_terminfo_hints"
     },
     {
       "apiStability": "stable",
@@ -6550,6 +6606,12 @@
       "header": "avui/cli/recording_adapter.hpp",
       "kind": "function",
       "name": "avui::cli::recording::clear_recording_runner"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/cli/recording_adapter.hpp",
+      "kind": "function",
+      "name": "avui::cli::recording::headless_recording_runner"
     },
     {
       "apiStability": "stable",
@@ -11476,6 +11538,18 @@
       "header": "avui/i18n/formatting.hpp",
       "kind": "enum",
       "name": "avui::i18n::PluralCategory"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/formatting.hpp",
+      "kind": "function",
+      "name": "avui::i18n::ascii_fold"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/i18n/formatting.hpp",
+      "kind": "function",
+      "name": "avui::i18n::ascii_number"
     },
     {
       "apiStability": "internal",
@@ -17766,6 +17840,12 @@
       "name": "avui::text::GraphemeIndex"
     },
     {
+      "apiStability": "provisional",
+      "header": "avui/text/width.hpp",
+      "kind": "struct",
+      "name": "avui::text::GraphemeSpan"
+    },
+    {
       "apiStability": "stable",
       "header": "avui/text/positions.hpp",
       "kind": "enum",
@@ -17824,6 +17904,12 @@
       "header": "avui/text/utf8.hpp",
       "kind": "class",
       "name": "avui::text::Utf8Decoder"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/text/styled_sanitize.hpp",
+      "kind": "function",
+      "name": "avui::text::apply_sgr"
     },
     {
       "apiStability": "stable",
@@ -17920,6 +18006,12 @@
       "header": "avui/text/grapheme.hpp",
       "kind": "function",
       "name": "avui::text::grapheme_count"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/text/width.hpp",
+      "kind": "function",
+      "name": "avui::text::grapheme_spans"
     },
     {
       "apiStability": "stable",
@@ -18730,6 +18822,12 @@
       "header": "avui/widgets/label.hpp",
       "kind": "enum",
       "name": "avui::widgets::LabelAlign"
+    },
+    {
+      "apiStability": "provisional",
+      "header": "avui/widgets/table.hpp",
+      "kind": "class",
+      "name": "avui::widgets::LazyTableModel"
     },
     {
       "apiStability": "stable",

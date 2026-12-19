@@ -3,13 +3,9 @@
 // python/avui/persistence/recording.py and the shared corpus at
 // tests/recording/).
 //
-// This file is NOT CMake-registered (integrator-owned central list); it is
-// built and run with the manual focused-test link (see B02/R1 report):
-//   g++ -std=c++17 -I cpp/include \
-//     -DAVUI_RECORDING_DATA_DIR=\"<abs>/tests/recording\" \
-//     cpp/tests/persistence/test_recording.cpp \
-//     cpp/src/persistence/recording.cpp build-R1/cpp/libavui_core.a \
-//     -lgtest -lgtest_main -pthread -o build-R1/recording_tests
+// This file is registered in the avui_tests suite (cpp/tests/
+// CMakeLists.txt); run its cases through the built suite, e.g.:
+//   build/cpp/avui_tests --gtest_filter='Recording*'
 #include <avui/persistence/recording.hpp>
 
 #include <gtest/gtest.h>
@@ -233,6 +229,36 @@ TEST(RecordingRoundTrip, CapturesAndDecodesAllFiveStreams) {
   EXPECT_EQ(metadata.clock_ticks, 3u);
   EXPECT_EQ(metadata.frames, 3u);
   EXPECT_EQ(metadata.size_bytes, writer.bytes().size());
+  EXPECT_EQ(metadata.to_json(), loaded.metadata().to_json());
+}
+
+// The headless CLI capture injects no input: a provider sample, one
+// capability profile, and one frame alone finalize and decode cleanly.
+TEST(RecordingRoundTrip, InputFreeCaptureFinalizesAndDecodes) {
+  MemoryWriter writer;
+  ApplicationRecorder recorder(base_options());
+  ASSERT_TRUE(recorder.capture_provider(
+      make_sample(1, 0, nlohmann::json{{"price", 42}})));
+  ASSERT_TRUE(recorder.capture_capabilities(1, make_profile()));
+  ASSERT_TRUE(recorder.capture_frame(0, make_frame(1, "AVUI record corpus")));
+  const RecordingMetadata metadata =
+      recorder.finalize("/virtual/input-free.json", writer);
+  EXPECT_FALSE(recorder.truncated());
+  EXPECT_EQ(metadata.input_events, 0u);
+  EXPECT_EQ(metadata.provider_samples, 1u);
+  EXPECT_EQ(metadata.capability_profiles, 1u);
+  EXPECT_EQ(metadata.frames, 1u);
+
+  const LoadedRecording loaded = decode_recording(
+      writer.bytes(), std::filesystem::path("/virtual/input-free.json"));
+  EXPECT_TRUE(loaded.inputs.empty());
+  EXPECT_EQ(loaded.providers.size(), 1u);
+  EXPECT_EQ(loaded.capabilities.size(), 1u);
+  EXPECT_EQ(loaded.clock, (std::vector<std::pair<std::uint64_t, std::uint64_t>>{
+                              {1, 0}}));
+  EXPECT_EQ(loaded.display.size(), 1u);
+  EXPECT_EQ(loaded.display[0].serialize(),
+            make_frame(1, "AVUI record corpus").serialize());
   EXPECT_EQ(metadata.to_json(), loaded.metadata().to_json());
 }
 

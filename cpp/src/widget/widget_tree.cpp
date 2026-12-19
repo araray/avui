@@ -520,6 +520,7 @@ Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget,
             config_.pipeline->invalidate_all();
         }
     }
+    sync_layout_root();
     if (parent == nullptr) {
         sync_router_roots();
     }
@@ -604,6 +605,8 @@ WidgetTree::unmount_impl(std::string_view id, bool hooks_now,
         sync_router_roots();
     }
     detach_recursive(*widget);
+
+    sync_layout_root();
 
     if (held_focus && config_.focus != nullptr) {
         config_.focus->reevaluate("widget-unmounted");
@@ -814,6 +817,7 @@ void WidgetTree::reparent(Widget& widget, Widget* new_parent) {
             config_.pipeline->invalidate_all();
         }
     }
+    sync_layout_root();
     sync_router_roots();
     post_visibility_edges(widget, before);
 }
@@ -875,6 +879,39 @@ std::vector<Widget*> WidgetTree::overlay_roots() const {
         }
     }
     return result;
+}
+
+// Python parity (avui.widget.tree _sync_layout_root): after every structural
+// change, keep the pipeline's layout root pointed at the first base root,
+// arranged with the configured engine — embedders that opt in via
+// Config::layout_engine never wire set_layout_root by hand. Dormant unless
+// BOTH the pipeline and the engine are configured, so every existing manual
+// wiring keeps today's behavior exactly.
+//
+// The FramePipeline exposes no layout-root getters and no
+// replace_layout_root_if matcher, so the Python twin's relinquish/reacquire
+// protocol is approximated ownership-lite: the tree remembers the pair it
+// last pushed and rewrites only on change, which also means an embedder's
+// manual set_layout_root override survives until the first base root actually
+// changes. The pipeline's own unmount clears its layout root whenever the
+// unmounted root WAS that layout root, so a sync write never resurrects a
+// dangling node.
+void WidgetTree::sync_layout_root() {
+    if (config_.pipeline == nullptr || config_.layout_engine == nullptr) {
+        return;
+    }
+    const std::vector<Widget*> base = base_roots();
+    layout::LayoutNode* const desired_root =
+        base.empty() ? nullptr : base.front()->layout_node();
+    layout::LayoutEngine* const desired_engine =
+        base.empty() ? nullptr : config_.layout_engine;
+    if (layout_root_set_ == desired_root &&
+        layout_engine_set_ == desired_engine) {
+        return;
+    }
+    config_.pipeline->set_layout_root(desired_root, desired_engine);
+    layout_root_set_ = desired_root;
+    layout_engine_set_ = desired_engine;
 }
 
 void WidgetTree::sync_router_roots() {
@@ -997,6 +1034,7 @@ bool WidgetTree::activate_view_root(std::string_view id, Scope& view_scope,
         }
         config_.pipeline->invalidate_all();
     }
+    sync_layout_root();
     sync_router_roots();
     for (Widget* root : base_roots()) {
         post_presentation_edge(*root, Widget::HookKind::Show);

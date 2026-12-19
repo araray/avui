@@ -336,6 +336,10 @@ class Widget : public tags::TaggableNode,
     const PropertyCoordinator& properties() const noexcept {
         return property_host_;
     }
+    // Invalidation routing (AVUI-STA-003): marks, never draws. Public in
+    // Python (avui.widget.Widget.mark_invalidated), so writers outside
+    // avui may mark damage without reaching into the tree service.
+    void mark_invalidated(InvalidationClass ic);
 
     // --- lifecycle hooks (Table 6.1, AVUI-WID-003) ---
     // on_create and on_dispose run synchronously; the rest are dispatched
@@ -400,8 +404,6 @@ class Widget : public tags::TaggableNode,
     virtual void paint_children(Painter& painter) const;
     // Freshness projection setter for the DataWidget presentation machine.
     void set_stale_projection(bool v);
-    // Invalidation routing (AVUI-STA-003): marks, never draws.
-    void mark_invalidated(InvalidationClass ic);
     // Animation-tick damage confined to the content rect (AVUI-WID-012).
     void mark_content_paint_invalidated();
 

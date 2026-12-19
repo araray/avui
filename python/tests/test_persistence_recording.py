@@ -115,6 +115,43 @@ def test_recording_round_trip_redacts_bounds_and_verifies_headlessly(
     assert result.to_json()["network_accessed"] is False
 
 
+def test_input_free_capture_finalizes_and_verifies_headlessly(
+    tmp_path: Path,
+) -> None:
+    """The headless CLI capture shape: no input, one frame, still verifiable."""
+
+    path = tmp_path / "input-free.avui-record.json"
+    recorder = ApplicationRecorder(
+        application_id="com.example.recording",
+        application_version="1.2.3",
+        configuration={
+            "schema": "avui.app/v1",
+            "application": {"id": "com.example.recording"},
+        },
+    )
+    assert recorder.capture_provider(
+        Sample(
+            {"value": 7},
+            11,
+            2,
+            "avui://app/com.example.recording/provider/data",
+        )
+    )
+    assert recorder.capture_capabilities(5, CapabilityProfile())
+    assert recorder.capture_frame(12, frame(5))
+    metadata = recorder.finalize(path)
+
+    assert metadata.input_events == 0
+    assert metadata.provider_samples == 1
+    assert metadata.frames == 1
+    loaded = load_recording(path)
+    assert loaded.inputs == ()
+    assert loaded.display == (frame(5),)
+    result = verify_recording(loaded)
+    assert result.ok is True
+    assert result.frames_verified == 1
+
+
 def test_recording_integrity_and_exact_envelope_shape_are_enforced(
     tmp_path: Path,
 ) -> None:

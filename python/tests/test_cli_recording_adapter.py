@@ -10,6 +10,7 @@ the terminal-acquisition rule.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import sys
 from pathlib import Path
@@ -17,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
+from avui.cli import _recording_runner  # noqa: PLC2701 — test seam
 from avui.cli_recording import (
     EXIT_CONTENT_FAILURE,
     EXIT_SUCCESS,
@@ -497,6 +499,50 @@ def test_record_without_installed_runner_fails_closed(
     )
     assert code == EXIT_USAGE_FAILURE
     assert "no recording runner is installed" in capsys.readouterr().err
+
+
+def test_record_headless_without_a_terminal_records_and_replays(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real run path captures headlessly with no TTY anywhere (BCK-010)."""
+
+    stdout = io.StringIO()
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    monkeypatch.setattr(sys, "stdout", stdout)
+    monkeypatch.setenv("TERM", "dumb")
+    install_recording_runner(_recording_runner)
+    app_path = _write_probe_app(tmp_path)
+    target = tmp_path / "headless.recording.json"
+    code = handle_record(
+        argparse.Namespace(config=app_path, record_path=target, force=True)
+    )
+    assert code == EXIT_SUCCESS
+    assert target.exists()
+    assert "recording:" in stdout.getvalue()
+    assert handle_replay(_replay_args(target)) == EXIT_SUCCESS
+    assert "replay: verified" in stdout.getvalue()
+
+
+def test_record_headless_overwrite_gate_fails_fast(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stderr = io.StringIO()
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(sys, "stderr", stderr)
+    install_recording_runner(_recording_runner)
+    target = tmp_path / "exists.json"
+    target.write_text("keep me", encoding="utf-8")
+    code = handle_record(
+        argparse.Namespace(
+            config=_write_probe_app(tmp_path), record_path=target, force=False
+        )
+    )
+    assert code == EXIT_USAGE_FAILURE
+    assert "pass --force" in stderr.getvalue()
+    assert target.read_text(encoding="utf-8") == "keep me"
 
 
 # ---------------------------------------------------------------------------

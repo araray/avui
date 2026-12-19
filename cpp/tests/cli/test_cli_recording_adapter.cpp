@@ -5,14 +5,9 @@
 // avui_cli_record_replay_matrix_v1.json (the Python executor lives at
 // python/tests/test_cli_record_replay_matrix.py).
 //
-// This file is NOT CMake-registered (central list is integrator-owned, I02);
-// build and run it with the manual focused-test link, e.g.:
-//   g++ -std=c++17 $(pkg-config --cflags nlohmann_json) -I cpp/include \
-//     cpp/tests/cli/test_cli_recording_adapter.cpp \
-//     cpp/src/cli/recording_adapter.cpp \
-//     build-R4-scratch/libavui_config.a build-R4-scratch/libavui_core.a \
-//     -lyaml-cpp -lgtest -lgtest_main -pthread -o \
-//     build-R4-scratch/recording_adapter_tests
+// This file is registered in the avui_tests suite (cpp/tests/
+// CMakeLists.txt); run its cases through the built suite, e.g.:
+//   build/cpp/avui_tests --gtest_filter='RecordingAdapter*:CliRecordReplayMatrix'
 
 #include <avui/cli/recording_adapter.hpp>
 
@@ -33,6 +28,8 @@
 #include <avui/config/validation.hpp>
 #include <avui/data/command.hpp>
 #include <avui/persistence/replay.hpp>
+
+#include "cli.hpp"
 
 #ifndef AVUI_SOURCE_DIR
 #define AVUI_SOURCE_DIR "."
@@ -457,6 +454,91 @@ TEST(RecordingAdapterRecord, FailsClosedWithoutInstalledRunner) {
   });
   EXPECT_NE(output.err.find("no recording runner is installed"),
             std::string::npos);
+}
+
+// The shipped headless runner needs no terminal anywhere: the capture runs on
+// the in-memory backend with no input, so `record` completes (and its
+// recording replays) with stdin/stdout detached.
+TEST(RecordingAdapterRecord, HeadlessRunnerRecordsWithoutATerminalAndReplays) {
+  const Probe probe = make_probe();
+  const auto target = unique_temp("avui-recording-adapter", ".record.json");
+  std::filesystem::remove(target);
+  const recording::RecordingRunner headless =
+      &recording::headless_recording_runner;
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(), target.string(),
+                          "--format", "json"},
+                         &headless),
+              recording::kExitSuccess);
+  });
+  const nlohmann::json payload = nlohmann::json::parse(output.out);
+  EXPECT_EQ(payload.at("$schema"), "avui.record-metadata/v1");
+  EXPECT_TRUE(output.err.empty());
+  EXPECT_TRUE(std::filesystem::exists(target));
+  const CapturedOutput replayed = capture([&] {
+    EXPECT_EQ(run_replay({"replay", target.string()}),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(replayed.out.find("replay: verified"), std::string::npos);
+}
+
+// The safe-overwrite gate is runner-independent: without --force and without
+// a terminal it fails fast (usage fault) and leaves the target untouched.
+TEST(RecordingAdapterRecord, HeadlessOverwriteGateFailsFastWithoutATerminal) {
+  const Probe probe = make_probe();
+  const auto target = write_text("keep me\n", ".json");
+  const recording::RecordingRunner headless =
+      &recording::headless_recording_runner;
+  const CapturedOutput refused = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(), target.string()},
+                         &headless),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_NE(refused.err.find("pass --force"), std::string::npos);
+  {
+    std::ifstream stream(target, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+    EXPECT_EQ(buffer.str(), "keep me\n");
+  }
+  EXPECT_EQ(
+      run_record({"record", probe.app.string(), target.string(), "--force"},
+                 &headless),
+      recording::kExitSuccess);
+}
+
+// The central dispatcher routes `run --record`/`run --replay` spellings to
+// the recording adapter (which then reaches the installed runner) instead of
+// the interactive runner entry.
+int dispatch_cli(const std::vector<std::string> &arguments) {
+  std::vector<char *> argv;
+  argv.push_back(const_cast<char *>("avui-run"));
+  for (const std::string &argument : arguments) {
+    argv.push_back(const_cast<char *>(argument.c_str()));
+  }
+  return avui::cli::dispatch(static_cast<int>(argv.size()), argv.data());
+}
+
+TEST(RecordingAdapterDispatch, RunRecordReplayRoutingReachesTheAdapter) {
+  const Probe probe = make_probe();
+  const auto target = unique_temp("avui-recording-adapter", ".record.json");
+  std::filesystem::remove(target);
+  recording::install_recording_runner(&recording::headless_recording_runner);
+  const CapturedOutput routed = capture([&] {
+    EXPECT_EQ(dispatch_cli({"run", probe.app.string(), "--record",
+                            target.string()}),
+              recording::kExitSuccess);
+    EXPECT_TRUE(std::filesystem::exists(target));
+    // The recording flag set is closed: run-only flags stay usage faults.
+    EXPECT_EQ(dispatch_cli({"run", probe.app.string(), "--record",
+                            target.string(), "--fps", "30"}),
+              recording::kExitUsageFailure);
+    EXPECT_EQ(dispatch_cli({"run", "--replay", target.string()}),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(routed.out.find("replay: verified"), std::string::npos);
+  EXPECT_NE(routed.err.find("unknown flag --fps"), std::string::npos);
+  recording::install_recording_runner(kTestRunner);
 }
 
 // ---------------------------------------------------------------------------

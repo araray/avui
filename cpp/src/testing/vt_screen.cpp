@@ -14,8 +14,12 @@
 //          the stopper) and are written only while alternate.
 #include <avui/testing/vt_screen.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <limits>
+#include <vector>
+
+#include <avui/text/styled_sanitize.hpp>
 
 namespace avui::testing {
 namespace {
@@ -69,6 +73,47 @@ std::int64_t parse_index(const std::string& field, std::int64_t fallback) {
 // The Python max(0, int(n) - 1) clamp.
 std::int32_t coordinate(std::int64_t index) {
     return index > 0 ? static_cast<std::int32_t>(index - 1) : 0;
+}
+
+// Band token encodings (AVUI-TEST-041): one token per lead cell,
+// space-separated within a row. A color token is "." for the terminal
+// default, one hex digit for the 16 named colors, "i" + two hex digits for
+// the 256-palette, or "r" + six hex digits (rrggbb) for truecolor; an
+// attribute token is three lowercase hex digits of the AVUI attribute bit
+// set ("000".."1ff").
+char hex_digit(unsigned value) {
+    static constexpr char kDigits[] = "0123456789abcdef";
+    return kDigits[value & 0xfu];
+}
+
+std::string color_token(const std::optional<Color>& color) {
+    if (!color.has_value() || color->kind == Color::Kind::Default) {
+        return ".";
+    }
+    if (color->kind == Color::Kind::Named) {
+        return std::string(1, hex_digit(color->index));
+    }
+    if (color->kind == Color::Kind::Indexed) {
+        std::string token(1, 'i');
+        token += hex_digit(color->index >> 4);
+        token += hex_digit(color->index);
+        return token;
+    }
+    std::string token(1, 'r');
+    for (const std::uint8_t channel : {color->r, color->g, color->b}) {
+        token += hex_digit(channel >> 4);
+        token += hex_digit(channel);
+    }
+    return token;
+}
+
+std::string attr_token(Attrs attrs) {
+    const unsigned bits = attrs.bits;
+    std::string token;
+    token += hex_digit(bits >> 8);
+    token += hex_digit(bits >> 4);
+    token += hex_digit(bits);
+    return token;
 }
 
 } // namespace
@@ -157,6 +202,13 @@ void VtScreen::feed(std::string_view bytes) {
 void VtScreen::control_sequence(std::string_view parameters,
                                unsigned char command) {
     const char cmd = static_cast<char>(command);
+    if (cmd == 'm') {
+        // SGR updates the live style state unconditionally: a terminal's
+        // style persists across clear and alternate-screen transitions, and
+        // text runs painted later stamp the current style onto their cells.
+        style_ = text::apply_sgr(parameters, Style{}, style_);
+        return;
+    }
     if ((cmd == 'h' || cmd == 'l') &&
         (parameters == "?1049" || parameters == "?25")) {
         const bool enable = cmd == 'h';
@@ -207,6 +259,7 @@ void VtScreen::write_text(std::string_view utf8) {
             Cell cell;
             cell.grapheme = std::string(cluster);
             cell.width = static_cast<std::uint8_t>(width);
+            cell.style = style_;
             canvas_.set_cell(position, cell);
         }
         position.x += width;
@@ -232,6 +285,94 @@ std::string VtScreen::plain_text() const {
         text += row;
     }
     return text;
+}
+
+Rect VtScreen::clip_to_screen(Rect rect) const {
+    const Size size = canvas_.size();
+    const std::int64_t left = std::max<std::int64_t>(rect.origin.x, 0);
+    const std::int64_t top = std::max<std::int64_t>(rect.origin.y, 0);
+    const std::int64_t right =
+        std::min<std::int64_t>(static_cast<std::int64_t>(rect.origin.x) +
+                                    rect.size.width,
+                                size.width);
+    const std::int64_t bottom =
+        std::min<std::int64_t>(static_cast<std::int64_t>(rect.origin.y) +
+                                    rect.size.height,
+                                size.height);
+    if (right <= left || bottom <= top) {
+        return Rect{static_cast<std::int32_t>(left),
+                    static_cast<std::int32_t>(top), 0, 0};
+    }
+    return Rect{static_cast<std::int32_t>(left), static_cast<std::int32_t>(top),
+               static_cast<std::int32_t>(right - left),
+               static_cast<std::int32_t>(bottom - top)};
+}
+
+std::string VtScreen::region_text(Rect rect) const {
+    const Rect clip = clip_to_screen(rect);
+    std::string text;
+    for (std::int32_t y = clip.top(); y < clip.bottom(); ++y) {
+        if (y > clip.top()) text += '\n';
+        std::string row;
+        for (std::int32_t x = clip.left(); x < clip.right(); ++x) {
+            const Cell& cell = canvas_.cell(Point{x, y});
+            if (!cell.continuation) row += cell.grapheme;
+        }
+        std::size_t end = row.size();
+        while (end > 0 && row[end - 1] == ' ') --end;
+        row.resize(end);
+        text += row;
+    }
+    return text;
+}
+
+std::string VtScreen::region_color_codes(Rect rect, bool foreground) const {
+    const Rect clip = clip_to_screen(rect);
+    std::string codes;
+    for (std::int32_t y = clip.top(); y < clip.bottom(); ++y) {
+        if (y > clip.top()) codes += '\n';
+        std::vector<std::string> tokens;
+        for (std::int32_t x = clip.left(); x < clip.right(); ++x) {
+            const Cell& cell = canvas_.cell(Point{x, y});
+            if (cell.continuation) continue;
+            tokens.push_back(
+                color_token(foreground ? cell.style.fg : cell.style.bg));
+        }
+        while (!tokens.empty() && tokens.back() == ".") tokens.pop_back();
+        for (std::size_t i = 0; i < tokens.size(); ++i) {
+            if (i > 0) codes += ' ';
+            codes += tokens[i];
+        }
+    }
+    return codes;
+}
+
+std::string VtScreen::region_foreground_codes(Rect rect) const {
+    return region_color_codes(rect, true);
+}
+
+std::string VtScreen::region_background_codes(Rect rect) const {
+    return region_color_codes(rect, false);
+}
+
+std::string VtScreen::region_attribute_codes(Rect rect) const {
+    const Rect clip = clip_to_screen(rect);
+    std::string codes;
+    for (std::int32_t y = clip.top(); y < clip.bottom(); ++y) {
+        if (y > clip.top()) codes += '\n';
+        std::vector<std::string> tokens;
+        for (std::int32_t x = clip.left(); x < clip.right(); ++x) {
+            const Cell& cell = canvas_.cell(Point{x, y});
+            if (cell.continuation) continue;
+            tokens.push_back(attr_token(cell.style.attrs));
+        }
+        while (!tokens.empty() && tokens.back() == "000") tokens.pop_back();
+        for (std::size_t i = 0; i < tokens.size(); ++i) {
+            if (i > 0) codes += ' ';
+            codes += tokens[i];
+        }
+    }
+    return codes;
 }
 
 } // namespace avui::testing

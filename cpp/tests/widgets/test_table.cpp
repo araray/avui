@@ -1,15 +1,21 @@
 // Table column/filter/sort/selection/virtualization contract
-// (AVUI-WID-020, AVUI-WID-021).
+// (AVUI-WID-020, AVUI-WID-021), plus the built-in lazy row provider
+// (AVUI-WID-028, AVUI-WID-029, AVUI-WID-030, AVUI-WID-031).
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -1044,6 +1050,325 @@ TEST(Table, CursorIdentitySurvivesFilteringIncludingFalseyKey) {
     ASSERT_TRUE(table.cursor_key().has_value());
     EXPECT_EQ(*table.cursor_key(), 0);
     EXPECT_EQ(table.cursor_identity(), table.cursor_key());
+}
+
+// A stock Table over a million-row LazyTableModel reproduces the
+// million_rows crawl/jump/settle scroll: three beats in order, the keyed
+// anchor lands back on the jump row, and every frame materializes only the
+// bounded render window — never the million rows behind it
+// (AVUI-WID-028, AVUI-WID-030, AVUI-DAT-031).
+TEST(Table, LazyMillionRowsCrawlJumpSettleMaterializeOnlyTheWindow) {
+    constexpr std::uint64_t kRows = 1'000'000;
+    constexpr std::int64_t kJumpRow = 999'981;
+    const auto key_text = [](std::size_t row) {
+        char buffer[16];
+        std::snprintf(buffer, sizeof buffer, "row-%07u",
+                      static_cast<unsigned>(row));
+        return std::string(buffer);
+    };
+    const auto row_at = [&key_text](std::size_t row) {
+        return nlohmann::json{{"row", key_text(row)},
+                              {"label", "entry " + std::to_string(row)}};
+    };
+    const auto key_at = [&key_text](std::size_t row) {
+        return nlohmann::json(key_text(row));
+    };
+    const auto find_key = [](const nlohmann::json& key)
+        -> std::optional<std::size_t> {
+        if (!key.is_string()) {
+            return std::nullopt;
+        }
+        const std::string& text = key.get_ref<const std::string&>();
+        if (text.size() != 11 || text.compare(0, 4, "row-") != 0) {
+            return std::nullopt;
+        }
+        std::uint64_t row = 0;
+        for (std::size_t index = 4; index < text.size(); ++index) {
+            const char digit = text[index];
+            if (digit < '0' || digit > '9') {
+                return std::nullopt;
+            }
+            row = row * 10 + static_cast<std::uint64_t>(digit - '0');
+        }
+        return row < kRows
+                   ? std::optional<std::size_t>(
+                         static_cast<std::size_t>(row))
+                   : std::nullopt;
+    };
+    LazyTableModel model("lazy-million", "row",
+                        {data::ColumnMeta{"row", "string", "fixed(12)",
+                                          true, true},
+                         data::ColumnMeta{"label", "string", "fixed(10)",
+                                          true, true}},
+                        kRows, row_at, key_at, find_key);
+    ASSERT_TRUE(model.has_find_key());
+    ASSERT_EQ(model.find_key(nlohmann::json("row-0999981")),
+              std::optional<std::size_t>(999'981));
+    ASSERT_EQ(model.find_key(nlohmann::json("row-9999999")), std::nullopt);
+
+    Queue queue;
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    WidgetTree tree(tree_config);
+    auto owner = std::make_unique<Table>(config("lazy-million"), model);
+    Table& table = static_cast<Table&>(tree.mount_root(std::move(owner)));
+    queue.drain();
+    ASSERT_EQ(table.visible_row_count(), kRows);
+    EXPECT_EQ(table.scroll_row(), 0);
+    EXPECT_EQ(table.lazy_model(), &model);
+    // Mounting a million-row provider materializes almost nothing.
+    EXPECT_LT(model.materialized_total(), 100u);
+
+    std::size_t peak = 0;
+    int beats = 0;
+    const auto render_frame = [&]() {
+        model.begin_frame();
+        const std::vector<std::string> painted = paint_rows(table, 40, 10);
+        const std::size_t frame = model.frame_materialized();
+        peak = std::max(peak, frame);
+        EXPECT_LE(frame, table.visible_range().overscan_count);
+        EXPECT_LT(frame, 100u);
+        return painted;
+    };
+
+    ASSERT_TRUE(table.scroll_rows(3));
+    ASSERT_TRUE(table.move_cursor(0, 3));
+    ++beats;
+    const std::vector<std::string> crawled = render_frame();
+    EXPECT_EQ(table.scroll_row(), 3);
+    EXPECT_NE(crawled[1].find("row-0000003"), std::string::npos);
+
+    // Jump: the cursor rides along (a stock Table keeps the cursor row
+    // inside the viewport), landing on the jump row itself.
+    ASSERT_TRUE(table.move_cursor(0, kJumpRow - 3));
+    table.scroll_to(kJumpRow);
+    ++beats;
+    const std::vector<std::string> jumped = render_frame();
+    EXPECT_EQ(table.scroll_row(), kJumpRow);
+    ASSERT_TRUE(table.scroll_anchor().has_value());
+    EXPECT_EQ(*table.scroll_anchor(),
+              nlohmann::json(key_text(static_cast<std::size_t>(kJumpRow))));
+    EXPECT_NE(jumped[1].find(key_text(static_cast<std::size_t>(kJumpRow))),
+              std::string::npos);
+
+    // Settle: identical columns force a rebuild, and the rebuild re-resolves
+    // the keyed scroll anchor — stable identity, not a positional reset.
+    table.set_columns(table.columns());
+    ++beats;
+    const std::vector<std::string> settled = render_frame();
+
+    ASSERT_EQ(beats, 3);
+    EXPECT_EQ(table.scroll_row(), kJumpRow);
+    ASSERT_TRUE(table.scroll_anchor().has_value());
+    EXPECT_EQ(*table.scroll_anchor(),
+              nlohmann::json(key_text(static_cast<std::size_t>(kJumpRow))));
+    EXPECT_NE(settled[1].find(key_text(static_cast<std::size_t>(kJumpRow))),
+              std::string::npos);
+    EXPECT_GT(model.materialized_total(), 0u);
+    EXPECT_LT(model.materialized_total(), 1000u);
+    EXPECT_LE(peak, table.visible_range().overscan_count);
+}
+
+// The lazy model contract: constructor validation, pure keyed identity,
+// merge rejection, materialization accounting, and honest sort/filter
+// refusal on the widget (AVUI-WID-028, AVUI-WID-029, AVUI-DAT-030).
+TEST(Table, LazyModelContractValidatesAndRejectsMergeSortFilter) {
+    const std::vector<data::ColumnMeta> columns{
+        {"id", "string", "fixed(20)", true, true}};
+    const auto row_at = [](std::size_t row) {
+        return nlohmann::json{{"id", "r" + std::to_string(row)}};
+    };
+    const auto key_at = [](std::size_t row) {
+        return nlohmann::json("r" + std::to_string(row));
+    };
+    const auto expect_model_error = [](const std::string& message,
+                                     const std::function<void()>& build) {
+        try {
+            build();
+            FAIL() << "lazy model accepted invalid configuration: "
+                   << message;
+        } catch (const data::ModelError& error) {
+            EXPECT_NE(std::string(error.what()).find(message),
+                      std::string::npos);
+        }
+    };
+
+    expect_model_error("a declared row key is required", [&] {
+        LazyTableModel("lazy", "", columns, 8, row_at, key_at);
+    });
+    expect_model_error("expected 1..256 columns", [&] {
+        LazyTableModel("lazy", "id", {}, 8, row_at, key_at);
+    });
+    expect_model_error("expected 1..256 columns", [&] {
+        std::vector<data::ColumnMeta> many;
+        many.reserve(257);
+        for (int index = 0; index < 257; ++index) {
+            many.push_back(data::ColumnMeta{"c" + std::to_string(index),
+                                           "string", "fixed(4)", true,
+                                           true});
+        }
+        LazyTableModel("lazy", "c0", std::move(many), 8, row_at, key_at);
+    });
+    expect_model_error("duplicate column 'id'", [&] {
+        LazyTableModel("lazy", "id", {columns.front(), columns.front()}, 8,
+                       row_at, key_at);
+    });
+    expect_model_error("has no matching column declaration", [&] {
+        LazyTableModel("lazy", "key", columns, 8, row_at, key_at);
+    });
+    expect_model_error("row count exceeds the 32-bit virtualization domain",
+                     [&] {
+                         LazyTableModel("lazy", "id", columns,
+                                        LazyTableModel::kMaxRowCount + 1,
+                                        row_at, key_at);
+                     });
+    expect_model_error("row_at and key_at callbacks are required", [&] {
+        LazyTableModel("lazy", "id", columns, 8, nullptr, key_at);
+    });
+    expect_model_error("row_at and key_at callbacks are required", [&] {
+        LazyTableModel("lazy", "id", columns, 8, row_at, nullptr);
+    });
+
+    LazyTableModel model("lazy", "id", columns, 8, row_at, key_at);
+    EXPECT_EQ(model.id(), "lazy");
+    EXPECT_EQ(model.declared_key(), "id");
+    ASSERT_EQ(model.columns().size(), 1u);
+    EXPECT_EQ(model.columns().front().name, "id");
+    EXPECT_EQ(model.row_count(), 8u);
+    EXPECT_EQ(model.malformed_count(), 0u);
+    EXPECT_EQ(model.key_collisions(), 0u);
+    EXPECT_THROW(model.record_at(8), std::out_of_range);
+    EXPECT_THROW(model.key_at(8), std::out_of_range);
+
+    const LazyTableModel junk("lazy-junk", "id", columns, 8, row_at,
+                             [](std::size_t) { return nlohmann::json(); });
+    EXPECT_THROW(junk.key_at(0), data::ModelError);
+
+    const data::MergeOutcome rejected = model.apply_merge(
+        nlohmann::json::array({nlohmann::json{{"id", "x"}}}),
+        data::MergePolicy::Upsert);
+    EXPECT_FALSE(rejected.ok());
+    EXPECT_EQ(rejected.error, "lazy table model does not accept merges");
+
+    model.begin_frame();
+    EXPECT_EQ(model.frame_materialized(), 0u);
+    EXPECT_EQ(model.record_at(0)["id"], "r0");
+    EXPECT_EQ(model.record_at(0)["id"], "r0");
+    EXPECT_EQ(model.record_at(2)["id"], "r2");
+    EXPECT_EQ(model.frame_materialized(), 2u);
+    EXPECT_EQ(model.materialized_total(), 3u);
+    model.begin_frame();
+    EXPECT_EQ(model.frame_materialized(), 0u);
+    EXPECT_EQ(model.materialized_total(), 3u);
+
+    EXPECT_FALSE(model.has_find_key());
+    EXPECT_EQ(model.find_key(nlohmann::json("r3")),
+              std::optional<std::size_t>(3));
+    EXPECT_EQ(model.find_key(nlohmann::json("missing")), std::nullopt);
+    EXPECT_TRUE(model.contains_key(nlohmann::json("r3")));
+    EXPECT_FALSE(model.contains_key(nlohmann::json("missing")));
+
+    const auto parse_indexed = [](const nlohmann::json& key)
+        -> std::optional<std::size_t> {
+        if (!key.is_string()) {
+            return std::nullopt;
+        }
+        const std::string& text = key.get_ref<const std::string&>();
+        if (text.size() < 2 || text.front() != 'r') {
+            return std::nullopt;
+        }
+        std::uint64_t row = 0;
+        for (std::size_t index = 1; index < text.size(); ++index) {
+            const char digit = text[index];
+            if (digit < '0' || digit > '9') {
+                return std::nullopt;
+            }
+            row = row * 10 + static_cast<std::uint64_t>(digit - '0');
+        }
+        return std::optional<std::size_t>(static_cast<std::size_t>(row));
+    };
+    const LazyTableModel indexed("lazy-indexed", "id", columns, 8, row_at,
+                               key_at, parse_indexed);
+    EXPECT_TRUE(indexed.has_find_key());
+    EXPECT_EQ(indexed.find_key(nlohmann::json("r7")),
+              std::optional<std::size_t>(7));
+    EXPECT_EQ(*indexed.find_key(nlohmann::json("r9")), 9u);
+    EXPECT_FALSE(indexed.contains_key(nlohmann::json("r9")));
+
+    const nlohmann::json described = model.to_json();
+    EXPECT_EQ(described["key"], "id");
+    ASSERT_EQ(described["columns"].size(), 1u);
+    EXPECT_EQ(described["columns"][0]["name"], "id");
+    EXPECT_EQ(described["row_count"], 8);
+    EXPECT_EQ(described["materialized"], model.materialized_total());
+
+    Table table(config("lazy-table"), model);
+    EXPECT_EQ(table.lazy_model(), &model);
+    EXPECT_EQ(table.visible_row_count(), 8u);
+    try {
+        table.model();
+        FAIL() << "table.model() accepted a lazy backing model";
+    } catch (const WidgetError& error) {
+        EXPECT_NE(std::string(error.what()).find("backed by a lazy model"),
+                  std::string::npos);
+    }
+
+    EXPECT_FALSE(table.set_sort(
+        {{"id", TableSortDirection::Asc, TableNulls::Last}}));
+    EXPECT_NE(table.sort_error().find(
+                  "sorting is unavailable over a lazy row provider"),
+              std::string::npos);
+    EXPECT_TRUE(table.sorting().empty());
+    EXPECT_NE(paint_rows(table, 20, 2)[0].find(" SORT ERROR"),
+              std::string::npos);
+
+    EXPECT_THROW(table.restore_persistence_field(
+                     "sort", nlohmann::json::array(
+                                  {{{"column", "id"},
+                                    {"direction", "asc"},
+                                    {"nulls", "last"}}})),
+                 WidgetError);
+
+    table.set_filter("r");
+    EXPECT_NE(table.filter_error().find(
+                  "filtering is unavailable over a lazy row provider"),
+              std::string::npos);
+    EXPECT_FALSE(table.set_column_filter("id", "r"));
+    EXPECT_NE(table.filter_error().find(
+                  "filtering is unavailable over a lazy row provider"),
+              std::string::npos);
+    EXPECT_EQ(table.presentation_state(), PresentationState::Error);
+    EXPECT_NE(paint_rows(table, 20, 1)[0].find("(error)"),
+              std::string::npos);
+
+    table.restore_persistence_field(
+        "selection_keys", nlohmann::json::array({"r3", "missing"}));
+    EXPECT_EQ(table.capture_persistence_field("selection_keys"),
+              nlohmann::json::array({"r3"}));
+
+    const nlohmann::json inspected = table.inspect()["table"];
+    EXPECT_EQ(inspected["model"], "lazy");
+    EXPECT_EQ(inspected["row_key"], "id");
+    EXPECT_EQ(inspected["model_size"], 8);
+    const nlohmann::json counters = inspected["model_counters"];
+    EXPECT_TRUE(counters["capacity"].is_null());
+    EXPECT_EQ(counters["eviction"], "none");
+    EXPECT_EQ(counters["dropped"], 0);
+    EXPECT_EQ(counters["ingested"], 0);
+    EXPECT_EQ(counters["summarized"], 0);
+    EXPECT_EQ(counters["malformed"], 0);
+    EXPECT_EQ(counters["key_collisions"], 0);
+    EXPECT_EQ(counters["materialized"], model.materialized_total());
+
+    table.set_column_filter("id", "");
+    table.set_filter("");
+    EXPECT_TRUE(table.filter_error().empty());
+    EXPECT_EQ(table.visible_row_count(), 8u);
+    EXPECT_THROW(model.set_row_count(LazyTableModel::kMaxRowCount + 1),
+                 data::ModelError);
+    model.set_row_count(10);
+    EXPECT_EQ(model.row_count(), 10u);
+    EXPECT_EQ(table.visible_row_count(), 10u);
 }
 
 TEST(TableEviction, CorpusScenariosStayByteStable) {

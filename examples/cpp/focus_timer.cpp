@@ -536,6 +536,10 @@ std::string render_story() {
     config.style_engine = &styles;
     config.focus = &focus;
     config.pipeline = &pipeline;
+    // Python parity: opt the tree into its automatic layout-root sync. The
+    // explicit set_layout_root calls below keep working — they push the
+    // same pair the sync computes.
+    config.layout_engine = &layout;
     config.scheduler = &app.scheduler();
     config.router = &router;
     config.emitter = &emitter;

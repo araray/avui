@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import importlib
 import json
 import os
 import stat
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Sequence, TextIO, cast
 
@@ -17,13 +20,14 @@ import yaml  # type: ignore[import-untyped]
 from avui import agent_ui_profile
 from avui._agent_profile import release_identity_verdict
 from avui._release_identity import distribution_version
-from avui.backend import BackendError
+from avui.backend import BackendError, HeadlessBackend, HeadlessConfig
 from avui.config_schema import (
     app_schema,
     lint_catalog,
     profile_matrix,
     published_schema_text,
 )
+from avui.core import Size
 
 from .config import (
     CompositionOptions,
@@ -83,7 +87,7 @@ from .persistence.recording import (
     RecordingIOError,
     RecordingMetadata,
 )
-from .runtime import RuntimeSessionConfig
+from .runtime import AppState, RuntimeSessionConfig, VirtualClock
 from .text import ControlPolicy, SanitizeOptions, sanitize
 from .widgets import (
     AgentCompletionRegistry,
@@ -1472,6 +1476,76 @@ _RECORD_RUN_DEFAULTS: dict[str, Any] = {
     "output_format": "text",
 }
 
+_HEADLESS_SETTLE_PUMPS = 8
+_HEADLESS_SETTLE_STEP_MS = 10
+_HEADLESS_DRAIN_BOUND = 4096
+_HEADLESS_QUIET_CYCLES = 64
+_HEADLESS_MAX_CYCLES = 4096
+
+
+@contextmanager
+def _recording_application_clock(clock: VirtualClock) -> Iterator[None]:
+    """Scope the runtime Application default clock to a headless capture.
+
+    TRANSITIONAL SEAM (mirroring the replay engine's
+    ``_application_default_clock``): the ordinary declarative host cannot
+    yet accept a caller-supplied clock, so headless capture installs its
+    virtual clock through this scoped substitution of the Application
+    default-clock symbol, restored before the block returns. Only the
+    ``DeclarativeRuntimeHost(...)`` constructor needs to run inside it
+    (the Application captures the clock at construction).
+    """
+
+    application_module = importlib.import_module("avui.runtime.application")
+    original_system_clock = getattr(application_module, "SystemClock")
+
+    def capture_system_clock() -> VirtualClock:
+        return clock
+
+    setattr(application_module, "SystemClock", capture_system_clock)
+    try:
+        yield
+    finally:
+        setattr(application_module, "SystemClock", original_system_clock)
+
+
+async def _drive_headless_capture(
+    host: DeclarativeRuntimeHost, clock: VirtualClock
+) -> None:
+    """Drive one headless capture session to a clean shutdown.
+
+    Mirrors the repo record harnesses: a bounded asyncio settle burst lands
+    provider samples and the startup frame, then the session runs until
+    quiet and the shutdown handshake ends it. No input is ever injected,
+    so the recording carries only the startup streams (AVUI-BCK-010: a
+    dumb or non-terminal context never enters interactive terminal
+    acquisition).
+    """
+
+    host.start()
+    for _ in range(_HEADLESS_SETTLE_PUMPS):
+        await asyncio.sleep(0)
+        clock.advance(_HEADLESS_SETTLE_STEP_MS)
+        host.application.drain(_HEADLESS_DRAIN_BOUND)
+    quiet = 0
+    for _ in range(_HEADLESS_MAX_CYCLES):
+        await asyncio.sleep(0)
+        if host.application.state is not AppState.RUNNING:
+            break
+        cycle = host.session.run_cycle()
+        if cycle.did_work:
+            quiet = 0
+            continue
+        quiet += 1
+        if quiet >= _HEADLESS_QUIET_CYCLES:
+            break
+    host.session.request_shutdown("recording complete")
+    for _ in range(_HEADLESS_MAX_CYCLES):
+        await asyncio.sleep(0)
+        if host.application.state is AppState.TERMINATED:
+            return
+        host.session.run_cycle()
+
 
 def _run(args: argparse.Namespace) -> int:
     router = getattr(args, "log_router", None)
@@ -1517,10 +1591,10 @@ def _run(args: argparse.Namespace) -> int:
     if args.safe_mode:
         return _run_safe_mode(args)
     dumb_terminal = os.environ.get("TERM") == "dumb"
-    if recording_path is not None and dumb_terminal:
-        _stderr_fault(router, translate("cli.run.recording_requires_terminal"))
-        return 2
-    if args.render_once or dumb_terminal:
+    headless_recording = recording_path is not None and (
+        dumb_terminal or not (sys.stdin.isatty() and sys.stdout.isatty())
+    )
+    if args.render_once or (dumb_terminal and not headless_recording):
         explicit_trust = args.trust is not None
         values = vars(args).copy()
         values.update(
@@ -1656,6 +1730,54 @@ def _run(args: argparse.Namespace) -> int:
             )
             return 1
         return exit_code
+
+    if headless_recording:
+        capture_host: DeclarativeRuntimeHost | None = None
+        try:
+            clock = VirtualClock()
+            capture_backend = HeadlessBackend(HeadlessConfig(Size(80, 24)))
+            with _recording_application_clock(clock):
+                capture_host = DeclarativeRuntimeHost(
+                    result.plan,
+                    result.source.document,
+                    args.config,
+                    RuntimeHostConfig(
+                        target_fps=args.fps,
+                        theme=args.theme,
+                        force_ascii=args.ascii,
+                        colors=args.colors,
+                        persistence_enabled=(
+                            False if args.no_persist else None
+                        ),
+                        state_path=args.state,
+                        approval_trusted=(
+                            values["trust"] == TrustStance.TRUSTED.value
+                        ),
+                        agent_completion_registry=agent_completions,
+                        repl_adapter_registry=repl_adapters,
+                        recording=recording,
+                        session=RuntimeSessionConfig(
+                            strict_stdio=args.strict_stdio
+                        ),
+                    ),
+                    capture_backend,
+                )
+            asyncio.run(_drive_headless_capture(capture_host, clock))
+        except RuntimeHostError as error:
+            _stderr_fault(
+                router, translate("cli.run.host_start_failed", reason=str(error))
+            )
+            return finish(2 if error.environment_error else 1)
+        except (OSError, UnicodeError) as error:
+            _stderr_fault(
+                router,
+                translate("cli.run.terminal_failure", reason=_safe_cli_text(error)),
+            )
+            return finish(2)
+        finally:
+            if capture_host is not None:
+                capture_host.close()
+        return finish(0)
 
     host: DeclarativeRuntimeHost | None = None
     lifecycle_state = "constructing"

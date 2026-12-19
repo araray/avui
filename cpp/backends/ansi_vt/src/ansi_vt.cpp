@@ -396,6 +396,9 @@ const CapabilityProfile& AnsiVtBackend::initialize() {
         if (!preserved_probe_input.empty()) {
             enqueue(normalizer_.feed(preserved_probe_input).events);
         }
+        // The plain-text mirror starts blank at the real acquired size.
+        frame_grid_ = blank_frame_grid(profile_.size);
+        frame_ops_.clear();
         initialized_ = true;
         return profile_;
     } catch (...) {
@@ -432,6 +435,7 @@ void AnsiVtBackend::shutdown() {
     }
     in_transaction_ = false;
     transaction_.clear();
+    frame_ops_.clear();
 
     if (terminal_ && terminal_->acquired()) {
         bool orderly = true;
@@ -479,6 +483,80 @@ void AnsiVtBackend::shutdown() {
     input_modes_ = InputModes{};
     initialized_ = false;
     shutdown_ = true;
+}
+
+std::vector<std::vector<std::string>>
+AnsiVtBackend::blank_frame_grid(Size size) {
+    return std::vector<std::vector<std::string>>(
+        static_cast<std::size_t>(size.height),
+        std::vector<std::string>(
+            static_cast<std::size_t>(size.width), " "));
+}
+
+void AnsiVtBackend::apply_frame_ops() {
+    // Replay one transaction's placements into the plain-text mirror.
+    const std::size_t height = frame_grid_.size();
+    for (FrameOp& op : frame_ops_) {
+        if (op.kind == FrameOp::Kind::Blank) {
+            const Rect& clipped = op.blank;
+            for (std::int32_t row = clipped.top(); row < clipped.bottom();
+                 ++row) {
+                if (row < 0 || static_cast<std::size_t>(row) >= height) {
+                    continue;
+                }
+                std::vector<std::string>& line =
+                    frame_grid_[static_cast<std::size_t>(row)];
+                for (std::int32_t column = clipped.left();
+                     column < clipped.right(); ++column) {
+                    if (column >= 0 &&
+                        static_cast<std::size_t>(column) < line.size()) {
+                        line[static_cast<std::size_t>(column)] = " ";
+                    }
+                }
+            }
+            continue;
+        }
+        if (op.row < 0 || static_cast<std::size_t>(op.row) >= height) {
+            continue;
+        }
+        std::vector<std::string>& line =
+            frame_grid_[static_cast<std::size_t>(op.row)];
+        for (const FramePlacement& placement : op.placements) {
+            const std::int32_t column = placement.column;
+            if (column < 0 || static_cast<std::size_t>(column) >= line.size()) {
+                continue;
+            }
+            const std::size_t index = static_cast<std::size_t>(column);
+            line[index] = placement.grapheme;
+            if (placement.width == 2 && index + 1 < line.size()) {
+                line[index + 1] = "";
+            }
+        }
+    }
+    frame_ops_.clear();
+}
+
+std::string AnsiVtBackend::plain_text(
+    AnsiVtBackend::TrailingSpacePolicy policy) const {
+    std::string out;
+    const std::size_t height = frame_grid_.size();
+    for (std::size_t y = 0; y < height; ++y) {
+        std::string line;
+        for (const std::string& grapheme : frame_grid_[y]) {
+            if (!grapheme.empty()) {
+                line += grapheme;
+            }
+        }
+        if (policy == TrailingSpacePolicy::Trim) {
+            const auto pos = line.find_last_not_of(' ');
+            line.erase(pos == std::string::npos ? 0 : pos + 1);
+        }
+        out += line;
+        if (y + 1 < height) {
+            out += '\n';
+        }
+    }
+    return out;
 }
 
 void AnsiVtBackend::append_output(std::string_view bytes) {
@@ -531,6 +609,7 @@ void AnsiVtBackend::begin_transaction() {
     transaction_.clear();
     transaction_overflow_ = false;
     staged_cursor_.reset();
+    frame_ops_.clear();
     in_transaction_ = true;
 }
 
@@ -545,6 +624,20 @@ std::optional<std::string> AnsiVtBackend::safe_hyperlink(const Cell& cell) {
         return std::nullopt;
     }
     return cell.link;
+}
+
+std::optional<std::string> AnsiVtBackend::safe_link_id(const Style& style) {
+    if (!style.link.has_value() || !style.link->id.has_value()) {
+        return std::nullopt;
+    }
+    const std::string& identifier = *style.link->id;
+    if (!profile_.output.hyperlinks ||
+        identifier.size() > config_.max_hyperlink_bytes ||
+        !safe_osc_payload(identifier)) {
+        ++hyperlinks_dropped_;
+        return std::nullopt;
+    }
+    return identifier;
 }
 
 void AnsiVtBackend::write_run(Point at, const Style& style,
@@ -572,6 +665,12 @@ void AnsiVtBackend::write_run(Point at, const Style& style,
 
     bool started = false;
     std::optional<std::string> current_link;
+    // The OSC 8 id rides the run style (AVUI-REN-002): one uniform id for
+    // the whole run, dropped alone when the terminal cannot take it.
+    const std::optional<std::string> link_id = safe_link_id(style);
+    FrameOp op;
+    op.kind = FrameOp::Kind::Paint;
+    op.row = at.y;
     for (std::size_t i = 0; i < cells.size(); ++i) {
         const Cell& cell = cells[i];
         if (cell.continuation) {
@@ -597,16 +696,31 @@ void AnsiVtBackend::write_run(Point at, const Style& style,
                               std::string(kStringTerminator));
             }
             if (link.has_value()) {
-                append_output(std::string(kOsc) + "8;;" + *link +
-                              std::string(kStringTerminator));
+                // OSC 8 open: the params field is always present (an empty
+                // id field when none rides), keeping the id-less form
+                // byte-identical to the pre-link-id emission.
+                std::string open = std::string(kOsc) + "8;";
+                if (link_id.has_value()) {
+                    open += "id=" + *link_id;
+                }
+                open += ";" + *link + std::string(kStringTerminator);
+                append_output(open);
             }
             current_link = link;
         }
         append_output(cell.grapheme);
+        FramePlacement placement;
+        placement.column = static_cast<std::int32_t>(column);
+        placement.grapheme = cell.grapheme;
+        placement.width = cell.width;
+        op.placements.push_back(std::move(placement));
     }
     if (current_link.has_value()) {
         append_output(std::string(kOsc) + "8;;" +
                       std::string(kStringTerminator));
+    }
+    if (!op.placements.empty()) {
+        frame_ops_.push_back(std::move(op));
     }
 }
 
@@ -623,6 +737,10 @@ void AnsiVtBackend::clear_region(Rect rect, const Style& style) {
         append_style(style);
         append_output(blanks);
     }
+    FrameOp op;
+    op.kind = FrameOp::Kind::Blank;
+    op.blank = clip;
+    frame_ops_.push_back(std::move(op));
 }
 
 void AnsiVtBackend::set_cursor(const Cursor& cursor) {
@@ -747,6 +865,7 @@ bool AnsiVtBackend::commit() {
 
     if (transaction_overflow_) {
         transaction_.clear();
+        frame_ops_.clear();
         note_recoverable_commit_failure();
         return false;
     }
@@ -758,6 +877,7 @@ bool AnsiVtBackend::commit() {
         if (config_.max_transaction_bytes < wrapper_size ||
             transaction_.size() > config_.max_transaction_bytes - wrapper_size) {
             transaction_.clear();
+            frame_ops_.clear();
             note_recoverable_commit_failure();
             return false;
         }
@@ -777,6 +897,7 @@ bool AnsiVtBackend::commit() {
         throw;
     }
     if (!succeeded) {
+        frame_ops_.clear();
         note_recoverable_commit_failure();
         return false;
     }
@@ -784,6 +905,7 @@ bool AnsiVtBackend::commit() {
     consecutive_commit_failures_ = 0;
     ++commits_succeeded_;
     title_dirty_ = false;
+    apply_frame_ops();
     return true;
 }
 
@@ -900,6 +1022,9 @@ void AnsiVtBackend::pump_input() {
         const Size new_size = terminal_->query_size();
         if (new_size != old_size) {
             profile_.size = new_size;
+            // A resize resettles the plain-text mirror to blanks until
+            // the next full frame (AVUI-BCK-004).
+            frame_grid_ = blank_frame_grid(new_size);
             Event resized = emitter_.emit(
                 "view.resized",
                 {{"old", {{"width", old_size.width}, {"height", old_size.height}}},

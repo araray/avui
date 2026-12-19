@@ -30,4 +30,12 @@ struct StyledText {
 StyledText sanitize_sgr(std::string_view bytes, const Style& base = {},
                         const SanitizeOptions& options = {});
 
+// Applies one SGR parameter list (the bytes between "CSI" and "m") to
+// `style`, restoring reset fields from `base` — the shared semantics of
+// sanitize_sgr's span parsing. A parameter list with a non-numeric field
+// is rejected whole (no partial application). This is the seam the
+// testing VtScreen uses to track terminal style state; it covers exactly
+// the SGR vocabulary AVUI's ANSI/VT backend emits.
+Style apply_sgr(std::string_view parameters, const Style& base, Style style);
+
 } // namespace avui::text

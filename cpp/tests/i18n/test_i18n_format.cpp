@@ -17,6 +17,8 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/i18n/format.hpp>
+#include <avui/i18n/formatting.hpp>
+#include <avui/text/utf8.hpp>
 
 #ifndef AVUI_I18N_DATA_DIR
 #define AVUI_I18N_DATA_DIR "../../tests/i18n"
@@ -434,6 +436,80 @@ TEST(I18nFormat, AsciiDegradationUnderCLocale) {
     const FormatResult result = formatter.format(entry.first);
     EXPECT_TRUE(is_ascii(result.text)) << entry.first << " -> " << result.text;
   }
+}
+
+TEST(I18nFormat, AsciiFoldBoundedPlainAscii) {
+  // The bounded plain-ASCII fold (AVUI-I18N-002 ASCII degradation):
+  // Latin letters lose their accents, symbols gain named spellings,
+  // typographic punctuation maps to its ASCII lookalike, and unmapped
+  // clusters collapse to one '?' per cluster.
+  EXPECT_EQ(ascii_fold("Ol\xC3\xA1, AVUI."), "Ola, AVUI.");
+  EXPECT_EQ(ascii_fold("caf\xC3\xA9 \xE2\x80\x94 na\xC3\xAFve "
+                      "\xE2\x80\x9Cquotes\xE2\x80\x9D\xE2\x80\xA6"),
+            "cafe - naive \"quotes\"...");
+  EXPECT_EQ(ascii_fold("e\xCC\x81tude"), "etude");
+  EXPECT_EQ(ascii_fold("\xE3\x81\x93\xE3\x82\x93\xE3\x81\xAB"
+                      "\xE3\x81\xA1\xE3\x81\xAF\xE3\x80\x81"
+                      "AVUI\xE3\x80\x82"),
+            "?????,AVUI.");
+  EXPECT_EQ(ascii_fold("50\xC2\xB0" "C \xC2\xB1" "1"), "50degC +/-1");
+  EXPECT_EQ(ascii_fold("\xC2\xA3\xC2\xA5 \xC2\xA9\xC2\xAE"),
+            "GBPYEN (c)(R)");
+  EXPECT_EQ(ascii_fold("\xC2\xBC \xC2\xBD \xC2\xBE"), "1/4 1/2 3/4");
+  EXPECT_EQ(ascii_fold("\xC3\x9F \xC3\xA6 \xC3\x98 \xC3\xBE"),
+            "ss ae O th");
+  EXPECT_EQ(ascii_fold("\xC2\xA1\xC2\xBF!"), "!?!");
+  EXPECT_EQ(ascii_fold("AVUI"), "AVUI"); // pure ASCII passes through
+  // Fold is not a sanitizer: C0 controls inside ASCII clusters pass.
+  EXPECT_EQ(ascii_fold(std::string("a\x01b", 3)), std::string("a\x01b", 3));
+}
+
+TEST(I18nFormat, AsciiFoldClusterRules) {
+  // Zero-width attachments fold away; a cluster whose code points all
+  // fold away vanishes (the renderer skips width-0 clusters too).
+  EXPECT_EQ(ascii_fold("\xC2\xAD"), "");            // soft hyphen (Cf)
+  EXPECT_EQ(ascii_fold("\xCC\x81"), "");              // lone mark (Mn)
+  EXPECT_EQ(ascii_fold("\xE2\x80\x8D"), "");          // ZWJ (Cf)
+  // An unmapped code point collapses its whole cluster to one '?'.
+  EXPECT_EQ(ascii_fold("a\xCE\xB1" "b"), "a?b");       // Greek alpha
+  EXPECT_EQ(ascii_fold("e\xCE\xB1\xCC\x81"), "e?"); // cluster folds as one
+  EXPECT_EQ(ascii_fold("\xF0\x9F\x98\x80"), "?");    // emoji
+  EXPECT_EQ(ascii_fold("\xE3\x81\x82"), "?");         // hiragana
+  // U+FFFD — including ones decoded from ill-formed input — folds to '?'.
+  // A surrogate lead stops at the lead alone (the second byte fails the
+  // range check), so "a\xED\xA0\x80b" carries three U+FFFD clusters.
+  EXPECT_EQ(ascii_fold("\xEF\xBF\xBD"), "?");
+  EXPECT_EQ(ascii_fold("a\xEF\xBF\xBD" "b"), "a?b"); // one U+FFFD cluster
+  EXPECT_EQ(ascii_fold("a\xED\xA0\x80" "b"), "a???b"); // three of them
+}
+
+TEST(I18nFormat, AsciiFoldCoversLatin1Supplement) {
+  // Every Latin-1 Supplement code point except the soft hyphen (U+00AD,
+  // a zero-width format control that folds away) maps to non-empty plain
+  // ASCII.
+  for (char32_t cp = 0x00A0; cp <= 0x00FF; ++cp) {
+    std::string utf8;
+    avui::text::encode_one(cp, utf8);
+    const std::string folded = ascii_fold(utf8);
+    EXPECT_TRUE(is_ascii(folded)) << std::hex << cp;
+    if (cp == 0x00AD) {
+      EXPECT_EQ(folded, "");
+    } else {
+      EXPECT_FALSE(folded.empty()) << std::hex << cp;
+    }
+  }
+}
+
+TEST(I18nFormat, AsciiNumberPublicHelper) {
+  // Public parity mirror of Python's avui.i18n.ascii_number.
+  EXPECT_EQ(ascii_number(0.0), "0");
+  EXPECT_EQ(ascii_number(-0.0), "0");
+  EXPECT_EQ(ascii_number(42.0), "42");
+  EXPECT_EQ(ascii_number(3.5), "3.5");
+  EXPECT_EQ(ascii_number(1234567.891), "1234567.891");
+  EXPECT_EQ(ascii_number(std::nan("")), "nan");
+  EXPECT_EQ(ascii_number(HUGE_VAL), "inf");
+  EXPECT_EQ(ascii_number(-HUGE_VAL), "-inf");
 }
 
 TEST(I18nFormat, FormatterIsThreadSafe) {

@@ -21,6 +21,8 @@ from typing import Protocol
 
 from avui.i18n.catalog import I18nError
 from avui.i18n.locale import Locale
+from avui.text import graphemes
+from avui.text._unicode import scalar_text, ucd
 
 
 class PluralCategory(Enum):
@@ -177,3 +179,121 @@ class AsciiLocalization:
         if math.isfinite(value) and value == 1.0:
             return PluralCategory.ONE
         return PluralCategory.OTHER
+
+
+# The bounded fold table: every printable Latin-1 Supplement code point
+# (U+00A0..U+00FF) except U+00AD soft hyphen (a format control, dropped by
+# the zero-width rule) plus common punctuation — the General Punctuation
+# core (dashes, quotes, ellipsis, bullets, daggers), primes, single
+# guillemets, and the CJK comma/period/space. The identical table is spelled
+# out in cpp/src/i18n/formatting.cpp.
+_FOLD_TABLE: dict[str, str] = {
+    " ": " ",  # U+00A0 no-break space
+    "¡": "!",
+    "¢": "c",
+    "£": "GBP",
+    "¤": "$",
+    "¥": "YEN",
+    "¦": "|",
+    "§": "SS",
+    "¨": '"',
+    "©": "(c)",
+    "ª": "a",
+    "«": '"',
+    "¬": "-",
+    "®": "(R)",
+    "¯": "-",
+    "°": "deg",
+    "±": "+/-",
+    "²": "2",
+    "³": "3",
+    "´": "'",
+    "µ": "u",
+    "¶": "p",
+    "·": ".",
+    "¸": ",",
+    "¹": "1",
+    "º": "o",
+    "»": '"',
+    "¼": "1/4",
+    "½": "1/2",
+    "¾": "3/4",
+    "¿": "?",
+    "À": "A", "Á": "A", "Â": "A", "Ã": "A", "Ä": "A", "Å": "A",
+    "Æ": "AE", "Ç": "C",
+    "È": "E", "É": "E", "Ê": "E", "Ë": "E",
+    "Ì": "I", "Í": "I", "Î": "I", "Ï": "I",
+    "Ð": "D", "Ñ": "N",
+    "Ò": "O", "Ó": "O", "Ô": "O", "Õ": "O", "Ö": "O", "×": "x", "Ø": "O",
+    "Ù": "U", "Ú": "U", "Û": "U", "Ü": "U",
+    "Ý": "Y", "Þ": "TH", "ß": "ss",
+    "à": "a", "á": "a", "â": "a", "ã": "a", "ä": "a", "å": "a",
+    "æ": "ae", "ç": "c",
+    "è": "e", "é": "e", "ê": "e", "ë": "e",
+    "ì": "i", "í": "i", "î": "i", "ï": "i",
+    "ð": "d", "ñ": "n",
+    "ò": "o", "ó": "o", "ô": "o", "õ": "o", "ö": "o", "÷": "/", "ø": "o",
+    "ù": "u", "ú": "u", "û": "u", "ü": "u",
+    "ý": "y", "þ": "th", "ÿ": "y",
+    "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―": "-",
+    "‖": "||",
+    "‗": "_",
+    "‘": "'", "’": "'", "‚": ",", "‛": "'",
+    "“": '"', "”": '"', "„": '"', "‟": '"',
+    "†": "+", "‡": "++",
+    "•": "*",
+    "‣": ">",
+    "․": ".", "‥": "..", "…": "...", "‧": ".",
+    "′": "'", "″": "''", "‴": "'''",
+    "‹": "<", "›": ">",
+    "　": " ",  # U+3000 ideographic space
+    "、": ",",  # U+3001 ideographic comma
+    "。": ".",  # U+3002 ideographic full stop
+}
+
+# The zero-width attach set of the fold: combining marks, format controls,
+# and controls — the same classes the renderer gives width 0.
+_FOLD_DROPPED_CATEGORIES = frozenset({"Mn", "Me", "Cf", "Cc"})
+
+
+def ascii_fold(text: str) -> str:
+    """Bounded plain-ASCII approximation of non-ASCII text (AVUI-I18N-004).
+
+    The fold seam ascii-degraded locales and C-locale fallbacks need for
+    message text callers cannot retranslate. Processing is per extended
+    grapheme cluster:
+
+    * an all-ASCII cluster passes through unchanged (this function does
+      not sanitize controls — sanitize first per AVUI-TXT-002/006);
+    * otherwise each code point of the cluster contributes its table
+      mapping (Latin-1 Supplement U+00A0..U+00FF plus common
+      punctuation), its own ASCII bytes, or nothing when it is a
+      zero-width attach (:data:`_FOLD_DROPPED_CATEGORIES`);
+    * a code point with no approximation collapses its whole cluster to a
+      single ``?`` — the same loss signal non-ASCII gets on degraded
+      terminals — and a cluster whose code points all fold away folds to
+      nothing, matching the width-0 clusters the renderer skips.
+
+    Lone Python surrogates become U+FFFD first (like every text seam),
+    so they fold to ``?``. Identical behavior in
+    ``avui::i18n::ascii_fold`` (cpp/src/i18n/formatting.cpp).
+    """
+
+    folded: list[str] = []
+    for cluster in graphemes(scalar_text(text)):
+        if cluster.isascii():
+            folded.append(cluster)
+            continue
+        before = len(folded)
+        for character in cluster:
+            if character.isascii():
+                folded.append(character)
+            elif character in _FOLD_TABLE:
+                folded.append(_FOLD_TABLE[character])
+            elif ucd.category(character) in _FOLD_DROPPED_CATEGORIES:
+                continue
+            else:
+                del folded[before:]
+                folded.append("?")
+                break
+    return "".join(folded)

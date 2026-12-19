@@ -100,4 +100,86 @@ TEST(TextWidth, TextWidthSumsClusters) {
     EXPECT_EQ(text_width(s), 6);
 }
 
+TEST(TextWidth, GraphemeSpansOffsetWidthSum) {
+    using avui::text::GraphemeSpan;
+    using avui::text::grapheme_spans;
+
+    // Spans walk "a" + "e\u0301" + 你 + flag with byte ranges and widths.
+    const std::string s = "a"
+                          "e\xCC\x81"
+                          "\xE4\xBD\xA0"
+                          "\xF0\x9F\x87\xA6\xF0\x9F\x87\xBA";
+    const std::vector<GraphemeSpan> spans = grapheme_spans(s);
+    ASSERT_EQ(spans.size(), std::size_t{4});
+    EXPECT_EQ(spans[0].byte_offset, std::size_t{0});
+    EXPECT_EQ(spans[0].byte_length, std::size_t{1});
+    EXPECT_EQ(spans[0].width, 1);
+    EXPECT_EQ(spans[1].byte_offset, std::size_t{1});
+    EXPECT_EQ(spans[1].byte_length, std::size_t{3}); // e + combining acute
+    EXPECT_EQ(spans[1].width, 1);
+    EXPECT_EQ(spans[2].byte_offset, std::size_t{4});
+    EXPECT_EQ(spans[2].byte_length, std::size_t{3}); // 你
+    EXPECT_EQ(spans[2].width, 2);
+    EXPECT_EQ(spans[3].byte_offset, std::size_t{7});
+    EXPECT_EQ(spans[3].byte_length, std::size_t{8}); // flag pair
+    EXPECT_EQ(spans[3].width, 2);
+    EXPECT_EQ(spans[3].byte_offset + spans[3].byte_length,
+             std::size_t{s.size()});
+    std::size_t total = 0;
+    for (const GraphemeSpan& span : spans) {
+        total += span.width;
+    }
+    EXPECT_EQ(total, std::size_t{6});
+    EXPECT_EQ(total, static_cast<std::size_t>(text_width(s)));
+
+    EXPECT_TRUE(grapheme_spans("").empty());
+}
+
+TEST(TextWidth, GraphemeSpansClusterShapes) {
+    using avui::text::grapheme_spans;
+
+    // CRLF is one zero-width cluster; controls never take a span width.
+    const std::vector<avui::text::GraphemeSpan> crlf =
+        grapheme_spans("a\r\nb");
+    ASSERT_EQ(crlf.size(), std::size_t{3});
+    EXPECT_EQ(crlf[1].byte_offset, std::size_t{1});
+    EXPECT_EQ(crlf[1].byte_length, std::size_t{2});
+    EXPECT_EQ(crlf[1].width, 0);
+
+    // A wide emoji is one span of width 2 covering all 4 bytes.
+    const std::vector<avui::text::GraphemeSpan> emoji =
+        grapheme_spans("\xF0\x9F\x98\x80");
+    ASSERT_EQ(emoji.size(), std::size_t{1});
+    EXPECT_EQ(emoji[0].byte_length, std::size_t{4});
+    EXPECT_EQ(emoji[0].width, 2);
+
+    // VS16 keycap: one cluster, 6 bytes, width 2 under emoji_wide; VS15 text
+    // presentation collapses the width to 1.
+    const std::string keycap = "#\xEF\xB8\x8F\xE2\x83\xA3";
+    EXPECT_EQ(grapheme_spans(keycap)[0].width, 2);
+    EXPECT_EQ(grapheme_spans("\xE2\x98\xB9\xEF\xB8\x8E")[0].width, 1);
+
+    // Policy degradation reaches the spans: narrow emoji policy shrinks the
+    // flag and the keycap to width 1.
+    TextPolicy narrow_emoji;
+    narrow_emoji.emoji_wide = false;
+    EXPECT_EQ(grapheme_spans(
+                  "\xF0\x9F\x87\xA6\xF0\x9F\x87\xBA", narrow_emoji)[0]
+                  .width,
+              1);
+    EXPECT_EQ(grapheme_spans(keycap, narrow_emoji)[0].width, 1);
+
+    // Ill-formed maximal subparts keep their byte extents in the spans
+    // (the decode_all regression, observable through the public seam).
+    const std::string ill = "a\xE1\x80" "b";
+    const std::vector<avui::text::GraphemeSpan> ill_spans =
+        grapheme_spans(ill);
+    ASSERT_EQ(ill_spans.size(), std::size_t{3});
+    EXPECT_EQ(ill_spans[1].byte_offset, std::size_t{1});
+    EXPECT_EQ(ill_spans[1].byte_length, std::size_t{2});
+    EXPECT_EQ(ill_spans[1].width, 1); // U+FFFD subpart measures one cell
+    EXPECT_EQ(ill_spans[2].byte_offset, std::size_t{3});
+    EXPECT_EQ(ill_spans[2].byte_length, std::size_t{1});
+}
+
 } // namespace

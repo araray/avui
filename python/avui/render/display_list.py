@@ -13,7 +13,7 @@ from avui.errors import RenderError
 
 from .canvas import Canvas
 from .cell import Cell
-from .style import Attr, Color, ColorKind, Style
+from .style import Attr, Color, ColorKind, Hyperlink, Style
 
 
 class DisplayListError(RenderError, ValueError):
@@ -115,11 +115,17 @@ def style_to_json(style: Style) -> dict[str, Any]:
         attrs["underline-double"] = True
     if style.attrs & Attr.CONCEAL:
         attrs["conceal"] = True
-    return {
+    encoded: dict[str, Any] = {
         "fg": color_to_json(style.fg) if style.fg is not None else None,
         "bg": color_to_json(style.bg) if style.bg is not None else None,
         "attrs": attrs,
     }
+    if style.link is not None:
+        encoded["link"] = {
+            "uri": style.link.uri,
+            "id": style.link.id,
+        }
+    return encoded
 
 
 def style_from_json(value: Any) -> Style:
@@ -143,6 +149,16 @@ def style_from_json(value: Any) -> Style:
     if "conceal" in attrs_json:
         if _boolean(attrs_json["conceal"], "conceal"):
             attrs |= Attr.CONCEAL
+    link = None
+    if "link" in encoded and encoded["link"] is not None:
+        link_json = _mapping(encoded["link"], "link")
+        uri = _required(link_json, "uri")
+        if not isinstance(uri, str) or not uri:
+            raise DisplayListError("style link uri must be a non-empty string")
+        link_id = _required(link_json, "id")
+        if link_id is not None and not isinstance(link_id, str):
+            raise DisplayListError("style link id must be a string or null")
+        link = Hyperlink(uri, link_id)
     return Style(
         fg=(
             None
@@ -155,6 +171,7 @@ def style_from_json(value: Any) -> Style:
             else color_from_json(encoded["bg"])
         ),
         attrs=attrs,
+        link=link,
     )
 
 

@@ -98,13 +98,13 @@ i18n hello 3 locales · avui.catalog/v1                                         
 
 === i18n: ascii fallback ===
                              AVUI i18n hello — one wall, three locales, one catalog grammar
-┌ ASCII fallback — raw utf-8, no public fold seam ─────────────────────────────────────────────────────────────────────┐
+┌ ASCII fallback — raw utf-8 and ascii_fold(text) ─────────────────────────────────────────────────────────────────────┐
 │                                                                                                                      │
 │ raw pt-BR: Olá, AVUI.                                                                                                │
 │ raw ja:    こんにちは、AVUI。                                                                                        │
-│ fold:      unavailable (no public ascii-fold seam ships)                                                             │
+│ fold pt:   Ola, AVUI.                                                                                                │
+│ fold ja:   ?????,AVUI.                                                                                               │
 │ locale c:  tag=c (ascii-degraded LC_ALL=C model)                                                                     │
-│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

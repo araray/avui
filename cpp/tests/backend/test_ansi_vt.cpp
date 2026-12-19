@@ -18,6 +18,7 @@
 #endif
 
 #include <avui/backend/ansi_vt.hpp>
+#include <avui/backend/ansi_vt/memory_transport.hpp>
 
 #include "probe.hpp"
 
@@ -1396,6 +1397,179 @@ TEST(AnsiVtBackend, ProbeCacheRoundTripsSizeCapabilitiesAndModes) {
     ASSERT_TRUE(loaded->pixel_size.has_value());
     EXPECT_EQ(loaded->pixel_size->width, 1920);
     EXPECT_EQ(loaded->pixel_size->height, 1080);
+}
+
+Cell scalar_cell(std::string grapheme) {
+    Cell cell;
+    cell.grapheme = std::move(grapheme);
+    return cell;
+}
+
+// Covers AVUI-BCK-004: plain_text() mirrors the last successfully
+// flushed frame with HeadlessBackend semantics (trailing-space trim or
+// preserve, wide continuation cells skipped, '\n'-joined rows, no
+// trailing newline). Byte-parity twin of
+// test_plain_text_mirrors_last_flushed_frame in
+// python/tests/test_backend_ansi_vt.py.
+TEST(AnsiVtBackend, PlainTextMirrorsLastFlushedFrame) {
+    BackendFixture fixture;
+    fixture.backend->initialize();
+    EXPECT_EQ(fixture.backend->plain_text(), "\n\n\n\n"); // 5 blank rows
+
+    fixture.backend->begin_transaction();
+    fixture.backend->write_run(
+        Point{1, 0}, Style{},
+        {scalar_cell("a"), scalar_cell("b"), scalar_cell("c")});
+    fixture.backend->write_run(
+        Point{0, 1}, Style{},
+        {Cell::wide_lead("漢"), Cell::wide_continuation(), scalar_cell("x")});
+    ASSERT_TRUE(fixture.backend->commit());
+    EXPECT_EQ(fixture.backend->plain_text(), " abc\n漢x\n\n\n");
+    const std::string preserved =
+        fixture.backend->plain_text(AnsiVtBackend::TrailingSpacePolicy::Preserve);
+    EXPECT_EQ(preserved,
+              " abc" + std::string(16, ' ') + "\n漢x" + std::string(17, ' ') +
+                  "\n" + std::string(20, ' ') + "\n" + std::string(20, ' ') +
+                  "\n" + std::string(20, ' '));
+
+    // A refused flush leaves the mirror on the last good frame; the retry
+    // then advances it.
+    fixture.terminal->write_actions.push_back(
+        FakeTerminal::WriteAction::WouldBlock);
+    fixture.backend->begin_transaction();
+    fixture.backend->write_run(
+        Point{0, 2}, Style{}, {scalar_cell("z"), scalar_cell("z")});
+    EXPECT_FALSE(fixture.backend->commit());
+    EXPECT_EQ(fixture.backend->plain_text(), " abc\n漢x\n\n\n");
+    fixture.backend->begin_transaction();
+    fixture.backend->write_run(
+        Point{0, 2}, Style{}, {scalar_cell("z"), scalar_cell("z")});
+    ASSERT_TRUE(fixture.backend->commit());
+    EXPECT_EQ(fixture.backend->plain_text(), " abc\n漢x\nzz\n\n");
+
+    // A resize settle blanks the mirror until the next full frame.
+    BackendFixture resized;
+    resized.backend->initialize();
+    resized.backend->begin_transaction();
+    resized.backend->write_run(Point{0, 0}, Style{}, {scalar_cell("k")});
+    ASSERT_TRUE(resized.backend->commit());
+    resized.terminal->reported_size = Size{30, 8};
+    resized.terminal->resize_notifications = 1;
+    EXPECT_FALSE(resized.backend->poll_event().has_value());
+    resized.clock.advance_ms(kResizeDebounceMs - 1);
+    EXPECT_FALSE(resized.backend->poll_event().has_value());
+    resized.clock.advance_ms(1);
+    const auto event = resized.backend->poll_event();
+    ASSERT_TRUE(event.has_value());
+    EXPECT_EQ(event->type, "view.resized");
+    EXPECT_EQ(resized.backend->plain_text(), "\n\n\n\n\n\n\n");
+}
+
+TEST(AnsiVtBackend, PlainTextStartsEmptyBeforeInitialize) {
+    BackendFixture fixture; // never initialized
+    EXPECT_EQ(fixture.backend->plain_text(), "");
+}
+
+// Covers AVUI-REN-002: the OSC 8 id rides the run style; an unusable
+// id drops alone and the URI stays live. Byte-parity twin of
+// test_hyperlink_id_rides_style_span_and_invalid_ids_drop_alone in
+// python/tests/test_backend_ansi_vt.py (synchronized output stays off).
+TEST(AnsiVtBackend, HyperlinkIdRidesStyleSpanAndInvalidIdsDropAlone) {
+    AnsiVtBackend::Config config;
+    config.probe_results.enabled = true;
+    config.probe_results.hyperlinks = true;
+    BackendFixture fixture(config);
+    fixture.backend->initialize();
+
+    Style linked;
+    linked.link = Hyperlink("https://example/target", "id-42");
+    Cell x;
+    x.grapheme = "X";
+    x.link = "https://example/target";
+    fixture.backend->begin_transaction();
+    fixture.backend->write_run(Point{0, 0}, linked, {x});
+    ASSERT_TRUE(fixture.backend->commit());
+    ASSERT_EQ(fixture.terminal->writes.size(), 2u);
+    EXPECT_EQ(fixture.terminal->writes[1],
+              "\x1b[1;1H\x1b[0m"
+              "\x1b]8;id=id-42;https://example/target\x1b\\X\x1b]8;;\x1b\\"
+              "\x1b[?25l");
+    EXPECT_EQ(fixture.backend->hyperlinks_dropped(), 0u);
+
+    Style bad;
+    bad.link = Hyperlink("https://example/bad", "bad\x7f id");
+    Cell w;
+    w.grapheme = "W";
+    w.link = "https://example/bad";
+    fixture.backend->begin_transaction();
+    fixture.backend->write_run(Point{0, 1}, bad, {w});
+    ASSERT_TRUE(fixture.backend->commit());
+    ASSERT_EQ(fixture.terminal->writes.size(), 3u);
+    EXPECT_EQ(fixture.terminal->writes[2],
+              "\x1b[2;1H\x1b[0m"
+              "\x1b]8;;https://example/bad\x1b\\W\x1b]8;;\x1b\\"
+              "\x1b[?25l");
+    EXPECT_EQ(fixture.backend->hyperlinks_dropped(), 1u);
+
+    // A style-span link without a per-cell URI never opens OSC 8.
+    Style style_only;
+    style_only.link = Hyperlink("https://example/nope");
+    fixture.backend->begin_transaction();
+    fixture.backend->write_run(Point{0, 2}, style_only,
+                                {scalar_cell("N")});
+    ASSERT_TRUE(fixture.backend->commit());
+    ASSERT_EQ(fixture.terminal->writes.size(), 4u);
+    EXPECT_EQ(fixture.terminal->writes[3].find("\x1b]8;"),
+              std::string::npos);
+}
+
+// Covers AVUI-BCK-004: the public in-memory transport captures bytes,
+// enforces its bound all-or-nothing, and drives the backend end to
+// end. Byte-parity twin of
+// test_memory_transport_captures_bounds_and_drives_the_backend in
+// python/tests/test_backend_ansi_vt.py.
+TEST(AnsiVtBackend, MemoryTransportCapturesBoundsAndDrivesTheBackend) {
+    MemoryTransport bound{
+        MemoryTransportConfig{Size{10, 2}, 8, "memory-test"}};
+    EXPECT_EQ(bound.query_size(), (Size{10, 2}));
+    EXPECT_EQ(bound.backend_name(), "memory-test");
+    EXPECT_EQ(bound.read(16).status, ReadStatus::EndOfInput);
+    EXPECT_TRUE(bound.write_all("12345"));
+    EXPECT_TRUE(bound.write_all("678")); // exactly at the bound
+    EXPECT_FALSE(bound.write_all("9")); // refused whole
+    EXPECT_EQ(bound.captured(), "12345678");
+    EXPECT_EQ(bound.writes_refused(), 1u);
+    EXPECT_EQ(bound.take(), "12345678");
+    EXPECT_TRUE(bound.captured().empty());
+
+    MemoryTransportConfig zero_capacity;
+    zero_capacity.size = Size{10, 2};
+    zero_capacity.capacity_bytes = 0;
+    zero_capacity.backend_name = "x";
+    EXPECT_THROW(MemoryTransport invalid(zero_capacity),
+                std::invalid_argument);
+
+    auto owned = make_memory_transport();
+    auto* memory = static_cast<MemoryTransport*>(owned.get());
+    AnsiVtBackend::Config config;
+    EnvHints env;
+    env.term = "xterm-256color";
+    env.colorterm = "truecolor";
+    config.environment = env;
+    VirtualClock clock;
+    std::uint64_t seq = 0;
+    AnsiVtBackend backend(std::move(owned), clock, [&seq] { return ++seq; },
+                          std::move(config));
+    const CapabilityProfile& discovered = backend.initialize();
+    EXPECT_TRUE(discovered.output.cursor_control);
+    EXPECT_TRUE(discovered.output.hyperlinks);
+    backend.begin_transaction();
+    backend.write_run(Point{0, 0}, Style{},
+                       {scalar_cell("h"), scalar_cell("i")});
+    ASSERT_TRUE(backend.commit());
+    EXPECT_NE(memory->take().find("hi"), std::string::npos);
+    backend.shutdown();
+    EXPECT_FALSE(memory->take().empty());
 }
 
 } // namespace

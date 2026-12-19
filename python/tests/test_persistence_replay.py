@@ -244,6 +244,26 @@ def test_declarative_recording_embeds_document_and_replays_exactly(
     assert document["reconstruction"]["kind"] == "declarative"
 
 
+def test_startup_only_capture_with_providers_replays_verified(
+    tmp_path: Path,
+) -> None:
+    """Input-free capture (startup frame + provider samples) replay-verifies."""
+
+    recording_path = _record_probe(tmp_path, texts=())
+    recording = load_recording(recording_path)
+
+    assert recording.reconstruction is not None
+    assert recording.reconstruction.kind == "declarative"
+    assert len(recording.display) == 1
+    assert recording.inputs == ()
+    assert len(recording.providers) >= 1
+
+    result = replay_recording(recording)
+    assert result.ok is True
+    assert result.outcome == OUTCOME_VERIFIED
+    assert result.frames_verified == 1
+
+
 def test_recording_captures_semantic_trees_at_frame_boundaries(
     tmp_path: Path,
 ) -> None:

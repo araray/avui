@@ -39,7 +39,14 @@ from .utf8 import (
     decode_utf8,
     is_valid_utf8,
 )
-from .width import TextPolicy, code_point_width, grapheme_width, text_width
+from .width import (
+    GraphemeSpan,
+    TextPolicy,
+    code_point_width,
+    grapheme_spans,
+    grapheme_width,
+    text_width,
+)
 
 __all__ = [
     "REPLACEMENT_CHAR",
@@ -52,6 +59,7 @@ __all__ = [
     "DecodeStatus",
     "GraphemeCluster",
     "GraphemeIndex",
+    "GraphemeSpan",
     "PositionError",
     "PositionResult",
     "SanitizeOptions",
@@ -69,6 +77,7 @@ __all__ = [
     "decode_utf8",
     "grapheme_clusters",
     "grapheme_count",
+    "grapheme_spans",
     "grapheme_to_byte",
     "grapheme_to_cell",
     "grapheme_to_code_point",

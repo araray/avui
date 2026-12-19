@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace avui {
 
@@ -108,12 +110,34 @@ constexpr Attrs operator|(Attrs a, Attrs b) {
 inline bool operator==(const Attrs& a, const Attrs& b) { return a.bits == b.bits; }
 inline bool operator!=(const Attrs& a, const Attrs& b) { return !(a == b); }
 
-// Frozen typed style record: foreground, background, attributes (§5.5.1).
-// fg/bg unset (nullopt) means "inherit / terminal default".
+// One OSC 8 hyperlink attribute (AVUI-REN-002, Schema 5.2): the target a
+// terminal opens around a hyperlink-marked run, plus the optional stable
+// identity parameter terminals use to deduplicate consecutive opens. The
+// URI itself travels per cell (Cell::link); the id rides the run style.
+struct Hyperlink {
+    std::string uri;
+    std::optional<std::string> id;
+
+    Hyperlink(std::string uri_value, std::optional<std::string> id_value = std::nullopt)
+        : uri(std::move(uri_value)), id(std::move(id_value)) {
+        if (uri.empty()) {
+            throw std::invalid_argument("avui::Hyperlink: uri must be non-empty");
+        }
+    }
+};
+
+inline bool operator==(const Hyperlink& a, const Hyperlink& b) {
+    return a.uri == b.uri && a.id == b.id;
+}
+inline bool operator!=(const Hyperlink& a, const Hyperlink& b) { return !(a == b); }
+
+// Frozen typed style record: foreground, background, attributes (§5.5.1),
+// hyperlink. fg/bg unset (nullopt) means "inherit / terminal default".
 struct Style {
     std::optional<Color> fg;
     std::optional<Color> bg;
     Attrs attrs;
+    std::optional<Hyperlink> link;
 
     // Field-wise merge (AVUI-STY-001): the overlay wins per field where it is
     // set; attributes combine by union. Both operations are associative, so
@@ -129,12 +153,16 @@ struct Style {
             out.bg = overlay.bg;
         }
         out.attrs = out.attrs | overlay.attrs;
+        if (overlay.link.has_value()) {
+            out.link = overlay.link;
+        }
         return out;
     }
 };
 
 inline bool operator==(const Style& a, const Style& b) {
-    return a.fg == b.fg && a.bg == b.bg && a.attrs == b.attrs;
+    return a.fg == b.fg && a.bg == b.bg && a.attrs == b.attrs &&
+           a.link == b.link;
 }
 inline bool operator!=(const Style& a, const Style& b) { return !(a == b); }
 

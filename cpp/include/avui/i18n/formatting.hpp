@@ -69,4 +69,31 @@ public:
                                const Locale &locale) const override;
 };
 
+// Deterministic ASCII decimal rendering of one double — the
+// AsciiLocalization number format, as a standalone function (the public
+// mirror of `ascii_number` in python/avui/i18n/services.py).
+std::string ascii_number(double value);
+
+// Bounded plain-ASCII approximation of non-ASCII text (AVUI-I18N-004):
+// the fold seam ascii-degraded locales and C-locale fallbacks need for
+// message text that callers cannot retranslate. Processing is per extended
+// grapheme cluster:
+//   * an all-ASCII cluster passes through unchanged (this function does
+//     not sanitize controls — sanitize first per AVUI-TXT-002/006);
+//   * otherwise each code point of the cluster contributes its table
+//     mapping (Latin-1 Supplement U+00A0..U+00FF and common
+//     punctuation: dashes, curly quotes, ellipsis, bullets, guillemets,
+//     primes, CJK comma/period/space — see formatting.cpp for the exact
+//     bounded table), its own ASCII bytes, or nothing when it is a
+//     zero-width attach (combining marks, format controls, controls — the
+//     renderer's width-0 set);
+//   * a code point with no approximation collapses its whole cluster to a
+//     single '?' — the same loss signal non-ASCII gets on degraded
+//     terminals — and a cluster whose code points all fold away folds to
+//     nothing, matching the width-0 clusters the renderer skips.
+// Ill-formed UTF-8 decodes with U+FFFD substitution of maximal subparts
+// (each replacement is its own cluster and folds to '?'). Identical
+// behavior in python/avui/i18n/services.py.
+std::string ascii_fold(std::string_view utf8);
+
 } // namespace avui::i18n

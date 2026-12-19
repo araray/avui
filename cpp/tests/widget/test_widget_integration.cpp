@@ -20,6 +20,8 @@
 #include <avui/style/engine.hpp>
 #include <avui/style/theme.hpp>
 #include <avui/tags/index.hpp>
+#include <avui/testing/harness.hpp>
+#include <avui/testing/observe.hpp>
 #include <avui/widget/widget_tree.hpp>
 
 #include "test_widgets.hpp"
@@ -83,6 +85,29 @@ struct WidgetIntegrationFixture : ::testing::Test {
     std::vector<Event> journaled;
 
     std::unique_ptr<WidgetTree> tree; // built in SetUp (needs this)
+
+    // A second tree over the same fixture services, opted into the automatic
+    // layout-root sync (Config::layout_engine — Python parity with
+    // avui.widget.tree's _sync_layout_root). The fixture's own tree stays
+    // manual (no engine configured), so its existing tests are unaffected.
+    std::unique_ptr<WidgetTree> synced_tree;
+
+    WidgetTree& make_synced_tree() {
+        WidgetTree::Config c;
+        c.queue = &app.queue();
+        c.tag_index = &tag_index;
+        c.style_engine = &styles;
+        c.focus = &focus;
+        c.pipeline = &pipeline;
+        c.scheduler = &app.scheduler();
+        c.router = &router;
+        c.emitter = &emitter;
+        c.parent_scope = &app.root_scope();
+        c.address_prefix = "avui://app/itest/view/main/widget/";
+        c.layout_engine = &layout;
+        synced_tree = std::make_unique<WidgetTree>(std::move(c));
+        return *synced_tree;
+    }
 
     WidgetIntegrationFixture() { backend.initialize(); }
 
@@ -488,6 +513,137 @@ TEST_F(WidgetIntegrationFixture, OverlayRootUsesLifecycleAndPipelineStack) {
         "input.mouse.pressed",
         {{"x", 5}, {"y", 2}, {"button", "left"}, {"capture", false}}));
     EXPECT_FALSE(base_pressed);
+}
+
+TEST_F(WidgetIntegrationFixture, TreeSyncsPipelineLayoutRootWithoutManualWiring) {
+    WidgetTree& sync_tree = make_synced_tree();
+    auto root = std::make_unique<TestStack>("sync-root");
+    TestLabel& one = static_cast<TestLabel&>(
+        root->add_child(std::make_unique<TestLabel>("one", "AAA", log)));
+    (void)static_cast<TestStack&>(sync_tree.mount_root(std::move(root)));
+    app.drain(64); // lifecycle hooks
+
+    // No manual set_layout_root anywhere: the mount-time sync already
+    // pointed the pipeline at the first base root with the fixture's
+    // engine, so the frame ran the LayoutEngine settle loop (AVUI-LAY-009).
+    ASSERT_TRUE(render());
+    ASSERT_TRUE(pipeline.last_metrics().has_value());
+    EXPECT_GT(pipeline.last_metrics()->layout_passes, 0u);
+    EXPECT_EQ(one.arranged_rect(), (Rect{0, 0, 40, 1}));
+
+    // Unmounting the last base root: the sync clears the pipeline's layout
+    // root and the next frame takes the legacy no-engine path.
+    auto owned = sync_tree.unmount("sync-root");
+    app.drain(64); // on_unmount
+    clock.advance_ms(40);
+    ASSERT_TRUE(render());
+    ASSERT_TRUE(pipeline.last_metrics().has_value());
+    EXPECT_EQ(pipeline.last_metrics()->layout_passes, 0u);
+
+    // A fresh mount restores the engine path with no manual wiring.
+    auto fresh = std::make_unique<TestStack>("fresh-root");
+    TestLabel& two = static_cast<TestLabel&>(
+        fresh->add_child(std::make_unique<TestLabel>("two", "BBB", log)));
+    (void)static_cast<TestStack&>(sync_tree.mount_root(std::move(fresh)));
+    app.drain(64);
+    clock.advance_ms(40);
+    ASSERT_TRUE(render());
+    ASSERT_TRUE(pipeline.last_metrics().has_value());
+    EXPECT_GT(pipeline.last_metrics()->layout_passes, 0u);
+    EXPECT_EQ(two.arranged_rect(), (Rect{0, 0, 40, 1}));
+}
+
+TEST_F(WidgetIntegrationFixture, TreeLayoutSyncFollowsFirstBaseRootAcrossUnmount) {
+    WidgetTree& sync_tree = make_synced_tree();
+    auto a = std::make_unique<TestStack>("root-a");
+    TestLabel& a1 = static_cast<TestLabel&>(
+        a->add_child(std::make_unique<TestLabel>("a1", "AAA", log)));
+    TestLabel& a2 = static_cast<TestLabel&>(
+        a->add_child(std::make_unique<TestLabel>("a2", "BBB", log)));
+    (void)static_cast<TestStack&>(sync_tree.mount_root(std::move(a)));
+    auto b = std::make_unique<TestStack>("root-b");
+    TestLabel& b1 = static_cast<TestLabel&>(
+        b->add_child(std::make_unique<TestLabel>("b1", "CCC", log)));
+    (void)static_cast<TestStack&>(sync_tree.mount_root(std::move(b)));
+    app.drain(64);
+
+    // The sync pointed the pipeline's layout root at the FIRST base root
+    // only. root-b is not under that root, so it rides the legacy
+    // full-viewport path the Python pipeline also gives non-layout-root
+    // entries (render/pipeline.py measures+arranges every entry whose
+    // layout node is not the layout root) — b1 IS arranged, just not by
+    // the settle engine.
+    ASSERT_TRUE(render());
+    EXPECT_EQ(a1.arranged_rect(), (Rect{0, 0, 40, 1}));
+    EXPECT_EQ(a2.arranged_rect(), (Rect{0, 1, 40, 1}));
+    EXPECT_EQ(b1.arranged_rect(), (Rect{0, 0, 40, 1}));
+
+    // Unmounting the arranged root: the pipeline drops it, and the sync
+    // re-points the layout root at the next base root — the focus_timer
+    // view swap without its manual set_layout_root.
+    auto owned = sync_tree.unmount("root-a");
+    app.drain(64); // on_unmount for the subtree
+    clock.advance_ms(40);
+    ASSERT_TRUE(render());
+    ASSERT_TRUE(pipeline.last_metrics().has_value());
+    EXPECT_GT(pipeline.last_metrics()->layout_passes, 0u);
+    EXPECT_EQ(b1.arranged_rect(), (Rect{0, 0, 40, 1}));
+}
+
+TEST_F(WidgetIntegrationFixture, MarkInvalidatedIsPublicWriterSurface) {
+    auto [root, first, second] = mount_canonical();
+    app.drain(64);
+    ASSERT_TRUE(render());
+    (void)root;
+    (void)second;
+    EXPECT_FALSE(pipeline.damage_pending());
+
+    // mark_invalidated is public (Python parity: avui.widget.Widget.
+    // mark_invalidated): this call from outside avui only compiles because
+    // the declaration left the `protected` section.
+    first->mark_invalidated(InvalidationClass::Paint);
+    EXPECT_TRUE(pipeline.damage_pending()); // marked, not drawn
+    EXPECT_EQ(backend.committed_canvas().cell(Point{0, 0}).grapheme, "A");
+}
+
+TEST_F(WidgetIntegrationFixture, HarnessSessionAccessorFeedsTheEventTap) {
+    auto root = std::make_unique<TestStack>("harness-root");
+    TestLabel& echo = static_cast<TestLabel&>(
+        root->add_child(std::make_unique<TestLabel>("echo", "", log, true)));
+    avui::testing::HeadlessHarness harness(std::move(root));
+    harness.start();
+    harness.settle(); // startup events drain before the tap opens
+    ASSERT_TRUE(harness.focus().request_focus(echo, "test"));
+
+    int count = 0;
+    harness.router().add_handler(
+        echo, "input.text",
+        [&count, &echo](events::EventContext&) {
+            ++count;
+            echo.text().set("counted " + std::to_string(count));
+        },
+        /*capture=*/false);
+
+    // The public session() accessor feeds the event tap (AVUI-TEST-044):
+    // observation wraps the harness's delivered-event handler while the
+    // harness keeps behaving exactly as before.
+    avui::testing::EventTap tap =
+        avui::testing::observe_events(harness.session());
+    harness.inject_text("hi");
+    harness.settle();
+    ASSERT_EQ(tap.events().size(), 1u);
+    EXPECT_STREQ(tap.events().front().at("type").get<std::string>().c_str(),
+                 "input.text");
+    EXPECT_EQ(echo.text().get(), "counted 1"); // forwarded, behavior unchanged
+
+    // close() restores the harness's own handler; the closed tap captures
+    // nothing but keeps the records it took.
+    tap.close();
+    EXPECT_FALSE(tap.open());
+    harness.inject_text("yo");
+    harness.settle();
+    ASSERT_EQ(tap.events().size(), 1u);
+    EXPECT_EQ(echo.text().get(), "counted 2"); // handler restored
 }
 
 } // namespace

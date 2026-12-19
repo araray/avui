@@ -150,6 +150,7 @@ Style degrade_style(const Style& s, ColorLevel level) {
     if (level == ColorLevel::Mono) {
         Style out;
         out.attrs = s.attrs; // attributes only (AVUI-STY-004)
+        out.link = s.link;   // the hyperlink attribute survives every level
         return out;
     }
     Style out = s;
