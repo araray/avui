@@ -1,0 +1,8 @@
+avui headless terminal
+session ok acquired 120x30 headless
+flags ok requested=7
+double-acquire ok error=terminal.already_acquired
+release ok
+release ok idempotent
+destroy ok session
+headless terminal ok

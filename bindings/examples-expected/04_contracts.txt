@@ -1,0 +1,7 @@
+avui contracts
+alloc ok pairing 64
+utf8 ok embedded-nul roundtrip len=29
+utf8 ok invalid rejected error=abi.invalid_utf8
+error ok copy roundtrip
+error ok cleared
+contracts ok

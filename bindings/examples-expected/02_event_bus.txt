@@ -1,0 +1,14 @@
+avui event bus
+subscribe ok exact=app.lifecycle.started
+subscribe ok prefix=app.worker.*
+subscribe ok wildcard=*
+emit ok app.lifecycle.started
+drain ok
+emit ok app.worker.progress
+drain ok
+off ok exact-unregistered
+emit ok app.lifecycle.started
+drain ok
+counts ok exact=1 prefix=1 wildcard=3 after-off=0
+threads ok calling=3 ui=2
+event bus ok

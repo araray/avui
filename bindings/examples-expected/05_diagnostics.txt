@@ -1,0 +1,6 @@
+avui diagnostics
+log ok sink-attached records=0
+shutdown ok reason=demo.complete
+runtime ok destroyed parent-first
+app ok detached error=abi.handle_detached
+diagnostics ok

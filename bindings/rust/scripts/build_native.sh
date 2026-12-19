@@ -36,7 +36,7 @@ compile_one() {
     [ -f "$obj" ] && [ "$obj" -nt "$src" ] && return 0
     extra=""
     case "$src" in
-        cpp/src/config/*|cpp/src/control/*|cpp/src/i18n/*)
+        cpp/src/config/*|cpp/src/control/*|cpp/src/i18n/*|cpp/src/style/*)
             [ -n "$GEN_INCLUDE" ] && extra="-I $GEN_INCLUDE" || return 0 ;;
     esac
     # shellcheck disable=SC2086 — $extra/$EXTRA_SYS are deliberately split

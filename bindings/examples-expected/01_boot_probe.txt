@@ -1,0 +1,8 @@
+avui boot probe
+abi ok packed=65536 major=1 minor=0
+compatibility ok runtime=1.0
+runtime ok created
+app-id ok roundtrip avui-examples/boot-probe
+drain ok messages=0
+runtime ok destroyed
+boot probe ok
