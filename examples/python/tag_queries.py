@@ -14,7 +14,7 @@ from avui.widget import (
     WidgetTree,
     WidgetTreeConfig,
 )
-from avui.widget.property import JsonValue
+from avui.data import JsonValue
 
 
 def is_hot(values: dict[str, JsonValue]) -> bool:

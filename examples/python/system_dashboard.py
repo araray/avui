@@ -1,14 +1,35 @@
-"""Collect five native system snapshots and compose a headless dashboard."""
+"""Collect five native system snapshots and compose a headless dashboard.
+
+Five typed ``SystemProvider`` polls (CPU, memory, process, filesystem,
+network) feed one Dock/Split/Stack composition — progress cards, a keyed
+interface ListView, and a StatusBar — through the ordinary transactional
+pipeline. Values come from the host, so the frame varies by machine,
+unlike the synthetic showcase.
+
+Run it:
+
+    PYTHONPATH=python python examples/python/system_dashboard.py
+
+Pass ``--live`` to render the same scene on the real terminal through
+``AnsiVtBackend`` with discovered ANSI color; both stdin and stdout
+must be terminals, and any key exits.
+"""
 
 from __future__ import annotations
 
+import argparse
 import sys
 from typing import Any, cast
 
-from avui.backend import HeadlessBackend, HeadlessConfig
+from avui.backend import Backend, HeadlessBackend, HeadlessConfig
 from avui.core import Size
-from avui.data import ProviderConfig, SystemMetric, SystemProvider, SystemSpec
-from avui.data.models import KeyedListModel
+from avui.data import (
+    KeyedListModel,
+    ProviderConfig,
+    SystemMetric,
+    SystemProvider,
+    SystemSpec,
+)
 from avui.layout import (
     Axis,
     DockEdge,
@@ -88,13 +109,14 @@ def progress_card(
     return framed(identifier, title, progress, footer)
 
 
-def main() -> None:
-    cpu = snapshot(SystemMetric.CPU)
-    memory = snapshot(SystemMetric.MEMORY)
-    process = snapshot(SystemMetric.PROCESS)
-    filesystem = snapshot(SystemMetric.FILESYSTEM)
-    network = snapshot(SystemMetric.NETWORK)
-
+def compose_scene(
+    cpu: dict[str, Any],
+    memory: dict[str, Any],
+    process: dict[str, Any],
+    filesystem: dict[str, Any],
+    network: dict[str, Any],
+) -> tuple[Dock, int, float, float]:
+    """Compose the dashboard; return the root plus its summary facts."""
     cpu_total = integer(cpu.get("total_ticks"), "CPU total")
     cpu_busy = sum(
         integer(cpu.get(field), f"CPU {field}")
@@ -129,21 +151,6 @@ def main() -> None:
                 ),
             }
         )
-
-    clock = VirtualClock()
-    application = Application("system-dashboard-example", clock)
-    size = Size(118, 25)
-    backend = HeadlessBackend(HeadlessConfig(size))
-    backend.initialize()
-    pipeline = FramePipeline(backend, clock)
-    tree = WidgetTree(
-        WidgetTreeConfig(
-            application.queue,
-            pipeline=pipeline,
-            layout_engine=LayoutEngine(LayoutEngineConfig(min_size=None)),
-            address_prefix="avui://app/system-dashboard-example/view/main/widget/",
-        )
-    )
 
     root = Dock(WidgetConfig("root"))
     title = Label(WidgetConfig("title"))
@@ -257,20 +264,109 @@ def main() -> None:
     root.add_child(title)
     root.add_child(workspace)
     root.add_child(status)
+    return root, len(interface_records), memory_percent, disk_percent
 
+
+def mount_and_render(application: Application, backend: Backend, root: Widget) -> None:
+    pipeline = FramePipeline(backend, application.clock)
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            application.queue,
+            pipeline=pipeline,
+            layout_engine=LayoutEngine(LayoutEngineConfig(min_size=None)),
+            address_prefix="avui://app/system-dashboard-example/view/main/widget/",
+        )
+    )
     tree.mount_root(root)
     application.drain(4096)
     frame = pipeline.render_frame()
     if frame is None or not frame.commit_succeeded:
         raise RuntimeError("system dashboard frame did not commit")
 
+
+def run_headless(
+    cpu: dict[str, Any],
+    memory: dict[str, Any],
+    process: dict[str, Any],
+    filesystem: dict[str, Any],
+    network: dict[str, Any],
+) -> None:
+    root, interfaces, memory_percent, disk_percent = compose_scene(
+        cpu, memory, process, filesystem, network
+    )
+    clock = VirtualClock()
+    application = Application("system-dashboard-example", clock)
+    size = Size(118, 25)
+    backend = HeadlessBackend(HeadlessConfig(size))
+    backend.initialize()
+    mount_and_render(application, backend, root)
     print(backend.plain_text())
     print(
         "\nSnapshot summary: "
-        f"providers=5 interfaces={len(interface_records)} "
+        f"providers=5 interfaces={interfaces} "
         f"memory={memory_percent:.1f}% disk={disk_percent:.1f}%"
     )
     backend.shutdown()
+
+
+def run_live(
+    cpu: dict[str, Any],
+    memory: dict[str, Any],
+    process: dict[str, Any],
+    filesystem: dict[str, Any],
+    network: dict[str, Any],
+) -> None:
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("live=skipped reason=stdin-and-stdout-must-be-terminals")
+        return
+    from avui.backend import (
+        AnsiVtBackend,
+        AnsiVtConfig,
+        make_posix_terminal_transport,
+    )
+
+    application = Application("system-dashboard-example")
+    backend = AnsiVtBackend(
+        make_posix_terminal_transport(),
+        AnsiVtConfig(),
+        clock=application.clock,
+        seq_source=application.next_sequence,
+    )
+    backend.initialize()
+    root, _, _, _ = compose_scene(cpu, memory, process, filesystem, network)
+    mount_and_render(application, backend, root)
+    while not backend.take_shutdown_request():
+        if not backend.wait_for_event(1000):
+            continue
+        event = backend.poll_event()
+        if event is not None and event.type in (
+            "input.key.pressed",
+            "input.text",
+        ):
+            break
+    backend.shutdown()
+    print("live: rendered the system dashboard with terminal color; clean exit")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Collect five native system snapshots and compose a dashboard frame."
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="render on the real terminal with ANSI color (needs a TTY)",
+    )
+    arguments = parser.parse_args()
+    cpu = snapshot(SystemMetric.CPU)
+    memory = snapshot(SystemMetric.MEMORY)
+    process = snapshot(SystemMetric.PROCESS)
+    filesystem = snapshot(SystemMetric.FILESYSTEM)
+    network = snapshot(SystemMetric.NETWORK)
+    if arguments.live:
+        run_live(cpu, memory, process, filesystem, network)
+        return
+    run_headless(cpu, memory, process, filesystem, network)
 
 
 if __name__ == "__main__":

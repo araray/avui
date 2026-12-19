@@ -12,14 +12,20 @@ Run it:
 
     PYTHONPATH=python python examples/python/showcase.py
 
-The frame it prints is the one embedded in the repository README.
+Pass ``--live`` to render the same scene on the real terminal through
+``AnsiVtBackend`` with discovered ANSI color; both stdin and stdout
+must be terminals, and any key exits. The frame printed by the default
+headless run is the one embedded in the repository README.
 """
 
 from __future__ import annotations
 
-from avui.backend import HeadlessBackend, HeadlessConfig
+import argparse
+import sys
+
+from avui.backend import Backend, HeadlessBackend, HeadlessConfig
 from avui.core import Size
-from avui.data.models import ColumnMeta, TableModel
+from avui.data import ColumnMeta, MergePolicy, TableModel
 from avui.layout import Axis, DockEdge, LayoutEngine, LayoutEngineConfig, Length
 from avui.render import FramePipeline
 from avui.runtime import Application, VirtualClock
@@ -94,22 +100,8 @@ def gauge(identifier: str, label: str, value: float) -> ProgressBar:
     return bar
 
 
-def main() -> None:
-    clock = VirtualClock()
-    application = Application("avui-showcase", clock)
-    size = Size(120, 30)
-    backend = HeadlessBackend(HeadlessConfig(size))
-    backend.initialize()
-    pipeline = FramePipeline(backend, clock)
-    tree = WidgetTree(
-        WidgetTreeConfig(
-            application.queue,
-            pipeline=pipeline,
-            layout_engine=LayoutEngine(LayoutEngineConfig(min_size=None)),
-            address_prefix="avui://app/avui-showcase/view/main/widget/",
-        )
-    )
-
+def compose_scene() -> Dock:
+    """Build the backend-independent showcase document."""
     root = Dock(WidgetConfig("root"))
     title = Label(WidgetConfig("title"))
     title.set_text("AVUI showcase — one document model, every surface composed")
@@ -126,8 +118,6 @@ def main() -> None:
             ColumnMeta("state", "string", "fixed(10)"),
         ),
     )
-    from avui.data.models import MergePolicy
-
     shards.apply_merge(
         [
             {
@@ -220,15 +210,83 @@ def main() -> None:
     root.add_child(title)
     root.add_child(workspace)
     root.add_child(status)
+    return root
 
+
+def mount_and_render(application: Application, backend: Backend, root: Widget) -> None:
+    pipeline = FramePipeline(backend, application.clock)
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            application.queue,
+            pipeline=pipeline,
+            layout_engine=LayoutEngine(LayoutEngineConfig(min_size=None)),
+            address_prefix="avui://app/avui-showcase/view/main/widget/",
+        )
+    )
     tree.mount_root(root)
     application.drain(4096)
     frame = pipeline.render_frame()
     if frame is None or not frame.commit_succeeded:
         raise RuntimeError("showcase frame did not commit")
 
+
+def run_headless() -> None:
+    clock = VirtualClock()
+    application = Application("avui-showcase", clock)
+    size = Size(120, 30)
+    backend = HeadlessBackend(HeadlessConfig(size))
+    backend.initialize()
+    mount_and_render(application, backend, compose_scene())
     print(backend.plain_text())
     backend.shutdown()
+
+
+def run_live() -> None:
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("live=skipped reason=stdin-and-stdout-must-be-terminals")
+        return
+    from avui.backend import (
+        AnsiVtBackend,
+        AnsiVtConfig,
+        make_posix_terminal_transport,
+    )
+
+    application = Application("avui-showcase")
+    backend = AnsiVtBackend(
+        make_posix_terminal_transport(),
+        AnsiVtConfig(),
+        clock=application.clock,
+        seq_source=application.next_sequence,
+    )
+    backend.initialize()
+    mount_and_render(application, backend, compose_scene())
+    while not backend.take_shutdown_request():
+        if not backend.wait_for_event(1000):
+            continue
+        event = backend.poll_event()
+        if event is not None and event.type in (
+            "input.key.pressed",
+            "input.text",
+        ):
+            break
+    backend.shutdown()
+    print("live: rendered the showcase frame with terminal color; clean exit")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Render the deterministic AVUI showcase frame."
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="render on the real terminal with ANSI color (needs a TTY)",
+    )
+    arguments = parser.parse_args()
+    if arguments.live:
+        run_live()
+        return
+    run_headless()
 
 
 if __name__ == "__main__":

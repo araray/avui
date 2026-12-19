@@ -7,7 +7,7 @@ import asyncio
 from avui import Application
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.core import Size
-from avui.data.providers import CallableProvider
+from avui.data import CallableProvider
 from avui.layout import Vertical
 from avui.widgets import Label, Table
 
