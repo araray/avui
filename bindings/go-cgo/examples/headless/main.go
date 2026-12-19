@@ -3,7 +3,8 @@
 // one from another goroutine (the thread-affinity handoff), drain the queue
 // on the UI thread, and tear everything down explicitly.
 //
-// Run from bindings/go-cgo after scripts/build-cabi.sh has staged .lib/:
+// Run from bindings/go-cgo (the package links the staged shared libraries in
+// bindings/.native through the local .native symlink):
 //
 //	go run ./examples/headless
 package main

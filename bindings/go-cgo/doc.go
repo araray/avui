@@ -4,14 +4,15 @@
 // UTF-8 strings, size-versioned structs, and the Schema 12.1 structured
 // error object — never any C++ internals.
 //
-// # Building the C library
+// # Linking the C library
 //
-// The package links the static archives libavui_cabi.a (the facade compiled
-// from cpp/src/c plus the E1 runtime sources) and libavui_{terminal,config,
-// core}.a from a native build. Run scripts/build-cabi.sh from this directory
-// to stage them into .lib/ (the default link location, gitignored):
-//
-//	AVUI_CORE_LIBDIR=/path/to/build/cpp ./scripts/build-cabi.sh
+// The package links the staged shared libraries libavui_c.so,
+// libavui_config.so, and libavui_core.so from bindings/.native (staged by
+// bindings/scripts/stage-native.sh; the libraries resolve their own siblings
+// via $ORIGIN rpath). This host's ld ignores -L paths containing "..", so
+// the link goes through the local .native symlink (-> ../.native), which
+// must exist next to go.mod. The link line also embeds an absolute rpath to
+// the same directory, so built binaries run without LD_LIBRARY_PATH.
 //
 // To link against a different staged install, override with CGO_CFLAGS /
 // CGO_LDFLAGS (appended after the package defaults).
@@ -27,7 +28,11 @@
 //
 // Destruction is child-before-parent, but Runtime.Close releases any live
 // sessions and app handles it still tracks, so closing a parent first is
-// safe; the children's own Close calls then become no-ops.
+// safe; the children's own Close calls then become no-ops. AppUntracked
+// opts out of that tracking to expose the ABI's own parent-first contract:
+// the untracked handle stays live across Runtime.Close (the C side detaches
+// it), later calls fail with the structured "abi.handle_detached" error, and
+// its own Close remains safe.
 //
 // # Threads
 //

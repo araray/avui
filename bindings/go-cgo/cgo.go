@@ -1,8 +1,11 @@
 package avui
 
 /*
+// The staged shared libraries live in bindings/.native. This host's ld
+// ignores -L paths containing "..", so the link goes through the local
+// .native symlink (-> ../.native) to keep the -L string flat.
 #cgo CFLAGS: -I${SRCDIR}/../../cpp/include
-#cgo LDFLAGS: -L${SRCDIR}/.lib -lavui_cabi -lavui_terminal -lavui_config -lavui_core -lstdc++ -lm
+#cgo LDFLAGS: -L${SRCDIR}/.native -lavui_c -lavui_config -lavui_core -lstdc++ -lm -Wl,-rpath,${SRCDIR}/.native
 
 #include <stdlib.h>
 #include <avui/c/avui_c.h>

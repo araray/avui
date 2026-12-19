@@ -1,10 +1,12 @@
 # Examples
 
-The gallery has two parts:
+The gallery has three parts:
 
 - declarative applications, which exercise the standalone runner and execute
   real commands;
-- small C++ and Python programs, which consume AVUI as an embedded library.
+- small C++ and Python programs, which consume AVUI as an embedded library;
+- the same five C-ABI embedding examples in six languages (C, Rust, Go, Java,
+  Node/TypeScript, Free Pascal), byte-verified against frozen fixtures.
 
 All commands below are run from the repository root.
 
@@ -216,3 +218,51 @@ dashboard are registered with CTest. The Python suite also runs every Python
 example in a clean subprocess, validates the complete declarative gallery
 against the generated application schema, and enforces the gallery's minimum
 provider, binding, widget-diversity, and layout-composition guarantees.
+
+## Polyglot C-ABI embedding examples
+
+The same five embedding examples exist in six host languages, all consuming the
+pure C ABI (`libavui_c.so`, 22 manifest functions, headers under
+[`cpp/include/avui/c/`](../cpp/include/avui/c)) with no C++ knowledge
+required. Every implementation's stdout is byte-identical to the frozen
+fixtures in [`bindings/examples-expected/`](../bindings/examples-expected/),
+checked by [`python/tests/test_polyglot_examples.py`](../python/tests/test_polyglot_examples.py)
+(30 cases: 6 languages × 5 examples; skips cleanly where a toolchain is
+absent).
+
+| Example | Contract demonstrated |
+|---|---|
+| `01_boot_probe` | ABI version contract (packed 65536 → 1.0), runtime create/destroy, app-id copy roundtrip (embedded NULs preserved, trailing NUL uncounted), fresh runtime drains zero messages |
+| `02_event_bus` | Exact/prefix/wildcard subscriptions; calling-thread callbacks fire synchronously at emit while UI callbacks fire at drain; unsubscribe accounting |
+| `03_headless_terminal` | Headless session acquire at 120x30, input-mode flag bits, double-acquire → `terminal.already_acquired`, idempotent release |
+| `04_contracts` | Allocator pairing, embedded-NUL app-id roundtrip, invalid-UTF-8 rejection → `abi.invalid_utf8`, error copy/clear lifecycle |
+| `05_diagnostics` | Log-sink attachment, shutdown reason, parent-first destroy, app handle after destroy → `abi.handle_detached` |
+
+| Language | Binding | FFI mechanism | Runner |
+|---|---|---|---|
+| C | [`bindings/c/`](../bindings/c) | direct calls against the published headers | `bindings/c/run_one.sh` |
+| Rust | [`bindings/rust/`](../bindings/rust) | `avui-sys` crate over the same headers | `bindings/rust/run_one.sh` |
+| Go | [`bindings/go-cgo/`](../bindings/go-cgo) | cgo wrappers (runtime, app, session, callback trampolines) | `bindings/go-cgo/run_one.sh` |
+| Java | [`bindings/java/`](../bindings/java) | `java.lang.foreign` (Panama): downcalls + upcall stubs | `bindings/java/run_one.sh` |
+| Node/TypeScript | [`bindings/node/`](../bindings/node) | built-in `node:ffi`; TypeScript runs natively via type stripping, zero npm dependencies | `bindings/node/run_one.sh` |
+| Free Pascal | [`bindings/pascal/`](../bindings/pascal) | external-decl unit, packed records, cdecl callbacks | `bindings/pascal/run_one.sh` |
+
+Every binding directory follows one runner contract: `run_one.sh <example-name>`
+runs exactly that example, streams its stdout, and exits 0 when all of its
+assertions hold. Run any of them (after staging the shared libraries once):
+
+```sh
+bash bindings/scripts/stage-native.sh
+bash bindings/c/run_one.sh 01_boot_probe
+bash bindings/rust/run_one.sh 02_event_bus
+bash bindings/go-cgo/run_one.sh 03_headless_terminal
+bash bindings/java/run_one.sh 04_contracts
+bash bindings/node/run_one.sh 05_diagnostics
+bash bindings/pascal/run_one.sh 01_boot_probe
+```
+
+Run the whole cross-language parity battery:
+
+```sh
+cd python && .venv/bin/python -m pytest tests/test_polyglot_examples.py -q
+```

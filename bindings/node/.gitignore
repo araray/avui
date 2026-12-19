@@ -1,0 +1,4 @@
+# Scratch output of local experiments; the examples themselves run
+# straight from source and produce no build artifacts.
+.build/
+*.log

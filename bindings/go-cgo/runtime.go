@@ -197,6 +197,20 @@ func (r *Runtime) Drain(maxMessages uint32) (uint32, error) {
 // The handle owns its subscription registry only; Close it before (or via)
 // Runtime.Close.
 func (r *Runtime) App() (*App, error) {
+	return r.app(false)
+}
+
+// AppUntracked borrows the canonical application as an owned app handle the
+// runtime does not track. Runtime.Close destroys tracked app handles
+// first (child-before-parent); an untracked handle instead stays live
+// across it and is detached by avui_runtime_destroy, so every later call
+// on it fails with the structured "abi.handle_detached" error while its own
+// Close (avui_app_destroy) remains safe. Close it explicitly.
+func (r *Runtime) AppUntracked() (*App, error) {
+	return r.app(true)
+}
+
+func (r *Runtime) app(untracked bool) (*App, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.h == nil {
@@ -207,7 +221,9 @@ func (r *Runtime) App() (*App, error) {
 		return nil, err
 	}
 	a := &App{h: h, rt: r, subs: make(map[*Subscription]struct{})}
-	r.apps[a] = struct{}{}
+	if !untracked {
+		r.apps[a] = struct{}{}
+	}
 	runtime.SetFinalizer(a, finalizeApp)
 	return a, nil
 }
