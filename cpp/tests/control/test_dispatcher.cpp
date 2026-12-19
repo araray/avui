@@ -2017,6 +2017,108 @@ TEST_F(ControlDispatcherFixture,
   std::filesystem::remove_all(directory);
 }
 
+TEST_F(ControlDispatcherFixture, ModelExportWritesVisibleWindowForLazyTable) {
+  using namespace avui::control;
+  auto &model = static_cast<avui::widgets::LazyTableModel &>(
+      models.add(std::make_unique<avui::widgets::LazyTableModel>(
+          "lazy-jobs", "id",
+          std::vector<avui::data::ColumnMeta>{
+              {"id", "int", "cells(3)", true, true},
+              {"name", "string", "cells(12)", true, true},
+              {"status", "string", "cells(10)", true, true}},
+          6,
+          [](std::size_t row) {
+            return nlohmann::json{
+                {"id", row + 1},
+                {"name", "job-" + std::to_string(row + 1)},
+                {"status", std::string(row % 2 == 0 ? "running" : "done")}};
+          },
+          [](std::size_t row) { return nlohmann::json(row + 1); },
+          [](const nlohmann::json &key) -> std::optional<std::size_t> {
+            if (!key.is_number_integer()) {
+              return std::nullopt;
+            }
+            const std::int64_t value = key.get<std::int64_t>();
+            if (value < 1 || value > 6) {
+              return std::nullopt;
+            }
+            return static_cast<std::size_t>(value - 1);
+          })));
+  auto table_owner = std::make_unique<avui::widgets::Table>(
+      widget_config("lazy-jobs-table", "Table"), model);
+  auto *table = static_cast<avui::widgets::Table *>(
+      &tree->mount_root(std::move(table_owner)));
+  application.queue().drain(4096);
+
+  const std::filesystem::path directory =
+      std::filesystem::temp_directory_path() /
+      ("avui-control-lazy-export-test-" +
+       std::to_string(
+           std::chrono::steady_clock::now().time_since_epoch().count()));
+  ASSERT_TRUE(std::filesystem::create_directories(directory));
+  auto run_export = [&](nlohmann::json arguments,
+                        std::string identifier) -> ControlOutcome {
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::optional<ControlOutcome> terminal;
+    EXPECT_TRUE(dispatcher->submit(
+        envelope("model.export", model.address(), std::move(arguments),
+                 std::move(identifier), std::nullopt, "internal", "internal"),
+        [&](ControlOutcome outcome) {
+          {
+            std::lock_guard<std::mutex> lock(mutex);
+            terminal = std::move(outcome);
+          }
+          ready.notify_one();
+        }));
+    application.queue().drain(4096);
+    std::unique_lock<std::mutex> lock(mutex);
+    if (!ready.wait_for(lock, std::chrono::seconds(5),
+                        [&] { return terminal.has_value(); })) {
+      throw std::runtime_error("control lazy export test timed out");
+    }
+    return std::move(*terminal);
+  };
+
+  const std::filesystem::path visible_path = directory / "lazy-visible.json";
+  const ControlOutcome visible =
+      run_export({{"format", "json"},
+                  {"destination", visible_path.string()},
+                  {"scope", "export-what-I-see"},
+                  {"force", false},
+                  {"presentation", table->address()}},
+                 "export-lazy-visible");
+  ASSERT_TRUE(visible.ok());
+  ASSERT_TRUE(visible.result.has_value());
+  EXPECT_EQ(visible.result->at("rowCount"), 6);
+  std::ifstream visible_input(visible_path, std::ios::binary);
+  const std::string visible_payload{
+      std::istreambuf_iterator<char>(visible_input),
+      std::istreambuf_iterator<char>()};
+  nlohmann::json expected = nlohmann::json::array();
+  for (std::size_t row = 0; row < 6; ++row) {
+    expected.push_back({{"id", row + 1},
+                       {"name", "job-" + std::to_string(row + 1)},
+                       {"status", std::string(row % 2 == 0 ? "running"
+                                                            : "done")}});
+  }
+  EXPECT_EQ(nlohmann::json::parse(visible_payload), expected);
+  EXPECT_GE(model.materialized_total(), 6u);
+
+  const auto records = audit.records();
+  const auto event = std::find_if(
+      records.begin(), records.end(), [](const AuditRecord &record) {
+        return record.trace_id == "trace-export-lazy-visible" &&
+               record.event == "data.export";
+      });
+  ASSERT_NE(event, records.end());
+  EXPECT_EQ(event->target, model.address());
+  EXPECT_EQ(event->status, "succeeded");
+
+  visible_input.close();
+  std::filesystem::remove_all(directory);
+}
+
 TEST_F(ControlDispatcherFixture,
        BindingUpdateReevaluatesThroughLiveBindingAndReportsRevision) {
   using namespace avui::control;

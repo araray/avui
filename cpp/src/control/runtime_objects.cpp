@@ -1644,14 +1644,21 @@ RuntimeControlObjectResolver::model_export(std::string_view canonical_target,
         fail("export presentation is not live");
       }
       if (const auto *table = dynamic_cast<const widgets::Table *>(widget);
-          table != nullptr && &table->model() == model) {
+          table != nullptr &&
+          (table->lazy_model() == model ||
+           (table->lazy_model() == nullptr && &table->model() == model))) {
         for (const widgets::TableColumnSpec &column : table->columns()) {
           if (!column.hidden) {
             dataset.columns.push_back(column.key);
           }
         }
+        widgets::LazyTableModel *const lazy = table->lazy_model();
         for (const std::size_t index : table->index_vector()) {
-          dataset.records.push_back(table->model().buffer().at(index).record);
+          if (lazy != nullptr) {
+            dataset.records.push_back(lazy->record_at(index));
+          } else {
+            dataset.records.push_back(table->model().buffer().at(index).record);
+          }
         }
       } else if (const auto *list =
                      dynamic_cast<const widgets::ListView *>(widget);

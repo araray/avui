@@ -379,8 +379,11 @@ binding_table_columns(const json& value, widgets::Table& table) {
     }
     std::vector<widgets::TableColumnSpec> columns;
     if (value.empty()) {
-        columns.reserve(table.model().columns().size());
-        for (const data::ColumnMeta& meta : table.model().columns()) {
+        const std::vector<data::ColumnMeta> &model_columns =
+            table.lazy_model() != nullptr ? table.lazy_model()->columns()
+                                          : table.model().columns();
+        columns.reserve(model_columns.size());
+        for (const data::ColumnMeta& meta : model_columns) {
             widgets::TableColumnSpec column;
             column.key = meta.name;
             column.header = meta.header.empty() ? meta.name : meta.header;

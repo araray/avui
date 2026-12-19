@@ -580,5 +580,70 @@ views:
     EXPECT_EQ(bindings->engine().lookup("show")->counters().updates, 1u);
 }
 
+TEST(ConfigBindingRuntime, EmptyTableColumnsBindingDerivesFromModelMetadata) {
+    LiveConfig live(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+models:
+  rows:
+    type: table
+    key: id
+    columns:
+      - {key: id, type: int, width: 'cells(3)'}
+      - {key: name, name: Display, type: string, width: 'cells(12)'}
+      - {key: status, type: string, width: 'cells(10)', hidden: true, sortable: false, filterable: false}
+    buffer: {capacity: 64, eviction: drop-oldest}
+  ui: {type: object, values: {columns: []}}
+bindings:
+  - {id: table-columns, source: model:ui.columns, target: widget:table.columns}
+views:
+  main:
+    children:
+      - {type: table, id: table, model: model:rows, row_key: id}
+)");
+    auto* table = dynamic_cast<widgets::Table*>(live.forest.find("table"));
+    ASSERT_NE(table, nullptr);
+
+    live.pump();
+    ASSERT_EQ(table->columns().size(), 3u);
+    EXPECT_EQ(table->columns()[0].key, "id");
+    EXPECT_EQ(table->columns()[0].header, "id");
+    EXPECT_EQ(table->columns()[0].type, "int");
+    EXPECT_EQ(table->columns()[0].width, layout::Length::cells(3));
+    EXPECT_FALSE(table->columns()[0].hidden);
+    EXPECT_TRUE(table->columns()[0].sortable);
+    EXPECT_TRUE(table->columns()[0].filterable);
+    EXPECT_EQ(table->columns()[1].key, "name");
+    EXPECT_EQ(table->columns()[1].header, "Display");
+    EXPECT_EQ(table->columns()[1].type, "string");
+    EXPECT_EQ(table->columns()[1].width, layout::Length::cells(12));
+    EXPECT_EQ(table->columns()[2].key, "status");
+    EXPECT_EQ(table->columns()[2].header, "status");
+    EXPECT_EQ(table->columns()[2].width, layout::Length::cells(10));
+    EXPECT_TRUE(table->columns()[2].hidden);
+    EXPECT_FALSE(table->columns()[2].sortable);
+    EXPECT_FALSE(table->columns()[2].filterable);
+
+    // The exposed columns adapter is the binding write path: an explicit
+    // array replaces the derived list, then an empty array re-derives the
+    // model's ColumnMeta mapping.
+    const data::PropertyAdapter* adapter =
+        live.bindings->widgets().property("table", "columns");
+    ASSERT_NE(adapter, nullptr);
+    std::string error;
+    const nlohmann::json explicit_columns = nlohmann::json::array(
+        {nlohmann::json{{"key", "id"}, {"header", "Identifier"}}});
+    ASSERT_TRUE(adapter->assign(explicit_columns, error)) << error;
+    ASSERT_EQ(table->columns().size(), 1u);
+    EXPECT_EQ(table->columns()[0].key, "id");
+    EXPECT_EQ(table->columns()[0].header, "Identifier");
+    ASSERT_TRUE(adapter->assign(nlohmann::json::array(), error)) << error;
+    ASSERT_EQ(table->columns().size(), 3u);
+    EXPECT_EQ(table->columns()[1].header, "Display");
+    EXPECT_TRUE(table->columns()[2].hidden);
+    EXPECT_FALSE(table->columns()[2].sortable);
+    EXPECT_FALSE(table->columns()[2].filterable);
+}
+
 } // namespace
 } // namespace avui::config::test
