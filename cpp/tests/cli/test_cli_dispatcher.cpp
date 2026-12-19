@@ -18,6 +18,8 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <avui/cli/recording_adapter.hpp>
+
 #include "cli.hpp"
 #include "tooling.hpp"
 
@@ -34,6 +36,7 @@ int avui_runner_entry(int argc, char **argv);
 namespace {
 
 namespace fs = std::filesystem;
+namespace recording = avui::cli::recording;
 
 class CliDispatcherTest : public ::testing::Test {
 protected:
@@ -444,6 +447,39 @@ TEST_F(CliDispatcherTest, UsageListsRegisteredCommandsAndKeepsThemeNewOut) {
   // theme/new stay excluded.
   EXPECT_NE(std::string::npos, out.find("not available in this native CLI"));
   EXPECT_EQ(std::string::npos, out.find("record, replay, reload"));
+}
+
+TEST_F(CliDispatcherTest, UsageListsFpsUnderTheRunFlags) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess, dispatch_string("--help"));
+  const std::string out = capture.out();
+  const std::size_t run_entry = out.find("run CONFIG [flags]");
+  const std::size_t fps_listing = out.find("--fps N");
+  const std::size_t record_entry = out.find("record CONFIG PATH");
+  ASSERT_NE(std::string::npos, run_entry);
+  ASSERT_NE(std::string::npos, fps_listing);
+  ASSERT_NE(std::string::npos, record_entry);
+  EXPECT_LT(run_entry, fps_listing);
+  EXPECT_LT(fps_listing, record_entry);
+}
+
+TEST_F(CliDispatcherTest, RecordAcceptsFpsAndReplayKeepsRejectingIt) {
+  recording::install_recording_runner(&recording::headless_recording_runner);
+  const std::filesystem::path target = scratch / "fps.recording.json";
+  {
+    Capture capture;
+    EXPECT_EQ(avui::cli::kExitSuccess,
+              dispatch_string("record " + config.string() + " " +
+                              target.string() + " --fps 30"));
+    EXPECT_NE(std::string::npos, capture.out().find("recording:"));
+  }
+  {
+    Capture capture;
+    EXPECT_EQ(avui::cli::kExitUsageFailure,
+              dispatch_string("replay " + target.string() + " --fps 30"));
+    EXPECT_NE(std::string::npos, capture.err().find("unknown flag --fps"));
+  }
+  recording::clear_recording_runner();
 }
 
 TEST_F(CliDispatcherTest, UnknownCommandIsUsageError) {

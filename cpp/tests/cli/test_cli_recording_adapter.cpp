@@ -81,6 +81,27 @@ std::filesystem::path unique_temp(const std::string &prefix,
           std::to_string(++sequence) + suffix);
 }
 
+// RAII scratch guard: the path is removed on every exit path of the scope
+// (EXPECT failures included), and the removal itself never throws.
+struct TempPath {
+  std::filesystem::path value;
+  explicit TempPath(std::filesystem::path path) : value(std::move(path)) {}
+  ~TempPath() {
+    std::error_code ec;
+    std::filesystem::remove(value, ec);
+  }
+};
+
+// Same guard for a scratch directory tree (the matrix fixtures).
+struct TempDir {
+  std::filesystem::path value;
+  explicit TempDir(std::filesystem::path path) : value(std::move(path)) {}
+  ~TempDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(value, ec);
+  }
+};
+
 Event make_paste(std::uint64_t seq, std::int64_t ts_ms,
                  const std::string &text) {
   Event event;
@@ -223,10 +244,19 @@ std::filesystem::path write_text(const std::string &content,
   return path;
 }
 
+// One probe session's scratch artifacts; the destructor removes all three
+// on every exit path, so no probe file is ever left behind in /tmp.
 struct Probe {
   std::filesystem::path app;
   std::filesystem::path recording;
   std::filesystem::path plain;
+
+  ~Probe() {
+    std::error_code ec;
+    std::filesystem::remove(app, ec);
+    std::filesystem::remove(recording, ec);
+    std::filesystem::remove(plain, ec);
+  }
 };
 
 Probe make_probe() {
@@ -307,9 +337,9 @@ TEST(RecordingAdapterReplay, DivergenceIsAContentFailure) {
   integrity["digest"] =
       avui::persistence::recording_configuration_digest(document);
   document["integrity"] = integrity;
-  const auto mutated = write_text(document.dump() + "\n", ".mutated.json");
+  const TempPath mutated{write_text(document.dump() + "\n", ".mutated.json")};
   const CapturedOutput output = capture([&] {
-    EXPECT_EQ(run_replay({"replay", mutated.string(), "--format", "json"}),
+    EXPECT_EQ(run_replay({"replay", mutated.value.string(), "--format", "json"}),
               recording::kExitContentFailure);
   });
   EXPECT_EQ(nlohmann::json::parse(output.out).at("outcome"), "diverged");
@@ -323,9 +353,9 @@ TEST(RecordingAdapterReplay, StructuredFailuresKeepStableExits) {
   });
   EXPECT_NE(missing.err.find("cannot read recording"), std::string::npos);
 
-  const auto invalid = write_text("certainly not a recording", ".json");
+  const TempPath invalid{write_text("certainly not a recording", ".json")};
   const CapturedOutput broken = capture([&] {
-    EXPECT_EQ(run_replay({"replay", invalid.string()}),
+    EXPECT_EQ(run_replay({"replay", invalid.value.string()}),
               recording::kExitContentFailure);
   });
   EXPECT_NE(broken.err.find("invalid recording"), std::string::npos);
@@ -362,21 +392,22 @@ TEST(RecordingAdapterRun, FlagSpellingsReachTheSameHandlers) {
   });
   EXPECT_NE(replayed.out.find("replay: verified"), std::string::npos);
 
-  const auto target = unique_temp("avui-recording-adapter", ".record.json");
-  std::filesystem::remove(target);
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  std::filesystem::remove(target.value);
   const CapturedOutput recorded = capture([&] {
-    EXPECT_EQ(run_run({"run", probe.app.string(), "--record", target.string()}),
-              recording::kExitSuccess);
+    EXPECT_EQ(
+        run_run({"run", probe.app.string(), "--record", target.value.string()}),
+        recording::kExitSuccess);
   });
   EXPECT_NE(recorded.out.find("recording:"), std::string::npos);
-  EXPECT_TRUE(std::filesystem::exists(target));
+  EXPECT_TRUE(std::filesystem::exists(target.value));
 }
 
 TEST(RecordingAdapterRun, MixingAndDocumentFaultsAreUsageErrors) {
   const Probe probe = make_probe();
-  const auto target = unique_temp("avui-recording-adapter", ".record.json");
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
   EXPECT_EQ(run_run({"run", "--replay", probe.recording.string(), "--record",
-                     target.string()}),
+                     target.value.string()}),
             recording::kExitUsageFailure);
   EXPECT_EQ(run_run({"run", probe.app.string(), "--replay",
                      probe.recording.string()}),
@@ -406,19 +437,20 @@ TEST(RecordingAdapterRecord, RequiresExplicitConfigAndPath) {
 TEST(RecordingAdapterRecord,
      RefusesExistingTargetWithoutForceAndOverwritesWithIt) {
   const Probe probe = make_probe();
-  const auto target = write_text("keep me\n", ".json");
-  EXPECT_EQ(run_record({"record", probe.app.string(), target.string()}),
+  const TempPath target{write_text("keep me\n", ".json")};
+  EXPECT_EQ(run_record({"record", probe.app.string(), target.value.string()}),
             recording::kExitUsageFailure);
   {
-    std::ifstream stream(target, std::ios::binary);
+    std::ifstream stream(target.value, std::ios::binary);
     std::ostringstream buffer;
     buffer << stream.rdbuf();
     EXPECT_EQ(buffer.str(), "keep me\n");
   }
   EXPECT_EQ(
-      run_record({"record", probe.app.string(), target.string(), "--force"}),
+      run_record({"record", probe.app.string(), target.value.string(),
+                  "--force"}),
       recording::kExitSuccess);
-  std::ifstream stream(target, std::ios::binary);
+  std::ifstream stream(target.value, std::ios::binary);
   std::ostringstream buffer;
   buffer << stream.rdbuf();
   EXPECT_EQ(buffer.str().at(0), '{');
@@ -426,18 +458,19 @@ TEST(RecordingAdapterRecord,
 
 TEST(RecordingAdapterRecord, JsonMetadataAndRealRoundTrip) {
   const Probe probe = make_probe();
-  const auto target = unique_temp("avui-recording-adapter", ".record.json");
-  std::filesystem::remove(target);
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  std::filesystem::remove(target.value);
   const CapturedOutput output = capture([&] {
-    EXPECT_EQ(run_record({"record", probe.app.string(), target.string(),
+    EXPECT_EQ(run_record({"record", probe.app.string(), target.value.string(),
                           "--format", "json"}),
               recording::kExitSuccess);
   });
   const nlohmann::json payload = nlohmann::json::parse(output.out);
   EXPECT_EQ(payload.at("$schema"), "avui.record-metadata/v1");
-  EXPECT_TRUE(std::filesystem::exists(target));
+  EXPECT_TRUE(std::filesystem::exists(target.value));
   const CapturedOutput replayed = capture([&] {
-    EXPECT_EQ(run_replay({"replay", target.string()}), recording::kExitSuccess);
+    EXPECT_EQ(run_replay({"replay", target.value.string()}),
+              recording::kExitSuccess);
   });
   EXPECT_NE(replayed.out.find("replay: verified"), std::string::npos);
 }
@@ -445,12 +478,11 @@ TEST(RecordingAdapterRecord, JsonMetadataAndRealRoundTrip) {
 TEST(RecordingAdapterRecord, FailsClosedWithoutInstalledRunner) {
   const Probe probe = make_probe();
   recording::clear_recording_runner();
+  const TempPath target{unique_temp("avui-recording-adapter", ".json")};
   const CapturedOutput output = capture([&] {
-    EXPECT_EQ(
-        run_record({"record", probe.app.string(),
-                    unique_temp("avui-recording-adapter", ".json").string()},
-                   nullptr),
-        recording::kExitUsageFailure);
+    EXPECT_EQ(run_record({"record", probe.app.string(), target.value.string()},
+                        nullptr),
+              recording::kExitUsageFailure);
   });
   EXPECT_NE(output.err.find("no recording runner is installed"),
             std::string::npos);
@@ -461,12 +493,12 @@ TEST(RecordingAdapterRecord, FailsClosedWithoutInstalledRunner) {
 // recording replays) with stdin/stdout detached.
 TEST(RecordingAdapterRecord, HeadlessRunnerRecordsWithoutATerminalAndReplays) {
   const Probe probe = make_probe();
-  const auto target = unique_temp("avui-recording-adapter", ".record.json");
-  std::filesystem::remove(target);
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  std::filesystem::remove(target.value);
   const recording::RecordingRunner headless =
       &recording::headless_recording_runner;
   const CapturedOutput output = capture([&] {
-    EXPECT_EQ(run_record({"record", probe.app.string(), target.string(),
+    EXPECT_EQ(run_record({"record", probe.app.string(), target.value.string(),
                           "--format", "json"},
                          &headless),
               recording::kExitSuccess);
@@ -474,9 +506,9 @@ TEST(RecordingAdapterRecord, HeadlessRunnerRecordsWithoutATerminalAndReplays) {
   const nlohmann::json payload = nlohmann::json::parse(output.out);
   EXPECT_EQ(payload.at("$schema"), "avui.record-metadata/v1");
   EXPECT_TRUE(output.err.empty());
-  EXPECT_TRUE(std::filesystem::exists(target));
+  EXPECT_TRUE(std::filesystem::exists(target.value));
   const CapturedOutput replayed = capture([&] {
-    EXPECT_EQ(run_replay({"replay", target.string()}),
+    EXPECT_EQ(run_replay({"replay", target.value.string()}),
               recording::kExitSuccess);
   });
   EXPECT_NE(replayed.out.find("replay: verified"), std::string::npos);
@@ -486,23 +518,24 @@ TEST(RecordingAdapterRecord, HeadlessRunnerRecordsWithoutATerminalAndReplays) {
 // a terminal it fails fast (usage fault) and leaves the target untouched.
 TEST(RecordingAdapterRecord, HeadlessOverwriteGateFailsFastWithoutATerminal) {
   const Probe probe = make_probe();
-  const auto target = write_text("keep me\n", ".json");
+  const TempPath target{write_text("keep me\n", ".json")};
   const recording::RecordingRunner headless =
       &recording::headless_recording_runner;
   const CapturedOutput refused = capture([&] {
-    EXPECT_EQ(run_record({"record", probe.app.string(), target.string()},
+    EXPECT_EQ(run_record({"record", probe.app.string(), target.value.string()},
                          &headless),
               recording::kExitUsageFailure);
   });
   EXPECT_NE(refused.err.find("pass --force"), std::string::npos);
   {
-    std::ifstream stream(target, std::ios::binary);
+    std::ifstream stream(target.value, std::ios::binary);
     std::ostringstream buffer;
     buffer << stream.rdbuf();
     EXPECT_EQ(buffer.str(), "keep me\n");
   }
   EXPECT_EQ(
-      run_record({"record", probe.app.string(), target.string(), "--force"},
+      run_record({"record", probe.app.string(), target.value.string(),
+                  "--force"},
                  &headless),
       recording::kExitSuccess);
 }
@@ -521,19 +554,25 @@ int dispatch_cli(const std::vector<std::string> &arguments) {
 
 TEST(RecordingAdapterDispatch, RunRecordReplayRoutingReachesTheAdapter) {
   const Probe probe = make_probe();
-  const auto target = unique_temp("avui-recording-adapter", ".record.json");
-  std::filesystem::remove(target);
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  std::filesystem::remove(target.value);
   recording::install_recording_runner(&recording::headless_recording_runner);
   const CapturedOutput routed = capture([&] {
     EXPECT_EQ(dispatch_cli({"run", probe.app.string(), "--record",
-                            target.string()}),
+                            target.value.string()}),
               recording::kExitSuccess);
-    EXPECT_TRUE(std::filesystem::exists(target));
-    // The recording flag set is closed: run-only flags stay usage faults.
+    EXPECT_TRUE(std::filesystem::exists(target.value));
+    // --fps rides the record path through the dispatcher (python parity:
+    // `run CONFIG --record PATH --fps N`); --force confirms the
+    // overwrite of the recording just written.
     EXPECT_EQ(dispatch_cli({"run", probe.app.string(), "--record",
-                            target.string(), "--fps", "30"}),
+                            target.value.string(), "--fps", "30", "--force"}),
+              recording::kExitSuccess);
+    // The replay spellings keep rejecting the run-only flag (exit 2).
+    EXPECT_EQ(dispatch_cli({"run", "--replay", target.value.string(), "--fps",
+                           "30"}),
               recording::kExitUsageFailure);
-    EXPECT_EQ(dispatch_cli({"run", "--replay", target.string()}),
+    EXPECT_EQ(dispatch_cli({"run", "--replay", target.value.string()}),
               recording::kExitSuccess);
   });
   EXPECT_NE(routed.out.find("replay: verified"), std::string::npos);
@@ -654,6 +693,151 @@ TEST(RecordingAdapterScrub, WithoutTerminalInteractiveIsAUsageFault) {
 }
 
 // ---------------------------------------------------------------------------
+// --fps: run/record acceptance, host bounds, replay rejection (python parity)
+// ---------------------------------------------------------------------------
+
+TEST(RecordingAdapterFps, FpsThreadsIntoTheRecordInvocation) {
+  const Probe probe = make_probe();
+  std::vector<std::optional<std::uint32_t>> seen;
+  const recording::RecordingRunner capture_runner =
+      [&](const recording::RecordInvocation &invocation) {
+        seen.push_back(invocation.target_fps);
+        return test_runner(invocation);
+      };
+
+  const TempPath run_target{unique_temp("avui-recording-adapter", ".record.json")};
+  EXPECT_EQ(run_run({"run", probe.app.string(), "--record",
+                     run_target.value.string(), "--fps", "30"},
+                    &capture_runner),
+            recording::kExitSuccess);
+  EXPECT_TRUE(std::filesystem::exists(run_target.value));
+
+  const TempPath record_target{
+      unique_temp("avui-recording-adapter", ".record.json")};
+  EXPECT_EQ(run_record({"record", probe.app.string(),
+                        record_target.value.string(), "--fps", "60"},
+                       &capture_runner),
+            recording::kExitSuccess);
+
+  const TempPath default_target{
+      unique_temp("avui-recording-adapter", ".record.json")};
+  EXPECT_EQ(
+      run_record({"record", probe.app.string(), default_target.value.string()},
+                 &capture_runner),
+      recording::kExitSuccess);
+
+  ASSERT_EQ(seen.size(), 3u);
+  ASSERT_TRUE(seen[0].has_value());
+  EXPECT_EQ(*seen[0], 30u);
+  ASSERT_TRUE(seen[1].has_value());
+  EXPECT_EQ(*seen[1], 60u);
+  EXPECT_FALSE(seen[2].has_value());
+}
+
+TEST(RecordingAdapterFps, BoundsEdgesRecordSuccessfully) {
+  const Probe probe = make_probe();
+  for (const char *edge : {"1", "120"}) {
+    const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+    const CapturedOutput output = capture([&] {
+      EXPECT_EQ(run_record({"record", probe.app.string(),
+                            target.value.string(), "--fps", edge},
+                           &kTestRunner),
+                recording::kExitSuccess);
+    });
+    EXPECT_NE(output.out.find("recording:"), std::string::npos) << edge;
+    EXPECT_TRUE(std::filesystem::exists(target.value)) << edge;
+  }
+}
+
+TEST(RecordingAdapterFps, OutOfBoundsFpsIsAUsageFaultBeforeTheRunner) {
+  const Probe probe = make_probe();
+  bool invoked = false;
+  const recording::RecordingRunner guard_runner =
+      [&](const recording::RecordInvocation &invocation) {
+        invoked = true;
+        return test_runner(invocation);
+      };
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  for (const std::string &bad : {"0", "121", "-5", "fast", "30x", ""}) {
+    const CapturedOutput output = capture([&] {
+      EXPECT_EQ(run_record({"record", probe.app.string(),
+                            target.value.string(), "--fps", bad},
+                           &guard_runner),
+                recording::kExitUsageFailure);
+    });
+    EXPECT_NE(output.err.find("--fps must be an integer in [1, 120]"),
+             std::string::npos)
+        << "value '" << bad << "'";
+  }
+  // The attached --fps=V spelling carries the same fault.
+  const CapturedOutput attached = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          target.value.string(), "--fps=0"},
+                         &guard_runner),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_NE(attached.err.find("--fps must be an integer in [1, 120]"),
+            std::string::npos);
+  EXPECT_FALSE(invoked);
+  EXPECT_FALSE(std::filesystem::exists(target.value));
+}
+
+TEST(RecordingAdapterFps, ReplaySpellingsKeepRejectingFps) {
+  const Probe probe = make_probe();
+  const CapturedOutput standalone = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.recording.string(), "--fps", "30"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_NE(standalone.err.find("unknown flag --fps"), std::string::npos);
+
+  const CapturedOutput run_spelling = capture([&] {
+    EXPECT_EQ(run_run({"run", "--replay", probe.recording.string(), "--fps",
+                       "30"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_NE(run_spelling.err.find("unknown flag --fps"), std::string::npos);
+
+  // The fault fires before the recording is even read.
+  const CapturedOutput missing = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.app.string() + ".absent",
+                           "--fps", "30"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_NE(missing.err.find("unknown flag --fps"), std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
+// Scratch hygiene: the TempPath/TempDir guards remove files on every exit path
+// ---------------------------------------------------------------------------
+
+TEST(RecordingAdapterTempPath, GuardRemovesScratchOnEveryExitPath) {
+  const std::filesystem::path inner_path =
+      unique_temp("avui-recording-adapter", ".unit");
+  {
+    const TempPath inner{inner_path};
+    std::ofstream stream(inner.value, std::ios::binary | std::ios::trunc);
+    stream << "scratch";
+    EXPECT_TRUE(std::filesystem::exists(inner.value));
+  }
+  EXPECT_FALSE(std::filesystem::exists(inner_path));
+
+  // Destruction of a never-created path is a silent no-op.
+  const TempPath absent{unique_temp("avui-recording-adapter", ".unit")};
+
+  const std::filesystem::path dir_path =
+      unique_temp("avui-recording-adapter", ".dir");
+  {
+    const TempDir dir{dir_path};
+    std::filesystem::create_directories(dir.value);
+    std::ofstream stream(dir.value / "f.txt", std::ios::binary |
+                                                     std::ios::trunc);
+    stream << "scratch";
+    EXPECT_TRUE(std::filesystem::exists(dir.value / "f.txt"));
+  }
+  EXPECT_FALSE(std::filesystem::exists(dir_path));
+}
+
+// ---------------------------------------------------------------------------
 // Shared matrix executor (native side of avui.cli-record-replay-matrix/v1)
 // ---------------------------------------------------------------------------
 
@@ -702,6 +886,7 @@ TEST(CliRecordReplayMatrix, EverySharedCaseAgreesWithThePythonExecutor) {
       ("avui-record-replay-matrix-" +
        std::to_string(static_cast<long>(::getpid())));
   std::filesystem::create_directories(base);
+  const TempDir base_guard{base};
 
   const auto config = base / "probe.yaml";
   {

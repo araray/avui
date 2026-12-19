@@ -18,15 +18,18 @@
 #include <avui/config/source.hpp>
 #include <avui/config/validation.hpp>
 #include <avui/persistence/replay.hpp>
+#include <avui/render/pipeline.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/scheduler.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 
 #if !defined(_WIN32)
@@ -141,10 +144,12 @@ struct ParsedArguments {
 
 // Parses the closed flag set of the recording commands. Unknown flags are
 // usage errors (AVUI-CLI-008) — for `run`, the central entry owns them.
+// `--fps` is the run/record frame-rate override; the replay spellings
+// reject it before anything executes (reject_replay_fps).
 ParsedArguments parse_arguments(int argc, char **argv, int offset) {
-  constexpr std::array<const char *, 6> kValuedFlags{
-      "--format", "--replay-mode", "--trust",
-      "--colors", "--record",      "--replay"};
+  constexpr std::array<const char *, 7> kValuedFlags{
+      "--format", "--replay-mode", "--trust", "--colors",
+      "--record", "--replay", "--fps"};
   ParsedArguments parsed;
   for (int index = offset; index < argc; ++index) {
     const std::string argument = argv[index];
@@ -207,6 +212,37 @@ std::string validated_choice(const ParsedArguments &parsed, const char *name,
     usage_fault(std::string("unknown ") + name + " " + *value);
   }
   return *value;
+}
+
+// The `--fps` override of the run/record surface: the same [1, 120] bounds
+// the runtime host enforces against render::PipelineConfig, so a bad value
+// is a usage fault here instead of ever reaching the host (python parity:
+// `target_fps=args.fps`).
+std::optional<std::uint32_t> validated_fps(const ParsedArguments &parsed) {
+  const auto spelling = flag_value(parsed, "--fps");
+  if (!spelling.has_value()) {
+    return std::nullopt;
+  }
+  std::uint32_t value = 0;
+  const char *first = spelling->data();
+  const char *last = first + spelling->size();
+  const auto result = std::from_chars(first, last, value);
+  if (result.ec != std::errc{} || result.ptr != last ||
+      value < render::PipelineConfig::kMinTargetFps ||
+      value > render::PipelineConfig::kMaxTargetFps) {
+    usage_fault("--fps must be an integer in [1, 120]");
+  }
+  return value;
+}
+
+// Replay keeps rejecting the run-only `--fps` override (the python run-flag
+// rejection list of cli_recording.py). Both replay spellings fault before
+// any other validation, exactly as they did before `--fps` joined the
+// parse set.
+void reject_replay_fps(const ParsedArguments &parsed) {
+  if (flag_value(parsed, "--fps").has_value()) {
+    usage_fault("unknown flag --fps");
+  }
 }
 
 bool stdin_is_terminal() {
@@ -469,7 +505,8 @@ std::string first_error_diagnostic(const avui::config::SourceResult &source) {
 // frame, then the shutdown handshake ends it.
 RecordingMetadata headless_record_run(
     const std::filesystem::path &config_path,
-    const std::filesystem::path &recording_path) {
+    const std::filesystem::path &recording_path,
+    const std::optional<std::uint32_t> &target_fps) {
   avui::config::RegistryValidationOptions registry;
   registry.profile_override = "restricted";
   registry.allow_optional_plugin_declarations = true;
@@ -509,6 +546,7 @@ RecordingMetadata headless_record_run(
   host_config.activate_providers = true;
   host_config.persistence_enabled = false;
   host_config.watch_theme = false;
+  host_config.target_fps = target_fps;
   avui::config::DeclarativeRuntimeHost host(*loaded.plan, backend, clock,
                                             host_config);
 
@@ -560,6 +598,7 @@ int record_main(const std::filesystem::path &config,
   const bool force = has_switch(parsed, "--force");
   const std::string output_format =
       validated_choice(parsed, "--format", kFormats, 2, "text");
+  const std::optional<std::uint32_t> fps = validated_fps(parsed);
   confirm_overwrite(recording_path, force);
 
   const RecordingRunner &runner =
@@ -569,7 +608,7 @@ int record_main(const std::filesystem::path &config,
   }
   RecordingMetadata metadata = [&]() -> RecordingMetadata {
     try {
-      return runner(RecordInvocation{config, recording_path});
+      return runner(RecordInvocation{config, recording_path, fps});
     } catch (const RecordingIOError &error) {
       usage_fault("cannot write recording: " + std::string(error.what()));
     } catch (const RecordingError &error) {
@@ -591,7 +630,8 @@ void clear_recording_runner() { installed_runner() = nullptr; }
 
 RecordingMetadata headless_recording_runner(
     const RecordInvocation &invocation) {
-  return headless_record_run(invocation.config, invocation.recording_path);
+  return headless_record_run(invocation.config, invocation.recording_path,
+                            invocation.target_fps);
 }
 
 int record_command(int argc, char **argv, const RecordingRunner *runner) {
@@ -615,6 +655,7 @@ int record_command(int argc, char **argv, const RecordingRunner *runner) {
 int replay_command(int argc, char **argv, const ScrubHooks *hooks) {
   return guarded([&] {
     const ParsedArguments parsed = parse_arguments(argc, argv, 2);
+    reject_replay_fps(parsed);
     if (parsed.positionals.empty()) {
       usage_fault("replay requires an explicit recording PATH");
     }
@@ -631,11 +672,16 @@ int run_recording_command(int argc, char **argv,
                           const ScrubHooks *hooks) {
   return guarded([&] {
     const ParsedArguments parsed = parse_arguments(argc, argv, 2);
+    const auto replay_path = flag_value(parsed, "--replay");
+    const auto record_path = flag_value(parsed, "--record");
+    // The replay spelling rejects `--fps` before the mixing checks so the
+    // fault keeps its exact pre-`--fps` message and precedence.
+    if (replay_path.has_value()) {
+      reject_replay_fps(parsed);
+    }
     if (parsed.positionals.size() > 1) {
       usage_fault("run accepts at most one CONFIG");
     }
-    const auto replay_path = flag_value(parsed, "--replay");
-    const auto record_path = flag_value(parsed, "--record");
     if (replay_path.has_value() && record_path.has_value()) {
       usage_fault("run --replay cannot be combined with --record");
     }

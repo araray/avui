@@ -45,6 +45,8 @@ void print_usage(std::ostream &stream) {
       << "stable commands:\n"
       << "  run CONFIG [flags]       validate, then build and enter the "
          "terminal UI\n"
+      << "                           [--fps N] target frame rate override "
+         "(1..120)\n"
       << "  record CONFIG PATH [--force]\n"
       << "                           capture a recording of CONFIG (exactly\n"
       << "                           `run CONFIG --record PATH`)\n"

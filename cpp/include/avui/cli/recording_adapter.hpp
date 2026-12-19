@@ -41,6 +41,10 @@ inline constexpr int kExitUsageFailure = 2;
 struct RecordInvocation {
   std::filesystem::path config;
   std::filesystem::path recording_path;
+  // Optional `--fps` override of the document's target frame rate,
+  // validated to the host's [1, 120] bounds at the CLI surface. Nullopt
+  // keeps the document's effective_settings.target_fps.
+  std::optional<std::uint32_t> target_fps;
 };
 
 using RecordingRunner = std::function<avui::persistence::RecordingMetadata(
@@ -72,20 +76,21 @@ struct ScrubHooks {
       present;
 };
 
-// `record CONFIG PATH [--force] [--format json|text]` — defined as exactly
-// `run CONFIG --record PATH`. Returns the process exit code.
+// `record CONFIG PATH [--force] [--format json|text] [--fps N]` — defined
+// as exactly `run CONFIG --record PATH`. Returns the process exit code.
 int record_command(int argc, char **argv,
                    const RecordingRunner *runner_override = nullptr);
 
 // `replay PATH [--replay-mode {auto,stored,reconstruct}] [--interactive]
 // [--trust S] [--ascii] [--colors T] [--format json|text]` — defined as
-// exactly `run --replay PATH`.
+// exactly `run --replay PATH`; the run-only `--fps` stays rejected here.
 int replay_command(int argc, char **argv, const ScrubHooks *hooks = nullptr);
 
 // The recording surface of `run`: `run [CONFIG] --record PATH` /
-// `run --replay PATH [replay flags]`. Any other flag of the central run
-// entry is a usage fault here (exit 2); the guard enforces the singular
-// positional/flag contract of Table 8.10 before anything executes.
+// `run --replay PATH [replay flags]`. Of the central run entry's flags,
+// only `--fps` is carried (onto the record path); every other is a usage
+// fault here (exit 2); the guard enforces the singular positional/flag
+// contract of Table 8.10 before anything executes.
 int run_recording_command(int argc, char **argv,
                           const RecordingRunner *runner_override = nullptr,
                           const ScrubHooks *hooks = nullptr);
