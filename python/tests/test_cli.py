@@ -95,6 +95,45 @@ def headless_host_stub(options_seen: list[object]) -> type:
     return Host
 
 
+def faulting_host_stub(expected_exit: int) -> type:
+    """Build a host stand-in that captures startup streams, then faults.
+
+    The run flow's ``finish`` finalizes the recording on every reachable
+    exit, so a host fault raised after frames were captured still writes
+    the partial recording and reaches the metadata report — the seam for
+    the finalized-anyway parity contract across the record/run spellings.
+    A content fault (exit 1) and an environment fault (exit 2) are both
+    reachable this way, so the parity pin covers both exit categories.
+    """
+
+    class Host:
+        def __init__(
+            self,
+            _plan: object,
+            _document: object,
+            _path: Path,
+            options: object,
+            _backend: object = None,
+        ) -> None:
+            self.options = options
+
+        def start(self) -> None:
+            recorder = self.options.recording
+            assert isinstance(recorder, ApplicationRecorder)
+            recorder.capture_capabilities(1, CapabilityProfile())
+            recorder.capture_frame(7, DisplayList(seq=2, size=Size(4, 1)))
+            raise cli.RuntimeHostError(
+                "/runtime/backend",
+                "fault injected mid-capture",
+                environment_error=(expected_exit == 2),
+            )
+
+        def close(self) -> None:
+            return None
+
+    return Host
+
+
 @pytest.mark.parametrize("kind", ["app", "profiles", "lints"])
 def test_schema_emits_exact_published_artifact(
     kind: str, capsys: pytest.CaptureFixture[str]
@@ -758,6 +797,112 @@ def test_record_run_flag_refusals_match_run_spelling_stderr_exactly(
 
     assert record_stderr == run_stderr
     assert record_stderr.startswith("avui: ")
+
+
+def test_record_content_validation_faults_match_run_spelling_stderr_exactly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Content validation failures are the run flow's report, verbatim.
+
+    The common exit-1 path returns from the run flow before the recorder
+    exists, so nothing was captured: Table 8.10 parity makes the record
+    spelling print the same diagnostics as ``run <config> --record
+    PATH`` — no second ``cannot finalize`` line, no metadata report,
+    and no recording file on either spelling.
+    """
+
+    invalid = tmp_path / "invalid.yaml"
+    write_config(invalid, "schema: avui.app/v1\napplication: {}\n")
+    monkeypatch.setenv("TERM", "xterm-256color")
+
+    def host_must_not_construct(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("an invalid document must not construct a host")
+
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", host_must_not_construct)
+    record_target = tmp_path / "recorded.json"
+    run_target = tmp_path / "flagged.json"
+
+    assert main(["record", str(invalid), str(record_target)]) == 1
+    record_captured = capsys.readouterr()
+    assert not record_target.exists()
+
+    assert main(["run", str(invalid), "--record", str(run_target)]) == 1
+    run_captured = capsys.readouterr()
+    assert not run_target.exists()
+
+    assert record_captured.err == run_captured.err
+    assert record_captured.err.startswith(str(invalid))
+    assert "cannot finalize recording" not in record_captured.err
+    assert record_captured.out == ""
+    assert run_captured.out == ""
+
+
+@pytest.mark.parametrize("expected_exit", [1, 2])
+def test_record_and_run_report_a_finalized_capture_identically_on_midrun_faults(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    expected_exit: int,
+) -> None:
+    """A fault after capture still finalizes; both spellings report it alike.
+
+    The run flow's ``finish`` finalizes the recording on every reachable
+    exit, so a host fault that lands after frames were captured still
+    writes the partial recording and prints its metadata report on the
+    run spelling. The record spelling prints the same diagnostics
+    (byte-identical stderr) plus its own renderer's report — the two
+    renderers agree except for the self-referencing recording path — with
+    no extra line, mirroring the exit category exactly. Both exit
+    categories are pinned: a content fault (1) and an environment
+    fault (2).
+    """
+
+    config = tmp_path / "app.yaml"
+    write_config(config, minimal_source())
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setattr(
+        cli, "DeclarativeRuntimeHost", faulting_host_stub(expected_exit)
+    )
+    record_target = tmp_path / "faulted-record.json"
+    run_target = tmp_path / "faulted-run.json"
+
+    assert (
+        main(["record", str(config), str(record_target), "--format", "json"])
+        == expected_exit
+    )
+    record_captured = capsys.readouterr()
+    assert record_target.exists()
+
+    assert (
+        main(
+            [
+                "run",
+                str(config),
+                "--record",
+                str(run_target),
+                "--format",
+                "json",
+            ]
+        )
+        == expected_exit
+    )
+    run_captured = capsys.readouterr()
+    assert run_target.exists()
+
+    assert record_captured.err == run_captured.err
+    assert record_captured.err.startswith("avui: ")
+    record_report = json.loads(record_captured.out)
+    run_report = json.loads(run_captured.out)
+    assert record_report["$schema"] == "avui.record-metadata/v1"
+    assert run_report["$schema"] == "avui.record-metadata/v1"
+    # Each spelling printed its own renderer's JSON rendering of the
+    # finalized metadata; the documents agree on every field except the
+    # self-referencing recording path.
+    record_report.pop("path")
+    run_report.pop("path")
+    assert record_report == run_report
 
 
 def test_replay_and_run_replay_verify_without_loading_config_or_live_sources(

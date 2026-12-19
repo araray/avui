@@ -95,6 +95,21 @@ class RecordingUsageFault(AvuiError):
     default_code = "cli.recording_run_usage_fault"
 
 
+class RecordingContentFault(AvuiError):
+    """The recording run failed with an already-reported content fault.
+
+    The content-fault mirror of :class:`RecordingUsageFault` (Table 8.10
+    parity): the run flow owns content validation and fault reporting for
+    the record command, so its exit-1 failures have already written the
+    exact ``run <config> --record PATH`` diagnostics — and, once the
+    capture reached finalization, the metadata report — and the record
+    command mirrors the exit category without adding a second line or
+    suppressing the report.
+    """
+
+    default_code = "cli.recording_run_content_fault"
+
+
 class RecordingRunnerHook:
     """Explicit installation seam for the interactive recording runner.
 
@@ -473,6 +488,12 @@ def handle_record(
         # message parity with ``run <config> --record PATH``); the record
         # command mirrors only the exit category.
         return EXIT_USAGE_FAILURE
+    except RecordingContentFault:
+        # Content-fault mirror of the silent usage catch: the run flow
+        # already reported the diagnostic — and, when the capture reached
+        # finalization, the metadata report — so the record command
+        # mirrors only the exit category (Table 8.10 content parity).
+        return EXIT_CONTENT_FAILURE
     except RecordingIOError as error:
         return _fault(args, f"cannot write recording: {error}", EXIT_USAGE_FAILURE)
     except RecordingError as error:
@@ -759,6 +780,7 @@ __all__ = [
     "LiveTerminalSession",
     "RecordOptions",
     "ReplayOptions",
+    "RecordingContentFault",
     "RecordingRunner",
     "RecordingRunnerHook",
     "RecordingRunnerNotInstalled",

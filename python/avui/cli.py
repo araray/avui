@@ -56,12 +56,14 @@ from .config import (
 from .cli_migration import configure_migrate_parser, dispatch_config_migrate_command
 from .cli_l10n import translate, write_line
 from .cli_recording import (
+    RecordingContentFault,
     RecordingUsageFault,
     configure_record_parser,
     configure_replay_parser,
     fps_value,
     handle_replay,
     install_recording_runner,
+    write_recording_metadata,
 )
 from .control import current_implementation_capability_profile
 from .control.reload_client import (
@@ -1440,7 +1442,15 @@ def _recording_runner(namespace: argparse.Namespace) -> RecordingMetadata:
     is handed back to the adapter's renderer instead of being written
     twice. Usage faults (exit 2) surface as :class:`RecordingUsageFault`
     so the record command mirrors the run spelling's already-reported
-    diagnostic exactly.
+    diagnostic exactly. Content faults (exit 1) surface as
+    :class:`RecordingContentFault` the same way — and because the run
+    flow's ``finish`` finalizes the capture on every reachable exit, a
+    fault that landed after capture has already printed the metadata
+    report on the run spelling while this runner's sink suppressed it,
+    so the runner renders that report here (with the same renderer and
+    report format the record command uses on success) before mirroring
+    the exit category: both spellings then print the same diagnostics,
+    the same report, and no extra line.
     """
 
     values: dict[str, Any] = {**_RECORD_RUN_DEFAULTS, **vars(namespace)}
@@ -1453,9 +1463,18 @@ def _recording_runner(namespace: argparse.Namespace) -> RecordingMetadata:
     if exit_code == 0 and captured:
         return captured[0]
     if exit_code != 0:
+        if captured:
+            # Validation faults return before the recorder exists, so an
+            # empty capture means the run spelling printed no report
+            # either; a non-empty one means finish finalized the partial
+            # recording and the run spelling printed the report through
+            # finish's else-branch, so render it here before raising.
+            write_recording_metadata(
+                captured[0], getattr(namespace, "format", "text") or "text"
+            )
         if exit_code == 2:
             raise RecordingUsageFault(f"recording run failed (exit {exit_code})")
-        raise RecordingError(f"recording run failed (exit {exit_code})")
+        raise RecordingContentFault(f"recording run failed (exit {exit_code})")
     raise RecordingError("the recording run produced no recording metadata")
 
 

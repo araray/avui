@@ -19,11 +19,14 @@ import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.cli import _recording_runner  # noqa: PLC2701 — test seam
+import avui.cli as cli
 from avui.cli_recording import (
     EXIT_CONTENT_FAILURE,
     EXIT_SUCCESS,
     EXIT_USAGE_FAILURE,
     LiveTerminalSession,
+    RecordingContentFault,
+    RecordingUsageFault,
     configure_record_parser,
     configure_replay_parser,
     handle_record,
@@ -543,6 +546,100 @@ def test_record_headless_overwrite_gate_fails_fast(
     assert code == EXIT_USAGE_FAILURE
     assert "pass --force" in stderr.getvalue()
     assert target.read_text(encoding="utf-8") == "keep me"
+
+
+def test_record_content_fault_mirrors_the_exit_category_silently(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The exit-1 mirror of the silent usage-fault catch (Table 8.10)."""
+
+    def content_fault_runner(_args: argparse.Namespace):
+        raise RecordingContentFault("recording run failed (exit 1)")
+
+    code = handle_record(
+        argparse.Namespace(
+            config=_write_probe_app(tmp_path),
+            record_path=tmp_path / "out.json",
+            force=False,
+        ),
+        runner=content_fault_runner,
+    )
+    assert code == EXIT_CONTENT_FAILURE
+    assert capsys.readouterr().err == ""
+
+
+def test_recording_runner_renders_the_finalized_report_before_the_content_fault(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The runner renders what the run spelling already printed, then faults.
+
+    ``finish`` hands the finalized metadata to the runner's sink on
+    every reachable run exit, so on a content fault the runner renders
+    the report with the record spelling's own renderer and report
+    format — the same handle_record uses on success — before raising
+    the silent mirror fault.
+    """
+
+    app_path = _write_probe_app(tmp_path)
+    metadata = _record_real_run(app_path, tmp_path / "partial.json")
+
+    def faulting_run(run_args: argparse.Namespace) -> int:
+        sink = run_args.recording_metadata_sink
+        assert sink is not None
+        sink(metadata)
+        return 1
+
+    monkeypatch.setattr(cli, "_run", faulting_run)
+    with pytest.raises(RecordingContentFault):
+        _recording_runner(
+            argparse.Namespace(
+                config=app_path,
+                record_path=tmp_path / "out.json",
+                force=True,
+                format="json",
+            )
+        )
+    report = json.loads(capsys.readouterr().out)
+    assert report["$schema"] == "avui.record-metadata/v1"
+    assert report["path"] == str(metadata.path)
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "fault_type"),
+    [(1, RecordingContentFault), (2, RecordingUsageFault)],
+)
+def test_recording_runner_faults_without_a_report_when_nothing_was_captured(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    exit_code: int,
+    fault_type: type[Exception],
+) -> None:
+    """Validation faults never reach the recorder, so no report may appear.
+
+    The refusal-parity guard: when the sink never fired, the run spelling
+    printed no metadata report either, so the runner mirrors the exit
+    category with no output of its own.
+    """
+
+    def run_without_capture(run_args: argparse.Namespace) -> int:
+        assert run_args.recording_metadata_sink is not None
+        return exit_code
+
+    monkeypatch.setattr(cli, "_run", run_without_capture)
+    with pytest.raises(fault_type):
+        _recording_runner(
+            argparse.Namespace(
+                config=_write_probe_app(tmp_path),
+                record_path=tmp_path / "out.json",
+                force=True,
+            )
+        )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
 
 
 # ---------------------------------------------------------------------------
