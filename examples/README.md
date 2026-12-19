@@ -126,6 +126,10 @@ Press `Ctrl-X` to quit any interactive example.
 | [`python/loading_compositions.py`](python/loading_compositions.py) | Busy-display compositions from registered surfaces: single-field StatusBar loading state, container `loading` overlay, and indeterminate ProgressBar |
 | [`python/theme_parade.py`](python/theme_parade.py) | One scene under all ten builtin themes: `StyleEngine.apply_theme_change` re-skins a live tree, `parse_markup` spans re-resolve against each theme's token table, instance-styled labels, gauges, keyed table, StatusBar — byte-identical with the C++ twin against the golden fixture |
 | [`python/color_roundtrip.py`](python/color_roundtrip.py) | ANSI/VT backend over an in-memory transport; SGR color ramps (truecolor/named/indexed), OSC 8 hyperlinks, cursor-visibility probes, markup spans — the VT-bytes-to-cells roundtrip proved against checked-in fixtures |
+| [`python/boot_cinematic.py`](python/boot_cinematic.py) | Scheduler-driven boot screen on one `VirtualClock`: `call_every`/`call_at` animate a ten-entry spinner-catalog grid, three ProgressBar gauges 0→100, a tail-following TextView typewriter log, and an animated loading StatusBar; closes with a reduced-motion freeze frame — byte-identical with the C++ twin against the golden fixture |
+| [`python/focus_timer.py`](python/focus_timer.py) | Deterministic pomodoro: scheduler-driven countdown (ProgressBar + mm:ss label), keyed session table, completion Dialog with DialogAction buttons, stacked NotificationCenter cards, ViewRegistry switch to a stats view — byte-identical with the C++ twin against the golden fixture |
+| [`python/kanban_deck.py`](python/kanban_deck.py) | Three-lane kanban board of markup-tagged cards: `CommandRegistry` registration and invocation drive two cross-lane card moves, lane footers and StatusBar totals update per move, TextView markup tag decorations — byte-identical with the C++ twin against the golden fixture |
+| [`python/million_rows.py`](python/million_rows.py) | One-million-row virtualized grid: custom `Widget.on_paint` over `compute_visible_range`/`visible_rows`/`KeyedScrollAnchor`, index-derived lazy model with per-frame materialization accounting, scripted crawl/jump/settle scroll on the virtual-clock scheduler — byte-identical with the C++ twin against the golden fixture |
 
 Run any script against the source checkout:
 
@@ -150,6 +154,10 @@ PYTHONPATH=python python examples/python/widget_worker_dashboard.py
 PYTHONPATH=python python examples/python/loading_compositions.py
 PYTHONPATH=python python examples/python/theme_parade.py
 PYTHONPATH=python python examples/python/color_roundtrip.py
+PYTHONPATH=python python examples/python/boot_cinematic.py
+PYTHONPATH=python python examples/python/focus_timer.py
+PYTHONPATH=python python examples/python/kanban_deck.py
+PYTHONPATH=python python examples/python/million_rows.py
 ```
 
 ## C++ library examples
@@ -160,6 +168,10 @@ PYTHONPATH=python python examples/python/color_roundtrip.py
 | [`cpp/declarative_host.cpp`](cpp/declarative_host.cpp) | Parsing an in-memory application and driving the embedded declarative runtime host |
 | [`cpp/theme_parade.cpp`](cpp/theme_parade.cpp) | The Python `theme_parade` scene in C++: builtin theme catalog, `StyleEngine` theme swap, markup spans, and byte-identical parade output verified against the golden fixture at startup |
 | [`cpp/color_roundtrip.cpp`](cpp/color_roundtrip.cpp) | Loading the raw VT fixture, projecting it through `avui::testing::VtScreen`, and proving byte-identical visible cells against the Python twin |
+| [`cpp/boot_cinematic.cpp`](cpp/boot_cinematic.cpp) | The Python `boot_cinematic` sequence in C++: scheduler `call_every`/`call_at` over the virtual clock, spinner-catalog grid, ProgressBar gauges, typewriter log, animated StatusBar, reduced-motion freeze — byte-identical output verified against the golden fixture at startup |
+| [`cpp/focus_timer.cpp`](cpp/focus_timer.cpp) | The Python `focus_timer` pomodoro scene in C++: virtual-clock scheduler ticks, keyed table merges, modal Dialog + notification overlays, atomic view switching — output byte-verified against the golden fixture at startup |
+| [`cpp/kanban_deck.cpp`](cpp/kanban_deck.cpp) | The Python `kanban_deck` board in C++: command-driven card moves through `avui::commands::CommandRegistry`, markup tag spans, and byte-identical board frames verified against the golden fixture at startup |
+| [`cpp/million_rows.cpp`](cpp/million_rows.cpp) | The Python `million_rows` scene in C++: a custom `Widget` over the virtualization primitives (`compute_visible_range`, `for_each_visible_row`, `KeyedScrollAnchor`), scripted scroll on the virtual-clock scheduler, and byte-identical output verified against the golden fixture at startup |
 
 Examples build by default through `AVUI_BUILD_EXAMPLES`:
 
@@ -167,11 +179,17 @@ Examples build by default through `AVUI_BUILD_EXAMPLES`:
 scripts/configure.sh
 cmake --build build --target \
   avui-example-headless avui-example-declarative-host \
-  avui-example-theme-parade avui-example-color-roundtrip
+  avui-example-theme-parade avui-example-color-roundtrip \
+  avui-example-boot-cinematic avui-example-focus-timer \
+  avui-example-kanban-deck avui-example-million-rows
 build/cpp/avui-example-headless
 build/cpp/avui-example-declarative-host
 build/cpp/avui-example-theme-parade
 build/cpp/avui-example-color-roundtrip
+build/cpp/avui-example-boot-cinematic
+build/cpp/avui-example-focus-timer
+build/cpp/avui-example-kanban-deck
+build/cpp/avui-example-million-rows
 ```
 
 The C++ binaries and native validation/layout construction of every declarative

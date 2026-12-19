@@ -642,6 +642,34 @@ if(AVUI_BUILD_EXAMPLES)
     target_compile_definitions(avui-example-color-roundtrip PRIVATE
         AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
     avui_set_warnings(avui-example-color-roundtrip)
+
+    add_executable(avui-example-boot-cinematic
+        ../examples/cpp/boot_cinematic.cpp)
+    target_link_libraries(avui-example-boot-cinematic PRIVATE avui_core)
+    target_compile_definitions(avui-example-boot-cinematic PRIVATE
+        AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
+    avui_set_warnings(avui-example-boot-cinematic)
+
+    add_executable(avui-example-focus-timer
+        ../examples/cpp/focus_timer.cpp)
+    target_link_libraries(avui-example-focus-timer PRIVATE avui_core)
+    target_compile_definitions(avui-example-focus-timer PRIVATE
+        AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
+    avui_set_warnings(avui-example-focus-timer)
+
+    add_executable(avui-example-kanban-deck
+        ../examples/cpp/kanban_deck.cpp)
+    target_link_libraries(avui-example-kanban-deck PRIVATE avui_core)
+    target_compile_definitions(avui-example-kanban-deck PRIVATE
+        AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
+    avui_set_warnings(avui-example-kanban-deck)
+
+    add_executable(avui-example-million-rows
+        ../examples/cpp/million_rows.cpp)
+    target_link_libraries(avui-example-million-rows PRIVATE avui_core)
+    target_compile_definitions(avui-example-million-rows PRIVATE
+        AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
+    avui_set_warnings(avui-example-million-rows)
 endif()
 
 # --- avui_testing: the deterministic test harness (AVUI-TEST-041/042) ---
@@ -858,6 +886,14 @@ if(AVUI_BUILD_TESTS)
         add_test(NAME example_cpp_theme_parade COMMAND avui-example-theme-parade)
         add_test(NAME example_cpp_color_roundtrip
                  COMMAND avui-example-color-roundtrip)
+        add_test(NAME example_cpp_boot_cinematic
+                 COMMAND avui-example-boot-cinematic)
+        add_test(NAME example_cpp_focus_timer
+                 COMMAND avui-example-focus-timer)
+        add_test(NAME example_cpp_kanban_deck
+                 COMMAND avui-example-kanban-deck)
+        add_test(NAME example_cpp_million_rows
+                 COMMAND avui-example-million-rows)
         if(TARGET avui-run)
             foreach(example_name IN ITEMS
                     process_monitor

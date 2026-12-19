@@ -1,0 +1,68 @@
+AVUI million rows — one million logical rows, one materialized window
+
+=== rows: top ===
+                                         AVUI million rows — virtualized ledger
++ Ledger — 1000000 logical rows ---------------------------------------------------------------------------------------+
+|                                                                                                                      |
+|       ROW KEY          WGT STATE                                                                                     |
+|         0 row-0000000   0 ready                                                                                      |
+|         1 row-0000001  37 syncing                                                                                    |
+|         2 row-0000002  74 compact                                                                                    |
+|         3 row-0000003 111 repair                                                                                     |
+|         4 row-0000004 148 idle                                                                                       |
+|         5 row-0000005 185 drain                                                                                      |
+|         6 row-0000006 222 audit                                                                                      |
+|         7 row-0000007 259 ready                                                                                      |
+|         8 row-0000008 296 syncing                                                                                    |
+|         9 row-0000009 333 compact                                                                                    |
+|        10 row-0000010 370 repair                                                                                     |
+|        11 row-0000011 407 idle                                                                                       |
+|        12 row-0000012 444 drain                                                                                      |
+|        13 row-0000013 481 audit                                                                                      |
+|        14 row-0000014 518 ready                                                                                      |
+|        15 row-0000015 555 syncing                                                                                    |
+|        16 row-0000016 592 compact                                                                                    |
+|        17 row-0000017 629 repair                                                                                     |
+|        18 row-0000018 666 idle                                                                                       |
+|        19 row-0000019 703 drain                                                                                      |
+|        20 row-0000020 740 audit                                                                                      |
+|        21 row-0000021 777 ready                                                                                      |
+| 22/1000000 rows                                                                                                      |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+million rows 1000000 logical rows · only the window painted                                         headless transaction
+
+=== rows: jump to 999981 ===
+                                         AVUI million rows — virtualized ledger
++ Ledger — 1000000 logical rows ---------------------------------------------------------------------------------------+
+|                                                                                                                      |
+|       ROW KEY          WGT STATE                                                                                     |
+|    999981 row-0999981 627 repair                                                                                     |
+|    999982 row-0999982 664 idle                                                                                       |
+|    999983 row-0999983 701 drain                                                                                      |
+|    999984 row-0999984 738 audit                                                                                      |
+|    999985 row-0999985 775 ready                                                                                      |
+|    999986 row-0999986 812 syncing                                                                                    |
+|    999987 row-0999987 849 compact                                                                                    |
+|    999988 row-0999988 886 repair                                                                                     |
+|    999989 row-0999989 923 idle                                                                                       |
+|    999990 row-0999990 960 drain                                                                                      |
+|    999991 row-0999991   0 audit                                                                                      |
+|    999992 row-0999992  37 ready                                                                                      |
+|    999993 row-0999993  74 syncing                                                                                    |
+|    999994 row-0999994 111 compact                                                                                    |
+|    999995 row-0999995 148 repair                                                                                     |
+|    999996 row-0999996 185 idle                                                                                       |
+|    999997 row-0999997 222 drain                                                                                      |
+|    999998 row-0999998 259 audit                                                                                      |
+|    999999 row-0999999 296 ready                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+| 19/1000000 rows                                                                                                      |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+million rows 1000000 logical rows · only the window painted                                         headless transaction
+
+key stable row=0 key=row-0000000 -> row=999981 key=row-0999981
+materialized 26 of 1000000 rows in 3 ticks

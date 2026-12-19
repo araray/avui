@@ -1,0 +1,129 @@
+AVUI boot cinematic — one virtual clock, ten spinners, three gauges
+
+=== boot t=0 ===
+                          AVUI boot cinematic — one virtual clock, ten spinners, three gauges
+┌ Spinners — builtin catalog ──────────────────┐│┌ Boot progress — gauges 0-100 ───────────────────────────────────────┐
+│                                              │││                                                                     │
+│ dots                 ⠋                       │││ ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░kernel 0░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+│ dots2                ⣾                       │││ ░░░░░░░░░░░░░░░░░░░░░░░░░░░░services 0░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+│ line                 |                       │││ ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░login 0░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+│ line2                ⠂                       │││                                                                     │
+│ pipe                 ┤                       │││                                                                     │
+│ simpleDots           .                       │││                                                                     │
+│ simpleDotsScrolling  .                       ││└─────────────────────────────────────────────────────────────────────┘
+│ arrow                ←                       ││───────────────────────────────────────────────────────────────────────
+│ bouncingBar          [    ]                  ││┌ Boot log — typewriter stream ───────────────────────────────────────┐
+│ toggle               ⊶                       │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+└ registry frame_at · call_every(100 ms) ──────┘│└ append_bytes · follow tail ─────────────────────────────────────────┘
+boot t=0ms ⠋ probing devices                                                                               virtual clock
+
+=== boot t=600 ===
+                          AVUI boot cinematic — one virtual clock, ten spinners, three gauges
+┌ Spinners — builtin catalog ──────────────────┐│┌ Boot progress — gauges 0-100 ───────────────────────────────────────┐
+│                                              │││                                                                     │
+│ dots                 ⠦                       │││ █████████████████████████████kernel 50░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+│ dots2                ⣹                       │││ ████████████████████████████services 50░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+│ line                 \                       │││ █████████████████████████████login 50░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+│ line2                —                       │││                                                                     │
+│ pipe                 ┬                       │││                                                                     │
+│ simpleDots           ..                      │││                                                                     │
+│ simpleDotsScrolling   ..                     ││└─────────────────────────────────────────────────────────────────────┘
+│ arrow                ↓                       ││───────────────────────────────────────────────────────────────────────
+│ bouncingBar          [   =]                  ││┌ Boot log — typewriter stream ───────────────────────────────────────┐
+│ toggle               ⊶                       │││                                                                     │
+│                                              │││ [  0.000] avui: kernel handoff accepted                             │
+│                                              │││ [  0.100] avui: scheduler tick armed (100 ms)                       │
+│                                              │││ [  0.200] core: layout engine online                                │
+│                                              │││ [  0.300] core: widget tree mounted                                 │
+│                                              │││ [  0.400] disk: root filesystem checked                             │
+│                                              │││ [  0.500] disk: 3 volumes replayed                                  │
+│                                              │││ [  0.600] net:   loopbac                                            │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+└ registry frame_at · call_every(100 ms) ──────┘│└ append_bytes · follow tail ─────────────────────────────────────────┘
+boot t=600ms ⠦ probing devices                                                                             virtual clock
+
+=== boot t=1200 ===
+                          AVUI boot cinematic — one virtual clock, ten spinners, three gauges
+┌ Spinners — builtin catalog ──────────────────┐│┌ Boot progress — gauges 0-100 ───────────────────────────────────────┐
+│                                              │││                                                                     │
+│ dots                 ⠹                       │││ ████████████████████████████kernel 100█████████████████████████████ │
+│ dots2                ⡿                       │││ ███████████████████████████services 100████████████████████████████ │
+│ line                 -                       │││ █████████████████████████████login 100█████████████████████████████ │
+│ line2                ⠂                       │││                                                                     │
+│ pipe                 ├                       │││                                                                     │
+│ simpleDots           .                       │││                                                                     │
+│ simpleDotsScrolling  .                       ││└─────────────────────────────────────────────────────────────────────┘
+│ arrow                →                       ││───────────────────────────────────────────────────────────────────────
+│ bouncingBar          [==  ]                  ││┌ Boot log — typewriter stream ───────────────────────────────────────┐
+│ toggle               ⊶                       │││                                                                     │
+│                                              │││ [  0.000] avui: kernel handoff accepted                             │
+│                                              │││ [  0.100] avui: scheduler tick armed (100 ms)                       │
+│                                              │││ [  0.200] core: layout engine online                                │
+│                                              │││ [  0.300] core: widget tree mounted                                 │
+│                                              │││ [  0.400] disk: root filesystem checked                             │
+│                                              │││ [  0.500] disk: 3 volumes replayed                                  │
+│                                              │││ [  0.600] net:   loopback carrier up                                │
+│                                              │││ [  0.700] net:   link-local addresses set                           │
+│                                              │││ [  0.800] avui: spinner catalog registered                          │
+│                                              │││ [  0.900] avui: progress gauges attached                            │
+│                                              │││ [  1.000] avui: boot log streaming                                  │
+│                                              │││ [  1.100] late:  udev replay finished                               │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+└ registry frame_at · call_every(100 ms) ──────┘│└ append_bytes · follow tail ─────────────────────────────────────────┘
+boot t=1200ms ⠹ probing devices                                                                            virtual clock
+
+=== boot t=1300 reduced-motion ===
+                          AVUI boot cinematic — one virtual clock, ten spinners, three gauges
+┌ Spinners — builtin catalog ──────────────────┐│┌ Boot progress — gauges 0-100 ───────────────────────────────────────┐
+│                                              │││                                                                     │
+│ dots                 ⠋                       │││ ████████████████████████████kernel 100█████████████████████████████ │
+│ dots2                ⣾                       │││ ███████████████████████████services 100████████████████████████████ │
+│ line                 |                       │││ █████████████████████████████login 100█████████████████████████████ │
+│ line2                ⠂                       │││                                                                     │
+│ pipe                 ┤                       │││                                                                     │
+│ simpleDots           .                       │││                                                                     │
+│ simpleDotsScrolling  .                       ││└─────────────────────────────────────────────────────────────────────┘
+│ arrow                ←                       ││───────────────────────────────────────────────────────────────────────
+│ bouncingBar          [    ]                  ││┌ Boot log — typewriter stream ───────────────────────────────────────┐
+│ toggle               ⊶                       │││                                                                     │
+│                                              │││ [  0.000] avui: kernel handoff accepted                             │
+│                                              │││ [  0.100] avui: scheduler tick armed (100 ms)                       │
+│                                              │││ [  0.200] core: layout engine online                                │
+│                                              │││ [  0.300] core: widget tree mounted                                 │
+│                                              │││ [  0.400] disk: root filesystem checked                             │
+│                                              │││ [  0.500] disk: 3 volumes replayed                                  │
+│                                              │││ [  0.600] net:   loopback carrier up                                │
+│                                              │││ [  0.700] net:   link-local addresses set                           │
+│                                              │││ [  0.800] avui: spinner catalog registered                          │
+│                                              │││ [  0.900] avui: progress gauges attached                            │
+│                                              │││ [  1.000] avui: boot log streaming                                  │
+│                                              │││ [  1.100] late:  udev replay finished                               │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+│                                              │││                                                                     │
+└ registry frame_at · call_every(100 ms) ──────┘│└ append_bytes · follow tail ─────────────────────────────────────────┘
+boot t=1200ms ⠋ probing devices                                                                            virtual clock

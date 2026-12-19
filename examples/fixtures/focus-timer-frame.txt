@@ -1,0 +1,97 @@
+AVUI focus timer — a pomodoro queue on the virtual clock
+
+=== timer: running ===
+                                           AVUI focus timer — pomodoro queue
+┌ Focus — pomodoro countdown ─────────────────────────────────────────┐│┌ Sessions — keyed queue ──────────────────────┐
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││ session kind  length status                  │
+│                                10:00                                │││ 1       work  25:00  running                 │
+│ █████████████████████████elapsed 00:15:00░░░░░░░░░░░░░░░░░░░░░░░░░░ │││ 2       break 05:00  pending                 │
+│                        work · session 1 of 4                        │││ 3       work  25:00  pending                 │
+│                                                                     │││ 4       break 05:00  pending                 │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└──────────────────────────────────────────────┘
+timer session 1/4 · work                                               Space pause · Ctrl-N next · S stats · Ctrl-X quit
+
+=== timer: completion ===
+                                           AVUI focus timer — pomodoro que+ Session 1 complete: 25:00 of focus logged
+┌ Focus — pomodoro countdown ─────────────────────────────────────────┐│┌ i Queue advanced: Session 2 armed: break 05:00
+│                                                                     │││ ! Posture check: Stretch before the break
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                           Focus session complete           sion kind  length status                  │
+│                                05:00      Session 1 logged 25:00 of focus.      work  25:00  done                    │
+│ ░░░░░░░░░░░░░░░░░░░░░░░░░elapsed 00:00:00 Start the 5:00 break now?             break 05:00  running                 │
+│                       break · session 2 o [Stop]     [Skip]     [Start]         work  25:00  pending                 │
+│                                                                     │││ 4       break 05:00  pending                 │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└──────────────────────────────────────────────┘
+timer session 2/4 · break                                              Space pause · Ctrl-N next · S stats · Ctrl-X quit
+
+=== timer: stats ===
+                                           AVUI focus timer — pomodoro queue
+┌ Stats — focus today ─────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                sessions completed: 1                                                 │
+│                                                  focus minutes: 25                                                   │
+│                                                   break minutes: 0                                                   │
+│                                                 next up: break 05:00                                                 │
+│ █████████████████████████████░░░░░░░░░░░░░░░░░░░focus today 00:25:00░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+stats session 2/4 · break                                              Space pause · Ctrl-N next · S stats · Ctrl-X quit
