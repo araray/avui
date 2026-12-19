@@ -660,6 +660,83 @@ def test_parser_builders_match_the_option_models() -> None:
             record_parser.parse_args(["app.yaml", "out.json", "--fps", bad])
         assert fps_exc.value.code == 2
 
+    # The full capture-compatible run surface parses with the run-flag
+    # helper's own dests, so the recording runner forwards the namespace
+    # into the run flow untouched (Table 8.10 single contract).
+    rich_record_args = record_parser.parse_args(
+        [
+            "app.yaml",
+            "out.json",
+            "--set",
+            "answer=42",
+            "--no-shell",
+            "--profile",
+            "core",
+            "--trust",
+            "trusted",
+            "--strict",
+            "--strict-stdio",
+            "--theme",
+            "night",
+            "--state",
+            "state.json",
+            "--no-persist",
+            "--plugin-path",
+            "plugins",
+            "--hardened-plugins",
+            "--ascii",
+            "--crash-report",
+            "crash.json",
+            "--export-diagnostics",
+            "diagnostics.json",
+            "--colors",
+            "256",
+        ]
+    )
+    assert rich_record_args.assignments == ["answer=42"]
+    assert rich_record_args.no_shell is True
+    assert rich_record_args.profile == "core"
+    assert rich_record_args.trust == "trusted"
+    assert rich_record_args.strict is True
+    assert rich_record_args.strict_stdio is True
+    assert rich_record_args.theme == "night"
+    assert rich_record_args.state == Path("state.json")
+    assert rich_record_args.no_persist is True
+    assert rich_record_args.plugin_paths == [Path("plugins")]
+    assert rich_record_args.hardened_plugins is True
+    assert rich_record_args.ascii is True
+    assert rich_record_args.crash_report == Path("crash.json")
+    assert rich_record_args.export_diagnostics == Path("diagnostics.json")
+    assert rich_record_args.colors == "256"
+    bare_record_args = record_parser.parse_args(["app.yaml", "out.json"])
+    for dest, default in (
+        ("assignments", []),
+        ("no_shell", False),
+        ("profile", None),
+        ("trust", None),
+        ("strict", False),
+        ("strict_stdio", False),
+        ("fps", None),
+        ("theme", None),
+        ("state", None),
+        ("no_persist", False),
+        ("plugin_paths", []),
+        ("hardened_plugins", False),
+        ("ascii", False),
+        ("render_once", False),
+        ("safe_mode", False),
+        ("crash_report", None),
+        ("export_diagnostics", None),
+        ("colors", "auto"),
+        ("output_format", "text"),
+    ):
+        assert getattr(bare_record_args, dest) == default, dest
+    with pytest.raises(SystemExit) as mutex_exc:
+        record_parser.parse_args(
+            ["app.yaml", "out.json", "--render-once", "--safe-mode"]
+        )
+    assert mutex_exc.value.code == 2
+
 
 def test_replay_command_rejects_document_argument() -> None:
     replay_parser = argparse.ArgumentParser(prog="replay")

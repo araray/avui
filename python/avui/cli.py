@@ -56,6 +56,7 @@ from .config import (
 from .cli_migration import configure_migrate_parser, dispatch_config_migrate_command
 from .cli_l10n import translate, write_line
 from .cli_recording import (
+    RecordingUsageFault,
     configure_record_parser,
     configure_replay_parser,
     fps_value,
@@ -1436,7 +1437,10 @@ def _recording_runner(namespace: argparse.Namespace) -> RecordingMetadata:
     The recording command is defined as exactly ``run CONFIG --record PATH``
     (Table 8.10); the capture itself stays the central run path, which owns
     terminal acquisition and the recorder lifecycle. The finalized metadata
-    is handed back to the adapter's renderer instead of being written twice.
+    is handed back to the adapter's renderer instead of being written
+    twice. Usage faults (exit 2) surface as :class:`RecordingUsageFault`
+    so the record command mirrors the run spelling's already-reported
+    diagnostic exactly.
     """
 
     values: dict[str, Any] = {**_RECORD_RUN_DEFAULTS, **vars(namespace)}
@@ -1450,7 +1454,7 @@ def _recording_runner(namespace: argparse.Namespace) -> RecordingMetadata:
         return captured[0]
     if exit_code != 0:
         if exit_code == 2:
-            raise RecordingIOError(f"recording run failed (exit {exit_code})")
+            raise RecordingUsageFault(f"recording run failed (exit {exit_code})")
         raise RecordingError(f"recording run failed (exit {exit_code})")
     raise RecordingError("the recording run produced no recording metadata")
 

@@ -82,6 +82,19 @@ class RecordingRunnerNotInstalled(AvuiError):
     )
 
 
+class RecordingUsageFault(AvuiError):
+    """The recording run failed with an already-reported usage fault.
+
+    Table 8.10 makes the positional and flag spellings one contract, so the
+    run flow owns usage validation for the record command: its exit-2
+    refusals have already written the exact ``run <config> --record PATH``
+    diagnostic, and the record command mirrors the exit category without
+    adding a second line.
+    """
+
+    default_code = "cli.recording_run_usage_fault"
+
+
 class RecordingRunnerHook:
     """Explicit installation seam for the interactive recording runner.
 
@@ -272,10 +285,15 @@ def configure_record_parser(parser: argparse.ArgumentParser) -> None:
     """Option model of the ``record`` command (Table 8.10/8.11).
 
     ``record`` is defined as exactly ``run <config> --record PATH``, so the
-    capture-relevant run flag ``--fps`` surfaces here too, sharing the
-    1..120 bounds with the run spelling. The remaining ``run`` flags
-    (``--theme``, ``--state``, ``--no-persist``, ``--set``, ...) stay
-    owned by the integrator's run-flag helper.
+    command carries the full run flag surface itself: every flag that
+    composes with capture is declared here with the same dest, type, and
+    default as the integrator's run-flag helper, and the recording runner
+    forwards the parsed namespace into the run flow untouched.
+    ``--render-once``/``--safe-mode`` are recognized here and rejected by
+    the run flow's shared recording check, so the refusal is identical
+    across spellings, message for message. ``--record``/``--replay`` stay
+    owned by the positional spelling (Table 8.11); ``--format`` feeds the
+    record metadata report rather than the run report.
     """
 
     parser.add_argument("config", type=Path, metavar="CONFIG")
@@ -291,7 +309,54 @@ def configure_record_parser(parser: argparse.ArgumentParser) -> None:
         type=fps_value,
         help="target frame rate for the capture (1..120, as run --fps)",
     )
-    parser.set_defaults(handler=handle_record, record=None, replay=None)
+    parser.add_argument(
+        "--set",
+        dest="assignments",
+        metavar="KEY=VALUE",
+        action="append",
+        default=[],
+    )
+    parser.add_argument("--no-shell", action="store_true")
+    parser.add_argument("--profile")
+    parser.add_argument(
+        "--trust",
+        choices=[item.value for item in TrustStance],
+        default=None,
+    )
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument(
+        "--strict-stdio",
+        action="store_true",
+        help="fail on stdout/stderr writes while the terminal is active",
+    )
+    parser.add_argument("--theme")
+    parser.add_argument("--state", type=Path)
+    parser.add_argument("--no-persist", action="store_true")
+    parser.add_argument(
+        "--plugin-path",
+        dest="plugin_paths",
+        type=Path,
+        action="append",
+        default=[],
+    )
+    parser.add_argument("--hardened-plugins", action="store_true")
+    parser.add_argument("--ascii", action="store_true")
+    execution = parser.add_mutually_exclusive_group()
+    execution.add_argument("--render-once", action="store_true")
+    execution.add_argument("--safe-mode", action="store_true")
+    parser.add_argument("--crash-report", type=Path)
+    parser.add_argument("--export-diagnostics", type=Path)
+    parser.add_argument(
+        "--colors",
+        choices=("auto", "truecolor", "256", "16", "8", "mono"),
+        default="auto",
+    )
+    parser.set_defaults(
+        handler=handle_record,
+        record=None,
+        replay=None,
+        output_format="text",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -403,6 +468,11 @@ def handle_record(
         return overwrite_code
     try:
         metadata = _RECORDING_RUNNER.resolve(runner)(args)
+    except RecordingUsageFault:
+        # The run flow already reported its usage fault verbatim (Table 8.10
+        # message parity with ``run <config> --record PATH``); the record
+        # command mirrors only the exit category.
+        return EXIT_USAGE_FAILURE
     except RecordingIOError as error:
         return _fault(args, f"cannot write recording: {error}", EXIT_USAGE_FAILURE)
     except RecordingError as error:
@@ -692,6 +762,7 @@ __all__ = [
     "RecordingRunner",
     "RecordingRunnerHook",
     "RecordingRunnerNotInstalled",
+    "RecordingUsageFault",
     "TerminalSession",
     "TRUST_STANCES",
     "add_run_recording_flags",

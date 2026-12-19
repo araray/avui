@@ -591,9 +591,30 @@ def test_record_command_and_run_flag_are_exact_equivalent_machine_surfaces(
     write_config(config, minimal_source())
     monkeypatch.setenv("TERM", "xterm-256color")
 
-    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", headless_host_stub([]))
+    options_seen: list[object] = []
+    monkeypatch.setattr(
+        cli, "DeclarativeRuntimeHost", headless_host_stub(options_seen)
+    )
     positional = tmp_path / "positional.json"
     flagged = tmp_path / "flagged.json"
+    state = tmp_path / "runtime-state.json"
+    # Table 8.10: `record` is exactly `run --record`, so the full
+    # capture-compatible run surface rides on both spellings and reaches
+    # the same RuntimeHostConfig fields.
+    capture_flags = [
+        "--fps",
+        "45",
+        "--theme",
+        "night",
+        "--state",
+        str(state),
+        "--set",
+        "answer=42",
+        "--no-persist",
+        "--ascii",
+        "--colors",
+        "256",
+    ]
 
     assert (
         main(
@@ -603,6 +624,7 @@ def test_record_command_and_run_flag_are_exact_equivalent_machine_surfaces(
                 str(positional),
                 "--format",
                 "json",
+                *capture_flags,
             ]
         )
         == 0
@@ -626,6 +648,7 @@ def test_record_command_and_run_flag_are_exact_equivalent_machine_surfaces(
                 str(flagged),
                 "--format",
                 "json",
+                *capture_flags,
             ]
         )
         == 0
@@ -635,6 +658,14 @@ def test_record_command_and_run_flag_are_exact_equivalent_machine_surfaces(
     positional_document = json.loads(positional.read_text(encoding="utf-8"))
     flagged_document = json.loads(flagged.read_text(encoding="utf-8"))
     assert positional_document == flagged_document
+    assert len(options_seen) == 2
+    for options in options_seen:
+        assert options.target_fps == 45
+        assert options.theme == "night"
+        assert options.state_path == state
+        assert options.persistence_enabled is False
+        assert options.force_ascii is True
+        assert options.colors == "256"
 
 
 def test_record_and_run_accept_fps_with_shared_bounds(
@@ -689,6 +720,44 @@ def test_record_and_run_accept_fps_with_shared_bounds(
             with pytest.raises(SystemExit) as exit_error:
                 main(argv)
             assert exit_error.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "incompatible",
+    [
+        ["--render-once"],
+        ["--safe-mode"],
+        ["--crash-report", "crash.json"],
+    ],
+)
+def test_record_run_flag_refusals_match_run_spelling_stderr_exactly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    incompatible: list[str],
+) -> None:
+    """Recognized run flags are rejected by the shared run check, verbatim.
+
+    Table 8.10 makes the spellings one contract: ``record CONFIG PATH
+    <flag>`` exits 2 with the exact stderr text of ``run CONFIG --record
+    PATH <flag>`` — the message comes from the run flow's own check, and
+    the record command adds no second diagnostic line.
+    """
+
+    config = tmp_path / "app.yaml"
+    write_config(config, minimal_source())
+    monkeypatch.setenv("TERM", "xterm-256color")
+    target = tmp_path / "refused.json"
+
+    assert main(["record", str(config), str(target), *incompatible]) == 2
+    record_stderr = capsys.readouterr().err
+    assert not target.exists()
+
+    assert main(["run", str(config), "--record", str(target), *incompatible]) == 2
+    run_stderr = capsys.readouterr().err
+
+    assert record_stderr == run_stderr
+    assert record_stderr.startswith("avui: ")
 
 
 def test_replay_and_run_replay_verify_without_loading_config_or_live_sources(
