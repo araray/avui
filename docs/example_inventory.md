@@ -31,15 +31,16 @@ spec chapter/family so T1 can do exact per-ID accounting later.
 
 | Gallery part | Count | Files | Registered verification |
 |---|---|---|---|
-| Declarative documents | 7 | `examples/hello.yaml` + 6 dashboards in `examples/declarative/` | `python/tests/test_examples.py` (schema validate + composition guarantees); native CTest `example_declarative_*` (explain-layout) when `avui-run` is built |
-| Python programs | 15 scripts + 1 example-local package | `examples/python/*.py`, `examples/python/avui_worker_example/` | `python/tests/test_examples.py` runs every script as a clean-subprocess consumer |
-| C++ programs | 2 | `examples/cpp/headless_backend.cpp`, `examples/cpp/declarative_host.cpp` | CTest `example_cpp_headless`, `example_cpp_declarative_host` (built by default, `AVUI_BUILD_EXAMPLES=ON`) |
+| Declarative documents | 8 | `examples/hello.yaml` + 7 dashboards in `examples/declarative/` | `python/tests/test_examples.py` (schema validate + composition guarantees); native CTest `example_declarative_*` (explain-layout) when `avui-run` is built |
+| Python programs | 28 scripts + 1 example-local package | `examples/python/*.py`, `examples/python/avui_worker_example/` | `python/tests/test_examples.py` runs every script as a clean-subprocess consumer |
+| C++ programs | 12 | `examples/cpp/*.cpp` | CTest `example_cpp_*` (built by default, `AVUI_BUILD_EXAMPLES=ON`) |
 
-All 24 gallery units (7 declarative documents, 15 Python scripts, 2 C++
+All 48 gallery units (8 declarative documents, 28 Python scripts, 12 C++
 programs; the `avui_worker_example` package is exercised through its two
 consuming scripts) were executed headlessly on this machine during this audit
-(section 9). One environment-bound path (`avui record`, which requires a real
-TTY) is documented as such rather than silently skipped.
+(section 9). The CLI `record`/`replay` paths now run terminal-free in
+both runtimes (headless capture per ADR-0003 §6); interactive scrub is the
+one path that still acquires a terminal, and it is documented as such.
 
 ## 2. Declarative gallery
 
@@ -82,7 +83,7 @@ file-12/file-03 CLI families; T1 does exact per-ID splits.
 
 Run form (verified): `PYTHONPATH=python python examples/python/<script>.py`
 from the repository root, or installed-package form via the example tests.
-All 15 scripts run headlessly and exit 0 (section 9). Every script imports
+All 28 scripts run headlessly and exit 0 (section 9). Every script imports
 only the public `avui` package plus the example-local `avui_worker_example`
 package (section 8.2).
 
@@ -143,10 +144,10 @@ owner that must assemble the full application. Coverage verdicts:
 | 2 | Log viewer | Partial | `live_stream.yaml` (stream model, append/upsert, bounded drop-oldest buffers, follow TextView, multi-provider fan-out) | C++ program; regex filtering with budgets; virtualization at log scale; export surface; AC-SEC export-scope handling | R1 |
 | 3 | Admin console | Absent | `command_registry.py` (command plane only); widget library `form_controls`/`dialog` exist unexercised by examples | Both language programs: forms, dialogs, confirmations, keymaps, focus scopes | R2 |
 | 4 | Process viewer | Partial | `process_monitor.yaml` (keyed Table with row selection/pinning); `provider_table_app.py` (provider→Table binding) | C++ program; interactive sorting/filtering; slow-probe cancellation; selection stability under refresh is implied by keyed models but not demonstrated under sort/filter streams | R1 |
-| 5 | Declarative dashboard | Strong | All 7 declarative documents + both runners (`avui-run`, `avui` CLI) covering run/validate/explain-layout/safe-mode/render-once and trust postures | One canonical per-app document + fixture recording + scenario-family declaration; `record`/`replay` not yet exercised by any example (TTY-bound today) | R1 |
+| 5 | Declarative dashboard | Strong | All 8 declarative documents + both runners (`avui-run`, `avui` CLI) covering run/validate/explain-layout/safe-mode/render-once and trust postures | One canonical per-app document + fixture recording + scenario-family declaration; `record`/`replay` are now terminal-free in both runtimes (headless capture) but not yet exercised by any example | R1 |
 | 6 | Hybrid application | Partial | `declarative_host.cpp` (embedded host, static provider); `runtime_event_channels.py` (declarative host + code-side channels, providers inactive) | Code-registered widgets/providers composed into a declarative shell; controlled plugin discovery; both languages in one app shape | R2 |
 | 7 | Custom widget/plugin | Partial | `tag_queries.py` (custom Widget subclass, property, derived tag); `widget_worker_dashboard.py` (widget-worker contract, qualified names, lane-2) | Full widget contract example (registry metadata, schema participation, DI scopes, persistence, headless golden) in both languages | R2 |
-| 8 | Headless test suite | Partial | `headless_backend.py`/`.cpp` (single transactional frame); CLI `--render-once`; `avui record`/`replay` commands exist (TTY-bound) | Golden display-list comparison, record/replay as an application-testing *tool* example; C++ and Python parity-shaped suite | R2 |
+| 8 | Headless test suite | Partial | `headless_backend.py`/`.cpp` (single transactional frame); CLI `--render-once`; `avui record`/`replay` commands exist and run terminal-free (headless capture) | Golden display-list comparison, record/replay as an application-testing *tool* example; C++ and Python parity-shaped suite | R2 |
 | 9 | Agent chat harness | Absent | Widgets exist in both runtimes (`avui/widgets/agent_transcript.py`, `agent_composer.py`; C++ `agent_transcript.hpp`, `agent_composer.hpp`) — unexercised by examples | Both language programs: streamed transcript, composer, cancellation chord, session persistence (staged-1.0) | R3 |
 | 10 | Interactive REPL | Absent (surface-level partial) | `operations_palette.py` (Python palette, typed invocation, approvals); `choice_surfaces`/`operations_palette` widgets in both runtimes | REPL loop/profile composition, adapters; C++ program; staged-profile declaration | R3 |
 | 11 | Approval flow | Partial | `operations_palette.py` (ApprovalRegistry, scoped allow, audit correlation, redaction, withdraw-on-shutdown semantics visible through the policy) | Dedicated example for the approval *overlay* lifecycle (`agent_approval` widget unexercised), grants, timeout/revoke, AC-12 fixture shape; C++ program | R3 |
@@ -217,10 +218,12 @@ Rules distilled from the batch card and Table 16.14 acceptance rows:
 
 ### 8.1 Verified API hygiene
 
-- **Python**: all 15 scripts import only the top-level public `avui` package
+- **Python**: all 28 scripts import only the top-level public `avui` package
   (modules `avui`, `avui.backend`, `avui.commands`, `avui.config`,
-  `avui.control`, `avui.core`, `avui.data`, `avui.events`, `avui.focus`,
-  `avui.layout`, `avui.render`, `avui.runtime`, `avui.tags`, `avui.widget`,
+  `avui.control`, `avui.core`, `avui.data`, `avui.doctor`, `avui.events`,
+  `avui.focus`, `avui.layout`, `avui.messages`, `avui.observability`,
+  `avui.plugins`, `avui.render`, `avui.runtime`, `avui.style`,
+  `avui.tags`, `avui.testing`, `avui.text`, `avui.widget`,
   `avui.widgets`) plus the example-local `avui_worker_example` sibling
   package (resolved via the script directory on `sys.path`; ships inside
   `examples/python/`, not inside the library). No script manipulates
@@ -266,6 +269,9 @@ Rules distilled from the batch card and Table 16.14 acceptance rows:
    "Eleven Python and two C++ consumer examples" — the tree now holds 15
    Python scripts (14 README-indexed) plus the `avui_worker_example` package
    and 2 C++ programs. Owner: integrator when updating the matrix (T1/I07).
+   **Resolved in two steps:** Wave F consolidated the README index, and the
+   Wave H defect pass updated the matrix row — it now counts twenty-eight
+   Python and twelve C++ consumer examples, matching §1 of this inventory.
 4. **`avui record` cannot run without a TTY** (this audit: exit 2 with a
    structured `BackendError — initialize: input and output must both be
    terminals` and a written crash report; a recording header file was still
@@ -273,6 +279,13 @@ Rules distilled from the batch card and Table 16.14 acceptance rows:
    and R2 headless-suite examples should plan for a PTY harness (as S1/S4
    scenarios do) or library-level record/replay, and the D1 guide must not
    present `record` as runnable from a pipe.
+   **Resolved (Wave H):** `record`, `run --record`, and `run --replay` now
+   complete with no TTY in both CLIs — headless capture per ADR-0003 §6
+   (VirtualClock + HeadlessBackend in-memory run, restricted trust, frame
+   observer, settle loop), with overwrite without `--force` under no TTY
+   exiting 2 on the structured `pass --force` diagnostic instead of writing
+   partial artifacts; interactive scrub remains the only terminal-acquiring
+   path.
 5. **Environment note, not a defect**: on this host the worktree files are
    group-writable (mount option), so `avui validate --trust trusted` emits an
    `AVC-SECURITY-FILE-PERMISSION` warning for every gallery file. The warning
@@ -326,7 +339,7 @@ done                                          # all six: exit 0, valid JSON (mir
 
 ## 10. Known limitations of this inventory
 
-- Interactive live runs of the six dashboards (real `ps`/`df`/`git` output)
+- Interactive live runs of the seven dashboards (real `ps`/`df`/`git` output)
   were not driven to completion in a PTY during this audit; their headless
   paths (validate/explain-layout/safe-mode/render-once) were, in both
   runners, and the Python example suite exercises the full gallery
