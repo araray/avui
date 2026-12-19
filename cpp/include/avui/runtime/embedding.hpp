@@ -194,6 +194,12 @@ public:
     Runtime& operator=(const Runtime&) = delete;
 
     const RuntimeOptions& options() const noexcept { return options_; }
+    // Writer-thread-only by contract: the returned reference is naked
+    // against the rebirth window (app_ is momentarily empty while
+    // ensure_live_application() swaps the lifecycle), so foreign-thread
+    // callers must go through post_to_ui()/spawn_worker() or
+    // ensure_live_application() instead. Every in-repo caller runs on the
+    // writer thread (terminal acquisition, replay drain, session teardown).
     Application& application() noexcept { return *app_; }
     // The live application, reborn when the current lifecycle is dead: a
     // TERMINATED or FAILED lifecycle (release() ends TERMINATED) is replaced
@@ -202,11 +208,13 @@ public:
     // scope, one observability note is emitted, and the per-runtime loop
     // budget resets with the fresh lifecycle; a live lifecycle
     // (CREATED…STOPPING) is returned unchanged. Runs on the UI-writer
-    // thread during terminal acquisition; the brief replacement window is not
-    // synchronized against foreign post_to_ui()/spawn_worker() callers, so a
-    // host re-acquiring a released runtime must keep them away from the
-    // re-acquire (the same serialization avui_runtime_drain already
-    // requires).
+    // thread during terminal acquisition. The reset->emplace replacement
+    // window is serialized by app_gate_: foreign post_to_ui() /
+    // request_shutdown() / spawn_worker() callers either see a live
+    // application, land on the reborn one (the optional storage address is
+    // stable, so a pre-rebirth queue capture stays valid), or fail with
+    // the structured runtime.rebirth_in_progress error — a foreign
+    // dereference of the empty optional is no longer possible.
     Application& ensure_live_application();
     Clock& clock() noexcept { return *clock_; }
 
@@ -238,7 +246,10 @@ public:
     RuntimeCycle run_loop_once();
 
     // Thread-safe shutdown request entering queue lane 0 (emergency slot);
-    // never makes the calling thread a terminal writer.
+    // never makes the calling thread a terminal writer. A request racing
+    // the rebirth window of a re-acquisition fails with the structured
+    // avui::Error (runtime.rebirth_in_progress) instead of touching the
+    // empty storage.
     PostResult request_shutdown(std::string reason);
 
     // --- Cross-thread handoff (AVUI-CPP-020/022) ---
@@ -246,7 +257,10 @@ public:
     // The ONLY foreign-thread path into UI state. Bounded by the Table 4.7
     // lane capacities; the explicit overflow policy is surfaced as the
     // PostResult (Rejected/Coalesced/OverflowCollapsed) plus the queue
-    // counters — posting never blocks and never grows unboundedly.
+    // counters — posting never blocks and never grows unboundedly. A post
+    // racing the rebirth window of a re-acquisition fails with the
+    // structured avui::Error (runtime.rebirth_in_progress) instead of
+    // touching the empty storage.
     PostResult post_to_ui(std::function<void()> fn,
                           Lane lane = Lane::Provider,
                           std::string coalesce_key = {});
@@ -260,7 +274,11 @@ public:
     // to queue lane 2 and therefore always runs on the UI writer, never on
     // the worker. Task exceptions are contained into WorkerOutcome::error.
     // Throws avui::Error (runtime.worker_saturated, retry_safe) when the
-    // bounded submission queue is full — it never blocks the caller.
+    // bounded submission queue is full — it never blocks the caller — or
+    // (runtime.rebirth_in_progress) when the queue capture races the
+    // rebirth window. A completion that itself races rebirth is dropped
+    // and its worker forgotten: the reborn application neither knows nor
+    // needs a pre-rebirth worker's completion.
     WorkerHandle spawn_worker(WorkerTask task,
                               WorkerCompletion completion = {});
 
@@ -295,6 +313,15 @@ private:
     SystemClock owned_clock_;
     Clock* clock_;
     std::optional<Application> app_;
+    // Rebirth gate (deadlock-isolated): serializes foreign-thread
+    // dereferences of app_ (post_to_ui, request_shutdown, the
+    // spawn_worker queue capture, worker completion posts) against the
+    // writer-thread reset+emplace window in ensure_live_application().
+    // Held only across reset+emplace and short queue().post() calls; it is
+    // acquired with no other runtime mutex held and released before
+    // workers_mutex_/worker_lifetime_mutex_ is taken, so no lock cycle can
+    // form. Only nesting: app_gate_ -> Queue::mutex_ (a leaf).
+    mutable std::mutex app_gate_;
 
     mutable std::mutex state_mutex_;
     std::thread::id writer_thread_;

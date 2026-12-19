@@ -1,7 +1,8 @@
 // Stable native embedding API — explicit RuntimeOptions DI, side-effect-free
 // construction, public run_loop/run_loop_once/post_to_ui/spawn_worker
-// semantics, single-writer affinity, foreign-thread handoff, and lifecycle
-// rebirth for re-acquisition after release (AVUI-CPP-016/017/020/021/022).
+// semantics, single-writer affinity, foreign-thread handoff, lifecycle rebirth
+// for re-acquisition after release, and the cross-thread rebirth-gate race
+// bounds (AVUI-CPP-016/017/020/021/022).
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -292,6 +293,140 @@ TEST(EmbeddingRuntime, EnsureLiveApplicationRebirthsDeadLifecycle) {
     avui::TerminalSession second(runtime, fixture.terminal_options());
     EXPECT_EQ(runtime.application().state(), avui::AppState::RUNNING);
     EXPECT_EQ(&runtime.ensure_live_application(), &runtime.application());
+}
+
+// --- Rebirth gate: foreign-thread entry points vs. the rebirth window ---
+
+// Baseline: the rebirth gate must not disturb the common live-app
+// handoff — a plain foreign thread posts to the live application and the
+// host drain delivers it on the host thread.
+TEST(EmbeddingRuntime, PostToUiFromForeignThreadOnLiveApp) {
+    avui::Runtime runtime;
+    std::atomic<bool> ran{false};
+    std::thread foreign([&] {
+        EXPECT_EQ(runtime.post_to_ui([&] { ran.store(true); }),
+                  PostResult::Accepted);
+    });
+    foreign.join();
+    EXPECT_EQ(runtime.application().drain(4), 1u);
+    EXPECT_TRUE(ran.load());
+}
+
+// Bounded stress of the rebirth gate: four foreign threads post_to_ui in a
+// tight loop while the host thread runs 50 acquire/release cycles — every
+// acquisition rebirths the TERMINATED lifecycle inside
+// TerminalSession::acquire. Each post must land on a live application
+// (Accepted), be explicitly rejected (backpressure or shutdown
+// admission), or — when it loses the race to the reset<->emplace
+// window — fail with the structured runtime.rebirth_in_progress error.
+// Outcomes are counted per thread and merged after join, so the
+// pass/fail verdict is deterministic.
+TEST(EmbeddingRuntime, PostToUiRacingRebirthIsBoundedAndStructured) {
+    HeadlessFixture fixture;
+    avui::Runtime runtime(fixture.options);
+
+    // One full lifecycle so release() ends it TERMINATED; every
+    // acquisition below then rebirths.
+    {
+        avui::TerminalSession first(runtime, fixture.terminal_options());
+        ASSERT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+    }
+    ASSERT_EQ(runtime.application().state(), avui::AppState::TERMINATED);
+
+    struct Tally {
+        std::size_t attempts = 0;
+        std::size_t accepted = 0;
+        std::size_t rejected = 0;
+        std::size_t rebirth_errors = 0;
+        std::vector<std::string> unexpected;
+    };
+
+    std::atomic<bool> stop{false};
+    std::mutex merge_mutex;
+    Tally total;
+    constexpr int kPosterThreads = 4;
+    std::vector<std::thread> posters;
+    posters.reserve(kPosterThreads);
+    for (int i = 0; i < kPosterThreads; ++i) {
+        posters.emplace_back([&] {
+            Tally local;
+            while (!stop.load(std::memory_order_relaxed)) {
+                ++local.attempts;
+                try {
+                    const PostResult result = runtime.post_to_ui([] {});
+                    switch (result) {
+                    case PostResult::Accepted:
+                        ++local.accepted;
+                        break;
+                    case PostResult::Rejected:
+                        ++local.rejected;
+                        break;
+                    default:
+                        local.unexpected.push_back(
+                            "post result " +
+                            std::to_string(static_cast<int>(result)));
+                        break;
+                    }
+                } catch (const Error& error) {
+                    if (error.code() != "runtime.rebirth_in_progress") {
+                        local.unexpected.push_back(error.code());
+                        continue;
+                    }
+                    ++local.rebirth_errors;
+                    // The structured shape of the new error is part of the
+                    // contract: Runtime category, Application scope, and
+                    // the operation in the context.
+                    if (error.category() != ErrorCategory::Runtime) {
+                        local.unexpected.push_back(
+                            "rebirth error category");
+                    }
+                    if (error.scope() != avui::ErrorScope::Application) {
+                        local.unexpected.push_back("rebirth error scope");
+                    }
+                    if (error.context().value("operation",
+                                              std::string()) !=
+                        "post_to_ui") {
+                        local.unexpected.push_back(
+                            "rebirth error operation context");
+                    }
+                } catch (...) {
+                    local.unexpected.push_back("non-error exception");
+                }
+            }
+            std::lock_guard<std::mutex> lock(merge_mutex);
+            total.attempts += local.attempts;
+            total.accepted += local.accepted;
+            total.rejected += local.rejected;
+            total.rebirth_errors += local.rebirth_errors;
+            total.unexpected.insert(total.unexpected.end(),
+                                     local.unexpected.begin(),
+                                     local.unexpected.end());
+        });
+    }
+
+    // 50 rebirth cycles on the host thread: each acquisition rebirths the
+    // dead lifecycle, each release ends TERMINATED again for the next one.
+    for (int cycle = 0; cycle < 50; ++cycle) {
+        avui::TerminalSession session(runtime, fixture.terminal_options());
+        ASSERT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+    }
+    stop.store(true);
+    for (std::thread& poster : posters) {
+        poster.join();
+    }
+
+    std::string unexpected_report;
+    for (const std::string& entry : total.unexpected) {
+        unexpected_report += entry + "; ";
+    }
+    EXPECT_TRUE(total.unexpected.empty()) << unexpected_report;
+    // No attempt may vanish: every post landed, was rejected, or failed
+    // with the rebirth-race error — and never a crash.
+    EXPECT_GT(total.attempts, 0u);
+    EXPECT_EQ(total.attempts,
+              total.accepted + total.rejected + total.rebirth_errors);
+    // The gate never breaks the live handoff: posts landed throughout.
+    EXPECT_GT(total.accepted, 0u);
 }
 
 TEST(EmbeddingRuntime, WorkerCompletionRunsOnWriterThread) {

@@ -20,6 +20,22 @@ std::string bounded_worker_error(const char* what) {
     return message;
 }
 
+// A foreign-thread entry point that lost the race against the writer-thread
+// rebirth in ensure_live_application(): between app_.reset() and
+// app_.emplace() the optional is empty, so the dereference is refused as
+// a structured error instead of being undefined behavior. The window is
+// transient — the caller may retry once the re-acquisition completes.
+[[noreturn]] void throw_rebirth_in_progress(const char* operation) {
+    Error::Options options;
+    options.code = "runtime.rebirth_in_progress";
+    options.category = ErrorCategory::Runtime;
+    options.scope = ErrorScope::Application;
+    options.context = {{"operation", operation}};
+    throw Error(std::string("avui::Runtime::") + operation +
+                    " raced the application rebirth window",
+                options);
+}
+
 } // namespace
 
 void RuntimeOptions::validate() const {
@@ -87,13 +103,30 @@ Application& Runtime::ensure_live_application() {
     // fresh one.
     const std::string app_id = options_.app_id;
     worker_scope_cleanup_ = 0;
-    app_.reset();
-    app_.emplace(app_id, *clock_);
+    {
+        // The rebirth gate closes the reset<->emplace window against
+        // foreign post_to_ui()/request_shutdown()/worker-completion
+        // posters: those paths touch app_ only while holding app_gate_, so
+        // they observe the old application, throw
+        // runtime.rebirth_in_progress, or land on the reborn one — never
+        // the empty optional. The Application ctor never calls back into
+        // Runtime (it only wires members and stores lambdas capturing the
+        // Application's own this), so the gate spans reset+emplace with
+        // no re-entry risk.
+        std::lock_guard<std::mutex> gate(app_gate_);
+        app_.reset();
+        app_.emplace(app_id, *clock_);
+        // A fresh lifecycle gets a fresh loop budget (AVUI-CPP-020); safe
+        // because rebirth runs on the writer thread, never inside a live
+        // loop, and the loop drivers are writer-thread only — the gate
+        // keeps even a foreign reader from observing the mid-rebirth state.
+        loop_completed_ = false;
+    }
+    // app_ presence changes only on this (writer) thread, which is right
+    // here, so the re-arm and the rebirth note run outside the gate on the
+    // reborn application.
     worker_scope_cleanup_ = app_->root_scope().on_cleanup(
         [this] { cancel_all_workers(); });
-    // A fresh lifecycle gets a fresh loop budget (AVUI-CPP-020); safe
-    // because rebirth runs on the writer thread, never inside a live loop.
-    loop_completed_ = false;
     log(observability::LogCategory::Lifecycle, observability::LogLevel::Info,
         "application lifecycle reborn for re-acquisition");
     return *app_;
@@ -262,6 +295,13 @@ PostResult Runtime::request_shutdown(std::string reason) {
     message.lane = Lane::Lifecycle;
     message.coalesce_key = "application-shutdown";
     message.emergency = true;
+    // Under the rebirth gate: the dereference and the bounded post are
+    // serialized against ensure_live_application(), so a foreign caller
+    // never touches the empty optional between reset and emplace.
+    std::lock_guard<std::mutex> gate(app_gate_);
+    if (!app_.has_value()) {
+        throw_rebirth_in_progress("request_shutdown");
+    }
     Application* application = &*app_;
     message.fn = [application, reason = std::move(reason)]() mutable {
         application->run_shutdown(std::move(reason));
@@ -279,6 +319,13 @@ PostResult Runtime::post_to_ui(std::function<void()> fn, Lane lane,
     message.lane = lane;
     message.coalesce_key = std::move(coalesce_key);
     message.fn = std::move(fn);
+    // Under the rebirth gate for the same reason as request_shutdown();
+    // queue().post is a bounded enqueue+notify that never re-enters the
+    // runtime, so the gate is held only briefly.
+    std::lock_guard<std::mutex> gate(app_gate_);
+    if (!app_.has_value()) {
+        throw_rebirth_in_progress("post_to_ui");
+    }
     return app_->queue().post(std::move(message));
 }
 
@@ -320,7 +367,30 @@ WorkerHandle Runtime::spawn_worker(WorkerTask task,
         workers_.emplace(id, state);
     }
 
-    Queue* queue = &app_->queue();
+    bool raced_rebirth = false;
+    Queue* queue = nullptr;
+    {
+        // Capture under the rebirth gate so the pointer is never taken from
+        // the empty optional. The storage address is stable across
+        // rebirths (the optional re-occupies in place), so a queue
+        // captured before a later rebirth points at the reborn
+        // application's queue — the desired semantic; the completion
+        // path below re-checks presence under the gate before posting.
+        // workers_mutex_ was released above before the gate is taken: the
+        // lock order never nests the two.
+        std::lock_guard<std::mutex> gate(app_gate_);
+        if (app_.has_value()) {
+            queue = &app_->queue();
+        } else {
+            raced_rebirth = true;
+        }
+    }
+    if (raced_rebirth) {
+        // Undo the registration above; the submission never happened. Both
+        // outside app_gate_ so workers_mutex_ is never nested with it.
+        forget_worker(id);
+        throw_rebirth_in_progress("spawn_worker");
+    }
     const bool submitted = executor.try_submit(
         [this, state, id, queue, task = std::move(task),
          completion = std::move(completion)]() mutable {
@@ -369,7 +439,27 @@ WorkerHandle Runtime::spawn_worker(WorkerTask task,
                     forget_worker(id);
                     completion(outcome);
                 };
-                if (queue->post(std::move(message)) == PostResult::Rejected) {
+                // The captured queue address is stable across rebirths,
+                // but touching the queue while app_ is empty between
+                // reset() and emplace() is undefined. Post only while a
+                // live application occupies the storage; a completion
+                // racing rebirth is dropped and forgotten below — the
+                // reborn app neither knows nor needs a pre-rebirth
+                // worker's completion (the bounded, counted drop path).
+                // Lock order: app_gate_ is acquired here with no runtime
+                // mutex held, and forget_worker (workers_mutex_) runs after
+                // its release — app_gate_ never nests inside
+                // workers_mutex_/worker_lifetime_mutex_ critical sections
+                // or vice versa.
+                bool posted = false;
+                {
+                    std::lock_guard<std::mutex> gate(app_gate_);
+                    if (app_.has_value()) {
+                        posted = queue->post(std::move(message)) !=
+                                 PostResult::Rejected;
+                    }
+                }
+                if (!posted) {
                     forget_worker(id);
                 }
             } else {
@@ -403,7 +493,20 @@ void Runtime::log(observability::LogCategory category,
         record.category = category;
         record.level = level;
         record.timestamp_ms = clock_->now_ms();
-        record.sequence = app_->next_sequence();
+        {
+            // The rebirth gate serializes the next_sequence() read against
+            // the reset+emplace window in ensure_live_application(); a
+            // log() racing that window drops the record instead of
+            // dereferencing the empty optional — the sink is best-effort
+            // by contract (AVUI-CPP-016). The gate is released before
+            // the host sink runs, so even a re-entrant sink cannot
+            // deadlock, and no log() call site holds the gate already.
+            std::lock_guard<std::mutex> gate(app_gate_);
+            if (!app_.has_value()) {
+                return;
+            }
+            record.sequence = app_->next_sequence();
+        }
         record.message = observability::prepare_message(message);
         sink(record);
     } catch (...) {
