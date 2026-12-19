@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 import json
@@ -15,6 +15,7 @@ from avui.data import (
     BindingDeclaration,
     BindingEngine,
     BindingError,
+    ColumnMeta,
     JsonValue,
     ModelRegistry,
     PropertyAdapter,
@@ -446,8 +447,12 @@ def _binding_table_columns(value: JsonValue, table: Table) -> list[TableColumnSp
     raw = _binding_array(value, "table.columns")
     if raw:
         return [_binding_table_column(item, index) for index, item in enumerate(raw)]
+    lazy_model = table.lazy_model
+    model_columns: Sequence[ColumnMeta] = (
+        lazy_model.columns if lazy_model is not None else table.model.columns
+    )
     columns: list[TableColumnSpec] = []
-    for meta in table.model.columns:
+    for meta in model_columns:
         try:
             width = parse_length(meta.width_policy)
         except UnitError:

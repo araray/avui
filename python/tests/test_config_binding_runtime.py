@@ -21,7 +21,15 @@ from avui.config import (
     instantiate_widget_forest,
     load_fully_validated_app,
 )
-from avui.data import BindingError, IngestResult, MergePolicy, ObjectModel, StreamModel
+from avui.data import (
+    BindingError,
+    ColumnMeta,
+    IngestResult,
+    MergePolicy,
+    ObjectModel,
+    StreamModel,
+    TableModel,
+)
 from avui.layout import Axis, DockEdge, Length
 from avui.runtime import Application, VirtualClock
 from avui.widget import PropertyAssignStatus
@@ -33,10 +41,12 @@ from avui.widgets import (
     ScrollView,
     Stack,
     Table,
+    TableColumnSpec,
     TableNulls,
     TableSortDirection,
     TextView,
 )
+from avui.widgets.table import LazyTableModel
 
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -93,6 +103,7 @@ def test_constructs_every_checked_declarative_application() -> None:
         "git_activity.yaml": 3,
         "hello.yaml": 1,
         "live_stream.yaml": 6,
+        "morning_briefing.yaml": 9,
         "process_monitor.yaml": 4,
         "user_accounts.yaml": 3,
     }
@@ -415,3 +426,85 @@ def test_construction_preserves_binding_and_cleanup_failures(
     providers.close()
     forest.close()
     models.close()
+
+
+def _derived_column_tuples(
+    columns: list[TableColumnSpec],
+) -> list[tuple[object, ...]]:
+    return [
+        (
+            column.key,
+            column.header,
+            column.type,
+            column.width,
+            column.hidden,
+            column.sortable,
+            column.filterable,
+        )
+        for column in columns
+    ]
+
+
+def test_table_columns_binding_derives_from_lazy_model_metadata() -> None:
+    lazy_model = LazyTableModel(
+        "lazy-jobs",
+        "id",
+        (
+            ColumnMeta("id", "int", "cells(3)"),
+            ColumnMeta("name", "string", "bogus-width", header="Display"),
+            ColumnMeta(
+                "status",
+                "string",
+                "cells(10)",
+                hidden=True,
+                sortable=False,
+                filterable=False,
+            ),
+        ),
+        6,
+        lambda row: {"id": row, "name": f"job-{row}", "status": "running"},
+        lambda row: row,
+    )
+    table = Table(model=lazy_model, id="lazy-jobs-table")
+    assert table.lazy_model is lazy_model
+
+    derived = binding_runtime_module._binding_table_columns([], table)
+
+    assert _derived_column_tuples(derived) == [
+        ("id", "id", "int", Length.cells(3), False, True, True),
+        ("name", "Display", "string", Length.auto(), False, True, True),
+        ("status", "status", "string", Length.cells(10), True, False, False),
+    ]
+    table.set_columns(derived)
+    assert [column.key for column in table.columns] == ["id", "name", "status"]
+
+
+def test_table_columns_binding_derives_from_eager_model_metadata() -> None:
+    model = TableModel(
+        "jobs",
+        "id",
+        (
+            ColumnMeta("id", "int", "cells(3)"),
+            ColumnMeta("name", "string", "bogus-width", header="Display"),
+            ColumnMeta(
+                "status",
+                "string",
+                "cells(10)",
+                hidden=True,
+                sortable=False,
+                filterable=False,
+            ),
+        ),
+    )
+    table = Table(model=model, id="jobs-table")
+    assert table.lazy_model is None
+
+    derived = binding_runtime_module._binding_table_columns([], table)
+
+    assert _derived_column_tuples(derived) == [
+        ("id", "id", "int", Length.cells(3), False, True, True),
+        ("name", "Display", "string", Length.auto(), False, True, True),
+        ("status", "status", "string", Length.cells(10), True, False, False),
+    ]
+    table.set_columns(derived)
+    assert [column.key for column in table.columns] == ["id", "name", "status"]

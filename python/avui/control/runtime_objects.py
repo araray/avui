@@ -1120,14 +1120,26 @@ class RuntimeControlObjectResolver:
         widget = self._tree.find(address.chain[-1][1])
         if widget is None or widget.address != presentation:
             raise ControlObjectResolverError("export presentation is not live")
-        if isinstance(widget, Table) and widget.model is model:
-            return ExportDataset(
-                tuple(
-                    deepcopy(widget.model._record_ref(index))
-                    for index in widget.index_vector
-                ),
-                tuple(column.key for column in widget.columns if not column.hidden),
-            )
+        if isinstance(widget, Table):
+            lazy_model = widget.lazy_model
+            if lazy_model is model or (
+                lazy_model is None and widget.model is model
+            ):
+                return ExportDataset(
+                    tuple(
+                        deepcopy(
+                            lazy_model.record_at(index)
+                            if lazy_model is not None
+                            else widget.model._record_ref(index)
+                        )
+                        for index in widget.index_vector
+                    ),
+                    tuple(
+                        column.key
+                        for column in widget.columns
+                        if not column.hidden
+                    ),
+                )
         if isinstance(widget, ListView) and widget.model is model:
             return ExportDataset(
                 tuple(widget.model.at(index) for index in widget.index_vector)

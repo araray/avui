@@ -99,6 +99,7 @@ from avui.widgets import (
     TextWrap,
     TreeView,
 )
+from avui.widgets.table import LazyTableModel
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -361,6 +362,83 @@ def test_model_export_writes_all_and_visible_projections_with_audit(
     )
     assert export_audit.target == model.address
     assert export_audit.status == "succeeded"
+
+
+def test_model_export_writes_visible_window_for_lazy_table(
+    runtime: RuntimeFixture, tmp_path: Path
+) -> None:
+    model = runtime.models.add(
+        LazyTableModel(
+            "lazy-jobs",
+            "id",
+            (
+                ColumnMeta("id", "int"),
+                ColumnMeta("name", "string"),
+                ColumnMeta("status", "string"),
+            ),
+            6,
+            lambda row: {
+                "id": row + 1,
+                "name": f"job-{row + 1}",
+                "status": "running" if row % 2 == 0 else "done",
+            },
+            lambda row: row + 1,
+            lambda key: (
+                key - 1 if isinstance(key, int) and 1 <= key <= 6 else None
+            ),
+        )
+    )
+    table = Table(WidgetConfig("lazy-jobs-table", type_name="table"), model)
+    runtime.tree.mount_root(table)
+    runtime.application.queue.drain(4096)
+
+    destination = tmp_path / "lazy-visible.json"
+    completed = Event()
+    outcomes: list[ControlOutcome] = []
+
+    def finish(outcome: ControlOutcome) -> None:
+        outcomes.append(outcome)
+        completed.set()
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "model.export",
+            model.address,
+            {
+                "format": "json",
+                "destination": str(destination),
+                "scope": "export-what-I-see",
+                "force": False,
+                "presentation": table.address,
+            },
+            identifier="export-lazy-visible",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        finish,
+    )
+    runtime.application.queue.drain(4096)
+    assert completed.wait(5)
+    outcome = outcomes[0]
+    assert outcome.ok
+    assert outcome.result is not None
+    assert outcome.result["rowCount"] == 6
+    assert json.loads(destination.read_text(encoding="utf-8")) == [
+        {
+            "id": index,
+            "name": f"job-{index}",
+            "status": "running" if index % 2 == 1 else "done",
+        }
+        for index in range(1, 7)
+    ]
+    lazy_audit = next(
+        record
+        for record in runtime.audit.records
+        if record.trace_id == "trace-export-lazy-visible"
+        and record.event == "data.export"
+    )
+    assert lazy_audit.target == model.address
+    assert lazy_audit.status == "succeeded"
 
 
 def test_model_export_rejects_ambiguous_visible_scope(
