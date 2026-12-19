@@ -59,6 +59,7 @@ from .persistence.recording import (
     load_recording,
     replay_recording,
 )
+from .render.pipeline import PipelineConfig
 
 EXIT_SUCCESS = 0
 EXIT_CONTENT_FAILURE = 1
@@ -249,12 +250,32 @@ def configure_replay_parser(parser: argparse.ArgumentParser) -> None:
     parser.set_defaults(handler=handle_replay)
 
 
+def fps_value(text: str) -> int:
+    """Argparse type for the ``--fps`` flag on both spellings.
+
+    ``record`` is exactly ``run <config> --record PATH`` (Table 8.10), so
+    both spellings share the 1..120 bounds and fault at the parser (exit 2,
+    AVUI-CLI-003) on an out-of-range value — matching the native CLI's
+    ``validated_fps`` surface check instead of failing late in the host.
+    """
+
+    value = int(text)
+    if not PipelineConfig.MIN_TARGET_FPS <= value <= PipelineConfig.MAX_TARGET_FPS:
+        raise argparse.ArgumentTypeError(
+            "target fps must be in range "
+            f"{PipelineConfig.MIN_TARGET_FPS}..{PipelineConfig.MAX_TARGET_FPS}"
+        )
+    return value
+
+
 def configure_record_parser(parser: argparse.ArgumentParser) -> None:
     """Option model of the ``record`` command (Table 8.10/8.11).
 
-    The shared ``run`` flags (``--theme``, ``--state``, ``--no-persist``,
-    ``--fps``, ``--set``, ...) stay owned by the integrator's run-flag helper;
-    ``record`` is defined as exactly ``run <config> --record PATH``.
+    ``record`` is defined as exactly ``run <config> --record PATH``, so the
+    capture-relevant run flag ``--fps`` surfaces here too, sharing the
+    1..120 bounds with the run spelling. The remaining ``run`` flags
+    (``--theme``, ``--state``, ``--no-persist``, ``--set``, ...) stay
+    owned by the integrator's run-flag helper.
     """
 
     parser.add_argument("config", type=Path, metavar="CONFIG")
@@ -265,6 +286,11 @@ def configure_record_parser(parser: argparse.ArgumentParser) -> None:
         help="confirm overwriting an existing recording target",
     )
     parser.add_argument("--format", choices=["text", "json"], default="text")
+    parser.add_argument(
+        "--fps",
+        type=fps_value,
+        help="target frame rate for the capture (1..120, as run --fps)",
+    )
     parser.set_defaults(handler=handle_record, record=None, replay=None)
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -20,6 +21,7 @@ from avui.config_schema import published_schema_text
 from avui.core import Size
 from avui.persistence import ApplicationRecorder
 from avui.render import DisplayList
+from avui.runtime import AppState
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -36,6 +38,61 @@ def minimal_source(extra: str = "") -> str:
         "application: {name: Demo, id: com.example.demo, profile: core}\n"
         f"{extra}"
     )
+
+
+def headless_host_stub(options_seen: list[object]) -> type:
+    """Build a host stand-in satisfying the asyncio headless-drive protocol.
+
+    The headless capture path drives ``host.start()``, bounded settle
+    pumps, ``session.run_cycle()`` to quiet, and a shutdown handshake;
+    the stub captures the canonical startup streams so the finalized
+    recording is non-empty and byte-comparable across spellings.
+    """
+
+    class Host:
+        def __init__(
+            self,
+            _plan: object,
+            _document: object,
+            _path: Path,
+            options: object,
+            _backend: object = None,
+        ) -> None:
+            options_seen.append(options)
+            self.options = options
+            self._state = AppState.RUNNING
+
+        def start(self) -> None:
+            recorder = self.options.recording
+            assert isinstance(recorder, ApplicationRecorder)
+            recorder.capture_capabilities(1, CapabilityProfile())
+            recorder.capture_frame(7, DisplayList(seq=2, size=Size(4, 1)))
+
+        def close(self) -> None:
+            return None
+
+        @property
+        def application(self) -> Host:
+            return self
+
+        @property
+        def session(self) -> Host:
+            return self
+
+        @property
+        def state(self) -> AppState:
+            return self._state
+
+        def drain(self, _bound: int) -> int:
+            return 0
+
+        def run_cycle(self) -> argparse.Namespace:
+            return argparse.Namespace(did_work=False)
+
+        def request_shutdown(self, _reason: str) -> None:
+            self._state = AppState.TERMINATED
+
+    return Host
 
 
 @pytest.mark.parametrize("kind", ["app", "profiles", "lints"])
@@ -534,25 +591,7 @@ def test_record_command_and_run_flag_are_exact_equivalent_machine_surfaces(
     write_config(config, minimal_source())
     monkeypatch.setenv("TERM", "xterm-256color")
 
-    class Host:
-        def __init__(
-            self, _plan: object, _document: object, _path: Path, options: object
-        ) -> None:
-            self.options = options
-
-        def __enter__(self) -> Host:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            return None
-
-        def run(self) -> None:
-            recorder = self.options.recording
-            assert isinstance(recorder, ApplicationRecorder)
-            recorder.capture_capabilities(1, CapabilityProfile())
-            recorder.capture_frame(7, DisplayList(seq=2, size=Size(4, 1)))
-
-    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", Host)
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", headless_host_stub([]))
     positional = tmp_path / "positional.json"
     flagged = tmp_path / "flagged.json"
 
@@ -596,6 +635,60 @@ def test_record_command_and_run_flag_are_exact_equivalent_machine_surfaces(
     positional_document = json.loads(positional.read_text(encoding="utf-8"))
     flagged_document = json.loads(flagged.read_text(encoding="utf-8"))
     assert positional_document == flagged_document
+
+
+def test_record_and_run_accept_fps_with_shared_bounds(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = tmp_path / "app.yaml"
+    write_config(config, minimal_source())
+    monkeypatch.setenv("TERM", "xterm-256color")
+
+    options_seen: list[object] = []
+    monkeypatch.setattr(
+        cli, "DeclarativeRuntimeHost", headless_host_stub(options_seen)
+    )
+    # Table 8.10: `record` is exactly `run --record`, so both spellings
+    # accept --fps and plumb the same host target_fps.
+    assert (
+        main(
+            ["record", str(config), str(tmp_path / "positional.json"), "--fps", "45"]
+        )
+        == 0
+    )
+    assert (
+        main(
+            [
+                "run",
+                str(config),
+                "--record",
+                str(tmp_path / "flagged.json"),
+                "--fps",
+                "45",
+            ]
+        )
+        == 0
+    )
+    assert [options.target_fps for options in options_seen] == [45, 45]
+
+    # Out-of-range values fault at the parser on both spellings (exit 2),
+    # matching the native CLI's validated_fps surface check.
+    for bad in ("0", "121"):
+        for argv in (
+            ["record", str(config), str(tmp_path / "unused.json"), "--fps", bad],
+            [
+                "run",
+                str(config),
+                "--record",
+                str(tmp_path / "unused.json"),
+                "--fps",
+                bad,
+            ],
+        ):
+            with pytest.raises(SystemExit) as exit_error:
+                main(argv)
+            assert exit_error.value.code == 2
 
 
 def test_replay_and_run_replay_verify_without_loading_config_or_live_sources(
@@ -684,10 +777,12 @@ def test_record_replay_validation_usage_and_environment_exit_codes(
     assert main(["run", "--replay", str(corrupt), "--theme", "night"]) == 2
     assert "accepts only replay PATH" in capsys.readouterr().err
 
+    # AVUI-BCK-010: a dumb terminal records headlessly (startup streams
+    # only) instead of faulting on interactive acquisition.
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", headless_host_stub([]))
     monkeypatch.setenv("TERM", "dumb")
-    assert main(["record", str(valid_config), str(output)]) == 2
-    assert "requires an interactive terminal" in capsys.readouterr().err
-    assert not output.exists()
+    assert main(["record", str(valid_config), str(output)]) == 0
+    assert output.exists()
 
 
 def test_run_loads_selected_repl_adapter_before_host_and_degrades_on_failure(

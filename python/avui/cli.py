@@ -58,6 +58,7 @@ from .cli_l10n import translate, write_line
 from .cli_recording import (
     configure_record_parser,
     configure_replay_parser,
+    fps_value,
     handle_replay,
     install_recording_runner,
 )
@@ -2079,7 +2080,7 @@ def _add_run_flags(
         action="store_true",
         help="fail on stdout/stderr writes while the terminal is active",
     )
-    parser.add_argument("--fps", type=int)
+    parser.add_argument("--fps", type=fps_value)
     parser.add_argument("--theme")
     parser.add_argument("--state", type=Path)
     parser.add_argument("--no-persist", action="store_true")

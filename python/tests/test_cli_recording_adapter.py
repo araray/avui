@@ -653,6 +653,12 @@ def test_parser_builders_match_the_option_models() -> None:
     assert record_args.config == Path("app.yaml")
     assert record_args.record_path == Path("out.json")
     assert record_args.force is True
+    fps_args = record_parser.parse_args(["app.yaml", "out.json", "--fps", "45"])
+    assert fps_args.fps == 45
+    for bad in ("0", "121"):
+        with pytest.raises(SystemExit) as fps_exc:
+            record_parser.parse_args(["app.yaml", "out.json", "--fps", bad])
+        assert fps_exc.value.code == 2
 
 
 def test_replay_command_rejects_document_argument() -> None:
