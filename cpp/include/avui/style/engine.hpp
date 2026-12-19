@@ -127,7 +127,7 @@ public:
                                       const tags::TaggableNode& node,
                                       std::shared_ptr<const CompiledTheme> theme,
                                       DamageSet* damage = nullptr);
-    // The global theme's token vocabulary (markup consumers, STY-012).
+    // The global theme's token vocabulary (markup consumers, STY-009).
     const TokenTable& tokens() const noexcept { return theme_.tokens; }
 
     // Capability-gated glyph set of the current theme (AVUI-STY-006).

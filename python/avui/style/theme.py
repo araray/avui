@@ -865,7 +865,7 @@ class CompiledTheme:
     indicators: tuple[StateIndicator, ...]
     glyph_sets: tuple[GlyphSet, ...]
     requested_glyph_set: GlyphSetKind
-    # Semantic token definitions the theme compiled against (AVUI-STY-012):
+    # Semantic token definitions the theme compiled against (AVUI-STY-009):
     # markup consumers and future token-dependent surfaces read the active
     # theme's vocabulary through this table.
     tokens: TokenTable = field(default_factory=TokenTable)

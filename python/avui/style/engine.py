@@ -108,7 +108,7 @@ class StyleEngine:
 
     @property
     def tokens(self) -> TokenTable:
-        """The global theme's token vocabulary (markup consumers, STY-012)."""
+        """The global theme's token vocabulary (markup consumers, STY-009)."""
         return self._theme.tokens
 
     @property

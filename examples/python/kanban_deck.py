@@ -4,7 +4,7 @@ The workflow showpiece of the example gallery: a static three-lane board
 (todo / doing / done) where every lane is a titled ``Frame`` whose card
 slots are bordered mini-panels, and every card carries markup-colored
 tags — ``parse_markup`` against the active theme's token table
-(AVUI-STY-012), projected to TextView line decorations exactly like
+(AVUI-STY-009), projected to TextView line decorations exactly like
 ``theme_parade``'s swatch panel. Card moves never touch the widget
 tree directly: a registered ``board.move_card`` command (typed argument
 schema, application-tier handler, AVUI-CMD-001) mutates the lane

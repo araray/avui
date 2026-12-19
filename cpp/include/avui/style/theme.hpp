@@ -237,7 +237,7 @@ struct CompiledTheme {
 
     std::vector<GlyphSet> glyph_sets;
     GlyphSetKind requested_glyph_set = GlyphSetKind::Light;
-    // Semantic token definitions the theme compiled against (AVUI-STY-012):
+    // Semantic token definitions the theme compiled against (AVUI-STY-009):
     // markup consumers and future token-dependent surfaces read the active
     // theme's vocabulary through this table.
     TokenTable tokens;

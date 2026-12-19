@@ -7,7 +7,7 @@ builtin catalog theme. A ``StyleEngine`` swap through
 ``apply_theme_change`` re-skins the same widgets without rebuilding the
 tree, exactly as a theme change reaches a running application. The markup
 panel re-parses its spans against each theme's token table
-(``parse_markup`` + ``engine.tokens``, AVUI-STY-012), so themes that
+(``parse_markup`` + ``engine.tokens``, AVUI-STY-009), so themes that
 define the ``accent`` token color those spans while the tokenless default
 theme renders the words literally — the honest vocabulary difference.
 After each frame a one-line palette legend reports the compiled theme's

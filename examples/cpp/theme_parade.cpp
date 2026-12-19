@@ -302,7 +302,7 @@ std::optional<std::string> span_part(const Style& style) {
 }
 
 // Project the markup swatch lines onto the view against the active tokens
-// (AVUI-STY-012 consumer idiom: byte-domain spans become grapheme-domain
+// (AVUI-STY-009 consumer idiom: byte-domain spans become grapheme-domain
 // TextView decorations).
 void apply_markup(TextView& view, const TokenTable& tokens) {
     std::vector<std::string> texts;

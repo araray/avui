@@ -17,6 +17,14 @@ by ADR-0005; the ABI's authority is the manifest
   evolution checks on the manifest.
 - No exception ever crosses the boundary; failures return typed error
   codes with bounded context.
+- `avui_session_resize` (fee0fc9) drives resize from the embedder's
+  side: it reports the size the runtime actually adopted (bounded
+  settle) and refuses structurally — `terminal.resize_unsupported`
+  when the backend lacks the capability, `abi.invalid_argument` on zero
+  dimensions, `terminal.not_acquired` once the session is released.
+  Release and re-acquire is a supported cycle: the runtime rebirths a
+  terminated application under the same identity, so a released handle's
+  slot can be re-acquired.
 
 Local proof: `bash cpp/tests/abi/run_tests.sh` (gtest suite + pure-C
 C11 consumer + symbol audit + manifest checks). It is self-contained —
@@ -47,10 +55,13 @@ P/Invoke over the shared library staged by `scripts/build-native.sh`;
 
 ## Swift (`bindings/swift`)
 
-Implemented against the exact headers and manifest; **not
-compiler-verified locally** — no Swift toolchain on any current host.
-Recorded as a truthful absence (AVUI-ABI-001 partial clause), never
-silently passed.
+Implemented against the exact headers and manifest;
+compiler-verified on the owner host since the B07 closure (db9feee):
+Swift 6.1 builds the package, the 10-test XCTest suite passes, and the
+ARC headless example runs green through the AC-16 pack. (An earlier
+revision of this guide recorded the missing toolchain as a truthful
+absence — the AVUI-ABI-001 partial clause — which the owner's
+toolchain install closed.)
 
 ## Out-of-process host
 

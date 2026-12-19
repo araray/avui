@@ -151,7 +151,7 @@ std::optional<std::string> span_part(const Style& style) {
 
 // Render one card into its slot view: parse the title and tag markup against
 // the active tokens, then project the spans as TextView line decorations
-// (AVUI-STY-012 consumer idiom: byte-domain spans become grapheme-domain
+// (AVUI-STY-009 consumer idiom: byte-domain spans become grapheme-domain
 // decorations over retained line identities).
 void project_card(TextView& view, const Card& card,
                    const TokenTable& tokens) {
