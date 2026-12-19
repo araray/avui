@@ -1,0 +1,132 @@
+AVUI i18n hello — one wall, three locales, one catalog grammar
+
+=== i18n: greetings ===
+                             AVUI i18n hello — one wall, three locales, one catalog grammar
+┌ Greetings — one card per locale ─────────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                                      │
+│ ┌ en ─────────────────────────────────┐┌ pt-BR ──────────────────────────────┐┌ ja ────────────────────────────────┐ │
+│ │                                     ││                                     ││                                    │ │
+│ │ Hello, AVUI.                        ││ Olá, AVUI.                          ││ こんにちは、AVUI。                 │ │
+│ │ catalog: avui.example.hello         ││ fallback en: Goodbye from AVUI.     ││ fallback en: Goodbye from AVUI.    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ │                                     ││                                     ││                                    │ │
+│ └─────────────────────────────────────┘└─────────────────────────────────────┘└────────────────────────────────────┘ │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+i18n hello 3 locales · avui.catalog/v1                                                              headless transaction
+
+=== i18n: plural ===
+                             AVUI i18n hello — one wall, three locales, one catalog grammar
+┌ Plural — format_plural(count) per locale ────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                                      │
+│ shipped: cli.items.selected · demo: example.hello.unread                                                             │
+│ en     1 -> 1 item selected.                                                                                         │
+│ en     4 -> 4 items selected.                                                                                        │
+│ pt-BR  1 -> Você tem 1 mensagem não lida.                                                                            │
+│ pt-BR  4 -> Você tem 4 mensagens não lidas.                                                                          │
+│ ja     4 -> 未読メッセージが4件あります。                                                                            │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+i18n hello 3 locales · avui.catalog/v1                                                              headless transaction
+
+=== i18n: duration ===
+                             AVUI i18n hello — one wall, three locales, one catalog grammar
+┌ Duration — {elapsed:duration} per locale ────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                                      │
+│ shipped: core.operation.duration · demo: example.hello.sync                                                          │
+│ en     330s -> Operation finished in 5m 30s.                                                                         │
+│ en     3725.5s -> Operation finished in 1h 2m 5.5s.                                                                  │
+│ pt-BR  330s -> Sincronização concluída em 5m 30s.                                                                    │
+│ ja     90s -> 同期が1m 30sで完了しました。                                                                           │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+i18n hello 3 locales · avui.catalog/v1                                                              headless transaction
+
+=== i18n: ascii fallback ===
+                             AVUI i18n hello — one wall, three locales, one catalog grammar
+┌ ASCII fallback — raw utf-8, no public fold seam ─────────────────────────────────────────────────────────────────────┐
+│                                                                                                                      │
+│ raw pt-BR: Olá, AVUI.                                                                                                │
+│ raw ja:    こんにちは、AVUI。                                                                                        │
+│ fold:      unavailable (no public ascii-fold seam ships)                                                             │
+│ locale c:  tag=c (ascii-degraded LC_ALL=C model)                                                                     │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+i18n hello 3 locales · avui.catalog/v1                                                              headless transaction
+
+builtin: avui.framework · 343 messages · en
+demo: avui.example.hello · locales en, pt-BR, ja · service AsciiLocalization

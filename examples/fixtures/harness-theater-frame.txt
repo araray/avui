@@ -1,0 +1,107 @@
+AVUI harness theater — the test harness demonstrated on itself
+
+=== harness: mounted ===
+                                AVUI harness theater — mount · inject · settle · observe
++ Stage — the harness drives the scene --------------------------------------------------------------------------------+
+|                                                                                                                      |
+| the scenario the harness plays on this stage                                                                         |
+|   1. mount the scene, settle, first frame commits                                                                    |
+|   2. inject key x, inject text hi                                                                                    |
+|   3. inject Backspace, settle until quiet                                                                            |
+|   4. observe the widgets, assert the golden frame                                                                    |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+| counted 0                                                                                                            |
+| keys land here when the harness injects                                                                              |
+|                                                                                                                      |
++ capture-phase key counter · focused echo input ----------------------------------------------------------------------+
+harness theater mounted                                                                                    virtual clock
+observe ok widget=counter text="counted 0"
+observe ok widget=keyecho focus=focused
+
+=== harness: injected key ===
+                                AVUI harness theater — mount · inject · settle · observe
++ Stage — the harness drives the scene --------------------------------------------------------------------------------+
+|                                                                                                                      |
+| the scenario the harness plays on this stage                                                                         |
+|   1. mount the scene, settle, first frame commits                                                                    |
+|   2. inject key x, inject text hi                                                                                    |
+|   3. inject Backspace, settle until quiet                                                                            |
+|   4. observe the widgets, assert the golden frame                                                                    |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+| counted 1                                                                                                            |
+| hi                                                                                                                   |
+|                                                                                                                      |
++ capture-phase key counter · focused echo input ----------------------------------------------------------------------+
+harness theater injected key                                                                               virtual clock
+observe ok widget=counter text="counted 1"
+observe ok widget=keyecho text="hi"
+observe ok tap=input.key.pressed,input.text
+
+=== harness: settled ===
+                                AVUI harness theater — mount · inject · settle · observe
++ Stage — the harness drives the scene --------------------------------------------------------------------------------+
+|                                                                                                                      |
+| the scenario the harness plays on this stage                                                                         |
+|   1. mount the scene, settle, first frame commits                                                                    |
+|   2. inject key x, inject text hi                                                                                    |
+|   3. inject Backspace, settle until quiet                                                                            |
+|   4. observe the widgets, assert the golden frame                                                                    |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+| counted 2                                                                                                            |
+| h                                                                                                                    |
+|                                                                                                                      |
++ capture-phase key counter · focused echo input ----------------------------------------------------------------------+
+harness theater quiet                                                                                      virtual clock
+observe ok widget=counter text="counted 2"
+observe ok widget=keyecho text="h"
+observe ok tap=input.key.pressed,input.text,input.key.pressed
+observe ok settle=quiet
+golden ok frame=120x30

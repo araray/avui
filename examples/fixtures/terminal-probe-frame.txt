@@ -1,0 +1,202 @@
+AVUI terminal probe — headless capability negotiation report
+
+=== tab input ===
+                              AVUI terminal probe — headless capability negotiation report
++ terminal capability probe -------------------------------------------------------------------------------------------+
+|                                                                                                                      |
+| capability                  value                                                                                    |
+| mouse mode                  none                                                                                     |
+| pixel mouse (1016)          no                                                                                       |
+| focus events                no                                                                                       |
+| bracketed paste             no                                                                                       |
+| keyboard protocol           legacy                                                                                   |
+| kitty keyboard              no                                                                                       |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+input 5 capability pages · mounted view stack                                                               headless 1.0
+
+=== tab output ===
+                              AVUI terminal probe — headless capability negotiation report
++ terminal capability probe -------------------------------------------------------------------------------------------+
+|                                                                                                                      |
+| capability                  value                                                                                    |
+| cursor control              yes                                                                                      |
+| cursor shape                yes                                                                                      |
+| window title                yes                                                                                      |
+| hyperlinks (OSC 8)          no                                                                                       |
+| clipboard (OSC 52)          none                                                                                     |
+| synchronized output         no                                                                                       |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+output 5 capability pages · mounted view stack                                                              headless 1.0
+
+=== tab color ===
+                              AVUI terminal probe — headless capability negotiation report
++ terminal capability probe -------------------------------------------------------------------------------------------+
+|                                                                                                                      |
+| capability                  value                                                                                    |
+| color depth                 8                                                                                        |
+| truecolor                   no                                                                                       |
+| NO_COLOR honored            no                                                                                       |
+| default colors              yes                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+color 5 capability pages · mounted view stack                                                               headless 1.0
+
+=== tab text ===
+                              AVUI terminal probe — headless capability negotiation report
++ terminal capability probe -------------------------------------------------------------------------------------------+
+|                                                                                                                      |
+| capability                  value                                                                                    |
+| bold                        yes                                                                                      |
+| dim                         yes                                                                                      |
+| italic                      no                                                                                       |
+| underline                   yes                                                                                      |
+| reverse                     yes                                                                                      |
+| blink                       no                                                                                       |
+| strike                      no                                                                                       |
+| utf-8                       yes                                                                                      |
+| emoji wide                  yes                                                                                      |
+| ambiguous width             narrow                                                                                   |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+text 5 capability pages · mounted view stack                                                                headless 1.0
+
+=== tab geometry ===
+                              AVUI terminal probe — headless capability negotiation report
++ terminal capability probe -------------------------------------------------------------------------------------------+
+|                                                                                                                      |
+| capability                  value                                                                                    |
+| terminal size               120x30                                                                                   |
+| in-band resize (DEC 2048)   no                                                                                       |
+| pixel geometry              none                                                                                     |
+| discovery sources           none                                                                                     |
+| probes completed            none                                                                                     |
+| probe timeout               100 ms                                                                                   |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+geometry 5 capability pages · mounted view stack                                                            headless 1.0
+
+=== summary ===
+backend.name=headless
+backend.version=1.0
+terminal.term=
+terminal.program=
+terminal.profile=
+terminal.cache_key=
+size=120x30
+size_capabilities.in_band_resize=no
+size_capabilities.pixel_size=none
+color.level=8
+truecolor=no
+color.no_color=no
+color.default_colors=yes
+attributes.bold=yes
+attributes.dim=yes
+attributes.italic=no
+attributes.underline=yes
+attributes.reverse=yes
+attributes.blink=no
+attributes.strike=no
+unicode.utf8=yes
+unicode.emoji_wide=yes
+unicode.ambiguous_width=narrow
+input.mouse=none
+pixel_mouse=no
+input.focus_events=no
+input.bracketed_paste=no
+input.keyboard_protocol=legacy
+kitty_keyboard=no
+output.cursor_control=yes
+output.cursor_shape=yes
+output.title=yes
+output.hyperlinks=no
+output.clipboard=none
+osc52=no
+output.synchronized_output=no
+discovery.sources=none
+discovery.probes=none
+discovery.probe_timeout_ms=100

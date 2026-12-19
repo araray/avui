@@ -1,0 +1,313 @@
+schema: avui.app/v1
+application:
+  name: Morning Briefing
+  id: com.example.avui-morning-briefing
+  profile: dashboard
+
+providers:
+  today:
+    type: command
+    argv: [date, "+%A/%d/%B"]
+    parser:
+      kind: columns
+      sep: "/"
+      names: [weekday, day, month]
+    interval: 60
+    jitter: 0
+    timeout: 3
+    stale_after: 120
+    shell: false
+  calendar:
+    type: command
+    argv: [cal]
+    parser:
+      kind: regex
+      pattern: '^(?P<label>.*\S.*)$'
+    interval: 3600
+    jitter: 0
+    timeout: 3
+    stale_after: 7200
+    shell: false
+  uptime:
+    type: command
+    argv: [uptime]
+    parser:
+      kind: columns
+      names: [line]
+    interval: 10
+    jitter: 0
+    timeout: 3
+    stale_after: 30
+    shell: false
+  sessions:
+    type: command
+    argv: [who]
+    parser:
+      kind: columns
+      names: [user, terminal, date, time, host]
+    interval: 30
+    jitter: 0
+    timeout: 3
+    stale_after: 60
+    shell: false
+  memory-detail:
+    type: command
+    argv: [free, -b]
+    parser:
+      kind: columns
+      names: [kind, total, used, free, shared, cache, available]
+      skip_rows: 1
+    interval: 15
+    jitter: 0
+    timeout: 3
+    stale_after: 30
+    shell: false
+  memory-usage:
+    type: command
+    argv:
+      - python3
+      - -c
+      - |
+        import json
+        values = {}
+        with open("/proc/meminfo", encoding="utf-8") as source:
+            for line in source:
+                key, value = line.split(":", 1)
+                values[key] = int(value.split()[0])
+        used = values["MemTotal"] - values["MemAvailable"]
+        print(json.dumps({"percent": round(used * 100 / values["MemTotal"], 1)}))
+    parser: {kind: json}
+    interval: 10
+    jitter: 0
+    timeout: 2
+    stale_after: 25
+    shell: false
+  disk-usage:
+    type: command
+    argv:
+      - python3
+      - -c
+      - |
+        import json
+        import os
+        stats = os.statvfs("/")
+        total = stats.f_blocks * stats.f_frsize
+        available = stats.f_bavail * stats.f_frsize
+        print(json.dumps({"percent": round((total - available) * 100 / total, 1)}))
+    parser: {kind: json}
+    interval: 15
+    jitter: 0
+    timeout: 2
+    stale_after: 30
+    shell: false
+
+models:
+  today-rows:
+    type: table
+    key: weekday
+    columns:
+      - {key: weekday, name: Weekday, type: string, width: "fr(1)"}
+      - {key: day, name: Day, type: string, width: "cells(8)"}
+      - {key: month, name: Month, type: string, width: "fr(2)"}
+    buffer: {capacity: 4, eviction: drop-oldest}
+  calendar-lines:
+    type: keyed-list
+    key: label
+  session-rows:
+    type: table
+    key: terminal
+    columns:
+      - {key: user, name: User, type: string, width: "cells(12)"}
+      - {key: terminal, name: Terminal, type: string, width: "cells(10)"}
+      - {key: date, name: Since, type: string, width: "cells(12)"}
+      - {key: time, name: At, type: string, width: "cells(8)"}
+      - {key: host, name: Host, type: string, width: "fr(1)"}
+    buffer: {capacity: 64, eviction: drop-oldest}
+  memory-rows:
+    type: table
+    key: kind
+    columns:
+      - {key: kind, name: Pool, type: string, width: "cells(8)"}
+      - {key: total, name: Total bytes, type: string, width: "cells(13)"}
+      - {key: used, name: Used bytes, type: string, width: "cells(13)"}
+      - {key: available, name: Available bytes, type: string, width: "fr(1)"}
+    buffer: {capacity: 8, eviction: drop-oldest}
+  memory-percent:
+    type: scalar
+    value_type: float
+    value: 0
+  disk-percent:
+    type: scalar
+    value_type: float
+    value: 0
+
+bindings:
+  - id: today-feed
+    source: provider:today
+    target: model:today-rows
+    merge: replace
+  - id: calendar-feed
+    source: provider:calendar
+    target: model:calendar-lines
+    merge: replace
+  - id: uptime-feed
+    source: provider:uptime
+    target: widget:uptime-label.text
+    type: string
+    transform: ["value[0].line"]
+  - id: session-feed
+    source: provider:sessions
+    target: model:session-rows
+    merge: replace
+  - id: memory-detail-feed
+    source: provider:memory-detail
+    target: model:memory-rows
+    merge: replace
+  - id: memory-usage-feed
+    source: provider:memory-usage
+    target: model:memory-percent
+    type: number
+    transform: ["value[0].percent"]
+    validate: {min: 0, max: 100}
+  - id: disk-usage-feed
+    source: provider:disk-usage
+    target: model:disk-percent
+    type: number
+    transform: ["value[0].percent"]
+    validate: {min: 0, max: 100}
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: session-table
+    children:
+      - type: dock
+        id: root
+        edges: [top, fill, bottom]
+        extents: ["cells(1)", fill, "cells(1)"]
+        children:
+          - type: label
+            id: title
+            text: "Morning briefing — date, calendar, uptime, memory, disk, and sessions"
+            align: center
+          - type: split
+            id: workspace
+            axis: horizontal
+            weights: [1, 2]
+            minima: [32, 46]
+            children:
+              - type: stack
+                id: briefing-column
+                axis: vertical
+                gap: 1
+                tracks: ["cells(6)", "cells(10)", fill]
+                children:
+                  - type: frame
+                    id: today-frame
+                    title: Today
+                    footer: "date +%A/%d/%B"
+                    padding: 1
+                    children:
+                      - type: table
+                        id: today-table
+                        model: model:today-rows
+                        row_key: weekday
+                        header: true
+                        grid: true
+                        selection: none
+                  - type: frame
+                    id: calendar-frame
+                    title: Month calendar
+                    footer: "cal — week rows in command order"
+                    padding: 1
+                    children:
+                      - type: list-view
+                        id: calendar-list
+                        model: model:calendar-lines
+                        row_key: label
+                        selection: none
+                        sort: none
+                        empty_text: "cal returned no rows"
+                  - type: frame
+                    id: uptime-frame
+                    title: Uptime
+                    footer: "uptime — bound to the label text"
+                    padding: 1
+                    children:
+                      - type: label
+                        id: uptime-label
+                        text: "waiting for the first uptime sample"
+              - type: split
+                id: telemetry-column
+                axis: vertical
+                weights: [1, 1, 2]
+                minima: [6, 6, 10]
+                children:
+                  - type: frame
+                    id: memory-frame
+                    title: Memory pressure
+                    footer: "Live /proc/meminfo calculation"
+                    padding: 1
+                    children:
+                      - type: progress-bar
+                        id: memory-bar
+                        model: model:memory-percent
+                        min: 0
+                        max: 100
+                        label: "RAM used"
+                  - type: frame
+                    id: disk-frame
+                    title: Root filesystem
+                    footer: "os.statvfs('/') — allocated blocks on /"
+                    padding: 1
+                    children:
+                      - type: progress-bar
+                        id: disk-bar
+                        model: model:disk-percent
+                        min: 0
+                        max: 100
+                        label: "Disk used"
+                  - type: split
+                    id: detail-split
+                    axis: horizontal
+                    weights: [1, 1]
+                    minima: [22, 22]
+                    children:
+                      - type: frame
+                        id: memory-detail-frame
+                        title: Memory detail
+                        footer: "free -b — raw bytes"
+                        padding: 1
+                        children:
+                          - type: table
+                            id: memory-table
+                            model: model:memory-rows
+                            row_key: kind
+                            header: true
+                            zebra: true
+                            selection: none
+                      - type: frame
+                        id: sessions-frame
+                        title: Login sessions
+                        footer: "who — refreshes every 30 seconds"
+                        padding: 1
+                        children:
+                          - type: table
+                            id: session-table
+                            model: model:session-rows
+                            row_key: terminal
+                            header: true
+                            grid: true
+                            selection: row
+                            show_counts: true
+          - type: status-bar
+            id: status
+            fields:
+              - {id: sources, text: "7 live providers: date, cal, uptime, who, free -b, and two readers", width: flex}
+              - {id: refresh, text: "10 s telemetry", width: auto, align: center}
+              - {id: quit, text: "Ctrl+X quit", width: auto, align: right}

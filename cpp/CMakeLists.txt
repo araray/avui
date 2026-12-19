@@ -670,6 +670,35 @@ if(AVUI_BUILD_EXAMPLES)
     target_compile_definitions(avui-example-million-rows PRIVATE
         AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
     avui_set_warnings(avui-example-million-rows)
+
+    add_executable(avui-example-worker-forge
+        ../examples/cpp/worker_forge.cpp)
+    target_link_libraries(avui-example-worker-forge PRIVATE avui_core)
+    target_compile_definitions(avui-example-worker-forge PRIVATE
+        AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
+    avui_set_warnings(avui-example-worker-forge)
+
+    add_executable(avui-example-harness-theater
+        ../examples/cpp/harness_theater.cpp)
+    target_link_libraries(avui-example-harness-theater PRIVATE
+        avui_testing avui_core)
+    target_compile_definitions(avui-example-harness-theater PRIVATE
+        AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
+    avui_set_warnings(avui-example-harness-theater)
+
+    add_executable(avui-example-terminal-probe
+        ../examples/cpp/terminal_probe.cpp)
+    target_link_libraries(avui-example-terminal-probe PRIVATE avui_core)
+    target_compile_definitions(avui-example-terminal-probe PRIVATE
+        AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
+    avui_set_warnings(avui-example-terminal-probe)
+
+    add_executable(avui-example-i18n-hello
+        ../examples/cpp/i18n_hello.cpp)
+    target_link_libraries(avui-example-i18n-hello PRIVATE avui_core)
+    target_compile_definitions(avui-example-i18n-hello PRIVATE
+        AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
+    avui_set_warnings(avui-example-i18n-hello)
 endif()
 
 # --- avui_testing: the deterministic test harness (AVUI-TEST-041/042) ---
@@ -894,6 +923,14 @@ if(AVUI_BUILD_TESTS)
                  COMMAND avui-example-kanban-deck)
         add_test(NAME example_cpp_million_rows
                  COMMAND avui-example-million-rows)
+        add_test(NAME example_cpp_worker_forge
+                 COMMAND avui-example-worker-forge)
+        add_test(NAME example_cpp_harness_theater
+                 COMMAND avui-example-harness-theater)
+        add_test(NAME example_cpp_terminal_probe
+                 COMMAND avui-example-terminal-probe)
+        add_test(NAME example_cpp_i18n_hello
+                 COMMAND avui-example-i18n-hello)
         if(TARGET avui-run)
             foreach(example_name IN ITEMS
                     process_monitor
@@ -901,7 +938,8 @@ if(AVUI_BUILD_TESTS)
                     git_activity
                     environment_browser
                     user_accounts
-                    live_stream)
+                    live_stream
+                    morning_briefing)
                 add_test(
                     NAME example_declarative_${example_name}
                     COMMAND avui-run

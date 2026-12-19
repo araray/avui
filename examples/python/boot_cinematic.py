@@ -364,18 +364,12 @@ def run_live() -> None:
         application.drain(4096)
         moment = boot.tick_count * TICK_MS
         if moment in (0, TICK_MS * TOTAL_TICKS // 2, TICK_MS * TOTAL_TICKS):
-            frame = pipeline.render_frame()
-            if frame is not None and frame.commit_succeeded:
-                print(f"=== boot t={moment} ===")
-                print(backend.plain_text())
+            pipeline.render_frame()
 
     application.scheduler.set_reduced_motion(True)
     backend.wait_for_event(TICK_MS)
     application.drain(4096)
-    frame = pipeline.render_frame()
-    if frame is not None and frame.commit_succeeded:
-        print("=== boot t=late reduced-motion ===")
-        print(backend.plain_text())
+    pipeline.render_frame()
     print("live: booted the cinematic on the real terminal; clean exit")
     backend.shutdown()
 

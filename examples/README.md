@@ -49,6 +49,7 @@ it to see all four surfaces.)
 | [`declarative/environment_browser.yaml`](declarative/environment_browser.yaml) | `env`, `locale`, `uname`, PATH reader | Flex + Grid + Split; three Tables and ordered PATH ListView |
 | [`declarative/user_accounts.yaml`](declarative/user_accounts.yaml) | `getent passwd`, `getent group`, `who` | Dock + Grid + Split; account/group Tables and session ListView |
 | [`declarative/live_stream.yaml`](declarative/live_stream.yaml) | three concurrent finite Python JSONL streams | Nested splits; append/upsert Tables, stream TextView, ProgressBar, provider fan-out |
+| [`declarative/morning_briefing.yaml`](declarative/morning_briefing.yaml) | `date`, `cal`, `uptime`, `who`, `free -b`, `/proc/meminfo` reader, `statvfs` reader | Dock + Split + Stack; today/sessions/memory Tables, calendar ListView, memory + disk ProgressBars, uptime Label binding |
 
 These are deliberately composed dashboards rather than one-provider widget
 samples. Every declarative gallery application has at least three independent
@@ -130,6 +131,10 @@ Press `Ctrl-X` to quit any interactive example.
 | [`python/focus_timer.py`](python/focus_timer.py) | Deterministic pomodoro: scheduler-driven countdown (ProgressBar + mm:ss label), keyed session table, completion Dialog with DialogAction buttons, stacked NotificationCenter cards, ViewRegistry switch to a stats view — byte-identical with the C++ twin against the golden fixture |
 | [`python/kanban_deck.py`](python/kanban_deck.py) | Three-lane kanban board of markup-tagged cards: `CommandRegistry` registration and invocation drive two cross-lane card moves, lane footers and StatusBar totals update per move, TextView markup tag decorations — byte-identical with the C++ twin against the golden fixture |
 | [`python/million_rows.py`](python/million_rows.py) | One-million-row virtualized grid: custom `Widget.on_paint` over `compute_visible_range`/`visible_rows`/`KeyedScrollAnchor`, index-derived lazy model with per-frame materialization accounting, scripted crawl/jump/settle scroll on the virtual-clock scheduler — byte-identical with the C++ twin against the golden fixture |
+| [`python/worker_forge.py`](python/worker_forge.py) | Six scoped CPU jobs on one virtual clock: progress lanes, keyed job table, one cancelled job, one 50 ms deadline miss, animated StatusBar — spawn-isolated workers fan in deterministic summaries — byte-identical with the C++ twin against the golden fixture |
+| [`python/harness_theater.py`](python/harness_theater.py) | The first example on the testing harness itself: `HeadlessHarness` mounts the stage, `inject_key`/`inject_text` ride the backend event path into the auto-focused echo input, a capture-phase router handler counts key presses, `settle` drains to quiet, the scoped event tap observes every injection — byte-identical with the C++ twin against the golden fixture |
+| [`python/terminal_probe.py`](python/terminal_probe.py) | Backend capability negotiation report: `backend.capabilities` (`avui.caps/v1`) projected onto a `Tabs` stack of two-column capability → value tables (input/output/color/text/geometry pages walked via `set_active_index`), per-page StatusBar field, machine-readable `key=value` summary with derived `truecolor`/`osc52`/`pixel_mouse`/`kitty_keyboard` flags — byte-identical with the C++ twin; `--live` probes the real terminal |
+| [`python/i18n_hello.py`](python/i18n_hello.py) | Localization greeting wall: shipped builtin English catalog through the messages seam plus in-memory pt-BR/ja demo catalogs via the public catalog constructor, `CatalogChain` fallback, plural families (including the other-only ja family), duration decomposition, a raw-UTF-8 ascii-fallback row with the no-fold gap noted in-frame — byte-identical with the C++ twin against the golden fixture |
 
 Run any script against the source checkout:
 
@@ -158,6 +163,10 @@ PYTHONPATH=python python examples/python/boot_cinematic.py
 PYTHONPATH=python python examples/python/focus_timer.py
 PYTHONPATH=python python examples/python/kanban_deck.py
 PYTHONPATH=python python examples/python/million_rows.py
+PYTHONPATH=python python examples/python/worker_forge.py
+PYTHONPATH=python python examples/python/harness_theater.py
+PYTHONPATH=python python examples/python/terminal_probe.py
+PYTHONPATH=python python examples/python/i18n_hello.py
 ```
 
 ## C++ library examples
@@ -172,6 +181,10 @@ PYTHONPATH=python python examples/python/million_rows.py
 | [`cpp/focus_timer.cpp`](cpp/focus_timer.cpp) | The Python `focus_timer` pomodoro scene in C++: virtual-clock scheduler ticks, keyed table merges, modal Dialog + notification overlays, atomic view switching — output byte-verified against the golden fixture at startup |
 | [`cpp/kanban_deck.cpp`](cpp/kanban_deck.cpp) | The Python `kanban_deck` board in C++: command-driven card moves through `avui::commands::CommandRegistry`, markup tag spans, and byte-identical board frames verified against the golden fixture at startup |
 | [`cpp/million_rows.cpp`](cpp/million_rows.cpp) | The Python `million_rows` scene in C++: a custom `Widget` over the virtualization primitives (`compute_visible_range`, `for_each_visible_row`, `KeyedScrollAnchor`), scripted scroll on the virtual-clock scheduler, and byte-identical output verified against the golden fixture at startup |
+| [`cpp/worker_forge.cpp`](cpp/worker_forge.cpp) | The Python `worker_forge` scene in C++: the same six-job fan-out on the widget worker facility (progress lanes, keyed table, cancellation, deadline miss) — output byte-verified against the golden fixture at startup |
+| [`cpp/harness_theater.cpp`](cpp/harness_theater.cpp) | The Python `harness_theater` scenario in C++: the same harness-driven stage (mount, inject, settle, observe; tap verdicts via the harness journal) — output byte-verified against the golden fixture at startup |
+| [`cpp/terminal_probe.cpp`](cpp/terminal_probe.cpp) | The Python `terminal_probe` report in C++: the same capability walk over `avui::backend` capabilities rendered page by page — output byte-verified against the golden fixture at startup |
+| [`cpp/i18n_hello.cpp`](cpp/i18n_hello.cpp) | The Python `i18n_hello` wall in C++: the same builtin catalog, demo catalogs, plural families and duration formats through `avui::i18n` — output byte-verified against the golden fixture at startup |
 
 Examples build by default through `AVUI_BUILD_EXAMPLES`:
 
@@ -181,7 +194,9 @@ cmake --build build --target \
   avui-example-headless avui-example-declarative-host \
   avui-example-theme-parade avui-example-color-roundtrip \
   avui-example-boot-cinematic avui-example-focus-timer \
-  avui-example-kanban-deck avui-example-million-rows
+  avui-example-kanban-deck avui-example-million-rows \
+  avui-example-worker-forge avui-example-harness-theater \
+  avui-example-terminal-probe avui-example-i18n-hello
 build/cpp/avui-example-headless
 build/cpp/avui-example-declarative-host
 build/cpp/avui-example-theme-parade
@@ -190,6 +205,10 @@ build/cpp/avui-example-boot-cinematic
 build/cpp/avui-example-focus-timer
 build/cpp/avui-example-kanban-deck
 build/cpp/avui-example-million-rows
+build/cpp/avui-example-worker-forge
+build/cpp/avui-example-harness-theater
+build/cpp/avui-example-terminal-probe
+build/cpp/avui-example-i18n-hello
 ```
 
 The C++ binaries and native validation/layout construction of every declarative
