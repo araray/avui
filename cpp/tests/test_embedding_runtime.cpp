@@ -1,8 +1,10 @@
 // Stable native embedding API — explicit RuntimeOptions DI, side-effect-free
 // construction, public run_loop/run_loop_once/post_to_ui/spawn_worker
 // semantics, single-writer affinity, foreign-thread handoff, lifecycle rebirth
-// for re-acquisition after release, and the cross-thread rebirth-gate race
-// bounds (AVUI-CPP-016/017/020/021/022).
+// for re-acquisition after release, the cross-thread rebirth-gate race
+// bounds, and the single-shot rebirth-window arms (worker-completion drop,
+// structured rebirth error) through the rebirth observer seam
+// (AVUI-CPP-016/017/020/021/022).
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -427,6 +429,237 @@ TEST(EmbeddingRuntime, PostToUiRacingRebirthIsBoundedAndStructured) {
               total.accepted + total.rejected + total.rebirth_errors);
     // The gate never breaks the live handoff: posts landed throughout.
     EXPECT_GT(total.accepted, 0u);
+}
+
+// --- Rebirth seam: single-shot coverage of the rebirth-window arms ---
+//
+// The two-phase rebirth leaves the gate FREE while app_ is empty between
+// the reset and the re-emplace, and RuntimeOptions::rebirth_observer
+// runs exactly there. That makes the previously interleaving-unreachable
+// arms deterministically observable in one shot: a worker completion in
+// the window is dropped and forgotten, and post_to_ui()/request_shutdown()
+// in the window answer with the structured runtime.rebirth_in_progress
+// error.
+
+// The worker-completion drop branch, single-shot: one real worker is
+// spawned and parked on a latch; the observer (inside the window, gate
+// free, app_ empty) releases the latch and bounded-waits until the worker
+// registry drains — proof the REAL completion-post path ran its
+// drop+forget arm while the application was absent, not the delivered
+// arm (a late post past phase 2 would surface as a delivered
+// completion and fail the assertions below). The reborn application
+// never runs the pre-rebirth completion.
+TEST(EmbeddingRuntime, WorkerCompletionRacingRebirthIsDroppedAndForgotten) {
+    HeadlessFixture fixture;
+
+    std::mutex task_mutex;
+    std::condition_variable task_cv;
+    bool task_release = false;
+    bool observer_ran = false;
+    bool registry_drained_in_window = false;
+    avui::Runtime* runtime_ptr = nullptr;
+
+    fixture.options.rebirth_observer = [&] {
+        observer_ran = true;
+        avui::Runtime* const runtime = runtime_ptr;
+        if (runtime == nullptr) {
+            return;
+        }
+        // Gate-free, app_ empty: release the parked worker task so its REAL
+        // completion path posts against the empty optional, then
+        // bounded-wait for the drop arm's forget_worker().
+        {
+            std::lock_guard<std::mutex> lock(task_mutex);
+            task_release = true;
+        }
+        task_cv.notify_all();
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(5);
+        while (runtime->outstanding_workers() != 0) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        registry_drained_in_window = true;
+    };
+
+    avui::Runtime runtime(fixture.options);
+    runtime_ptr = &runtime;
+
+    // Park one real worker on the task latch.
+    std::atomic<bool> completion_delivered{false};
+    const avui::WorkerHandle handle = runtime.spawn_worker(
+        [&] {
+            std::unique_lock<std::mutex> lock(task_mutex);
+            // Bounded park: an escape hatch so a stalled run cannot wedge
+            // ~Runtime's in-flight join.
+            (void)task_cv.wait_for(lock, std::chrono::seconds(10),
+                                   [&] { return task_release; });
+        },
+        [&](const avui::WorkerOutcome&) {
+            completion_delivered.store(true);
+        });
+    ASSERT_TRUE(handle.valid());
+    ASSERT_EQ(runtime.outstanding_workers(), 1u);
+
+    // End the lifecycle so the next ensure_live_application() rebirths.
+    {
+        avui::TerminalSession terminal(runtime, fixture.terminal_options());
+        ASSERT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+    }
+    ASSERT_EQ(runtime.application().state(), avui::AppState::TERMINATED);
+
+    // Rebirth on the writer thread: the observer holds the seam window
+    // open until the worker's completion post loses its race.
+    avui::Application& reborn = runtime.ensure_live_application();
+
+    EXPECT_TRUE(observer_ran);
+    EXPECT_TRUE(registry_drained_in_window)
+        << "the worker registry did not drain inside the rebirth window";
+    // The task ran, its completion was dropped and forgotten: no registry
+    // leak, no delivery, no crash.
+    EXPECT_TRUE(handle.done());
+    EXPECT_EQ(runtime.outstanding_workers(), 0u);
+    EXPECT_FALSE(completion_delivered.load());
+    EXPECT_EQ(reborn.state(), avui::AppState::CREATED);
+    EXPECT_EQ(reborn.app_id(), "test.embedding");
+    EXPECT_EQ(runtime.rebirth_observer_failures(), 0u);
+
+    // The reborn application acquires cleanly and never runs the
+    // pre-rebirth completion, even after pumping its queue.
+    {
+        avui::TerminalSession second(runtime, fixture.terminal_options());
+        EXPECT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+        for (int i = 0; i < 20; ++i) {
+            (void)runtime.run_loop_once();
+        }
+        EXPECT_FALSE(completion_delivered.load());
+        EXPECT_EQ(runtime.outstanding_workers(), 0u);
+    }
+}
+
+// A post_to_ui() issued inside the seam window fails with the structured
+// runtime.rebirth_in_progress error — the exact shape (code, category,
+// scope, operation context) the stress test merges over many attempts,
+// proven here in one deterministic shot.
+TEST(EmbeddingRuntime, PostToUiInsideTheRebirthWindowIsAStructuredError) {
+    HeadlessFixture fixture;
+    avui::Runtime* runtime_ptr = nullptr;
+    bool observer_ran = false;
+    bool saw_structured_error = false;
+    std::string unexpected;
+
+    fixture.options.rebirth_observer = [&] {
+        observer_ran = true;
+        avui::Runtime* const runtime = runtime_ptr;
+        if (runtime == nullptr) {
+            return;
+        }
+        try {
+            // Gate-free, app_ empty: this exact call is the window probe.
+            const PostResult result = runtime->post_to_ui([] {});
+            unexpected = "post inside the window returned " +
+                         std::to_string(static_cast<int>(result));
+        } catch (const Error& error) {
+            if (error.code() == "runtime.rebirth_in_progress" &&
+                error.category() == ErrorCategory::Runtime &&
+                error.scope() == avui::ErrorScope::Application &&
+                error.context().value("operation", std::string()) ==
+                    "post_to_ui") {
+                saw_structured_error = true;
+            } else {
+                unexpected = "wrong error shape: " + error.code();
+            }
+        } catch (...) {
+            unexpected = "non-error exception";
+        }
+    };
+
+    avui::Runtime runtime(fixture.options);
+    runtime_ptr = &runtime;
+    {
+        avui::TerminalSession terminal(runtime, fixture.terminal_options());
+        ASSERT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+    }
+    ASSERT_EQ(runtime.application().state(), avui::AppState::TERMINATED);
+
+    avui::Application& reborn = runtime.ensure_live_application();
+    EXPECT_TRUE(observer_ran);
+    EXPECT_TRUE(saw_structured_error);
+    EXPECT_EQ(unexpected, "");
+    EXPECT_EQ(reborn.state(), avui::AppState::CREATED);
+    EXPECT_EQ(runtime.rebirth_observer_failures(), 0u);
+
+    // The rebirth completed: the live handoff works again on the reborn
+    // application.
+    EXPECT_EQ(runtime.post_to_ui([] {}), PostResult::Accepted);
+    EXPECT_EQ(runtime.application().drain(4), 1u);
+}
+
+// A request_shutdown() issued inside the seam window fails with the same
+// structured error (no session is active during a re-acquisition
+// rebirth, so the direct lane-0 branch is the one probed), and the
+// refused request does not poison the fresh lifecycle: the reborn
+// application acquires and shuts down cleanly.
+TEST(EmbeddingRuntime, RequestShutdownInsideTheRebirthWindowIsAStructuredError) {
+    HeadlessFixture fixture;
+    avui::Runtime* runtime_ptr = nullptr;
+    bool observer_ran = false;
+    bool saw_structured_error = false;
+    std::string unexpected;
+
+    fixture.options.rebirth_observer = [&] {
+        observer_ran = true;
+        avui::Runtime* const runtime = runtime_ptr;
+        if (runtime == nullptr) {
+            return;
+        }
+        try {
+            const PostResult result =
+                runtime->request_shutdown("window probe");
+            unexpected = "request_shutdown inside the window returned " +
+                         std::to_string(static_cast<int>(result));
+        } catch (const Error& error) {
+            if (error.code() == "runtime.rebirth_in_progress" &&
+                error.category() == ErrorCategory::Runtime &&
+                error.scope() == avui::ErrorScope::Application &&
+                error.context().value("operation", std::string()) ==
+                    "request_shutdown") {
+                saw_structured_error = true;
+            } else {
+                unexpected = "wrong error shape: " + error.code();
+            }
+        } catch (...) {
+            unexpected = "non-error exception";
+        }
+    };
+
+    avui::Runtime runtime(fixture.options);
+    runtime_ptr = &runtime;
+    {
+        avui::TerminalSession terminal(runtime, fixture.terminal_options());
+        ASSERT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+    }
+    ASSERT_EQ(runtime.application().state(), avui::AppState::TERMINATED);
+
+    avui::Application& reborn = runtime.ensure_live_application();
+    EXPECT_TRUE(observer_ran);
+    EXPECT_TRUE(saw_structured_error);
+    EXPECT_EQ(unexpected, "");
+    EXPECT_EQ(reborn.state(), avui::AppState::CREATED);
+    EXPECT_EQ(runtime.rebirth_observer_failures(), 0u);
+
+    // The refused request left no poison: the reborn lifecycle acquires,
+    // takes a fresh shutdown request, and terminates orderly.
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+    EXPECT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+    EXPECT_EQ(runtime.request_shutdown("clean stop after the window probe"),
+              PostResult::Accepted);
+    EXPECT_EQ(runtime.run_loop(), 0);
+    EXPECT_EQ(runtime.application().state(), avui::AppState::TERMINATED);
+    EXPECT_EQ(runtime.application().shutdown_reason(),
+              "clean stop after the window probe");
 }
 
 TEST(EmbeddingRuntime, WorkerCompletionRunsOnWriterThread) {

@@ -89,6 +89,22 @@ struct RuntimeOptions {
     // Host log sink; nullptr drops diagnostics (AVUI-CPP-016 default).
     LogSink log_sink;
 
+    // Rebirth test seam. When non-empty it is invoked exactly once per
+    // rebirth, on the rebirth (writer) thread, between the two gate
+    // phases of Runtime::ensure_live_application() — the one window
+    // where the application optional is empty while the rebirth gate is
+    // free, which makes the gate-protected foreign paths genuinely
+    // observable in that state: post_to_ui() / request_shutdown() answer
+    // with the structured runtime.rebirth_in_progress error and a worker
+    // completion takes the counted drop+forget path. The hook runs with
+    // no runtime lock held: it may call the foreign-thread runtime APIs
+    // (they take their own gates) but must not re-enter the writer-thread
+    // driving primitives, and it must not throw — a throwing hook is
+    // contained, counted (Runtime::rebirth_observer_failures()), and the
+    // rebirth completes regardless. Default-empty: production rebirth is
+    // unchanged apart from the two-phase gate split.
+    std::function<void()> rebirth_observer;
+
     // Per-cycle event-loop bounds handed to the canonical RuntimeSession
     // (backend event batch cap, bounded idle wait) and the input modes
     // negotiated at acquisition. TerminalOptions may override per session.
@@ -208,13 +224,17 @@ public:
     // scope, one observability note is emitted, and the per-runtime loop
     // budget resets with the fresh lifecycle; a live lifecycle
     // (CREATED…STOPPING) is returned unchanged. Runs on the UI-writer
-    // thread during terminal acquisition. The reset->emplace replacement
-    // window is serialized by app_gate_: foreign post_to_ui() /
-    // request_shutdown() / spawn_worker() callers either see a live
-    // application, land on the reborn one (the optional storage address is
-    // stable, so a pre-rebirth queue capture stays valid), or fail with
-    // the structured runtime.rebirth_in_progress error — a foreign
-    // dereference of the empty optional is no longer possible.
+    // thread during terminal acquisition. The replacement runs in two
+    // app_gate_ phases — reset under the gate, the
+    // RuntimeOptions::rebirth_observer seam gate-free in between,
+    // re-emplace under the gate — so a foreign post_to_ui() /
+    // request_shutdown() / spawn_worker() caller sees, in causal order:
+    // the old application, the structured runtime.rebirth_in_progress
+    // error inside the seam window, or the reborn one (the optional
+    // storage address is stable, so a pre-rebirth queue capture stays
+    // valid); a worker completion landing in the window is dropped and
+    // forgotten. The empty optional is never dereferenced: every
+    // gate-protected path dereferences only after its has_value() check.
     Application& ensure_live_application();
     Clock& clock() noexcept { return *clock_; }
 
@@ -278,9 +298,16 @@ public:
     // (runtime.rebirth_in_progress) when the queue capture races the
     // rebirth window. A completion that itself races rebirth is dropped
     // and its worker forgotten: the reborn application neither knows nor
-    // needs a pre-rebirth worker's completion.
+    // needs a pre-rebirth worker's completion (deterministically
+    // reachable in tests through the rebirth_observer seam).
     WorkerHandle spawn_worker(WorkerTask task,
                               WorkerCompletion completion = {});
+
+    // Census of outstanding spawn_worker submissions: registered at spawn,
+    // forgotten on delivered completion, on the rebirth-window drop, on a
+    // cancelled/skipped delivery, or on submission failure. Read-only,
+    // thread-safe, and taken under the workers mutex alone.
+    std::size_t outstanding_workers() const;
 
     // --- Diagnostics (AVUI-CPP-016) ---
 
@@ -292,6 +319,13 @@ public:
     // Bounded count of host log-sink exceptions contained by log().
     std::uint64_t log_sink_failures() const noexcept {
         return log_sink_failures_.load(std::memory_order_acquire);
+    }
+
+    // Bounded count of rebirth-observer exceptions contained by
+    // ensure_live_application(); a contained observer failure never leaves
+    // the application optional empty past the rebirth.
+    std::uint64_t rebirth_observer_failures() const noexcept {
+        return rebirth_observer_failures_.load(std::memory_order_acquire);
     }
 
 private:
@@ -315,12 +349,17 @@ private:
     std::optional<Application> app_;
     // Rebirth gate (deadlock-isolated): serializes foreign-thread
     // dereferences of app_ (post_to_ui, request_shutdown, the
-    // spawn_worker queue capture, worker completion posts) against the
-    // writer-thread reset+emplace window in ensure_live_application().
-    // Held only across reset+emplace and short queue().post() calls; it is
+    // spawn_worker queue capture, worker completion posts, log) against
+    // each rebirth phase of ensure_live_application(). Rebirth acquires
+    // it twice — around the reset, then around the re-emplace — and the
+    // seam window between the phases leaves the gate FREE while app_ is
+    // empty; that window is what makes the has_value() arms of the
+    // gate-protected paths (the structured runtime.rebirth_in_progress
+    // error and the counted worker-completion drop) genuinely reachable.
+    // Held otherwise only across short queue().post() calls; it is
     // acquired with no other runtime mutex held and released before
-    // workers_mutex_/worker_lifetime_mutex_ is taken, so no lock cycle can
-    // form. Only nesting: app_gate_ -> Queue::mutex_ (a leaf).
+    // workers_mutex_/worker_lifetime_mutex_ is taken, so no lock cycle
+    // can form. Only nesting: app_gate_ -> Queue::mutex_ (a leaf).
     mutable std::mutex app_gate_;
 
     mutable std::mutex state_mutex_;
@@ -347,6 +386,7 @@ private:
     bool destroying_ = false;
 
     mutable std::atomic<std::uint64_t> log_sink_failures_{0};
+    mutable std::atomic<std::uint64_t> rebirth_observer_failures_{0};
 };
 
 } // namespace avui

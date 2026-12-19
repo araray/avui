@@ -21,9 +21,9 @@ std::string bounded_worker_error(const char* what) {
 }
 
 // A foreign-thread entry point that lost the race against the writer-thread
-// rebirth in ensure_live_application(): between app_.reset() and
-// app_.emplace() the optional is empty, so the dereference is refused as
-// a structured error instead of being undefined behavior. The window is
+// rebirth in ensure_live_application(): between the reset and re-emplace
+// phases the optional is empty, so the dereference is refused as a
+// structured error instead of being undefined behavior. The window is
 // transient — the caller may retry once the re-acquisition completes.
 [[noreturn]] void throw_rebirth_in_progress(const char* operation) {
     Error::Options options;
@@ -104,22 +104,52 @@ Application& Runtime::ensure_live_application() {
     const std::string app_id = options_.app_id;
     worker_scope_cleanup_ = 0;
     {
-        // The rebirth gate closes the reset<->emplace window against
-        // foreign post_to_ui()/request_shutdown()/worker-completion
-        // posters: those paths touch app_ only while holding app_gate_, so
-        // they observe the old application, throw
-        // runtime.rebirth_in_progress, or land on the reborn one — never
-        // the empty optional. The Application ctor never calls back into
-        // Runtime (it only wires members and stores lambdas capturing the
-        // Application's own this), so the gate spans reset+emplace with
-        // no re-entry risk.
+        // Rebirth phase 1: the gate serializes the reset against the
+        // gate-protected foreign paths (post_to_ui, request_shutdown, the
+        // spawn_worker queue capture, worker completion posts, log), so the
+        // old Application is destroyed with no concurrent dereference. The
+        // gate then RELEASES before the fresh Application exists: in the
+        // seam window below, app_ is empty while the gate is free, and a
+        // foreign path that acquires the gate in that gap observes the
+        // emptiness through its has_value() check — post_to_ui() /
+        // request_shutdown() answer with the structured
+        // runtime.rebirth_in_progress error, a worker completion is
+        // dropped and forgotten. A foreign observer therefore sees old
+        // application -> structured error -> reborn application, in that
+        // causal order; the empty optional itself is never dereferenced
+        // (each gate section dereferences only after has_value() passes).
         std::lock_guard<std::mutex> gate(app_gate_);
         app_.reset();
+    }
+    // Rebirth test seam (RuntimeOptions::rebirth_observer): invoked only
+    // here, between the phases — the one window where the empty optional
+    // is observable through the gate-protected paths. Default-empty in
+    // production, and the body runs on this writer thread with NO runtime
+    // lock held, so it may call the foreign-thread runtime APIs (they take
+    // their own gates) but must not re-enter the writer-thread driving
+    // primitives. A throwing observer is contained and counted — phase 2
+    // below runs regardless, so the empty window can never leak out of
+    // this function.
+    if (options_.rebirth_observer) {
+        try {
+            options_.rebirth_observer();
+        } catch (...) {
+            // The rebirth seam must never fault the rebirth itself.
+            rebirth_observer_failures_.fetch_add(1, std::memory_order_acq_rel);
+        }
+    }
+    {
+        // Rebirth phase 2: re-acquire the gate (nothing else held) and
+        // re-emplace in the same optional storage, so pre-rebirth queue
+        // captures stay valid. The Application ctor never calls back into
+        // Runtime (it only wires members and stores lambdas capturing the
+        // Application's own this), so the gate spans the emplace with no
+        // re-entry risk.
+        std::lock_guard<std::mutex> gate(app_gate_);
         app_.emplace(app_id, *clock_);
         // A fresh lifecycle gets a fresh loop budget (AVUI-CPP-020); safe
         // because rebirth runs on the writer thread, never inside a live
-        // loop, and the loop drivers are writer-thread only — the gate
-        // keeps even a foreign reader from observing the mid-rebirth state.
+        // loop, and the loop drivers are writer-thread only.
         loop_completed_ = false;
     }
     // app_ presence changes only on this (writer) thread, which is right
@@ -295,9 +325,12 @@ PostResult Runtime::request_shutdown(std::string reason) {
     message.lane = Lane::Lifecycle;
     message.coalesce_key = "application-shutdown";
     message.emergency = true;
-    // Under the rebirth gate: the dereference and the bounded post are
-    // serialized against ensure_live_application(), so a foreign caller
-    // never touches the empty optional between reset and emplace.
+    // Under the rebirth gate: the has_value() check is the emptiness
+    // guard. During the rebirth seam window (between the reset and
+    // re-emplace phases, gate free) the dereference is refused as the
+    // structured rebirth error; otherwise the dereference and the bounded
+    // post are serialized against both rebirth phases, so the caller
+    // never touches the empty storage.
     std::lock_guard<std::mutex> gate(app_gate_);
     if (!app_.has_value()) {
         throw_rebirth_in_progress("request_shutdown");
@@ -349,6 +382,11 @@ void Runtime::cancel_all_workers() noexcept {
 void Runtime::forget_worker(std::uint64_t id) {
     std::lock_guard<std::mutex> lock(workers_mutex_);
     workers_.erase(id);
+}
+
+std::size_t Runtime::outstanding_workers() const {
+    std::lock_guard<std::mutex> lock(workers_mutex_);
+    return workers_.size();
 }
 
 WorkerHandle Runtime::spawn_worker(WorkerTask task,
@@ -440,15 +478,18 @@ WorkerHandle Runtime::spawn_worker(WorkerTask task,
                     completion(outcome);
                 };
                 // The captured queue address is stable across rebirths,
-                // but touching the queue while app_ is empty between
-                // reset() and emplace() is undefined. Post only while a
-                // live application occupies the storage; a completion
-                // racing rebirth is dropped and forgotten below — the
-                // reborn app neither knows nor needs a pre-rebirth
-                // worker's completion (the bounded, counted drop path).
-                // Lock order: app_gate_ is acquired here with no runtime
-                // mutex held, and forget_worker (workers_mutex_) runs after
-                // its release — app_gate_ never nests inside
+                // but touching the queue while app_ is empty — the seam
+                // window between the reset and re-emplace phases of
+                // ensure_live_application() — is undefined. Post only
+                // while a live application occupies the storage; a
+                // completion racing rebirth is dropped and forgotten
+                // below — the reborn app neither knows nor needs a
+                // pre-rebirth worker's completion (the bounded, counted
+                // drop path; RuntimeOptions::rebirth_observer makes it
+                // deterministically reachable in tests). Lock order:
+                // app_gate_ is acquired here with no runtime mutex held,
+                // and forget_worker (workers_mutex_) runs after its
+                // release — app_gate_ never nests inside
                 // workers_mutex_/worker_lifetime_mutex_ critical sections
                 // or vice versa.
                 bool posted = false;
@@ -494,13 +535,15 @@ void Runtime::log(observability::LogCategory category,
         record.level = level;
         record.timestamp_ms = clock_->now_ms();
         {
-            // The rebirth gate serializes the next_sequence() read against
-            // the reset+emplace window in ensure_live_application(); a
-            // log() racing that window drops the record instead of
-            // dereferencing the empty optional — the sink is best-effort
-            // by contract (AVUI-CPP-016). The gate is released before
-            // the host sink runs, so even a re-entrant sink cannot
-            // deadlock, and no log() call site holds the gate already.
+            // The rebirth gate guards the next_sequence() read: a log()
+            // racing either rebirth phase is serialized behind it, and a
+            // log() inside the seam window (between the phases, gate
+            // free) meets the has_value() check and drops the record
+            // instead of dereferencing the empty optional — the sink is
+            // best-effort by contract (AVUI-CPP-016). The gate is
+            // released before the host sink runs, so even a re-entrant
+            // sink cannot deadlock, and no log() call site holds the gate
+            // already.
             std::lock_guard<std::mutex> gate(app_gate_);
             if (!app_.has_value()) {
                 return;
