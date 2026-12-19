@@ -3,9 +3,14 @@
 // shapes, and exit categories mirror python/avui/cli_recording.py so the
 // shared record/replay command matrix (tests/cli/
 // avui_cli_record_replay_matrix_v1.json) stays executable against both
-// runtimes.
+// runtimes. The record path consumes the full run-flag surface (Table
+// 8.10): `record CONFIG PATH <flags>` is exactly `run CONFIG --record
+// PATH <flags>`, applying the same posture `run` derives from its flags.
 
 #include <avui/cli/recording_adapter.hpp>
+#include <avui/cli/run_overrides.hpp>
+
+#include "cli/cli_l10n.hpp"
 
 #ifdef _WIN32
 #include <avui/portable/windows.hpp>
@@ -13,6 +18,7 @@
 #endif
 
 #include <avui/backend/headless.hpp>
+#include <avui/config/composition.hpp>
 #include <avui/config/runtime_host.hpp>
 #include <avui/config/schema.hpp>
 #include <avui/config/source.hpp>
@@ -32,6 +38,8 @@
 #include <system_error>
 #include <utility>
 
+#include <nlohmann/json.hpp>
+
 #if !defined(_WIN32)
 #include <unistd.h>
 #else
@@ -41,6 +49,7 @@
 namespace avui::cli::recording {
 namespace {
 
+using avui::cli::l10n::translate;
 using avui::persistence::ApplicationRecorder;
 using avui::persistence::load_recording;
 using avui::persistence::LoadedRecording;
@@ -138,18 +147,28 @@ bool in_list(const std::array<const char *, N> &list, const std::string &value,
 
 struct ParsedArguments {
   std::vector<std::string> positionals;
-  std::vector<std::string> switches; // --force, --interactive, --ascii
+  // Boolean flags, full-string matched: --force, --interactive, --ascii and
+  // the run-surface switches.
+  std::vector<std::string> switches;
   std::vector<std::pair<std::string, std::string>> values; // flag=value pairs
+  // Repeatable run flags keep their argument order in dedicated vectors
+  // (the generic `values` list is first-wins).
+  std::vector<std::string> assignments; // --set KEY=VALUE
+  std::vector<std::string> plugin_paths;  // --plugin-path PATH
 };
 
 // Parses the closed flag set of the recording commands. Unknown flags are
 // usage errors (AVUI-CLI-008) — for `run`, the central entry owns them.
-// `--fps` is the run/record frame-rate override; the replay spellings
-// reject it before anything executes (reject_replay_fps).
+// `record` shares `run`'s flag surface (Table 8.10): single-value run
+// flags ride the generic valued list, boolean run flags the switch list,
+// and `--set`/`--plugin-path` their own ordered vectors. `--fps` is the
+// run/record frame-rate override; the replay spellings reject it before
+// anything executes (reject_replay_fps).
 ParsedArguments parse_arguments(int argc, char **argv, int offset) {
-  constexpr std::array<const char *, 7> kValuedFlags{
-      "--format", "--replay-mode", "--trust", "--colors",
-      "--record", "--replay", "--fps"};
+  constexpr std::array<const char *, 12> kValuedFlags{
+      "--format", "--replay-mode", "--trust", "--colors", "--record",
+      "--replay", "--fps", "--profile", "--theme", "--state",
+      "--crash-report", "--export-diagnostics"};
   ParsedArguments parsed;
   for (int index = offset; index < argc; ++index) {
     const std::string argument = argv[index];
@@ -157,8 +176,13 @@ ParsedArguments parse_arguments(int argc, char **argv, int offset) {
       parsed.positionals.push_back(argument);
       continue;
     }
+    // Full-string switch match first, so an attached form (`--strict=1`)
+    // keeps the plain `unknown flag` fault of the pre-expansion parse.
     if (argument == "--force" || argument == "--interactive" ||
-        argument == "--ascii") {
+        argument == "--ascii" || argument == "--no-shell" ||
+        argument == "--no-persist" || argument == "--strict" ||
+        argument == "--strict-stdio" || argument == "--hardened-plugins" ||
+        argument == "--render-once" || argument == "--safe-mode") {
       parsed.switches.push_back(argument);
       continue;
     }
@@ -170,6 +194,20 @@ ParsedArguments parse_arguments(int argc, char **argv, int offset) {
       name = argument.substr(0, equals);
       value = argument.substr(equals + 1);
       has_value = true;
+    }
+    if (name == "--set" || name == "--plugin-path") {
+      if (!has_value) {
+        if (index + 1 >= argc) {
+          usage_fault("flag " + name + " requires a value");
+        }
+        value = argv[++index];
+      }
+      if (name == "--set") {
+        parsed.assignments.push_back(value);
+      } else {
+        parsed.plugin_paths.push_back(value);
+      }
+      continue;
     }
     if (!in_list(kValuedFlags, name, kValuedFlags.size())) {
       usage_fault("unknown flag " + name);
@@ -242,6 +280,36 @@ std::optional<std::uint32_t> validated_fps(const ParsedArguments &parsed) {
 void reject_replay_fps(const ParsedArguments &parsed) {
   if (flag_value(parsed, "--fps").has_value()) {
     usage_fault("unknown flag --fps");
+  }
+}
+
+// Replay also keeps rejecting every run flag that joined the record surface
+// (python parity: the replay spelling accepts only the replay flags).
+// The same closed-set fault fires before any other validation, so the
+// text and exit category are identical to the pre-expansion parse, where
+// these spellings faulted as unknown flags at parse time.
+void reject_replay_run_flags(const ParsedArguments &parsed) {
+  if (!parsed.assignments.empty()) {
+    usage_fault("unknown flag --set");
+  }
+  if (!parsed.plugin_paths.empty()) {
+    usage_fault("unknown flag --plugin-path");
+  }
+  constexpr std::array<const char *, 7> kRunSwitches{
+      "--no-shell", "--no-persist", "--strict", "--strict-stdio",
+      "--hardened-plugins", "--render-once", "--safe-mode"};
+  for (const char *name : kRunSwitches) {
+    if (has_switch(parsed, name)) {
+      usage_fault(std::string("unknown flag ") + name);
+    }
+  }
+  constexpr std::array<const char *, 5> kRunValued{
+      "--profile", "--theme", "--state", "--crash-report",
+      "--export-diagnostics"};
+  for (const char *name : kRunValued) {
+    if (flag_value(parsed, name).has_value()) {
+      usage_fault(std::string("unknown flag ") + name);
+    }
   }
 }
 
@@ -498,28 +566,60 @@ std::string first_error_diagnostic(const avui::config::SourceResult &source) {
 }
 
 // The built-in headless runner body (ADR-0003 §6): load under the same
-// restricted posture as `run` without flags, execute on the deterministic
+// posture `run` derives from its flags, execute on the deterministic
 // in-memory backend under a virtual clock, and capture frames, capabilities,
 // and provider samples exactly like the repo record harnesses. No input is
 // injected and no terminal is touched: the session settles into its startup
-// frame, then the shutdown handshake ends it.
-RecordingMetadata headless_record_run(
-    const std::filesystem::path &config_path,
-    const std::filesystem::path &recording_path,
-    const std::optional<std::uint32_t> &target_fps) {
+// frame, then the shutdown handshake ends it. The run-flag surface is
+// applied exactly as `run`'s own headless paths do — assignments and the
+// strict switches into validation, trust/profile/no-shell into security
+// (the allowlisted grant only under an explicit trusted stance), and
+// fps/ascii/theme/persistence into the host config. Plugin discovery and
+// colors/stdio ride the invocation for the integrator's runner.
+RecordingMetadata headless_record_run(const RecordInvocation &invocation) {
+  const std::filesystem::path &config_path = invocation.config;
+  const std::filesystem::path &recording_path = invocation.recording_path;
+
+  avui::config::TrustStance trust = avui::config::TrustStance::Restricted;
+  if (invocation.trust.has_value()) {
+    if (*invocation.trust == "inspect-only") {
+      trust = avui::config::TrustStance::InspectOnly;
+    } else if (*invocation.trust == "trusted") {
+      trust = avui::config::TrustStance::Trusted;
+    }
+  }
+  const bool explicit_trust = invocation.trust.has_value();
+  const std::optional<std::string> effective_profile =
+      avui::cli::effective_run_profile(explicit_trust, invocation.profile);
+  if (!explicit_trust && invocation.profile.has_value() &&
+      *invocation.profile != "restricted") {
+    std::cerr << "avui: --profile '" << *invocation.profile
+              << "' requires explicit --trust; using restricted\n";
+  }
+
+  avui::config::CompositionOptions composition;
+  composition.arguments = invocation.assignments;
+  avui::config::StructuralValidationOptions structural;
+  structural.strict_unknown_keys = invocation.strict;
   avui::config::RegistryValidationOptions registry;
-  registry.profile_override = "restricted";
+  registry.profile_override = effective_profile;
   registry.allow_optional_plugin_declarations = true;
+  avui::config::SemanticValidationOptions semantic;
+  semantic.strict = invocation.strict;
   avui::config::SecurityValidationOptions security;
-  security.trust = avui::config::TrustStance::Restricted;
-  security.profile_override = "restricted";
+  security.trust = trust;
+  security.profile_override = effective_profile;
+  security.no_shell = invocation.no_shell;
+  if (trust == avui::config::TrustStance::Trusted) {
+    security.granted_capabilities = avui::cli::trusted_capabilities();
+  }
   avui::config::ConstructionPlanOptions construction;
-  construction.profile_override = "restricted";
+  construction.profile_override = effective_profile;
+  construction.strict_unknown_keys = invocation.strict;
   const avui::config::ConstructionResult loaded =
       avui::config::load_fully_validated_app(
-          config_path, avui::config::CompositionOptions{},
-          avui::config::StructuralValidationOptions{}, std::move(registry),
-          avui::config::SemanticValidationOptions{}, std::move(security),
+          config_path, std::move(composition), std::move(structural),
+          std::move(registry), std::move(semantic), std::move(security),
           std::move(construction));
   if (!loaded.ok() || !loaded.plan.has_value() ||
       !loaded.source.document.has_value()) {
@@ -544,9 +644,23 @@ RecordingMetadata headless_record_run(
   backend::HeadlessBackend backend(backend::HeadlessBackend::Config{{80, 24}});
   avui::config::RuntimeHostConfig host_config;
   host_config.activate_providers = true;
-  host_config.persistence_enabled = false;
   host_config.watch_theme = false;
-  host_config.target_fps = target_fps;
+  host_config.target_fps = invocation.target_fps;
+  host_config.force_ascii = invocation.ascii;
+  host_config.approval_trusted = trust == avui::config::TrustStance::Trusted;
+  // Theme and persistence follow `run`'s override semantics (a theme fault
+  // is the same content failure `run` reports); without --no-persist the
+  // enablement derives from the document, settings exactly like `run`.
+  try {
+    avui::cli::apply_theme_override(invocation.theme, config_path,
+                                   *loaded.source.document, host_config);
+    avui::cli::apply_persistence(invocation.no_persist, invocation.state,
+                                  config_path, *loaded.source.document,
+                                  host_config);
+  } catch (const avui::cli::ThemeOverrideError &error) {
+    throw RecordingError(RecordingErrorCode::Malformed,
+                         "cannot select theme: " + std::string(error.what()));
+  }
   avui::config::DeclarativeRuntimeHost host(*loaded.plan, backend, clock,
                                             host_config);
 
@@ -584,10 +698,28 @@ RecordingMetadata headless_record_run(
   return recorder.finalize(recording_path);
 }
 
+// `--set` parsing of the run surface (python parity: cli.py's
+// add_assignment): KEY=VALUE with a JSON-typed value falling back to the
+// plain string; repeat assignments of one key keep the last value.
+void add_assignment(RecordInvocation &invocation,
+                    const std::string &assignment) {
+  const std::size_t separator = assignment.find('=');
+  if (separator == std::string::npos || separator == 0) {
+    usage_fault("--set requires a non-empty KEY=VALUE");
+  }
+  std::string name = assignment.substr(0, separator);
+  const std::string spelling = assignment.substr(separator + 1);
+  nlohmann::json value = nlohmann::json::parse(spelling, nullptr, false, true);
+  if (value.is_discarded()) {
+    value = spelling;
+  }
+  invocation.assignments[std::move(name)] = std::move(value);
+}
+
 int record_main(const std::filesystem::path &config,
-                const std::filesystem::path &recording_path,
-                const ParsedArguments &parsed,
-                const RecordingRunner *runner_override) {
+               const std::filesystem::path &recording_path,
+               const ParsedArguments &parsed,
+               const RecordingRunner *runner_override) {
   if (config.empty()) {
     usage_fault("record requires CONFIG");
   }
@@ -599,6 +731,58 @@ int record_main(const std::filesystem::path &config,
   const std::string output_format =
       validated_choice(parsed, "--format", kFormats, 2, "text");
   const std::optional<std::uint32_t> fps = validated_fps(parsed);
+  // The run-flag surface validates at the same precedence the python
+  // surface uses: parser-level value checks first, then the mode
+  // rejection, then the overwrite gate.
+  const std::string trust =
+      validated_choice(parsed, "--trust", kTrustStances, 3, "");
+  (void)validated_choice(parsed, "--colors", kColorChoices, 6, "auto");
+
+  RecordInvocation invocation;
+  invocation.config = config;
+  invocation.recording_path = recording_path;
+  invocation.target_fps = fps;
+  invocation.no_shell = has_switch(parsed, "--no-shell");
+  invocation.profile = flag_value(parsed, "--profile");
+  invocation.trust =
+      trust.empty() ? std::nullopt : std::optional<std::string>(trust);
+  invocation.theme = flag_value(parsed, "--theme");
+  const auto state = flag_value(parsed, "--state");
+  if (state.has_value()) {
+    invocation.state = std::filesystem::path(*state);
+  }
+  invocation.no_persist = has_switch(parsed, "--no-persist");
+  for (const std::string &spelling : parsed.plugin_paths) {
+    invocation.plugin_paths.emplace_back(spelling);
+  }
+  invocation.hardened_plugins = has_switch(parsed, "--hardened-plugins");
+  invocation.strict = has_switch(parsed, "--strict");
+  invocation.strict_stdio = has_switch(parsed, "--strict-stdio");
+  invocation.ascii = has_switch(parsed, "--ascii");
+  invocation.colors = flag_value(parsed, "--colors");
+  for (const std::string &assignment : parsed.assignments) {
+    add_assignment(invocation, assignment);
+  }
+
+  // Crash artifacts fault first with run's --safe-mode requirement; a
+  // crash flag riding on --safe-mode then hits the recording refusal
+  // below — exactly python's precedence, where the
+  // cli.run.crash_flags_require_safe_mode check fires before the
+  // cli.run.recording_incompatible one.
+  const bool safe_mode = has_switch(parsed, "--safe-mode");
+  const bool crash_artifacts =
+      flag_value(parsed, "--crash-report").has_value() ||
+      flag_value(parsed, "--export-diagnostics").has_value();
+  if (crash_artifacts && !safe_mode) {
+    usage_fault(translate("cli.run.crash_flags_require_safe_mode"));
+  }
+  // Recognized-then-rejected modes, with run's exact sentence (python
+  // parity: cli.run.recording_incompatible).
+  if (has_switch(parsed, "--render-once") || safe_mode) {
+    usage_fault(
+        "recording cannot be combined with --render-once or --safe-mode");
+  }
+
   confirm_overwrite(recording_path, force);
 
   const RecordingRunner &runner =
@@ -608,7 +792,7 @@ int record_main(const std::filesystem::path &config,
   }
   RecordingMetadata metadata = [&]() -> RecordingMetadata {
     try {
-      return runner(RecordInvocation{config, recording_path, fps});
+      return runner(invocation);
     } catch (const RecordingIOError &error) {
       usage_fault("cannot write recording: " + std::string(error.what()));
     } catch (const RecordingError &error) {
@@ -630,8 +814,7 @@ void clear_recording_runner() { installed_runner() = nullptr; }
 
 RecordingMetadata headless_recording_runner(
     const RecordInvocation &invocation) {
-  return headless_record_run(invocation.config, invocation.recording_path,
-                            invocation.target_fps);
+  return headless_record_run(invocation);
 }
 
 int record_command(int argc, char **argv, const RecordingRunner *runner) {
@@ -656,6 +839,7 @@ int replay_command(int argc, char **argv, const ScrubHooks *hooks) {
   return guarded([&] {
     const ParsedArguments parsed = parse_arguments(argc, argv, 2);
     reject_replay_fps(parsed);
+    reject_replay_run_flags(parsed);
     if (parsed.positionals.empty()) {
       usage_fault("replay requires an explicit recording PATH");
     }
@@ -674,10 +858,12 @@ int run_recording_command(int argc, char **argv,
     const ParsedArguments parsed = parse_arguments(argc, argv, 2);
     const auto replay_path = flag_value(parsed, "--replay");
     const auto record_path = flag_value(parsed, "--record");
-    // The replay spelling rejects `--fps` before the mixing checks so the
-    // fault keeps its exact pre-`--fps` message and precedence.
+    // The replay spelling rejects `--fps` and every other run flag before
+    // the mixing checks so the faults keep their exact pre-expansion
+    // messages and precedence.
     if (replay_path.has_value()) {
       reject_replay_fps(parsed);
+      reject_replay_run_flags(parsed);
     }
     if (parsed.positionals.size() > 1) {
       usage_fault("run accepts at most one CONFIG");

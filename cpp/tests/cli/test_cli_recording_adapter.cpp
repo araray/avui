@@ -807,6 +807,225 @@ TEST(RecordingAdapterFps, ReplaySpellingsKeepRejectingFps) {
 }
 
 // ---------------------------------------------------------------------------
+// The run-flag surface: record == `run CONFIG --record PATH` (Table 8.10)
+// ---------------------------------------------------------------------------
+
+constexpr const char *kDrivenApp = R"yaml(
+schema: avui.app/v1
+application:
+  name: Argument Probe
+  id: com.example.argument-probe
+  profile: core
+themes:
+  - name: probe-theme
+    styles: {}
+views:
+  main:
+    children:
+      - type: stack
+        id: root
+        children:
+          - {type: label, id: status, text: "${arg:status}"}
+)yaml";
+
+TEST(RecordingAdapterRunFlags, RunFlagsThreadIntoTheRecordInvocation) {
+  const Probe probe = make_probe();
+  std::vector<recording::RecordInvocation> seen;
+  const recording::RecordingRunner capture_runner =
+      [&](const recording::RecordInvocation &invocation) {
+        seen.push_back(invocation);
+        return test_runner(invocation);
+      };
+
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  const TempPath state{unique_temp("avui-recording-adapter", ".state.json")};
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          target.value.string(), "--fps", "45", "--theme",
+                          "dark", "--state", state.value.string(), "--set",
+                          "status=Driven", "--no-persist"},
+                         &capture_runner),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(output.out.find("recording:"), std::string::npos);
+  ASSERT_EQ(seen.size(), 1u);
+  EXPECT_EQ(seen[0].config, probe.app);
+  EXPECT_EQ(seen[0].recording_path, target.value);
+  EXPECT_EQ(seen[0].target_fps, std::optional<std::uint32_t>(45u));
+  EXPECT_EQ(seen[0].theme, std::optional<std::string>("dark"));
+  EXPECT_EQ(seen[0].state,
+            std::optional<std::filesystem::path>(state.value));
+  ASSERT_EQ(seen[0].assignments.size(), 1u);
+  EXPECT_EQ(seen[0].assignments.at("status"), nlohmann::json("Driven"));
+  EXPECT_TRUE(seen[0].no_persist);
+  // The untouched posture fields keep their defaults.
+  EXPECT_FALSE(seen[0].no_shell);
+  EXPECT_FALSE(seen[0].strict);
+  EXPECT_FALSE(seen[0].strict_stdio);
+  EXPECT_FALSE(seen[0].ascii);
+  EXPECT_FALSE(seen[0].hardened_plugins);
+  EXPECT_FALSE(seen[0].trust.has_value());
+  EXPECT_FALSE(seen[0].profile.has_value());
+  EXPECT_FALSE(seen[0].colors.has_value());
+  EXPECT_TRUE(seen[0].plugin_paths.empty());
+}
+
+// The shipped headless runner applies the run flags to the load posture and
+// the host config exactly like `run`'s headless paths: the --set argument
+// reaches composition (the embedded reconstruction document is the composed
+// form), and the theme/state flags reach the host without disturbing the
+// capture.
+TEST(RecordingAdapterRunFlags, HeadlessRunnerDrivesTheHostConfig) {
+  const TempPath app{write_text(kDrivenApp, ".yaml")};
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  const TempPath state{unique_temp("avui-recording-adapter", ".state.json")};
+  const recording::RecordingRunner headless =
+      &recording::headless_recording_runner;
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_record({"record", app.value.string(),
+                          target.value.string(), "--set", "status=Driven",
+                          "--no-persist", "--theme", "probe-theme", "--state",
+                          state.value.string(), "--fps", "45"},
+                         &headless),
+              recording::kExitSuccess);
+  });
+  EXPECT_TRUE(output.err.empty()) << output.err;
+  std::ifstream stream(target.value, std::ios::binary);
+  std::ostringstream buffer;
+  buffer << stream.rdbuf();
+  const nlohmann::json recording = nlohmann::json::parse(buffer.str());
+  const nlohmann::json &document =
+      recording.at("reconstruction").at("document");
+  EXPECT_EQ(document.at("views")
+                .at("main")
+                .at("children")
+                .at(0)
+                .at("children")
+                .at(0)
+                .at("text"),
+            "Driven");
+  EXPECT_EQ(recording.dump().find("${arg:"), std::string::npos);
+}
+
+// A profile without an explicit --trust grant never elevates: the headless
+// runner keeps the restricted posture and says so with run's notice.
+TEST(RecordingAdapterRunFlags, ProfileWithoutTrustNotifiesLikeRun) {
+  const Probe probe = make_probe();
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  const recording::RecordingRunner headless =
+      &recording::headless_recording_runner;
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          target.value.string(), "--profile", "core"},
+                         &headless),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(output.err.find("avui: --profile 'core' requires explicit "
+                           "--trust; using restricted"),
+            std::string::npos);
+}
+
+// The refused pair is recognized-then-rejected with run's exact sentence,
+// on both spellings, before the overwrite gate or the runner.
+TEST(RecordingAdapterRunFlags, RenderOnceAndSafeModeAreRefusedLikeRunRecord) {
+  const Probe probe = make_probe();
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  const std::string expected =
+      "avui: recording cannot be combined with --render-once or "
+      "--safe-mode\n";
+  const CapturedOutput record_once = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          target.value.string(), "--render-once"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(record_once.err, expected);
+  const CapturedOutput run_once = capture([&] {
+    EXPECT_EQ(run_run({"run", probe.app.string(), "--record",
+                       target.value.string(), "--render-once"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(run_once.err, expected);
+  const CapturedOutput record_safe = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          target.value.string(), "--safe-mode"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(record_safe.err, expected);
+  EXPECT_FALSE(std::filesystem::exists(target.value));
+}
+
+// The crash-artifact flags fault first with run's --safe-mode requirement,
+// on both spellings; a crash flag riding on --safe-mode then hits the
+// recording refusal (python parity: cli.run.crash_flags_require_safe_mode
+// fires before cli.run.recording_incompatible).
+TEST(RecordingAdapterRunFlags, CrashArtifactsRequireSafeModeLikeRun) {
+  const Probe probe = make_probe();
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  const std::string requirement =
+      "avui: --crash-report and --export-diagnostics require "
+      "--safe-mode\n";
+  const std::string refusal =
+      "avui: recording cannot be combined with --render-once or "
+      "--safe-mode\n";
+  const CapturedOutput record_crash = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          target.value.string(), "--crash-report",
+                          "crash.json"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(record_crash.err, requirement);
+  const CapturedOutput record_diagnostics = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          target.value.string(), "--export-diagnostics",
+                          "diagnostics.json"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(record_diagnostics.err, requirement);
+  const CapturedOutput run_crash = capture([&] {
+    EXPECT_EQ(run_run({"run", probe.app.string(), "--record",
+                       target.value.string(), "--crash-report",
+                       "crash.json"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(run_crash.err, requirement);
+  const CapturedOutput record_crash_safe = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          target.value.string(), "--crash-report",
+                          "crash.json", "--safe-mode"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(record_crash_safe.err, refusal);
+  EXPECT_FALSE(std::filesystem::exists(target.value));
+}
+
+// The closed sets stay closed: unknown flags on record and every run flag
+// on the replay spellings keep the pre-expansion `unknown flag` faults.
+TEST(RecordingAdapterRunFlags, ClosedSetsStayClosedOnBothSpellings) {
+  const Probe probe = make_probe();
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  const CapturedOutput unknown = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          target.value.string(), "--bogus"}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(unknown.err, "avui: unknown flag --bogus\n");
+
+  const CapturedOutput replay_state = capture([&] {
+    EXPECT_EQ(run_replay({"replay", probe.recording.string(), "--state",
+                          target.value.string()}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(replay_state.err, "avui: unknown flag --state\n");
+
+  const CapturedOutput run_replay_state = capture([&] {
+    EXPECT_EQ(run_run({"run", "--replay", probe.recording.string(), "--state",
+                       target.value.string()}),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(run_replay_state.err, "avui: unknown flag --state\n");
+}
+
+// ---------------------------------------------------------------------------
 // Scratch hygiene: the TempPath/TempDir guards remove files on every exit path
 // ---------------------------------------------------------------------------
 

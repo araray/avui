@@ -25,6 +25,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/backend/headless.hpp>
+#include <avui/cli/run_overrides.hpp>
 #include <avui/config/repl_adapter_plugins.hpp>
 #include <avui/config/runtime_host.hpp>
 #include <avui/config/schema.hpp>
@@ -387,26 +388,6 @@ Options parse_options(int argc, char **argv) {
   return options;
 }
 
-std::set<std::string> trusted_capabilities() {
-  std::set<std::string> grants;
-  const nlohmann::json &profiles =
-      avui::config::profile_matrix_document().at("profiles");
-  for (const auto &profile : profiles) {
-    const auto capabilities = profile.find("capabilities");
-    if (capabilities == profile.end() || !capabilities->is_object()) {
-      continue;
-    }
-    for (auto capability = capabilities->begin();
-         capability != capabilities->end(); ++capability) {
-      if (capability.value().is_string() &&
-          capability.value().get<std::string>() == "allowlisted") {
-        grants.insert(capability.key());
-      }
-    }
-  }
-  return grants;
-}
-
 bool has_repl_manifest_suffix(const std::filesystem::path &path) {
   const std::string name = path.filename().string();
   return name.size() >= avui::config::kReplAdapterPluginSuffix.size() &&
@@ -498,7 +479,8 @@ void load_repl_adapter_plugins(
     }
   }
   if (trust == TrustStance::Trusted) {
-    discovery.granted_capabilities = trusted_capabilities();
+    discovery.granted_capabilities =
+        avui::cli::trusted_capabilities();
   }
 
   avui::config::ReplAdapterPackageCatalog packages;
@@ -549,112 +531,6 @@ void load_repl_adapter_plugins(
                 << '\n';
     }
   }
-}
-
-void configure_theme_override(const Options &options,
-                              const avui::config::SourceDocument &document,
-                              avui::config::RuntimeHostConfig &host_config) {
-  if (!options.theme.has_value()) {
-    return;
-  }
-
-  const nlohmann::json *selected = nullptr;
-  std::size_t selected_index = 0;
-  const auto themes = document.value.find("themes");
-  if (themes != document.value.end() && themes->is_array()) {
-    for (std::size_t index = 0; index < themes->size(); ++index) {
-      const nlohmann::json &candidate = (*themes)[index];
-      if (!candidate.is_object()) {
-        continue;
-      }
-      const auto name = candidate.find("name");
-      if (name != candidate.end() && name->is_string() &&
-          name->get_ref<const std::string &>() == *options.theme) {
-        selected = &candidate;
-        selected_index = index;
-        break;
-      }
-    }
-  }
-
-  if (selected == nullptr) {
-    host_config.theme_path = std::filesystem::path(*options.theme);
-    return;
-  }
-
-  const auto path = selected->find("path");
-  if (path != selected->end() && path->is_string()) {
-    std::filesystem::path resolved(path->get<std::string>());
-    if (resolved.is_relative()) {
-      const std::string source =
-          document
-              .location_for("/themes/" + std::to_string(selected_index) +
-                            "/path")
-              .file;
-      const std::filesystem::path base =
-          !source.empty() && source.front() != '<'
-              ? std::filesystem::path(source).parent_path()
-              : options.config.parent_path();
-      resolved = base / resolved;
-    }
-    host_config.theme_path = resolved.lexically_normal();
-    return;
-  }
-
-  nlohmann::json theme_document = nlohmann::json::object();
-  const auto styles = selected->find("styles");
-  if (styles != selected->end()) {
-    if (!styles->is_object()) {
-      throw ContentError(translate("cli.run.theme_styles_not_object"));
-    }
-    theme_document = *styles;
-  }
-  theme_document["schema"] = std::string(avui::style::Theme::kSchema);
-  theme_document["name"] = *options.theme;
-  theme_document["version"] = selected->value("version", "1.0.0");
-  const auto tokens = selected->find("tokens");
-  if (tokens != selected->end()) {
-    theme_document["tokens"] = *tokens;
-  }
-  try {
-    host_config.theme = avui::style::Theme::from_json(theme_document);
-  } catch (const std::exception &error) {
-    throw ContentError(translate(
-        "cli.run.theme_invalid",
-        {{"theme", Argument::text(*options.theme)},
-         {"reason", Argument::text(error.what())}}));
-  }
-}
-
-void configure_persistence(const Options &options,
-                           const avui::config::SourceDocument &document,
-                           avui::config::RuntimeHostConfig &host_config) {
-  if (options.no_persist) {
-    host_config.persistence_enabled = false;
-  }
-  if (options.state.has_value()) {
-    host_config.state_path = options.state;
-    return;
-  }
-
-  const auto persistence = document.value.find("persistence");
-  if (persistence == document.value.end() || !persistence->is_object()) {
-    return;
-  }
-  const auto path = persistence->find("path");
-  if (path == persistence->end() || !path->is_string()) {
-    return;
-  }
-  std::filesystem::path resolved(path->get<std::string>());
-  if (resolved.is_relative()) {
-    const std::string source = document.location_for("/persistence/path").file;
-    const std::filesystem::path base =
-        !source.empty() && source.front() != '<'
-            ? std::filesystem::path(source).parent_path()
-            : options.config.parent_path();
-    resolved = base / resolved;
-  }
-  host_config.state_path = resolved.lexically_normal();
 }
 
 void write_diagnostics(const avui::config::ConstructionResult &result,
@@ -1123,8 +999,8 @@ int run(const Options &options) {
   const std::optional<std::string> effective_profile =
       explain_layout || safe_mode
           ? options.profile
-          : (explicit_trust ? options.profile
-                            : std::optional<std::string>("restricted"));
+          : avui::cli::effective_run_profile(explicit_trust,
+                                            options.profile);
 
   if (!explain_layout && !safe_mode && !explicit_trust &&
       options.profile.has_value() && *options.profile != "restricted") {
@@ -1149,7 +1025,7 @@ int run(const Options &options) {
   security.profile_override = effective_profile;
   security.no_shell = options.no_shell;
   if (trust == TrustStance::Trusted) {
-    security.granted_capabilities = trusted_capabilities();
+    security.granted_capabilities = avui::cli::trusted_capabilities();
   }
   avui::config::ConstructionPlanOptions construction;
   construction.profile_override = effective_profile;
@@ -1287,10 +1163,19 @@ int run(const Options &options) {
 
   std::unique_ptr<avui::config::DeclarativeRuntimeHost> host;
   try {
-    configure_theme_override(options, *result.source.document, host_config);
-    configure_persistence(options, *result.source.document, host_config);
+    avui::cli::apply_theme_override(options.theme, options.config,
+                                    *result.source.document, host_config);
+    avui::cli::apply_persistence(options.no_persist, options.state,
+                                 options.config, *result.source.document,
+                                 host_config);
     host = std::make_unique<avui::config::DeclarativeRuntimeHost>(
         std::move(*result.plan), *backend, clock, std::move(host_config));
+  } catch (const avui::cli::ThemeOverrideError &error) {
+    std::cerr << "avui: "
+              << translate("cli.run.theme_select_failed",
+                           {{"reason", Argument::text(error.what())}})
+              << '\n';
+    return 1;
   } catch (const ContentError &error) {
     std::cerr << "avui: "
               << translate("cli.run.theme_select_failed",

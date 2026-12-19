@@ -277,6 +277,18 @@
     },
     {
       "apiStability": "stable",
+      "path": "avui/cli/run_overrides.hpp",
+      "symbols": [
+        "avui::cli::ThemeOverrideError",
+        "avui::cli::apply_persistence",
+        "avui::cli::apply_theme_override",
+        "avui::cli::effective_run_profile",
+        "avui::cli::trusted_capabilities"
+      ],
+      "tier": "public-cpp-api"
+    },
+    {
+      "apiStability": "stable",
       "path": "avui/commands/commands.hpp",
       "symbols": [
         "avui::commands::AgentInvocationPlan",
@@ -4303,14 +4315,14 @@
     "apiStability": {
       "internal": 11,
       "provisional": 986,
-      "stable": 1704
+      "stable": 1709
     },
-    "headers": 228,
-    "symbols": 2701,
+    "headers": 229,
+    "symbols": 2706,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
-      "public-cpp-api": 228,
+      "public-cpp-api": 229,
       "stable-c-abi": 0
     }
   },
@@ -6549,6 +6561,24 @@
     },
     {
       "apiStability": "stable",
+      "header": "avui/cli/run_overrides.hpp",
+      "kind": "class",
+      "name": "avui::cli::ThemeOverrideError"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/cli/run_overrides.hpp",
+      "kind": "function",
+      "name": "avui::cli::apply_persistence"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/cli/run_overrides.hpp",
+      "kind": "function",
+      "name": "avui::cli::apply_theme_override"
+    },
+    {
+      "apiStability": "stable",
       "header": "avui/cli/migrate_command.hpp",
       "kind": "function",
       "name": "avui::cli::dispatch_config_migrate_command"
@@ -6558,6 +6588,12 @@
       "header": "avui/cli/reload_command.hpp",
       "kind": "function",
       "name": "avui::cli::dispatch_config_reload_command"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/cli/run_overrides.hpp",
+      "kind": "function",
+      "name": "avui::cli::effective_run_profile"
     },
     {
       "apiStability": "stable",
@@ -6666,6 +6702,12 @@
       "header": "avui/cli/reload_command.hpp",
       "kind": "function",
       "name": "avui::cli::run_config_reload_command"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/cli/run_overrides.hpp",
+      "kind": "function",
+      "name": "avui::cli::trusted_capabilities"
     },
     {
       "apiStability": "stable",

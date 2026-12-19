@@ -482,6 +482,71 @@ TEST_F(CliDispatcherTest, RecordAcceptsFpsAndReplayKeepsRejectingIt) {
   recording::clear_recording_runner();
 }
 
+// The full run-flag surface rides `record` end-to-end through the real
+// dispatcher and the shipped headless runner (Table 8.10: record == `run
+// CONFIG --record PATH`).
+TEST_F(CliDispatcherTest, RecordTakesTheFullRunFlagSurfaceEndToEnd) {
+  recording::install_recording_runner(&recording::headless_recording_runner);
+  const std::filesystem::path target = scratch / "runflags.recording.json";
+  const std::filesystem::path state = scratch / "runflags.state.json";
+  const std::filesystem::path plugins = scratch / "runflags.plugins";
+  std::filesystem::create_directories(plugins);
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess,
+            dispatch_string(
+                "record " + config.string() + " " + target.string() +
+                " --set x=y --no-persist --strict --ascii --profile"
+                " restricted --trust restricted --state " + state.string() +
+                " --plugin-path " + plugins.string() +
+                " --hardened-plugins --strict-stdio --fps 45"));
+  EXPECT_NE(std::string::npos, capture.out().find("recording:"));
+  EXPECT_TRUE(std::filesystem::exists(target));
+  recording::clear_recording_runner();
+}
+
+TEST_F(CliDispatcherTest, RecordRefusesRenderOnceThroughTheDispatcher) {
+  recording::install_recording_runner(&recording::headless_recording_runner);
+  const std::filesystem::path target = scratch / "renderonce.recording.json";
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("record " + config.string() + " " +
+                            target.string() + " --render-once"));
+  EXPECT_NE(std::string::npos,
+            capture.err().find("recording cannot be combined with "
+                               "--render-once or --safe-mode"));
+  EXPECT_FALSE(std::filesystem::exists(target));
+  recording::clear_recording_runner();
+}
+
+// The crash-artifact flags fault with run's --safe-mode requirement before
+// the runner executes, through the dispatcher exactly like `run` itself.
+TEST_F(CliDispatcherTest, RecordRefusesCrashArtifactsWithoutSafeMode) {
+  recording::install_recording_runner(&recording::headless_recording_runner);
+  const std::filesystem::path target = scratch / "crashflags.recording.json";
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("record " + config.string() + " " +
+                            target.string() + " --crash-report " +
+                            (scratch / "crash.json").string()));
+  EXPECT_NE(std::string::npos,
+            capture.err().find("--crash-report and --export-diagnostics "
+                               "require --safe-mode"));
+  EXPECT_FALSE(std::filesystem::exists(target));
+  recording::clear_recording_runner();
+}
+
+TEST_F(CliDispatcherTest, UsageListsTheRecordRunFlagSurface) {
+  Capture capture;
+  EXPECT_EQ(avui::cli::kExitSuccess, dispatch_string("--help"));
+  const std::string out = capture.out();
+  EXPECT_NE(std::string::npos, out.find("record CONFIG PATH"));
+  EXPECT_NE(std::string::npos, out.find("[--set KEY=VALUE]"));
+  EXPECT_NE(std::string::npos, out.find("--strict-stdio"));
+  EXPECT_NE(std::string::npos, out.find("--crash-report and"));
+  EXPECT_NE(std::string::npos, out.find("--export-diagnostics require"));
+  EXPECT_NE(std::string::npos, out.find("--render-once and --safe-mode"));
+}
+
 TEST_F(CliDispatcherTest, UnknownCommandIsUsageError) {
   Capture capture;
   EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("teleport"));
