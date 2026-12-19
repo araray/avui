@@ -167,8 +167,34 @@ int main(void)
         CHECK(owned.code == 0);
     }
 
+    /* Release once, then re-acquire on the same runtime: the lifecycle
+     * rebirths; host-driven resize reports the effective size; zero dims
+     * and a released handle fail structured. */
     avui_session_release(session);
-    avui_session_release(session); /* idempotent */
+    {
+        avui_session_h reborn = NULL;
+        uint32_t cols = 0;
+        uint32_t rows = 0;
+        CHECK(avui_terminal_acquire(rt, &term, &reborn, NULL)
+              == AVUI_STATUS_OK);
+        CHECK(avui_session_resize(reborn, 100, 30, &cols, &rows, NULL)
+              == AVUI_STATUS_OK);
+        CHECK(cols == 100 && rows == 30);
+        CHECK(avui_session_resize(reborn, 0, 30, &cols, &rows, &err)
+              == AVUI_STATUS_INVALID_ARGUMENT);
+        CHECK(err.code_string != NULL
+              && err.code_string_len == strlen("abi.invalid_argument")
+              && memcmp(err.code_string, "abi.invalid_argument",
+                        err.code_string_len) == 0);
+        avui_session_release(reborn);
+        CHECK(avui_session_resize(reborn, 100, 30, &cols, &rows, &err)
+              == AVUI_STATUS_ERROR);
+        CHECK(err.code_string != NULL
+              && err.code_string_len == strlen("terminal.not_acquired")
+              && memcmp(err.code_string, "terminal.not_acquired",
+                        err.code_string_len) == 0);
+        avui_session_destroy(reborn);
+    }
     avui_session_destroy(session);
     avui_app_destroy(app);
     avui_runtime_destroy(rt);

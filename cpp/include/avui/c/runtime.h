@@ -223,6 +223,18 @@ AVUI_C_API avui_status AVUI_C_CALL
 avui_terminal_acquire(avui_runtime_h rt, const avui_terminal_options_t* opts,
                       avui_session_h* out, avui_error_t* err);
 
+/* Host-driven resize through the session's backend. The backend adopts the
+ * requested cell dimensions and the runtime settles the matching
+ * view.resized notification before returning; the out params (either may
+ * be NULL) receive the effective post-resize size. Zero columns or rows
+ * fail with AVUI_STATUS_INVALID_ARGUMENT; a released session fails with
+ * the structured "terminal.not_acquired" error; a backend without
+ * host-driven resize fails with "terminal.resize_unsupported". */
+AVUI_C_API avui_status AVUI_C_CALL
+avui_session_resize(avui_session_h s, uint32_t cols, uint32_t rows,
+                    uint32_t* out_cols, uint32_t* out_rows,
+                    avui_error_t* err);
+
 /* Release the terminal, restoring the prior terminal state before
  * returning (AVUI-REL-011/012). Idempotent and NULL-safe: the handle stays
  * valid for avui_session_destroy. */

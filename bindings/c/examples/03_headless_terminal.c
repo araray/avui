@@ -4,8 +4,10 @@
  * Acquires the deterministic in-memory headless backend at an explicit
  * size with an explicit input-mode bit set, proves the busy-runtime
  * double-acquisition failure (structured "terminal.already_acquired"),
- * then exercises release idempotency and the exactly-once session
- * destruction, ending child-before-parent. */
+ * then exercises release idempotency, re-acquisition after release
+ * (fresh application lifecycle), host-driven resize with the effective
+ * size reported back, and the exactly-once session destruction, ending
+ * child-before-parent. */
 #include <stdio.h>
 #include <string.h>
 
@@ -71,8 +73,35 @@ int main(void)
     avui_session_release(session);
     puts("release ok idempotent");
 
+    /* Re-acquisition after release starts a fresh application lifecycle
+     * (the released lifecycle stays terminated). */
+    CHECK(avui_terminal_acquire(rt, &term, &session, &err) == AVUI_STATUS_OK);
+    CHECK(session != NULL);
+    puts("re-acquire ok after release");
+
+    /* Host-driven resize through the session's backend, reported back. */
+    uint32_t cols = 0, rows = 0;
+    CHECK(avui_session_resize(session, 100, 30, &cols, &rows, &err)
+          == AVUI_STATUS_OK);
+    CHECK(cols == 100u && rows == 30u);
+    printf("resize ok %ux%u reported\n", cols, rows);
+
+    CHECK(avui_session_resize(session, 0, 30, &cols, &rows, &err)
+          == AVUI_STATUS_INVALID_ARGUMENT);
+    puts("resize zero rejected invalid-argument");
+
+    avui_session_release(session);
+    puts("release ok re-acquired");
+
+    CHECK(avui_session_resize(session, 100, 30, &cols, &rows, &err)
+          == AVUI_STATUS_ERROR);
+    CHECK(err.code_string != NULL
+          && err.code_string_len == sizeof("terminal.not_acquired") - 1
+          && memcmp(err.code_string, "terminal.not_acquired",
+                    err.code_string_len) == 0);
+    puts("resize released rejected terminal.not_acquired");
     avui_session_destroy(session);
-    puts("destroy ok session");
+    puts("destroy ok session re-acquired");
 
     avui_runtime_destroy(rt);
 

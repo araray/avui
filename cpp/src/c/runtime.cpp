@@ -22,6 +22,7 @@
 #include <mutex>
 #include <new>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -804,6 +805,31 @@ avui_status AVUI_C_CALL avui_terminal_acquire(
         session->runtime = rt;
         session->session.acquire(rt->runtime, std::move(options));
         *out = session.release();
+        return AVUI_STATUS_OK;
+    });
+}
+
+avui_status AVUI_C_CALL avui_session_resize(
+    avui_session_h s, uint32_t cols, uint32_t rows, uint32_t* out_cols,
+    uint32_t* out_rows, avui_error_t* err)
+{
+    return invoke(err, [&]() -> avui_status {
+        if (s == nullptr) {
+            return reject_null_handle(err, "avui_session_h");
+        }
+        if (cols == 0 || rows == 0) {
+            throw std::invalid_argument(
+                "avui_session_resize: columns and rows must be non-zero");
+        }
+        const avui::Size actual =
+            s->session.resize(avui::Size(static_cast<std::int32_t>(cols),
+                                         static_cast<std::int32_t>(rows)));
+        if (out_cols != nullptr) {
+            *out_cols = static_cast<uint32_t>(actual.width);
+        }
+        if (out_rows != nullptr) {
+            *out_rows = static_cast<uint32_t>(actual.height);
+        }
         return AVUI_STATUS_OK;
     });
 }

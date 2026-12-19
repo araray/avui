@@ -106,10 +106,20 @@ public:
     // Idempotent (AVUI-CPP-018): repeated calls are no-ops. The first call
     // runs ordered §4.3.3 shutdown and terminal restoration to completion
     // before returning; afterwards the host owns stdout again. Release ends
-    // the application's lifecycle (TERMINATED): a fresh acquisition on the
-    // same runtime fails with the structured terminal.acquisition_failed
-    // error, while a new Runtime (fresh Application) acquires cleanly.
+    // the application's lifecycle (TERMINATED): the next acquisition on the
+    // same runtime rebirths a fresh Application with the same identity
+    // (Runtime::ensure_live_application) and acquires cleanly.
     void release() noexcept;
+
+    // Host-driven resize through the session's backend (AVUI-BCK-011): the
+    // backend adopts the new cell dimensions, the runtime is notified with
+    // the same view.resized event a self-resizing terminal would produce, and
+    // one bounded settle pass drains the notification before returning.
+    // Returns the effective post-resize size. Throws avui::Error
+    // (terminal.not_acquired) when empty, and
+    // (terminal.resize_unsupported, retry_safe) when the backend declines
+    // host-driven resize.
+    Size resize(Size new_size);
 
     // Managed suspension (§4.1.6): releases terminal ownership around one
     // blocking external activity and returns only after capability/size

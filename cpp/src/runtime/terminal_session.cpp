@@ -57,6 +57,17 @@ const char* exception_type_name(const std::exception& error) {
     throw Error(message, options);
 }
 
+[[noreturn]] void throw_resize_unsupported() {
+    Error::Options options;
+    options.code = "terminal.resize_unsupported";
+    options.category = ErrorCategory::Runtime;
+    options.scope = ErrorScope::Backend;
+    options.retry_safe = true;
+    throw Error("avui::TerminalSession::resize: the backend does not "
+                "support host-driven resize",
+                options);
+}
+
 [[noreturn]] void throw_acquisition_failed(const std::string& message,
                                            const char* cause_type) {
     Error::Options options;
@@ -168,9 +179,9 @@ void TerminalSession::acquire(Runtime& runtime, TerminalOptions options) {
         if (options.max_idle_wait_ms >= 0) {
             config.max_idle_wait_ms = options.max_idle_wait_ms;
         }
-        session_ = std::make_unique<RuntimeSession>(runtime.application(),
-                                                    *backend_, *pipeline_,
-                                                    config);
+        session_ = std::make_unique<RuntimeSession>(
+            runtime.ensure_live_application(), *backend_, *pipeline_,
+            config);
 
         // Acquisition happens from the runtime context thread, which becomes
         // the single UI writer (AVUI-CPP-022).
@@ -255,6 +266,51 @@ void TerminalSession::release() noexcept {
         runtime->release_terminal();
         runtime->unbind_writer_thread();
     }
+}
+
+Size TerminalSession::resize(Size new_size) {
+    if (!acquired_) {
+        throw_not_acquired("resize");
+    }
+    const Size old = backend_->size();
+    if (!backend_->resize(new_size)) {
+        throw_resize_unsupported();
+    }
+    // The Backend contract has no push_event seam, so the notification takes
+    // the same intake the session pump funnels into — the identical shape
+    // the testing harness injects for a scripted resize (harness.cpp).
+    Event event;
+    event.type = "view.resized";
+    const backend::CapabilityProfile* profile = session_->capabilities();
+    event.source = "backend:" +
+                    (profile != nullptr ? profile->backend.name
+                                        : std::string("headless"));
+    event.phase = EventPhase::Direct;
+    nlohmann::json payload = nlohmann::json::object();
+    nlohmann::json old_json = nlohmann::json::object();
+    old_json["width"] = old.width;
+    old_json["height"] = old.height;
+    payload["old"] = old_json;
+    nlohmann::json new_json = nlohmann::json::object();
+    new_json["width"] = new_size.width;
+    new_json["height"] = new_size.height;
+    payload["new"] = new_json;
+    event.payload = std::move(payload);
+    std::optional<Event> rejected = session_->post_event(std::move(event));
+    if (rejected.has_value()) {
+        session_->deferred_events_.push_front(std::move(*rejected));
+    }
+    // Bounded settle (the harness settle bounds): pump any backend or
+    // deferred input, drain the notification, stop once a full pass moves
+    // nothing.
+    for (int round = 0; round < 16; ++round) {
+        const std::size_t pumped = session_->pump_backend_events();
+        const std::size_t drained = runtime_->application().drain_once();
+        if (pumped == 0 && drained == 0 && backend_->pending_events() == 0) {
+            break;
+        }
+    }
+    return backend_->size();
 }
 
 void TerminalSession::suspend_for(std::function<void()> external_activity) {

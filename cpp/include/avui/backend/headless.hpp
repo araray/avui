@@ -73,12 +73,13 @@ public:
     // Script EOF/disconnect without inventing an Event type; the runtime
     // consumes this through the common Backend lifecycle-intent method.
     void request_shutdown() { shutdown_requested_ = true; }
-    // Scripted resize: updates the size fields of the capability profile —
-    // the only permitted profile refresh point besides startup/resume is
-    // resize-settle (AVUI-BCK-006/011). The frame pipeline observes the new
-    // size at the next frame boundary, bumps the geometry epoch, and
-    // promotes full damage.
-    void resize(Size new_size);
+    // Host-driven/scripted resize (Backend::resize override): updates the
+    // size fields of the capability profile — the only permitted profile
+    // refresh point besides startup/resume is resize-settle
+    // (AVUI-BCK-006/011). The frame pipeline observes the new size at the
+    // next frame boundary, bumps the geometry epoch, and promotes full
+    // damage.
+    bool resize(Size new_size) override;
 
     // Failure injection (AVUI-BCK-008/013): the next `n` commit() calls
     // return false (recoverable) without advancing the committed canvas.

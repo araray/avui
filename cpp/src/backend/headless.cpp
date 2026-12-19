@@ -240,13 +240,14 @@ void HeadlessBackend::push_event(Event event) {
     input_.push_back(std::move(event));
 }
 
-void HeadlessBackend::resize(Size new_size) {
+bool HeadlessBackend::resize(Size new_size) {
     profile_.size = new_size;
     // Scripted resize (Table 5.2): the old cell matrix is meaningless at the
     // new dimensions; the committed canvas resets and the next commit
     // repaints fully (resize-settle full correct frame, AVUI-BCK-011).
     committed_ = Canvas(new_size);
     staged_.reset();
+    return true;
 }
 
 std::string HeadlessBackend::plain_text(TrailingSpacePolicy policy) const {

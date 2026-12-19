@@ -91,6 +91,12 @@ public:
     // Current terminal dimensions in cells.
     virtual Size size() const = 0;
 
+    // Host-driven resize request (AVUI-BCK-011): true when the backend adopted
+    // the new cell dimensions. Real terminals resize themselves and notify the
+    // runtime through a view.resized event, so the base default is the
+    // truthful decline of a backend without host-driven resize.
+    virtual bool resize(Size new_size) { (void)new_size; return false; }
+
     // Pollable stream of normalized input events (Schema 5.3). Raw escape
     // decoding happens in the normalization layer (§5.6.5, M2); backends
     // deliver already-normalized records. Returns std::nullopt when empty.

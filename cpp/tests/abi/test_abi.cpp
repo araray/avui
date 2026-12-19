@@ -326,6 +326,62 @@ TEST(Terminal, HeadlessAcquireAndAlreadyAcquired)
     avui_session_destroy(session);
 }
 
+TEST(Terminal, ResizeReportsAndReacquireAfterRelease)
+{
+    RuntimeFixture fixture;
+    avui_terminal_options_t opts = AVUI_TERMINAL_OPTIONS_INIT;
+    opts.use_headless_backend = 1;
+    opts.headless_width = 40;
+    opts.headless_height = 10;
+    avui_session_h session = nullptr;
+    ASSERT_EQ(avui_terminal_acquire(fixture.rt, &opts, &session, nullptr),
+              AVUI_STATUS_OK);
+    ASSERT_NE(session, nullptr);
+
+    // Live double acquisition still fails structured.
+    avui_session_h second = nullptr;
+    avui_error_t err = AVUI_ERROR_INIT;
+    EXPECT_EQ(avui_terminal_acquire(fixture.rt, &opts, &second, &err),
+              AVUI_STATUS_ERROR);
+    EXPECT_EQ(second, nullptr);
+    EXPECT_EQ(as_string(err.code_string, err.code_string_len),
+              "terminal.already_acquired");
+
+    avui_session_release(session);
+
+    // Rebirth: the released runtime acquires again cleanly.
+    avui_session_h reborn = nullptr;
+    EXPECT_EQ(avui_terminal_acquire(fixture.rt, &opts, &reborn, &err),
+              AVUI_STATUS_OK);
+    ASSERT_NE(reborn, nullptr);
+
+    // Host-driven resize reports the effective size; out params nullable.
+    EXPECT_EQ(avui_session_resize(reborn, 100, 30, nullptr, nullptr, &err),
+              AVUI_STATUS_OK);
+    std::uint32_t cols = 0;
+    std::uint32_t rows = 0;
+    EXPECT_EQ(avui_session_resize(reborn, 100, 30, &cols, &rows, &err),
+              AVUI_STATUS_OK);
+    EXPECT_EQ(cols, 100u);
+    EXPECT_EQ(rows, 30u);
+
+    // Zero dimensions are a structured invalid-argument.
+    EXPECT_EQ(avui_session_resize(reborn, 0, 30, &cols, &rows, &err),
+              AVUI_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(as_string(err.code_string, err.code_string_len),
+              "abi.invalid_argument");
+
+    // A released session fails structured.
+    avui_session_release(reborn);
+    EXPECT_EQ(avui_session_resize(reborn, 100, 30, &cols, &rows, &err),
+              AVUI_STATUS_ERROR);
+    EXPECT_EQ(as_string(err.code_string, err.code_string_len),
+              "terminal.not_acquired");
+
+    avui_session_destroy(reborn);
+    avui_session_destroy(session);
+}
+
 TEST(Terminal, UnavailableWithoutBackend)
 {
     RuntimeFixture fixture; // no backend factory configured

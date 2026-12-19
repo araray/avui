@@ -5,6 +5,7 @@ use std::ptr::NonNull;
 
 use avui_sys as ffi;
 
+use crate::error::{checked, Error};
 use crate::runtime::Runtime;
 
 /// Size-versioned per-acquisition terminal options. `Default` matches
@@ -81,6 +82,25 @@ impl Session<'_> {
     /// returning. Idempotent: the handle stays valid until drop.
     pub fn release(&mut self) {
         unsafe { ffi::avui_session_release(self.handle.as_ptr()) };
+    }
+
+    /// Host-driven resize through the session's backend; the runtime settles
+    /// the matching view.resized notification before returning. Returns the
+    /// effective post-resize `(cols, rows)`. Zero dimensions fail with
+    /// [`Status::InvalidArgument`](crate::Status::InvalidArgument); a
+    /// released session fails with the structured "terminal.not_acquired"
+    /// error.
+    pub fn resize(&mut self, cols: u32, rows: u32) -> Result<(u32, u32), Error> {
+        let mut out_cols = 0u32;
+        let mut out_rows = 0u32;
+        let handle = self.handle.as_ptr();
+        unsafe {
+            checked(|err| {
+                ffi::avui_session_resize(handle, cols, rows, &mut out_cols,
+                                         &mut out_rows, err)
+            })?;
+        }
+        Ok((out_cols, out_rows))
     }
 }
 

@@ -38,13 +38,13 @@ Runtime::Runtime(RuntimeOptions options)
     : options_(std::move(options)),
       clock_(options_.clock != nullptr ? options_.clock
                                        : static_cast<Clock*>(&owned_clock_)),
-      app_(options_.app_id, *clock_),
+      app_(std::in_place, options_.app_id, *clock_),
       worker_executor_(options_.worker_executor) {
     options_.validate();
     // Worker lifetimes attach to the application scope/cancellation tree
     // (AVUI-CPP-021): root-scope teardown cancels outstanding workers during
     // ordered shutdown. Registration is inert — no thread is created here.
-    worker_scope_cleanup_ = app_.root_scope().on_cleanup(
+    worker_scope_cleanup_ = app_->root_scope().on_cleanup(
         [this] { cancel_all_workers(); });
 }
 
@@ -69,9 +69,34 @@ Runtime::~Runtime() {
     worker_lifetime_cv_.wait(lock, [this] { return in_flight_workers_ == 0; });
     lock.unlock();
     if (worker_scope_cleanup_ != 0) {
-        (void)app_.root_scope().remove_cleanup(worker_scope_cleanup_);
+        (void)app_->root_scope().remove_cleanup(worker_scope_cleanup_);
         worker_scope_cleanup_ = 0;
     }
+}
+
+Application& Runtime::ensure_live_application() {
+    const AppState state = app_->state();
+    if (state != AppState::TERMINATED && state != AppState::FAILED) {
+        return *app_;
+    }
+    // Rebirth: the dead lifecycle already went through ordered root-scope
+    // teardown (release() ends TERMINATED, session failure FAILED), so the
+    // old Application can be destroyed and re-created with the same
+    // identity and injected clock. The old cleanup id is stale — teardown
+    // cleared the dead root scope — so the worker hook re-arms on the
+    // fresh one.
+    const std::string app_id = options_.app_id;
+    worker_scope_cleanup_ = 0;
+    app_.reset();
+    app_.emplace(app_id, *clock_);
+    worker_scope_cleanup_ = app_->root_scope().on_cleanup(
+        [this] { cancel_all_workers(); });
+    // A fresh lifecycle gets a fresh loop budget (AVUI-CPP-020); safe
+    // because rebirth runs on the writer thread, never inside a live loop.
+    loop_completed_ = false;
+    log(observability::LogCategory::Lifecycle, observability::LogLevel::Info,
+        "application lifecycle reborn for re-acquisition");
+    return *app_;
 }
 
 bool Runtime::writer_bound() const {
@@ -164,12 +189,12 @@ int Runtime::run_loop() {
             options);
     }
     assert_writer_thread("run_loop");
-    if (loop_completed_ || app_.state() == AppState::TERMINATED) {
+    if (loop_completed_ || app_->state() == AppState::TERMINATED) {
         Error::Options options;
         options.code = "runtime.loop_closed";
         options.category = ErrorCategory::Runtime;
         options.scope = ErrorScope::Application;
-        options.lifecycle_state = to_string(app_.state());
+        options.lifecycle_state = to_string(app_->state());
         throw Error(
             "avui::Runtime::run_loop called after the loop has closed",
             options);
@@ -185,7 +210,7 @@ int Runtime::run_loop() {
     // the terminal on every failure path before propagating (AVUI-REL-011).
     session->run();
     loop_completed_ = true;
-    return app_.state() == AppState::TERMINATED ? 0 : 1;
+    return app_->state() == AppState::TERMINATED ? 0 : 1;
 }
 
 RuntimeCycle Runtime::run_loop_once() {
@@ -221,7 +246,7 @@ RuntimeCycle Runtime::run_loop_once() {
         session->start();
     }
     const RuntimeCycle cycle = session->run_cycle();
-    if (app_.state() == AppState::TERMINATED) {
+    if (app_->state() == AppState::TERMINATED) {
         loop_completed_ = true;
     }
     return cycle;
@@ -237,11 +262,11 @@ PostResult Runtime::request_shutdown(std::string reason) {
     message.lane = Lane::Lifecycle;
     message.coalesce_key = "application-shutdown";
     message.emergency = true;
-    Application* application = &app_;
+    Application* application = &*app_;
     message.fn = [application, reason = std::move(reason)]() mutable {
         application->run_shutdown(std::move(reason));
     };
-    return app_.queue().post(std::move(message));
+    return app_->queue().post(std::move(message));
 }
 
 PostResult Runtime::post_to_ui(std::function<void()> fn, Lane lane,
@@ -254,7 +279,7 @@ PostResult Runtime::post_to_ui(std::function<void()> fn, Lane lane,
     message.lane = lane;
     message.coalesce_key = std::move(coalesce_key);
     message.fn = std::move(fn);
-    return app_.queue().post(std::move(message));
+    return app_->queue().post(std::move(message));
 }
 
 ThreadExecutor& Runtime::ensure_worker_executor() {
@@ -295,7 +320,7 @@ WorkerHandle Runtime::spawn_worker(WorkerTask task,
         workers_.emplace(id, state);
     }
 
-    Queue* queue = &app_.queue();
+    Queue* queue = &app_->queue();
     const bool submitted = executor.try_submit(
         [this, state, id, queue, task = std::move(task),
          completion = std::move(completion)]() mutable {
@@ -378,7 +403,7 @@ void Runtime::log(observability::LogCategory category,
         record.category = category;
         record.level = level;
         record.timestamp_ms = clock_->now_ms();
-        record.sequence = app_.next_sequence();
+        record.sequence = app_->next_sequence();
         record.message = observability::prepare_message(message);
         sink(record);
     } catch (...) {

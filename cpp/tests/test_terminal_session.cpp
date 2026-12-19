@@ -1,6 +1,7 @@
 // TerminalSession RAII matrix — acquisition ownership, structured
-// terminal.already_acquired, move semantics, idempotent release, and
-// restoration-before-error ordering on every failure path
+// terminal.already_acquired, move semantics, idempotent release,
+// same-runtime re-acquisition (lifecycle rebirth), host-driven resize,
+// and restoration-before-error ordering on every failure path
 // (AVUI-CPP-018/019, AVUI-REL-011/012).
 #include <gtest/gtest.h>
 
@@ -65,10 +66,15 @@ public:
         return HeadlessBackend::commit();
     }
 
+    bool resize(avui::Size new_size) override {
+        return refuse_resize ? false : HeadlessBackend::resize(new_size);
+    }
+
     int initialize_calls = 0;
     int shutdown_calls = 0;
     bool fail_initialize = false;
     bool fail_fatal_commit = false;
+    bool refuse_resize = false;
 
 private:
     OrderingLog& log_;
@@ -197,25 +203,105 @@ TEST(TerminalSession, ReleaseIsIdempotentAndReacquisitionWorks) {
     terminal.release(); // repeated release stays a no-op
     EXPECT_EQ(fixture.backend.shutdown_calls, 1);
 
-    // The runtime claim is free, so a same-runtime re-acquisition fails
-    // structurally (application lifecycle is terminal) rather than
-    // corrupting state.
-    try {
-        avui::TerminalSession again(runtime, fixture.terminal_options());
-        FAIL() << "re-acquisition on a terminated runtime must throw";
-    } catch (const Error& error) {
-        EXPECT_EQ(error.code(), "terminal.acquisition_failed");
-        ASSERT_FALSE(error.causes().empty());
-        EXPECT_EQ(error.causes().front().type, "LifecycleError");
+    // The runtime claim is free and Runtime::ensure_live_application
+    // rebirths the dead lifecycle, so a same-runtime re-acquisition
+    // acquires cleanly: a fresh Application with the same identity in
+    // the same storage — proven by the restarted lifecycle fields.
+    avui::TerminalSession again(runtime, fixture.terminal_options());
+    EXPECT_TRUE(again.acquired());
+    EXPECT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+    EXPECT_EQ(runtime.application().shutdown_reason(), ""); // fresh lifecycle
+    EXPECT_EQ(runtime.application().app_id(), "test.terminal");
+    EXPECT_EQ(fixture.backend.initialize_calls, 2);
+
+    // The rebirth note was emitted after restoration and before the new
+    // acquisition diagnostic.
+    const std::size_t restored = fixture.log.index_of("restored");
+    const std::size_t reborn = fixture.log.index_of("reborn");
+    ASSERT_NE(restored, fixture.log.events.size());
+    ASSERT_NE(reborn, fixture.log.events.size());
+    EXPECT_LT(restored, reborn);
+    bool acquired_after_rebirth = false;
+    for (std::size_t i = reborn + 1; i < fixture.log.events.size(); ++i) {
+        if (fixture.log.events[i].find("terminal session acquired") !=
+            std::string::npos) {
+            acquired_after_rebirth = true;
+            break;
+        }
     }
+    EXPECT_TRUE(acquired_after_rebirth);
+
+    again.release();
+    EXPECT_EQ(fixture.backend.shutdown_calls, 2);
 
     // A fresh runtime acquires the released terminal cleanly.
     avui::Runtime second_runtime(fixture.options);
     avui::TerminalSession next(second_runtime, fixture.terminal_options());
     EXPECT_TRUE(next.acquired());
-    EXPECT_EQ(fixture.backend.initialize_calls, 2);
+    EXPECT_EQ(fixture.backend.initialize_calls, 3);
     next.release();
-    EXPECT_EQ(fixture.backend.shutdown_calls, 2);
+    EXPECT_EQ(fixture.backend.shutdown_calls, 3);
+}
+
+// Host-driven resize (AVUI-BCK-011): the session routes the backend resize,
+// notifies with the harness-identical view.resized event, settles before
+// returning, and reports the effective size; refusals and released
+// sessions are structured errors.
+TEST(TerminalSession, HostDrivenResizeSettlesAndReports) {
+    Fixture fixture;
+    avui::Runtime runtime(fixture.options);
+
+    // An empty session resizes nothing.
+    avui::TerminalSession empty;
+    try {
+        (void)empty.resize(avui::Size{80, 24});
+        FAIL() << "resize on an empty session must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.not_acquired");
+    }
+
+    avui::TerminalSession terminal(runtime, fixture.terminal_options());
+    std::vector<avui::Event> seen;
+    (void)terminal.session().set_event_handler(
+        [&seen](avui::Event& event) { seen.push_back(event); });
+
+    const avui::Size reported = terminal.resize(avui::Size{100, 30});
+    EXPECT_EQ(reported.width, 100);
+    EXPECT_EQ(reported.height, 30);
+    EXPECT_EQ(fixture.backend.size().width, 100);
+    EXPECT_EQ(fixture.backend.size().height, 30);
+
+    // Exactly one notification, in the harness-identical shape.
+    ASSERT_EQ(seen.size(), 1u);
+    EXPECT_EQ(seen[0].type, "view.resized");
+    EXPECT_EQ(seen[0].source, "backend:headless");
+    EXPECT_EQ(seen[0].phase, avui::EventPhase::Direct);
+    ASSERT_TRUE(seen[0].payload.contains("old"));
+    ASSERT_TRUE(seen[0].payload.contains("new"));
+    EXPECT_EQ(seen[0].payload["old"]["width"], 40);
+    EXPECT_EQ(seen[0].payload["old"]["height"], 10);
+    EXPECT_EQ(seen[0].payload["new"]["width"], 100);
+    EXPECT_EQ(seen[0].payload["new"]["height"], 30);
+
+    // A refusing backend declines host-driven resize structurally.
+    fixture.backend.refuse_resize = true;
+    try {
+        (void)terminal.resize(avui::Size{80, 24});
+        FAIL() << "refused resize must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.resize_unsupported");
+        EXPECT_TRUE(error.retry_safe());
+    }
+    EXPECT_EQ(fixture.backend.size().width, 100); // size unchanged
+
+    // A released session resizes nothing.
+    terminal.release();
+    try {
+        (void)terminal.resize(avui::Size{80, 24});
+        FAIL() << "resize after release must throw";
+    } catch (const Error& error) {
+        EXPECT_EQ(error.code(), "terminal.not_acquired");
+    }
 }
 
 TEST(TerminalSession, UnavailableBackendIsStructuredError) {

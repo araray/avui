@@ -128,5 +128,6 @@ extern "C" {
     pub fn avui_runtime_request_shutdown(rt: avui_runtime_h, reason: *const core::ffi::c_char, reason_len: usize, err: *mut avui_error_t) -> avui_status;
     pub fn avui_session_destroy(s: avui_session_h);
     pub fn avui_session_release(s: avui_session_h);
+    pub fn avui_session_resize(s: avui_session_h, cols: u32, rows: u32, out_cols: *mut u32, out_rows: *mut u32, err: *mut avui_error_t) -> avui_status;
     pub fn avui_terminal_acquire(rt: avui_runtime_h, opts: *const avui_terminal_options_t, out: *mut avui_session_h, err: *mut avui_error_t) -> avui_status;
 }

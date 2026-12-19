@@ -1,7 +1,7 @@
 // Stable native embedding API — explicit RuntimeOptions DI, side-effect-free
 // construction, public run_loop/run_loop_once/post_to_ui/spawn_worker
-// semantics, single-writer affinity, and foreign-thread handoff
-// (AVUI-CPP-016/017/020/021/022).
+// semantics, single-writer affinity, foreign-thread handoff, and lifecycle
+// rebirth for re-acquisition after release (AVUI-CPP-016/017/020/021/022).
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -241,6 +241,57 @@ TEST(EmbeddingRuntime, ForeignThreadShutdownStopsRunLoop) {
     foreign.join();
     EXPECT_EQ(runtime.application().state(), avui::AppState::TERMINATED);
     EXPECT_EQ(runtime.application().shutdown_reason(), "host stop");
+}
+
+// Lifecycle rebirth (Runtime::ensure_live_application): release ends the
+// lifecycle TERMINATED; the next acquisition replaces the dead Application
+// with a fresh one of the same identity and the same injected clock.
+TEST(EmbeddingRuntime, EnsureLiveApplicationRebirthsDeadLifecycle) {
+    std::vector<std::string> messages;
+    avui::VirtualClock clock;
+    clock.set_ms(1000);
+    HeadlessFixture fixture;
+    fixture.options.clock = &clock;
+    fixture.options.log_sink =
+        [&](const avui::observability::LogRecord& record) {
+            messages.push_back(std::string(record.message));
+        };
+    avui::Runtime runtime(fixture.options);
+
+    // A live lifecycle is returned unchanged.
+    EXPECT_EQ(&runtime.ensure_live_application(), &runtime.application());
+    EXPECT_EQ(runtime.application().state(), avui::AppState::CREATED);
+
+    {
+        avui::TerminalSession terminal(runtime, fixture.terminal_options());
+        EXPECT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+    }
+    EXPECT_EQ(runtime.application().state(), avui::AppState::TERMINATED);
+    EXPECT_EQ(runtime.application().shutdown_reason(),
+              "terminal session released");
+
+    // Rebirth: a fresh Application in the same optional storage — proven
+    // by the restarted lifecycle fields, the preserved identity, and the
+    // shared injected clock.
+    avui::Application& reborn = runtime.ensure_live_application();
+    EXPECT_EQ(reborn.state(), avui::AppState::CREATED);
+    EXPECT_EQ(reborn.shutdown_reason(), "");
+    EXPECT_EQ(reborn.app_id(), "test.embedding");
+    clock.advance_ms(5);
+    EXPECT_EQ(reborn.clock().now_ms(), 1005);
+
+    bool saw_rebirth_note = false;
+    for (const std::string& message : messages) {
+        if (message.find("reborn") != std::string::npos) {
+            saw_rebirth_note = true;
+        }
+    }
+    EXPECT_TRUE(saw_rebirth_note);
+
+    // The reborn lifecycle acquires cleanly and stays live.
+    avui::TerminalSession second(runtime, fixture.terminal_options());
+    EXPECT_EQ(runtime.application().state(), avui::AppState::RUNNING);
+    EXPECT_EQ(&runtime.ensure_live_application(), &runtime.application());
 }
 
 TEST(EmbeddingRuntime, WorkerCompletionRunsOnWriterThread) {

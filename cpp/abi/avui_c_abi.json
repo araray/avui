@@ -457,6 +457,37 @@
     },
     {
       "header": "avui/c/runtime.h",
+      "name": "avui_session_resize",
+      "params": [
+        {
+          "name": "s",
+          "type": "avui_session_h"
+        },
+        {
+          "name": "cols",
+          "type": "uint32_t"
+        },
+        {
+          "name": "rows",
+          "type": "uint32_t"
+        },
+        {
+          "name": "out_cols",
+          "type": "uint32_t*"
+        },
+        {
+          "name": "out_rows",
+          "type": "uint32_t*"
+        },
+        {
+          "name": "err",
+          "type": "avui_error_t*"
+        }
+      ],
+      "returns": "avui_status"
+    },
+    {
+      "header": "avui/c/runtime.h",
       "name": "avui_terminal_acquire",
       "params": [
         {

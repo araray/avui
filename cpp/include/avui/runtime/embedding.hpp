@@ -175,6 +175,11 @@ private:
 // terminal acquisition; exposes the four public driving primitives
 // run_loop / run_loop_once / post_to_ui / spawn_worker.
 //
+// The application is held as an optional so a released lifecycle can be
+// reborn at the next acquisition: release() still ends the lifecycle
+// (TERMINATED), and ensure_live_application() replaces the dead one with a
+// fresh Application of the same identity instead of failing.
+//
 // Threading: post_to_ui(), request_shutdown(), spawn_worker(), cancel() and
 // the log sink may run on any thread. run_loop(), run_loop_once(), and
 // TerminalSession acquisition run on the single writer thread.
@@ -189,7 +194,20 @@ public:
     Runtime& operator=(const Runtime&) = delete;
 
     const RuntimeOptions& options() const noexcept { return options_; }
-    Application& application() noexcept { return app_; }
+    Application& application() noexcept { return *app_; }
+    // The live application, reborn when the current lifecycle is dead: a
+    // TERMINATED or FAILED lifecycle (release() ends TERMINATED) is replaced
+    // with a fresh Application carrying the SAME app_id and the SAME
+    // injected clock, the worker-scope cleanup re-arms on the fresh root
+    // scope, one observability note is emitted, and the per-runtime loop
+    // budget resets with the fresh lifecycle; a live lifecycle
+    // (CREATED…STOPPING) is returned unchanged. Runs on the UI-writer
+    // thread during terminal acquisition; the brief replacement window is not
+    // synchronized against foreign post_to_ui()/spawn_worker() callers, so a
+    // host re-acquiring a released runtime must keep them away from the
+    // re-acquire (the same serialization avui_runtime_drain already
+    // requires).
+    Application& ensure_live_application();
     Clock& clock() noexcept { return *clock_; }
 
     // --- Single-writer identity (AVUI-CPP-022) ---
@@ -276,7 +294,7 @@ private:
     RuntimeOptions options_;
     SystemClock owned_clock_;
     Clock* clock_;
-    Application app_;
+    std::optional<Application> app_;
 
     mutable std::mutex state_mutex_;
     std::thread::id writer_thread_;

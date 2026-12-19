@@ -160,6 +160,8 @@ public:
     bool suspension_in_progress() const { return suspension_in_progress_; }
 
 private:
+    friend class TerminalSession;
+
     RuntimeCycle run_cycle_impl();
     std::size_t pump_backend_events();
     std::optional<Event> post_event(Event event);

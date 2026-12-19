@@ -1,6 +1,8 @@
 //! Headless terminal: acquisition with explicit input-mode flags, the
-//! single-session-per-runtime contract, idempotent release, and exactly-once
-//! destroy.
+//! single-session-per-runtime contract, idempotent release,
+//! re-acquisition after release (fresh application lifecycle),
+//! host-driven resize with the effective size reported back, and
+//! exactly-once destroy.
 //!
 //! Run with: cargo run -p avui --example 03_headless_terminal --quiet
 
@@ -47,8 +49,44 @@ fn main() -> Result<(), avui::Error> {
     session.release(); // idempotent: the handle stays valid for destroy
     println!("release ok idempotent");
 
+    // Re-acquisition after release starts a fresh application lifecycle
+    // (the released lifecycle stays terminated).
+    let mut session = runtime.acquire_terminal(&options)?;
+    println!("re-acquire ok after release");
+
+    let (cols, rows) = session.resize(100, 30)?;
+    assert_eq!((cols, rows), (100, 30));
+    println!("resize ok {}x{} reported", cols, rows);
+
+    match session.resize(0, 30) {
+        Err(err) => {
+            assert_eq!(err.status, Status::InvalidArgument);
+            assert_eq!(err.code_string, "abi.invalid_argument");
+            println!("resize zero rejected invalid-argument");
+        }
+        Ok((cols, rows)) => {
+            let _ = (cols, rows);
+            panic!("zero-dimension resize unexpectedly succeeded");
+        }
+    }
+
+    session.release();
+    println!("release ok re-acquired");
+
+    match session.resize(100, 30) {
+        Err(err) => {
+            assert_eq!(err.status, Status::Error);
+            assert_eq!(err.code_string, "terminal.not_acquired");
+            println!("resize released rejected {}", err.code_string);
+        }
+        Ok((cols, rows)) => {
+            let _ = (cols, rows);
+            panic!("resize on a released session unexpectedly succeeded");
+        }
+    }
+
     drop(session); // release-if-needed + destroy, exactly once
-    println!("destroy ok session");
+    println!("destroy ok session re-acquired");
 
     println!("headless terminal ok");
     Ok(())

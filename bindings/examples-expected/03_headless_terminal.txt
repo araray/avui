@@ -4,5 +4,10 @@ flags ok requested=7
 double-acquire ok error=terminal.already_acquired
 release ok
 release ok idempotent
-destroy ok session
+re-acquire ok after release
+resize ok 100x30 reported
+resize zero rejected invalid-argument
+release ok re-acquired
+resize released rejected terminal.not_acquired
+destroy ok session re-acquired
 headless terminal ok
