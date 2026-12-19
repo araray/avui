@@ -1,0 +1,321 @@
+AVUI theme parade — one deterministic scene, ten builtin themes
+
+                                   AVUI theme parade — one scene, ten builtin themes
+┌ Fleet — keyed table model ──────────────────────────────────────────┐│┌ Markup — spans via parse_markup ─────────────┐
+│                                                                     │││                                              │
+│ shard   resident   state                                            │││ bold italic attrs                            │
+│ shard-1 12582912   ready                                            │││ [accent]accent[/] [text]text[/] tokens       │
+│ shard-2 40263193   ready                                            │││ [bold accent]bold + accent[/] combo          │
+│ shard-3 9327104    degraded                                         │││                                              │
+│ shard-4 28311552   migrating                                        │││                                              │
+│ shard-5 7340032    draining                                         │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     ││└ attribute words + theme tokens ──────────────┘
+│                                                                     ││────────────────────────────────────────────────
+└ 5 shards · identity stable across merges ───────────────────────────┘│┌ Instance styles ─────────────────────────────┐
+───────────────────────────────────────────────────────────────────────││                                              │
+┌ SLOs ───────────────────────────────────────────────────────────────┐││ instance style: plain                        │
+│                                                                     │││                                              │
+│ ███████████████████████████fleet CPU 64███░░░░░░░░░░░░░░░░░░░░░░░░░ │││ instance style: bold                         │
+│                                                                     │││                                              │
+│                                                                     │││ instance style: dim + italic                 │
+│ ████████████████░░░░░░░░░░warm shards 25░░░░░░░░░░░░░░░░░░░░░░░░░░░ │││                                              │
+│                                                                     │││ instance style: reverse                      │
+│ ██████████████████████████fleet health 90███████████████████░░░░░░░ │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└ per-widget Style overrides ──────────────────┘
+theme parade 10 builtin themes · one composed scene                                                 headless transaction
+palette: avui-default · 1.0.0 · glyphs: light · tokens: none (markup words render literally)
+
+                                   AVUI theme parade — one scene, ten builtin themes
+┌ Fleet — keyed table model ──────────────────────────────────────────┐│┌ Markup — spans via parse_markup ─────────────┐
+│                                                                     │││                                              │
+│ shard   resident   state                                            │││ bold italic attrs                            │
+│ shard-1 12582912   ready                                            │││ accent text tokens                           │
+│ shard-2 40263193   ready                                            │││ bold + accent combo                          │
+│ shard-3 9327104    degraded                                         │││                                              │
+│ shard-4 28311552   migrating                                        │││                                              │
+│ shard-5 7340032    draining                                         │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     ││└ attribute words + theme tokens ──────────────┘
+│                                                                     ││────────────────────────────────────────────────
+└ 5 shards · identity stable across merges ───────────────────────────┘│┌ Instance styles ─────────────────────────────┐
+───────────────────────────────────────────────────────────────────────││                                              │
+┌ SLOs ───────────────────────────────────────────────────────────────┐││ instance style: plain                        │
+│                                                                     │││                                              │
+│ ███████████████████████████fleet CPU 64███░░░░░░░░░░░░░░░░░░░░░░░░░ │││ instance style: bold                         │
+│                                                                     │││                                              │
+│                                                                     │││ instance style: dim + italic                 │
+│ ████████████████░░░░░░░░░░warm shards 25░░░░░░░░░░░░░░░░░░░░░░░░░░░ │││                                              │
+│                                                                     │││ instance style: reverse                      │
+│ ██████████████████████████fleet health 90███████████████████░░░░░░░ │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└ per-widget Style overrides ──────────────────┘
+theme parade 10 builtin themes · one composed scene                                                 headless transaction
+palette: avui-light · 1.0.0 · glyphs: light · accent=rgb(9,105,218) error=rgb(207,34,46) info=rgb(5,80,174) success=rgb(26,127,55) surface=bg:rgb(255,255,255) surface-alt=bg:rgb(242,242,242) text=rgb(31,35,40) text-muted=rgb(101,109,118) warning=rgb(154,103,0)
+
+                                   AVUI theme parade — one scene, ten builtin themes
+┌ Fleet — keyed table model ──────────────────────────────────────────┐│┌ Markup — spans via parse_markup ─────────────┐
+│                                                                     │││                                              │
+│ shard   resident   state                                            │││ bold italic attrs                            │
+│ shard-1 12582912   ready                                            │││ accent text tokens                           │
+│ shard-2 40263193   ready                                            │││ bold + accent combo                          │
+│ shard-3 9327104    degraded                                         │││                                              │
+│ shard-4 28311552   migrating                                        │││                                              │
+│ shard-5 7340032    draining                                         │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     ││└ attribute words + theme tokens ──────────────┘
+│                                                                     ││────────────────────────────────────────────────
+└ 5 shards · identity stable across merges ───────────────────────────┘│┌ Instance styles ─────────────────────────────┐
+───────────────────────────────────────────────────────────────────────││                                              │
+┌ SLOs ───────────────────────────────────────────────────────────────┐││ instance style: plain                        │
+│                                                                     │││                                              │
+│ ███████████████████████████fleet CPU 64███░░░░░░░░░░░░░░░░░░░░░░░░░ │││ instance style: bold                         │
+│                                                                     │││                                              │
+│                                                                     │││ instance style: dim + italic                 │
+│ ████████████████░░░░░░░░░░warm shards 25░░░░░░░░░░░░░░░░░░░░░░░░░░░ │││                                              │
+│                                                                     │││ instance style: reverse                      │
+│ ██████████████████████████fleet health 90███████████████████░░░░░░░ │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└ per-widget Style overrides ──────────────────┘
+theme parade 10 builtin themes · one composed scene                                                 headless transaction
+palette: avui-high-contrast · 1.0.0 · glyphs: light · accent=rgb(255,255,0) error=rgb(255,0,0) info=rgb(0,255,255) success=rgb(0,255,0) surface=bg:rgb(0,0,0) surface-alt=bg:rgb(26,26,26) text=rgb(255,255,255) text-muted=rgb(230,230,230) warning=rgb(255,95,0)
+
+                                   AVUI theme parade — one scene, ten builtin themes
+┌ Fleet — keyed table model ──────────────────────────────────────────┐│┌ Markup — spans via parse_markup ─────────────┐
+│                                                                     │││                                              │
+│ shard   resident   state                                            │││ bold italic attrs                            │
+│ shard-1 12582912   ready                                            │││ accent text tokens                           │
+│ shard-2 40263193   ready                                            │││ bold + accent combo                          │
+│ shard-3 9327104    degraded                                         │││                                              │
+│ shard-4 28311552   migrating                                        │││                                              │
+│ shard-5 7340032    draining                                         │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     ││└ attribute words + theme tokens ──────────────┘
+│                                                                     ││────────────────────────────────────────────────
+└ 5 shards · identity stable across merges ───────────────────────────┘│┌ Instance styles ─────────────────────────────┐
+───────────────────────────────────────────────────────────────────────││                                              │
+┌ SLOs ───────────────────────────────────────────────────────────────┐││ instance style: plain                        │
+│                                                                     │││                                              │
+│ ███████████████████████████fleet CPU 64███░░░░░░░░░░░░░░░░░░░░░░░░░ │││ instance style: bold                         │
+│                                                                     │││                                              │
+│                                                                     │││ instance style: dim + italic                 │
+│ ████████████████░░░░░░░░░░warm shards 25░░░░░░░░░░░░░░░░░░░░░░░░░░░ │││                                              │
+│                                                                     │││ instance style: reverse                      │
+│ ██████████████████████████fleet health 90███████████████████░░░░░░░ │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└ per-widget Style overrides ──────────────────┘
+theme parade 10 builtin themes · one composed scene                                                 headless transaction
+palette: solarized-dark · 1.0.0 · glyphs: light · accent=rgb(181,137,0) error=rgb(220,50,47) info=rgb(42,161,152) success=rgb(133,153,0) surface=bg:rgb(0,43,54) surface-alt=bg:rgb(7,54,66) text=rgb(131,148,150) text-muted=rgb(88,110,117) warning=rgb(203,75,22)
+
+                                   AVUI theme parade — one scene, ten builtin themes
+┌ Fleet — keyed table model ──────────────────────────────────────────┐│┌ Markup — spans via parse_markup ─────────────┐
+│                                                                     │││                                              │
+│ shard   resident   state                                            │││ bold italic attrs                            │
+│ shard-1 12582912   ready                                            │││ accent text tokens                           │
+│ shard-2 40263193   ready                                            │││ bold + accent combo                          │
+│ shard-3 9327104    degraded                                         │││                                              │
+│ shard-4 28311552   migrating                                        │││                                              │
+│ shard-5 7340032    draining                                         │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     ││└ attribute words + theme tokens ──────────────┘
+│                                                                     ││────────────────────────────────────────────────
+└ 5 shards · identity stable across merges ───────────────────────────┘│┌ Instance styles ─────────────────────────────┐
+───────────────────────────────────────────────────────────────────────││                                              │
+┌ SLOs ───────────────────────────────────────────────────────────────┐││ instance style: plain                        │
+│                                                                     │││                                              │
+│ ███████████████████████████fleet CPU 64███░░░░░░░░░░░░░░░░░░░░░░░░░ │││ instance style: bold                         │
+│                                                                     │││                                              │
+│                                                                     │││ instance style: dim + italic                 │
+│ ████████████████░░░░░░░░░░warm shards 25░░░░░░░░░░░░░░░░░░░░░░░░░░░ │││                                              │
+│                                                                     │││ instance style: reverse                      │
+│ ██████████████████████████fleet health 90███████████████████░░░░░░░ │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└ per-widget Style overrides ──────────────────┘
+theme parade 10 builtin themes · one composed scene                                                 headless transaction
+palette: solarized-light · 1.0.0 · glyphs: light · accent=rgb(181,137,0) error=rgb(220,50,47) info=rgb(42,161,152) success=rgb(133,153,0) surface=bg:rgb(253,246,227) surface-alt=bg:rgb(238,232,213) text=rgb(101,123,131) text-muted=rgb(147,161,161) warning=rgb(203,75,22)
+
+                                   AVUI theme parade — one scene, ten builtin themes
+┌ Fleet — keyed table model ──────────────────────────────────────────┐│┌ Markup — spans via parse_markup ─────────────┐
+│                                                                     │││                                              │
+│ shard   resident   state                                            │││ bold italic attrs                            │
+│ shard-1 12582912   ready                                            │││ accent text tokens                           │
+│ shard-2 40263193   ready                                            │││ bold + accent combo                          │
+│ shard-3 9327104    degraded                                         │││                                              │
+│ shard-4 28311552   migrating                                        │││                                              │
+│ shard-5 7340032    draining                                         │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     ││└ attribute words + theme tokens ──────────────┘
+│                                                                     ││────────────────────────────────────────────────
+└ 5 shards · identity stable across merges ───────────────────────────┘│┌ Instance styles ─────────────────────────────┐
+───────────────────────────────────────────────────────────────────────││                                              │
+┌ SLOs ───────────────────────────────────────────────────────────────┐││ instance style: plain                        │
+│                                                                     │││                                              │
+│ ███████████████████████████fleet CPU 64███░░░░░░░░░░░░░░░░░░░░░░░░░ │││ instance style: bold                         │
+│                                                                     │││                                              │
+│                                                                     │││ instance style: dim + italic                 │
+│ ████████████████░░░░░░░░░░warm shards 25░░░░░░░░░░░░░░░░░░░░░░░░░░░ │││                                              │
+│                                                                     │││ instance style: reverse                      │
+│ ██████████████████████████fleet health 90███████████████████░░░░░░░ │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└ per-widget Style overrides ──────────────────┘
+theme parade 10 builtin themes · one composed scene                                                 headless transaction
+palette: gruvbox-dark · 1.0.0 · glyphs: light · accent=rgb(250,189,47) error=rgb(251,73,52) info=rgb(142,192,124) success=rgb(184,187,38) surface=bg:rgb(40,40,40) surface-alt=bg:rgb(50,48,47) text=rgb(235,219,178) text-muted=rgb(168,153,132) warning=rgb(254,128,25)
+
+                                   AVUI theme parade — one scene, ten builtin themes
+┌ Fleet — keyed table model ──────────────────────────────────────────┐│┌ Markup — spans via parse_markup ─────────────┐
+│                                                                     │││                                              │
+│ shard   resident   state                                            │││ bold italic attrs                            │
+│ shard-1 12582912   ready                                            │││ accent text tokens                           │
+│ shard-2 40263193   ready                                            │││ bold + accent combo                          │
+│ shard-3 9327104    degraded                                         │││                                              │
+│ shard-4 28311552   migrating                                        │││                                              │
+│ shard-5 7340032    draining                                         │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     ││└ attribute words + theme tokens ──────────────┘
+│                                                                     ││────────────────────────────────────────────────
+└ 5 shards · identity stable across merges ───────────────────────────┘│┌ Instance styles ─────────────────────────────┐
+───────────────────────────────────────────────────────────────────────││                                              │
+┌ SLOs ───────────────────────────────────────────────────────────────┐││ instance style: plain                        │
+│                                                                     │││                                              │
+│ ███████████████████████████fleet CPU 64███░░░░░░░░░░░░░░░░░░░░░░░░░ │││ instance style: bold                         │
+│                                                                     │││                                              │
+│                                                                     │││ instance style: dim + italic                 │
+│ ████████████████░░░░░░░░░░warm shards 25░░░░░░░░░░░░░░░░░░░░░░░░░░░ │││                                              │
+│                                                                     │││ instance style: reverse                      │
+│ ██████████████████████████fleet health 90███████████████████░░░░░░░ │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└ per-widget Style overrides ──────────────────┘
+theme parade 10 builtin themes · one composed scene                                                 headless transaction
+palette: nord · 1.0.0 · glyphs: light · accent=rgb(136,192,208) error=rgb(191,97,106) info=rgb(94,129,172) success=rgb(163,190,140) surface=bg:rgb(46,52,64) surface-alt=bg:rgb(59,66,82) text=rgb(236,239,244) text-muted=rgb(216,222,233) warning=rgb(235,203,139)
+
+                                   AVUI theme parade — one scene, ten builtin themes
+┌ Fleet — keyed table model ──────────────────────────────────────────┐│┌ Markup — spans via parse_markup ─────────────┐
+│                                                                     │││                                              │
+│ shard   resident   state                                            │││ bold italic attrs                            │
+│ shard-1 12582912   ready                                            │││ accent text tokens                           │
+│ shard-2 40263193   ready                                            │││ bold + accent combo                          │
+│ shard-3 9327104    degraded                                         │││                                              │
+│ shard-4 28311552   migrating                                        │││                                              │
+│ shard-5 7340032    draining                                         │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     ││└ attribute words + theme tokens ──────────────┘
+│                                                                     ││────────────────────────────────────────────────
+└ 5 shards · identity stable across merges ───────────────────────────┘│┌ Instance styles ─────────────────────────────┐
+───────────────────────────────────────────────────────────────────────││                                              │
+┌ SLOs ───────────────────────────────────────────────────────────────┐││ instance style: plain                        │
+│                                                                     │││                                              │
+│ ███████████████████████████fleet CPU 64███░░░░░░░░░░░░░░░░░░░░░░░░░ │││ instance style: bold                         │
+│                                                                     │││                                              │
+│                                                                     │││ instance style: dim + italic                 │
+│ ████████████████░░░░░░░░░░warm shards 25░░░░░░░░░░░░░░░░░░░░░░░░░░░ │││                                              │
+│                                                                     │││ instance style: reverse                      │
+│ ██████████████████████████fleet health 90███████████████████░░░░░░░ │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└ per-widget Style overrides ──────────────────┘
+theme parade 10 builtin themes · one composed scene                                                 headless transaction
+palette: dracula · 1.0.0 · glyphs: light · accent=rgb(189,147,249) error=rgb(255,85,85) info=rgb(139,233,253) success=rgb(80,250,123) surface=bg:rgb(40,42,54) surface-alt=bg:rgb(68,71,90) text=rgb(248,248,242) text-muted=rgb(98,114,164) warning=rgb(255,184,108)
+
+                                   AVUI theme parade — one scene, ten builtin themes
+┌ Fleet — keyed table model ──────────────────────────────────────────┐│┌ Markup — spans via parse_markup ─────────────┐
+│                                                                     │││                                              │
+│ shard   resident   state                                            │││ bold italic attrs                            │
+│ shard-1 12582912   ready                                            │││ accent text tokens                           │
+│ shard-2 40263193   ready                                            │││ bold + accent combo                          │
+│ shard-3 9327104    degraded                                         │││                                              │
+│ shard-4 28311552   migrating                                        │││                                              │
+│ shard-5 7340032    draining                                         │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     ││└ attribute words + theme tokens ──────────────┘
+│                                                                     ││────────────────────────────────────────────────
+└ 5 shards · identity stable across merges ───────────────────────────┘│┌ Instance styles ─────────────────────────────┐
+───────────────────────────────────────────────────────────────────────││                                              │
+┌ SLOs ───────────────────────────────────────────────────────────────┐││ instance style: plain                        │
+│                                                                     │││                                              │
+│ ███████████████████████████fleet CPU 64███░░░░░░░░░░░░░░░░░░░░░░░░░ │││ instance style: bold                         │
+│                                                                     │││                                              │
+│                                                                     │││ instance style: dim + italic                 │
+│ ████████████████░░░░░░░░░░warm shards 25░░░░░░░░░░░░░░░░░░░░░░░░░░░ │││                                              │
+│                                                                     │││ instance style: reverse                      │
+│ ██████████████████████████fleet health 90███████████████████░░░░░░░ │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└ per-widget Style overrides ──────────────────┘
+theme parade 10 builtin themes · one composed scene                                                 headless transaction
+palette: monokai · 1.0.0 · glyphs: light · accent=rgb(174,129,255) error=rgb(249,38,114) info=rgb(102,217,239) success=rgb(166,226,46) surface=bg:rgb(39,40,34) surface-alt=bg:rgb(73,72,62) text=rgb(248,248,242) text-muted=rgb(117,113,94) warning=rgb(253,151,31)
+
+                                   AVUI theme parade — one scene, ten builtin themes
+┌ Fleet — keyed table model ──────────────────────────────────────────┐│┌ Markup — spans via parse_markup ─────────────┐
+│                                                                     │││                                              │
+│ shard   resident   state                                            │││ bold italic attrs                            │
+│ shard-1 12582912   ready                                            │││ accent text tokens                           │
+│ shard-2 40263193   ready                                            │││ bold + accent combo                          │
+│ shard-3 9327104    degraded                                         │││                                              │
+│ shard-4 28311552   migrating                                        │││                                              │
+│ shard-5 7340032    draining                                         │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+│                                                                     ││└ attribute words + theme tokens ──────────────┘
+│                                                                     ││────────────────────────────────────────────────
+└ 5 shards · identity stable across merges ───────────────────────────┘│┌ Instance styles ─────────────────────────────┐
+───────────────────────────────────────────────────────────────────────││                                              │
+┌ SLOs ───────────────────────────────────────────────────────────────┐││ instance style: plain                        │
+│                                                                     │││                                              │
+│ ███████████████████████████fleet CPU 64███░░░░░░░░░░░░░░░░░░░░░░░░░ │││ instance style: bold                         │
+│                                                                     │││                                              │
+│                                                                     │││ instance style: dim + italic                 │
+│ ████████████████░░░░░░░░░░warm shards 25░░░░░░░░░░░░░░░░░░░░░░░░░░░ │││                                              │
+│                                                                     │││ instance style: reverse                      │
+│ ██████████████████████████fleet health 90███████████████████░░░░░░░ │││                                              │
+│                                                                     │││                                              │
+│                                                                     │││                                              │
+└─────────────────────────────────────────────────────────────────────┘│└ per-widget Style overrides ──────────────────┘
+theme parade 10 builtin themes · one composed scene                                                 headless transaction
+palette: flexoki · 1.0.0 · glyphs: light · accent=rgb(32,94,166) error=rgb(175,48,41) info=rgb(36,131,123) success=rgb(102,128,11) surface=bg:rgb(16,15,15) surface-alt=bg:rgb(40,39,38) text=rgb(206,204,195) text-muted=rgb(138,138,152) warning=rgb(173,131,1)

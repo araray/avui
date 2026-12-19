@@ -1,0 +1,24 @@
+  1 · color gradient — truecolor, named, indexed
+
+  truecolor ████████████████████████████████████████████████████████████████
+
+  named-16  ████████████████████████████████████████████████████████████████
+
+  indexed   ████████████████████████████████████████████████████████████████
+
+  2 · hyperlink + cursor visibility
+
+  docs ANSI/VT backend · transport contract · two OSC 8 spans
+
+  cursor probe: steady bar at column 45
+
+  hide probe: frames 1 and 3 commit cursor-hidden (?25l)
+
+  3 · markup spans — avui.style.parse_markup
+
+  styled runs commit through one transaction per frame
+  6 shards ready · 1 degraded · 1 draining
+  press Ctrl-N then Ctrl-P; escapes: [not-a-tag]
+  backslash \ and brackets [both] render literally
+
+  80x24 · 3 frames · identical bytes and cells in Python and C++

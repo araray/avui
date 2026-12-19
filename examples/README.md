@@ -123,6 +123,9 @@ Press `Ctrl-X` to quit any interactive example.
 | [`python/operations_palette.py`](python/operations_palette.py) | One live shared-query catalog over commands, aliases, providers, and widgets; disabled reasons, typed argument entry, sensitive-input redaction, headless painting, invocation, and recent actions |
 | [`python/view_lifecycle.py`](python/view_lifecycle.py) | Full six-state View lifecycle, atomic switching, guarded WIP timeout, worker-death projection, retained focus/scroll/selection/filter state, event history, and inspection |
 | [`python/widget_worker_dashboard.py`](python/widget_worker_dashboard.py) | Qualified-name custom-widget work, exact bounded JSON, concurrent off-writer summaries, lane-2 delivery, counters, and headless dashboard rendering |
+| [`python/loading_compositions.py`](python/loading_compositions.py) | Busy-display compositions from registered surfaces: single-field StatusBar loading state, container `loading` overlay, and indeterminate ProgressBar |
+| [`python/theme_parade.py`](python/theme_parade.py) | One scene under all ten builtin themes: `StyleEngine.apply_theme_change` re-skins a live tree, `parse_markup` spans re-resolve against each theme's token table, instance-styled labels, gauges, keyed table, StatusBar — byte-identical with the C++ twin against the golden fixture |
+| [`python/color_roundtrip.py`](python/color_roundtrip.py) | ANSI/VT backend over an in-memory transport; SGR color ramps (truecolor/named/indexed), OSC 8 hyperlinks, cursor-visibility probes, markup spans — the VT-bytes-to-cells roundtrip proved against checked-in fixtures |
 
 Run any script against the source checkout:
 
@@ -144,6 +147,9 @@ PYTHONPATH=python python examples/python/agent_task_graph.py
 PYTHONPATH=python python examples/python/operations_palette.py
 PYTHONPATH=python python examples/python/view_lifecycle.py
 PYTHONPATH=python python examples/python/widget_worker_dashboard.py
+PYTHONPATH=python python examples/python/loading_compositions.py
+PYTHONPATH=python python examples/python/theme_parade.py
+PYTHONPATH=python python examples/python/color_roundtrip.py
 ```
 
 ## C++ library examples
@@ -152,15 +158,20 @@ PYTHONPATH=python python examples/python/widget_worker_dashboard.py
 |---|---|
 | [`cpp/headless_backend.cpp`](cpp/headless_backend.cpp) | Linking `avui_core`, transactional headless output, and inspection |
 | [`cpp/declarative_host.cpp`](cpp/declarative_host.cpp) | Parsing an in-memory application and driving the embedded declarative runtime host |
+| [`cpp/theme_parade.cpp`](cpp/theme_parade.cpp) | The Python `theme_parade` scene in C++: builtin theme catalog, `StyleEngine` theme swap, markup spans, and byte-identical parade output verified against the golden fixture at startup |
+| [`cpp/color_roundtrip.cpp`](cpp/color_roundtrip.cpp) | Loading the raw VT fixture, projecting it through `avui::testing::VtScreen`, and proving byte-identical visible cells against the Python twin |
 
 Examples build by default through `AVUI_BUILD_EXAMPLES`:
 
 ```sh
 scripts/configure.sh
 cmake --build build --target \
-  avui-example-headless avui-example-declarative-host
+  avui-example-headless avui-example-declarative-host \
+  avui-example-theme-parade avui-example-color-roundtrip
 build/cpp/avui-example-headless
 build/cpp/avui-example-declarative-host
+build/cpp/avui-example-theme-parade
+build/cpp/avui-example-color-roundtrip
 ```
 
 The C++ binaries and native validation/layout construction of every declarative

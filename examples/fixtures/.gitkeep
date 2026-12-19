@@ -1,0 +1,3 @@
+Golden fixtures for the bilingual example pairs: each tool freezes its
+byte-identical headless output here; the C++ twin self-verifies against the
+same bytes at startup.

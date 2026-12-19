@@ -627,6 +627,21 @@ if(AVUI_BUILD_EXAMPLES)
         target_link_libraries(avui-example-declarative-host PRIVATE avui_config)
         avui_set_warnings(avui-example-declarative-host)
     endif()
+
+    add_executable(avui-example-theme-parade
+        ../examples/cpp/theme_parade.cpp)
+    target_link_libraries(avui-example-theme-parade PRIVATE avui_core)
+    target_compile_definitions(avui-example-theme-parade PRIVATE
+        AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
+    avui_set_warnings(avui-example-theme-parade)
+
+    add_executable(avui-example-color-roundtrip
+        ../examples/cpp/color_roundtrip.cpp)
+    target_link_libraries(avui-example-color-roundtrip PRIVATE
+        avui_testing avui_core)
+    target_compile_definitions(avui-example-color-roundtrip PRIVATE
+        AVUI_EXAMPLES_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples/fixtures")
+    avui_set_warnings(avui-example-color-roundtrip)
 endif()
 
 # --- avui_testing: the deterministic test harness (AVUI-TEST-041/042) ---
@@ -840,6 +855,9 @@ if(AVUI_BUILD_TESTS)
         add_test(NAME example_cpp_headless COMMAND avui-example-headless)
         add_test(NAME example_cpp_declarative_host
                  COMMAND avui-example-declarative-host)
+        add_test(NAME example_cpp_theme_parade COMMAND avui-example-theme-parade)
+        add_test(NAME example_cpp_color_roundtrip
+                 COMMAND avui-example-color-roundtrip)
         if(TARGET avui-run)
             foreach(example_name IN ITEMS
                     process_monitor
