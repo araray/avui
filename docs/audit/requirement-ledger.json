@@ -4,7 +4,7 @@
   "tool_version": "1.0.0",
   "spec_set": {
     "directory": "docs/specs",
-    "content_sha256": "ee05da52a7578bcf1e2ab305bd5dbf660563c0820d9d231afc2384cf3d8011a7",
+    "content_sha256": "2eda7ae4923367fb3f580d6bd1e81eee90daa6c9504a75dbaf567962099b83d2",
     "files": [
       {
         "file": "00-governance.md",
@@ -34,7 +34,7 @@
         "file": "04-rendering-layout-input.md",
         "chapter": 5,
         "chapter_title": "5. Rendering, Text, Layout, Focus, and Input",
-        "sha256": "b95d02deba87535b0cb762764ff559652a13c78e3763b1d8705157395642c948"
+        "sha256": "c4b6bce29e20fb20994c17ee9f7bd4630a9f3f0fbba41428889ee074c69e693b"
       },
       {
         "file": "05-widget-catalog.md",
@@ -4950,7 +4950,7 @@
       "area": "CMD",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 549,
+      "line": 551,
       "section": "5.6.9",
       "statement": "The command system MUST provide namespaced command IDs, typed argument schemas, an explicit invocation context, synchronous or asynchronous handlers, handler precedence application-global → view/scope → widget-local, cancellation with correlation/trace IDs, diagnostics, and declarative references by registered name only.",
       "verification": {
@@ -4979,7 +4979,7 @@
       "area": "CMD",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 550,
+      "line": 552,
       "section": "5.6.9",
       "statement": "Command enablement MUST be a predicate queryable without executing the command, so menus, the command palette, and the control plane can render availability.",
       "verification": {
@@ -5003,7 +5003,7 @@
       "area": "CMD",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 551,
+      "line": 553,
       "section": "5.6.9",
       "statement": "Key bindings MUST be resolved through the layered precedence of Table 5.10 (framework defaults < application < view < modal/scope < widget < user overrides), with higher layers shadowing lower layers for the same key in the same scope.",
       "verification": {
@@ -5027,7 +5027,7 @@
       "area": "CMD",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 552,
+      "line": 554,
       "section": "5.6.9",
       "statement": "Two bindings for the same key in the same layer and scope MUST be a configuration error naming both sources and their provenance; conflicts MUST be discoverable at validation time and through the command palette/key-help surface at runtime.",
       "verification": {
@@ -5056,7 +5056,7 @@
       "area": "CMD",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 553,
+      "line": 555,
       "section": "5.6.9",
       "statement": "An `app.print_above` command MUST emit bounded lines (≤ 64 KiB per line, ≤ 1024 queued, oldest dropped with a report on overflow) above the live region, valid only inside `suspend_for` scopes; elsewhere it MUST no-op and report a structured `wrong-context` failure.",
       "verification": {
@@ -5085,7 +5085,7 @@
       "area": "CMD",
       "seq": 10,
       "file": "04-rendering-layout-input.md",
-      "line": 554,
+      "line": 556,
       "section": "5.6.9",
       "statement": "The operations palette MUST surface every `provider`/`safe`-exposed registry command as a searchable candidate carrying per-candidate enablement, under a bounded visible-candidate budget with visible overflow; `local`-exposed commands MUST NOT appear.",
       "verification": {
@@ -5114,7 +5114,7 @@
       "area": "CMD",
       "seq": 11,
       "file": "04-rendering-layout-input.md",
-      "line": 555,
+      "line": 557,
       "section": "5.6.9",
       "statement": "Key binding resolution MUST follow the fixed order — the emergency set first (AVUI-EVT-009), then layers most-specific first, first scope+when match inside a layer — with `registration_id`-addressable registrations and conflict diagnostics citing AVUI-CMD-004. No bypass lane outside this order may exist.",
       "verification": {
@@ -5143,7 +5143,7 @@
       "area": "CMD",
       "seq": 12,
       "file": "04-rendering-layout-input.md",
-      "line": 556,
+      "line": 558,
       "section": "5.6.9",
       "statement": "The registry MUST provide reversible theme-selection commands (`app.theme_next`/`app.theme_previous`) cycling installed themes in declaration order through `Application.set_theme`, provider-exposed for palette discovery.",
       "verification": {
@@ -8626,7 +8626,7 @@
       "area": "EVT",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 531,
+      "line": 533,
       "section": "5.6.9",
       "statement": "Every occurrence MUST be represented as a normalized immutable event record conforming to Schema 5.3: type, application-monotonic sequence, monotonic timestamp, source, target, payload, modifiers, phase, handled, default_prevented, and trace ID.",
       "verification": {
@@ -8655,7 +8655,7 @@
       "area": "EVT",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 532,
+      "line": 534,
       "section": "5.6.9",
       "statement": "Event payloads MUST be JSON-serializable; emitters MUST fail fast with a typed non-serializable-payload error at emit time.",
       "verification": {
@@ -8679,7 +8679,7 @@
       "area": "EVT",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 533,
+      "line": 535,
       "section": "5.6.9",
       "statement": "Event types MUST conform to the taxonomy of Table 5.9 with dotted namespacing; the `user.*` namespace MUST be reserved for application events and the framework MUST NOT emit there.",
       "verification": {
@@ -8708,7 +8708,7 @@
       "area": "EVT",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 534,
+      "line": 536,
       "section": "5.6.9",
       "statement": "Input normalization MUST implement: escape-timeout disambiguation (default 25 ms, honoring `ESCDELAY`; lone ESC = Esc), stable named keys with modifier sets, UTF-8 text events for printable input, bracketed paste with a bounded payload (default 1 MiB, truncation flagged), SGR 1006 mouse with X10/1000 fallback and coalesced motion, settle-gated resize, and EOF/disconnect as a shutdown request.",
       "verification": {
@@ -8737,7 +8737,7 @@
       "area": "EVT",
       "seq": 5,
       "file": "04-rendering-layout-input.md",
-      "line": 535,
+      "line": 537,
       "section": "5.6.9",
       "statement": "Widgets and application handlers MUST NOT interpret raw escape bytes, curses constants, or backend-specific key codes; all input arrives as the normalized events of Schema 5.3.",
       "verification": {
@@ -8766,7 +8766,7 @@
       "area": "EVT",
       "seq": 6,
       "file": "04-rendering-layout-input.md",
-      "line": 536,
+      "line": 538,
       "section": "5.6.9",
       "statement": "Event routing MUST implement capture → target → bubble phases with handled and default-prevented semantics, the two-phase binding-resolution and routing rule of §5.6.6 (effective-set computation per Table 5.10 first, then capture/target/bubble routing over only the effective set), and a safe mutation policy in which mutations requested during dispatch are applied through the normal invalidation path with no structural mutation mid-frame.",
       "verification": {
@@ -8790,7 +8790,7 @@
       "area": "EVT",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 537,
+      "line": 539,
       "section": "5.6.9",
       "statement": "Handler exceptions MUST be caught, logged with the event identity, surfaced as `widget.error`, and MUST NOT propagate into the dispatcher.",
       "verification": {
@@ -8819,7 +8819,7 @@
       "area": "EVT",
       "seq": 8,
       "file": "04-rendering-layout-input.md",
-      "line": 538,
+      "line": 540,
       "section": "5.6.9",
       "statement": "Event feedback loops MUST be bounded by a dispatch depth in the trace context; dispatch beyond `events.max_depth` (default 16) MUST be dropped and logged once per cycle.",
       "verification": {
@@ -8843,7 +8843,7 @@
       "area": "EVT",
       "seq": 9,
       "file": "04-rendering-layout-input.md",
-      "line": 539,
+      "line": 541,
       "section": "5.6.9",
       "statement": "Global emergency bindings (quit, diagnostics dump) MUST be evaluated by the runtime before widget handlers and MUST remain available even when a widget misbehaves.",
       "verification": {
@@ -8872,7 +8872,7 @@
       "area": "EVT",
       "seq": 10,
       "file": "04-rendering-layout-input.md",
-      "line": 540,
+      "line": 542,
       "section": "5.6.9",
       "statement": "Hit testing MUST traverse the composed frame front-to-back respecting overlays, z-order, clipping, effective visibility, and pointer policy (`auto`/`none`/`children-only`), and MUST return the hit widget with its full ancestor path.",
       "verification": {
@@ -8896,7 +8896,7 @@
       "area": "EVT",
       "seq": 11,
       "file": "04-rendering-layout-input.md",
-      "line": 541,
+      "line": 543,
       "section": "5.6.9",
       "statement": "Pointer capture MUST hold until release, cancel, unmount, or explicit release, and MUST be revoked safely with a cancel event when the capturing widget becomes ineligible; captured events MUST route directly to the capturing widget.",
       "verification": {
@@ -8920,7 +8920,7 @@
       "area": "EVT",
       "seq": 12,
       "file": "04-rendering-layout-input.md",
-      "line": 542,
+      "line": 544,
       "section": "5.6.9",
       "statement": "Keyboard and pointer activation MUST converge on the same semantic command; a pointer click MUST focus its target before activation, and each physical interaction MUST produce exactly one activation.",
       "verification": {
@@ -8949,7 +8949,7 @@
       "area": "EVT",
       "seq": 13,
       "file": "04-rendering-layout-input.md",
-      "line": 543,
+      "line": 545,
       "section": "5.6.9",
       "statement": "Pub/sub channels MUST be typed and lifecycle-scoped with cancellation on scope teardown, and MUST NOT be used as the routing path for focused keyboard input; the event-pattern/tag-query surface of §5.6.9 MUST compile through the shared bounded predicate core of [file 08] with shared semantics, precedence, complexity bounds, and deterministic ordering.",
       "verification": {
@@ -8978,7 +8978,7 @@
       "area": "FOC",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 517,
+      "line": 519,
       "section": "5.6.9",
       "statement": "Each Application MUST have exactly one central FocusManager; exactly one widget MUST hold keyboard focus per active focus scope; ancestors of the focused widget MUST receive `focus-within`.",
       "verification": {
@@ -9007,7 +9007,7 @@
       "area": "FOC",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 518,
+      "line": 520,
       "section": "5.6.9",
       "statement": "Focus eligibility MUST require simultaneously: mounted, effectively visible, enabled, available, in the active scope, and focusable by widget-type policy, evaluated against the orthogonal state dimensions of [file 02, §3.4.1].",
       "verification": {
@@ -9031,7 +9031,7 @@
       "area": "FOC",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 519,
+      "line": 521,
       "section": "5.6.9",
       "statement": "Traversal MUST follow explicit `tab_index` ascending then tree/declaration order, with Tab/Shift-Tab moving forward and backward and wrapping at the scope boundary and Ctrl-Tab/Ctrl-Shift-Tab switching views.",
       "verification": {
@@ -9055,7 +9055,7 @@
       "area": "FOC",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 520,
+      "line": 522,
       "section": "5.6.9",
       "statement": "When the focused widget loses eligibility, focus MUST relocate deterministically (next eligible → previous → scope root/default → none-with-diagnostic); removing a subtree MUST NOT leave dangling focus.",
       "verification": {
@@ -9084,7 +9084,7 @@
       "area": "FOC",
       "seq": 5,
       "file": "04-rendering-layout-input.md",
-      "line": 521,
+      "line": 523,
       "section": "5.6.9",
       "statement": "The FocusManager MUST maintain a scope stack with per-scope history and MUST implement the modal focus-trapping state machine of §5.6.2, including the empty-modal fallback, nested stacking, violation counting, and atomic scope-stack preservation across view switches.",
       "verification": {
@@ -9113,7 +9113,7 @@
       "area": "FOC",
       "seq": 6,
       "file": "04-rendering-layout-input.md",
-      "line": 522,
+      "line": 524,
       "section": "5.6.9",
       "statement": "Focus changes MUST emit the ordered sequence `focus.request` (cancellable) → `focus.out` → `focus.within` changes → `focus.in`; focus oscillation MUST be bounded by the dispatch depth limit and diagnosed with the request chain.",
       "verification": {
@@ -9137,7 +9137,7 @@
       "area": "FOC",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 523,
+      "line": 525,
       "section": "5.6.9",
       "statement": "Focus MUST be indicated by a non-color means (heavy border by default) in addition to any color change.",
       "verification": {
@@ -9166,7 +9166,7 @@
       "area": "FOC",
       "seq": 8,
       "file": "04-rendering-layout-input.md",
-      "line": 524,
+      "line": 526,
       "section": "5.6.9",
       "statement": "Spatial (arrow-key) navigation MAY be enabled per focus scope; where enabled it MUST be deterministic and MUST compose with, never replace, the traversal order of AVUI-FOC-003.",
       "verification": {
@@ -9190,7 +9190,7 @@
       "area": "FOC",
       "seq": 9,
       "file": "04-rendering-layout-input.md",
-      "line": 525,
+      "line": 527,
       "section": "5.6.9",
       "statement": "While a modal scope is topmost, key events MUST be consumed by the scope's subtree with no fall-through below `MODAL_SCOPE`; outside pointer presses MUST follow the scope's `OutsidePressPolicy`; focus MUST auto-enter the scope on push; trap violations MUST be counted and diagnosable. No binding may bypass a modal trap.",
       "verification": {
@@ -18442,7 +18442,7 @@
       "area": "STY",
       "seq": 1,
       "file": "04-rendering-layout-input.md",
-      "line": 385,
+      "line": 387,
       "section": "5.5.2",
       "statement": "Styling MUST be expressed as semantic tokens, frozen typed Style records with field-wise merge, and bounded selector-based rules; a full CSS-like cascade MUST NOT be introduced.",
       "verification": {
@@ -18471,7 +18471,7 @@
       "area": "STY",
       "seq": 2,
       "file": "04-rendering-layout-input.md",
-      "line": 386,
+      "line": 388,
       "section": "5.5.2",
       "statement": "The style selector surface MUST comprise type, class, ID, and descendant selectors plus the pseudo-states of §5.5.1, compiled through the shared bounded predicate core of [file 08]; pseudo-states MUST be projections of the state dimensions of [file 02, §3.4.1] with no new state storage.",
       "verification": {
@@ -18500,7 +18500,7 @@
       "area": "STY",
       "seq": 3,
       "file": "04-rendering-layout-input.md",
-      "line": 387,
+      "line": 389,
       "section": "5.5.2",
       "statement": "Theme resolution MUST follow the fixed chain of §5.5.2 (defaults → class → class.part → tag in declaration order → instance style → state overlays in the order disabled → stale → error → selected → focus), with field-wise later-wins precedence within a tier.",
       "verification": {
@@ -18529,7 +18529,7 @@
       "area": "STY",
       "seq": 4,
       "file": "04-rendering-layout-input.md",
-      "line": 388,
+      "line": 390,
       "section": "5.5.2",
       "statement": "When the capability profile requires it, colors MUST degrade along the ladder truecolor → 256 (CIE76 ΔE nearest xterm-cube) → 16 → 8 → mono (attributes only); `NO_COLOR` MUST be honored, `CLICOLOR_FORCE` MUST force color, and `--colors` MUST override both.",
       "verification": {
@@ -18558,7 +18558,7 @@
       "area": "STY",
       "seq": 5,
       "file": "04-rendering-layout-input.md",
-      "line": 389,
+      "line": 391,
       "section": "5.5.2",
       "statement": "Every semantic state distinguished by color MUST also be distinguished by a non-color indicator (glyph, attribute, or border weight).",
       "verification": {
@@ -18587,7 +18587,7 @@
       "area": "STY",
       "seq": 6,
       "file": "04-rendering-layout-input.md",
-      "line": 390,
+      "line": 392,
       "section": "5.5.2",
       "statement": "Glyph sets MUST be selected against the capability profile: unicode sets require `unicode.utf8`, the ASCII set MUST always be available, and no theme MUST assume UTF-8.",
       "verification": {
@@ -18616,7 +18616,7 @@
       "area": "STY",
       "seq": 7,
       "file": "04-rendering-layout-input.md",
-      "line": 391,
+      "line": 393,
       "section": "5.5.2",
       "statement": "A theme change MUST apply as an atomic style invalidation: drop the color-pair cache, promote the DamageSet to full frame, and repaint completely on the next frame; live hot reload MUST be limited to theme/style documents.",
       "verification": {
@@ -18645,7 +18645,7 @@
       "area": "STY",
       "seq": 8,
       "file": "04-rendering-layout-input.md",
-      "line": 392,
+      "line": 394,
       "section": "5.5.2",
       "statement": "The attribute set MUST comprise exactly nine members — BOLD, DIM, ITALIC, UNDERLINE, REVERSE, BLINK, STRIKE, UNDERLINE_DOUBLE, CONCEAL — with the C++ representation widened to `std::uint16_t` and the Python `IntFlag` covering the same nine bits; merge semantics (field-wise set-wins, attribute OR-union), serialized-record bounds, and all existing members MUST be unchanged; UNDERLINE_DOUBLE MUST degrade to UNDERLINE under backends without SGR-21 support, and CONCEAL MUST NOT degrade to visible text (the mask-glyph discipline applies instead).",
       "verification": {
@@ -18674,7 +18674,7 @@
       "area": "STY",
       "seq": 9,
       "file": "04-rendering-layout-input.md",
-      "line": 393,
+      "line": 395,
       "section": "5.5.2",
       "statement": "Inline markup MUST be an opt-in bounded grammar — `[` word-list `]` open tags, `[/]` innermost close, `\\[` escape — whose vocabulary is exactly the nine attribute words plus TokenTable token names; color literals, `on`-colors, named close tags, and action words MUST NOT be accepted; parsing MUST be a pure function of (input, tokens) returning sanitized text, byte-domain spans (consumers convert via the TXT-014 index-domain API), and a bounded diagnostic list (`markup.unterminated_tag`, `markup.unknown_token`, `markup.unknown_word`, `markup.depth_overflow`); malformed input MUST render literally without crashing; depth and diagnostics MUST be capped by named constants; and non-markup call sites MUST NOT interpret bracket characters.",
       "verification": {
@@ -18703,7 +18703,7 @@
       "area": "STY",
       "seq": 10,
       "file": "04-rendering-layout-input.md",
-      "line": 394,
+      "line": 396,
       "section": "5.5.2",
       "statement": "Both runtimes MUST ship an identical, byte-stable, hash-pinned catalog of curated themes as `avui.theme/v1` JSON documents (proposed: avui-default, avui-light, avui-high-contrast, solarized-dark, solarized-light, gruvbox-dark, nord, dracula, monokai, flexoki); `builtin_theme_names()` and `load_builtin_theme(name)` MUST enumerate and load them through the existing `themes:` machinery; unknown names MUST fail with a structured ArgumentError; and installing a catalog theme MUST follow the STY-007 atomic contract.",
       "verification": {
@@ -18732,7 +18732,7 @@
       "area": "STY",
       "seq": 11,
       "file": "04-rendering-layout-input.md",
-      "line": 395,
+      "line": 397,
       "section": "5.5.2",
       "statement": "`derive_theme(name, seed, *, dark=True)` MUST be a pure deterministic function producing a complete Theme over the fixed token vocabulary from any non-DEFAULT seed color; the shade ladder MUST be computed in Lab space with a named luminosity-spread constant; NAMED and INDEXED seeds MUST be resolved through the active 16-color profile (STY-014) first; DEFAULT seeds MUST fail with `style.invalid_seed_color`; and the derived theme MUST serialize byte-stably in both runtimes.",
       "verification": {
@@ -18761,7 +18761,7 @@
       "area": "STY",
       "seq": 12,
       "file": "04-rendering-layout-input.md",
-      "line": 396,
+      "line": 398,
       "section": "5.5.2",
       "statement": "Widgets MUST expose `set_theme_scope(CompiledTheme | None)` pinning their subtree to an alternate compiled theme; the scope registry MUST be capped with visible overflow (diagnostic + counter, drop-newest); resolution MUST select the nearest scope root on the ancestor walk; a global theme change MUST bump the epoch and invalidate scoped entries in the same pass; scope set/clear MUST be writer-only through the internal queue lane; and widget destruction MUST clear the entry idempotently.",
       "verification": {
@@ -18790,7 +18790,7 @@
       "area": "STY",
       "seq": 13,
       "file": "04-rendering-layout-input.md",
-      "line": 397,
+      "line": 399,
       "section": "5.5.2",
       "statement": "Widgets declaring `style_parts` MUST expose `set_instance_part_style(part, patch | None)` adding one resolution tier after `instance_style` for that part, composited with the same set-wins semantics as every tier; part names MUST be validated against the widget's declared parts, with unknown names failing `style.unknown_part`; overrides per node MUST be bounded by the declared part count; and invalidation MUST reuse the existing `invalidate_state(node)` walk.",
       "verification": {
@@ -18819,7 +18819,7 @@
       "area": "STY",
       "seq": 14,
       "file": "04-rendering-layout-input.md",
-      "line": 398,
+      "line": 400,
       "section": "5.5.2",
       "statement": "A registry of named terminal palette profiles (16 RGB slots each; initial set: xterm, windows-console, vga) MUST replace the hardcoded `_SYSTEM_16` consultation at the →16 ladder step; profiles MUST be byte-stable shared data tables; the default profile MUST reproduce today's `_SYSTEM_16` values exactly; unknown names MUST fail `style.unknown_palette`; and the active profile MUST be settable at configuration time from Part 10's detection results (row-9 split, §Routing).",
       "verification": {
@@ -18853,7 +18853,7 @@
       "area": "STY",
       "seq": 15,
       "file": "04-rendering-layout-input.md",
-      "line": 399,
+      "line": 401,
       "section": "5.5.2",
       "statement": "A `BorderEdges` flag (NONE/TOP/RIGHT/BOTTOM/LEFT) MUST select partial borders; NONE MUST reproduce today's full-box behavior; partial edges MUST resolve junction/tick glyphs from the active GlyphSet with backward-compatible defaults such that every existing theme remains valid unedited; glyph byte bounds and the six `GlyphSetKind` charsets MUST be unchanged; and unsupported edge combinations MUST degrade to the full box with a diagnostic.",
       "verification": {
@@ -18882,7 +18882,7 @@
       "area": "STY",
       "seq": 16,
       "file": "04-rendering-layout-input.md",
-      "line": 400,
+      "line": 402,
       "section": "5.5.2",
       "statement": "The style layer MUST own a single shared Attr↔SGR mapping table (1, 2, 3, 4, 5, 7, 8, 9, 21) consumed by the render core's escape catalog (Part 10 REN-015); styled runs MUST end with one SGR 0, emitting per-attribute resets only mid-run; mono MUST emit no color SGRs while keeping every attribute; NO_COLOR MUST drop colors, keep attributes, and keep non-color indicators; BLINK MUST resolve steady under reduced motion; and backends without SGR-21 support MUST receive SGR 4 for UNDERLINE_DOUBLE.",
       "verification": {
@@ -18911,7 +18911,7 @@
       "area": "STY",
       "seq": 17,
       "file": "04-rendering-layout-input.md",
-      "line": 401,
+      "line": 403,
       "section": "5.5.2",
       "statement": "`Style` and `StylePatch` MUST gain an optional byte-bounded `link` field populating the already-carried `Cell.link` (Part 10 F1); over-length or malformed URLs MUST produce a structured diagnostic with the link dropped and the text unchanged; emission gating MUST remain REN-015's declared hyperlink capability; and adoption MUST be gated on Part 14's markdown adoption decision (the revisit trigger).",
       "verification": {
@@ -22994,7 +22994,7 @@
     ]
   },
   "keyword_binding": {
-    "units": 27608,
+    "units": 27625,
     "rows": 1410,
     "cross_reference": 9,
     "unbound": [
@@ -23108,7 +23108,7 @@
       "file": "04-rendering-layout-input.md",
       "version": "1.0.0-draft.6",
       "status": "draft",
-      "history_rows": 10,
+      "history_rows": 11,
       "fields": {
         "last_change": "2026-12-14",
         "change_summary_source": "bullet",
@@ -24338,7 +24338,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "04-rendering-layout-input.md",
-      "line": 387,
+      "line": 389,
       "id": "AVUI-STY-003",
       "quote": null,
       "area": null,
@@ -24350,7 +24350,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "04-rendering-layout-input.md",
-      "line": 389,
+      "line": 391,
       "id": "AVUI-STY-005",
       "quote": null,
       "area": null,
@@ -24362,7 +24362,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "04-rendering-layout-input.md",
-      "line": 390,
+      "line": 392,
       "id": "AVUI-STY-006",
       "quote": null,
       "area": null,
@@ -24374,7 +24374,7 @@
       "code": "AUD-FLD-004",
       "severity": "error",
       "file": "04-rendering-layout-input.md",
-      "line": 523,
+      "line": 525,
       "id": "AVUI-FOC-007",
       "quote": null,
       "area": null,
